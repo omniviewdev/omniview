@@ -31,7 +31,7 @@ func (c *controller) startConnectionUpdates(ctx context.Context, pluginID string
 		return err
 	}
 	request, _ := invocation.FromContext(ctx)
-	if request.Principal().Origin() != invocation.Host {
+	if request.Principal().Kind() != invocation.KindHost {
 		return resourcev2.NewError("FORBIDDEN", "Connection source policy requires native lifecycle ownership.")
 	}
 	provider, err := c.getProvider(pluginID)

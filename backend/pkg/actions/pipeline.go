@@ -166,6 +166,9 @@ func (h *Hub) validateActionDispatch(ctx context.Context, pluginID string, actio
 			return err
 		}
 	}
+	if err := requireRuledCaller(ctx); err != nil {
+		return err
+	}
 	if humanInvocation(ctx) {
 		if err := h.consentLifetime.Err(); err != nil {
 			return err
@@ -490,9 +493,9 @@ func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input res
 
 func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), staged bool, target invocation.Target) (activityLaunch, error) {
 	var launch activityLaunch
-	request, _ := invocation.FromContext(ctx)
-	if request.Principal().Origin() == invocation.ExternalAgent ||
-		retryAction(ctx) != "" && (!request.OwnedBy(ctx) || request.Principal().Origin() != invocation.TrustedUI) {
+	request, admitted := invocation.FromContext(ctx)
+	if admitted && !localKind(request.Principal().Kind()) ||
+		retryAction(ctx) != "" && (!request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow) {
 		return launch, apperror.Forbidden("Access denied", "Tracked resource actions require a local invocation.")
 	}
 	action, cleanup, err := h.resolve(ctx, pluginID, input, nil)

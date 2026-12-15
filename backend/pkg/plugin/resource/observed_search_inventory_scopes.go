@@ -358,7 +358,7 @@ func (st *observedSearchStore) pruneInventoryScopesLocked(now time.Time) {
 // setInventorySearchEpoch fences retained and in-flight inventory without
 // changing the window's ordinary finite or live observation grants.
 func (c *controller) setInventorySearchEpoch(principal invocation.Principal, epoch uint64, enabled bool) bool {
-	if principal.Origin() != invocation.TrustedUI || epoch == 0 {
+	if principal.Kind() != invocation.KindWindow || epoch == 0 {
 		return false
 	}
 	st := &c.searchObservations

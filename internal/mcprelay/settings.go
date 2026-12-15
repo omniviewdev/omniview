@@ -70,7 +70,7 @@ func (s *ServiceWrapper) approveSettingsLocked(ctx context.Context, request acti
 	}
 	call, _ := invocation.FromContext(admitted)
 	principal := call.Principal()
-	request.Origin = string(principal.Origin())
+	request.Kind = string(principal.Kind())
 	request.SessionID = principal.Owner()
 	request.InvocationID = call.ID()
 

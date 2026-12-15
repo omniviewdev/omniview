@@ -28,7 +28,7 @@ func BenchmarkObservedSearchWindowFootprint(b *testing.B) {
 				runtime.ReadMemStats(&before)
 				b.StartTimer()
 				st := new(observedSearchStore)
-				actor := st.attach(invocation.NewScope(invocation.TrustedUI).Principal())
+				actor := st.attach(invocation.NewScope(invocation.KindWindow).Principal())
 				now := time.Now()
 				for c := range connections {
 					connection := "route-" + strconv.Itoa(c)

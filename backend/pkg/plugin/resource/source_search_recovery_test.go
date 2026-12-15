@@ -33,7 +33,7 @@ func TestObservedSearchCatalogChangeRefreshesOnlyFreshWatchEvidence(t *testing.T
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
 			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
 		})
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
@@ -86,7 +86,7 @@ func TestObservedSearchWatchResnapshotsAfterAuthorityRetry(t *testing.T) {
 				return types.ConnectionStatus{Connection: &types.Connection{ID: connection}, Status: types.ConnectionStatusConnected}, nil
 			}
 		})
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		route := target.Target.Route
 		service := NewObservedResourceSearch(ctrl, owner)
@@ -183,7 +183,7 @@ func TestObservedSearchCatalogSupersedesBlockedRefresh(t *testing.T) {
 				ctrl, events, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
 					p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
 				})
-				ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+				ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 				route := target.Target.Route
 				view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 				require.NoError(t, err)
@@ -245,7 +245,7 @@ func TestObservedSearchCatalogChangeCannotRenewRetiredWatchAuthority(t *testing.
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
 			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
 		})
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
@@ -289,7 +289,7 @@ func TestObservedSearchCatalogChangeRechecksWatchPermission(t *testing.T) {
 			}
 			return nil
 		}))
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 		require.NoError(t, err)

@@ -131,7 +131,7 @@ func newAuthoringHarness(t *testing.T, plugin string, provider resource.Provider
 	t.Helper()
 	ctrl := newAuthoringController(t)
 	registerMockPlugin(ctrl, plugin, provider)
-	return &authoringHarness{t: t, ctrl: ctrl, wrapper: &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.TrustedUI)}, plugin: plugin}
+	return &authoringHarness{t: t, ctrl: ctrl, wrapper: &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}, plugin: plugin}
 }
 
 func baseRequest(connection, typ, source string, cursor int, revision uint64) resourceauthoring.CompletionRequest {
@@ -356,7 +356,7 @@ func TestAuthoringIdentityChangesRejectStaleExpectations(t *testing.T) {
 	assert.NotEqual(t, refreshed.Identity.AccessGeneration, afterRestart.Identity.AccessGeneration)
 
 	// Another principal has another access generation.
-	other := &ServiceWrapper{Ctrl: h.ctrl, Realm: invocation.NewScope(invocation.TrustedUI)}
+	other := &ServiceWrapper{Ctrl: h.ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
 	request := baseRequest("conn", "compute/instance", source, cursor, 12)
 	response, err := other.CompletePredicate(testInvocationContext(), "neutral", request)
 	require.NoError(t, err)
@@ -518,7 +518,7 @@ func TestActualSDKChildCompletion(t *testing.T) {
 	defer stop()
 	ctrl := newAuthoringController(t)
 	registerMockPlugin(ctrl, nativeChildPluginID, provider)
-	h := &authoringHarness{t: t, ctrl: ctrl, wrapper: &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.TrustedUI)}, plugin: nativeChildPluginID}
+	h := &authoringHarness{t: t, ctrl: ctrl, wrapper: &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}, plugin: nativeChildPluginID}
 	ctx := testInvocationContext()
 	typeOf := func(connection string) string {
 		_, err := ctrl.StartConnection(ctx, nativeChildPluginID, connection)

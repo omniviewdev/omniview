@@ -72,7 +72,7 @@ func newBulkTestFixtureWithChanges(t *testing.T, count int, stream bool, policy 
 	descriptor := &catalog.list[0]
 	descriptor.Scope, descriptor.Effect, descriptor.Bulk, descriptor.Streaming = sdkaction.ScopeInstance, sdkaction.EffectWrite, true, stream
 	descriptor.Label, descriptor.ParamsSchema = "Restart deployments", nil
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	provider := &bulkTestProvider{registryTestProvider: &catalog.p, unary: nil, stream: nil, stop: nil}
 	source := catalog.source(ctx)
 	source.Provider = provider
@@ -205,7 +205,7 @@ func TestBulkBoundsAndAtomicAdmission(t *testing.T) {
 			require.Empty(t, confirmations)
 			require.Equal(t, "action-batch", confirmation.Stage)
 			require.Equal(t, "test-generation", confirmation.Generation)
-			require.Equal(t, string(invocation.TrustedUI), confirmation.Origin)
+			require.Equal(t, string(invocation.KindWindow), confirmation.Kind)
 			require.Empty(t, confirmation.Target.Object)
 			var arguments batchConsentArguments
 			require.NoError(t, json.Unmarshal([]byte(confirmation.ArgumentsJSON), &arguments))
@@ -278,7 +278,7 @@ func TestBulkDispatchKeepsExactApprovedInputAndInvocation(t *testing.T) {
 		require.Equal(t, fmt.Sprintf("instance-%d", i), *send.request.Reference.Incarnation)
 		require.Equal(t, "18446744073709551615", send.request.Input.Map["replicas"].Uint)
 		require.Equal(t, id, send.native.Target().Object)
-		require.Equal(t, invocation.TrustedUI, send.native.Principal().Origin())
+		require.Equal(t, invocation.KindWindow, send.native.Principal().Kind())
 		require.NotEmpty(t, send.session.RequestID)
 		require.Equal(t, send.native.ID(), send.session.RequestID)
 		require.NotNil(t, send.session.Connection)

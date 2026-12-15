@@ -168,7 +168,7 @@ func (r *observedSearchRecord) isLive() bool {
 // attach is called under sources.mu, which also fences actor retirement.
 // No source session, row body, or provider-owned handle is retained here.
 func (st *observedSearchStore) attach(principal invocation.Principal) *observedSearchActor {
-	if principal.Origin() != invocation.TrustedUI {
+	if principal.Kind() != invocation.KindWindow {
 		return nil
 	}
 	st.mu.Lock()

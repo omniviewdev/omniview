@@ -396,7 +396,7 @@ func (h diagnosticHost) Admit(ctx context.Context, operation string, target invo
 	}
 	request, _ := invocation.FromContext(ctx)
 	return resourcev2.WithSession(ctx, resourcev2.Session{
-		RequestID: request.ID(), RequesterID: string(request.Principal().Origin()), PluginID: target.Provider,
+		RequestID: request.ID(), RequesterID: string(request.Principal().Kind()), PluginID: target.Provider,
 		Connection: &sdktypes.Connection{ID: target.Connection},
 	}), nil
 }

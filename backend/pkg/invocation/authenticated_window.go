@@ -17,7 +17,7 @@ func WithNativeWindowID(ctx context.Context, id uint) context.Context {
 
 // AuthenticatedWindows serves the same window scopes as WindowRealm, but refuses
 // a caller when Wails had to pick a fallback window. Renderer locators, names,
-// and a TrustedUI principal inherited from another call cannot supply provenance.
+// and a window principal inherited from another call cannot supply provenance.
 type AuthenticatedWindows struct{ *WindowRealm }
 
 func NewAuthenticatedWindows(realm *WindowRealm) AuthenticatedWindows {

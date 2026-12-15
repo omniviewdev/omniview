@@ -274,7 +274,7 @@ func TestResourceShellFirstAttachAndWindowOwnedIO(t *testing.T) {
 	require.Equal(t, s.r.proof.Reference, *s.p.opts.Reference)
 	require.Positive(t, s.r.guardCalls)
 	// Even a callback for the same numeric window ID cannot close the next generation's process.
-	s.ctrl.releaseResourceShells(shellOwner{window: invocation.IdentityOf(s.page), scope: invocation.NewScope(invocation.TrustedUI)})
+	s.ctrl.releaseResourceShells(shellOwner{window: invocation.IdentityOf(s.page), scope: invocation.NewScope(invocation.KindWindow)})
 	require.Empty(t, s.p.closes)
 	s.r.rootCurrent = false // navigation closed the launch view; the session did not move
 	require.True(t, s.w.CheckResourceShell(s.ctx, s.id, a.Attachment, ""))

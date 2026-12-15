@@ -208,7 +208,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 	t.Run("one list in two windows", func(t *testing.T) {
 		ctrl, _, provider := viewsBaselineFixture(t)
 		target := viewsBaselineTarget(t, ctrl, "")
-		first, second := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+		first, second := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
 		viewsBaselineOpen(first.Context(context.Background()), t, ctrl, target)
 		viewsBaselineOpen(second.Context(context.Background()), t, ctrl, target)
 		viewsBaselineLinef(t, "12.1 plugin watches for one list open in two windows = %d", drainOpens(provider))
@@ -218,7 +218,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 
 	t.Run("20 panels on 8 distinct bindings", func(t *testing.T) {
 		ctrl, _, provider := viewsBaselineFixture(t)
-		window := invocation.NewScope(invocation.TrustedUI)
+		window := invocation.NewScope(invocation.KindWindow)
 		ctx := window.Context(context.Background())
 		targets := make([]ResolvedTarget, 8)
 		for i := range targets {
@@ -236,7 +236,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 
 	t.Run("detail beside its list", func(t *testing.T) {
 		ctrl, _, provider := viewsBaselineFixture(t)
-		window := invocation.NewScope(invocation.TrustedUI)
+		window := invocation.NewScope(invocation.KindWindow)
 		ctx := window.Context(context.Background())
 		viewsBaselineOpen(ctx, t, ctrl, viewsBaselineTarget(t, ctrl, ""))
 		listOpens := drainOpens(provider)
@@ -248,7 +248,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 
 	t.Run("QueryOnce beside a live updating view", func(t *testing.T) {
 		ctrl, emitter, provider := viewsBaselineFixture(t)
-		window := invocation.NewScope(invocation.TrustedUI)
+		window := invocation.NewScope(invocation.KindWindow)
 		ctx := window.Context(context.Background())
 		target := viewsBaselineTarget(t, ctrl, "")
 		opened := viewsBaselineOpen(ctx, t, ctrl, target)
@@ -265,7 +265,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 
 	t.Run("no readers", func(t *testing.T) {
 		ctrl, emitter, provider := viewsBaselineFixture(t)
-		window := invocation.NewScope(invocation.TrustedUI)
+		window := invocation.NewScope(invocation.KindWindow)
 		ctx := window.Context(context.Background())
 		target := viewsBaselineTarget(t, ctrl, "")
 		opened := viewsBaselineOpen(ctx, t, ctrl, target)
@@ -297,7 +297,7 @@ func TestViewsBaselineDelivery(t *testing.T) {
 	}
 	measure := func(t *testing.T, idleViews int) []time.Duration {
 		ctrl, emitter, provider := viewsBaselineFixture(t)
-		window := invocation.NewScope(invocation.TrustedUI)
+		window := invocation.NewScope(invocation.KindWindow)
 		ctx := window.Context(context.Background())
 		defer ctrl.RetireSourceOwner(window.Principal().Owner())
 		target := viewsBaselineTarget(t, ctrl, "")
@@ -338,7 +338,7 @@ func TestViewsBaselineFanout(t *testing.T) {
 	viewsBaselineOnly(t)
 	const deltas, readers = 1000, 4
 	ctrl, emitter, provider := viewsBaselineFixture(t)
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	ctx := window.Context(context.Background())
 	defer ctrl.RetireSourceOwner(window.Principal().Owner())
 	target := viewsBaselineTarget(t, ctrl, "")
@@ -373,7 +373,7 @@ func TestViewsBaselineSnapshotBytes(t *testing.T) {
 	const pods = 5000
 	ctrl, emitter, provider := viewsBaselineFixture(t)
 	emitter.sized = true
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	ctx := window.Context(context.Background())
 	defer ctrl.RetireSourceOwner(window.Principal().Owner())
 	target := viewsBaselineTarget(t, ctrl, "")

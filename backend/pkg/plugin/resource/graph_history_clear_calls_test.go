@@ -81,7 +81,7 @@ func TestAPersonClearsTheHistoryOfAConnectionAndOfEveryConnectionThatSharesIt(t 
 }
 
 func TestOnlyAWindowOfTheHostMayListOrClearAHistory(t *testing.T) {
-	for name, realm := range map[string]invocation.ContextScope{"a caller that is not a window": invocation.NewScope(invocation.Host), "a window of the host": invocation.NewScope(invocation.TrustedUI)} {
+	for name, realm := range map[string]invocation.ContextScope{"a caller that is not a window": invocation.NewScope(invocation.KindHost), "a window of the host": invocation.NewScope(invocation.KindWindow)} {
 		rig := newClearRig(t, appstate.NewTestService(t).RootDir(), maintenanceNow(), realm)
 		rig.records("acme", "east", "pods")
 		allowed := name == "a window of the host"
@@ -308,7 +308,7 @@ func TestListClearableOffersNothingToClearWhileTheHistoryCannotBeUsedAndStillSay
 func TestRecordLossSaysWhenTheHostFoundItsRecordUnreadableAndNothingWhenItNeverDid(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
 	require.NoError(t, root.WriteFile(graphHistoryDetailsFile, []byte("not a record"), graphHistoryDetailsMode))
-	lost := newClearRig(t, root, maintenanceNow(), invocation.NewScope(invocation.TrustedUI))
+	lost := newClearRig(t, root, maintenanceNow(), invocation.NewScope(invocation.KindWindow))
 	whole := newClearRigOf(t)
 
 	told, err := lost.service.RecordLoss(context.Background())
@@ -318,6 +318,6 @@ func TestRecordLossSaysWhenTheHostFoundItsRecordUnreadableAndNothingWhenItNeverD
 
 	assert.NotEmpty(t, told.Unreadable, "the window is told when the host found its record unreadable")
 	assert.Empty(t, control.Unreadable, "and nothing when it did not")
-	_, err = newClearRig(t, appstate.NewTestService(t).RootDir(), maintenanceNow(), invocation.NewScope(invocation.Host)).service.RecordLoss(context.Background())
+	_, err = newClearRig(t, appstate.NewTestService(t).RootDir(), maintenanceNow(), invocation.NewScope(invocation.KindHost)).service.RecordLoss(context.Background())
 	assert.Equal(t, "FORBIDDEN", codeOf(t, err), "only a window of the host asks")
 }

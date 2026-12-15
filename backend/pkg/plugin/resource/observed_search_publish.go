@@ -24,7 +24,7 @@ func (catalog observedSearchCatalog) matches(state catalogBindingState) bool {
 func (c *controller) observedSearchCatalogState(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute) observedSearchCatalog {
 	var empty observedSearchCatalog
 	request, ok := invocation.FromContext(ctx)
-	if !ok || request.Principal().Origin() != invocation.TrustedUI {
+	if !ok || request.Principal().Kind() != invocation.KindWindow {
 		return empty
 	}
 	c.pluginsMu.RLock()
@@ -61,7 +61,7 @@ func (c *controller) currentGetGeneration(ctx context.Context, pluginID string, 
 
 func (c *controller) searchActor(ctx context.Context) *observedSearchActor {
 	request, ok := invocation.FromContext(ctx)
-	if !ok || request.Principal().Origin() != invocation.TrustedUI {
+	if !ok || request.Principal().Kind() != invocation.KindWindow {
 		return nil
 	}
 	c.sources.mu.Lock()
@@ -74,7 +74,7 @@ func (c *controller) searchActor(ctx context.Context) *observedSearchActor {
 
 func (c *controller) beginObservedSearchRead(ctx context.Context, pluginID string, target resourcev2.ReadTarget) observedSearchRouteRead {
 	request, ok := invocation.FromContext(ctx)
-	if !ok || request.Principal().Origin() != invocation.TrustedUI {
+	if !ok || request.Principal().Kind() != invocation.KindWindow {
 		var empty observedSearchRouteRead
 		return empty
 	}
@@ -228,7 +228,7 @@ func (a *observedSearchActor) batchScopeLocked(now time.Time, key observedSearch
 // This does not call the plugin, open a view, or change delivery to the view.
 func (c *controller) allowSearchWatch(ctx context.Context, pluginID string, target resourcev2.ReadTarget) bool {
 	request, ok := invocation.FromContext(ctx)
-	if !ok || request.Principal().Origin() != invocation.TrustedUI {
+	if !ok || request.Principal().Kind() != invocation.KindWindow {
 		return false
 	}
 	_, err := c.boundary.Admit(ctx, observedWatchOperation, readTarget(pluginID, target))

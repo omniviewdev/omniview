@@ -85,7 +85,7 @@ func TestNativeRecorderPinsInstanceWithoutRecordingActionData(t *testing.T) {
 
 func batchRecorderTestContext(t *testing.T, first resourcev2.ActionRequest) context.Context {
 	t.Helper()
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	ctx, err := invocation.NewBoundary(nil).Admit(window.Context(t.Context()), "resource.Action", actionTarget(pipelineGuardPlugin, first))
 	require.NoError(t, err)
 	return ctx
@@ -171,7 +171,7 @@ func TestNativeRecorderBatchRequiresOwnedCallerAndCommitsExactChildren(t *testin
 	recorder := newNativeRecorderForTest(t, service, nil)
 	ctx := batchRecorderTestContext(t, first)
 
-	foreign := invocation.NewScope(invocation.TrustedUI).Context(ctx)
+	foreign := invocation.NewScope(invocation.KindWindow).Context(ctx)
 	_, _, err := recorder.beginBatch(foreign, pipelineGuardPlugin, "Change resources", requests, nil)
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 	_, _, err = recorder.beginBatch(ctx, "other-plugin", "Change resources", requests, nil)

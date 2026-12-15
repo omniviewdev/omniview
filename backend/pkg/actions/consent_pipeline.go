@@ -24,7 +24,29 @@ func WithProviderGeneration(ctx context.Context, id string) context.Context {
 
 func humanInvocation(ctx context.Context) bool {
 	request, ok := invocation.FromContext(ctx)
-	return ok && request.Principal().Origin() == invocation.TrustedUI
+	return ok && request.Principal().Kind() == invocation.KindWindow
+}
+
+// localKind says whether a caller of this kind is the host's own or a window's: a call with no relay in front of it.
+// Whatever the pipeline refuses an agent session, it refuses every other kind.
+func localKind(kind invocation.Kind) bool {
+	return kind == invocation.KindHost || kind == invocation.KindWindow
+}
+
+// ruledKind says whether the pipeline has a rule for a caller of this kind: the host's, a window's or an agent's. A
+// plugin's UI, a plugin and an automation have none until a phase gives them one.
+func ruledKind(kind invocation.Kind) bool {
+	return localKind(kind) || kind == invocation.KindAgent
+}
+
+// requireRuledCaller refuses an admitted caller of a kind with no rule, so that a step which only a window takes is
+// never skipped for it, as it is for the host's own call. A call that was never admitted has no kind and is left to the
+// admission that refuses it.
+func requireRuledCaller(ctx context.Context) error {
+	if request, ok := invocation.FromContext(ctx); ok && !ruledKind(request.Principal().Kind()) {
+		return resourcev2.NewError(actionForbiddenCode, "Human confirmation requires an admitted window.")
+	}
+	return nil
 }
 
 func watchCancellation(lifetime context.Context, cancel context.CancelFunc) func() bool {
@@ -183,7 +205,7 @@ func (p *pendingConsent) commit() error {
 func (h *Hub) askHumanConsent(ctx context.Context, confirmation Confirmation) error {
 	request, _ := invocation.FromContext(ctx)
 	principal := request.Principal()
-	confirmation.Origin = string(principal.Origin())
+	confirmation.Kind = string(principal.Kind())
 	confirmation.SessionID = principal.Owner()
 	confirmation.InvocationID = request.ID()
 
@@ -213,7 +235,7 @@ func humanConfirmation(target invocation.Target, generation, digest, arguments s
 	}
 	return Confirmation{
 		ID: "", MCPName: "", PluginID: target.Provider, PluginName: "", ConnectionID: target.Connection, ConnectionName: "",
-		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Origin: "", CredentialID: "", SessionID: "", InvocationID: "",
+		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
 		Target: target, PolicyRevision: 0, CatalogRevision: revision,
 		Title: text.Title, Message: text.Message, Label: text.Label, Effect: string(effect), DescriptorDigest: digest, Generation: generation,
 		Stage: "exact", ProviderDeclared: false, Incarnation: instance,
@@ -257,6 +279,9 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	original := action.Context
 	ctx := original
 	var err error
+	if err = requireRuledCaller(ctx); err != nil {
+		return nil, err
+	}
 	// An external invocation already passed the relay's exact authorization gate.
 	// Only native provenance, not a request field, can skip human consent.
 	if humanInvocation(ctx) && (retryAction(ctx) != "" || DescriptorRequiresConfirmation(*action.Request.ExpectedDescriptor)) {
@@ -345,7 +370,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation Confirmat
 		return nil, nil, nil, resourcev2.NewError("INVALID_REQUEST", "A batch must name at least one resource.")
 	}
 	request, ok := invocation.FromContext(ctx)
-	if !ok || !request.OwnedBy(ctx) || request.Principal().Origin() != invocation.TrustedUI {
+	if !ok || !request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow {
 		return nil, nil, nil, resourcev2.NewError("FORBIDDEN", "Batch confirmation requires an admitted native window.")
 	}
 	target := request.Target()

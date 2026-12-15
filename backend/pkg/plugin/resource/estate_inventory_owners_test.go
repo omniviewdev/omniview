@@ -35,7 +35,7 @@ func testHostEstateOwnerBudget(t *testing.T) {
 	f.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(owner invocation.Principal, _ string, target invocation.Target) error {
 		if target.Connection == "" || owner == ownerA && !revoked.Load() && target.Connection != routeB ||
 			owner == ownerB && target.Connection == routeB ||
-			owner != ownerA && owner != ownerB && owner.Origin() == invocation.TrustedUI && target.Connection == routeA {
+			owner != ownerA && owner != ownerB && owner.Kind() == invocation.KindWindow && target.Connection == routeA {
 			return nil
 		}
 		return errors.New("route not granted to this window")
@@ -66,7 +66,7 @@ func testHostEstateOwnerBudget(t *testing.T) {
 	require.Len(t, a, 1)
 	requireOwnerCoverageMiss(ctxA, t, f, search, routeB)
 
-	external := invocation.NewScope(invocation.ExternalAgent).Context(t.Context())
+	external := invocation.NewScope(invocation.KindAgent).Context(t.Context())
 	_, err := inventory.Attach(external)
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 
@@ -215,7 +215,7 @@ func TestEstateInventoryBatchLimitSurvivesRefreshUntilOmissionsClear(t *testing.
 			return estateTestPage(req, req.Target.Route.Connection+"-row", nil), nil
 		}
 		estateTestStart(t, ctrl, routes...)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))

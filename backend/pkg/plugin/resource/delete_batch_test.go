@@ -94,7 +94,7 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 		return true, nil
 	})))
 
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	result, err := ctrl.RunDeleteBatch(ctx, "p1", input)
 	require.NoError(t, err)
 	require.Len(t, presented, 1)
@@ -176,7 +176,7 @@ func TestNativeDeleteBatchRechecksEachTargetAfterApproval(t *testing.T) {
 		return true, nil
 	})))
 
-	result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+	result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 	require.NoError(t, err)
 	require.Equal(t, []string{"first", "last"}, sent)
 	require.Equal(t, "failed", result.Outcomes[1].Status)
@@ -204,7 +204,7 @@ func TestNativeDeleteBatchRejectsStaleRevisionBeforePrompt(t *testing.T) {
 		return true, nil
 	})))
 
-	_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+	_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 	problem := requireAppError(t, err)
 	require.Equal(t, "CONFLICT", problem.Code)
 	require.True(t, problem.NotDispatched)
@@ -237,7 +237,7 @@ func TestNativeDeleteBatchRefusesChangedRevisionAfterApproval(t *testing.T) {
 		return true, nil
 	})))
 
-	result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+	result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 	problem := requireAppError(t, err)
 	require.Equal(t, "CONFLICT", problem.Code)
 	require.True(t, problem.NotDispatched)
@@ -440,7 +440,7 @@ func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
 	}
 	done := make(chan reply, 1)
 	go func() {
-		result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+		result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 		done <- reply{result: result, err: err}
 	}()
 	waitForDeleteConsent(t, blocked)
@@ -497,7 +497,7 @@ func TestNativeDeleteBatchShutdownReleasesBlockedApprovalRecheck(t *testing.T) {
 	})))
 	done := make(chan error, 1)
 	go func() {
-		_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+		_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 		done <- err
 	}()
 	waitForDeleteConsent(t, checking)
@@ -533,7 +533,7 @@ func TestNativeDeleteBatchShutdownCancelsInitialEvidenceRead(t *testing.T) {
 	presented, _ := holdDeleteConsent(ctrl)
 	done := make(chan error, 1)
 	go func() {
-		_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+		_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 		done <- err
 	}()
 	waitForDeleteConsent(t, read)
@@ -560,7 +560,7 @@ func TestNativeDeleteBatchFencesEpochAfterFinalAuthorization(t *testing.T) {
 	var approved atomic.Bool
 	var refinedAfterApproval atomic.Int32
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, op string, target invocation.Target) error {
-		if approved.Load() && principal.Origin() == invocation.TrustedUI && op == "resource.Mutate" &&
+		if approved.Load() && principal.Kind() == invocation.KindWindow && op == "resource.Mutate" &&
 			target.Object == "one" && target.Scope["query-scope"] != "" && refinedAfterApproval.Add(1) == 3 {
 			// Retire the epoch during the last scoped policy check, after
 			// post-consent validation and the individual child's catalog read.
@@ -579,7 +579,7 @@ func TestNativeDeleteBatchFencesEpochAfterFinalAuthorization(t *testing.T) {
 		return true, nil
 	})))
 
-	result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+	result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 	require.NoError(t, err)
 	require.Zero(t, sent.Load())
 	require.Len(t, result.Outcomes, 1)
@@ -618,7 +618,7 @@ func TestNativeDeleteEvidenceDoesNotExposeReadAfterRevocation(t *testing.T) {
 		return false, nil
 	})))
 
-	_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+	_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 	require.Equal(t, "DECLINED", requireAppError(t, err).Code)
 	require.True(t, revoked.Load())
 	confirmation := waitForDeleteConsent(t, presented)
@@ -672,7 +672,7 @@ func TestNativeDeleteEvidenceWarnsAboutTruncation(t *testing.T) {
 				return false, nil
 			})))
 
-			_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+			_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 			require.Equal(t, "DECLINED", requireAppError(t, err).Code)
 			confirmation := waitForDeleteConsent(t, presented)
 			var display struct {

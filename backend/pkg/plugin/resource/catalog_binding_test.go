@@ -735,7 +735,7 @@ func TestInventoryCatalogFallbackPreservesNewerPassiveObservation(t *testing.T) 
 				t.Fatalf("inventory stopped before fetching its catalog: %v", err)
 			}
 
-			owner := invocation.NewScope(invocation.TrustedUI)
+			owner := invocation.NewScope(invocation.KindWindow)
 			foreground := owner.Context(t.Context())
 			request := ResolveTargetRequest{Route: input.Request.Target.Route, Type: estateTestKind, Representation: "native"}
 			current.Store(&newer)
@@ -768,7 +768,7 @@ func TestInventoryCatalogFallbackPreservesNewerPassiveObservation(t *testing.T) 
 func TestInventoryCatalogFallbackReplansCurrentCatalog(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		originalRule, replacementRule := estateTestRule(), estateTestRule()
 		replacementRule.ResourceType = "native::Replacement"
 		original := canonicalTestCatalog(estateTestPlugin, originalRule.ResourceType)

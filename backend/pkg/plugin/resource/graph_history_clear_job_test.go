@@ -137,7 +137,7 @@ func newClearRig(t *testing.T, root *appstate.ScopedRoot, now time.Time, realm i
 
 func newClearRigOf(t *testing.T) *clearRig {
 	t.Helper()
-	return newClearRig(t, appstate.NewTestService(t).RootDir(), maintenanceNow(), invocation.NewScope(invocation.TrustedUI))
+	return newClearRig(t, appstate.NewTestService(t).RootDir(), maintenanceNow(), invocation.NewScope(invocation.KindWindow))
 }
 
 // records makes a connection record types into the history env-1, as the ingest tells the record when the connection plans them.
@@ -300,7 +300,7 @@ func TestAHistoryNobodyChoseToClearIsNotEvenWritten(t *testing.T) {
 
 func TestAClearingThatARestartCutGoesOnWithTheInstantItKept(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
-	rig := newClearRig(t, root, maintenanceNow(), invocation.NewScope(invocation.TrustedUI))
+	rig := newClearRig(t, root, maintenanceNow(), invocation.NewScope(invocation.KindWindow))
 	rig.records("acme", "east", "pods")
 	rig.choose(t, "acme", "east")
 	rig.history.pushClear(clearStep{result: graphhistory.ClearResult{Removed: 1000, More: true}}, clearStep{hold: true})
@@ -319,7 +319,7 @@ func TestAClearingThatARestartCutGoesOnWithTheInstantItKept(t *testing.T) {
 	assert.Empty(t, cut.Failure, "a step that the end of the host cut is no failure of the clearing")
 
 	// The host starts again: its record is read from the state root, and the loop finds the clearing.
-	next := newClearRig(t, root, maintenanceNow().Add(time.Hour), invocation.NewScope(invocation.TrustedUI))
+	next := newClearRig(t, root, maintenanceNow().Add(time.Hour), invocation.NewScope(invocation.KindWindow))
 	require.True(t, next.ingest.clearing("env-1"), "the sources of the history wait for it from the first decision of the new run")
 	next.history.pushClear(clearStep{result: graphhistory.ClearResult{Removed: 24, More: false}})
 	next.run(context.Background(), t, 0)
@@ -336,7 +336,7 @@ func TestAClearingThatARestartCutGoesOnWithTheInstantItKept(t *testing.T) {
 
 func TestAClearingCutBeforeItKeptTheInstantBeginsAgainWithALaterOne(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
-	rig := newClearRig(t, root, maintenanceNow(), invocation.NewScope(invocation.TrustedUI))
+	rig := newClearRig(t, root, maintenanceNow(), invocation.NewScope(invocation.KindWindow))
 	rig.records("acme", "east", "pods")
 	rig.choose(t, "acme", "east")
 	rig.history.pushClear(clearStep{hold: true})
@@ -348,7 +348,7 @@ func TestAClearingCutBeforeItKeptTheInstantBeginsAgainWithALaterOne(t *testing.T
 	<-done
 	require.Empty(t, rig.state(t, "env-1").Before, "the history told the host no instant")
 
-	next := newClearRig(t, root, maintenanceNow().Add(time.Hour), invocation.NewScope(invocation.TrustedUI))
+	next := newClearRig(t, root, maintenanceNow().Add(time.Hour), invocation.NewScope(invocation.KindWindow))
 	next.history.pushClear(clearStep{result: graphhistory.ClearResult{Removed: 9, More: false, Before: "1772600000000000"}})
 	next.run(context.Background(), t, 0)
 

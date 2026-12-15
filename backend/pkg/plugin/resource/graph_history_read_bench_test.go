@@ -75,7 +75,7 @@ func newReadBench(tb testing.TB, size readBenchSize) *readBench {
 		}
 		return read, nil
 	}
-	rig.service = NewGraphHistoryService(rig.ingest.ValidateReference, invocation.NewScope(invocation.TrustedUI), ingestAdmitAll(), rig.history, rig.settings, rig.ingest, nil, logging.NewNop())
+	rig.service = NewGraphHistoryService(rig.ingest.ValidateReference, invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), rig.history, rig.settings, rig.ingest, nil, logging.NewNop())
 
 	rig.ingest.connectionReady("p1", reachFull)
 	nodeSession, podSession := rig.session(tb, reachFull, "nodes"), rig.session(tb, reachFull, "pods")

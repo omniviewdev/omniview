@@ -72,7 +72,7 @@ func (c *controller) AdmitReference(ctx context.Context, operation string, plugi
 		return admitted, err
 	}
 	request, _ := invocation.FromContext(admitted)
-	admitted = resourcev2.WithSession(admitted, resourcev2.Session{Connection: connectionForRoute(route), RequestID: request.ID(), RequesterID: string(request.Principal().Origin()), PluginID: pluginID})
+	admitted = resourcev2.WithSession(admitted, resourcev2.Session{Connection: connectionForRoute(route), PluginConfig: nil, RequestID: request.ID(), RequesterID: string(request.Principal().Kind()), PluginID: pluginID, Values: nil})
 	// The batch scopes catalog sharing to admission only; delivery-time work
 	// that re-admits through this context must acquire its own catalog.
 	return context.WithValue(admitted, admissionBatchContextKey{}, (*admissionBatch)(nil)), nil

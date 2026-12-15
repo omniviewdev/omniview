@@ -215,7 +215,7 @@ func (h *Hub) admitBulkChild(ctx context.Context, pluginID string, input resourc
 		return ctx, err
 	}
 	request, ok := invocation.FromContext(ctx)
-	if !ok || !request.OwnedBy(ctx) || request.Principal().Origin() != invocation.TrustedUI {
+	if !ok || !request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow {
 		return ctx, resourcev2.NewError(actionForbiddenCode, "Bulk actions require an admitted native window.")
 	}
 	return ctx, nil

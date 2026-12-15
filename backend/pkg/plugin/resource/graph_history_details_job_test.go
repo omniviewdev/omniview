@@ -124,7 +124,7 @@ func newRemovalRig(t *testing.T, root *appstate.ScopedRoot, now time.Time, realm
 
 func newRemovalRigOf(t *testing.T) *removalRig {
 	t.Helper()
-	return newRemovalRig(t, appstate.NewTestService(t).RootDir(), maintenanceNow(), invocation.NewScope(invocation.TrustedUI))
+	return newRemovalRig(t, appstate.NewTestService(t).RootDir(), maintenanceNow(), invocation.NewScope(invocation.KindWindow))
 }
 
 // ask makes the plugin of the connection declare each type sensitive after the host recorded its details, as a new release of it
@@ -265,7 +265,7 @@ func TestRemovalWaitsWhileASourceStillRecordsTheDetailsOfTheType(t *testing.T) {
 
 func TestRemovalGoesOnAfterARestartWithTheInstantItHadFixed(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
-	first := newRemovalRig(t, root, maintenanceNow(), invocation.NewScope(invocation.TrustedUI))
+	first := newRemovalRig(t, root, maintenanceNow(), invocation.NewScope(invocation.KindWindow))
 	first.ask("secrets")
 	first.choose(detailsRemove, "secrets")
 	fixed := removalInstant
@@ -289,7 +289,7 @@ func TestRemovalGoesOnAfterARestartWithTheInstantItHadFixed(t *testing.T) {
 	assert.Equal(t, []bool{false}, first.activity.ended, "the activity list says it did not end")
 
 	// The host starts again, an hour later, and reads what it wrote.
-	second := newRemovalRig(t, root, maintenanceNow().Add(time.Hour), invocation.NewScope(invocation.TrustedUI))
+	second := newRemovalRig(t, root, maintenanceNow().Add(time.Hour), invocation.NewScope(invocation.KindWindow))
 	second.history.push(removalStep{result: graphhistory.RedactResult{Removed: 500, More: false}})
 	second.run(context.Background(), t, 0)
 

@@ -53,7 +53,7 @@ func TestEstateInventoryCatalogDiscoversAndWithdrawsTypes(t *testing.T) {
 					return estateTestPage(req, name, nil), nil
 				}
 				estateTestStart(t, ctrl, "route")
-				owner := invocation.NewScope(invocation.TrustedUI)
+				owner := invocation.NewScope(invocation.KindWindow)
 				inv := ctrl.ConfigureEstateInventory(nil)
 				defer inv.Close()
 				_, err := inv.Attach(owner.Context(t.Context()))
@@ -123,7 +123,7 @@ func testUnfingerprintedCheckKeepsOnlyQualifiedCursors(t *testing.T, discover bo
 			return estateTestPage(req, req.Target.Type+"-"+strconv.Itoa(page), next), nil
 		}
 		estateTestStart(t, ctrl, "route")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(nil, EstateInventoryOptions{PageSize: 1})
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
@@ -183,7 +183,7 @@ func TestEstateInventoryCatalogCheckFailureKeepsCursorRunnable(t *testing.T) {
 		var plans, failures, firstContinuationFailures atomic.Int32
 		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			call, _ := invocation.FromContext(ctx)
-			if call.Principal().Origin() == invocation.TrustedUI && call.Operation() == "resource.Catalog" {
+			if call.Principal().Kind() == invocation.KindWindow && call.Operation() == "resource.Catalog" {
 				// Let initial planning and the pages' own admission succeed.
 				if n := plans.Add(1); n > 1 && n <= estateInventoryRetries+2 {
 					failures.Add(1)
@@ -212,7 +212,7 @@ func TestEstateInventoryCatalogCheckFailureKeepsCursorRunnable(t *testing.T) {
 			return estateTestPage(req, "paged-row-"+strconv.Itoa(i), next), nil
 		}
 		estateTestStart(t, ctrl, "route")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()), EstateInventoryOptions{PageSize: 1})
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
@@ -245,7 +245,7 @@ func TestEstateInventoryCatalogRefreshCoalescesAuthorizedWindows(t *testing.T) {
 		var refreshes, refused, stopped atomic.Int32
 		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			actor, _ := invocation.FromContext(ctx)
-			if actor.Principal().Origin() == invocation.TrustedUI {
+			if actor.Principal().Kind() == invocation.KindWindow {
 				switch req.Route.Connection {
 				case "denied":
 					refused.Add(1)
@@ -263,9 +263,9 @@ func TestEstateInventoryCatalogRefreshCoalescesAuthorizedWindows(t *testing.T) {
 		estateTestStart(t, ctrl, "allowed", "denied")
 		inv := ctrl.ConfigureEstateInventory(nil)
 		defer inv.Close()
-		first, err := inv.Attach(invocation.NewScope(invocation.TrustedUI).Context(t.Context()))
+		first, err := inv.Attach(invocation.NewScope(invocation.KindWindow).Context(t.Context()))
 		require.NoError(t, err)
-		second, err := inv.Attach(invocation.NewScope(invocation.TrustedUI).Context(t.Context()))
+		second, err := inv.Attach(invocation.NewScope(invocation.KindWindow).Context(t.Context()))
 		require.NoError(t, err)
 		synctest.Wait()
 		require.Zero(t, refreshes.Load(), "initial planning should reuse the start's catalog")
@@ -316,7 +316,7 @@ func TestEstateInventoryCatalogRefreshCannotOverwriteNewerObservation(t *testing
 			return estateTestPage(req, "current-row", nil), nil
 		}
 		estateTestStart(t, ctrl, "route")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(nil)
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
@@ -473,7 +473,7 @@ func parkedEstateAuthority(t *testing.T, stage bool) (*controller, *EstateInvent
 	gate.resume = sync.OnceFunc(func() { close(gate.release) })
 	resolver.root = gate
 	t.Cleanup(gate.resume)
-	_, err := inv.Attach(invocation.NewScope(invocation.TrustedUI).Context(t.Context()))
+	_, err := inv.Attach(invocation.NewScope(invocation.KindWindow).Context(t.Context()))
 	require.NoError(t, err)
 	estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted == 3 })
 	makeEstateCatalogCheckDue(inv)

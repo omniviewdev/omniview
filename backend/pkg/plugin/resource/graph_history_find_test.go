@@ -364,7 +364,7 @@ func TestGraphHistoryFindIsRefusedWhileTheHistoryCannotServeAndHasNoReachUntilTh
 
 	backend := newHistoryBackend()
 	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
+		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
 	_, err := service.Find(context.Background(), request)
 	assert.Equal(t, "NOT_FOUND", codeOf(t, err), "no connection has an environment yet, so there is nothing to look in")
 	assert.Zero(t, backend.readCount(), "a read with no populations the caller may read never reaches the history")

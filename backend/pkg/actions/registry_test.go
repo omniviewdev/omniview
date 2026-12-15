@@ -666,7 +666,7 @@ func TestRegistryConcurrentOwnerResetsRetireBothRouteCatalogs(t *testing.T) {
 		typ := input.TypeTarget.Type
 		boundary := invocation.NewBoundary(nil)
 		owner := func() context.Context {
-			ctx, err := boundary.Admit(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "resource.GetActions", invocation.Target{})
+			ctx, err := boundary.Admit(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "resource.GetActions", invocation.Target{})
 			require.NoError(t, err)
 			return ctx
 		}
@@ -973,7 +973,7 @@ func TestRegistryDiscoveryCannotWarmExecutionOrReplaceOtherOwners(t *testing.T) 
 
 	boundary := invocation.NewBoundary(nil)
 	owner := func() context.Context {
-		out, admitErr := boundary.Admit(invocation.NewScope(invocation.TrustedUI).Context(ctx), "resource.Action", invocation.Target{})
+		out, admitErr := boundary.Admit(invocation.NewScope(invocation.KindWindow).Context(ctx), "resource.Action", invocation.Target{})
 		require.NoError(t, admitErr)
 		return out
 	}

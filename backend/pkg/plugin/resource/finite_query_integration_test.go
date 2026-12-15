@@ -275,7 +275,7 @@ func TestQueryOnceRejectsUnissuedAndRevokedReadGrants(t *testing.T) {
 	require.Zero(t, fixture.pages.Load())
 
 	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
-		if p.Origin() != invocation.TrustedUI || operation == "resource.Enumerate" && (revoked.Load() || target.Connection != "fixture-route") {
+		if p.Kind() != invocation.KindWindow || operation == "resource.Enumerate" && (revoked.Load() || target.Connection != "fixture-route") {
 			return errors.New("private grant refusal")
 		}
 		return nil

@@ -24,7 +24,7 @@ func TestEstateInventoryReportExcludesPendingExactMiss(t *testing.T) {
 		provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
 			return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "The selected instance is missing.")
 		}
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))

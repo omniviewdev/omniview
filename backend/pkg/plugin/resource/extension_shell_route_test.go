@@ -10,8 +10,8 @@ import (
 
 func TestExtensionShellRouteOutlivesViewNotWindowOrConnectionEpoch(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
-	other := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	other := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	proof, view, _ := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "incarnation")
 	_, err := ctrl.GuardExtensionRootRoute(other, "p1", proof)
 	require.Error(t, err)

@@ -20,7 +20,7 @@ func requireNativeScopedActionContext(ctx context.Context, t *testing.T, plugin 
 	t.Helper()
 	request, ok := invocation.FromContext(ctx)
 	require.True(t, ok && request.OwnedBy(ctx))
-	require.Equal(t, invocation.TrustedUI, request.Principal().Origin())
+	require.Equal(t, invocation.KindWindow, request.Principal().Kind())
 	require.Equal(t, invocation.Target{Provider: plugin, Connection: route.Connection, Action: action}, request.Target())
 
 	session, ok := resourcev2.SessionFromContext(ctx)
@@ -158,7 +158,7 @@ func TestNativeScopedActionObservationsFenceRetirement(t *testing.T) {
 		}
 		t.Run(string(scope), func(t *testing.T) {
 			ctrl, _ := newTestControllerWithEmitter(t)
-			ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+			ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 			descriptor := sdkaction.Descriptor{ID: "inspect", Scope: scope, Effect: sdkaction.EffectRead}
 			provider := &mockProvider{
 				CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -204,7 +204,7 @@ func TestNativeScopedActionObservationsFenceRetirement(t *testing.T) {
 func TestTargetlessActionsRejectExternalInvocations(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
-	agent := invocation.NewScope(invocation.ExternalAgent).Context(t.Context())
+	agent := invocation.NewScope(invocation.KindAgent).Context(t.Context())
 	for _, route := range []resourcev2.AccessRoute{{Connection: "conn-1"}, {}} {
 		_, err := ctrl.GetActions(agent, "unknown", route, "")
 		require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
@@ -228,7 +228,7 @@ func TestScopedActionDiscoveryRechecksAuthorityBeforePublication(t *testing.T) {
 			return []sdkaction.Descriptor{{ID: "inspect", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead}}, nil
 		},
 	})
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	list, err := ctrl.GetActions(ctx, "p1", resourcev2.AccessRoute{}, "")
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 	require.Nil(t, list)
@@ -258,7 +258,7 @@ func TestScopedActionDiscoveryRejectsEpochRetiredDuringReauthorization(t *testin
 			return []sdkaction.Descriptor{{ID: "inspect", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead}}, nil
 		},
 	})
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	list, err := ctrl.GetActions(ctx, plugin, route, "")
 	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
 	require.Nil(t, list)

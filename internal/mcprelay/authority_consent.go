@@ -50,7 +50,7 @@ func (a *Authority) confirmation(ctx context.Context, present bool) actions.Conf
 	var req actions.Confirmation
 	req.MCPName, req.PluginID, req.PluginName = c.tool.MCPName, tool.PluginID, tool.PluginName
 	req.ConnectionID = c.connection
-	req.Origin = string(c.principal.Origin())
+	req.Kind = string(c.principal.Kind())
 	req.CredentialID, req.SessionID, req.InvocationID = c.credential, c.session, c.id
 	req.PolicyRevision, req.CatalogRevision = c.policy, c.catalog
 	req.Target.Action = c.target.Action

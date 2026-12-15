@@ -79,7 +79,7 @@ func TestObservedSearchDelayedPageCannotRepublishDeletion(t *testing.T) {
 		t.Run(strconv.FormatBool(native), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctrl, _, provider, target := sourceTestFixture(t)
-				owner := invocation.NewScope(invocation.TrustedUI)
+				owner := invocation.NewScope(invocation.KindWindow)
 				ctx := owner.Context(t.Context())
 				service := NewObservedResourceSearch(ctrl, owner)
 				_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
@@ -122,8 +122,8 @@ func TestObservedSearchDelayedFiniteStopPreservesNewerEvidence(t *testing.T) {
 		t.Run(strconv.FormatBool(fromWatch), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctrl, _, provider, target := sourceTestFixture(t)
-				first := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
-				owner := invocation.NewScope(invocation.TrustedUI)
+				first := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+				owner := invocation.NewScope(invocation.KindWindow)
 				ctx := owner.Context(t.Context())
 				service := NewObservedResourceSearch(ctrl, owner)
 				fresh := sourceTestRecord(target.Target, "Recovered", "current")
@@ -172,7 +172,7 @@ func TestObservedSearchFinitePageCannotReplaceLiveIncarnation(t *testing.T) {
 		t.Run(strconv.Itoa(len(incarnation)), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctrl, _, provider, target := sourceTestFixture(t)
-				owner := invocation.NewScope(invocation.TrustedUI)
+				owner := invocation.NewScope(invocation.KindWindow)
 				ctx := owner.Context(t.Context())
 				service := NewObservedResourceSearch(ctrl, owner)
 				previous := sourceTestRecord(target.Target, "cart-7", incarnation)
@@ -207,7 +207,7 @@ func TestObservedSearchFinitePageCannotReplaceLiveIncarnation(t *testing.T) {
 func TestObservedSearchFiniteProofOutlivesRetiringAlias(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		cart := sourceTestRecord(target.Target, "cart-7", "same-object")
@@ -240,7 +240,7 @@ func TestObservedSearchFiniteProofOutlivesRetiringAlias(t *testing.T) {
 func TestObservedSearchRetainedHitRemovedWithoutListView(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		view, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
@@ -279,7 +279,7 @@ func (observedEvidenceDenialProvider) Features(context.Context) (resourcev2.Feat
 func TestObservedSearchOpenDenialBeforeViewAttaches(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _ := newTestControllerWithEmitter(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		opened := make(chan struct{})
@@ -317,7 +317,7 @@ func TestObservedSearchReclaimedLiveCoveragePersists(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, donor := sourceTestFixture(t)
 		peer := admittedReadTarget(t, ctrl, "p1", "peer", donor.Target.Type)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, donor)
@@ -379,7 +379,7 @@ func TestObservedSearchRetirementFencesInflightPages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctrl, _, provider, target := sourceTestFixture(t)
-				owner := invocation.NewScope(invocation.TrustedUI)
+				owner := invocation.NewScope(invocation.KindWindow)
 				ctx := owner.Context(t.Context())
 				service := NewObservedResourceSearch(ctrl, owner)
 				cart := sourceTestRecord(target.Target, "Cart", "same-object")
@@ -448,7 +448,7 @@ func TestObservedSearchDelayedDenialUsesExactOwnerScope(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctrl, _, provider, base := sourceTestFixture(t, observedEvidenceScopedCatalog)
-				owner := invocation.NewScope(invocation.TrustedUI)
+				owner := invocation.NewScope(invocation.KindWindow)
 				ctx := owner.Context(t.Context())
 				service := NewObservedResourceSearch(ctrl, owner)
 				target := observedEvidenceNamespace(ctx, t, ctrl, base, "dev")
@@ -457,7 +457,7 @@ func TestObservedSearchDelayedDenialUsesExactOwnerScope(t *testing.T) {
 				case "other-query":
 					nextTarget = observedEvidenceNamespace(ctx, t, ctrl, base, "stage")
 				case "other-window":
-					nextOwner = invocation.NewScope(invocation.TrustedUI)
+					nextOwner = invocation.NewScope(invocation.KindWindow)
 				}
 				next := NewObservedResourceSearch(ctrl, nextOwner)
 				entered, release := make(chan struct{}), make(chan struct{})
@@ -525,7 +525,7 @@ func observedEvidenceReplace(stream *scriptedSourceStream, previous, current res
 func TestObservedSearchJournalsDeletionInReplacementFrame(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
@@ -566,7 +566,7 @@ func TestObservedSearchJournalsDeletionInReplacementFrame(t *testing.T) {
 func TestObservedSearchRemovesReplacementWithoutPublishingFromGraph(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		view, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)

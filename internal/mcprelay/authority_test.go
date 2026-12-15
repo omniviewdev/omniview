@@ -330,7 +330,13 @@ func TestAuthorityBindsImmutableArgumentsAndActualCustomTarget(t *testing.T) {
 	args[0] = '['
 	payload := a.confirmation(bound, true)
 	require.Equal(t, `{"n":9007199254740993}`, payload.ArgumentsJSON)
-	require.Equal(t, "external-agent", payload.Origin)
+	require.Equal(t, "agent", payload.Kind)
+	wire, err := json.Marshal(payload)
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(wire, &fields))
+	require.Equal(t, "agent", fields["kind"], "the consent window reads the caller's kind under this key, with these values")
+	require.NotContains(t, fields, "origin")
 	require.NotEmpty(t, payload.CredentialID)
 	require.NotEmpty(t, payload.SessionID)
 	boundary := invocation.NewBoundary(a)
@@ -363,17 +369,17 @@ func TestAuthorityMissingCatalogAndForgedScopeFailClosed(t *testing.T) {
 	unknown.Name = "absent"
 	_, err := a.Bind(ctx, unknown, "", []byte(`{}`))
 	require.Error(t, err)
-	forged := invocation.NewScope(invocation.ExternalAgent).Context(context.Background())
+	forged := invocation.NewScope(invocation.KindAgent).Context(context.Background())
 	_, err = invocation.NewBoundary(a).Admit(forged, "tools.call", invocation.Target{Provider: tool.PluginID, Action: tool.Name})
 	require.Error(t, err)
 	_, err = invocation.NewBoundary(nil).Admit(forged, "tools.call", invocation.Target{Provider: tool.PluginID, Action: tool.Name})
 	require.Error(t, err)
 }
 
-func TestAuthorityNativeOriginsRemainNative(t *testing.T) {
+func TestAuthorityNativeKindsRemainNative(t *testing.T) {
 	a := NewAuthority()
-	for _, origin := range []invocation.Origin{invocation.Host, invocation.TrustedUI} {
-		_, err := invocation.NewBoundary(a).Admit(invocation.NewScope(origin).Context(context.Background()), "resource.StartConnection", invocation.Target{Provider: "plugin"})
+	for _, kind := range []invocation.Kind{invocation.KindHost, invocation.KindWindow} {
+		_, err := invocation.NewBoundary(a).Admit(invocation.NewScope(kind).Context(context.Background()), "resource.StartConnection", invocation.Target{Provider: "plugin"})
 		require.NoError(t, err)
 	}
 }

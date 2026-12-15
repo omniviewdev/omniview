@@ -30,7 +30,7 @@ func TestObservedSearchOmittedLiveScopeStaysLimited(t *testing.T) {
 				return catalog, err
 			}
 		})
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		inNamespace := func(namespace string) ResolvedTarget {
@@ -78,7 +78,7 @@ func TestObservedSearchOmittedLiveScopeStaysLimited(t *testing.T) {
 func TestObservedSearchResumedWatchKeepsFiniteFallback(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		cart := sourceTestRecord(target.Target, "cart-7", "uid-7")

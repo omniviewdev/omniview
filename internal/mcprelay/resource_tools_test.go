@@ -264,7 +264,7 @@ func TestResolvedDeleteRejectsRetainedCatalogAfterABA(t *testing.T) {
 func testResolvedDeleteABA(t *testing.T, change func(*generatedNativeSource)) {
 	t.Helper()
 	ctrl, source := generatedController(t)
-	ctx := invocation.NewScope(invocation.ExternalAgent).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindAgent).Context(t.Context())
 	const plugin, connection = "fixture", "route-b"
 	routes := []ResourceRoute{{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}}}
 	catalog, err := BuildResourceCatalog(ctx, ctrl, routes)
@@ -319,7 +319,7 @@ func TestMutationReplyRetiredAfterDispatchIsUnobserved(t *testing.T) {
 		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(rebindErr), "the observation retires the old binding")
 	}
 
-	ctx := invocation.NewScope(invocation.ExternalAgent).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindAgent).Context(t.Context())
 	result, err := DispatchResource(ctx, ctrl, tool, args)
 	require.Nil(t, result)
 	require.Equal(t, 1, source.mutations, "the provider ran but its reply was fenced")
@@ -658,7 +658,7 @@ func TestRetainedResourceActionRejectsDescriptorABA(t *testing.T) {
 		require.NoError(t, err)
 		return findGenerated(t, catalog, route.Route.Connection, opResourceAction)
 	}
-	caller := invocation.NewScope(invocation.ExternalAgent).Context(t.Context())
+	caller := invocation.NewScope(invocation.KindAgent).Context(t.Context())
 	original := project(caller)
 	observer := invocation.HostContext(t.Context())
 	source.actionDescriptors[0].Label = "Changed"

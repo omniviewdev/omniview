@@ -27,7 +27,7 @@ func TestEstateInventoryColdCursorTracksDiscoveredLayout(t *testing.T) {
 		return nil, resourcev2.NewError("UNSUPPORTED", "No discovery for this dimension.")
 	}
 	estateTestStart(t, ctrl, "route")
-	batch := coldInventoryTestBatch(t, ctrl, invocation.NewScope(invocation.TrustedUI), 1)
+	batch := coldInventoryTestBatch(t, ctrl, invocation.NewScope(invocation.KindWindow), 1)
 	next := func(want resourcev2.QueryScope) {
 		t.Helper()
 		plan, err := ctrl.planEstateInventory(batch.ctx, batch)
@@ -89,7 +89,7 @@ func testEstateInventoryColdNarrowScan(t *testing.T, scenario estateInventoryCol
 		return estateTestPage(req, id, nil), nil
 	}
 	estateTestStart(t, ctrl, "route")
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	batch := coldInventoryTestBatch(t, ctrl, owner, scenario.budget)
 	inv := &EstateInventory{ctrl: ctrl, options: normalizedEstateInventoryOptions(nil)}
 	// A one-slot plan leaves the failed broad scope registered before planning the narrow scope.

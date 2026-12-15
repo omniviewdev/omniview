@@ -69,7 +69,7 @@ func (c *controller) operationGenerationExpected(ctx context.Context, pluginID s
 	stop := context.AfterFunc(generation.ctx, cancel)
 	c.pluginsMu.RUnlock()
 	request, _ := invocation.FromContext(ctx)
-	operationCtx = resourcev2.WithSession(operationCtx, resourcev2.Session{Connection: connectionForRoute(route), RequestID: request.ID(), RequesterID: string(request.Principal().Origin()), PluginID: pluginID})
+	operationCtx = resourcev2.WithSession(operationCtx, resourcev2.Session{Connection: connectionForRoute(route), PluginConfig: nil, RequestID: request.ID(), RequesterID: string(request.Principal().Kind()), PluginID: pluginID, Values: nil})
 	operationCtx = context.WithValue(operationCtx, sourceEpochKey{}, epoch)
 	cleanup := func() { stop(); cancel() }
 	if err := operationCtx.Err(); err != nil {
@@ -568,7 +568,10 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		return _result, resourcev2.NewError("UNSUPPORTED", "Mutation is not supported.")
 	}
 	invoked, _ := invocation.FromContext(ctx)
-	human := invoked.Principal().Origin() == invocation.TrustedUI
+	human, err := mutationCaller(invoked.Principal().Kind())
+	if err != nil {
+		return _result, err
+	}
 	needsConsent := human && actions.MutationRequiresConfirmation(request.Operation)
 	source := actionCatalogSource{ctrl: c, plugin: pluginID, route: request.Route, provider: provider, admission: captureCatalogAdmission(ctx, generation)}
 	var stamp actions.Stamp
@@ -597,6 +600,20 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		actions.BindDeleteResultReference(ctx, consent, result.Reference)
 	}
 	return result, err
+}
+
+// mutationCaller says whether a mutation is a person's, held to the consent and the recheck of a window. The host's own
+// mutations and an agent's, which the relay has already asked about and authorized, are not. A caller of any other kind has
+// no rule here and is refused, not let through as the host is.
+func mutationCaller(kind invocation.Kind) (bool, error) {
+	switch kind {
+	case invocation.KindWindow:
+		return true, nil
+	case invocation.KindHost, invocation.KindAgent:
+		return false, nil
+	case invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAutomation:
+	}
+	return false, resourcev2.NewError("FORBIDDEN", "Human confirmation requires an admitted window.")
 }
 
 func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {

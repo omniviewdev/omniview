@@ -333,7 +333,7 @@ func TestStreamAction_OrdersOwnerSnapshotsAndEmitsOnlyNotifications(t *testing.T
 					return nil
 				},
 			})
-			owner := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+			owner := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 			id, err := ctrl.StreamAction(owner, "p1", admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart"))
 			require.NoError(t, err)
 			key := "action/stream/" + id
@@ -370,7 +370,7 @@ func TestStreamAction_OrdersOwnerSnapshotsAndEmitsOnlyNotifications(t *testing.T
 			assert.True(t, complete.Terminal)
 			assert.Len(t, emitter.EventsWithKey(key), 2)
 
-			foreign := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+			foreign := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 			unavailable, err := ctrl.AttachStreamAction(foreign, id)
 			require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 			require.Zero(t, unavailable, "a foreign owner must not receive even a partial snapshot")

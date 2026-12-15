@@ -108,7 +108,7 @@ func actionWarmupFromContext(ctx context.Context) (*actionWarmupSeed, invocation
 // route. Each type still passes Hub.GetActions admission for the same caller.
 func (c *controller) warmActionCatalog(ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, set catalogAuthoritySet, changed bool) {
 	req, ok := invocation.FromContext(ctx)
-	if !ok || req.Principal().Origin() != invocation.Host || !req.OwnedBy(ctx) {
+	if !ok || req.Principal().Kind() != invocation.KindHost || !req.OwnedBy(ctx) {
 		return
 	}
 	if _, retained := ctx.Value(observationKey{}).(Observation); retained {

@@ -66,8 +66,11 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: input.Route.Connection, Resource: nil},
 		Severity:     "",
 	}
+	if err := requireRuledCaller(ctx); err != nil {
+		return nil, err
+	}
 	caller, ok := invocation.FromContext(ctx)
-	user := ok && caller.OwnedBy(ctx) && caller.Principal().Origin() == invocation.TrustedUI
+	user := ok && caller.OwnedBy(ctx) && caller.Principal().Kind() == invocation.KindWindow
 	retryOf := retryAction(ctx)
 	var started sdkactivity.Record
 	var err error
@@ -128,7 +131,7 @@ func (r *nativeRecorder) beginUserAttempt(owner string, spec sdkactivity.Spec, i
 
 func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, requests []resourcev2.ActionRequest, cancel func() error) (_ Recording, _ []Recording, retErr error) {
 	caller, ok := invocation.FromContext(ctx)
-	if !ok || !caller.OwnedBy(ctx) || caller.Principal().Origin() != invocation.TrustedUI {
+	if !ok || !caller.OwnedBy(ctx) || caller.Principal().Kind() != invocation.KindWindow {
 		return nil, nil, resourcev2.NewError("FORBIDDEN", "An admitted local caller is required to record a batch.")
 	}
 	if len(requests) == 0 {

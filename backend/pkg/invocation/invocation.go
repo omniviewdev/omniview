@@ -11,44 +11,106 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
-type Origin string
+// Kind says what a caller is: the host itself, a window of the host, the UI of a plugin, the backend of a plugin, an
+// agent session or an automation. A kind is a fact about the caller; by itself it grants nothing and refuses nothing.
+type Kind string
 
 const (
-	Host          Origin = "host"
-	TrustedUI     Origin = "trusted-ui"
-	ExternalAgent Origin = "external-agent"
+	// KindHost is the host's own lifecycle and service calls.
+	KindHost Kind = "host"
+	// KindWindow is a window of the host, native or a browser page.
+	KindWindow Kind = "window"
+	// KindPluginUI is the UI of a plugin, mounted in a window of the host.
+	KindPluginUI Kind = "plugin-ui"
+	// KindPlugin is the backend of a plugin.
+	KindPlugin Kind = "plugin"
+	// KindAgent is an agent session of the MCP relay.
+	KindAgent Kind = "agent"
+	// KindAutomation is a run that a standing grant starts. It has no constructor until action phase P11 adds one.
+	KindAutomation Kind = "automation"
 )
+
+// Valid reports whether k is one of the six kinds.
+func (k Kind) Valid() bool {
+	switch k {
+	case KindHost, KindWindow, KindPluginUI, KindPlugin, KindAgent, KindAutomation:
+		return true
+	}
+	return false
+}
 
 type principalKey struct{}
 type requestKey struct{}
 
 // Principal can only be issued by native host code. Initial generation reserves
 // an ownership slot; it does not implement revocation or policy change detection.
+// Its fields are facts about the caller: the kind, and the window, plugin and
+// session that the kind has. It stays comparable, as OwnedBy compares with ==.
 type Principal struct {
 	owner      string
-	origin     Origin
+	kind       Kind
 	generation string
 	window     *windowLifetime
+	plugin     string
+	session    string
 }
 
 func (p Principal) Owner() string      { return p.owner }
-func (p Principal) Origin() Origin     { return p.origin }
+func (p Principal) Kind() Kind         { return p.kind }
 func (p Principal) Generation() string { return p.generation }
+
+// Plugin is the plugin of a plugin-ui or a plugin principal, and empty for every other kind.
+func (p Principal) Plugin() string { return p.plugin }
+
+// Session is the session of an agent principal, and empty for every other kind.
+func (p Principal) Session() string { return p.session }
 
 type Scope struct{ principal Principal }
 
-func NewScope(origin Origin) *Scope {
-	if origin != Host && origin != TrustedUI && origin != ExternalAgent {
-		panic("invalid host invocation origin")
+// NewScope is the one primitive that issues a scope. It carries no fact beyond the kind, so a kind that has facts is
+// issued by its own constructor: ForWindow, ForPluginUI, ForPlugin or ForAgent. It panics for a kind that is not valid
+// and for KindAutomation, which has no constructor until action phase P11 adds ForAutomation.
+func NewScope(kind Kind) *Scope {
+	if !kind.Valid() || kind == KindAutomation {
+		panic("invalid host invocation kind")
 	}
-	return &Scope{principal: Principal{owner: uuid.NewString(), origin: origin, generation: "initial", window: nil}}
+	return &Scope{principal: Principal{owner: uuid.NewString(), kind: kind, generation: "initial", window: nil, plugin: "", session: ""}}
 }
+
+// ForPluginUI issues the principal of a plugin's UI that is mounted in window, a principal of KindWindow that has a
+// lifetime. The UI shares that lifetime, so a call of the UI ends with the window. It panics for any other principal: a
+// UI with no lifetime to share would outlive its window.
+func ForPluginUI(plugin string, window Principal) *Scope {
+	if window.kind != KindWindow || window.window == nil {
+		panic("invalid host invocation window")
+	}
+	scope := NewScope(KindPluginUI)
+	scope.principal.plugin = plugin
+	scope.principal.window = window.window
+	return scope
+}
+
+// ForPlugin issues the principal of a plugin's backend.
+func ForPlugin(plugin string) *Scope {
+	scope := NewScope(KindPlugin)
+	scope.principal.plugin = plugin
+	return scope
+}
+
+// ForAgent issues the principal of an agent session.
+func ForAgent(session string) *Scope {
+	scope := NewScope(KindAgent)
+	scope.principal.session = session
+	return scope
+}
+
 func (s *Scope) Principal() Principal { return s.principal }
 func (s *Scope) Context(ctx context.Context) context.Context {
 	return context.WithValue(ctx, principalKey{}, s.principal)
 }
 
-var hostScope = NewScope(Host)
+//nolint:gochecknoglobals // The one scope of the host's own calls, made once per process.
+var hostScope = NewScope(KindHost)
 
 // HostContext is native lifecycle/service provenance, never a frontend binding.
 func HostContext(ctx context.Context) context.Context { return hostScope.Context(ctx) }
@@ -106,7 +168,7 @@ type Boundary struct{ authorizer Authorizer }
 // cannot certify absence; the native owner must independently prove its rights.
 func (b *Boundary) CoversResourceGets(ctx context.Context, target Target) bool {
 	request, ok := FromContext(ctx)
-	if !ok || ctx.Err() != nil || request.boundary != b || !request.OwnedBy(ctx) || request.principal.origin != TrustedUI ||
+	if !ok || ctx.Err() != nil || request.boundary != b || !request.OwnedBy(ctx) || request.principal.kind != KindWindow ||
 		target.Provider == "" || target.Connection == "" || target.ResourceType == "" || target.Object != "" ||
 		target.Provider != request.target.Provider || target.Connection != request.target.Connection {
 		return false
@@ -162,16 +224,16 @@ func (b *Boundary) Admit(ctx context.Context, operation string, target Target) (
 		// A retryable transport refusal is not a permission refusal.
 		return ctx, apperror.ForResource(refusal, requestID)
 	}
-	if !ok || principal.owner == "" || (principal.origin != Host && principal.origin != TrustedUI && principal.origin != ExternalAgent) {
+	if !ok || principal.owner == "" || !principal.kind.Valid() {
 		return ctx, apperror.ForResource(apperror.Forbidden("Access denied", "This operation requires a host-issued invocation."), requestID)
 	}
 	if operation == "" {
 		return ctx, apperror.ForResource(apperror.New(apperror.TypeValidation, 400, "Invalid request", "An operation is required."), requestID)
 	}
 	target = target.clone()
-	// External callers always require the host's authorizer. A missing policy
-	// dependency must not turn an authenticated credential into unrestricted access.
-	if principal.origin == ExternalAgent && (b == nil || b.authorizer == nil) {
+	// Every caller but the host and its windows requires the host's authorizer. A missing
+	// policy dependency must not turn an authenticated credential into unrestricted access.
+	if principal.kind != KindHost && principal.kind != KindWindow && (b == nil || b.authorizer == nil) {
 		return ctx, apperror.ForResource(apperror.Forbidden("Access denied", "External operations require host authorization."), requestID)
 	}
 	if b != nil && b.authorizer != nil {

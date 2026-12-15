@@ -86,7 +86,7 @@ func TestAPersonChoosesToRemoveOrToKeepTheOlderDetailsOfTheTypesTheyWereToldOf(t
 }
 
 func TestOnlyAWindowOfTheHostMayListOrChooseAboutOlderDetails(t *testing.T) {
-	for name, realm := range map[string]invocation.ContextScope{"a caller that is not a window": invocation.NewScope(invocation.Host), "a window of the host": invocation.NewScope(invocation.TrustedUI)} {
+	for name, realm := range map[string]invocation.ContextScope{"a caller that is not a window": invocation.NewScope(invocation.KindHost), "a window of the host": invocation.NewScope(invocation.KindWindow)} {
 		rig := newRemovalRig(t, appstate.NewTestService(t).RootDir(), maintenanceNow(), realm)
 		rig.ask("secrets")
 		allowed := name == "a window of the host"

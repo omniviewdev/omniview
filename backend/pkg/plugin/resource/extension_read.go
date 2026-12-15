@@ -110,7 +110,7 @@ func (s *ExtensionReadService) ReadRelatedV1(ctx context.Context, encoded string
 	}
 	ctx, err := s.boundary.Admit(scope.Context(ctx), "resource.ReadRelatedV1", referenceTarget(owner, resourcev2.AccessRoute{Connection: req.Root.Connection}, req.Root.Reference))
 	actor, admitted := invocation.FromContext(ctx)
-	if err != nil || !admitted || actor.Principal().Origin() != invocation.TrustedUI || !actor.OwnedBy(ctx) {
+	if err != nil || !admitted || actor.Principal().Kind() != invocation.KindWindow || !actor.OwnedBy(ctx) {
 		return unavailable
 	}
 	return s.inLane(ctx, window, scope, req.Binding, func(ctx context.Context) ExtensionReadResult {
@@ -300,7 +300,7 @@ func relatedReadRequester(ctx context.Context) (context.Context, bool) {
 		return ctx, false
 	}
 	// The connection determines native credentials. The private requester on
-	// this RPC is the actual caller, not the shared "trusted-ui" origin class.
+	// this RPC is the actual caller, not the shared "window" kind.
 	session.RequesterID = actor.Principal().Owner()
 	return resourcev2.WithSession(ctx, session), true
 }

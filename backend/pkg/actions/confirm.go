@@ -34,7 +34,7 @@ type Confirmation struct {
 	// ArgumentsJSON stays text so JavaScript cannot round numbers before display.
 	ArgumentsJSON    string            `json:"argumentsJSON"`
 	RequestedAt      time.Time         `json:"requestedAt"`
-	Origin           string            `json:"origin"`
+	Kind             string            `json:"kind"`
 	CredentialID     string            `json:"credentialID"`
 	SessionID        string            `json:"sessionID"`
 	InvocationID     string            `json:"invocationID"`

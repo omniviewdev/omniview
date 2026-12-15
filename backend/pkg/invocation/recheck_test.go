@@ -12,7 +12,7 @@ import (
 )
 
 func TestRecheckUsesExactTypeTargetAndOriginalPrincipal(t *testing.T) {
-	owner := NewScope(TrustedUI)
+	owner := NewScope(KindWindow)
 	scope := map[string]string{"query-scope": `[{"dimension":"namespace","match":"oneOf","values":["selected"]}]`}
 	target := Target{Provider: "plugin", Connection: "route", ResourceType: "objects", Object: "", Action: "apply", Scope: scope}
 	var attempts int
@@ -31,7 +31,7 @@ func TestRecheckUsesExactTypeTargetAndOriginalPrincipal(t *testing.T) {
 	require.NoError(t, err)
 	request, ok := FromContext(ctx)
 	require.True(t, ok)
-	require.Error(t, Recheck(NewScope(TrustedUI).Context(ctx)))
+	require.Error(t, Recheck(NewScope(KindWindow).Context(ctx)))
 	require.Equal(t, 1, attempts)
 	require.Error(t, Recheck(ctx))
 	require.Equal(t, 2, attempts)

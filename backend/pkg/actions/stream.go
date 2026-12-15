@@ -67,8 +67,8 @@ func (h *Hub) streamAction(ctx context.Context, pluginID string, input resourcev
 }
 
 func (h *Hub) openResolvedStream(ctx context.Context, pluginID string, input resourcev2.ActionRequest, observer func(ActionSnapshot)) (string, error) {
-	request, _ := invocation.FromContext(ctx)
-	if request.Principal().Origin() == invocation.ExternalAgent {
+	request, admitted := invocation.FromContext(ctx)
+	if admitted && !localKind(request.Principal().Kind()) {
 		return "", resourcev2.NewError("UNSUPPORTED", "External resource actions must be unary.")
 	}
 	streaming := true
@@ -214,7 +214,7 @@ func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.R
 		return
 	}
 	principal := caller.Principal()
-	if principal.Origin() != invocation.TrustedUI || !caller.OwnedBy(ctx) || principal.WindowLifetime().Done() == nil {
+	if principal.Kind() != invocation.KindWindow || !caller.OwnedBy(ctx) || principal.WindowLifetime().Done() == nil {
 		return
 	}
 	if err := r.service.RegisterUserActionStop(r.owner, r.id, caller, func() error {

@@ -365,7 +365,7 @@ func TestSourceReadAuthorityEndsPinnedViewAndSubscription(t *testing.T) {
 
 func checkPinnedNativeReadRetirement(t *testing.T, revoked bool) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(invocation.NewScope(invocation.TrustedUI).Context(context.Background()), 3*time.Second)
+	ctx, cancel := context.WithTimeout(invocation.NewScope(invocation.KindWindow).Context(context.Background()), 3*time.Second)
 	defer cancel()
 	ctrl, _, provider, target := sourceTestFixture(t)
 	interest := acquireNativeRead(ctx, t, ctrl, target, "ifSupported")

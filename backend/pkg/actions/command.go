@@ -97,7 +97,7 @@ func (h *Hub) confirmAdmittedCommand(
 ) (bool, error) {
 	request, _ := invocation.FromContext(ctx)
 	principal := request.Principal()
-	if principal.Origin() != invocation.TrustedUI || !request.OwnedBy(ctx) || windows.WindowRealm == nil || !windows.CallerCurrent(ctx, principal) {
+	if principal.Kind() != invocation.KindWindow || !request.OwnedBy(ctx) || windows.WindowRealm == nil || !windows.CallerCurrent(ctx, principal) {
 		return false, resourcev2.NewError(actionForbiddenCode, "Extension commands require their authenticated window.")
 	}
 	if !input.own(target.Provider) {

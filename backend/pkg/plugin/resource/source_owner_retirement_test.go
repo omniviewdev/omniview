@@ -12,8 +12,8 @@ import (
 
 func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
-	owner := invocation.NewScope(invocation.TrustedUI)
-	other := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
+	other := invocation.NewScope(invocation.KindWindow)
 	ctx, cancel := context.WithCancel(owner.Context(context.Background()))
 	defer cancel()
 	otherCtx := other.Context(context.Background())
@@ -100,7 +100,7 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 
 func TestSourceOwnerRetirementReclaimsBoundedViewSlots(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(context.Background())
 	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
 	for range maxSourceViews {
@@ -120,7 +120,7 @@ func TestSourceOwnerRetirementReclaimsBoundedViewSlots(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("retired owner stream still open")
 	}
-	other := invocation.NewScope(invocation.TrustedUI)
+	other := invocation.NewScope(invocation.KindWindow)
 	_, err = ctrl.OpenSourceView(other.Context(context.Background()), "p1", request)
 	require.NoError(t, err, "native retirement must reclaim slots without browser cleanup")
 	_ = sourceNextOpen(t, provider)
@@ -129,7 +129,7 @@ func TestSourceOwnerRetirementReclaimsBoundedViewSlots(t *testing.T) {
 
 func TestSourceOwnerRetirementFencesReservedSession(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx, err := ctrl.admit(owner.Context(context.Background()), "resource.OpenSourceView", readTarget("p1", target.Target))
 	require.NoError(t, err)
 	interest, err := ctrl.sources.acquire(ctx, "p1", target.Target, "ifSupported")

@@ -186,7 +186,7 @@ func (s *Service) RegisterUserActionStop(owner, id string, caller invocation.Req
 	principal := caller.Principal()
 	lifetime := principal.WindowLifetime()
 	if stop == nil || caller.ID() == "" || caller.Operation() != "resource.StreamAction" ||
-		principal.Origin() != invocation.TrustedUI || lifetime.Done() == nil {
+		principal.Kind() != invocation.KindWindow || lifetime.Done() == nil {
 		return errCancellationUnavailable
 	}
 	target := caller.Target()
@@ -218,7 +218,7 @@ func (s *Service) BeginUserActionBatch(owner string, parent sdk.Spec, children [
 // same authenticated window principal that admitted the batch.
 func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.Request, parent sdk.Spec, children []sdk.Spec, cancel func() error) (sdk.Record, []sdk.Record, error) {
 	principal := caller.Principal()
-	if caller.ID() == "" || principal.Origin() != invocation.TrustedUI || principal.WindowLifetime().Err() != nil {
+	if caller.ID() == "" || principal.Kind() != invocation.KindWindow || principal.WindowLifetime().Err() != nil {
 		return sdk.Record{}, nil, errors.New("authenticated batch caller unavailable")
 	}
 	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal, actionState: ""})

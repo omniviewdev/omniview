@@ -41,7 +41,7 @@ func TestObservedSearchRejectsUnopenableHits(t *testing.T) {
 					}
 				}
 			})
-			owner := invocation.NewScope(invocation.TrustedUI)
+			owner := invocation.NewScope(invocation.KindWindow)
 			service := NewObservedResourceSearch(ctrl, owner)
 			record := sourceTestRecord(target.Target, "Cart", tc.incarnation)
 			observeActivationRecord(t, ctrl, provider, owner, target, record)
@@ -64,7 +64,7 @@ func TestObservedSearchRejectsUnopenableHits(t *testing.T) {
 func TestObservedSearchNotFoundKeepsOnlyRefreshedClaim(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		service := NewObservedResourceSearch(ctrl, owner)
 		cart := sourceTestRecord(target.Target, "Cart", "uid-1")
 		observeActivationRecord(t, ctrl, provider, owner, target, cart)
@@ -90,9 +90,9 @@ func TestObservedSearchNotFoundKeepsOnlyRefreshedClaim(t *testing.T) {
 
 func TestObservedSearchDelayedStoppedGetKeepsOtherWindowObservations(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
-	observer := invocation.NewScope(invocation.TrustedUI)
+	observer := invocation.NewScope(invocation.KindWindow)
 	otherWindow := NewObservedResourceSearch(ctrl, observer)
 	observeActivationRecord(t, ctrl, provider, owner, target, sourceTestRecord(target.Target, "Cart", "uid-1"))
 	hits := searchObserved(t, service, "cart", ObservedResourceScope{}).Hits
@@ -119,7 +119,7 @@ func TestObservedSearchPreservesCatalogKindLabelThroughActivation(t *testing.T) 
 			return catalog, err
 		}
 	})
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	record := sourceTestRecord(target.Target, "Cart", "uid-1")
 	observeActivationRecord(t, ctrl, provider, owner, target, record)

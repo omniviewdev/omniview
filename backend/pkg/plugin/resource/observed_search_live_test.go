@@ -15,7 +15,7 @@ import (
 func TestObservedSearchLiveMembershipExpiresOnlyAfterLastViewCloses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
@@ -80,7 +80,7 @@ func TestObservedSearchKeepsIndependentLiveProofWhenOneWatchCloses(t *testing.T)
 				return catalog, err
 			}
 		})
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		one, err := ctrl.ResolveTarget(ctx, "p1", ResolveTargetRequest{
@@ -132,7 +132,7 @@ func TestObservedSearchKeepsIndependentLiveProofWhenOneWatchCloses(t *testing.T)
 func TestObservedSearchBatchedRemovalsInvalidateFiniteObservation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		record := sourceTestRecord(target.Target, "Cart", "uid-1")

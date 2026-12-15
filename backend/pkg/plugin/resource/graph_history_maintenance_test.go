@@ -157,7 +157,7 @@ func newMaintenanceRig(t *testing.T, settings maintenanceSettings, realm invocat
 }
 
 func TestGraphHistoryDeletesWhatIsPastTheRetentionInPacedSteps(t *testing.T) {
-	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindWindow))
 	rig.backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}
 	rig.backend.script = []graphhistory.ExpireResult{{Removed: 1000, More: true}, {Removed: 1000, More: true}, {Removed: 40, More: false}}
 	go func() {
@@ -182,7 +182,7 @@ func TestGraphHistoryDeletesWhatIsPastTheRetentionInPacedSteps(t *testing.T) {
 }
 
 func TestGraphHistoryDeletesTheOldestPartOfAHistoryThatIsOverItsSizeLimit(t *testing.T) {
-	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 365, maxSize: 1 << 20}, invocation.NewScope(invocation.TrustedUI))
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 365, maxSize: 1 << 20}, invocation.NewScope(invocation.KindWindow))
 	start := maintenanceNow().AddDate(0, 0, -80)
 	rig.backend.usage = graphhistory.Usage{UsedBytes: 2 << 20, HistoryStart: graphhistory.InstantOf(start)}
 
@@ -192,7 +192,7 @@ func TestGraphHistoryDeletesTheOldestPartOfAHistoryThatIsOverItsSizeLimit(t *tes
 	assert.Equal(t, graphhistory.InstantOf(start.Add(maintenanceNow().Sub(start)/graphHistoryTrimShare)), rig.backend.requests[0].Horizon,
 		"the oldest eighth goes, though it is newer than the retention")
 
-	young := newMaintenanceRig(t, maintenanceSettings{retentionDays: 365, maxSize: 1 << 20}, invocation.NewScope(invocation.TrustedUI))
+	young := newMaintenanceRig(t, maintenanceSettings{retentionDays: 365, maxSize: 1 << 20}, invocation.NewScope(invocation.KindWindow))
 	young.backend.usage = graphhistory.Usage{UsedBytes: 2 << 20, HistoryStart: graphhistory.InstantOf(maintenanceNow().Add(-30 * time.Minute))}
 	young.service.trim(context.Background())
 	require.Len(t, young.backend.requests, 1)
@@ -212,7 +212,7 @@ func TestGraphHistoryTrimsAHistoryYoungerThanItsRetentionFromItsFirstWrite(t *te
 		return value
 	}
 
-	over := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 20}, invocation.NewScope(invocation.TrustedUI))
+	over := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 20}, invocation.NewScope(invocation.KindWindow))
 	over.backend.usage = graphhistory.Usage{UsedBytes: 2 << 20, HistoryStart: graphhistory.InstantOf(first)}
 	over.service.trim(context.Background())
 	require.Len(t, over.backend.requests, 1)
@@ -220,14 +220,14 @@ func TestGraphHistoryTrimsAHistoryYoungerThanItsRetentionFromItsFirstWrite(t *te
 	assert.Equal(t, graphhistory.InstantOf(first.Add(now.Sub(first)/graphHistoryTrimShare)), horizon, "the oldest eighth of what is recorded goes, reckoned from the first write")
 	assert.Greater(t, micros(horizon), micros(graphhistory.InstantOf(first)), "so the horizon reaches into what was recorded")
 
-	within := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	within := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindWindow))
 	within.backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: graphhistory.InstantOf(first)}
 	within.service.trim(context.Background())
 	require.Len(t, within.backend.requests, 1)
 	assert.Equal(t, graphhistory.InstantOf(retention), within.backend.requests[0].Horizon, "a history within its size is kept for the retention, which here is all of it")
 	assert.Less(t, micros(within.backend.requests[0].Horizon), micros(graphhistory.InstantOf(first)), "the history is asked all the same, and a horizon before its first write moves no start")
 
-	empty := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 20}, invocation.NewScope(invocation.TrustedUI))
+	empty := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 20}, invocation.NewScope(invocation.KindWindow))
 	empty.backend.usage = graphhistory.Usage{UsedBytes: 2 << 20, HistoryStart: ""}
 	empty.service.trim(context.Background())
 	require.Len(t, empty.backend.requests, 1)
@@ -237,7 +237,7 @@ func TestGraphHistoryTrimsAHistoryYoungerThanItsRetentionFromItsFirstWrite(t *te
 // Removing a connection ends what its history covers and deletes none of it, and the last state seen of what it recorded does not expire: that the retention
 // has deleted everything that ended before the removal does not say that nothing of the connection is left, so it stays listed under its name.
 func TestARemovedConnectionStaysListedWithItsNameWhenTheRetentionHasDeletedWhatEndedBeforeItsRemoval(t *testing.T) {
-	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindWindow))
 	details := NewGraphHistoryDetailsRecord(nil, logging.NewNop())
 	rig.ingest.details = details
 	now := maintenanceNow()
@@ -256,7 +256,7 @@ func TestARemovedConnectionStaysListedWithItsNameWhenTheRetentionHasDeletedWhatE
 }
 
 func TestGraphHistoryLetsTheSinkRecordAgainAfterItFreedRoom(t *testing.T) {
-	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindWindow))
 	rig.backend.usage = graphhistory.Usage{UsedBytes: 1, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}
 	rig.backend.script = []graphhistory.ExpireResult{{Removed: 10, More: false}}
 
@@ -270,7 +270,7 @@ func TestGraphHistoryLetsTheSinkRecordAgainAfterItFreedRoom(t *testing.T) {
 }
 
 func TestGraphHistoryLoopLooksOnTheClockAndNotBackToBack(t *testing.T) {
-	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindWindow))
 	rig.backend.usage = graphhistory.Usage{UsedBytes: 1, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}
 	require.NoError(t, rig.service.ServiceStartup(context.Background(), application.ServiceOptions{}))
 
@@ -286,7 +286,7 @@ func TestGraphHistoryLoopLooksOnTheClockAndNotBackToBack(t *testing.T) {
 }
 
 func TestGraphHistoryCompactsOnlyWhenAWindowAsks(t *testing.T) {
-	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindWindow))
 
 	require.NoError(t, rig.service.Compact(context.Background()))
 
@@ -294,14 +294,14 @@ func TestGraphHistoryCompactsOnlyWhenAWindowAsks(t *testing.T) {
 	assert.Equal(t, []string{"Compacting resource history"}, rig.activity.begun, "compaction is always in the activity list, as it holds writers off")
 	assert.Equal(t, []bool{true}, rig.activity.ended)
 
-	host := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.Host))
+	host := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindHost))
 	err := host.service.Compact(context.Background())
 	assert.Equal(t, "FORBIDDEN", codeOf(t, err), "a caller that is not a window of the host cannot compact")
 	assert.Empty(t, host.backend.called())
 }
 
 func TestGraphHistoryCompactionCostSaysWhatCompactingNeedsAndWhatTheDiskHas(t *testing.T) {
-	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindWindow))
 	// The space of the file that holds nothing is the history's own and reused by it: it is not the free space of the disk.
 	rig.backend.usage = graphhistory.Usage{FileBytes: 3_000, LogBytes: 500, UsedBytes: 2_000, FreeBytes: 1_000}
 	WithDiskSpace(func() (uint64, error) { return 10_000, nil })(rig.service)
@@ -315,7 +315,7 @@ func TestGraphHistoryCompactionCostSaysWhatCompactingNeedsAndWhatTheDiskHas(t *t
 }
 
 func TestGraphHistoryCompactionCostDoesNotGuessTheFreeSpaceOfADiskItCannotRead(t *testing.T) {
-	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindWindow))
 	rig.backend.usage = graphhistory.Usage{FileBytes: 3_000}
 
 	unwired, err := rig.service.CompactionCost(context.Background())
@@ -348,7 +348,7 @@ func TestGraphHistoryAnExpiryPassIsToldToTheWindowsAtItsStartAndAtItsEnd(t *test
 		"a pass whose first step only moved the start":    {[]graphhistory.ExpireResult{{HistoryStart: moved, Removed: 0, More: true}, {HistoryStart: moved, Removed: 500, More: false}}, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+			rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindWindow))
 			t.Cleanup(func() { _ = rig.ingest.Shutdown(context.Background()) })
 			rig.backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: began}
 			rig.backend.script = test.script
@@ -385,7 +385,7 @@ func TestGraphHistoryThatIsOffIsNotLookedAtByTheLoopAndIsLookedAtWhenItIsOn(t *t
 	backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}
 	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
 	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, settings, ingest, &activityRecord{}, logging.NewNop())
+		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, settings, ingest, &activityRecord{}, logging.NewNop())
 	service.clock = clock
 	service.startMaintenance()
 	t.Cleanup(service.stopMaintenance)
@@ -416,7 +416,7 @@ func TestGraphHistoryIsLookedAtAtOnceWhenItsSwitchIsTurnedBackOn(t *testing.T) {
 	backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}
 	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
 	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, settings, ingest, &activityRecord{}, logging.NewNop())
+		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, settings, ingest, &activityRecord{}, logging.NewNop())
 	service.clock = clock
 	service.startMaintenance()
 	t.Cleanup(service.stopMaintenance)

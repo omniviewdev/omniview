@@ -32,7 +32,7 @@ func admittedWindowOwner(t *testing.T, realm *WindowRealm, window application.Wi
 	require.NoError(t, err)
 	request, ok := FromContext(ctx)
 	require.True(t, ok)
-	require.Equal(t, TrustedUI, request.Principal().Origin())
+	require.Equal(t, KindWindow, request.Principal().Kind())
 	return request.Principal().Owner()
 }
 func TestWindowRealmSharesIdentityWithinWindowAndIsolatesWindows(t *testing.T) {
@@ -48,8 +48,8 @@ func TestWindowRealmSharesIdentityWithinWindowAndIsolatesWindows(t *testing.T) {
 func TestWindowRealmRejectsMissingWindowWithoutRetainingOtherGrant(t *testing.T) {
 	realm := NewWindowRealm(nil)
 	boundary := NewBoundary(AuthorizeFunc(func(Principal, string, Target) error { return nil }))
-	for _, origin := range []Origin{Host, TrustedUI, ExternalAgent} {
-		_, err := boundary.Admit(realm.Context(NewScope(origin).Context(context.Background())), "resource.OpenSourceView", Target{})
+	for _, kind := range []Kind{KindHost, KindWindow, KindAgent} {
+		_, err := boundary.Admit(realm.Context(NewScope(kind).Context(context.Background())), "resource.OpenSourceView", Target{})
 		require.Error(t, err)
 	}
 }

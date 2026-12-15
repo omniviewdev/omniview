@@ -38,7 +38,7 @@ func TestAgentActivityKeepsPreciseHubOutcomeInOneRow(t *testing.T) {
 			service := usePipelineGuardRecorder(t, hub)
 			provider.replyErr = tc.reply
 			input := pipelineGuardRequest(fixture)
-			ctx = invocation.NewScope(invocation.ExternalAgent).Context(ctx)
+			ctx = invocation.NewScope(invocation.KindAgent).Context(ctx)
 			ctx, run, err := NewAgentRecorder(service, nil).Begin(ctx, Confirmation{
 				PluginID: pipelineGuardPlugin, ConnectionID: input.Route.Connection,
 				SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite), Target: invocation.Target{Action: input.Action},
@@ -75,7 +75,7 @@ func TestAgentActivityRetainsPredispatchDenial(t *testing.T) {
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, policy)
 	service := usePipelineGuardRecorder(t, hub)
 	input := pipelineGuardRequest(fixture)
-	ctx = invocation.NewScope(invocation.ExternalAgent).Context(ctx)
+	ctx = invocation.NewScope(invocation.KindAgent).Context(ctx)
 	history := newTestRunHistory()
 	ctx, run, err := NewAgentRecorder(service, history).Begin(ctx, Confirmation{
 		PluginID: pipelineGuardPlugin, ConnectionID: input.Route.Connection,
@@ -221,7 +221,7 @@ func TestAgentFinishSurfacesCommitErrorFromHubObservation(t *testing.T) {
 func TestDenyRecordingKeepsHumanOutcomeAndPresentation(t *testing.T) {
 	service := newRecorderTestService(t)
 	presentation := recorderTestPresentation("alpha")
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	ctx, err := invocation.NewBoundary(nil).Admit(ctx, "resource.Action", invocation.Target{Provider: "alpha"})
 	require.NoError(t, err)
 	run, err := NewRecorder(service, nil, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &presentation, "")
