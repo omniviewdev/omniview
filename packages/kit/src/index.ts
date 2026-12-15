@@ -120,4 +120,5 @@ export * from './components/ViewFrame';
 export * from './components/WizardSteps';
 export * from './components/WorkspaceToolbar';
 export * from './shared';
+export * from './signals';
 export * from './theme';

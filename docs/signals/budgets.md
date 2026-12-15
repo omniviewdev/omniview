@@ -30,11 +30,11 @@ mean most are the ones that do not depend on timing: bytes, allocations, counts,
 
 | Plan row | Baseline today | Where it is measured |
 |----------|----------------|----------------------|
-| Go frame build and validate, 10,000-point series | **Not measurable**: no frame type exists (S1 builds it). | n/a |
-| Proto size, series | Legacy per-point wire size, 10,000 points: **19 B/point** with times on whole seconds and no labels, **24 B/point** with millisecond times, **67 B/point** with millisecond times and two labels on every point. Finite window series: 19 and 24 B/point. | `plugin-sdk` `pkg/v1/metric` `BenchmarkSeriesProto` (table "SDK series proto") |
+| Go frame build and validate, 10,000-point series | S1 builds the frame (plugin-sdk v0.45.0). Builder told its rows, then `Validate`, on S0's dataset: **58.0 µs** on a grid (5.8 ns/point; 87 kB and 59 allocations; spread 1%), **90.1 µs** irregular (9.0 ns/point; 169 kB and 59 allocations; spread 3%). `Validate` alone: 6.2 µs on a grid and 14.0 µs irregular, 22 allocations and 1,048 B whatever the length. The SDK's `AllocsPerRun` tests hold that the allocations do not grow with the rows. | SDK `pkg/signals` `BenchmarkFrameBuildValidate`, `BenchmarkFrameValidate` (table "SDK frame") |
+| Proto size, series | Legacy per-point wire size, 10,000 points: **19 B/point** with times on whole seconds and no labels, **24 B/point** with millisecond times, **67 B/point** with millisecond times and two labels on every point. Finite window series: 19 and 24 B/point. **S1's frame, beside it:** **8.04 B/point** on a grid (78.5 KiB for 10,000 points; 8.02 for a 3-decimal dataset) and **12.03 B/point** irregular (117.5 KiB; 12.01 for 3 decimals), the arithmetic of one 8-byte double and a validity bit, and 4-byte microsecond steps off the grid. | `plugin-sdk` `pkg/v1/metric` `BenchmarkSeriesProto` (table "SDK series proto"); `pkg/signals` `BenchmarkFrameProto` (table "SDK frame") |
 | promql decode, 10,000 points | Grafana builtin's decoder: median 7.03 ms, 703 ns/point, 54 MB/s, 63,330 allocs (spread 44%). The Kubernetes plugin's own Prometheus decoder (a second one) is in the read-only plugin repository and was not benchmarked. | `internal/builtinplugins/grafana` `BenchmarkPrometheusDecode`, `BenchmarkPrometheusRange` |
-| Window JSON, 10,000-point on-grid series | Today's finite window as JSON on a regular grid: **578.6 KiB** (59.25 B/point), encoded in 1.73 ms (spread 64%). The parse into columns is a browser row and was **not measured** (see "Browser rows"). | `backend/pkg/plugin/metric` `BenchmarkFiniteWindowJSON/grid` |
-| Window JSON, 10,000-point irregular series | **616.5 KiB** (63.13 B/point), encoded in 2.52 ms (spread 38%). | `BenchmarkFiniteWindowJSON/irregular` |
+| Window JSON, 10,000-point on-grid series | Today's finite window as JSON on a regular grid: **578.6 KiB** (59.25 B/point), encoded in 1.73 ms (spread 64%). The parse into columns is a browser row and was **not measured** (see "Browser rows"). **S1's frame, beside it:** **188.5 KiB** (19.30 B/point) for the same dataset, encoded in 384 µs (spread 9%) with no allocation; **58.2 KiB** (5.96 B/point) for a 3-decimal dataset (315 µs). The 17-digit values alone are 19.2 B each as shortest text, so the full-precision size is the values' own. | `backend/pkg/plugin/metric` `BenchmarkFiniteWindowJSON/grid`; SDK `pkg/signals` `BenchmarkFrameWindowJSON` |
+| Window JSON, 10,000-point irregular series | **616.5 KiB** (63.13 B/point), encoded in 2.52 ms (spread 38%). **S1's frame, beside it:** **276.3 KiB** (28.29 B/point) for the same dataset, encoded in 525 µs (spread 16%); **146.0 KiB** (14.95 B/point) for a 3-decimal dataset (400 µs). | `BenchmarkFiniteWindowJSON/irregular`; SDK `BenchmarkFrameWindowJSON` |
 | Hub query, cache hit | There is no hub. Today's finite coordinator on a cache hit: 191 µs for 1 target (spread 51%), 21.6 ms for 256 targets (spread 78%). The window round trip through the desktop adapter: **not measured** (no adapter exists; the Wails round trip is a browser row). | `BenchmarkFiniteQuery/targets=N/cache-hit` |
 | Hub overhead on an uncached query | Coordinator, zero-latency fake provider, request to answer: 51.7 ms for 1 target, 90.3 ms for 256 targets. 25 ms of each is the coordinator's coalescing window, so 26.7 ms and 65.3 ms are above it. The remainder was not split between waits the coordinator chooses and work it does. | `BenchmarkFiniteQuery/targets=N/uncached` (hand-run: it sleeps) |
 | Coalescing and provider starts | Constants in `backend/pkg/plugin/metric/finite_coordinator.go`, read from the code and **not measured**: 25 ms coalescing window, 512 interests, 4 jobs, 4 MiB cache, one provider start per 250 ms, 30 s cache lifetime. The ported tests of S3 are the check. | code |
@@ -194,6 +194,62 @@ allocs/op; other metrics are the custom ones each benchmark reports.
 | SeriesProto/marshal/finite-milli | 1.566 ms | 19% | 1.837e+06 | 2.002e+04 | 153.3 MB/s, 156.6 ns/point, 24 wire-B/point |
 | SeriesProto/unmarshal/finite-milli | 3.793 ms | 56% | 3.142e+06 | 3.005e+04 | 63.28 MB/s, 379.3 ns/point, 24 wire-B/point |
 
+### SDK frame
+
+Plugin-sdk v0.45.0 (the tag that carries `pkg/signals`), exactly as tagged: `git archive v0.45.0`, no benchmark file added. The container is the one of "How the numbers were taken" (`ci2-linux-arm64:latest`, Go 1.27.4 linux/arm64, `--cpus 2 --memory 12g`, `GOMAXPROCS=2`), with the host's module cache mounted read-only and `GOPROXY=off`, one measurement at a time under the machine's benchmark lock, on 2026-12-15, with `-short -count=5 -benchtime=500ms -benchmem -cpu=2`. These are medians of five and a local approximation, 2-CPU container on Apple arm64. **9 of the 38 rows have a spread over 10% and none over 30%**: the machine was quieter than for S0's rows [inference]. A later number that differs from one of these by less than the spread of either is not a difference.
+
+"point" is a row. Series rows are S0's dataset (values `0.25 + i%97/389`, a 15 s step, off the grid a jitter of `(i%7)*137 ms`), and `-3-decimals` rows are the same shape with values of three decimals, the dataset that the window budgets of the plan are stated for. The numeric frame has 256 subjects, so its address keys are computed again by `Validate`. The logs frame has 10,000 lines of 93 bytes over two sources; the events frame has 10,000 events.
+
+| row | median | spread | B/op | allocs/op | other metrics (median) |
+|-----|--------|--------|------|-----------|------------------------|
+| FrameBuildValidate/series-10000-grid | 58.00 µs | 1% | 8.704e+04 | 59 | 5.8 ns/point |
+| FrameBuildValidate/series-10000-irregular | 90.11 µs | 3% | 1.69e+05 | 59 | 9.011 ns/point |
+| FrameBuildValidate/numeric-256 | 601.01 µs | 1% | 7.442e+05 | 1.324e+04 | 2348 ns/point |
+| FrameBuildValidate/logs-10000 | 273.51 µs | 8% | 1.146e+06 | 68 | 27.35 ns/point |
+| FrameBuildValidate/events-10000 | 1.048 ms | 6% | 4.239e+06 | 219 | 104.8 ns/point |
+| FrameValidate/series-10000-grid | 6.16 µs | 2% | 1048 | 22 | 0.6163 ns/point |
+| FrameValidate/series-10000-irregular | 13.97 µs | 5% | 1048 | 22 | 1.397 ns/point |
+| FrameValidate/numeric-256 | 269.26 µs | 7% | 2.622e+05 | 5633 | 1052 ns/point |
+| FrameValidate/logs-10000 | 37.47 µs | 5% | 1016 | 22 | 3.747 ns/point |
+| FrameValidate/events-10000 | 169.92 µs | 8% | 1.331e+05 | 45 | 16.99 ns/point |
+| FrameProto/series-10000-grid/marshal | 9.92 µs | 16% | 8.367e+04 | 18 | 8.037 proto-B/point, 78.49 proto-KiB |
+| FrameProto/series-10000-grid/unmarshal | 12.16 µs | 7% | 8.498e+04 | 45 | 8.037 proto-B/point, 78.49 proto-KiB |
+| FrameProto/series-10000-irregular/marshal | 53.20 µs | 8% | 2.064e+05 | 17 | 12.03 proto-B/point, 117.5 proto-KiB |
+| FrameProto/series-10000-irregular/unmarshal | 54.22 µs | 5% | 2.487e+05 | 44 | 12.03 proto-B/point, 117.5 proto-KiB |
+| FrameProto/numeric-256/marshal | 81.14 µs | 1% | 1.934e+05 | 1802 | 216.3 proto-B/point, 54.09 proto-KiB |
+| FrameProto/numeric-256/unmarshal | 120.09 µs | 2% | 2.489e+05 | 5152 | 216.3 proto-B/point, 54.09 proto-KiB |
+| FrameProto/logs-10000/marshal | 198.62 µs | 3% | 1.183e+06 | 27 | 101.1 proto-B/point, 987.7 proto-KiB |
+| FrameProto/logs-10000/unmarshal | 163.92 µs | 6% | 1.31e+06 | 65 | 101.1 proto-B/point, 987.7 proto-KiB |
+| FrameProto/events-10000/marshal | 309.66 µs | 5% | 1.192e+06 | 30 | 97.52 proto-B/point, 952.3 proto-KiB |
+| FrameProto/events-10000/unmarshal | 271.88 µs | 17% | 1.482e+06 | 87 | 97.52 proto-B/point, 952.3 proto-KiB |
+| FrameProto/series-10000-grid-3-decimals/marshal | 8.94 µs | 7% | 8.331e+04 | 13 | 8.015 proto-B/point, 78.27 proto-KiB |
+| FrameProto/series-10000-grid-3-decimals/unmarshal | 11.34 µs | 5% | 8.423e+04 | 26 | 8.015 proto-B/point, 78.27 proto-KiB |
+| FrameProto/series-10000-irregular-3-decimals/marshal | 53.22 µs | 15% | 2.061e+05 | 12 | 12.01 proto-B/point, 117.3 proto-KiB |
+| FrameProto/series-10000-irregular-3-decimals/unmarshal | 68.83 µs | 24% | 2.479e+05 | 25 | 12.01 proto-B/point, 117.3 proto-KiB |
+| FrameWindowJSON/series-10000-grid/encode | 384.08 µs | 9% | 0 | 0 | 19.3 json-B/point, 188.5 json-KiB |
+| FrameWindowJSON/series-10000-grid/decode | 640.87 µs | 16% | 8.589e+04 | 37 | 19.3 json-B/point, 188.5 json-KiB |
+| FrameWindowJSON/series-10000-irregular/encode | 525.21 µs | 16% | 0 | 0 | 28.29 json-B/point, 276.3 json-KiB |
+| FrameWindowJSON/series-10000-irregular/decode | 1.054 ms | 16% | 1.678e+05 | 37 | 28.29 json-B/point, 276.3 json-KiB |
+| FrameWindowJSON/numeric-256/encode | 94.03 µs | 8% | 0 | 0 | 403.4 json-B/point, 100.8 json-KiB |
+| FrameWindowJSON/numeric-256/decode | 276.12 µs | 11% | 1.366e+05 | 3361 | 403.4 json-B/point, 100.8 json-KiB |
+| FrameWindowJSON/logs-10000/encode | 1.031 ms | 5% | 0 | 0 | 113.1 json-B/point, 1104 json-KiB |
+| FrameWindowJSON/logs-10000/decode | 2.309 ms | 4% | 1.177e+06 | 49 | 113.1 json-B/point, 1104 json-KiB |
+| FrameWindowJSON/events-10000/encode | 1.041 ms | 17% | 0 | 0 | 113.3 json-B/point, 1107 json-KiB |
+| FrameWindowJSON/events-10000/decode | 2.002 ms | 1% | 1.395e+06 | 70 | 113.3 json-B/point, 1107 json-KiB |
+| FrameWindowJSON/series-10000-grid-3-decimals/encode | 315.05 µs | 1% | 0 | 0 | 5.957 json-B/point, 58.17 json-KiB |
+| FrameWindowJSON/series-10000-grid-3-decimals/decode | 244.13 µs | 3% | 8.527e+04 | 20 | 5.957 json-B/point, 58.17 json-KiB |
+| FrameWindowJSON/series-10000-irregular-3-decimals/encode | 399.55 µs | 3% | 0 | 0 | 14.95 json-B/point, 146 json-KiB |
+| FrameWindowJSON/series-10000-irregular-3-decimals/decode | 391.29 µs | 3% | 1.672e+05 | 20 | 14.95 json-B/point, 146 json-KiB |
+
+What the rows show about the frame:
+
+- A 10,000-point series is built and checked in 58 µs on a grid and 90 µs off it, with 59 allocations, and `Validate` is 6 and 14 µs with 22 allocations and 1,048 B whatever the length.
+- The proto of a series is 8.04 B/point on a grid and 12.03 B/point off it. Decoding a 10,000-point grid series from proto is 12 µs and 45 allocations; the window JSON of it is decoded in 641 µs and 37 allocations. A logs frame of 10,000 lines decodes from proto in 164 µs with 65 allocations.
+- The window JSON of the full-precision dataset is 188.5 KiB on a grid and 276.3 KiB off it, as the arithmetic of 17-digit values says; with three decimals it is 58.2 and 146.0 KiB. The SDK's size tests assert the three-decimal figures (at most 120 and 200 KiB) and the time column of a grid being the same size for 100 and for 10,000 points, and report the full-precision figures.
+- The encoder allocates nothing when it is given a buffer of the size of the document: it appends to it.
+- Numeric frames are the most expensive per row (2.3 µs a row to build and check, 1.05 µs to check) because each of the 256 subjects computes its address key again.
+- Not measured: the parse of the window JSON in TypeScript (a browser row, S6) and the hub rows (S3).
+
 ### Host window append
 
 | row | median | spread | B/op | allocs/op | other metrics (median) |
@@ -314,7 +370,7 @@ allocs/op; other metrics are the custom ones each benchmark reports.
 
 | Plan row or suite row | Why |
 |-----------------------|-----|
-| Frame build and validate; check binding read; TimeSeriesChart; events list; metrics and events window memory | The code that would be measured (frame, binding, chart, events list, metrics view) does not exist yet. |
+| Check binding read; TimeSeriesChart; events list; metrics and events window memory | The code that would be measured (binding, chart, events list, metrics view) does not exist yet. |
 | `DetectSeverity` | Does not exist (S2). Question 5 is with Joshua. |
 | Hub query rows through the desktop adapter; the hub itself | No hub or adapter exists; the coordinator rows above are today's nearest thing. |
 | Runtime ingest, kit, hidden and background windows, window taking, table scroll, logs view, window memory in logs | Need a browser. The container image has no Playwright browsers and S0 did not install them, so none was run. See "Browser rows". |
@@ -405,6 +461,49 @@ BenchmarkPrometheusRange/points=1000
 BenchmarkPrometheusRange/points=10000
 CASES
 ```
+
+After a plugin-sdk release that carries `pkg/signals` benchmarks is the version the host pins:
+
+```bash
+bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/signals <<'CASES'
+BenchmarkFrameBuildValidate/series-10000-grid
+BenchmarkFrameBuildValidate/series-10000-irregular
+BenchmarkFrameBuildValidate/numeric-256
+BenchmarkFrameBuildValidate/logs-10000
+BenchmarkFrameBuildValidate/events-10000
+BenchmarkFrameValidate/series-10000-grid
+BenchmarkFrameValidate/series-10000-irregular
+BenchmarkFrameValidate/numeric-256
+BenchmarkFrameValidate/logs-10000
+BenchmarkFrameValidate/events-10000
+BenchmarkFrameProto/series-10000-grid/marshal
+BenchmarkFrameProto/series-10000-grid/unmarshal
+BenchmarkFrameProto/series-10000-irregular/marshal
+BenchmarkFrameProto/series-10000-irregular/unmarshal
+BenchmarkFrameProto/numeric-256/marshal
+BenchmarkFrameProto/numeric-256/unmarshal
+BenchmarkFrameProto/logs-10000/marshal
+BenchmarkFrameProto/logs-10000/unmarshal
+BenchmarkFrameProto/events-10000/marshal
+BenchmarkFrameProto/events-10000/unmarshal
+BenchmarkFrameWindowJSON/series-10000-grid/encode
+BenchmarkFrameWindowJSON/series-10000-grid/decode
+BenchmarkFrameWindowJSON/series-10000-irregular/encode
+BenchmarkFrameWindowJSON/series-10000-irregular/decode
+BenchmarkFrameWindowJSON/numeric-256/encode
+BenchmarkFrameWindowJSON/numeric-256/decode
+BenchmarkFrameWindowJSON/logs-10000/encode
+BenchmarkFrameWindowJSON/logs-10000/decode
+BenchmarkFrameWindowJSON/events-10000/encode
+BenchmarkFrameWindowJSON/events-10000/decode
+BenchmarkFrameWindowJSON/series-10000-grid-3-decimals/encode
+BenchmarkFrameWindowJSON/series-10000-grid-3-decimals/decode
+BenchmarkFrameWindowJSON/series-10000-irregular-3-decimals/encode
+BenchmarkFrameWindowJSON/series-10000-irregular-3-decimals/decode
+CASES
+```
+
+The proto rows of the two 3-decimal series are left out: proto stores a number as 8 bytes, so they differ from the full-precision rows in nothing but noise. The rows with a spread over 15% in the run above (`FrameProto/series-10000-grid/marshal`, `FrameProto/events-10000/unmarshal`, `FrameWindowJSON/series-10000-grid/decode`, `FrameWindowJSON/series-10000-irregular/encode`, `FrameWindowJSON/series-10000-irregular/decode`, `FrameWindowJSON/events-10000/encode`) are the first candidates for false alarms.
 
 After a plugin-sdk release that carries `pkg/v2/logs` and `pkg/v1/metric` benchmarks is the version the host pins:
 
