@@ -537,11 +537,16 @@ func AdmitKeys(plugin string, catalog resourcev2.Catalog) error {
 	return nil
 }
 
-// KeySource names the type of a connection that a source follows, to the place its keys go besides the history.
+// KeySource names the type of a connection that a source follows, to the place its keys go besides the history, and the source that follows it.
 type KeySource struct {
 	Plugin     string
 	Connection string
 	Type       string
+	// Session numbers the source: a source that replaces another that followed the same type of the same connection has a greater number, so that a feed that is told late of the end of
+	// the first never takes it for the end of the second. Every call of one source carries its number.
+	Session uint64
+	// Polled says that the type has no source of updates: what the feed holds of it is as of the last list that ended, and no later.
+	Polled bool
 }
 
 // KeyMember is a member of a type and the keys it carries now: the complete set, as an [graphhistory.Upsert] says its keys.
@@ -562,6 +567,9 @@ type KeyGone struct {
 // declares some, and whether or not the type is recorded. It owns the slices of its arguments: the source passes values it does not keep. Every call returns at once, and takes no lock that
 // a call into the source, the host or a plugin could wait on.
 type KeyFeed interface {
+	// Follow says that a source follows a type, and has listed none of it yet. It is the first call a source makes, so that a feed knows the types it has been given to follow before any of
+	// them has said a word, and says that it knows nothing of them, which is not that they hold no key.
+	Follow(source KeySource)
 	// Begin says that a listing of a unit of the type starts. A unit is a scope of the type, or the whole of it (empty) as the history names it.
 	Begin(source KeySource, unit string)
 	// Part adds members of the listing.
@@ -572,6 +580,6 @@ type KeyFeed interface {
 	Update(source KeySource, unit string, upserts []KeyMember, removes []KeyGone)
 	// Reset says that the source stopped observing the unit, and why. What the feed holds stays as the last that was seen.
 	Reset(source KeySource, unit string, reason graphhistory.ResetReason)
-	// Forget says that the source ended: the feed holds nothing of the type of the connection any more.
+	// Forget says that the source ended: the feed holds nothing of the type of the connection any more, unless a source with a greater session has taken it over since.
 	Forget(source KeySource)
 }

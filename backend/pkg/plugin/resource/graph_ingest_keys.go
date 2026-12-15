@@ -190,6 +190,8 @@ type keyFeedBox struct{ feed graphextract.KeyFeed }
 type ingestKeyState struct {
 	policy atomic.Pointer[GraphKeyPolicy]
 	feed   atomic.Pointer[keyFeedBox]
+	// sessions numbers the sources that follow a type, so that the feed can tell a source from the one it replaced (see [graphextract.KeySource]).
+	sessions atomic.Uint64
 }
 
 // SetKeyPolicy gives the ingest the policy that stores the values of keys of sensitive kinds: the one that the live walk and the keys of the connections take. It is set once, when the host is wired, before a connection is

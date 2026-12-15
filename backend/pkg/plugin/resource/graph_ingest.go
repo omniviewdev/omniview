@@ -87,6 +87,8 @@ type GraphIngest struct {
 	installed      map[string]struct{}
 	// keys is what the ingest holds to send the keys of what it follows: what hashes the values of sensitive kinds and the feed of keys of the live index (see graph_ingest_keys.go).
 	keys ingestKeyState
+	// linkIndex is the host's live key index and what bounds how often a list is asked for to keep it current (see graph_ingest_linkindex.go).
+	linkIndex ingestLinks
 	// ruleSet is the key catalog the host admitted: what the catalogs of the connections it follows declare of keys, and the rules that join them that the history holds (see graph_key_rules.go).
 	ruleSet *graphKeyCatalog
 
@@ -130,6 +132,7 @@ func newGraphIngest(ctrl *controller, sink graphIngestSink, settings GraphHistor
 	ingest.connectionLists = make(map[string]struct{})
 	ingest.removedPlugins = make(map[string]struct{})
 	ingest.ruleSet = newGraphKeyCatalog(sink, log)
+	ingest.linkIndex = newIngestLinks()
 	sink.SetEventHandler(ingest.onSinkEvent)
 	ingest.applyPromptness()
 	return ingest
@@ -235,6 +238,7 @@ func (g *GraphIngest) connectionStopped(pluginID, connection string) *ingestConn
 	if held != nil {
 		held.cancel()
 	}
+	g.linkIndex.refreshes.Forget(pluginID, connection)
 	g.stateChangedOf(key)
 	// What the connection's plugin declared of what it reaches goes with the connection.
 	g.hostChangedFor(pluginID)
@@ -258,6 +262,7 @@ func (g *GraphIngest) pluginStopped(pluginID string) {
 	g.mu.Unlock()
 	for _, held := range gone {
 		held.cancel()
+		g.linkIndex.refreshes.Forget(held.key.pluginID, held.key.connection)
 	}
 	g.stateChanged()
 	g.connectionsForgotten(pluginID)

@@ -24,8 +24,10 @@ import (
 // A polled source is observed from its first list that was whole until a list outdates it, which is not when a list fails: what the history holds of the type is what the last whole list saw, and a read
 // of it says when. A source that is followed for its keys alone writes the same frames to the feed of keys, which is told when each list was made.
 
-// poll follows the polled type of the source, until the source ends.
+// poll follows the polled type of the source, until the source ends. It is listing from the moment the source is made, which is the list of the connecting, and from each request it takes
+// to the end of the list that answers it.
 func (s *ingestSource) poll() {
+	defer s.listing.Store(false)
 	for {
 		err := s.listOnce()
 		if s.ctx.Err() != nil {
@@ -35,11 +37,13 @@ func (s *ingestSource) poll() {
 		if !s.listEnded(err) {
 			return
 		}
+		s.listing.Store(false)
 		select {
 		case <-s.ctx.Done():
 			s.finish(s.ctx.Err())
 			return
 		case <-s.relist:
+			s.listing.Store(true)
 		}
 	}
 }
@@ -51,6 +55,9 @@ func (s *ingestSource) listAgain() {
 	default:
 	}
 }
+
+// busy says that a list of the type is under way, or asked for and not begun: a request to list it again joins that list, and makes none of its own.
+func (s *ingestSource) busy() bool { return s.listing.Load() || len(s.relist) > 0 }
 
 // listOnce takes one list of the type: it opens a session that lists it, waits for the list to end, writes it, and lets the session go.
 func (s *ingestSource) listOnce() error {

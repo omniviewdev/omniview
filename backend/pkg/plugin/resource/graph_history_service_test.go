@@ -325,6 +325,11 @@ func everyCall(ctx context.Context, f historyFixture) map[string]func() error {
 			_, err := f.service.Catalog(ctx, graphquery.CatalogRequest{Target: historyConnection()})
 			return err
 		},
+		"RefreshLinks": func() error {
+			connection := historyConnection()
+			_, err := f.service.RefreshLinks(ctx, GraphRefreshLinksRequest{PluginID: connection.PluginID, Route: connection.Route})
+			return err
+		},
 		"Watch": func() error {
 			connection := historyConnection()
 			_, err := f.service.Watch(ctx, GraphWatchRequest{
@@ -398,7 +403,8 @@ func TestGraphHistoryThatIsTurnedOffIsNotAskedAnything(t *testing.T) {
 	fixture.settings.inactive = true
 
 	for method, call := range everyCall(context.Background(), fixture) {
-		if method == "Watch" {
+		// A watch is granted before there is anything to read, and a refresh asks the connection to list its keys again, which the live index serves whether or not a history is kept.
+		if method == "Watch" || method == "RefreshLinks" {
 			continue
 		}
 		err := call()

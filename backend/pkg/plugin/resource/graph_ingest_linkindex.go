@@ -1,0 +1,171 @@
+package resource
+
+import (
+	"cmp"
+	"slices"
+	"sync/atomic"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
+)
+
+// The host's live key index is filled by the ingest: a source that follows a type that declares keys tells it what it lists and what changes, whether or not the type is recorded
+// ([GraphIngest.SetLinks]). An update source keeps it current by its updates. A polled source lists its type when its connection connects, and the index is as old as that list, until one
+// of three things asks for another: a person's refresh ([GraphIngest.RefreshLinks]), and a person's read that finds a polled type older than [links.MaxAge] ([GraphIngest.LinkIndexing]).
+// Nothing asks on a timer, and a list that failed is not tried again by the host. Both ways go through one function ([GraphIngest.relistKeys]): a connection is asked at most once in
+// [links.RefreshInterval] whoever asks, and a request that comes while a list of the type is under way or asked for joins it.
+//
+// What the ingest holds of it is small: the index it was given, and the throttle that spaces the lists it asks for. Nothing of it is a service of a window: the hub reads the index through
+// [links.Reader], and a window asks only for a refresh, which tells it what was done and nothing of what the index holds.
+
+// ingestLinks is what the ingest holds of the live key index it keeps current.
+type ingestLinks struct {
+	index atomic.Pointer[links.Index]
+	// refreshes spaces the lists that a refresh, or a read that found a type stale, asks a connection for.
+	refreshes *links.Throttle
+}
+
+func newIngestLinks() ingestLinks {
+	return ingestLinks{index: atomic.Pointer[links.Index]{}, refreshes: links.NewThrottle(links.RefreshInterval)}
+}
+
+// SetLinks gives the ingest the host's live key index: it is made the feed of keys (see [GraphIngest.SetKeyFeed]), so that every type that declares keys is followed for them whether or not
+// it is recorded, and the ingest reads from it what it knows of each type. It is set once, when the host is wired, before a connection is ready.
+func (g *GraphIngest) SetLinks(index *links.Index) {
+	if index == nil {
+		g.linkIndex.index.Store(nil)
+		g.SetKeyFeed(nil)
+		return
+	}
+	g.linkIndex.index.Store(index)
+	g.SetKeyFeed(index)
+}
+
+// GraphRefreshOutcome says what a request to list the keys of a connection again did.
+type GraphRefreshOutcome string
+
+// The outcomes of a request to list again. They are declared together, in one block, because the binding generator orders the members of an enum by where they are declared.
+const (
+	// GraphRefreshStarted means that a list was asked for: the connection lists the types of its keys that no list is under way for.
+	GraphRefreshStarted GraphRefreshOutcome = "started"
+	// GraphRefreshJoined means that a list of the connection is under way, or asked for, and the request is one with it: no other is made.
+	GraphRefreshJoined GraphRefreshOutcome = "joined"
+	// GraphRefreshRefused means that the connection was asked to list less than an interval ago: nothing was asked, and RetryAt says when it may be.
+	GraphRefreshRefused GraphRefreshOutcome = "refused"
+	// GraphRefreshNone means that there is nothing to list: the connection is not connected, or none of its types is polled and bears keys, or none is stale.
+	GraphRefreshNone GraphRefreshOutcome = "none"
+)
+
+// GraphRefreshLinksResult is what a request to list the keys of a connection again answers: what was done, and, for a refusal, when the request may come again. It says nothing of what the
+// index holds.
+type GraphRefreshLinksResult struct {
+	Outcome GraphRefreshOutcome `json:"outcome"`
+	// RetryAt is the instant a refused request may be made again, and empty otherwise.
+	RetryAt graphquery.Instant `json:"retryAt"`
+}
+
+// RefreshLinks asks the connection to list the types of its keys that are polled again, for a person who asked: the types whose list is not under way, once in an interval. It never waits
+// for a list, and a list that it asks for is made by the sources of the connection as they list when their connection connects.
+func (g *GraphIngest) RefreshLinks(pluginID, connection string) GraphRefreshLinksResult {
+	return g.relistKeys(pluginID, connection, false)
+}
+
+// relistKeys is the one way a list of the keys of a connection is asked for after it connected. It asks the sources of its polled types that bear keys, and no others, to list again: all
+// of them for a person's refresh, and the ones that are stale for a read. A source whose list is under way, or asked for, is joined and asked for nothing, and the rest are asked once in an
+// interval for the whole connection, whoever asks; a request that comes before the interval is over is refused, and says when it may come again.
+func (g *GraphIngest) relistKeys(pluginID, connection string, onlyStale bool) GraphRefreshLinksResult {
+	none := GraphRefreshLinksResult{Outcome: GraphRefreshNone, RetryAt: ""}
+	if g == nil {
+		return none
+	}
+	held := g.connection(pluginID, connection)
+	if held == nil {
+		return none
+	}
+	now := g.clock.Now()
+	index := g.linkIndex.index.Load()
+	var idle []*ingestSource
+	joined := false
+	for _, source := range held.running() {
+		switch {
+		case !source.polledKeys():
+		case source.busy():
+			joined = true
+		case !onlyStale || g.keysStale(index, source, now):
+			idle = append(idle, source)
+		}
+	}
+	if len(idle) > 0 {
+		retry, taken := g.linkIndex.refreshes.Take(pluginID, connection, now)
+		switch {
+		case taken:
+			for _, source := range idle {
+				source.listAgain()
+			}
+			return GraphRefreshLinksResult{Outcome: GraphRefreshStarted, RetryAt: ""}
+		case !joined:
+			return GraphRefreshLinksResult{Outcome: GraphRefreshRefused, RetryAt: graphquery.Instant(graphhistory.InstantOf(retry))}
+		}
+	}
+	if joined {
+		return GraphRefreshLinksResult{Outcome: GraphRefreshJoined, RetryAt: ""}
+	}
+	return none
+}
+
+// polledKeys says that the source lists a type that is polled and bears keys, which the feed of keys is told of: the type a refresh may ask to be listed again.
+func (s *ingestSource) polledKeys() bool {
+	return s.typ.polled && s.keyFeed() != nil && s.alive()
+}
+
+// keysStale says that a read of a person should ask for the type to be listed again, from what the index knows of it. A source the index has not heard of, or no index at all, says
+// nothing of the age of the list.
+func (g *GraphIngest) keysStale(index *links.Index, source *ingestSource, now time.Time) bool {
+	if index == nil {
+		return false
+	}
+	state, known := index.State(source.conn.key.pluginID, source.conn.key.connection, source.typ.typ)
+	return known && links.Stale(state, now)
+}
+
+// GraphLinkIndexing says what the live key index knows of the keys of one connection, which a read that joins links says how far to trust them by: each type that bears keys with its phase,
+// the time it was listed, and what was left out for want of room, and what the host left out of the keys it read.
+type GraphLinkIndexing struct {
+	// Types are the types of the connection that the ingest follows for their keys, sorted by type. A type that the index has not heard of is cold: its keys are not known yet.
+	Types []links.TypeState
+	// Left is what the ingest left out of the keys of the connection's resources, and why, with the custody that cannot hash a value of a sensitive kind said as it is (see
+	// [GraphKeyCoverage.Withheld]).
+	Left GraphKeyCoverage
+}
+
+// LinkIndexing says what the live key index knows of a connection now. When a person reads, it also asks, once, for the polled types of the connection that are older than
+// [links.MaxAge] to be listed again, so that the answer is from the index as it is, with the time it is as of, and what the list changes when it lands is told by the change of the index
+// and not waited for. A read that is not a person's asks for nothing.
+func (g *GraphIngest) LinkIndexing(pluginID, connection string, person bool) GraphLinkIndexing {
+	var none GraphLinkIndexing
+	index := g.linkIndex.index.Load()
+	held := g.connection(pluginID, connection)
+	if held == nil || index == nil {
+		return none
+	}
+	sources := held.running()
+	types := make([]links.TypeState, 0, len(sources))
+	for _, source := range sources {
+		if source.keyFeed() == nil {
+			continue
+		}
+		state, known := index.State(pluginID, connection, source.typ.typ)
+		if !known {
+			state = links.TypeState{Plugin: pluginID, Connection: connection, Type: source.typ.typ, Phase: links.Cold, Polled: source.typ.polled, ListedAt: time.Time{}, Whole: false, Resources: 0, Dropped: 0}
+		}
+		types = append(types, state)
+	}
+	slices.SortFunc(types, func(a, b links.TypeState) int { return cmp.Compare(a.Type, b.Type) })
+	indexing := GraphLinkIndexing{Types: types, Left: g.KeyCoverage(pluginID, connection)}
+	if person {
+		g.relistKeys(pluginID, connection, true)
+	}
+	return indexing
+}

@@ -288,6 +288,33 @@ A type that advertises no update source, lists once and opts in with `HistoryPol
 change that the next list first sees is dated to the gap. A list that fails or is cut closes nothing: no resource is recorded as deleted because it is missing from a list that did not finish, and what the
 history holds stays as the last whole list saw it. A polled type is never a holder of the selector or an action source.
 
+## The live key index holds digests, is fed by the ingest and is asked for again by a person only: decided (G5b)
+
+The host keeps one index in memory of the keys that the open connections say now (`backend/pkg/links`), so that a resource that is not recorded can be joined to one that is (G5b-2). It is the `graphextract.KeyFeed` of
+the ingest: the same frames, in the same session, as the history sink gets them, and for a type that bears keys whether or not it is recorded (G5b-3). It is not the estate inventory (G5b-13): that one refreshes on a timer
+and holds names for the palette, and no key.
+
+- **A digest and never a value.** A key is held as the first 16 bytes of the SHA-256 of its kind, a zero byte and its value, with its kind and, for a reference, its relationship. No value of any kind is held, so a value of a
+  sensitive kind (which arrives as the keyed hash the host stores) is held as the digest of that hash and no plain value is ever in it; a test searches the memory of the index through reflection for the plain value and for the hash.
+  A join that the hub makes has a live end (it joins no pair that the history holds at both ends), and the live walk holds the keys of its members with their values, so "Why linked" takes its value from there.
+- **One leaf lock for each connection, and no goroutine and no timer.** The registry of connections has a lock for the map alone; no goroutine holds two locks; no lock is held across a call out, and the handler of changes
+  (`OnChange`) is called after the locks are let go. An answer is copied out. `Close` lets go of everything, and a closed index ignores every frame.
+- **A cold index says "not yet known".** A source says it follows a type (`Follow`) before it lists it, so each type of each connection that bears keys has a state: cold, listing, indexed (with when it was listed, by the clock of
+  the host, and whether the list was exhaustive), or failed (a list failed, or a source lost its place: what is held is the last seen, and nothing was closed for it). A list that ends in a reset failed; the reset that ends every list of
+  a polled source (`stopped`) is the gap between two lists. A complete list closes what it did not name, in its unit, and a list that the plugin cut closes nothing.
+- **A source is told from the one it replaced.** `KeySource` carries a `Session`, numbered as sources begin: a source that replaces another of the same type of the same connection takes the type over, what the older one fed is let go,
+  and the end of the older one, which comes late when a connection is stopped and connected again at once, forgets nothing of the newer.
+- **Bounded, and what is left out is counted.** At most 250,000 resources and 32 MiB for a connection, and 300,000 and 48 MiB in all (the budget at the Large estate). The bound is read before a resource is added, so connections that are
+  fed at once may pass the total by one resource each. What does not fit is left out and counted in the state of its type (`Dropped`) until the type is listed again.
+- **Three ways to fill it, and one function.** A polled source lists its type when its connection connects. A person's refresh (`GraphQueryService.RefreshLinks`, a window only, audited as an allowed call) and a person's read that finds a
+  polled type older than five minutes (`GraphIngest.LinkIndexing`) ask for another through `relistKeys`: a connection is asked at most once in 30 seconds whoever asks, and a request that comes while a list of the type is under way or
+  asked for joins it. A list that failed is not tried again by the host. The host knows no region: a connection is the unit of the interval, and the types of one connection are asked together.
+- **Recording turned off, a cleared history, a stopped connection.** The keys leave the index when the source that fed them ends. A connection that stops, or is removed, ends every source. A history that is cleared ends the sources that
+  record into it. Recording turned off ends the recorded sources and starts, for the types that bear keys, the sources that follow them for their keys alone: the connection stays indexed (an unrecorded connection links), and the type
+  is cold until its first list.
+- **Reach is the hub's.** The index answers a lookup with the resources of every connection that is open. It is read through `links.Reader` by the hub, which applies the reach of the call (PR 7); no service that a window calls holds it,
+  and a test names the files that may import it. `RefreshLinks` answers whether it asked, joined, was refused (with when it may come again) or had nothing to ask, and nothing of what the index holds.
+
 ## Not done in this change
 
 The seam carries no field for the direction of a catalog entry: the `inverse` column of the

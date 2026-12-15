@@ -32,6 +32,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
@@ -743,6 +744,11 @@ func main() {
 	// The host's own list of sensitive kinds goes here, and nowhere else. It has none yet, and the SDK marks no core kind sensitive, so no kind is sensitive today and nothing touches the custody.
 	graphKeyPolicy := resource.NewGraphKeyPolicy(graphKeys, nil)
 	graphIngest.SetKeyPolicy(graphKeyPolicy)
+	// The live key index holds, in memory and as digests, what the open connections say now of the keys of their resources, so that a resource that is not recorded can be joined to one that is. The ingest feeds it, the
+	// hub is its one reader, and nothing a window can call returns what it holds: a window may only ask for a connection to be listed again. It has no goroutine and no timer.
+	graphLinks := links.New(links.DefaultLimits())
+	defer graphLinks.Close()
+	graphIngest.SetLinks(graphLinks)
 	var actionHistory actions.RunHistory
 	if graphHistoryErr == nil && graphhistory.InBuild() {
 		actionHistory = actions.WithRunParamsKey(graphIngest)

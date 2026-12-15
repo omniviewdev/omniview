@@ -116,6 +116,12 @@ type ingestSource struct {
 	keyMu sync.Mutex
 	// keyMarks counts the values left out of the keys of the members since the type was last listed.
 	keyMarks graphextract.KeyMarks
+	// session numbers the source among the sources that followed types of the ingest, in the order they began: the feed of keys is told it with every call, so that it never takes the end of
+	// a source for the end of the one that replaced it.
+	session uint64
+	// listing says that a list of a polled type is under way or asked for, and not yet begun: the connect list is under way from the moment the source is made. A request to list again
+	// that comes while it is set joins that list and makes none (see [ingestSource.busy]).
+	listing atomic.Bool
 }
 
 func newIngestSource(conn *ingestConnection, t ingestType, environment graphhistory.Environment, revision string, retired []string) *ingestSource {
@@ -137,7 +143,10 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
 		refused: atomic.Bool{}, cut: 0, keys: nil, hasher: nil, keyReady: false, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
+		session: conn.ingest.keys.sessions.Add(1), listing: atomic.Bool{},
 	}
+	// A polled type is listed as soon as its source runs, which is the list of its connecting.
+	source.listing.Store(t.polled)
 	source.followKeys()
 	return source
 }
@@ -176,6 +185,13 @@ func (s *ingestSource) keyMarksNow() graphextract.KeyMarks {
 	return marks
 }
 
+// followFeed tells the feed of keys that the source follows its type, before it lists it, so that the feed knows the type is one it has not heard of yet.
+func (s *ingestSource) followFeed() {
+	if feed := s.keyFeed(); feed != nil {
+		feed.Follow(s.keySource())
+	}
+}
+
 // forgetKeys tells the feed of keys that the type of the connection is no longer followed, as the source ends.
 func (s *ingestSource) forgetKeys() {
 	if feed := s.keyFeed(); feed != nil {
@@ -192,7 +208,7 @@ func (s *ingestSource) keyFeed() graphextract.KeyFeed {
 }
 
 func (s *ingestSource) keySource() graphextract.KeySource {
-	return graphextract.KeySource{Plugin: s.conn.key.pluginID, Connection: s.conn.key.connection, Type: s.typ.typ}
+	return graphextract.KeySource{Plugin: s.conn.key.pluginID, Connection: s.conn.key.connection, Type: s.typ.typ, Session: s.session, Polled: s.typ.polled}
 }
 
 // revisit says that the members the holders name select something else than they were recorded to, and are to be recorded again.
@@ -436,6 +452,7 @@ func (s *ingestSource) run() {
 	defer close(s.done)
 	defer s.forgetIndex()
 	defer s.forgetKeys()
+	s.followFeed()
 	if s.typ.polled {
 		s.poll()
 		return

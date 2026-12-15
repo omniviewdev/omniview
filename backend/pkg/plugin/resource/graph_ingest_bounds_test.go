@@ -245,7 +245,7 @@ func TestIngestOriginsAreBoundedAndEachUpsertHasItsOwnList(t *testing.T) {
 	for i := range 3 * maxGraphIngestOrigins {
 		retired = append(retired, fmt.Sprintf("uses:dropped-%04d", i))
 	}
-	conn := &ingestConnection{ctx: context.Background()}
+	conn := &ingestConnection{ctx: context.Background(), ingest: &GraphIngest{}}
 	source := newIngestSource(conn, typ, "env-1", "r1", retired)
 	defer source.cancel()
 
