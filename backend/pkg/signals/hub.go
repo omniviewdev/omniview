@@ -55,6 +55,9 @@ type Hub struct {
 	nextStart  time.Time
 	timer      *time.Timer
 	wakeAt     time.Time
+	pollers    map[*reader]*poll
+	workers    int
+	cursors    cursors
 }
 
 // New returns a hub over the ports of config. It refuses a config that has no providers or no policy: a hub that cannot ask who may read would read for anyone.
@@ -77,7 +80,44 @@ func New(config Config) (*Hub, error) {
 	h.demand = make(map[pairKey]*demand)
 	h.spans = make(map[pairKey][]*demand)
 	h.jobs = make(map[*job]bool)
+	h.pollers = make(map[*reader]*poll)
+	h.cursors = newCursors()
 	return h, nil
+}
+
+// Diagnostics is a sample of live scheduler and cache state. QueuedJobs counts pending
+// descriptions and demands before batching. NextWake is zero when no timer is armed.
+type Diagnostics struct {
+	Interests, RequestedPairs int
+	QueuedJobs, RunningJobs   int
+	CacheEntries, CacheBytes  int
+	CatalogEntries            int
+	Pollers, PollWorkers      int
+	NextWake                  time.Time
+}
+
+// Diagnostics samples state under the scheduler lock. S4 registers the sample with telemetry.
+func (h *Hub) Diagnostics() Diagnostics {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var d Diagnostics
+	d.Interests, d.RequestedPairs = len(h.readers), h.requested
+	d.Pollers, d.PollWorkers, d.NextWake = len(h.pollers), h.workers, h.wakeAt
+	d.RunningJobs = len(h.jobs)
+	d.CacheEntries, d.CacheBytes = len(h.cache.pairs), h.cache.bytes
+	for _, desc := range h.catalogs {
+		if !desc.expires.IsZero() {
+			d.CatalogEntries++
+		} else if desc.job == nil {
+			d.QueuedJobs++
+		}
+	}
+	for _, p := range h.demand {
+		if p.job == nil {
+			d.QueuedJobs++
+		}
+	}
+	return d
 }
 
 // Close stops the hub: every call after it is answered as unavailable. It is safe to call more than once.
@@ -102,6 +142,10 @@ func (h *Hub) Retire(plugin, connection string) {
 		return key.Plugin == plugin && (connection == "" || key.Connection == connection)
 	}
 	for r := range h.readers {
+		if p := h.pollers[r]; p != nil && p.matches(matches) {
+			h.abortLocked(r, NewError(ClassUnavailable))
+			continue
+		}
 		for key := range r.catalogs {
 			if matches(key) {
 				h.abortLocked(r, NewError(ClassUnavailable))
