@@ -109,6 +109,8 @@ import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railPages, registe
 import { createLinkHandler } from './links';
 import { NoTabs } from './NoTabs';
 import { contributorName, createHostNotices, type HostNotices } from './notices';
+import { useChromeBindings } from './placements/useChromeBindings';
+import { useChromeItems } from './placements/hostItems';
 import { createHostPalette, type HostPalette } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
@@ -2447,6 +2449,11 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const origin = useMemo(() => ({ id: activeId, location, visit: activeVisit }), [activeId, location, activeVisit]);
   const mount = useSidebarMount(authority, inventory === 'ready' ? shown : undefined, sidebarLocation, knownConnections, published, origin);
   const menuNavigation = useSidebarMenuNavigation(host, plugins, authority, mount, shown, sidebarLocation, sidebarNodes, openView, origin);
+  // The bars' items: what plugins offer at the host's points and what the host itself says, kept by one controller for the window (placements/items.ts) and drawn by the shell through the bindings. The code that does it is read after the first paint, and only for a bar that has
+  // something to arrange (placements/useChromeBindings.ts); a window with no extension authority, no layout store or no host items has bars as they were.
+  const layouts = useContext(ColumnLayoutsContext);
+  const hostItems = useChromeItems();
+  const chrome = useChromeBindings({ authority, layouts, hostItems, tabs, notices: host.notices.store, plugins, navigation: menuNavigation });
   const verifiedTree = sidebarLocation?.kind !== 'extension-view' || (shown?.phase === 'ready' && sidebarScope(shown, sidebarLocation, knownConnections) !== undefined);
   const mountedScope: FrameV1['scope'] = route?.kind === 'extension-view' && route.connection !== undefined
     ? [{ label: 'Connection', role: 'connection', icon: 'server', text: knownConnections?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name ?? 'Choose connection' }]
@@ -2872,6 +2879,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         notices={host.notices}
         settings={host.settings}
         statusItems={statusItems}
+        chrome={chrome}
         tabLabels={tabLabels}
       />
       {navigationDialog}

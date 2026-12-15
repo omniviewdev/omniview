@@ -1,0 +1,100 @@
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import type { ColumnLayouts } from '../../../page/columnLayout';
+import type { NoticesStore } from '../../../shell';
+import type { ChromeBindings } from '../../../shell/chrome/types';
+import type { TabsStore } from '../../../shell/core/tabs';
+import type { PluginSource } from '../contributions';
+import type { ExtensionAuthority } from '../extensionAuthority';
+import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
+import type { HostItemStore } from './hostItems';
+import type { ItemPlacement } from './itemResult';
+import { hasItems, pointOf } from './points';
+
+// The window's bars, as the host gives them to the shell: the gate. What draws a bar's items (the item controller, the component of the bar and its list of Customize layout, and their styles) is a chunk of its own (`chrome.ts`), and this is the only thing of it
+// that the window's entry carries. The chunk is read once the window has painted and only when a bar has something to arrange: an offer admitted at its point or an item the host itself says. A window whose bars have none reads nothing, holds no frame and no timer
+// after the paint, and draws its bars exactly as it did. The controller has a longer wait of its own before it reads a module of a contributor.
+
+/** The bar the gate watches: the status bar, the one bar of the window that draws items. */
+const BAR: ItemPlacement = 'status-bar';
+
+/** What the window's bars are made from. A window that has no authority, no layout store or no host items has no bars of this kind. */
+export type ChromeSources = {
+  readonly authority: ExtensionAuthority | null;
+  readonly layouts: Pick<ColumnLayouts, 'chrome'> | undefined;
+  readonly hostItems: HostItemStore | undefined;
+  readonly tabs: Pick<TabsStore, 'getSnapshot' | 'subscribeTo' | 'selectors'>;
+  /** Where a command tells the person what came of it. */
+  readonly notices: NoticesStore;
+  /** What a contributor is called is what the window's plugins say of it, as they are when it is asked. */
+  readonly plugins: PluginSource;
+  /** The window's navigation as it is now: it changes with the page on screen, and the bars are not made again for it. */
+  readonly navigation: ExtensionMenuNavigation | null;
+};
+
+/** After the window's first paint: the frame that follows the next one is requested from the next, and runs once the first has been drawn. The answer cancels it. */
+function afterFrames(then: () => void): () => void {
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(then);
+  });
+  return () => {
+    cancelAnimationFrame(frame);
+  };
+}
+
+/**
+ * Once the window has painted, follows the point of the bar and the host's items until there is something to arrange; then reads the code that draws the bar, starts it and hands its bindings to `seat`. Answers what ends it: it lets go of what it follows, stops what it
+ * started and takes the bindings back. What else the window has (its tabs, its notices, its plugins and the navigation of the moment) is read from `latest` when the code arrives and when a command asks. Plain code, so that what the window carries of it is only what it
+ * says.
+ */
+function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSources['layouts']>, hostItems: HostItemStore, latest: RefObject<ChromeSources>, seat: (bindings: ChromeBindings | undefined) => void): () => void {
+  let live = true;
+  let stop: (() => void) | undefined;
+  const following: Array<() => void> = [];
+  const release = () => {
+    for (const end of following.splice(0)) {
+      end();
+    }
+  };
+
+  const check = () => {
+    if (hasItems(authority, hostItems, BAR)) {
+      // Asked for once: from here the controller follows the points, and this follows nothing.
+      release();
+      void import('./chrome').then((chunk) => {
+        if (live) {
+          const started = chunk.startChrome({ authority, layouts, hostItems, now: () => latest.current });
+          stop = started.stop;
+          seat(started.bindings);
+        }
+      });
+    }
+  };
+
+  following.push(
+    afterFrames(() => {
+      following.push(hostItems.subscribe(check), authority.subscribePoint(pointOf(BAR), check));
+      check();
+    }),
+  );
+  return () => {
+    live = false;
+    release();
+    stop?.();
+    seat(undefined);
+  };
+}
+
+/**
+ * The bindings of the window's bars: nothing until the window has painted and a bar has something to arrange, then the bars the item controller keeps, for as long as the window lives. The controller starts working when it is made, so it is made when the code
+ * arrives and not in a render, and it is let go of with the window.
+ */
+export function useChromeBindings(sources: ChromeSources): ChromeBindings | undefined {
+  const { authority, layouts, hostItems } = sources;
+  const [bindings, setBindings] = useState<ChromeBindings | undefined>(undefined);
+  const latest = useRef(sources);
+  useLayoutEffect(() => {
+    latest.current = sources;
+  });
+  useEffect(() => (authority === null || layouts === undefined || hostItems === undefined ? undefined : watchBars(authority, layouts, hostItems, latest, setBindings)), [authority, layouts, hostItems]);
+  return bindings;
+}

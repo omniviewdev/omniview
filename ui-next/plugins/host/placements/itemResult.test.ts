@@ -1,6 +1,7 @@
 import { PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
 import { describe, expect, it, vi } from 'vitest';
-import { readItem, refusal, sameFace, type BarFace, type ItemPlacement } from './itemResult';
+import { sameFace } from './face';
+import { readItem, refusal, type BarFace, type ItemPlacement } from './itemResult';
 
 // What an item may emit is the `result` of its placement in the catalogue, so these hold every member of every item placement to what it says, with a value of each type and vocabulary the catalogue names: a type or a vocabulary
 // that the catalogue gains, and this file or the reader does not know, fails here.
@@ -155,13 +156,3 @@ describe('the sentence of a refusal', () => {
   });
 });
 
-describe('faces', () => {
-  it('are the same when they say the same, in whatever order they came, and not when one member differs', () => {
-    expect(sameFace({ text: 'a', icon: 'box' }, { icon: 'box', text: 'a' })).toBe(true);
-    expect(sameFace(undefined, undefined)).toBe(true);
-    expect(sameFace({ text: 'a' }, undefined)).toBe(false);
-    expect(sameFace({ text: 'a' }, { text: 'b' })).toBe(false);
-    expect(sameFace({ text: 'a' }, { text: 'a', busy: true })).toBe(false);
-    expect(sameFace({ text: 'a', busy: true }, { text: 'a', icon: 'box' })).toBe(false);
-  });
-});

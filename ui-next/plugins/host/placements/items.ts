@@ -12,7 +12,8 @@ import { EXTENSION_DEADLINE_MS, loadExtensionFeature, type Feature } from '../ex
 import { arrangeBar, arrangementOf, chromeItemsOf } from './arrange';
 import type { ChromeFacts, ChromeFactsStore } from './chromeFacts';
 import type { HostBarSpec, HostItemStore } from './hostItems';
-import { readItem, refusal, sameFace, type BarFace, type ItemPlacement, type ItemRead } from './itemResult';
+import { sameFace } from './face';
+import { readItem, refusal, type BarFace, type ItemPlacement, type ItemRead } from './itemResult';
 
 // The items of the window's bars (the status bar and the top row): what plugins offer at the host's points `host/status-bar` and `host/top-bar`, kept live, and what the host itself says (`hostItems.tsx`), as one set of entries for each bar, in the order a
 // person arranged. One controller for the window, no React: the shell reads it as an external store. It owns, for every placement of the catalogue that takes items, one lease of the extension authority (so a placement added to the catalogue needs no code here),
@@ -69,6 +70,8 @@ export type ItemController = {
   readonly activate: (placement: ItemPlacement, id: string) => void;
   /** Closes the leases, stops every `watch`, and lets go of the window. */
   readonly dispose: () => void;
+  /** The drawing of an item threw: recorded in the offer's name, at stage `render`; one of the host's own is said on the console, as a boundary says what nothing records. */
+  readonly failed: (placement: ItemPlacement, id: string, error: unknown) => void;
 };
 
 export type ItemControllerOptions = {
@@ -287,6 +290,21 @@ class Items implements ItemController {
     this.#close();
     this.#idle();
     this.#listeners.clear();
+  }
+
+  failed(placement: ItemPlacement, id: string, error: unknown): void {
+    for (const slot of this.#slots) {
+      if (slot.placement === placement) {
+        for (const item of slot.items.values()) {
+          if (item.binding.offer === id) {
+            this.#authority.diagnostics.failed(item.binding, 'render', error);
+            return;
+          }
+        }
+      }
+    }
+
+    console.error(`[placements] ${id} at ${placement} failed to render`, error);
   }
 
   readonly #subscribe = (listener: () => void): (() => void) => {
