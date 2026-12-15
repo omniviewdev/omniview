@@ -746,14 +746,35 @@ func (m *Manager) spawn(id, path string, args []string, dir string, env []string
 		cmd.ExtraFiles = []*os.File{inj.child}
 	}
 
-	// The size is set on the pty before the process starts, so the shell's first prompt is laid out for it.
-	master, err := pty.StartWithSize(cmd, size)
+	// The pty is made ready before the process starts: its size, so the shell's first prompt is laid out for it, and its UTF-8 flag. A shell
+	// changes the terminal's modes from its first moments (an `stty` of its own, readline), and the flag is set by reading the modes and
+	// writing them back: done while the shell runs, that loses a change the shell made in between, or falls between an `stty`'s write and
+	// the read it makes to check it, and `stty` then says on the terminal that it could not do all it was asked. This is pty.StartWithSize,
+	// with the flag set before the start.
+	master, tty, err := pty.Open()
+	if err == nil {
+		err = pty.Setsize(master, size)
+	}
+	if err == nil {
+		if utf8Err := utf8Input(master); utf8Err != nil {
+			m.log.Debugw(m.ctx, "could not mark the pty as UTF-8", "session", id, "error", utf8Err)
+		}
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+		err = cmd.Start()
+	}
+	// The shell has its end of the terminal now, and of the channel; the host's copies are not its to keep.
+	if tty != nil {
+		_ = tty.Close()
+	}
 	if inj != nil {
-		// The shell has its end of the channel now; the host's copy is not its to keep.
 		_ = inj.child.Close()
 	}
 	if err != nil {
 		cancel()
+		if master != nil {
+			_ = master.Close()
+		}
 		return nil, startError(err)
 	}
 	polled, err := pollable(master)
@@ -762,9 +783,6 @@ func (m *Manager) spawn(id, path string, args []string, dir string, env []string
 		_ = master.Close()
 		_ = cmd.Wait()
 		return nil, startError(err)
-	}
-	if utf8Err := utf8Input(polled); utf8Err != nil {
-		m.log.Debugw(m.ctx, "could not mark the pty as UTF-8", "session", id, "error", utf8Err)
 	}
 	reaped := make(chan error, 1)
 	go func() { reaped <- cmd.Wait() }()

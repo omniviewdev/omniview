@@ -298,6 +298,15 @@ func TestAnEmptyLineAndACtrlCAtThePromptMakeNoCommand(t *testing.T) {
 			require.Equal(t, IntegrationOn, info.Integration.State)
 			f.run(info.ID, "echo hi")
 			f.run(info.ID, "")
+			// The prompt is on the screen before bash waits for a key, and a Ctrl-C that reaches it while it is still in readline's redisplay (state
+			// R) is lost: `^C` is echoed and no prompt follows (seen on plain bash, with no integration: one Ctrl-C in a hundred on two busy CPUs, and
+			// none when the shell was asleep). A typed line is kept by the terminal until the shell reads it, a signal is not: so the Ctrl-C is typed
+			// once the shell waits for input.
+			if waiting, known := waitingForInput(info.PID, 20*time.Second); known {
+				require.True(t, waiting, "the shell never waited for input at its prompt")
+			} else {
+				t.Log("NOT RUN: this machine cannot say whether the shell waits for input (no /proc/<pid>/syscall or wchan): the Ctrl-C may land in readline's redisplay")
+			}
 			before := f.prompts(info.ID)
 			require.NoError(t, f.m.Write(info.ID, 0, []byte("\x03")))
 			require.Eventually(t, func() bool { return f.prompts(info.ID) > before }, 20*time.Second, 5*time.Millisecond, "no prompt after Ctrl-C")
