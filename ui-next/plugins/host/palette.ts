@@ -1,5 +1,6 @@
 import type { ThemeCatalogTheme } from '@omniviewdev/kit';
 import type { ThemePreview } from '../../appearance';
+import type { ChromeBindings } from '../../shell/chrome/types';
 import {
   ACCESSIBLE_VIEW_CHORD,
   ACCESSIBLE_VIEW_COMMAND,
@@ -177,6 +178,8 @@ export type HostPalette = PaletteBindings & {
   readonly run: (command: PaletteCommandRef) => PaletteCommandOutcome | Promise<PaletteCommandOutcome>;
   /** The commands of the host a person can bind a chord to: every command the palette registers now, as the Keyboard page lists them. Commands a plugin contributes are not among them. */
   readonly commands: () => ReadonlyArray<{ readonly id: string; readonly title: string }>;
+  /** Tells the palette which bars the window draws once the code that draws them is read (`placements/chrome.ts`), and none when it goes: Customize layout is listed for each bar that has something to arrange, and for none before. */
+  readonly seat: (bars: ChromeBindings | undefined) => void;
 };
 
 /** What the model calls the host's own sources, and the plugin it says owns them. */
@@ -472,7 +475,7 @@ type HostCommand = {
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
@@ -636,6 +639,17 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     commands.push({ id: 'host.appearance.changeTheme', title: CHANGE_THEME, context: 'Window', icon: 'paintbrush', run: changeTheme });
   }
 
+  // The list of Customize layout of each bar that has something to arrange, an item the person hid included: a person who hid every item has none to press, and the keyboard has the menu key only on a control of the bar. The palette gives the focus back to where it was when
+  // it closes, so the list opens one task later, when the palette is gone, and remembers that control (as Settings does).
+  for (const [id, title, seat] of [['host.statusBar.customize', 'Status bar: Customize layout', bars?.statusBar], ['host.topBar.customize', 'Top bar: Customize layout', bars?.topBar]] as const) {
+    if (seat?.bar.arrangeable()) {
+      commands.push({ id, title, context: 'Window', icon: 'sliders-horizontal', run: () => {
+        setTimeout(seat.bar.customize.open, 0);
+        return true;
+      } });
+    }
+  }
+
   if (slots !== undefined) {
     commands.push({
       id: 'host.extensions.slots',
@@ -785,6 +799,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       },
     },
   }));
+  let bars: ChromeBindings | undefined;
   let actionLaunchPending = false;
   let lastActionReceipt = 0;
   const actionReceipts = new WeakMap<ActionItemV1, number>();
@@ -805,7 +820,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         applied ? true : { ok: false, reason: 'Could not save this theme.' });
     }
 
-    const found = commandsOf(deps, changeTheme).find((candidate) => candidate.id === command.id);
+    const found = commandsOf(deps, changeTheme, bars).find((candidate) => candidate.id === command.id);
     if (found !== undefined) {
       return found.unavailable === undefined ? found.run() : { ok: false, reason: found.unavailable };
     }
@@ -959,7 +974,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       title: 'Commands',
       section: 'commands',
       match: (_query, scope) => {
-        const rows = commandsOf(deps, changeTheme).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } }));
+        const rows = commandsOf(deps, changeTheme, bars).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } }));
         if (actions === undefined) {
           return rows;
         }
@@ -1227,5 +1242,11 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     };
   };
 
-  return { store, announcer, opening, attach, run, commands: () => commandsOf(deps, changeTheme).map(({ id, title }) => ({ id, title })) };
+  return {
+    store, announcer, opening, attach, run,
+    commands: () => commandsOf(deps, changeTheme, bars).map(({ id, title }) => ({ id, title })),
+    seat: (next) => {
+      bars = next;
+    },
+  };
 }

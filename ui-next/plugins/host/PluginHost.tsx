@@ -2454,6 +2454,13 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const layouts = useContext(ColumnLayoutsContext);
   const hostItems = useChromeItems();
   const chrome = useChromeBindings({ authority, layouts, hostItems, tabs, notices: host.notices.store, plugins, navigation: menuNavigation });
+  // The palette lists Customize layout for the bars once they are drawn: the one way by keyboard to the list of a bar whose items are all hidden.
+  useEffect(() => {
+    host.palette.seat(chrome);
+    return () => {
+      host.palette.seat(undefined);
+    };
+  }, [host, chrome]);
   const verifiedTree = sidebarLocation?.kind !== 'extension-view' || (shown?.phase === 'ready' && sidebarScope(shown, sidebarLocation, knownConnections) !== undefined);
   const mountedScope: FrameV1['scope'] = route?.kind === 'extension-view' && route.connection !== undefined
     ? [{ label: 'Connection', role: 'connection', icon: 'server', text: knownConnections?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name ?? 'Choose connection' }]

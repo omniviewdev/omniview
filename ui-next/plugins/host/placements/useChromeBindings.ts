@@ -1,3 +1,4 @@
+import { PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ColumnLayouts } from '../../../page/columnLayout';
 import type { NoticesStore } from '../../../shell';
@@ -7,15 +8,14 @@ import type { PluginSource } from '../contributions';
 import type { ExtensionAuthority } from '../extensionAuthority';
 import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
 import type { HostItemStore } from './hostItems';
-import type { ItemPlacement } from './itemResult';
 import { hasItems, pointOf } from './points';
 
-// The window's bars, as the host gives them to the shell: the gate. What draws a bar's items (the item controller, the component of the bar and its list of Customize layout, and their styles) is a chunk of its own (`chrome.ts`), and this is the only thing of it
-// that the window's entry carries. The chunk is read once the window has painted and only when a bar has something to arrange: an offer admitted at its point or an item the host itself says. A window whose bars have none reads nothing, holds no frame and no timer
-// after the paint, and draws its bars exactly as it did. The controller has a longer wait of its own before it reads a module of a contributor.
+// The window's bars, as the host gives them to the shell: the gate. What draws the items of the bars (the item controller, the components of the status bar and the top row and their list of Customize layout, and their styles) is a chunk of its own (`chrome.ts`), and
+// this is the only thing of it that the window's entry carries. The chunk is read once the window has painted and only when a bar has something to arrange: an offer admitted at the point of one of them or an item the host itself says. A window whose bars have none
+// reads nothing, holds no frame and no timer after the paint, and draws its bars exactly as it did. The controller has a longer wait of its own before it reads a module of a contributor.
 
-/** The bar the gate watches: the status bar, the one bar of the window that draws items. */
-const BAR: ItemPlacement = 'status-bar';
+/** The bars the gate watches: every placement of the catalogue that takes items, so that one the catalogue adds needs nothing here. */
+const BARS = PLACEMENTS_BY_KIND.item;
 
 /** What the window's bars are made from. A window that has no authority, no layout store or no host items has no bars of this kind. */
 export type ChromeSources = {
@@ -42,7 +42,7 @@ function afterFrames(then: () => void): () => void {
 }
 
 /**
- * Once the window has painted, follows the point of the bar and the host's items until there is something to arrange; then reads the code that draws the bar, starts it and hands its bindings to `seat`. Answers what ends it: it lets go of what it follows, stops what it
+ * Once the window has painted, follows the points of the bars and the host's items until there is something to arrange; then reads the code that draws the bars, starts it and hands its bindings to `seat`. Answers what ends it: it lets go of what it follows, stops what it
  * started and takes the bindings back. What else the window has (its tabs, its notices, its plugins and the navigation of the moment) is read from `latest` when the code arrives and when a command asks. Plain code, so that what the window carries of it is only what it
  * says.
  */
@@ -57,7 +57,7 @@ function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSou
   };
 
   const check = () => {
-    if (hasItems(authority, hostItems, BAR)) {
+    if (BARS.some((bar) => hasItems(authority, hostItems, bar))) {
       // Asked for once: from here the controller follows the points, and this follows nothing.
       release();
       void import('./chrome').then((chunk) => {
@@ -72,7 +72,7 @@ function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSou
 
   following.push(
     afterFrames(() => {
-      following.push(hostItems.subscribe(check), authority.subscribePoint(pointOf(BAR), check));
+      following.push(hostItems.subscribe(check), ...BARS.map((bar) => authority.subscribePoint(pointOf(bar), check)));
       check();
     }),
   );

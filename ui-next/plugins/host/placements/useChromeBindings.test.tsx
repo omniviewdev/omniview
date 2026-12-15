@@ -1,4 +1,4 @@
-import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v1';
+import { PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import { ExtensionAuthority, type ExtensionSource } from '../extensionAuthority'
 import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
 import type { ChromeStart } from './chrome';
 import { createHostItems, type HostItemStore } from './hostItems';
+import type { ItemPlacement } from './itemResult';
 import { useChromeBindings, type ChromeSources } from './useChromeBindings';
 
 // The gate that reads the code that draws the bars: when it reads it, how often, and what it holds while it waits. The chunk is a stand-in here (what it makes is `chrome.test.tsx`'s, over the real one).
@@ -18,7 +19,7 @@ import { useChromeBindings, type ChromeSources } from './useChromeBindings';
 const started = vi.hoisted(() => vi.fn<(sources: ChromeStart) => void>());
 const stopped = vi.hoisted(() => vi.fn());
 // What the chunk makes is a stand-in with one member the gate hands on: the gate does not look into it.
-const BARS = vi.hoisted(() => ({ statusBar: { Items: () => null } }));
+const BARS = vi.hoisted(() => ({ statusBar: { Items: () => null }, topBar: { Items: () => null } }));
 vi.mock('./chrome', () => ({
   startChrome: (sources: ChromeStart) => {
     started(sources);
@@ -56,13 +57,14 @@ const arrived = async (): Promise<void> => {
   });
 };
 
-const POINT = `host/${PLACEMENTS['status-bar'].hostPoint.id}`;
+/** The point of every bar the catalogue has: the gate follows each of them and nothing else. */
+const POINTS = PLACEMENTS_BY_KIND.item.map((placement) => `host/${PLACEMENTS[placement].hostPoint.id}`);
 
-/** A contributor that offers one item at the status bar: only its manifest, which is all the gate's question reads. */
-function contributor(plugin: string): ExtensionSource {
-  const { hostPoint } = PLACEMENTS['status-bar'];
+/** A contributor that offers one item at a bar: only its manifest, which is all the gate's question reads. */
+function contributor(plugin: string, placement: ItemPlacement = 'status-bar'): ExtensionSource {
+  const { hostPoint } = PLACEMENTS[placement];
   const offers = [{ id: 'item', label: 'item', kind: 'item', protocol: hostPoint.protocol, requests: [] }];
-  const bindings = [{ offer: 'item', target: POINT }];
+  const bindings = [{ offer: 'item', target: `host/${hostPoint.id}` }];
   return { id: plugin, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: plugin, points: [], offers, bindings }) };
 }
 
@@ -161,7 +163,7 @@ describe('the gate of the bars', () => {
     expect(stopped).toHaveBeenCalledOnce();
   });
 
-  it('reads nothing for a bar that has nothing at its point, and holds no frame and no timer after the paint: it follows the point of the bar and the host\'s items, and nothing else', async () => {
+  it('reads nothing for bars that have nothing at their points, and holds no frame and no timer after the paint: it follows the point of each bar and the host\'s items, and nothing else', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([]);
     const follow = vi.spyOn(authority, 'subscribePoint');
@@ -173,7 +175,28 @@ describe('the gate of the bars', () => {
     expect(seat()).toBe('none');
     expect(frames.size).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
-    expect(follow.mock.calls.map(([point]) => point)).toEqual([POINT]);
+    expect(follow.mock.calls.map(([point]) => point)).toEqual(POINTS);
+  });
+
+  it.each(PLACEMENTS_BY_KIND.item)('reads the code, once, for an offer at the %s only: either bar has the window read it', async (placement) => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([contributor('alpha', placement)]);
+    render(<Probe authority={authority} />);
+    await paint();
+    await arrived();
+
+    expect(started).toHaveBeenCalledOnce();
+    expect(seat()).toBe('seated');
+  });
+
+  it('reads the code once for offers at every bar', async () => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources(PLACEMENTS_BY_KIND.item.map((placement, at) => contributor(`plugin${String(at)}`, placement)));
+    render(<Probe authority={authority} />);
+    await paint();
+    await arrived();
+
+    expect(started).toHaveBeenCalledOnce();
   });
 
   it('reads the code when an offer comes to a point that had none, once whatever comes after, and follows nothing from the moment it asked', async () => {
@@ -182,7 +205,7 @@ describe('the gate of the bars', () => {
     const followed = following(authority, store);
     render(<Probe authority={authority} />);
     await paint();
-    expect(followed.size).toBe(2);
+    expect(followed.size).toBe(POINTS.length + 1);
     expect(started).not.toHaveBeenCalled();
 
     await act(async () => {

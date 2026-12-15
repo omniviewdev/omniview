@@ -105,9 +105,9 @@ export type ShellProps = {
    */
   readonly statusItems?: ReactNode;
   /**
-   * What the host says of the items its bars draw (`chrome/types.ts`): the items plugins offer and the host adds, as the bar's own stores, with what a person can do with them (hide one, arrange the bar), and the component that draws them. The host reads that code
-   * after the window's first paint and only for a bar that has something to arrange, so the shell carries none of it: it seats what it is given and knows nothing of what the items are or where they come from. Absent, and while the host has nothing to give: the bars are
-   * as they were, with no item, no gap and no menu of their own.
+   * What the host says of the items its bars draw (`chrome/types.ts`): the items plugins offer and the host adds, as the bar's own stores, with what a person can do with them (hide one, arrange the bar), and the component that draws them, for the status bar and for the top row.
+   * The host reads that code after the window's first paint and only for a window whose bars have something to arrange, so the shell carries none of it: it seats what it is given and knows nothing of what the items are or where they come from. Absent, and while the host has
+   * nothing to give: the bars are as they were, with no item, no gap and no menu of their own.
    */
   readonly chrome?: ChromeBindings | undefined;
   /**
@@ -145,7 +145,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
   const content = (
     <TabsProvider store={tabs}>
       <div ref={root} className={styles.window} data-shell-part="window">
-        <TopRow prefix={prefix} panelId={panelId} onNewTab={onNewTab} scope={<ScopeLane label={`${plugin.name} scope`} faces={scope} />} />
+        <TopRow prefix={prefix} panelId={panelId} onNewTab={onNewTab} scope={<ScopeLane label={`${plugin.name} scope`} faces={scope} />} chrome={chrome?.topBar} />
         <div className={styles.frame} data-shell-part="frame" data-rail={hasRail ? '' : undefined} data-sidebar={hasSidebar ? '' : undefined} data-inspector={drawn === undefined ? undefined : ''}>
           {hasRail ? <Rail rail={rail} onSelect={onSelectRail} onSelectFooter={onSelectRailFooter} onMove={onMoveRail} onHide={onHideRail} /> : null}
           {hasSidebar ? <Sidebar sidebar={sidebar} owner={rail?.current} onChoose={onChoose} onOpen={onSidebarOpen} memory={treeMemory} onIntent={onSidebarIntent} /> : null}

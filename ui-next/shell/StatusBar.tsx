@@ -69,7 +69,7 @@ export function StatusBar({ platform, items, chrome }: { readonly platform: Plat
           })}
         </ol>
       </nav>
-      {chrome === undefined ? null : <chrome.Items bar={chrome.bar} path={path} footer={footer} />}
+      {chrome === undefined ? null : <chrome.Items bar={chrome.bar} yields={path} region={footer} />}
       {items}
       {centre === undefined ? null : <Bell centre={centre} />}
     </footer>

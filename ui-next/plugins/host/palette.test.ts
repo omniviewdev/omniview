@@ -14,6 +14,7 @@ import type { ActionItemV1, ActionTargetV1 } from './actions/types';
 import { ConnectionNames } from './connectionName';
 import { createContributions, HOME_PAGE, routeKey, type PluginSource } from './contributions';
 import { connection, connectionStore } from './homeTesting';
+import type { ChromeBar, ChromeBindings } from '../../shell/chrome/types';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
 import { createSlotSwitch } from './slotSwitch';
 import type { PluginEntry } from './pluginStore';
@@ -2021,6 +2022,50 @@ describe('running a command', () => {
     w.store.open({ kind: 'commands' });
     expect(w.store.activate(rowTitled(w, 'Hide extension slots').id)).toMatchObject({ status: 'ran', outcome: 'done' });
     expect(overlay.on).toBe(false);
+  });
+
+  describe('Customize layout of the bars', () => {
+    /** A bar as the shell is given it, with the one thing the palette asks of it: whether it has something to arrange, and what opens its list. */
+    const barOf = (arrangeable: boolean, open: () => void): ChromeBar => ({
+      subscribe: () => () => undefined, ids: () => [], entry: () => undefined, arrangeable: () => arrangeable, activate: () => undefined, hide: () => undefined, failed: () => undefined,
+      arrangement: { subscribe: () => () => undefined, getSnapshot: () => ({ items: [], layout: undefined, unwritable: undefined }), write: () => undefined },
+      customize: { subscribe: () => () => undefined, getSnapshot: () => undefined, open, close: () => undefined },
+    });
+    const bars = (status: ChromeBar, top: ChromeBar): ChromeBindings => ({ statusBar: { bar: status, Items: () => null }, topBar: { bar: top, Items: () => null } });
+    const ids = (w: World) => w.palette.commands().map((command) => command.id).filter((id) => id.endsWith('.customize'));
+
+    it('is listed for a bar that has something to arrange once the window has drawn its bars, and for none before and none after they go: it is bindable, and bound to no chord', () => {
+      const w = build({ platform: 'mac' });
+      expect(ids(w)).toEqual([]);
+
+      w.palette.seat(bars(barOf(true, vi.fn()), barOf(false, vi.fn())));
+      expect(ids(w)).toEqual(['host.statusBar.customize']);
+      w.palette.seat(bars(barOf(true, vi.fn()), barOf(true, vi.fn())));
+      expect(ids(w)).toEqual(['host.statusBar.customize', 'host.topBar.customize']);
+      expect(w.palette.commands().filter(({ id }) => id.endsWith('.customize')).map(({ title }) => title)).toEqual(['Status bar: Customize layout', 'Top bar: Customize layout']);
+
+      w.palette.seat(undefined);
+      expect(ids(w)).toEqual([]);
+    });
+
+    it('opens the list of the bar it names a task later, when the palette is gone and the focus is where it was, and a bar that has nothing to arrange refuses', () => {
+      const status = vi.fn();
+      const top = vi.fn();
+      const w = build({ platform: 'mac' });
+      w.palette.seat(bars(barOf(true, status), barOf(true, top)));
+      w.store.open({ kind: 'commands' });
+
+      expect(w.store.activate(rowTitled(w, 'Top bar: Customize layout').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(top).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(0);
+      expect(top).toHaveBeenCalledOnce();
+      expect(status).not.toHaveBeenCalled();
+
+      w.palette.seat(bars(barOf(false, status), barOf(true, top)));
+      expect(w.palette.run({ id: 'host.statusBar.customize' })).toMatchObject({ ok: false });
+      vi.advanceTimersByTime(0);
+      expect(status).not.toHaveBeenCalled();
+    });
   });
 });
 
