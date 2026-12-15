@@ -29,13 +29,16 @@ type Rig = {
   readonly seen: string[];
   /** The host says that a commit wrote to `categories`. */
   readonly tell: (categories: readonly string[]) => void;
+  /** The page's events connection comes back. */
+  readonly reconnect: () => void;
 };
 
-/** A document that is being listened to, and whose first question the host has answered with revision 0. */
-async function ready(): Promise<Rig> {
+/** A document that is being listened to, and whose first question the host has answered with revision `first`. */
+async function ready(first = 0): Promise<Rig> {
   const questions: Array<PromiseWithResolvers<HostSnapshot>> = [];
   const writes: Array<PromiseWithResolvers<HostCommit>> = [];
   const told = new Set<(categories: readonly string[]) => void>();
+  const back = new Set<() => void>();
   const client: HostDocumentClient = {
     snapshot: async () => {
       const gate = Promise.withResolvers<HostSnapshot>();
@@ -53,7 +56,12 @@ async function ready(): Promise<Rig> {
         told.delete(listener);
       };
     },
-    onReconnect: () => () => undefined,
+    onReconnect: (listener) => {
+      back.add(listener);
+      return () => {
+        back.delete(listener);
+      };
+    },
   };
   const document = createHostDocument(client, ID);
   const seen: string[] = [];
@@ -61,9 +69,9 @@ async function ready(): Promise<Rig> {
     const { phase, revision } = document.getSnapshot();
     seen.push(`${phase}:${revision}`);
   });
-  questions[0]?.resolve(holding(0));
+  questions[0]?.resolve(holding(first));
   await flush();
-  expect(seen).toEqual(['ready:0']);
+  expect(seen).toEqual([`ready:${String(first)}`]);
   return {
     document,
     questions,
@@ -72,6 +80,11 @@ async function ready(): Promise<Rig> {
     tell: (categories) => {
       for (const listener of [...told]) {
         listener(categories);
+      }
+    },
+    reconnect: () => {
+      for (const listener of [...back]) {
+        listener();
       }
     },
   };
@@ -196,6 +209,37 @@ describe('the answers of the host, whatever order they arrive in', () => {
     questions[1]?.resolve(holding(0));
 
     expect(await swapping).toEqual({ kind: 'failed', error: refusal });
+  });
+});
+
+describe('the events connection coming back', () => {
+  it('takes the first answer after it whatever its revision, and only that one: a host that restarted on a fresh state directory starts its revisions again', async () => {
+    const { document, questions, writes, seen, tell, reconnect } = await ready(5);
+    // Without a reconnect a lower revision is an old answer that came late.
+    tell(['layout']);
+    questions[1]?.resolve(holding(2));
+    await flush();
+    expect(document.getSnapshot().revision).toBe('5');
+
+    reconnect();
+    expect(questions).toHaveLength(3);
+    questions[2]?.resolve(holding(0));
+    await flush();
+    expect(document.getSnapshot()).toMatchObject({ phase: 'ready', revision: '0' });
+    expect(seen).toEqual(['ready:5', 'ready:0']);
+
+    // The window writes on the revision it holds now, and the host takes it.
+    const swapping = document.swap('0', { version: 1 });
+    writes[0]?.resolve(committed(1));
+    expect(await swapping).toEqual({ kind: 'swapped' });
+    expect(document.getSnapshot().revision).toBe('1');
+
+    // After that first answer a lower revision is an old answer again.
+    tell(['layout']);
+    questions[3]?.resolve(holding(0));
+    await flush();
+    expect(document.getSnapshot().revision).toBe('1');
+    expect(seen).toEqual(['ready:5', 'ready:0', 'ready:1']);
   });
 });
 

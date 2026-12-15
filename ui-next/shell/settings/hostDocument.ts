@@ -10,7 +10,8 @@ import { runtimeClient } from './runtime';
 //
 // A SNAPSHOT is published when its phase or its revision changes, and not for an answer that says what the client holds already: the echo of this window's own write tells nobody. The revision is the document's own, so two reads that found the
 // same revision found the same document, and it only goes up: an answer with a lower one than the client holds is an old answer that came late (a question the host took before a write, the commit's own answer after another window's write), and is
-// dropped. An answer is published when its question is the newest asked, and, whichever question it answers, when it holds a higher revision than the client does: that is news, and the newest question brings it or a later one.
+// dropped. An answer is published when its question is the newest asked, and, whichever question it answers, when it holds a higher revision than the client does: that is news, and the newest question brings it or a later one. The first answer
+// to the newest question after the events connection came back is published whatever its revision: the host may be another one (restarted on a fresh state directory), and its revisions start again.
 //
 // A WRITE is made on the revision that was read: the document written is the caller's with `revision + 1`. The guard refuses a stale window and a document it will not keep, and a refusal reaches the window as a rejected commit with no usable
 // code (`CommitError` says only that the settings could not be saved), so a rejection is followed by a read: another revision is another window's write (`conflict`), the same one is a failure of this write (`failed`).
@@ -94,12 +95,15 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
   let current = LOADING;
   /** The questions asked and the writes begun, in order: the answer to one that is not the newest may hold less than a newer one will. */
   let asked = 0;
+  /** The events connection came back, and no answer to the newest question has been taken since: the host may be another one, whose revisions start again. */
+  let restarted = false;
   let stops: Array<() => void> = [];
   let failures = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
 
-  const publish = (next: HostDocumentSnapshot): void => {
-    if (rank(next.revision) < rank(current.revision) || (next.phase === current.phase && next.revision === current.revision)) {
+  /** Makes `next` what the window holds, and tells the listeners when its phase or its revision is new to them. A lower revision is an old answer that came late and is not published, unless `restart` says that the host's revisions start again. */
+  const publish = (next: HostDocumentSnapshot, restart = false): void => {
+    if ((!restart && rank(next.revision) < rank(current.revision)) || (next.phase === current.phase && next.revision === current.revision)) {
       return;
     }
 
@@ -111,11 +115,19 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
     }
   };
 
-  /** The document the host held at an answer: published when the question it answers is the newest, and, whichever it is, when its revision is higher than the one held. Answers the document. */
+  /**
+   * The document the host held at an answer: published when the question it answers is the newest, and, whichever it is, when its revision is higher than the one held. The first answer to the newest question after the events connection
+   * came back is published whatever its revision (`restarted`). Answers the document.
+   */
   const take = (read: Read, newest: boolean): HostDocumentSnapshot => {
     const document: HostDocumentSnapshot = { phase: 'ready', ...read };
+    const restart = newest && restarted;
+    if (restart) {
+      restarted = false;
+    }
+
     if (newest || rank(document.revision) > rank(current.revision)) {
-      publish(document);
+      publish(document, restart);
     }
 
     return document;
@@ -192,7 +204,11 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
               again();
             }
           }),
-          client.onReconnect(again),
+          client.onReconnect(() => {
+            // The host may be another one (it restarted on a fresh state directory): its revisions start again, and the one held is no reason to ignore the answer.
+            restarted = true;
+            again();
+          }),
         ];
         failures = 0;
         void ask();
