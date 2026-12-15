@@ -6,6 +6,55 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { channelFor, guard, refusal } from './native-next.mjs';
+import { prepareKit } from './native-kit.mjs';
+
+test('native Kit reuse requires a successful build, unchanged inputs and complete outputs', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'native-kit-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = path.join(root, 'packages/kit/src/editor.ts');
+  const chunk = path.join(root, 'packages/kit/dist/editor.js');
+  const paint = path.join(root, 'internal/themepack/paint_vocabulary.json');
+  for (const file of [source, chunk, paint]) mkdirSync(path.dirname(file), { recursive: true });
+  for (const file of ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', 'vitest.cache.ts']) {
+    writeFileSync(path.join(root, file), 'initial');
+  }
+  writeFileSync(source, 'v1');
+  let builds = 0;
+  const build = () => {
+    builds++;
+    writeFileSync(chunk, 'editor');
+    writeFileSync(paint, '{}');
+  };
+  prepareKit(root, {}, build);
+  prepareKit(root, {}, build);
+  assert.equal(builds, 1);
+  for (const change of [
+    () => writeFileSync(source, 'v2'),
+    () => rmSync(source),
+    () => rmSync(chunk),
+    () => writeFileSync(chunk, 'damaged'),
+    () => writeFileSync(paint, 'damaged'),
+    () => writeFileSync(path.join(root, 'pnpm-lock.yaml'), 'changed'),
+  ]) {
+    change();
+    const before = builds;
+    prepareKit(root, {}, build);
+    assert.equal(builds, before + 1);
+  }
+  const before = builds;
+  prepareKit(root, { CI: 'true' }, build);
+  prepareKit(root, { OMNIVIEW_BUILD_OUTPUT_DIRECTORY: 'stage' }, build);
+  prepareKit(root, { VITE_MODE: 'other' }, build);
+  assert.equal(builds, before + 3);
+
+  assert.throws(() => prepareKit(root, {}, () => { throw Error('failed'); }), /failed/);
+  prepareKit(root, { VITE_MODE: 'other' }, () => {
+    build();
+    writeFileSync(source, 'changed during build');
+  });
+  prepareKit(root, { VITE_MODE: 'other' }, build);
+  assert.equal(builds, before + 5);
+});
 
 const home = realpathSync(mkdtempSync(path.join(tmpdir(), 'native-next-home-')));
 after(() => rmSync(home, { recursive: true, force: true }));

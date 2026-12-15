@@ -21,7 +21,14 @@ tasks:
     dir: "{{.ROOT_DIR}}"
     cmds:
       - task: install:frontend:deps
-      - '[ "${OMNIVIEW_UI:-current}" != "next" ] || pnpm --filter @omniviewdev/kit run build'
+      - |
+        if [ "${OMNIVIEW_UI:-current}" = next ]; then
+          {{if and (eq .DEV "true") (ne .RELEASE "true") (eq OS "darwin") -}}
+          node scripts/native-kit.mjs
+          {{else -}}
+          pnpm --filter @omniviewdev/kit run build
+          {{end -}}
+        fi
 
   build:frontend:
     label: build:frontend (DEV={{.DEV}})
@@ -30,6 +37,9 @@ tasks:
     # Kit has no dependency on host bindings. Only the app needs both outputs.
     deps:
       - task: prepare:frontend
+        vars:
+          DEV:
+            ref: .DEV
       - task: generate:bindings
         vars:
           BUILD_FLAGS:
