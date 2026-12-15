@@ -23,6 +23,7 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
 	open := sourceNextOpen(t, provider)
+	// The other window is of the same audience: it reads the session this window opened, and no second source opens.
 	otherView, err := ctrl.OpenSourceView(otherCtx, "p1", request)
 	require.NoError(t, err)
 	// Independent interests share this owner and must retire with its views.
@@ -31,18 +32,18 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 	_, err = ctrl.sources.acquire(interestCtx, "p1", target.Target, "ifSupported")
 	require.NoError(t, err)
 	require.NoError(t, ctrl.SyncSourceView(otherCtx, "p1", otherView.ViewID))
-	otherOpen := sourceNextOpen(t, provider)
+	ctrl.sources.mu.Lock()
+	require.Len(t, ctrl.sources.sessions, 1)
+	ctrl.sources.mu.Unlock()
 
 	record := sourceTestRecord(target.Target, "owned", "")
 	otherRecord := sourceTestRecord(target.Target, "other", "")
-	for _, item := range []struct {
-		open   scriptedSourceOpen
-		view   HostSourceViewOpened
-		record resourcev2.Record
-	}{{open, view, record}, {otherOpen, otherView, otherRecord}} {
-		sourceSend(item.open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(item.record)}}}})
-		sourceSend(item.open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-		waitSourceView(t, events, item.view.Topic, func(e HostSourceViewEvent) bool {
+	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
+		{Record: resourcev2.CompactSourceRecord(record)}, {Record: resourcev2.CompactSourceRecord(otherRecord)},
+	}}})
+	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	for _, opened := range []HostSourceViewOpened{view, otherView} {
+		waitSourceView(t, events, opened.Topic, func(e HostSourceViewEvent) bool {
 			return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 		})
 	}
@@ -54,24 +55,51 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 	require.NoError(t, session.ctx.Err())
 	// A browser owner cannot close another owner's view.
 	require.NoError(t, ctrl.CloseSourceView(otherCtx, "p1", view.ViewID))
+	ctrl.sources.mu.Lock()
+	require.Contains(t, ctrl.sources.views, view.ViewID, "one owner does not close the view of another")
+	ctrl.sources.mu.Unlock()
 	ctrl.RetireSourceOwner("")
 	ctrl.RetireSourceOwner("unknown-owner")
 	ctrl.RetireSourceOwner(owner.Principal().Owner())
 	ctrl.RetireSourceOwner(owner.Principal().Owner())
+	// The owner leaves with its views and interests. The session stays: another owner of the audience reads it.
 	select {
 	case <-open.stream.closed:
-	case <-time.After(time.Second):
-		t.Fatal("retired owner stream still open")
-	}
-	select {
-	case <-otherOpen.stream.closed:
-		t.Fatal("retirement closed another owner's stream")
+		t.Fatal("retirement closed the stream that another owner reads")
 	default:
 	}
 	ctrl.sources.mu.Lock()
 	require.NotContains(t, ctrl.sources.views, view.ViewID)
 	require.Contains(t, ctrl.sources.views, otherView.ViewID)
 	require.Len(t, ctrl.sources.sessions, 1)
+	require.Len(t, ctrl.sources.interests, 1)
+	ctrl.sources.mu.Unlock()
+	session.mu.Lock()
+	require.False(t, session.closed)
+	require.Len(t, session.views, 1)
+	require.Contains(t, session.views, otherView.ViewID)
+	require.Len(t, session.members, 2, "the session keeps the rows of the owner that still reads it")
+	session.mu.Unlock()
+	require.False(t, session.hasOwner(owner.Principal().Owner()))
+	require.True(t, session.hasOwner(other.Principal().Owner()))
+	_, err = ctrl.OpenSourceView(owner.Context(context.Background()), "p1", request)
+	require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err))
+	require.NoError(t, ctrl.SyncSourceView(otherCtx, "p1", otherView.ViewID))
+	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
+		Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(otherRecord)},
+	}}}})
+	waitSourceView(t, events, otherView.Topic, func(e HostSourceViewEvent) bool {
+		return e.Kind == "changes" && len(e.Upserts) == 1
+	})
+	// The last owner takes the session with it.
+	ctrl.RetireSourceOwner(other.Principal().Owner())
+	select {
+	case <-open.stream.closed:
+	case <-time.After(time.Second):
+		t.Fatal("the last owner's retirement left the stream open")
+	}
+	ctrl.sources.mu.Lock()
+	require.Empty(t, ctrl.sources.sessions)
 	ctrl.sources.mu.Unlock()
 	session.mu.Lock()
 	require.True(t, session.closed)
@@ -87,16 +115,6 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 		defer session.memberLedger.mu.Unlock()
 		return session.memberLedger.used == 0
 	}, time.Second, time.Millisecond)
-	_, err = ctrl.OpenSourceView(owner.Context(context.Background()), "p1", request)
-	require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err))
-	require.NoError(t, ctrl.SyncSourceView(otherCtx, "p1", otherView.ViewID))
-	sourceSend(otherOpen.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
-		Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(otherRecord)},
-	}}}})
-	waitSourceView(t, events, otherView.Topic, func(e HostSourceViewEvent) bool {
-		return e.Kind == "changes" && len(e.Upserts) == 1
-	})
-	ctrl.RetireSourceOwner(other.Principal().Owner())
 }
 
 func TestSourceOwnerRetirementReclaimsBoundedViewSlots(t *testing.T) {

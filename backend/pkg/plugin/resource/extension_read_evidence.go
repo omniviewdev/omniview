@@ -134,7 +134,7 @@ func (e *relatedEvidence) source(typ, authority string) (resourcev2.ReadTarget, 
 		sc.stateMu.Lock()
 		if group := sc.states[sourceStateKey{pluginID: e.owner, route: e.route, kind: typ}]; group != nil {
 			for session := range group.sessions {
-				if session.owner == e.principal && session.pluginGeneration == e.generation {
+				if session.hasOwner(e.principal) && session.pluginGeneration == e.generation {
 					family.observed = append(family.observed, session)
 				}
 			}

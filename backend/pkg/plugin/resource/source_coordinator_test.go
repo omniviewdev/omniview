@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -234,6 +235,79 @@ func TestSourceViewOfAPageAbsentPastTheSweepIsRetiredAndReopensOnReturn(t *testi
 	})
 }
 
+// B-87 on owner sets: a page whose events socket is absent for two sweeps is retired, with its views, and leaves the owners of the session it read; the window that
+// reads the session on keeps it. What the page sees on return: NOT_FOUND for the old handle, a retryable refusal to open while no socket is registered, and a
+// working replacement under the new socket, which reads the session the window kept and opens no second upstream.
+func TestAPageAbsentPastTheSweepLeavesTheOwnersOfItsSessionAndReopensOnReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		pages := &graphPages{open: make(map[string]application.Window)}
+		retired := make(chan string, 1)
+		realm := invocation.NewWindowRealm(func(owner string) {
+			ctrl.RetireSourceOwner(owner)
+			retired <- owner
+		}, invocation.WithPageSweep(pages.window, time.Millisecond))
+		wrapper := ServiceWrapper{Ctrl: ctrl, Realm: realm}
+		old := &graphPageWindow{id: 1, client: "original"}
+		returned := &graphPageWindow{id: 2, client: old.client}
+		pages.set(old.client, old)
+		call := func(window *graphPageWindow) context.Context {
+			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), window.client)
+		}
+		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
+		native := invocation.NewScope(invocation.KindWindow)
+		nativeCtx := native.Context(t.Context())
+		nativeView, err := ctrl.OpenSourceView(nativeCtx, "p1", request)
+		require.NoError(t, err)
+		defer func() { _ = ctrl.CloseSourceView(nativeCtx, "p1", nativeView.ViewID) }()
+		opened, err := wrapper.OpenSourceView(call(old), "p1", request)
+		require.NoError(t, err)
+		first := sourceNextOpen(t, provider)
+		require.NoError(t, wrapper.SyncSourceView(call(old), "p1", opened.ViewID))
+		owner := realm.ScopeForWindow(old).Principal().Owner()
+
+		pages.set(old.client, nil)
+		require.Equal(t, owner, <-retired)
+		synctest.Wait()
+		select {
+		case <-first.stream.closed:
+			t.Fatal("the page left the session that the window still reads")
+		default:
+		}
+		ctrl.sources.mu.Lock()
+		require.Len(t, ctrl.sources.sessions, 1)
+		for _, session := range ctrl.sources.sessions {
+			require.False(t, session.hasOwner(owner), "the retired page is no longer an owner of the session")
+			require.True(t, session.hasOwner(native.Principal().Owner()))
+		}
+		ctrl.sources.mu.Unlock()
+		err = wrapper.SyncSourceView(call(returned), "p1", opened.ViewID)
+		require.Error(t, err)
+		require.Equal(t, "NOT_FOUND", apperror.ForResource(err, "").Code, "the old handle left with its owner")
+		_, err = wrapper.OpenSourceView(call(returned), "p1", request)
+		require.Error(t, err)
+		require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code, "no socket is registered for the page yet")
+
+		pages.set(returned.client, returned)
+		err = wrapper.SyncSourceView(call(returned), "p1", opened.ViewID)
+		require.Error(t, err)
+		require.Equal(t, "NOT_FOUND", apperror.ForResource(err, "").Code, "the old handle stays gone after the socket returns")
+		reopened, err := wrapper.OpenSourceView(call(returned), "p1", request)
+		require.NoError(t, err)
+		require.NotEqual(t, opened.ViewID, reopened.ViewID)
+		require.NoError(t, wrapper.SyncSourceView(call(returned), "p1", reopened.ViewID))
+		synctest.Wait()
+		select {
+		case <-provider.opens:
+			t.Fatal("the page that returned reads the session of the window: no second upstream opens")
+		default:
+		}
+		require.NoError(t, wrapper.CloseSourceView(call(returned), "p1", reopened.ViewID))
+		pages.set(returned.client, nil)
+		<-retired
+	})
+}
+
 func TestSourceCoordinatorSharesAndReleases(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	first := sourceTestOpen(t, ctrl, target)
@@ -393,10 +467,11 @@ func TestSourceCoordinatorScopeKey(t *testing.T) {
 	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "conn"}, Provider: "p", Authority: "a", Type: "t", Representation: "native", Scope: resourcev2.QueryScope{{Dimension: "node", Match: resourcev2.ScopeOneOf, Values: &valuesA}}}
 	other := target
 	other.Scope = resourcev2.QueryScope{{Dimension: "node", Match: resourcev2.ScopeOneOf, Values: &valuesB}}
-	require.Equal(t, sourceKey("p", "owner", target, resourcev2.SourceModeSnapshot), sourceKey("p", "owner", other, resourcev2.SourceModeSnapshot))
+	person := access.AudienceOf(invocation.NewScope(invocation.KindWindow).Principal())
+	require.Equal(t, sourceKey("p", person, target, resourcev2.SourceModeSnapshot), sourceKey("p", person, other, resourcev2.SourceModeSnapshot))
 	valuesC := []string{"c"}
 	other.Scope = resourcev2.QueryScope{{Dimension: "node", Match: resourcev2.ScopeOneOf, Values: &valuesC}}
-	require.NotEqual(t, sourceKey("p", "owner", target, resourcev2.SourceModeSnapshot), sourceKey("p", "owner", other, resourcev2.SourceModeSnapshot))
+	require.NotEqual(t, sourceKey("p", person, target, resourcev2.SourceModeSnapshot), sourceKey("p", person, other, resourcev2.SourceModeSnapshot))
 }
 
 func TestSourceCoordinatorReopenLimit(t *testing.T) {

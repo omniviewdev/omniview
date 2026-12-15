@@ -24,11 +24,11 @@ func (c *controller) SetDerived(engine *derived.Engine) {
 	}
 }
 
-func (c *controller) newVisualHolder(owner string) *derived.Holder {
+func (c *controller) newVisualHolder() *derived.Holder {
 	if c.visuals == nil {
 		return nil
 	}
-	return c.visuals.NewHolder(owner)
+	return c.visuals.NewHolder()
 }
 
 // linkAuthorities binds a source session's derived links to the authorities
@@ -230,10 +230,11 @@ func (s *sourceSession) visualDetachLocked() {
 	s.coordinator.ctrl.visualDemand.forget(s)
 }
 
-// visualViewsLocked routes the session's changes to its window while views read it.
+// visualViewsLocked routes the session's changes to the windows that have a view open on it: every window of the audience that reads the session through a view,
+// and none while no view reads it.
 func (s *sourceSession) visualViewsLocked() {
 	if s.visuals != nil {
-		s.visuals.SetViews(len(s.views))
+		s.visuals.SetOwners(s.viewOwnersLocked())
 	}
 }
 

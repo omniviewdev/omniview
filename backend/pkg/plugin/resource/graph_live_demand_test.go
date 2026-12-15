@@ -96,6 +96,41 @@ func TestGraphLiveNeighbourhoodPreservesCompleteNative20KCorpusAndBoundsTheAnswe
 	}
 }
 
+// A live walk reads as the audience of the caller it runs for: the walk of window A reads the session that window B's open view reads (one person, one session), and the walk
+// leaving takes A out of the session and nothing of B's: its view and its stream stay.
+func TestGraphLiveWalkSharesThePersonsSessionWithAnotherWindowsViewAndLeavingKeepsIt(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := demandOwnershipTestProvider()
+	provider.GetRelationshipsFunc = demandFieldRelationships
+	registerMockPlugin(ctrl, "p1", provider)
+	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
+	record := demandRecord(t, target.Target, "pod", "peer")
+	a, b := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
+	t.Cleanup(func() {
+		ctrl.RetireSourceOwner(a.Principal().Owner())
+		ctrl.RetireSourceOwner(b.Principal().Owner())
+	})
+	bctx := b.Context(t.Context())
+	view, err := ctrl.OpenSourceView(bctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	require.NoError(t, err)
+	open := sourceNextOpen(t, provider.scriptedSourceProvider)
+	demandSnapshot(open, record)
+	require.NoError(t, ctrl.SyncSourceView(bctx, "p1", view.ViewID))
+
+	done := demandRelated(a.Context(t.Context()), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
+	require.Len(t, demandRelatedDone(t, done), 1)
+	require.Empty(t, provider.opens, "the walk of one window reads the session of the person: no second upstream opens")
+	ctrl.sources.mu.Lock()
+	require.Len(t, ctrl.sources.sessions, 1)
+	for _, session := range ctrl.sources.sessions {
+		require.False(t, session.hasOwner(a.Principal().Owner()), "the walk left the session when it ended")
+		require.True(t, session.hasOwner(b.Principal().Owner()))
+	}
+	require.NotNil(t, ctrl.sources.views[view.ViewID], "and B's view is still open")
+	ctrl.sources.mu.Unlock()
+	require.False(t, streamClosed(open), "the walk ending did not close the session that B reads")
+}
+
 func TestGraphLiveTwoOwnersReleaseIndependently(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
@@ -109,7 +144,8 @@ func TestGraphLiveTwoOwnersReleaseIndependently(t *testing.T) {
 	second := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	canceled := demandRelated(first, live, root, "outgoing")
 	kept := demandRelated(second, live, root, "outgoing")
-	opens := [2]scriptedSourceOpen{sourceNextOpen(t, provider.scriptedSourceProvider), sourceNextOpen(t, provider.scriptedSourceProvider)}
+	// The windows of one person are one audience: their walks read one session.
+	remaining := sourceNextOpen(t, provider.scriptedSourceProvider)
 
 	cancel()
 	select {
@@ -118,21 +154,12 @@ func TestGraphLiveTwoOwnersReleaseIndependently(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the walk of the owner that went did not return")
 	}
-	var gone int
-	select {
-	case <-opens[0].stream.closed:
-		gone = 0
-	case <-opens[1].stream.closed:
-		gone = 1
-	case <-time.After(5 * time.Second):
-		t.Fatal("the walk of the owner that went kept its source")
-	}
-	remaining := opens[1-gone]
 	select {
 	case <-remaining.stream.closed:
 		t.Fatal("one owner going stopped the source of the other")
 	default:
 	}
+	require.Empty(t, provider.opens, "the two walks read one upstream")
 	demandSnapshot(remaining, record)
 	require.Len(t, demandRelatedDone(t, kept), 1)
 	select {

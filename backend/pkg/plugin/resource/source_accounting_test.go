@@ -553,12 +553,12 @@ func TestSourceDenseSnapshotUsesPackedRetentionBudget(t *testing.T) {
 	ctrl, _, _, target := sourceTestFixture(t)
 	admitted, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget("p1", target.Target))
 	require.NoError(t, err)
-	_, generation, ctx, cancel, mode, owner, err := ctrl.sources.prepare(admitted, "p1", target.Target, "none")
+	_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, "p1", target.Target, "none")
 	require.NoError(t, err)
 	t.Cleanup(cancel)
 	binding := ctx.Value(sourceBindingKey{}).(sourceBinding)
 	session := &sourceSession{
-		coordinator: ctrl.sources, pluginID: "p1", owner: owner, target: target.Target,
+		coordinator: ctrl.sources, pluginID: "p1", target: target.Target,
 		pluginGeneration: generation, ctx: ctx, cancel: cancel, mode: mode,
 		staging: make(map[string]sourceMember),
 	}

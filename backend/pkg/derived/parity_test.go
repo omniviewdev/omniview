@@ -230,8 +230,8 @@ func TestParityFactKindChangeDoesNotReactivateARule(t *testing.T) {
 
 func TestParityLateControllersFromIndependentSessions(t *testing.T) {
 	h := newHarness(t)
-	other := h.engine.NewHolder("window")
-	other.SetViews(1)
+	other := h.engine.NewHolder()
+	other.SetOwners([]string{"window"})
 	h.userRules(Rule{ID: "operator-user", Target: target("custom"), When: []Selector{eq("kind", StringScalar("custom"))},
 		Propagate: new(true), Style: Style{Tone: ToneTeal}})
 	leafKey := ResourceKeyPrefix + h.key("pod", "leaf")

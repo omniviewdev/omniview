@@ -7,13 +7,16 @@ import (
 	"maps"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -33,37 +36,44 @@ const (
 )
 
 type sourceSession struct {
-	coordinator          *sourceCoordinator
-	key, pluginID, owner string
-	target               resourcev2.ReadTarget
-	mode                 string
-	opener               resourcev2.SourceStreamOpener
-	pluginGeneration     *pluginState
-	ctx                  context.Context
-	cancel               context.CancelFunc
-	mu                   sync.Mutex
-	closed               bool
-	views                map[string]*sourceView
-	members              map[string]sourceMember
-	stale                map[string]sourceMember // Never used for publication or reference authority.
-	memberPeak           int
-	stalePeak            int
-	provenance           *sourceMemberProvenance // Latest committed source coverage, even with zero members.
-	hasSnapshot          bool
-	memberRevision       uint64
-	graphRevision        uint64
-	readEpoch            string
-	readers              map[*sourceInterest]struct{}
-	readCurrentStale     bool
-	readFailureCode      string
-	readBindingRetired   bool
-	readObservedAt       time.Time
-	readLastRefreshAt    time.Time
-	memberBytes          int
-	memberLedger         sourceMemberLedger
-	transientLedger      sourceTransientLedger
-	admission            *sourceMemberAdmission
-	admissionContext     context.Context
+	coordinator   *sourceCoordinator
+	key, pluginID string
+	// audience is whom the session is shared with: the key of the session holds it, and every owner that reads the session is of it.
+	audience access.Audience
+	// principal is the principal the session runs under: its own, issued when the first reader opened the session, with no window. ctx carries it, so that no call
+	// of the session runs as a reader, whose principal ends when its window does. A reader's principal is checked at its own attach and nowhere else.
+	principal invocation.Principal
+	// owners is the set of owners that read the session, with the interests each holds (source_owners.go). It changes under the coordinator's lock.
+	owners             atomic.Pointer[sourceOwners]
+	target             resourcev2.ReadTarget
+	mode               string
+	opener             resourcev2.SourceStreamOpener
+	pluginGeneration   *pluginState
+	ctx                context.Context
+	cancel             context.CancelFunc
+	mu                 sync.Mutex
+	closed             bool
+	views              map[string]*sourceView
+	members            map[string]sourceMember
+	stale              map[string]sourceMember // Never used for publication or reference authority.
+	memberPeak         int
+	stalePeak          int
+	provenance         *sourceMemberProvenance // Latest committed source coverage, even with zero members.
+	hasSnapshot        bool
+	memberRevision     uint64
+	graphRevision      uint64
+	readEpoch          string
+	readers            map[*sourceInterest]struct{}
+	readCurrentStale   bool
+	readFailureCode    string
+	readBindingRetired bool
+	readObservedAt     time.Time
+	readLastRefreshAt  time.Time
+	memberBytes        int
+	memberLedger       sourceMemberLedger
+	transientLedger    sourceTransientLedger
+	admission          *sourceMemberAdmission
+	admissionContext   context.Context
 	// Source receipt, legacy production and all session views each have a
 	// 256 MiB scratch pool (768 MiB combined per session), independent of
 	// retained/staging budgets and SDK in-flight wire limits.
@@ -87,12 +97,15 @@ type sourceSession struct {
 	visualLinks        map[string]int
 	visualLinksChanged bool
 	visualDemandSeen   bool
-	// Search retains only admitted names and exact references, not source rows.
-	searchOwner      *observedSearchActor
+	// Search retains only admitted names and exact references, not source rows. Each window that reads the session has a store of its own, an actor, and the
+	// session publishes what it observes to each of them, by owner.
+	searchActors     map[string]*observedSearchActor
 	searchCatalog    observedSearchCatalog
 	searchKindName   string
 	searchSensitive  bool
 	searchResnapshot bool
+	// ticket is what the host answered of the owners of the session, for the critical section that took the lock with lockAdmitted (source_readers.go).
+	ticket readerTicket
 }
 
 func (s *sourceSession) updateCount() {
@@ -403,11 +416,14 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				)
 			}
 		}
-		searchAllowed := searchCatalog.revision != "" && (frame.SnapshotEnd != nil || frame.Changes != nil) &&
-			c.allowSearchWatch(ctx, s.pluginID, request.Target)
-		s.mu.Lock()
+		givesRows := frame.SnapshotEnd != nil || frame.Changes != nil || frame.Reset != nil || frame.Failed != nil
+		searchable := searchCatalog.revision != "" && (frame.SnapshotEnd != nil || frame.Changes != nil)
+		if !s.lockAdmitted(givesRows, searchable) {
+			// Every reader of the session is refused: nobody is left to read it.
+			return
+		}
 		if s.closed || s.generation != request.Generation {
-			s.mu.Unlock()
+			s.unlockAdmitted()
 			return
 		}
 		// Reserve frame and tracker scratch before constructing the wire tree.
@@ -427,7 +443,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				)
 			}
 			s.statusLocked("failed", resourcev2.NewError("RESOURCE_LIMIT", "Source frame transient exceeds host limits."))
-			s.mu.Unlock()
+			s.unlockAdmitted()
 			return
 		}
 		// The legacy producer retains its page charge until this frame's
@@ -449,7 +465,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				return true, true
 			}
 			terminal, applyErr := s.applyLocked(frame, sourceFrameContext{
-				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, searchAllowed: searchAllowed,
+				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, search: s.ticket.search,
 			})
 			if applyErr != nil {
 				if errors.Is(applyErr, errSourceReadTransition) {
@@ -464,7 +480,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		if rebind {
 			s.retireMismatchedBindingLocked("Source binding does not match the current catalog.")
 		}
-		s.mu.Unlock()
+		s.unlockAdmitted()
 		if rebind {
 			if checkBinding {
 				s.checkBindingMismatch(operationCtx, request, expected, binding)
@@ -542,8 +558,11 @@ func (s *sourceSession) retireMismatchedBindingLocked(detail string) {
 }
 
 func (s *sourceSession) receiveError(generation string, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// A reset sends the snapshot the session holds again, to the owners that the host admits.
+	if !s.lockAdmitted(true, false) {
+		return
+	}
+	defer s.unlockAdmitted()
 	if s.closed || s.generation != generation {
 		return
 	}
@@ -620,8 +639,8 @@ func (s *sourceSession) resetLocked(message string) {
 	s.statusLocked("resetRequired", nil)
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", message)
-		v.syncLocked("")
 	}
+	s.deliverSnapshotLocked("")
 	now := s.coordinator.now()
 	recent := s.attempts[:0]
 	for _, t := range s.attempts {
@@ -666,8 +685,10 @@ func (s *sourceSession) resetLocked(message string) {
 	}()
 }
 func (s *sourceSession) refresh(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if !s.lockAdmitted(true, false) {
+		return ctx.Err()
+	}
+	defer s.unlockAdmitted()
 	return s.refreshBoundLocked(ctx)
 }
 
@@ -712,8 +733,8 @@ func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) error {
 	}
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", "Source refreshed.")
-		v.syncLocked("")
 	}
+	s.deliverSnapshotLocked("")
 	// Closing the stream and rebuilding view snapshots may block. Recheck
 	// under the source fence before publishing a new opening state.
 	c.pluginsMu.RLock()
@@ -824,8 +845,13 @@ type sourceFrameContext struct {
 	target        resourcev2.ReadTarget
 	descriptor    *resourcev2.ResourceType
 	frameReserved int
-	searchAllowed bool
+	// search are the window owners whose search stores the frame may be published to: the owners that the host admits to observe the source, asked of each one's own
+	// principal (frameAdmission).
+	search readerSet
 }
+
+// searches says that the frame may be published to the search store of the owner.
+func (f sourceFrameContext) searches(owner string) bool { return f.search.has(owner) }
 
 // prevalidateFrameReference checks generation and authority before a complete
 // snapshot or change batch may replace committed membership.
@@ -941,9 +967,7 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	} else {
 		s.publishStatusLocked(sourceStateFollowing, nil)
 	}
-	for _, v := range s.views {
-		v.syncLocked("resync")
-	}
+	s.deliverSnapshotLocked("resync")
 	return nil
 }
 
@@ -1262,7 +1286,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 			// Deletions also invalidate finite and retained watch hits when
 			// the source has no list view to publish new observations.
-			if change.Reference != nil && frameContext.searchAllowed {
+			if change.Reference != nil && len(frameContext.search) != 0 {
 				searchRemoves = append(searchRemoves, observedSearchRemoval{addressKey: key, incarnation: change.Reference.Incarnation})
 			}
 			touched[key] = next
@@ -1411,9 +1435,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			s.notifyReadLocked()
 		}
 		s.emitStateLocked()
-		for _, v := range s.views {
-			v.changesLocked(upserts, removes)
-		}
+		s.deliverChangesLocked(upserts, removes)
 	case frame.Reset != nil:
 		s.resetLocked("Source continuity lost.")
 		return true, nil

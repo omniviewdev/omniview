@@ -81,18 +81,22 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	})
 	ctx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	proof, first, stream := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "uid")
-	second, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	// The second view is another window's: the two windows are one audience and read one session.
+	siblingCtx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
+	second, err := ctrl.OpenSourceView(siblingCtx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(ctx, "p1", second.ViewID)) })
-	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", second.ViewID))
+	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(siblingCtx, "p1", second.ViewID)) })
+	require.NoError(t, ctrl.SyncSourceView(siblingCtx, "p1", second.ViewID))
 	secondSnapshot := waitSourceView(t, events, second.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" })
 	require.Len(t, secondSnapshot.Records, 1)
 	require.Equal(t, proof.Reference, secondSnapshot.Records[0].Record.Reference)
 	waitSourceView(t, events, second.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
 
+	// Another connection's session is independent of the failure.
 	otherCtx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
-	otherProof, other, otherStream := openRootFixture(otherCtx, t, ctrl, events, provider, target, "ifSupported", "uid")
-	otherGuard, err := ctrl.GuardObservedReference(otherCtx, "metric.Query", "p1", target.Target.Route, otherProof.Reference)
+	otherTarget := admittedReadTarget(t, ctrl, "p1", "conn-2", "native::Pod")
+	otherProof, other, otherStream := openRootFixture(otherCtx, t, ctrl, events, provider, otherTarget, "ifSupported", "uid")
+	otherGuard, err := ctrl.GuardObservedReference(otherCtx, "metric.Query", "p1", otherTarget.Target.Route, otherProof.Reference)
 	require.NoError(t, err)
 
 	_, _, rootGuard, err := ctrl.AdmitExtensionRoot(ctx, "p1", proof)
@@ -148,16 +152,16 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", first.ViewID))
 	requireSourceAccessEnd(t, events, first.Topic, firstEnd.ViewGeneration, "FORBIDDEN", start)
 	require.NoError(t, otherGuard(otherCtx))
-	otherRecord := sourceTestRecord(target.Target, "still-live", "uid-other")
+	otherRecord := sourceTestRecord(otherTarget.Target, "still-live", "uid-other")
 	sourceSend(otherStream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
 		Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(otherRecord)},
 	}}}})
 	change := waitSourceView(t, events, other.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "changes" })
 	require.Len(t, change.Upserts, 1)
 	require.Equal(t, otherRecord.Reference, change.Upserts[0].Record.Reference)
-	states, err := ctrl.GetSourceStates(otherCtx, "p1", target.Target.Route)
+	states, err := ctrl.GetSourceStates(otherCtx, "p1", otherTarget.Target.Route)
 	require.NoError(t, err)
-	otherStatus := states.Types[target.Target.Type]
+	otherStatus := states.Types[otherTarget.Target.Type]
 	require.Equal(t, "following", otherStatus.State)
 	require.Equal(t, "exact", otherStatus.Count.Kind)
 	require.NotNil(t, otherStatus.Count.Value)

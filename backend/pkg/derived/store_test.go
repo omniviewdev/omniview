@@ -88,7 +88,7 @@ func TestEqualFactsFromAnotherSessionRequeueNothing(t *testing.T) {
 	release := item{typ: "release", id: "r", links: links}
 	h.upsert(nil, append(members, release)...)
 	held := h.entity("release", "r")
-	other := h.engine.NewHolder("other")
+	other := h.engine.NewHolder()
 	equal, err := NewFactSet(&resourcev2.DerivedFacts{Links: links}, nil)
 	if err != nil {
 		t.Fatal(err)

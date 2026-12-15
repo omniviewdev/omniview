@@ -443,10 +443,18 @@ func (w *liveWalk) addTarget(ctx context.Context, typ string, scope []resourcev2
 	if err != nil {
 		return err
 	}
-	if _, err = w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, target)); err != nil {
+	admitted, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, target))
+	if err != nil {
 		return err
 	}
-	key := sourceKey(w.pluginID, "", target, "ifSupported")
+	// The populations belong to the audience of the caller the walk runs for, as the sessions the coordinator opens for them do: the person's windows share them, and a caller
+	// that has no audience (an automation) is refused here as it is there.
+	request, _ := invocation.FromContext(admitted)
+	audience, err := sessionAudience(request.Principal())
+	if err != nil {
+		return err
+	}
+	key := sourceKey(w.pluginID, audience, target, "ifSupported")
 	if _, exists := w.targets[key]; !exists && len(w.targets) >= maxGraphPopulations {
 		return resourcev2.NewError("RESOURCE_LIMIT", "Graph population limit reached.")
 	}

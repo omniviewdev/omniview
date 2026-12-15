@@ -243,7 +243,7 @@ func (s *sourceSession) observeSearchSnapshotLocked(frame sourceFrameContext) {
 	}
 	s.searchSensitive = frame.descriptor.History != nil && frame.descriptor.History.Sensitive
 	s.searchKindName = frame.descriptor.DisplayName
-	s.publishSearchSnapshotLocked(frame.ctx, frame.searchAllowed, true)
+	s.publishSearchSnapshotLocked(frame.ctx, frame.search, true, nil)
 }
 
 // Caller holds the session and provider generation locks.
@@ -257,7 +257,10 @@ func (s *sourceSession) searchScopeKey(ctx context.Context) (observedSearchScope
 	return key, c.observedSearchScopeCurrentLocked(key)
 }
 
-func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed, committed bool) {
+// publishSearchSnapshotLocked publishes the members of the session to the search store of every window that reads it and that the host admits (allowed names the owners
+// it admits), or to the one store that only names: the store of a window that has just joined the session, which the others already hold the members in. The store of
+// a window that is not admitted is not fed, and drops what it holds of the session.
+func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed readerSet, committed bool, only *observedSearchActor) {
 	key, ok := s.searchScopeKey(ctx)
 	if !ok {
 		return
@@ -266,21 +269,31 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	// Replaying a cached snapshot for a newly attached view is not new IO.
-	if allowed && committed {
-		st.noteSearchSuccessLocked(key, s.owner)
-		changes := st.inventoryChangesLocked(st.actors[s.owner], key.routeKey())
-		if changes.store != nil {
-			for _, member := range s.members {
-				h := member.header
-				changes.replace(h.key, h.reference.Incarnation)
+	if committed {
+		for owner, held := range s.ownerSet() {
+			if !held.window || !allowed.has(owner) {
+				continue
 			}
-			changes.enqueueLocked()
+			st.noteSearchSuccessLocked(key, owner)
+			changes := st.inventoryChangesLocked(st.actors[owner], key.routeKey())
+			if changes.store != nil {
+				for _, member := range s.members {
+					h := member.header
+					changes.replace(h.key, h.reference.Incarnation)
+				}
+				changes.enqueueLocked()
+			}
 		}
 	}
-	actor := s.searchOwner
-	if actor == nil {
-		return
+	for owner, actor := range s.searchActors {
+		if only == nil || actor == only {
+			s.publishSearchActorLocked(st, key, actor, allowed.has(owner))
+		}
 	}
+}
+
+// publishSearchActorLocked publishes the members of the session to the search store of one window.
+func (s *sourceSession) publishSearchActorLocked(st *observedSearchStore, key observedSearchScopeKey, actor *observedSearchActor, allowed bool) {
 	if !allowed {
 		st.dropScopeLocked(actor, actor.scopes[key])
 		return
@@ -298,7 +311,7 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 		return
 	}
 	for _, member := range s.members {
-		s.observeSearchMemberLocked(st, scope, now, member.header)
+		s.observeSearchMemberLocked(st, actor, scope, now, member.header)
 	}
 }
 
@@ -318,19 +331,28 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 	st := &s.coordinator.ctrl.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	actor := st.actors[s.owner]
-	if !frame.searchAllowed {
-		if s.searchOwner != nil {
-			st.dropScopeLocked(s.searchOwner, s.searchOwner.scopes[key])
+	for owner, actor := range s.searchActors {
+		if !frame.searches(owner) {
+			st.dropScopeLocked(actor, actor.scopes[key])
 		}
-		return
 	}
-	st.noteSearchSuccessLocked(key, s.owner)
-	canObserve := actor != nil && actor == s.searchOwner && len(upserts) != 0
+	for owner, held := range s.ownerSet() {
+		if held.window && frame.searches(owner) {
+			s.observeSearchOwnerChangesLocked(st, key, owner, upserts, touched, removes)
+		}
+	}
+}
+
+// observeSearchOwnerChangesLocked applies the changes of a frame to what search keeps for one window that reads the session: the order evidence of its reads and the
+// store of its own, if it has one.
+func (s *sourceSession) observeSearchOwnerChangesLocked(st *observedSearchStore, key observedSearchScopeKey, owner string, upserts []sourceMember, touched map[string]*sourceMember, removes []observedSearchRemoval) {
+	actor := st.actors[owner]
+	st.noteSearchSuccessLocked(key, owner)
+	canObserve := actor != nil && actor == s.searchActors[owner] && len(upserts) != 0
 	changes := st.inventoryChangesLocked(actor, key.routeKey())
 	for _, remove := range removes {
 		// A deletion also fences older pages when this frame replaces it.
-		st.recordRemovalLocked(key.routeKey(), s.owner, remove)
+		st.recordRemovalLocked(key.routeKey(), owner, remove)
 		changes.remove(remove)
 		if actor != nil && (!canObserve || touched[remove.addressKey] == nil) {
 			st.removeObservedMemberLocked(actor, key, s.generation, remove)
@@ -354,7 +376,7 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 		return
 	}
 	for _, member := range upserts {
-		s.observeSearchMemberLocked(st, scope, now, member.header)
+		s.observeSearchMemberLocked(st, actor, scope, now, member.header)
 	}
 }
 
@@ -381,23 +403,25 @@ func (st *observedSearchStore) removeObservedMemberLocked(actor *observedSearchA
 	}
 }
 
-func (s *sourceSession) observeSearchMemberLocked(st *observedSearchStore, scope *observedSearchScope, now time.Time, h *sourceMemberHeader) {
+func (s *sourceSession) observeSearchMemberLocked(st *observedSearchStore, actor *observedSearchActor, scope *observedSearchScope, now time.Time, h *sourceMemberHeader) {
 	proof := observedSearchEvidence{
 		scope: scope, name: observedSearchName(h.reference, h.displayName, s.searchSensitive), representation: h.representation.ID, source: s.generation,
 	}
-	st.upsertLocked(s.searchOwner, proof, now, s.mode == resourcev2.SourceModeSnapshotAndUpdates, h.key, h.reference)
+	st.upsertLocked(actor, proof, now, s.mode == resourcev2.SourceModeSnapshotAndUpdates, h.key, h.reference)
 }
 
-func (s *sourceSession) closeSearchSourceLocked() {
-	if s.searchOwner != nil {
-		s.coordinator.ctrl.searchObservations.releaseWatch(s.searchOwner, s.generation, true)
-		s.searchOwner = nil
+// closeSearchSourceLocked lets go of what the search store of one owner holds of the session, keeping its names for their time to live.
+func (s *sourceSession) closeSearchSourceLocked(owner string) {
+	if actor := s.searchActors[owner]; actor != nil {
+		s.coordinator.ctrl.searchObservations.releaseWatch(actor, s.generation, true)
+		delete(s.searchActors, owner)
 	}
 }
 
+// dropSearchSourceLocked lets go of what the search stores of every owner hold of the source of this attempt, keeping nothing.
 func (s *sourceSession) dropSearchSourceLocked() {
-	if s.searchOwner != nil {
-		s.coordinator.ctrl.searchObservations.releaseWatch(s.searchOwner, s.generation, false)
+	for _, actor := range s.searchActors {
+		s.coordinator.ctrl.searchObservations.releaseWatch(actor, s.generation, false)
 	}
 }
 
@@ -409,6 +433,10 @@ func (s *sourceSession) denySearchSourceLocked() {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if key, ok := s.searchScopeKey(s.ctx); ok {
-		c.searchObservations.denyQuery(s.owner, key.target(), key.catalog, nil)
+		for owner, held := range s.ownerSet() {
+			if held.window {
+				c.searchObservations.denyQuery(owner, key.target(), key.catalog, nil)
+			}
+		}
 	}
 }

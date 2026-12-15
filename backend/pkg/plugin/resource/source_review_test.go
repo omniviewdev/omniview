@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -426,19 +428,21 @@ func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
 
 func TestRecoveringSourceKeyPreservesSourceIdentity(t *testing.T) {
 	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "route"}, Provider: "old", Authority: "old", Type: "type", Representation: "native"}
-	key := recoveringSourceKey("plugin", "owner", target)
+	person := access.AudienceOf(invocation.NewScope(invocation.KindWindow).Principal())
+	agent := access.AudienceOf(invocation.ForAgent("session").Principal())
+	key := recoveringSourceKey("plugin", person, target)
 	changed := target
 	changed.Provider, changed.Authority = "new", "new"
-	require.Equal(t, key, recoveringSourceKey("plugin", "owner", changed))
-	require.NotEqual(t, key, recoveringSourceKey("plugin", "other", changed))
+	require.Equal(t, key, recoveringSourceKey("plugin", person, changed))
+	require.NotEqual(t, key, recoveringSourceKey("plugin", agent, changed))
 	changed.Route.Connection = "other"
-	require.NotEqual(t, key, recoveringSourceKey("plugin", "owner", changed))
+	require.NotEqual(t, key, recoveringSourceKey("plugin", person, changed))
 	changed = target
 	changed.Type = "other"
-	require.NotEqual(t, key, recoveringSourceKey("plugin", "owner", changed))
+	require.NotEqual(t, key, recoveringSourceKey("plugin", person, changed))
 	changed = target
 	changed.Representation = "other"
-	require.NotEqual(t, key, recoveringSourceKey("plugin", "owner", changed))
+	require.NotEqual(t, key, recoveringSourceKey("plugin", person, changed))
 }
 
 func TestSourceStartedRouteInvalidationRestartsView(t *testing.T) {
@@ -517,7 +521,11 @@ func TestSourceOwnerRetirementUsesOneSharedDeadline(t *testing.T) {
 		key := fmt.Sprint(i)
 		done := make(chan struct{})
 		blocked = append(blocked, done)
-		sc.sessions[key] = &sourceSession{coordinator: sc, key: key, pluginID: "p1", owner: "owner", target: resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "conn"}}, ctx: ctx, cancel: cancel, done: done, views: make(map[string]*sourceView)}
+		s := &sourceSession{coordinator: sc, key: key, pluginID: "p1", target: resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "conn"}}, ctx: ctx, cancel: cancel, done: done, views: make(map[string]*sourceView)}
+		sc.sessions[key] = s
+		interest := &sourceInterest{id: key, owner: "owner", window: true, ctx: ctx, session: s}
+		sc.interests[key] = interest
+		s.addOwnerLocked(interest)
 	}
 	defer func() {
 		for _, done := range blocked {
@@ -579,7 +587,7 @@ func TestSourceCancelledOpenReleasesInterest(t *testing.T) {
 func sourceDirectTestSession(t *testing.T, opener resourcev2.SourceStreamOpener, mode string) *sourceSession {
 	t.Helper()
 	ctrl, _, _, target := sourceTestFixture(t)
-	_, generation, ctx, cancel, _, _, err := ctrl.sources.prepare(testInvocationContext(), "p1", target.Target, "ifSupported")
+	_, generation, ctx, cancel, _, err := ctrl.sources.prepare(testInvocationContext(), "p1", target.Target, "ifSupported")
 	require.NoError(t, err)
 	return &sourceSession{coordinator: ctrl.sources, pluginID: "p1", target: target.Target, pluginGeneration: generation, opener: opener, ctx: ctx, cancel: cancel, mode: mode, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 }

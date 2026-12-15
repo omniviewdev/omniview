@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sort"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -323,7 +324,7 @@ func (d *graphDemand) addReadTarget(ctx context.Context, target resourcev2.ReadT
 	if _, err := d.service.boundary.Admit(ctx, d.operation, readTarget(d.request.PluginID, target)); err != nil {
 		return err
 	}
-	key := sourceKey(d.request.PluginID, "", target, "ifSupported")
+	key := sourceKey(d.request.PluginID, access.Audience{}, target, "ifSupported")
 	if _, exists := d.targets[key]; !exists && len(d.targets) >= maxGraphPopulations {
 		return resourcev2.NewError("RESOURCE_LIMIT", "Graph population limit reached.")
 	}

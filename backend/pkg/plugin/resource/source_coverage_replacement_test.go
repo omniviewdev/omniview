@@ -124,13 +124,15 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	originalA, originalB := s.members[keyA], s.members[keyB]
 	s.mu.Unlock()
 
-	other, _ := openCoverageView(otherCtx, t, ctrl, target)
+	// Another connection's session is independent of the first's coverage.
+	otherTarget := admittedReadTarget(t, ctrl, "p1", "conn-2", "native::Pod")
+	other, _ := openCoverageView(otherCtx, t, ctrl, otherTarget)
 	second := sourceNextOpen(t, provider)
-	otherA := coverageObservation(target.Target, "A", "uid-a", "opaque:other")
+	otherA := coverageObservation(otherTarget.Target, "A", "uid-a", "opaque:other")
 	otherA.Record.Body.Map["name"] = resourcev2.Value{Kind: "string", String: "other visibility"}
 	otherEnd := finishCoverageSnapshot(t, events, other, second.stream, resourcev2.EnumerationExhausted, "independent", otherA)
 	requireCoverageRows(t, events, other, otherEnd, "A")
-	otherGuard, err := ctrl.GuardObservedReference(otherCtx, "metric.Query", "p1", target.Target.Route, otherA.Record.Reference)
+	otherGuard, err := ctrl.GuardObservedReference(otherCtx, "metric.Query", "p1", otherTarget.Target.Route, otherA.Record.Reference)
 	require.NoError(t, err)
 
 	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
@@ -162,7 +164,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
 	require.Nil(t, guard)
 	require.Nil(t, body)
-	body, _, err = ctrl.ReadObservedResource(otherCtx, "p1", target.Target.Route, a.Record.Reference, []string{"/name"})
+	body, _, err = ctrl.ReadObservedResource(otherCtx, "p1", otherTarget.Target.Route, otherA.Record.Reference, []string{"/name"})
 	require.NoError(t, err)
 	require.Equal(t, "other visibility", body.Map["name"].String)
 

@@ -148,8 +148,8 @@ func newHarness(t *testing.T, packRules ...Rule) *harness {
 	h := &harness{t: t, sink: &recorder{}, assets: &fakeAssets{}, art: &fakeArtwork{}}
 	h.engine = NewEngine(Options{Assets: h.assets, Artwork: h.art})
 	h.engine.SetSink(h.sink)
-	h.holder = h.engine.NewHolder("window")
-	h.holder.SetViews(1)
+	h.holder = h.engine.NewHolder()
+	h.holder.SetOwners([]string{"window"})
 	if len(packRules) != 0 {
 		h.packs(Pack{ID: "fixture/components", Plugin: fixtureProvider, Rules: packRules})
 	}

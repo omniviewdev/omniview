@@ -142,7 +142,7 @@ func (sc *sourceCoordinator) extensionRootWindowLocked(ctx context.Context, v *s
 		return noWindow, false
 	}
 	window, ok := invocation.FromContext(interest.ctx)
-	return window, ok && window.OwnedBy(ctx) && window.Principal().Kind() == invocation.KindWindow && window.Principal().Owner() == v.owner && s.owner == v.owner
+	return window, ok && window.OwnedBy(ctx) && window.Principal().Kind() == invocation.KindWindow && window.Principal().Owner() == v.owner && s.hasOwner(v.owner)
 }
 
 // The caller holds the session, coordinator and view locks, in that order.

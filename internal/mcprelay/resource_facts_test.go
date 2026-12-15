@@ -97,7 +97,7 @@ func TestResourceReadsCarryDerivedFactsAndIdentity(t *testing.T) {
 	held := page.Records[1]
 	facts, err := derived.NewFactSet(tierFacts(map[string]string{"tier": "gold"}), nil)
 	require.NoError(t, err)
-	holder := engine.NewHolder("window")
+	holder := engine.NewHolder()
 	tx := holder.Begin()
 	tx.Upsert(derived.Observed{Key: held.AddressKey, Reference: &held.Record.Reference, Name: "1", Facts: facts})
 	tx.Commit()

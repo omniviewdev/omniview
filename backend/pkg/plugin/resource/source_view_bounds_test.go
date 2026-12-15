@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -35,6 +36,12 @@ func boundedSourceViewFixture(t *testing.T, bodyBytes, count int) *sourceView {
 		require.NoError(t, err)
 		s.members[fmt.Sprint(i)] = member
 	}
+	// The owner reads the session through the view, so the host is asked about it when the view retries; and these tests drive the view directly, as the critical section
+	// of a session that the host admitted its owner in would.
+	reader := &sourceInterest{owner: "owner", ctx: invocation.HostContext(context.Background())}
+	s.addOwnerLocked(reader)
+	s.addViewLocked(reader)
+	s.ticket.admitted.add("owner")
 	return newSourceView(s, "view", "owner", "target")
 }
 
