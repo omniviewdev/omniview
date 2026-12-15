@@ -97,10 +97,12 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
       params,
     ),
   );
-  useEffect(() => model.attach(), [model]);
+  // The route is handed to the model before it is attached: a page opened on no connection adopts one while it attaches and writes it into the route, and the render that comes of that writes it back into the model, which then finds nothing to change. The other way round, the model is handed
+  // the route it was opened with after it adopted, takes it for a change of connection, forgets what it read and adopts again, with a second read of what the host records and a second interest in the connection.
   useEffect(() => {
     model.setRoute(params);
   }, [model, params]);
+  useEffect(() => model.attach(), [model]);
 
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot);
   const [timeZone] = useState(viewerZone);
