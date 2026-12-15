@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -282,6 +283,33 @@ func TestLiveRouteTellsAFailureOfTheWalkInTheHostsWords(t *testing.T) {
 	assert.Equal(t, "INTERNAL", codeOf(err), "and anything else is a failure whose text no window is shown")
 	assert.NotContains(t, err.Error(), assert.AnError.Error())
 	assert.Len(t, f.reporter.failed, 1)
+}
+
+// A connection whose catalog does not answer when the host is asked what it observes is skipped and said, and not waited for again: it is listed as not read just now, and the live
+// graph, which would wait on the same plugin, is not asked for it, whichever way the history came to hold nothing of it.
+func TestLiveRouteSkipsAConnectionWhoseObservationStalled(t *testing.T) {
+	off := recordingOff()
+	for _, name := range []string{"the person has the history off", "the connection observes none of its types"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, false)
+			live := &scriptedLive{answer: ownedPods()}
+			f.withLive(live, nil)
+			off[name](f)
+			f.stall = true
+			ctx, cancel := context.WithTimeout(f.ctx, 3*time.Second)
+			defer cancel()
+
+			_, err := f.hub.Neighbourhood(ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
+			require.Error(t, err, "a connection that stalled is not answered from the live graph")
+			assert.Equal(t, "UNAVAILABLE", codeOf(err))
+			assert.Contains(t, err.Error(), "The history of this kind is not being read just now.")
+
+			_, err = f.hub.Neighbourhood(ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
+			require.Error(t, err, "nor is it while the host backs off from it")
+			assert.Equal(t, "UNAVAILABLE", codeOf(err))
+			assert.Empty(t, live.asked())
+		})
+	}
 }
 
 // The walk is handed the admission of the call, so that it counts only the resources that the caller may be shown toward its bounds.

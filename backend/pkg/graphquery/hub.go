@@ -346,6 +346,9 @@ func (c *call) reachable(ctx context.Context) error {
 			if why == access.Unlisted || why == access.Capped {
 				return c.refusal(ctx, why)
 			}
+			if c.stalled(reach) {
+				return c.refusal(ctx, access.NotObserved)
+			}
 			return noRecordError{words: notRecorded(c.target.Route.Connection)}
 		}
 		return c.words(ctx, err)

@@ -93,10 +93,18 @@ func (c *call) recordsNothing(err error) bool {
 // reads some of its types is recorded, and a type of it that is not read is told as such.
 func (c *call) holdsNothing(reach access.Reach) bool {
 	connections := reach.Connections()
-	if c.target.Route.Connection == "" || len(reach.Allow()) > 0 || len(connections) == 0 {
+	if c.target.Route.Connection == "" || len(reach.Allow()) > 0 || len(connections) == 0 || c.stalled(reach) {
 		return false
 	}
 	return connections[0].Reason == access.NotObserved || connections[0].Reason == access.NeverRecorded
+}
+
+// stalled says whether the connection a call names timed out when the host was asked what it observes: it is listed as not read just now, and the host tries it again at the time
+// the reach gives. A stalled connection is skipped and said, as every read skips it: the live graph would wait on the same plugin, and it is not asked. The reach keeps one time for all
+// the connections of a call, so that a call that names more than one skips the connection it names for the stall of another that is not read either, which is the safe side.
+func (c *call) stalled(reach access.Reach) bool {
+	connections := reach.Connections()
+	return c.target.Route.Connection != "" && len(connections) > 0 && connections[0].Reason == access.NotObserved && !reach.RetryAt().IsZero()
 }
 
 // liveNeighbourhood answers a neighbourhood of a connection that the history holds nothing of from a walk of the connection as it is now. An instant is a question for

@@ -194,6 +194,8 @@ type fixture struct {
 	outside string
 	// unobserved are the types of the plan of the connection that it does not observe now, which Observe says with their reasons.
 	unobserved []access.Unobserved
+	// stall makes the host wait for the end of the call when it is asked what the connection observes, as it does for a connection whose catalog does not answer.
+	stall bool
 }
 
 func podRef(env graphhistory.Environment, name string) graphhistory.Ref {
@@ -291,8 +293,12 @@ func (f *fixture) Connected() []access.Key {
 
 // Observe says what the connection of the fixture observes: the types of the populations of allow, each in the environment of its population and in the scopes the
 // populations list, and every time it is asked, the count of f.reaches is one more. A test that sets reachErr makes the connection fail to say.
-func (f *fixture) Observe(_ context.Context, plugin, connection string) (access.Observation, error) {
+func (f *fixture) Observe(ctx context.Context, plugin, connection string) (access.Observation, error) {
 	f.reaches++
+	if f.stall {
+		<-ctx.Done()
+		return access.Observation{}, ctx.Err()
+	}
 	if f.reachErr != nil {
 		return access.Observation{}, f.reachErr
 	}

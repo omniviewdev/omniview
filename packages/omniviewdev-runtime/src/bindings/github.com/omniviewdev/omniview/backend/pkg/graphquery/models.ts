@@ -578,6 +578,12 @@ export class Coverage {
      */
     "skipped": Skipped[];
 
+    /**
+     * Unread lists the types that can hold the relationships a neighbourhood asked for into its resource and that the connection is not reading, each with why: what such a
+     * type holds of the resource is missing from the answer, and nothing else in it says so. It is left out when there is none.
+     */
+    "unread"?: Unread[];
+
     /** Creates a new Coverage instance. */
     constructor($$source: Partial<Coverage> = {}) {
         if (!("partial" in $$source)) {
@@ -608,12 +614,16 @@ export class Coverage {
     static createFrom($$source: any = {}): Coverage {
         const $$createField1_0 = $$createType17;
         const $$createField5_0 = $$createType5;
+        const $$createField6_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("unobserved" in $$parsedSource) {
             $$parsedSource["unobserved"] = $$createField1_0($$parsedSource["unobserved"]);
         }
         if ("skipped" in $$parsedSource) {
             $$parsedSource["skipped"] = $$createField5_0($$parsedSource["skipped"]);
+        }
+        if ("unread" in $$parsedSource) {
+            $$parsedSource["unread"] = $$createField6_0($$parsedSource["unread"]);
         }
         return new Coverage($$parsedSource as Partial<Coverage>);
     }
@@ -671,7 +681,7 @@ export class CoverageRequest {
      */
     static createFrom($$source: any = {}): CoverageRequest {
         const $$createField0_0 = $$createType6;
-        const $$createField1_0 = $$createType19;
+        const $$createField1_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -724,7 +734,7 @@ export class CoverageResult {
     static createFrom($$source: any = {}): CoverageResult {
         const $$createField1_0 = $$createType7;
         const $$createField2_0 = $$createType8;
-        const $$createField4_0 = $$createType21;
+        const $$createField4_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -817,10 +827,10 @@ export class Delta {
         const $$createField4_0 = $$createType8;
         const $$createField5_0 = $$createType12;
         const $$createField6_0 = $$createType14;
-        const $$createField7_0 = $$createType23;
-        const $$createField8_0 = $$createType25;
-        const $$createField9_0 = $$createType27;
-        const $$createField10_0 = $$createType28;
+        const $$createField7_0 = $$createType25;
+        const $$createField8_0 = $$createType27;
+        const $$createField9_0 = $$createType29;
+        const $$createField10_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
@@ -975,7 +985,7 @@ export class Edge {
      * Creates a new Edge instance from a string or object.
      */
     static createFrom($$source: any = {}): Edge {
-        const $$createField6_0 = $$createType30;
+        const $$createField6_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("via" in $$parsedSource) {
             $$parsedSource["via"] = $$createField6_0($$parsedSource["via"]);
@@ -1040,9 +1050,9 @@ export class EdgeChange {
      * Creates a new EdgeChange instance from a string or object.
      */
     static createFrom($$source: any = {}): EdgeChange {
-        const $$createField3_0 = $$createType31;
-        const $$createField4_0 = $$createType31;
-        const $$createField9_0 = $$createType30;
+        const $$createField3_0 = $$createType33;
+        const $$createField4_0 = $$createType33;
+        const $$createField9_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField3_0($$parsedSource["source"]);
@@ -1191,7 +1201,7 @@ export class FindRequest {
      */
     static createFrom($$source: any = {}): FindRequest {
         const $$createField0_0 = $$createType6;
-        const $$createField2_0 = $$createType33;
+        const $$createField2_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -1338,7 +1348,7 @@ export class HistoryResult {
     static createFrom($$source: any = {}): HistoryResult {
         const $$createField1_0 = $$createType7;
         const $$createField2_0 = $$createType8;
-        const $$createField4_0 = $$createType35;
+        const $$createField4_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1377,7 +1387,7 @@ export class InfoRequest {
      * Creates a new InfoRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): InfoRequest {
-        const $$createField1_0 = $$createType36;
+        const $$createField1_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1441,7 +1451,7 @@ export class KeyChange {
      * Creates a new KeyChange instance from a string or object.
      */
     static createFrom($$source: any = {}): KeyChange {
-        const $$createField3_0 = $$createType31;
+        const $$createField3_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField3_0($$parsedSource["resource"]);
@@ -1497,7 +1507,7 @@ export class Match {
      * Creates a new Match instance from a string or object.
      */
     static createFrom($$source: any = {}): Match {
-        const $$createField0_0 = $$createType31;
+        const $$createField0_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
@@ -1547,7 +1557,7 @@ export class Matches {
     static createFrom($$source: any = {}): Matches {
         const $$createField1_0 = $$createType7;
         const $$createField2_0 = $$createType8;
-        const $$createField4_0 = $$createType38;
+        const $$createField4_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1607,8 +1617,8 @@ export class Neighbourhood {
     static createFrom($$source: any = {}): Neighbourhood {
         const $$createField1_0 = $$createType7;
         const $$createField2_0 = $$createType8;
-        const $$createField4_0 = $$createType40;
-        const $$createField5_0 = $$createType42;
+        const $$createField4_0 = $$createType42;
+        const $$createField5_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1743,7 +1753,7 @@ export class Node {
      * Creates a new Node instance from a string or object.
      */
     static createFrom($$source: any = {}): Node {
-        const $$createField0_0 = $$createType31;
+        const $$createField0_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
@@ -1788,7 +1798,7 @@ export class NodeChange {
      * Creates a new NodeChange instance from a string or object.
      */
     static createFrom($$source: any = {}): NodeChange {
-        const $$createField3_0 = $$createType31;
+        const $$createField3_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField3_0($$parsedSource["resource"]);
@@ -1888,6 +1898,11 @@ export enum Origin {
      * OriginKeys means keys made the edge: Via says which rule joined which kind of key.
      */
     OriginKeys = "keys",
+
+    /**
+     * OriginLive means a walk of the connection read the edge as it is now: the history holds nothing of the connection, so the edge is not one it recorded.
+     */
+    OriginLive = "live",
 };
 
 /**
@@ -1973,7 +1988,7 @@ export class PopulationCoverage {
      */
     static createFrom($$source: any = {}): PopulationCoverage {
         const $$createField0_0 = $$createType16;
-        const $$createField3_0 = $$createType44;
+        const $$createField3_0 = $$createType46;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("population" in $$parsedSource) {
             $$parsedSource["population"] = $$createField0_0($$parsedSource["population"]);
@@ -2040,7 +2055,7 @@ export class Reset {
      * Creates a new Reset instance from a string or object.
      */
     static createFrom($$source: any = {}): Reset {
-        const $$createField1_0 = $$createType46;
+        const $$createField1_0 = $$createType48;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField1_0($$parsedSource["connections"]);
@@ -2129,9 +2144,9 @@ export class Resource {
      * Creates a new Resource instance from a string or object.
      */
     static createFrom($$source: any = {}): Resource {
-        const $$createField1_0 = $$createType36;
-        const $$createField2_0 = $$createType48;
-        const $$createField3_0 = $$createType50;
+        const $$createField1_0 = $$createType38;
+        const $$createField2_0 = $$createType50;
+        const $$createField3_0 = $$createType52;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -2213,7 +2228,7 @@ export class RunChange {
      * Creates a new RunChange instance from a string or object.
      */
     static createFrom($$source: any = {}): RunChange {
-        const $$createField9_0 = $$createType52;
+        const $$createField9_0 = $$createType54;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("links" in $$parsedSource) {
             $$parsedSource["links"] = $$createField9_0($$parsedSource["links"]);
@@ -2257,7 +2272,7 @@ export class RunLink {
      * Creates a new RunLink instance from a string or object.
      */
     static createFrom($$source: any = {}): RunLink {
-        const $$createField0_0 = $$createType31;
+        const $$createField0_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
@@ -2602,7 +2617,7 @@ export class StatementResult {
      * Creates a new StatementResult instance from a string or object.
      */
     static createFrom($$source: any = {}): StatementResult {
-        const $$createField2_0 = $$createType54;
+        const $$createField2_0 = $$createType56;
         const $$createField4_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diagnostic" in $$parsedSource) {
@@ -2644,8 +2659,8 @@ export class Target {
      * Creates a new Target instance from a string or object.
      */
     static createFrom($$source: any = {}): Target {
-        const $$createField1_0 = $$createType36;
-        const $$createField2_0 = $$createType48;
+        const $$createField1_0 = $$createType38;
+        const $$createField2_0 = $$createType50;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -2680,7 +2695,7 @@ export class Truncation {
      * Creates a new Truncation instance from a string or object.
      */
     static createFrom($$source: any = {}): Truncation {
-        const $$createField1_0 = $$createType55;
+        const $$createField1_0 = $$createType57;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("causes" in $$parsedSource) {
             $$parsedSource["causes"] = $$createField1_0($$parsedSource["causes"]);
@@ -2716,7 +2731,7 @@ export class Unit {
      * Creates a new Unit instance from a string or object.
      */
     static createFrom($$source: any = {}): Unit {
-        const $$createField1_0 = $$createType33;
+        const $$createField1_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("scope" in $$parsedSource) {
             $$parsedSource["scope"] = $$createField1_0($$parsedSource["scope"]);
@@ -2724,6 +2739,61 @@ export class Unit {
         return new Unit($$parsedSource as Partial<Unit>);
     }
 }
+
+/**
+ * Unread is a type of a connection that can hold a relationship into the resource of a neighbourhood and is not read, and why. It names no scope: a type that is not read
+ * is not read in any.
+ */
+export class Unread {
+    "connection": string;
+    "type": string;
+    "reason": UnreadReason;
+
+    /** Creates a new Unread instance. */
+    constructor($$source: Partial<Unread> = {}) {
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = UnreadReason.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Unread instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Unread {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Unread($$parsedSource as Partial<Unread>);
+    }
+}
+
+/**
+ * UnreadReason says why a type that can hold a relationship is not read: the word a window chooses its sentence from. They are the reasons of the connection's plan.
+ */
+export enum UnreadReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The reasons a type is not read. They are declared together, in one block of one file.
+     *
+     * UnreadPending means the type is not read yet, or not just now: ask again.
+     */
+    UnreadPending = "pending",
+
+    /**
+     * UnreadRefused means the plugin refused to list the type for the connection: asking again does not help.
+     */
+    UnreadRefused = "refused",
+};
 
 /**
  * Usage says how large the history is, in bytes.
@@ -2864,7 +2934,7 @@ export class Version {
      * Creates a new Version instance from a string or object.
      */
     static createFrom($$source: any = {}): Version {
-        const $$createField5_0 = $$createType56;
+        const $$createField5_0 = $$createType58;
         const $$createField6_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
@@ -2980,8 +3050,8 @@ export class WatchChanges {
      * Creates a new WatchChanges instance from a string or object.
      */
     static createFrom($$source: any = {}): WatchChanges {
-        const $$createField0_0 = $$createType58;
-        const $$createField1_0 = $$createType60;
+        const $$createField0_0 = $$createType60;
+        const $$createField1_0 = $$createType62;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -3139,46 +3209,48 @@ const $$createType14 = $Create.Array($$createType13);
 const $$createType15 = $Create.Array($Create.Any);
 const $$createType16 = Population.createFrom;
 const $$createType17 = $Create.Array($$createType16);
-const $$createType18 = Unit.createFrom;
+const $$createType18 = Unread.createFrom;
 const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = PopulationCoverage.createFrom;
+const $$createType20 = Unit.createFrom;
 const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = KeyChange.createFrom;
+const $$createType22 = PopulationCoverage.createFrom;
 const $$createType23 = $Create.Array($$createType22);
-const $$createType24 = RunChange.createFrom;
+const $$createType24 = KeyChange.createFrom;
 const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = Reset.createFrom;
-const $$createType27 = $Create.Nullable($$createType26);
-const $$createType28 = StateFlags.createFrom;
-const $$createType29 = Via.createFrom;
-const $$createType30 = $Create.Nullable($$createType29);
-const $$createType31 = Resource.createFrom;
-const $$createType32 = resourcev2$0.ScopeEntry.createFrom;
-const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = Version.createFrom;
+const $$createType26 = RunChange.createFrom;
+const $$createType27 = $Create.Array($$createType26);
+const $$createType28 = Reset.createFrom;
+const $$createType29 = $Create.Nullable($$createType28);
+const $$createType30 = StateFlags.createFrom;
+const $$createType31 = Via.createFrom;
+const $$createType32 = $Create.Nullable($$createType31);
+const $$createType33 = Resource.createFrom;
+const $$createType34 = resourcev2$0.ScopeEntry.createFrom;
 const $$createType35 = $Create.Array($$createType34);
-const $$createType36 = resourcev2$0.AccessRoute.createFrom;
-const $$createType37 = Match.createFrom;
-const $$createType38 = $Create.Array($$createType37);
-const $$createType39 = Node.createFrom;
+const $$createType36 = Version.createFrom;
+const $$createType37 = $Create.Array($$createType36);
+const $$createType38 = resourcev2$0.AccessRoute.createFrom;
+const $$createType39 = Match.createFrom;
 const $$createType40 = $Create.Array($$createType39);
-const $$createType41 = Edge.createFrom;
+const $$createType41 = Node.createFrom;
 const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = Gap.createFrom;
+const $$createType43 = Edge.createFrom;
 const $$createType44 = $Create.Array($$createType43);
-const $$createType45 = WatchedConnection.createFrom;
+const $$createType45 = Gap.createFrom;
 const $$createType46 = $Create.Array($$createType45);
-const $$createType47 = resourcev2$0.ResourceReference.createFrom;
-const $$createType48 = $Create.Nullable($$createType47);
-const $$createType49 = resourcev2$0.Part.createFrom;
+const $$createType47 = WatchedConnection.createFrom;
+const $$createType48 = $Create.Array($$createType47);
+const $$createType49 = resourcev2$0.ResourceReference.createFrom;
 const $$createType50 = $Create.Nullable($$createType49);
-const $$createType51 = RunLink.createFrom;
-const $$createType52 = $Create.Array($$createType51);
-const $$createType53 = Diagnostic.createFrom;
-const $$createType54 = $Create.Nullable($$createType53);
-const $$createType55 = $Create.Array($Create.Any);
-const $$createType56 = $Create.Map($Create.Any, $Create.Any);
-const $$createType57 = WatchConnection.createFrom;
-const $$createType58 = $Create.Array($$createType57);
-const $$createType59 = WatchRoot.createFrom;
-const $$createType60 = $Create.Nullable($$createType59);
+const $$createType51 = resourcev2$0.Part.createFrom;
+const $$createType52 = $Create.Nullable($$createType51);
+const $$createType53 = RunLink.createFrom;
+const $$createType54 = $Create.Array($$createType53);
+const $$createType55 = Diagnostic.createFrom;
+const $$createType56 = $Create.Nullable($$createType55);
+const $$createType57 = $Create.Array($Create.Any);
+const $$createType58 = $Create.Map($Create.Any, $Create.Any);
+const $$createType59 = WatchConnection.createFrom;
+const $$createType60 = $Create.Array($$createType59);
+const $$createType61 = WatchRoot.createFrom;
+const $$createType62 = $Create.Nullable($$createType61);

@@ -494,7 +494,9 @@ fails until it implements the members below.
 - **A connection the caller may not read is refused before the history says anything of it.** A call that names a connection the caller may not read is `FORBIDDEN` whatever else it reaches, and is not told whether recording is
   on for the connection.
 - **A history that is down is not a connection that records nothing.** A history whose file cannot be used answers `UNAVAILABLE` "Graph history is not available.", as it did, and is never answered live. Only recording off (the person's
-  switch, or the connection's) and a build with no history are read live, and a resource of a scope that the connection does not list is refused whether the history is on or not.
+  switch, or the connection's) and a build with no history are read live, and a resource of a scope that the connection does not list is refused whether the history is on or not. A connection
+  whose observation stalled (the host was told nothing of what it observes in the time it had for it) is skipped and said, and is not read live either: it answers `UNAVAILABLE` "The history of this
+  kind is not being read just now." until the host tries it again.
 - **A live walk's failures are told in the host's sentence for their class.** The class (`FORBIDDEN`, `UNAUTHORIZED`, `NOT_FOUND`, `RESOURCE_LIMIT`, `RESET_REQUIRED`, `UNAVAILABLE`, `UNSUPPORTED`) is kept and the text a plugin gave is not;
   any other class is `INTERNAL` and is logged as a class.
 - **`graphquery.LiveRequest.Admit`**: the hub hands the walk the admission of the call, and a walk asks it of every resource it would count toward `MaxNodes` and its other bounds, so that the nodes of the answer and the truncation that
