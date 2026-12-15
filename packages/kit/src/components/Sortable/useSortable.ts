@@ -18,6 +18,8 @@ export function sortableItem(id: string): SortableItemAttributes {
  * The container carries `data-ov-sorting` while a drag runs and the item dragged `data-ov-sortable-dragging`, for the stylesheets that draw them (a kit `RailItem` does); a touch is left to scroll, and so is a press that begins on an element
  * `ignore` names (a grip with a drag of its own, inside an item), and `keys: false` leaves Alt with the arrows to whoever else wants them. A container that draws only the first of a longer
  * list (the rest is in an overflow menu) gives the whole list as `order`, so that a key or a drop at its end moves along the list and not along the items drawn.
+ * @category Behaviors
+ * @icon grip-vertical
  */
 export function useSortable(options: SortableOptions): RefCallback<HTMLElement> {
   const latest = useRef(options);

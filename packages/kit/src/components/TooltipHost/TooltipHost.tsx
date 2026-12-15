@@ -9,6 +9,8 @@ import styles from './TooltipHost.module.css';
  *
  * A second host in one window throws: the whole point is one popup. A tip never carries a fact alone (design 13 R2, 14 I2): the name of
  * an icon button, a reason printed beside its command, an absolute time that is also in the inspector.
+ * @category Overlays
+ * @icon lightbulb
  */
 export function TooltipHost() {
   const host = useRef<HTMLDivElement>(null);

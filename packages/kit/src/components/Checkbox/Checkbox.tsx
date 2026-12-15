@@ -20,6 +20,8 @@ export type CheckboxProps = {
 /**
  * A choice that is kept with the form's other values: a native checkbox, so Space toggles it and it is one Tab stop. The box is a 16 px mark in a
  * 24 px target; with a `label` the text is part of the target. Props are closed: no `className`, no `style`; `data-*` passes through to the input.
+ * @category Inputs
+ * @icon check
  */
 export function Checkbox({ checked, onCheckedChange, label, readOnly, disabledReason, ...rest }: CheckboxProps) {
   const control = useFieldControl({ label: undefined, invalid: undefined, readOnly, disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined) });

@@ -33,6 +33,8 @@ const NUMBER = new Intl.NumberFormat('en-US');
  * lines that wrap, or in one column with the figures at the end of the rows. The marks are decoration: each item is named by its words, so the key reads
  * without colour. A native list, named by `label` when there is one; it is not interactive. No item draws nothing. Props are closed: no `className`, no
  * `style`; `data-*` passes through.
+ * @category Charts & metrics
+ * @icon list-ordered
  */
 export function Legend({ items, label, layout = 'row', ...rest }: LegendProps) {
   if (items.length === 0) {

@@ -44,7 +44,11 @@ type Gesture = {
 
 type GestureEnd = 'commit' | 'cancel' | 'suppress';
 
-/** A native horizontal range with a live numeric readout. No focus, document listeners or persistence work while idle. */
+/**
+ * A native horizontal range with a live numeric readout. No focus, document listeners or persistence work while idle.
+ * @category Inputs
+ * @icon sliders-horizontal
+ */
 export function Slider({ value, onValueChange, onCommit, min = 0, max = 100, step = 1, unit, stopLabels, label, invalid, readOnly, disabledReason, ...rest }: SliderProps) {
   const control = useFieldControl({ label, invalid, readOnly, disabledReason });
   const accepted = Math.max(min, Math.min(max, value));

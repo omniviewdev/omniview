@@ -22,6 +22,8 @@ export type AccessChipProps = {
  * reader reads "Read-only", and so does the tip). Read access alone is muted and drawn with the lock, so a thing that is safe to read is quiet; a thing that can be written is the plain text colour. The mode is never
  * colour alone: the code and the lock say it. Every mode is as wide as the widest, so a column of them has one edge. It is as tall as a line of text, so it never makes a table row taller. Props are closed: no
  * `className`, no `style`, no tone, no text of the caller's; `data-*` passes through.
+ * @category Chips & badges
+ * @icon lock
  */
 export function AccessChip({ mode, ...rest }: AccessChipProps) {
   const { code, words } = ACCESS[mode];

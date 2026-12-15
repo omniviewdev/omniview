@@ -28,6 +28,7 @@ const filledOf = (level: number, steps: number) => (Number.isNaN(level) ? 0 : Ma
  * A level on a short scale: pips in a row, the first `level` of them filled, and the level in words after them (password strength, effort, risk; a security profile). It is a meter named by its label, whose value text is the caption and
  * the position on the scale ("Baseline, 2 of 3"); the pips are drawn for the eye and the caption is what says the level, so a colour is never the only cue. It is as wide as its pips and its words, and sits in a line of text or a table cell.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Charts & metrics
  */
 export function LevelMeter({ label, level, max, caption, tone, ...rest }: LevelMeterProps) {
   const steps = stepsOf(max);

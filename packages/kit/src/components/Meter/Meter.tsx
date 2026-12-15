@@ -76,6 +76,8 @@ function stack(parts: readonly MeterPart[], max: number): Placed[] {
  * A quantity against a scale: a track of 4, 12 or 24 px, amounts stacked from zero, lines across it, and the value beside it. It is an image named by its label, its value and the words of its parts and marks; colour is never the
  * only cue (a derived amount is hatched, a bound is a line, the value is text). Amounts and marks beyond the track stay on it. The caller owns the scale: meters that are compared share one `max` and one `valueWidth`. Props are closed: no `className`,
  * no `style`; `data-*` passes through.
+ * @category Charts & metrics
+ * @icon ruler
  */
 export function Meter({ label, max, parts, marks, end = 'closed', size = 'standard', valueText, valueWidth, ...rest }: MeterProps) {
   const lines = size === 'micro' ? (marks ?? []).slice(0, MICRO_MARKS) : (marks ?? []);

@@ -30,6 +30,8 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * accordion section or a row that unfolds its detail. Controlled (`open` and `onOpenChange`) or uncontrolled (`defaultOpen`). The
  * trigger is a native button inside an `h3` or `h4` with `aria-expanded`; the body is a labelled region that `aria-controls` names
  * while it exists. `lead` and `aside` are their own Tab stops. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Layout
+ * @icon chevron-right
  */
 export function Disclosure({ title, count, meta, level = 3, lead, aside, children, open: controlled, defaultOpen, onOpenChange, ...rest }: DisclosureProps) {
   const { open, toggle, triggerId, bodyId } = useExpanded({ open: controlled, defaultOpen, onOpenChange });

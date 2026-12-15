@@ -20,7 +20,11 @@ export type StackProps = {
   readonly children?: ReactNode;
 } & DataAttributes;
 
-/** A flex container with typed layout props. Props are closed: no `className`, no `style`; `data-*` passes through. */
+/**
+ * A flex container with typed layout props. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Layout
+ * @icon square-stack
+ */
 export function Stack({ direction = 'column', gap, pad, align, justify, children, ...rest }: StackProps) {
   return (
     <div

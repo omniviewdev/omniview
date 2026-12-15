@@ -1,0 +1,134 @@
+.search-dialog {
+  position: fixed;
+  inset: 12vh 0 auto;
+  width: min(640px, calc(100vw - 32px));
+  max-width: none;
+  max-height: none;
+  margin: 0 auto;
+  padding: 0;
+  border: 1px solid var(--ov-border-popup);
+  border-radius: var(--ov-radius-popup);
+  background: var(--ov-bg-popup);
+  color: var(--ov-fg);
+  box-shadow: var(--ov-shadow-popup);
+  overflow: hidden;
+  font-size: var(--ov-fs-13);
+  line-height: var(--ov-lh-20);
+}
+.search-dialog::backdrop { background: rgb(0 0 0 / .45); }
+html:has(.search-dialog[open]) { overflow: hidden; }
+
+.search-panel { display: flex; flex-direction: column; max-height: min(560px, 76vh); }
+
+.search-input-row {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding-inline: 14px;
+  border-bottom: 1px solid var(--ov-border-popup);
+  color: var(--ov-icon);
+}
+.search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ov-fg);
+  font: inherit;
+  font-size: var(--ov-fs-16);
+  cursor: text;
+}
+.search-input::placeholder { color: var(--ov-fg-secondary); }
+.search-input-row kbd { color: var(--ov-fg-secondary); font-size: var(--ov-fs-12); }
+
+.search-scopes { display: flex; flex: 0 0 auto; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--ov-border-popup); overflow-x: auto; scrollbar-width: none; }
+.search-scope {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--ov-border-popup);
+  border-radius: 12px;
+  background: none;
+  color: var(--ov-fg-muted);
+  font: inherit;
+  font-size: var(--ov-fs-12);
+  line-height: 22px;
+  cursor: pointer;
+}
+.search-scope:hover { background: var(--ov-hover-row); color: var(--ov-fg); }
+.search-scope[aria-pressed='true'] { border-color: transparent; background: var(--ov-selection-active); color: var(--ov-fg); }
+.search-scope:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: 1px; }
+
+.search-results { flex: 1 1 auto; min-height: 0; padding-block: 2px 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--ov-border-control) transparent; }
+.search-results:empty { display: none; }
+.search-group-label {
+  padding: 10px 14px 4px;
+  color: var(--ov-fg-secondary);
+  font-size: var(--ov-fs-12);
+  font-weight: 600;
+  line-height: var(--ov-lh-16);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 3px 14px;
+  color: var(--ov-fg);
+  cursor: pointer;
+  text-decoration: none;
+}
+.search-row[data-active] { background: var(--ov-selection-active); }
+.search-row-lead { display: grid; flex: 0 0 18px; place-items: center; color: var(--ov-icon); }
+.search-row-name, .search-row-sub, .search-row-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-row-name { flex: 0 1 auto; font-weight: 600; }
+.search-row-sub { flex: 0 100 auto; color: var(--ov-fg-muted); }
+.search-row-detail { flex: 1 1 0; color: var(--ov-fg-secondary); text-align: end; }
+.search-row[data-active] .search-row-sub, .search-row[data-active] .search-row-detail { color: var(--ov-fg); }
+/* The category of a component, with its glyph: the text clips, the glyph does not. */
+.search-row-category { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: middle; }
+.search-row-category > svg { color: var(--ov-icon); }
+.search-row-category > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.search-row-enter { flex: 0 0 auto; visibility: hidden; color: var(--ov-fg-muted); font: inherit; }
+.search-row[data-active] .search-row-enter { visibility: visible; }
+.search-row code { font-family: var(--ov-font-code); font-size: .92em; }
+.search-row mark { border-radius: 2px; background: color-mix(in srgb, var(--ov-accent) 32%, transparent); color: inherit; }
+/* A tip is a sentence: it takes the row, and says whose it is at the end. */
+.search-row[data-kind='usage'] .search-row-name { flex: 1 1 auto; font-weight: 400; }
+.search-row[data-kind='usage'] .search-row-sub { flex: 0 0 auto; }
+.search-row[data-kind='scope'] .search-row-name { flex: 1 1 auto; }
+
+.search-swatch { width: 14px; height: 14px; border: 1px solid var(--ov-border-control); border-radius: var(--ov-radius-mark); }
+.search-row .theme-swatch > span { width: 20px; height: 12px; }
+
+.search-note, .search-empty, .search-pending { margin: 0; padding: 8px 14px; color: var(--ov-fg-muted); }
+.search-empty { padding-block: 14px 4px; }
+.search-pending { flex: 0 0 auto; padding-block: 6px; border-top: 1px solid var(--ov-border-popup); font-size: var(--ov-fs-12); }
+
+.search-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--ov-border-popup);
+  color: var(--ov-fg-muted);
+  font-size: var(--ov-fs-12);
+  line-height: var(--ov-lh-16);
+}
+.search-notice { display: inline-flex; align-items: center; gap: 6px; color: var(--ov-success-fg); }
+
+@media (max-width: 640px) {
+  .search-dialog { inset-block-start: 8vh; }
+  .search-footer kbd { white-space: nowrap; }
+}

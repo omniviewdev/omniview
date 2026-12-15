@@ -16,7 +16,11 @@ export type EmptyStateProps = {
   readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
 } & DataAttributes;
 
-/** Explains an empty surface. The host owns placement, announcements, and focus. Only `data-*` attributes pass through. */
+/**
+ * Explains an empty surface. The host owns placement, announcements, and focus. Only `data-*` attributes pass through.
+ * @category Status & feedback
+ * @icon inbox
+ */
 export function EmptyState({ icon, title, hint, compact = false, action, ...rest }: EmptyStateProps) {
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="empty-state" data-ov-compact={compact ? '' : undefined}>

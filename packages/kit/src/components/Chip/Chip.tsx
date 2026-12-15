@@ -77,6 +77,8 @@ export type ChipProps = StaticChip | ToggleChip | RemovableChip;
  * A small label with an optional count and a tone: static text 18 px high (16 px with `size="small"`), a toggle button 28 px high, or a chip with a Remove
  * button. A static chip may carry a glyph before its text, show its text in the code face, and give way in the middle of its text instead of at its end. Props are closed: no `className`, no `style`; `data-*` passes through. It never
  * wraps, and its text gives way to the line with an ellipsis (the full text is the caller's to tip).
+ * @category Chips & badges
+ * @icon tag
  */
 export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, onClick, pressed, onRemove, ...rest }: ChipProps) {
   // A key and its value: a space separates the words from the box, in the text and not in the words, so that the chip reads "Failed 3" to assistive technology and the words keep their own box to be cut.

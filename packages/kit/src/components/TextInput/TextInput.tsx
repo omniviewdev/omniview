@@ -47,6 +47,7 @@ export type TextInputProps = {
  * A single line of text in a native input, the mock's `input` (design 04 sections 1 and 3, 16 S125): the draft in, every change out, Enter
  * and blur to commit, Escape to put the applied value back, and characters that are not allowed refused as they come. It is controlled and
  * changes nothing itself. Props are closed: no `className`, no `style`; `data-*` passes through to the input.
+ * @category Inputs
  */
 export function TextInput({
   value,

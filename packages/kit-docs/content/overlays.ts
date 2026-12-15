@@ -2,7 +2,6 @@ import type { Guide } from './catalog.ts';
 
 export const entries = {
   HoverCard: {
-    category: 'Overlays',
     summary: 'HoverCardHost shows a named, non-modal dialog for supplementary detail and actions attached to a trigger.',
     guidance: [
       'Mount one HoverCardHost at the application root, under any providers its content needs. Use hoverCard(key) on a focusable trigger and hoverCardAnchor() on an ancestor when the card should align to the whole item.',
@@ -12,7 +11,6 @@ export const entries = {
     ],
   },
   TabTooltip: {
-    category: 'Overlays',
     summary: 'TabTooltip is the body of the card a tab opens on hover and keyboard focus: its name, the plugin and connection it belongs to, a path and its states.',
     guidance: [
       'Return it from the render function of HoverCardHost, with the tab’s key on the tab through hoverCard(key). It draws the content only; the host places, labels and closes the card.',
@@ -21,7 +19,6 @@ export const entries = {
     ],
   },
   Popover: {
-    category: 'Overlays',
     summary: 'Popover is a button whose press opens a non-modal panel of the caller’s content: the state of something at a glance in the face, and its detail in the panel.',
     guidance: [
       'Name it with label, a name and not a sentence: it names both the trigger and the panel. The face is what the eye reads, glyphs and short values such as an Icon and a count; say the same to a screen reader with description, a short phrase such as “capturing CPU, 2 clients” that is said after the name and never drawn. With a description the popover owns its tooltip, the name and then the description, so give it no tip of its own. The panel is for what a person looks up; anything they must read belongs in the page.',
@@ -32,7 +29,6 @@ export const entries = {
     ],
   },
   ColumnChooser: {
-    category: 'Overlays',
     summary: 'ColumnChooser is the Columns command of a table: a button that opens a panel listing every column the table declares, to show, hide and reorder them.',
     guidance: [
       'Pair it with a DataTable: pass the table’s own columns, give both the same layout, and give the chooser onLayoutChange. The chooser keeps no state of its own. It says the whole next layout once for each change (a column shown, hidden or moved, or the choice reset), and the page keeps it and gives it back. Name it with label, normally “Columns”, and put it at the end of the toolbar lane over the table.',
@@ -42,7 +38,6 @@ export const entries = {
     ],
   },
   Guide: {
-    category: 'Overlays',
     summary: 'Guide is the one details popover of a surface: the small i at the end of its toolbar, and behind it the words the surface does not carry.',
     guidance: [
       'Put the explanation here and nowhere else on the surface: what each glyph and hatch means, what a limit is, what is not known and why. The surface itself carries names, numbers, times and labels of a few words, and a person who wants a sentence opens the guide. A surface has one guide; the tips and accessible names of its marks carry the rest.',
@@ -52,7 +47,6 @@ export const entries = {
     ],
   },
   Menu: {
-    category: 'Overlays',
     summary: 'MenuHost renders command dropdowns and context menus on demand from delegated triggers.',
     guidance: [
       'Mount one MenuHost per document. Pass static definitions in its menus prop, keyed by ID, or call useMenu(definition, revision?) in a descendant for live commands. Use the returned ID with menuTrigger. Resolvers run only on open, and the menu keeps that opening’s items. Change the optional revision when an open snapshot becomes stale.',
@@ -64,7 +58,6 @@ export const entries = {
     ],
   },
   Sheet: {
-    category: 'Overlays',
     summary: 'Sheet opens a modal with a named header, a Close control, a body laid out by the caller, and an optional footer.',
     guidance: [
       'Render Sheet only while open. Give it a visible title and handle onClose by unmounting it. Escape and Close request dismissal; pressing outside does not.',
@@ -75,7 +68,6 @@ export const entries = {
     ],
   },
   TooltipHost: {
-    category: 'Overlays',
     summary: 'TooltipHost shows plain-text hints and full values for clipped text through a single native popover.',
     guidance: [
       'Mount TooltipHost once at the application root. Add tip(text) to an existing trigger, or use data-ov-clip on text that should show a tip only when it clips.',
@@ -85,7 +77,6 @@ export const entries = {
     ],
   },
   NavList: {
-    category: 'Navigation',
     summary: 'NavList is a vertical list of entries that switches one panel, in groups under headings: the master list of a tool window.',
     guidance: [
       'Give the list an accessible label and each entry a stable id. Own selected and onSelect in the calling view, and give NavList and TabPanel the same base id and selected value, as with Tabs: the panel takes its name from the selected entry and remains a Tab stop.',
@@ -95,7 +86,6 @@ export const entries = {
     ],
   },
   Tabs: {
-    category: 'Navigation',
     summary: 'Tabs switches sections within one page and pairs with a single caller-rendered TabPanel.',
     guidance: [
       'Give the tablist an accessible label and each tab a stable id. Own selected and onSelect in the calling view, and give Tabs and TabPanel the same base id and selected value.',
@@ -105,7 +95,6 @@ export const entries = {
     ],
   },
   RovingGroup: {
-    category: 'Navigation',
     summary: 'RovingGroup makes a named set of controls one Tab stop while leaving their appearance and activation to the children.',
     guidance: [
       'Provide a label for the set. Compose buttons, links, or supported custom items; use role="toolbar" for a toolbar that should expose its orientation.',
@@ -115,7 +104,6 @@ export const entries = {
     ],
   },
   RailItem: {
-    category: 'Navigation',
     summary: 'RailItem is one cell of a vertical rail of places: an icon-only button that fills the rail’s width and keeps its accent while its place is open.',
     guidance: [
       'Provide a label that names the place. The glyph is decorative; the label is the accessible name and the tip, which opens at once.',
@@ -126,7 +114,6 @@ export const entries = {
     ],
   },
   Sortable: {
-    category: 'Navigation',
     summary: 'useSortable lets a person reorder a row or a column of items by dragging, or with Alt and the arrow keys, and says where the item went. The owner of the order changes it.',
     guidance: [
       'Mark each item with sortableItem(id) and attach the ref the hook returns to the container. The hook never reorders the DOM: onMove(id, before) is called once, with before undefined for the end, and the owner renders the new order.',
@@ -138,7 +125,6 @@ export const entries = {
     ],
   },
   Link: {
-    category: 'Navigation',
     summary: 'Link is a native anchor for a host destination, with navigation delegated to LinkProvider.',
     guidance: [
       'Use Link for destinations and Button for commands. Place a LinkProvider above it: hrefOf supplies a real, copyable URL, and onOpen decides how to navigate for the target and activation modifiers.',
@@ -148,7 +134,6 @@ export const entries = {
     ],
   },
   PageHeader: {
-    category: 'Layout',
     summary: 'PageHeader lays out the page heading, optional breadcrumb and identity details, and a responsive command lane.',
     guidance: [
       'Supply a nonblank title and keep the default level for the page’s one h1. Give path entries clear labels; the last is marked as the current page. Add a kind tile and lifecycle state only where they identify the object.',
@@ -159,7 +144,6 @@ export const entries = {
     ],
   },
   ViewFrame: {
-    category: 'Layout',
     summary: 'ViewFrame gives a large view fixed chrome (header and tabs) over one scroll region, so only the active content scrolls.',
     guidance: [
       'Put the title, actions and tabs in header and tabs, and the active section in children. Never nest a second scroller around a section. Give the region its own label, not the tablist’s.',
@@ -169,7 +153,6 @@ export const entries = {
     ],
   },
   SectionCard: {
-    category: 'Layout',
     summary: 'SectionCard gives a page section a heading lane and an optional inset body, without adding a filled container.',
     guidance: [
       'Use level 2 under the page heading, or level 3 or 4 when the section is nested. The heading level changes the outline, not the visual treatment.',
@@ -178,7 +161,6 @@ export const entries = {
     ],
   },
   InspectorPanel: {
-    category: 'Layout',
     summary: 'InspectorPanel is the quick view of one thing for a window’s right-hand region: a header, a key-value body that can hold the owner’s own parts, a notice, and a footer with one primary action and a menu.',
     guidance: [
       'The facts are data: pass a title and onClose, and optionally an icon or a visual, a meta line, a status or a mark of the owner’s own for a state that no status role has a glyph for (stateMark), rows, a notice, a primary action, a menu and onCopy. visual is a VisualRef, the glyph the window resolved for the thing, drawn in the place of icon with icon or the reference’s fallback until the store has one. What the panel has no row for, such as labels as a TagList or related things as chips, goes in as children, in the body under the notice. There are no render props and no className. The panel fills the box it is given and draws no edge, width or landmark.',
@@ -191,7 +173,6 @@ export const entries = {
     ],
   },
   ConfirmDialog: {
-    category: 'Overlays',
     summary: 'ConfirmDialog asks a person to confirm one action, in a narrow Sheet with Cancel and a verb.',
     guidance: [
       'Render it only while open. Name the action in title, say what happens in one line in message, and put only the verb in confirmLabel. onCancel handles Cancel, Close, and Escape; the caller stops rendering it.',

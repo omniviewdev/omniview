@@ -110,6 +110,8 @@ function endIntent(told: ToldBy, how: IntentHow): void {
  * provider's `onOpen` and stops the platform's own navigation, once per activation. A right click is left to the platform's menu. A click that
  * something else already took is not the link's. It needs a `LinkProvider` above it. Props are closed: no `className`, no `style`, no
  * `title`; `data-*` passes through.
+ * @category Navigation
+ * @icon external-link
  */
 export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactElement {
   const handler = useContext(LinkContext);

@@ -98,6 +98,7 @@ function Group<T>({
  * A long collection is held in the page, not windowed: each card's body is contained, so the browser skips the layout and the paint of the
  * ones that are far off screen. What stays is the DOM itself, about 28 elements a card (14,000 for 500 cards): window a collection of thousands
  * instead. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Layout
  */
 export function CardGrid<T>({ label, getKey, renderCard, level = 2, items, groups, ...rest }: CardGridProps<T>) {
   if (groups === undefined) {

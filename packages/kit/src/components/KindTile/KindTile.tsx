@@ -91,6 +91,8 @@ function Art({ visual, fallback, size }: { readonly visual: TileVisual | undefin
  * Supply `visualLabel` when it conveys an identity not already given by nearby text. Nothing it draws changes its box: an image that loads,
  * fails or changes, and a badge, leave the layout as it was.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Icons & identity
+ * @icon boxes
  */
 export function KindTile({ icon, tone = 'neutral', size = 20, visual, visualLabel, badge, ...rest }: KindTileProps) {
   return (

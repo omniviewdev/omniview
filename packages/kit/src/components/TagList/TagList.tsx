@@ -96,6 +96,7 @@ function Tag({ item }: { readonly item: TagItem }) {
  * whole pair is in the tip. More than `visible` items fold behind a native "Show all N" button, which says whether the rest is shown
  * (`aria-expanded`) and reads "Show fewer" once open; the state is the part's own, `defaultExpanded` seeds it. The group is a
  * `role="group"` named by `label`; a chip is text, not a control. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Chips & badges
  */
 export function TagList({ label, items, visible, defaultExpanded, ...rest }: TagListProps) {
   const [open, setOpen] = useState(defaultExpanded === true);

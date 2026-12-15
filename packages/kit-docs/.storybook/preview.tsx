@@ -12,6 +12,7 @@ import {
 import '@omniviewdev/kit/styles.css';
 import type { Preview } from '@storybook/react-vite';
 import { createRoot } from 'react-dom/client';
+import { Stage } from '../src/Stage';
 
 const preview: Preview = {
   beforeAll: () => {
@@ -68,15 +69,37 @@ const preview: Preview = {
       },
     },
   },
-  parameters: { layout: 'padded' },
+  parameters: {
+    // The stage of each story sets how it sits (`parameters.stage`, from the example's layout), as in the page's frames; Storybook adds no padding or centring of its own.
+    layout: 'fullscreen',
+    // No story has args, so the panel would only say that it has no controls.
+    controls: { disable: true },
+    options: {
+      // Storybook reads storySort statically, so the categories are listed here as content/nav.ts lists them
+      // (the generator fails when one is missing). Parts then follow in file order, and QA comes last.
+      storySort: {
+        order: [
+          'Kit',
+          [
+            'Theming', 'Layout', 'Page structure', 'Text', 'Actions', 'Inputs', 'Pickers', 'Filters', 'Tables & lists',
+            'Logs & history', 'Charts & metrics', 'Status & feedback', 'Chips & badges', 'Icons & identity',
+            'Navigation', 'Overlays', 'Editors', 'Behaviors & hooks',
+          ],
+          'QA',
+        ],
+      },
+    },
+  },
   decorators: [
-    (Story, { globals }) => (
+    (Story, { globals, parameters }) => (
       <ThemeProvider
         themeId={globals.theme}
         density={DENSITIES.find((density) => density === globals.density) ?? DEFAULT_DENSITY}
         textSize={TEXT_SIZES.find((size) => size === String(globals.textSize)) ?? DEFAULT_TEXT_SIZE}
       >
-        <MenuHost><Story /></MenuHost>
+        <Stage layout={parameters.stage ?? 'centered'}>
+          <MenuHost><Story /></MenuHost>
+        </Stage>
       </ThemeProvider>
     ),
   ],

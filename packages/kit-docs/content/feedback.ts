@@ -2,7 +2,6 @@ import type { Guide } from './catalog.ts';
 
 export const entries = {
   EmptyState: {
-    category: 'Layout',
     summary: 'Explains why a surface is empty and what can appear there.',
     guidance: [
       'Name what is missing in the title. Use the hint to explain what appears here and how it gets here.',
@@ -12,7 +11,6 @@ export const entries = {
     ],
   },
   ProgressBar: {
-    category: 'Primitives',
     summary: 'A thin track for measured progress or work with an unknown total.',
     guidance: [
       'Name the work with label. It is not visible, so place any visible status beside the bar.',
@@ -22,7 +20,6 @@ export const entries = {
     ],
   },
   LoadingRegion: {
-    category: 'Primitives',
     summary: 'The placeholder of a region whose content waits for data and has no table: static bars after 250 ms.',
     guidance: [
       'Put it in the body of a view and keep the view header, tabs and commands outside it, drawn in every state, so nothing moves when the data arrives. In a ViewFrame it is the body.',
@@ -32,7 +29,6 @@ export const entries = {
     ],
   },
   Pending: {
-    category: 'Primitives',
     summary: 'A word or a Status that the stylesheet shows 250 ms after it mounts, so a quick read never flashes it.',
     guidance: [
       'Use it for an indicator that is mere text or a Status, such as “Reading connections…”, where the wait has no end the view needs to know about. It is in the page from the start and costs no state, no timer and no render.',
@@ -42,7 +38,6 @@ export const entries = {
     ],
   },
   StaleIndicator: {
-    category: 'Primitives',
     summary: 'The warning glyph a page shows when its rows may be out of date.',
     guidance: [
       'Name what may be out of date and what to do about it in label. The glyph draws no text; label is its accessible name and its tooltip.',
@@ -52,7 +47,6 @@ export const entries = {
     ],
   },
   Meter: {
-    category: 'Primitives',
     summary: 'A quantity against a scale: amounts stacked from zero, lines across the track, an open end, and the value beside the bar.',
     guidance: [
       'Give the meter a label for what is measured and max for the value of a full track. Pass the same max to meters that are compared, so that equal amounts are equally long.',
@@ -62,7 +56,6 @@ export const entries = {
     ],
   },
   LevelMeter: {
-    category: 'Primitives',
     summary: 'A level on a short scale: pips in a row, the first of them filled, and the level in words.',
     guidance: [
       'Give the meter a label for what is measured, the level, max for the steps of the scale (one to ten, one pip each) and a caption that says the level in words. It reads as a meter whose value text is the caption and the position on the scale, such as “Baseline, 2 of 3”.',
@@ -71,7 +64,6 @@ export const entries = {
     ],
   },
   Timeline: {
-    category: 'Primitives',
     summary: 'Rows of durations, waits, windows, ticks at a cadence and marks on one axis.',
     guidance: [
       'Give the timeline a label, the domain of its axis, a format that writes the number of a tick and the unit once. The axis has three to five ticks on 1, 2 and 5 times a power of ten and the unit after the last; each timeline has its own axis, and labelWidth, metaWidth and the fixed 72 px value column keep the lanes of timelines stacked with the same widths at the same place.',
@@ -82,7 +74,6 @@ export const entries = {
     ],
   },
   Sparkline: {
-    category: 'Primitives',
     summary: 'A line of recent samples, as small as a line of text, for the trend of a value beside its number.',
     guidance: [
       'It is an image: give it a label that says what the line is and what it spans, such as “Host CPU, last minute”. It draws no text and its name does not repeat the newest value: print the number beside it in a Readout, so a screen reader does not hear it twice.',
@@ -92,7 +83,6 @@ export const entries = {
     ],
   },
   Readout: {
-    category: 'Primitives',
     summary: 'A number in a slot of fixed width, so the values of a column, or of a row of lines, end at the same edge.',
     guidance: [
       'Use it for a value with its unit that sits in a column or beside a line: “12%”, “196 MiB”, “54 /s”. Put it before the Sparkline it belongs to: the number is read first, it sets the baseline of the row, and the lines start at the same place in every row.',
@@ -101,7 +91,6 @@ export const entries = {
     ],
   },
   Stat: {
-    category: 'Primitives',
     summary: 'One value of a dashboard: a muted label over a large number, its unit, a note under it and an optional trend; StatStrip lays several out in a row.',
     guidance: [
       'Give each value a label that says what it is and the value as a number (grouped by thousands) or its short text, such as “9.2k” or “37%”. Put the unit in unit, not in the value, so the number keeps its size and the unit stays muted. Put what the value is made of or compared with in note: “32 segments · 9 zones”, “+18% vs yesterday”.',
@@ -111,7 +100,6 @@ export const entries = {
     ],
   },
   BarList: {
-    category: 'Primitives',
     summary: 'Labelled horizontal bars on one scale: a label, a bar and a figure on each row, in columns the rows share.',
     guidance: [
       'Name the list with label. Give each row a label, the amount and the figure in your words and unit in valueText (the amount, grouped by thousands, by default). Sort the rows as the list reads, the largest first for a top list.',
@@ -122,7 +110,6 @@ export const entries = {
     ],
   },
   StackBar: {
-    category: 'Primitives',
     summary: 'The parts of a whole in one segmented bar, with an optional key under it: capacity by kind, placement by zone.',
     guidance: [
       'Name the bar with label. Give each part a label, its amount and a tone; parts are told apart by their tone and their words, so give every part its own. Put the figure in your words and unit in valueText, such as “62 tasks”.',
@@ -132,7 +119,6 @@ export const entries = {
     ],
   },
   Donut: {
-    category: 'Primitives',
     summary: 'The parts of a whole in a ring, with a figure in the middle and an optional key: members by health, access by policy.',
     guidance: [
       'Name the donut with label. Give each part a label, its amount and a tone; parts are told apart by their tone and their words, so give every part its own. Put the figure in your words and unit in valueText.',
@@ -142,7 +128,6 @@ export const entries = {
     ],
   },
   Gauge: {
-    category: 'Primitives',
     summary: 'One amount against a scale as a half ring, with the value and a note under the arch: reservation, a score, addresses in use.',
     guidance: [
       'Name the gauge with label; it draws no heading, so put it in a card or a row that has one. Give value in the unit of max, which is 100 by default, for a percent. Put the value in your words in valueText and what the scale is in note, such as “of 42 vCPU”.',
@@ -152,7 +137,6 @@ export const entries = {
     ],
   },
   LineChart: {
-    category: 'Primitives',
     summary: 'Values over time: a line for each series on a time axis, gaps kept, optional areas and threshold lines, with a key.',
     guidance: [
       'Name the chart with label, saying what it shows over which span, such as “Egress, last 24 hours”. Give each series an id, a label, a tone and its points; the runtime’s prepared metric points are this shape, so pass a range result’s points as they are.',
@@ -163,7 +147,6 @@ export const entries = {
     ],
   },
   Heatmap: {
-    category: 'Primitives',
     summary: 'Cells shaded on a ramp of one hue or coloured by state: a waffle of members, a history strip, a calendar, rows by hour.',
     guidance: [
       'Name the heatmap with label, saying what the cells add up to; the name adds the shape of labelled rows and the range of the values. Give every cell a label with its value in words: it is the cell’s tip.',
@@ -173,7 +156,6 @@ export const entries = {
     ],
   },
   WizardSteps: {
-    category: 'Primitives',
     summary: 'The steps of a wizard in a row: the current step, the steps done with a check, and the steps to come.',
     guidance: [
       'Name the list with label, such as “Create cluster steps”. Give each step an id and a label, and current the id of the step on screen; the steps before it are done, those after it to come.',
@@ -182,7 +164,6 @@ export const entries = {
     ],
   },
   Legend: {
-    category: 'Primitives',
     summary: 'The key of a chart: a mark in the colour of each series or part, its words and an optional figure.',
     guidance: [
       'Give each item the label of what its mark stands for and the tone its series or part is drawn in; the words name the item, so the key never relies on colour alone. Add the figure in value when the key also counts, such as “6.8 TB”.',
@@ -191,7 +172,6 @@ export const entries = {
     ],
   },
   KeyHint: {
-    category: 'Primitives',
     summary: 'Displays a keyboard shortcut in the surrounding typography and color.',
     guidance: [
       'Supply the platform’s shortcut notation in keys. KeyHint keeps the chord left-to-right but does not format it or bind keys.',
@@ -199,7 +179,6 @@ export const entries = {
     ],
   },
   Notice: {
-    category: 'Primitives',
     summary: 'An inline message in a box tinted by its tone.',
     guidance: [
       'Pick tone for the status glyph and colors: info, success, warning, or error. Write the message as a string; an optional title leads it.',

@@ -93,6 +93,12 @@ const DELETIONS: ReadonlySet<string> = new Set([
 
 const NOTHING_TYPED: TextSize = { lines: 0, bytes: 0 };
 
+/**
+ * A masked field to set or replace a secret (a password, key or token) without holding the saved one: the host says only whether one is set, the part passes what is typed to
+ * `onValueChange` and keeps no copy. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Inputs
+ * @icon key-round
+ */
 export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur, onRevert, label, width = 'fill', invalid, readOnly, disabledReason, multiline, rows = 6, maxBytes, ...rest }: SecretInputProps) {
   const control = useFieldControl({ label, invalid, readOnly, disabledReason });
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
