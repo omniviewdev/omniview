@@ -42,6 +42,9 @@ func TestEachKindReadsWhatItsRuleAllowsAndNoMore(t *testing.T) {
 		{"plugin p2", plugin("p2"), []access.Connection{{Key: key("p2", "c"), Reason: reading}},
 			[]graphhistory.Population{population("env-2", "deployments")}},
 		{"agent", agent(), []access.Connection{{Key: key("p1", "a"), Reason: reading}, {Key: key("p2", "c"), Reason: reading}}, everything},
+		{"automation of a of p1", automation("p1", "a"), []access.Connection{{Key: key("p1", "a"), Reason: reading}}, cluster1},
+		{"automation of c of p2", automation("p2", "c"), []access.Connection{{Key: key("p2", "c"), Reason: reading}},
+			[]graphhistory.Population{population("env-2", "deployments")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reach, err := withAgents(estate()).Reach(t.Context(), tc.caller, nil)
@@ -53,8 +56,8 @@ func TestEachKindReadsWhatItsRuleAllowsAndNoMore(t *testing.T) {
 	}
 }
 
-// An automation has no constructor until action phase P11, so a principal that holds no kind stands for it here: the
-// table test of the package walks every kind the invocation package exports, the automation included.
+// No principal that the host issues holds no kind, so one that does stands for a kind that has no rule: the table test of
+// the package walks every kind the invocation package exports, and gives each a rule.
 func TestAKindWithNoRuleIsDeniedAndReadsNothing(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -71,6 +74,53 @@ func TestAKindWithNoRuleIsDeniedAndReadsNothing(t *testing.T) {
 			require.Empty(t, reach.Connections(), "a caller that is refused learns of no connection")
 		})
 	}
+}
+
+// A grant is for one connection. An automation reads it, and a connection that it names and the grant does not is listed as not permitted, whether or not the
+// host has it; the connections that it does not name are left out, so that it learns of none it may not read.
+func TestAnAutomationReadsItsGrantsConnectionAndNoOther(t *testing.T) {
+	policy := withAgents(estate())
+	everyConnection := targets(key("p1", "a"), key("p1", "b"), key("p1", "idle"), key("p2", "c"), key("p9", "gone"))
+
+	reach, err := policy.Reach(t.Context(), automation("p1", "a"), everyConnection)
+
+	require.NoError(t, err)
+	require.Equal(t, []access.Connection{
+		{Key: key("p1", "a"), Reason: access.Reads},
+		{Key: key("p1", "b"), Reason: access.NotPermitted},
+		{Key: key("p1", "idle"), Reason: access.NotPermitted},
+		{Key: key("p2", "c"), Reason: access.NotPermitted},
+		{Key: key("p9", "gone"), Reason: access.NotPermitted},
+	}, reach.Connections(), "a connection that the grant does not name is refused by the rules, not asked of the host, and is refused the same way whether or not the host has it")
+	require.Equal(t, []graphhistory.Population{population("env-1", "nodes"), population("env-1", "pods")}, reach.Allow())
+
+	reach, err = policy.Reach(t.Context(), automation("p1", "a"), nil)
+
+	require.NoError(t, err)
+	require.Equal(t, []access.Key{key("p1", "a")}, keysOf(reach), "a call that names none reads the grant's connection, and no other is listed")
+}
+
+func TestAnAutomationWhoseConnectionIsNotOpenReadsNothing(t *testing.T) {
+	policy := withAgents(estate())
+	gone := automation("p1", "gone")
+
+	require.NoError(t, policy.Admits(gone), "the kind has a rule: whether its connection is open is for the host to say")
+	reach, err := policy.Reach(t.Context(), gone, nil)
+
+	require.NoError(t, err)
+	require.Empty(t, reach.Connections(), "no connection is open that the grant names")
+	require.Empty(t, reach.Allow())
+
+	reach, err = policy.Reach(t.Context(), gone, targets(key("p1", "gone")))
+
+	require.NoError(t, err)
+	require.Equal(t, []access.Connection{{Key: key("p1", "gone"), Reason: access.NotConnected}}, reach.Connections())
+	require.Empty(t, reach.Allow())
+}
+
+func TestAnAutomationAndAnAgentAreAdmittedByTheirOwnRules(t *testing.T) {
+	require.NoError(t, access.New(estate()).Admits(automation("p1", "a")), "an automation needs no policy for agents")
+	require.ErrorIs(t, access.New(estate()).Admits(agent()), access.ErrDenied)
 }
 
 func TestANamedTargetThatTheRulesRefuseIsNotPermittedWhetherOrNotItExists(t *testing.T) {

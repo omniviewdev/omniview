@@ -94,25 +94,25 @@ func everyKind(t *testing.T) []invocation.Kind {
 	return kinds
 }
 
-// parityRealm is the scope the calls of a kind are made in, and false for a kind that has no constructor, whose calls cannot be made.
-func parityRealm(t *testing.T, kind invocation.Kind) (invocation.ContextScope, bool) {
+// parityRealm is the scope the calls of a kind are made in. An automation's is for a grant of the connection that the situations read, so that what it is refused
+// is the kind and not the connection.
+func parityRealm(t *testing.T, kind invocation.Kind) invocation.ContextScope {
 	t.Helper()
 	window := invocation.ForWindow(nil, "", nil).Principal()
 	switch kind {
 	case invocation.KindHost, invocation.KindWindow:
-		return invocation.NewScope(kind), true
+		return invocation.NewScope(kind)
 	case invocation.KindPluginUI:
-		return invocation.ForPluginUI("p1", window), true
+		return invocation.ForPluginUI("p1", window)
 	case invocation.KindPlugin:
-		return invocation.ForPlugin("p1"), true
+		return invocation.ForPlugin("p1")
 	case invocation.KindAgent:
-		return invocation.ForAgent("session-1"), true
+		return invocation.ForAgent("session-1")
 	case invocation.KindAutomation:
-		// It has no constructor until action phase P11 adds one.
-		return nil, false
+		return invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "p1", "conn-1"))
 	}
 	t.Fatalf("the kind %q has no row of the parity table", kind)
-	return nil, false
+	return nil
 }
 
 // parityReads is every read of a connection that the situations ask, by name: the nine reads of the service about the pod of the connection, and the ones that name no
@@ -329,11 +329,7 @@ func requireWindowAnswers(t *testing.T, rig *reachRig, situation *paritySituatio
 func TestGraphHistoryEveryKindOfCallerIsAnsweredEveryReadAsItWasBeforeTheCutover(t *testing.T) {
 	for _, kind := range everyKind(t) {
 		t.Run(string(kind), func(t *testing.T) {
-			realm, made := parityRealm(t, kind)
-			if !made {
-				assert.Panics(t, func() { invocation.NewScope(kind) }, "a kind that has no constructor makes no call, so there is nothing of it to read for")
-				return
-			}
+			realm := parityRealm(t, kind)
 			for name, situation := range paritySituations() {
 				t.Run(name, func(t *testing.T) {
 					rig, connection, scope := situation.build(t, realm)

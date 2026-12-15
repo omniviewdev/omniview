@@ -19,11 +19,15 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/window"
 )
 
 var (
 	errUnavailable = errors.New("native consent unavailable")
+	// errNotShown means a question of a kind that the window never shows: it shows a person's own question and an agent's, and the question of an automation is
+	// its grant's to answer. It is a no, and no child is started for it.
+	errNotShown = errors.New("native consent does not show this kind of question")
 	// errNotDelivered means a warm child was gone before it took the prompt, so
 	// it never saw one and a new child may be asked instead.
 	errNotDelivered = errors.New("consent child did not take the prompt")
@@ -100,6 +104,9 @@ func hostFrame(app *application.App) func() (application.Rect, bool) {
 func (p *presenter) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
+	}
+	if req.Kind != string(invocation.KindWindow) && req.Kind != string(invocation.KindAgent) {
+		return false, errNotShown
 	}
 	deadline, ok := ctx.Deadline()
 	if !ok || req.ID == "" {

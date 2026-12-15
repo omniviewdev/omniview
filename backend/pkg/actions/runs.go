@@ -22,6 +22,9 @@ const (
 	actionSnapshotBudget      = 64 * 1024
 	actionRealmQuota          = 32
 	actionTotalQuota          = 64
+	// actionGrantQuota is the most runs one grant has in flight at once, from the hub's admission of a run to its outcome, whatever scopes make the runs. A grant is
+	// for one connection, and a runner that wants more than this waits for a run to end.
+	actionGrantQuota = 8
 
 	maxActionSnapshotSequence     = 1<<53 - 1 // Largest safe JavaScript integer.
 	actionObservationLostRecovery = "none"
@@ -96,6 +99,7 @@ type Runs struct {
 	pending   map[*actionReservation]struct{}
 	entries   map[string]*actionHandle
 	blocked   map[string]bool
+	grants    map[string]int // The runs in flight of each grant of an automation, by the grant's id.
 	closed    bool
 	afterFunc func(time.Duration, func()) actionTimer
 	// Remote Wails cancellation cannot synchronously reenter delivery.
@@ -108,6 +112,7 @@ func newRuns(emit func(string, ActionSnapshot)) *Runs {
 		pending:   make(map[*actionReservation]struct{}),
 		entries:   make(map[string]*actionHandle),
 		blocked:   make(map[string]bool),
+		grants:    make(map[string]int),
 		closed:    false,
 		afterFunc: func(d time.Duration, fn func()) actionTimer { return time.AfterFunc(d, fn) },
 		emit:      emit,
@@ -147,6 +152,39 @@ func unavailableAction() error {
 	return apperror.Forbidden("Access denied", "The action handle is not available to this invocation.")
 }
 
+func tooManyActions() error {
+	return apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "Too many active actions.")
+}
+
+// reserveGrant counts one run of the grant of an automation as in flight, and returns what gives the run back, or refuses it with the limit error when the grant
+// already has actionGrantQuota in flight. The count is the grant's, not its principal's: each scope of a grant is a principal of its own, so a quota for each
+// principal would leave a runner that makes a scope for each run unbounded. A caller of any other kind holds no grant and has nothing counted. Every run of an
+// automation takes it before the hub does anything for it, the unary lane's as well as the tracked ones, which take no reservation of the registry.
+func (r *Runs) reserveGrant(ctx context.Context) (func(), error) {
+	request, _ := invocation.FromContext(ctx)
+	id, _, _ := request.Principal().Grant()
+	if id == "" {
+		return func() {}, nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.grants[id] >= actionGrantQuota {
+		return nil, tooManyActions()
+	}
+	r.grants[id]++
+	return sync.OnceFunc(func() { r.leaveGrant(id) }), nil
+}
+
+func (r *Runs) leaveGrant(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.grants[id] > 1 {
+		r.grants[id]--
+		return
+	}
+	delete(r.grants, id)
+}
+
 func (r *Runs) reserve(request invocation.Request, cancel context.CancelFunc) (*actionReservation, error) {
 	provider := request.Target().Provider
 	r.mu.Lock()
@@ -166,7 +204,7 @@ func (r *Runs) reserve(request invocation.Request, cancel context.CancelFunc) (*
 		}
 	}
 	if count >= actionRealmQuota || len(r.pending)+len(r.entries) >= actionTotalQuota {
-		return nil, apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "Too many active actions.")
+		return nil, tooManyActions()
 	}
 	reservation := new(actionReservation)
 	reservation.request = request

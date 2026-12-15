@@ -26,7 +26,7 @@ import (
 // reads: a caller may ask again in the same call.
 func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets []invocation.Target) (Reach, error) {
 	var none Reach
-	permit, err := ruleOf(caller.Kind(), caller.Plugin(), p.agents)
+	permit, err := ruleOf(caller, p.agents)
 	if err != nil {
 		return none, err
 	}

@@ -169,7 +169,7 @@ func (h *Hub) validateActionDispatch(ctx context.Context, pluginID string, actio
 	if err := requireRuledCaller(ctx); err != nil {
 		return err
 	}
-	if humanInvocation(ctx) {
+	if askedInvocation(ctx) {
 		if err := h.consentLifetime.Err(); err != nil {
 			return err
 		}
@@ -227,6 +227,11 @@ func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.Acti
 		return resourcev2.Value{}, err
 	}
 	defer h.host.Finish(ctx, &retErr)
+	release, err := h.runs.reserveGrant(ctx)
+	if err != nil {
+		return resourcev2.Value{}, err
+	}
+	defer release()
 	streaming := false
 	action, cleanup, err := h.resolve(ctx, pluginID, input, &streaming)
 	if err != nil {
@@ -494,7 +499,7 @@ func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input res
 func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), staged bool, target invocation.Target) (activityLaunch, error) {
 	var launch activityLaunch
 	request, admitted := invocation.FromContext(ctx)
-	if admitted && !localKind(request.Principal().Kind()) ||
+	if admitted && !trackedKind(request.Principal().Kind()) ||
 		retryAction(ctx) != "" && (!request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow) {
 		return launch, apperror.Forbidden("Access denied", "Tracked resource actions require a local invocation.")
 	}
@@ -525,20 +530,29 @@ func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input re
 		})
 		return launch, nil
 	}
+	release, err := h.runs.reserveGrant(ctx)
+	if err != nil {
+		return launch, err
+	}
 	recording, err := h.admitExecution(action.source.Lifetime, pluginID, &action, presentation, parentID, nil)
 	launch.recording = recording
 	if err != nil {
+		release()
 		return launch, err
 	}
 	if err = action.Context.Err(); err == nil {
 		err = action.consent.detachCaller()
 	}
 	if err != nil {
+		release()
 		recordPredispatchFailure(action.Context, recording, err)
 		action.consent.end()
 		return launch, err
 	}
-	go h.runTrackedAction(pluginID, action, recording, observer)
+	go func() {
+		defer release()
+		h.runTrackedAction(pluginID, action, recording, observer)
+	}()
 	return launch, nil
 }
 
@@ -579,17 +593,22 @@ func (h *Hub) runStagedAction(caller context.Context, pluginID string, action pr
 	var err error
 	defer func() { diagnostic.finish(ctx, "completion", err) }()
 	action.Context = ctx
-	human := humanInvocation(ctx)
-	if human {
-		// A staged host operation can outlive its caller. A human approval
+	asked := askedInvocation(ctx)
+	if asked {
+		// A staged host operation can outlive its caller. An approval
 		// cannot: it still belongs to the request until consent commits.
 		consentCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		defer watchCancellation(caller, cancel)()
 		action.Context = consentCtx
 	}
-	recording, err := h.admitExecution(action.source.Lifetime, pluginID, &action, nil, "", nil)
-	if err == nil && human && caller.Err() != nil {
+	release, err := h.runs.reserveGrant(ctx)
+	var recording Recording
+	if err == nil {
+		defer release()
+		recording, err = h.admitExecution(action.source.Lifetime, pluginID, &action, nil, "", nil)
+	}
+	if err == nil && asked && caller.Err() != nil {
 		err = caller.Err()
 		recordPredispatchFailure(ctx, recording, err)
 		action.consent.end()

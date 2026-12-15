@@ -2,6 +2,7 @@ package activity
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -28,6 +29,44 @@ func TestTaskAdmissionBoundReleasesAfterOutcome(t *testing.T) {
 	}
 	if _, err := service.BeginOwnedTask("native:alpha", taskSpec("new work"), nil); err != nil {
 		t.Fatal("real outcome did not release admission", err)
+	}
+}
+
+// An automation never takes the last automationTaskHeadroom of a producer's active tasks: its runs are refused with the limit error while the producer is half
+// empty, the runs of everyone else still begin up to the whole limit, another producer is not touched, and a place that an outcome frees inside the headroom is
+// not an automation's either.
+func TestAutomationTasksNeverTakeTheLastOfAProducersTasks(t *testing.T) {
+	service, _ := testService(t)
+	const owner = "native:alpha"
+	var first string
+	for range maxActiveTasksPerProducer - automationTaskHeadroom {
+		record, err := service.BeginAutomationTask(owner, taskSpec("fix"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == "" {
+			first = record.ID
+		}
+	}
+	if _, err := service.BeginAutomationTask(owner, taskSpec("one more")); !errors.Is(err, ErrLimit) {
+		t.Fatalf("an automation took the headroom of the producer: %v", err)
+	}
+	if _, err := service.BeginAutomationTask("native:beta", taskSpec("fix")); err != nil {
+		t.Fatal("the headroom of one producer refused another's automation", err)
+	}
+	for range automationTaskHeadroom {
+		if _, err := service.BeginUserActionTask(owner, taskSpec("work")); err != nil {
+			t.Fatal("a person's task did not begin in the headroom", err)
+		}
+	}
+	if _, err := service.BeginOwnedTask(owner, taskSpec("overflow"), nil); !errors.Is(err, ErrLimit) {
+		t.Fatalf("the producer exceeded its active task limit: %v", err)
+	}
+	if _, err := service.FinishOwnedTask(owner, sdk.FinishTaskRequest{ID: first, State: "succeeded"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.BeginAutomationTask(owner, taskSpec("fix")); !errors.Is(err, ErrLimit) {
+		t.Fatalf("an automation took a place inside the headroom when a task ended: %v", err)
 	}
 }
 

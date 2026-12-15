@@ -14,6 +14,8 @@ const (
 	readsOwnPlugin
 	// readsAllowed is the connections the relay's policy allows an agent.
 	readsAllowed
+	// readsGrant is the one connection that the grant of an automation names, and no other.
+	readsGrant
 )
 
 // extentOf says how much a kind of caller may read: today's rules, until the permission model replaces them. The switch
@@ -28,8 +30,9 @@ func extentOf(kind invocation.Kind) extent {
 	case invocation.KindAgent:
 		return readsAllowed
 	case invocation.KindAutomation:
-		// An automation has no constructor until action phase P11 adds one with its grant.
-		return readsNothing
+		// A grant is for one connection, and an automation reads that one: a person who made the grant could read it by
+		// construction, and nothing the grant does needs more.
+		return readsGrant
 	}
 	return readsNothing
 }
@@ -40,17 +43,20 @@ type rule struct {
 	extent extent
 	// plugin is the plugin of a plugin-ui or a plugin caller.
 	plugin string
+	// grant is the connection that the grant of an automation names.
+	grant  Key
 	agents AgentPolicy
 }
 
-// ruleOf returns the rule of a caller of a kind, and [ErrDenied] for a kind that reads nothing, which an agent does while there is no policy for agents.
-func ruleOf(kind invocation.Kind, plugin string, agents AgentPolicy) (rule, error) {
-	reach := extentOf(kind)
+// ruleOf returns the rule of a caller, and [ErrDenied] for a kind that reads nothing, which an agent does while there is no policy for agents.
+func ruleOf(caller invocation.Principal, agents AgentPolicy) (rule, error) {
+	reach := extentOf(caller.Kind())
 	if reach == readsNothing || (reach == readsAllowed && agents == nil) {
 		var none rule
 		return none, ErrDenied
 	}
-	return rule{extent: reach, plugin: plugin, agents: agents}, nil
+	_, plugin, connection := caller.Grant()
+	return rule{extent: reach, plugin: caller.Plugin(), grant: Key{Plugin: plugin, Connection: connection}, agents: agents}, nil
 }
 
 // permits says whether the rule lets its caller read a connection. It is asked before the host is, so it says the same
@@ -63,6 +69,8 @@ func (r rule) permits(key Key) bool {
 		return r.plugin != "" && key.Plugin == r.plugin
 	case readsAllowed:
 		return r.agents != nil && r.agents.Reads(key.Plugin, key.Connection)
+	case readsGrant:
+		return key == r.grant
 	case readsNothing:
 	}
 	return false

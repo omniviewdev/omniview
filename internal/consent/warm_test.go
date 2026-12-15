@@ -104,7 +104,40 @@ func askFor(t *testing.T, p *presenter, id string) (bool, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	return p.Approve(ctx, access.Confirmation{ID: id, ArgumentsJSON: testArguments})
+	return p.Approve(ctx, access.Confirmation{ID: id, Kind: "window", ArgumentsJSON: testArguments})
+}
+
+// The window shows a person's own question and an agent's, and nothing else. A question of any other kind, the automation's above all, which is its grant's to
+// answer, is a no before any child is started or asked.
+func TestPresenterShowsOnlyAPersonsQuestionAndAnAgents(t *testing.T) {
+	for _, tc := range []struct {
+		kind  string
+		shown bool
+	}{
+		{"window", true}, {"agent", true},
+		{"automation", false}, {"host", false}, {"plugin", false}, {"plugin-ui", false}, {"", false}, {"Window", false}, {"agent ", false}, {"window/automation", false},
+	} {
+		t.Run("kind "+tc.kind, func(t *testing.T) {
+			p, dir := fakePresenter(t, "serve", nil)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+
+			allowed, err := p.Approve(ctx, access.Confirmation{ID: "request", Kind: tc.kind, ArgumentsJSON: testArguments})
+
+			started, globErr := filepath.Glob(filepath.Join(dir, "*.started"))
+			require.NoError(t, globErr)
+			if tc.shown {
+				require.NoError(t, err)
+				require.True(t, allowed)
+				require.NotEmpty(t, started, "a child took the question")
+				return
+			}
+			require.ErrorIs(t, err, errNotShown)
+			require.False(t, allowed)
+			require.Empty(t, started, "no child was started for a question the window never shows")
+			require.Nil(t, p.warmChild())
+		})
+	}
 }
 
 func served(t *testing.T, dir string) map[string]servedFrame {
@@ -310,7 +343,7 @@ func TestCancellingAPromptRevokesItsChildAndRemovesItsProfile(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, err := p.Approve(ctx, access.Confirmation{ID: "cancelled", ArgumentsJSON: testArguments})
+		_, err := p.Approve(ctx, access.Confirmation{ID: "cancelled", Kind: "window", ArgumentsJSON: testArguments})
 		result <- err
 	}()
 	// The child holds the prompt now. Only the parent can end it.

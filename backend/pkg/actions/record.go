@@ -71,6 +71,7 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	}
 	caller, ok := invocation.FromContext(ctx)
 	user := ok && caller.OwnedBy(ctx) && caller.Principal().Kind() == invocation.KindWindow
+	automation := ok && caller.OwnedBy(ctx) && caller.Principal().Kind() == invocation.KindAutomation
 	retryOf := retryAction(ctx)
 	var started sdkactivity.Record
 	var err error
@@ -79,6 +80,12 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		return nil, resourcev2.NewError("FORBIDDEN", "Retry requires an admitted local caller.")
 	case user:
 		started, err = r.beginUserAttempt(owner, spec, &input, retryOf)
+	case automation:
+		// The runs of a grant leave the last of the plugin's active tasks to the person, and are refused with the limit class, not as a failure of the provider.
+		started, err = r.service.BeginAutomationTask(owner, spec)
+		if errors.Is(err, hostactivity.ErrLimit) {
+			err = tooManyActions()
+		}
 	default:
 		started, err = r.service.BeginOwnedTask(owner, spec, nil)
 	}

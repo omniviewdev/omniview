@@ -69,6 +69,23 @@ func TestConfirmationEncodesAsItAlwaysHas(t *testing.T) {
 	require.Equal(t, goldenConfirmation(), decoded)
 }
 
+// TestAnAutomationsQuestionAddsItsGrantAfterEveryOtherMember holds the one member that only a question of an automation has: it is last, so that every other member
+// encodes as it always has, and it is absent when it is empty, so that every other question is the bytes of the file.
+func TestAnAutomationsQuestionAddsItsGrantAfterEveryOtherMember(t *testing.T) {
+	golden, err := os.ReadFile("testdata/confirmation.json")
+	require.NoError(t, err)
+	golden = bytes.TrimSuffix(golden, []byte("\n"))
+
+	question := goldenConfirmation()
+	question.Kind, question.GrantID = "automation", "grant-0001"
+	encoded, err := json.Marshal(question)
+	require.NoError(t, err)
+
+	before, after, found := strings.Cut(strings.TrimSuffix(string(golden), "}"), `"kind":"window"`)
+	require.True(t, found)
+	require.Equal(t, before+`"kind":"automation"`+after+`,"grantID":"grant-0001"}`, string(encoded))
+}
+
 // TestConfirmationMembersAreTheWindowsMembers pins the members that the window requires: the ones without omitempty are exactly the ones
 // the fixture sets, in the order the window was written against. A member that may be absent is added with omitempty.
 func TestConfirmationMembersAreTheWindowsMembers(t *testing.T) {

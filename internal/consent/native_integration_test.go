@@ -78,7 +78,7 @@ func TestNativeWarmConsentWindowTakesALatePrompt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), nativeProofTimeout)
 	defer cancel()
 	allowed, err := p.Approve(ctx, access.Confirmation{
-		ID: nativeProofWarm, ArgumentsJSON: testArguments, Stage: "exact",
+		ID: nativeProofWarm, Kind: "window", ArgumentsJSON: testArguments, Stage: "exact",
 	})
 	require.NoError(t, err)
 	require.True(t, allowed)
@@ -99,7 +99,7 @@ func TestNativeConsentWindowFitsItsContent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), nativeProofTimeout)
 	defer cancel()
 	allowed, err := p.Approve(ctx, access.Confirmation{
-		ID: nativeProofFit, ArgumentsJSON: testArguments, Stage: "exact",
+		ID: nativeProofFit, Kind: "window", ArgumentsJSON: testArguments, Stage: "exact",
 	})
 	require.NoError(t, err)
 	require.True(t, allowed)
@@ -152,7 +152,7 @@ func checkNativeConsent(t *testing.T, argument, requestID string) bool {
 	p := newPresenter(argument, nil)
 	defer p.close()
 	allowed, err := p.Approve(ctx, access.Confirmation{
-		ID: requestID, ArgumentsJSON: testArguments, Stage: "exact",
+		ID: requestID, Kind: "window", ArgumentsJSON: testArguments, Stage: "exact",
 	})
 	require.NoError(t, err)
 	return allowed

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -406,9 +407,13 @@ func (*Authority) CoversResourceGets(p invocation.Principal, _ invocation.Target
 
 // Authorize is the single native invocation authorizer. Relay policy is checked
 // here against the actual operation and target, not against an MCP tool hint.
+// The calls of an automation are the grant's to say, not the relay's.
 func (a *Authority) Authorize(p invocation.Principal, operation string, target invocation.Target) error {
 	if unfilteredLocalPrincipal(p) {
 		return nil
+	}
+	if p.Kind() == invocation.KindAutomation {
+		return access.AuthorizeAutomation(p, operation, target)
 	}
 	if p.Kind() != invocation.KindAgent {
 		return errAuthority
