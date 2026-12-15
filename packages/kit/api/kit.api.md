@@ -1095,6 +1095,9 @@ export type EditorWorkspaceProps = {
 export type EffectiveThemeDefinition = CompiledThemeDefinition | BuiltinThemeDefinition;
 
 // @public
+export const elapsedSince: AgeFormatter;
+
+// @public
 export function EmptyBody(input: {
     readonly title: string;
     readonly hint?: string | undefined;
@@ -1315,6 +1318,20 @@ export type FormActionsProps = {
     readonly lead?: ReactNode;
     readonly autoFocus?: 'cancel' | 'primary' | undefined;
 } & DataAttributes;
+
+// @public
+export function formatElapsed(seconds: number): string;
+
+// @public
+export function formatTime(at: number, style?: TimeStyle, zone?: string): string;
+
+// @public
+export function formatUnit(value: number, unit: UnitId, options?: FormatUnitOptions): string;
+
+// @public
+export type FormatUnitOptions = {
+    readonly precision?: number;
+};
 
 // @public
 export type FormCancel = {
@@ -4815,6 +4832,9 @@ export type TimeStripProps = {
     readonly children?: ReactNode;
     readonly overlay?: ReactNode;
 } & DataAttributes;
+
+// @public
+export type TimeStyle = 'time' | 'datetime' | 'date';
 
 // @public
 export function TimeTicks(input: TimeTicksProps): JSX.Element;

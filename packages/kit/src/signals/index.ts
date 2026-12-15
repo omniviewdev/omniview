@@ -9,6 +9,10 @@ export {
   UNIT_DIMENSIONS,
   UNITS,
 } from './vocabulary';
+export { formatTime } from './formatTime';
+export type { TimeStyle } from './formatTime';
+export { formatUnit } from './formatUnit';
+export type { FormatUnitOptions } from './formatUnit';
 export type {
   FieldType,
   FrameKind,
