@@ -1,0 +1,260 @@
+package checks
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
+)
+
+// rowKey names one row of coverage: a type of a connection and a check that targets it.
+type rowKey struct {
+	typ     string
+	checkID string
+}
+
+// unknownCounts counts unknown evaluations by their reason.
+type unknownCounts struct {
+	missing, forbidden, overBudget, unavailable, invalid uint64
+}
+
+// add counts one unknown evaluation. A reason that is not one of the five is counted as invalid: an unknown evaluation
+// is never dropped from the count.
+func (u *unknownCounts) add(reason check.Reason) {
+	switch reason {
+	case check.ReasonMissing:
+		u.missing++
+	case check.ReasonForbidden:
+		u.forbidden++
+	case check.ReasonOverBudget:
+		u.overBudget++
+	case check.ReasonUnavailable:
+		u.unavailable++
+	case check.ReasonInvalid:
+		u.invalid++
+	default:
+		u.invalid++
+	}
+}
+
+func (u unknownCounts) total() uint64 {
+	return u.missing + u.forbidden + u.overBudget + u.unavailable + u.invalid
+}
+
+// byReason returns the counts that are not zero, or nil if there is none.
+func (u unknownCounts) byReason() map[check.Reason]uint64 {
+	if u.total() == 0 {
+		return nil
+	}
+	counts := make(map[check.Reason]uint64)
+	set := func(reason check.Reason, n uint64) {
+		if n > 0 {
+			counts[reason] = n
+		}
+	}
+	set(check.ReasonMissing, u.missing)
+	set(check.ReasonForbidden, u.forbidden)
+	set(check.ReasonOverBudget, u.overBudget)
+	set(check.ReasonUnavailable, u.unavailable)
+	set(check.ReasonInvalid, u.invalid)
+	return counts
+}
+
+// coverageRow holds the counts of one row since its pass began. It knows its own type and check, so that a run of
+// verdicts for one row finds it without a lookup.
+type coverageRow struct {
+	typ, checkID                            string
+	fired, cleared, skipped, evidenceErrors uint64
+	unknown                                 unknownCounts
+}
+
+func newCoverageRow(typ, checkID string) *coverageRow {
+	row := new(coverageRow)
+	row.typ = typ
+	row.checkID = checkID
+	return row
+}
+
+// CoverageRow is what the engine did for one type of a connection and one check that targets it, since the latest pass
+// of that type and check began: the evaluations it made and how each ended, and the subjects it did not reach. The
+// changes that follow a pass add to the counts until the next pass starts them again, so a row says what was done and
+// how it ended, not how many subjects are in each state now.
+type CoverageRow struct {
+	// Type is the type of the subjects.
+	Type string
+	// Check is the id of the check.
+	Check string
+	// Evaluated counts the evaluations. It is Fired, Cleared and every Unknown together.
+	Evaluated uint64
+	// Fired counts the evaluations that fired.
+	Fired uint64
+	// Cleared counts the evaluations that cleared.
+	Cleared uint64
+	// Unknown counts the evaluations that could not decide, for each reason that was given. A reason with none is absent.
+	Unknown map[check.Reason]uint64
+	// Skipped counts the subjects a pass did not reach because the check was over its budget.
+	Skipped uint64
+	// EvidenceErrors counts the evidence expressions that failed on a finding that fired.
+	EvidenceErrors uint64
+	// Quarantined says the check does not run on the connection.
+	Quarantined bool
+}
+
+// Coverage says what the engine covered for one connection and what it could not: the Problems panel, the settings page
+// of the checks and the tools of an agent show it.
+type Coverage struct {
+	// Connection is the connection.
+	Connection string
+	// Passes counts the passes that completed on the connection.
+	Passes uint64
+	// Stale says a population of the connection was relisted and has not had its next full pass: what its findings say
+	// is not confirmed yet.
+	Stale bool
+	// Rows are the rows ordered by type and then check.
+	Rows []CoverageRow
+	// Quarantines are the checks that do not run on the connection, ordered by check id.
+	Quarantines []Quarantine
+}
+
+// BeginPass starts the counts of a type and a check again. A pass is one scan of one type on one connection for one
+// check: the first scan, a relist, a change of the check or of its settings. The quarantine of the check stays.
+func (s *Store) BeginPass(connection, typ, checkID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.partition(connection).rows[rowKey{typ: typ, checkID: checkID}] = newCoverageRow(typ, checkID)
+}
+
+// PassDone counts one pass completed on a connection.
+func (s *Store) PassDone(connection string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.partition(connection).passes++
+}
+
+// Skipped counts subjects of a type that a pass of a check did not reach because the check went over its budget.
+func (s *Store) Skipped(connection, typ, checkID string, n uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.partition(connection).row(typ, checkID).skipped += n
+}
+
+// Relist is told when the source of a type of a connection relists. The live findings of the type are marked stale,
+// and the connection is stale until Settle: the findings are neither confirmed nor resolved until the next full pass,
+// and a part of a list resolves nothing.
+func (s *Store) Relist(connection, typ string) {
+	now := s.clock.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.partition(connection)
+	p.relisting[typ] = struct{}{}
+	p.each(func(f *Finding) {
+		if f.Type == typ && f.State.Live() {
+			s.markStale(p, f, CauseRelist, "", now)
+		}
+	})
+}
+
+// Settle is told when the full pass that follows a relist of a type has ended. What the pass reached is confirmed or
+// resolved. What it did not reach stays stale.
+func (s *Store) Settle(connection, typ string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.parts[connection]; p != nil {
+		delete(p.relisting, typ)
+	}
+}
+
+// Coverage returns the coverage of a connection.
+func (s *Store) Coverage(connection string) Coverage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := Coverage{Connection: connection, Passes: 0, Stale: false, Rows: nil, Quarantines: nil}
+	p := s.parts[connection]
+	if p == nil {
+		return out
+	}
+	out.Passes = p.passes
+	out.Stale = len(p.relisting) > 0
+	keys := slices.SortedFunc(maps.Keys(p.rows), func(a, b rowKey) int {
+		return cmp.Or(strings.Compare(a.typ, b.typ), strings.Compare(a.checkID, b.checkID))
+	})
+	out.Rows = make([]CoverageRow, 0, len(keys))
+	for _, key := range keys {
+		row := p.rows[key]
+		_, quarantined := p.quarantined[key.checkID]
+		out.Rows = append(out.Rows, CoverageRow{
+			Type:           key.typ,
+			Check:          key.checkID,
+			Evaluated:      row.fired + row.cleared + row.unknown.total(),
+			Fired:          row.fired,
+			Cleared:        row.cleared,
+			Unknown:        row.unknown.byReason(),
+			Skipped:        row.skipped,
+			EvidenceErrors: row.evidenceErrors,
+			Quarantined:    quarantined,
+		})
+	}
+	for _, checkID := range slices.Sorted(maps.Keys(p.quarantined)) {
+		out.Quarantines = append(out.Quarantines, p.quarantined[checkID])
+	}
+	return out
+}
+
+// quarantinedDetail is the detail of the stale mark that a quarantine puts on a finding. Like the details of the
+// evaluator, it names nothing of any subject.
+const quarantinedDetail = "the check is quarantined"
+
+// Quarantine stops a check on a connection: its live findings are marked stale (over-budget), and the sink and the
+// coverage say so. It is told once while the quarantine lasts. Whether a check is over a budget is the engine's to
+// say. Release, or Withdraw, ends the quarantine.
+func (s *Store) Quarantine(connection, checkID string, cause QuarantineCause) {
+	now := s.clock.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.partition(connection)
+	if _, held := p.quarantined[checkID]; held {
+		return
+	}
+	quarantine := Quarantine{Connection: p.connection, Check: checkID, Cause: cause, At: now}
+	p.quarantined[checkID] = quarantine
+	s.enqueue(p.connection, quarantine)
+	p.each(func(f *Finding) {
+		if f.Check == checkID && f.State.Live() {
+			s.markStale(p, f, Cause(check.ReasonOverBudget), quarantinedDetail, now)
+		}
+	})
+}
+
+// Release ends the quarantine of a check on a connection. The findings stay stale until the check runs again and fires
+// on them, which confirms each one, or clears, which resolves it.
+func (s *Store) Release(connection, checkID string) {
+	now := s.clock.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.parts[connection]; p != nil {
+		s.release(p, checkID, now)
+	}
+}
+
+// release ends a quarantine, if the check has one, and tells the sink. The lock is held.
+func (s *Store) release(p *partition, checkID string, now time.Time) {
+	if _, held := p.quarantined[checkID]; !held {
+		return
+	}
+	delete(p.quarantined, checkID)
+	s.enqueue(p.connection, Release{Connection: p.connection, Check: checkID, At: now})
+}
+
+// Quarantined reports whether a check is quarantined on a connection.
+func (s *Store) Quarantined(connection, checkID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.parts[connection]; p != nil {
+		_, held := p.quarantined[checkID]
+		return held
+	}
+	return false
+}

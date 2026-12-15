@@ -5,11 +5,13 @@
 // standard library, cel-go, the SDK, the schema catalog and the CEL profile of
 // the host (TestChecksImportBoundary), and nothing else.
 //
-// # What this part holds
+// # What the package holds so far
 //
-// This part evaluates one subject. Loading, compiling and evaluating are here;
-// the findings store, the coverage, the sink and the clock come beside it, and
-// the engine (index, scheduler, workers, quarantine) on top of both.
+// Two parts that meet in Subject and Evaluation: the first evaluates one
+// subject, and the second keeps what the evaluations decided. The engine (index,
+// scheduler, workers, quarantine) comes on top of both.
+//
+// The first part loads, compiles and evaluates:
 //
 //   - A library loads packs. Each check becomes a compiled check or a LoadError
 //     that names the check and the field, and a load error never stops the other
@@ -22,6 +24,40 @@
 //     each fact and the body to CEL values at most once for all of them.
 //   - An evaluation ends in a check.Result: fire, clear or unknown, with a
 //     check.Reason from the closed set when it is unknown.
+//
+// The second part keeps:
+//
+//   - A Store keeps the findings of every connection, and takes what the first
+//     part gives as it comes: a Verdict holds the Subject and the Evaluations of
+//     one check on it, and nothing is converted. Parts gives back the parts of a
+//     subject that have a finding, which is what an evaluation needs to clear
+//     the parts that are gone.
+//   - Coverage says what the passes did for each connection, type and check:
+//     the evaluations by how they ended, the subjects skipped, the checks that
+//     are quarantined.
+//   - A FindingSink is told every transition of a finding, and the start and the
+//     end of a quarantine.
+//   - A Clock is the one reading of time: the store, the passes and the
+//     deadlines of the engine read it, and nothing else in the package calls the
+//     wall clock.
+//
+// # Findings
+//
+// A finding is one check firing on one subject, or on one part of it, and its id
+// is the fingerprint of package check. It is open, suppressed or resolved. Only
+// a clear resolves a finding by evaluation. An unknown evaluation marks a live
+// finding stale with its reason and leaves it where it is, and the next firing
+// confirms it. A relist of a type and the quarantine of a check mark findings
+// stale in the same way, and a complete list of a population that no longer
+// names a subject resolves the findings on it. A resolved finding that fires
+// again reopens with its id and its history, for as long as the store keeps it
+// (Retention, by the injected clock). A suppression marks the findings it
+// covers, and lifts that when it ends.
+//
+// A *Finding that the store gives out never changes: a change makes a new value,
+// so a Snapshot and a Transition hold findings without a lock. The store tells
+// its sink after it has released its lock, from one goroutine for each
+// connection that has something to tell, and none runs while nothing is queued.
 //
 // # What a check reads
 //
