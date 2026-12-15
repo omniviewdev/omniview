@@ -35,10 +35,10 @@ const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', sta
 const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(pattern).filter((element) => element.closest('[hidden]') === null);
 
 /** A window with one Graph tab on `params`, over fakes. */
-function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean } = {}) {
+function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0] } = {}) {
   const history = fakeHistory();
   const kinds = fakeKinds();
-  const connections = fakeConnections();
+  const connections = fakeConnections(options.connections);
   const recorded = fakeRecorded(options.recorded, options.historyOn);
   const timers = fakeTimers();
   const follower = createFollowerDouble();
@@ -71,7 +71,7 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
     return route === undefined || route.kind === 'extension-view' ? {} : route.params;
   };
 
-  return { history, kinds, recorded, timers, follower, tabs, tabId, params, openSettings };
+  return { history, kinds, connections, recorded, timers, follower, tabs, tabId, params, openSettings };
 }
 
 type Mounted = ReturnType<typeof mount>;
@@ -739,6 +739,34 @@ describe('the Graph page while the host has not started to record', () => {
     expect(screen.queryByText('List failed')).toBeNull();
     expect(searchbox().value).toBe('c');
     expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]' });
+  });
+
+  it('offers to connect a connection that is not connected, shows the start while it runs, and says why it failed', async () => {
+    const away = mount({ connections: [connection(CONNECTION, 'disconnected')] });
+    await act(async () => {
+      away.history.calls.info[0]?.resolve(info({ recording: recording({ connected: false }) }));
+      await settle();
+    });
+    expect(screen.getByText('Not connected')).toBeDefined();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(away.connections.starts.map(({ plugin, key }) => ({ plugin, key }))).toEqual([{ plugin: PLUGIN, key: CONNECTION }]);
+
+    await act(async () => {
+      away.connections.set({ connections: [connection(CONNECTION, 'connecting')] });
+      await settle();
+    });
+    expect(screen.getByText('Connecting')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+
+    await act(async () => {
+      away.connections.set({ connections: [{ ...connection(CONNECTION, 'unreachable'), reason: 'The server did not answer.' }] });
+      await settle();
+    });
+    expect(screen.getByText('Could not connect')).toBeDefined();
+    expect(screen.getByText('The server did not answer.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeDefined();
   });
 
   it('says in the pane that it records when the connection is connected, and that it does not record when history is off', async () => {

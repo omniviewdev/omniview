@@ -100,6 +100,33 @@ describe('the access to a connection’s history', () => {
     expect(starting.host.calls.neighbourhood).toHaveLength(0);
   });
 
+  it('starts the connection it is not connected to through the window’s store, and asks the host what it records again when the start is over', async () => {
+    const away = await opened({ connections: [connection('north', 'disconnected')] }, info({ recording: recording({ connected: false }) }));
+    expect(away.connections.starts).toHaveLength(0);
+
+    const started = away.model.connect();
+    expect(away.connections.starts.map(({ plugin, key }) => ({ plugin, key }))).toEqual([{ plugin: PLUGIN, key: 'north' }]);
+    expect(away.host.calls.info, 'nothing asks again until the start is over').toHaveLength(1);
+
+    away.connections.starts[0]?.end({ status: 'connected' });
+    await started;
+    expect(away.host.calls.info).toHaveLength(2);
+    away.host.calls.info[1]?.resolve(info());
+    await settle();
+    expect(away.model.getSnapshot().access.kind).toBe('ready');
+  });
+
+  it('says that a start is running, and why one failed, in the choice it is about', async () => {
+    const made = await opened({ connections: [connection('north', 'disconnected')] }, info({ recording: recording({ connected: false }) }));
+    expect(made.model.getSnapshot().connections).toMatchObject({ kind: 'ready', current: { connected: false, connecting: false, failure: undefined } });
+
+    made.connections.set({ connections: [{ ...connection('north', 'connecting') }] });
+    expect(made.model.getSnapshot().connections).toMatchObject({ current: { connecting: true, failure: undefined } });
+
+    made.connections.set({ connections: [{ ...connection('north', 'unreachable'), reason: 'The server did not answer.' }] });
+    expect(made.model.getSnapshot().connections).toMatchObject({ current: { connecting: false, failure: 'The server did not answer.' } });
+  });
+
   it('says the history is being cleared, and not that it is starting, while the host says a person chose to clear it, and asks again when the host says that what it records changed, until it is open', async () => {
     const made = await opened({}, info({ recording: recording({ environment: false, clearing: true, cleared: '1772366400000000' }) }));
     expect(made.model.getSnapshot().access.kind).toBe('clearing');

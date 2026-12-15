@@ -121,6 +121,13 @@ func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel c
 	if _, exists := d.entries[key]; exists {
 		return invalidDelete("This deletion token has already been used or withdrawn.")
 	}
+	// A window has one question at a time. A second request is refused here, before it has a run of its own: it is never offered to the person,
+	// so nothing is journaled for it, and it cannot queue behind the pending question for a later dialog the person did not expect.
+	for existing, entry := range d.entries {
+		if existing.owner == key.owner && entry.pending != nil {
+			return deleteQuestionPending()
+		}
+	}
 	if err := d.reserveLocked(key); err != nil {
 		return err
 	}
@@ -213,6 +220,10 @@ func (d *deleteFlights) reserveLocked(key deleteFlightKey) error {
 		d.entries = make(map[deleteFlightKey]deleteFlight)
 	}
 	return nil
+}
+
+func deleteQuestionPending() error {
+	return resourcev2.NewError("CONFLICT", "A deletion is already waiting for confirmation. Answer it first.")
 }
 
 func deleteTokenLimit() error {

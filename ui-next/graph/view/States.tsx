@@ -145,12 +145,28 @@ export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
           <EmptyState icon={ACCESS.file.icon} title={ACCESS.file.title} />
         </Screen>
       );
-    case 'not-connected':
+    case 'not-connected': {
+      const current = state.connections.kind === 'ready' ? state.connections.current : undefined;
+      if (current?.connecting === true) {
+        return (
+          <Screen description={ACCESS.notConnected.description}>
+            <Status role="progress">{ACCESS.notConnected.connecting}</Status>
+          </Screen>
+        );
+      }
+
+      // A connection the window does not list cannot be started from here: the screen says it is not connected and offers nothing.
+      const connect = current === undefined ? undefined : { label: ACCESS.notConnected.connect, onSelect: () => {
+        void model.connect();
+      } };
       return (
         <Screen description={ACCESS.notConnected.description}>
-          <EmptyState icon={ACCESS.notConnected.icon} title={ACCESS.notConnected.title} />
+          <EmptyState icon={ACCESS.notConnected.icon} title={ACCESS.notConnected.title} action={connect} />
+          {current?.failure === undefined ? null : <Notice tone="error" title={ACCESS.notConnected.failedTitle} description={current.failure === '' ? ACCESS.notConnected.failed : current.failure} />}
         </Screen>
       );
+    }
+
     case 'starting': {
       // How far the start has come is a number beside the word, as the rail says it: the kinds recorded, of the kinds the host means to record.
       const { recorded, meant } = recordedKinds(access.recording);
