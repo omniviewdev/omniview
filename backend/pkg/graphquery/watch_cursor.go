@@ -1,0 +1,160 @@
+package graphquery
+
+import (
+	"crypto/sha256"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+)
+
+// The cursor of a watch. The cursor a window holds is the position of its watch: the Settled of the last answer, which is per call and per list of populations, and never an
+// instant of the history as a whole, which belongs to no reach and which the host never forwards to a caller. A window that comes back with its last cursor misses nothing and
+// repeats nothing: the window of a delta begins where the one before it ended, and a window of more than one page keeps the end that its first page fixed, so that a change that
+// commits late, stamped before the place the pages have reached, is in the window that follows. The cursor is the hub's own, sealed for the caller and the request it continues
+// and written as text: it holds the cursors of the seam, and a window is never given one of them as it is.
+
+// feedState says how far a feed of the seam has been read in the window of a position.
+type feedState byte
+
+const (
+	// feedFirst means the feed was not read: ask for its first page.
+	feedFirst feedState = '0'
+	// feedMore means the feed was read and has another page, which its cursor goes on from.
+	feedMore feedState = '1'
+	// feedDone means the feed was read to its last page: it is not read again for the window.
+	feedDone feedState = '2'
+)
+
+// feedPosition is where one feed of the seam stands in a window.
+type feedPosition struct {
+	state  feedState
+	cursor string
+}
+
+// watchPosition is where a watch goes on reading: the window that begins after an instant, and, for a window that has more than one page, the end that its first page fixed and
+// where each of the two feeds stands, the changes and the runs.
+type watchPosition struct {
+	// after is the start of the window, exclusive: the Settled of the answer before it, and empty for the start of the history.
+	after graphhistory.Instant
+	// end is the end of the window, inclusive, once its first page said it, and empty before.
+	end   graphhistory.Instant
+	nodes feedPosition
+	runs  feedPosition
+}
+
+// positionAfter is the position of a window that begins after an instant and has not been read.
+func positionAfter(after graphhistory.Instant) watchPosition {
+	return watchPosition{after: after, end: "", nodes: feedPosition{state: feedFirst, cursor: ""}, runs: feedPosition{state: feedFirst, cursor: ""}}
+}
+
+// text writes the position: the two instants, each ended by a colon, then each feed as its state and its cursor, the cursor of the first with its length, so that it can be
+// told from what follows. An instant is digits only, so nothing in it can be taken for a colon.
+func (p *watchPosition) text() string {
+	var text strings.Builder
+	text.Grow(len(p.after) + len(p.end) + len(p.nodes.cursor) + len(p.runs.cursor) + positionFraming)
+	text.WriteString(string(p.after))
+	text.WriteByte(':')
+	text.WriteString(string(p.end))
+	text.WriteByte(':')
+	text.WriteByte(byte(p.nodes.state))
+	text.WriteString(strconv.Itoa(len(p.nodes.cursor)))
+	text.WriteByte(':')
+	text.WriteString(p.nodes.cursor)
+	text.WriteByte(byte(p.runs.state))
+	text.WriteString(p.runs.cursor)
+	return text.String()
+}
+
+// parsePosition reads a position the hub wrote, and says false for text that is not one: a cursor that opened is the hub's own, so that this is a defence and not a case.
+func parsePosition(text string) (watchPosition, bool) {
+	var position watchPosition
+	after, rest, found := strings.Cut(text, ":")
+	if !found {
+		return position, false
+	}
+	end, rest, found := strings.Cut(rest, ":")
+	if !found || rest == "" {
+		return position, false
+	}
+	position.after, position.end = graphhistory.Instant(after), graphhistory.Instant(end)
+	nodesState := feedState(rest[0])
+	size, rest, found := strings.Cut(rest[1:], ":")
+	length, err := strconv.Atoi(size)
+	if !found || err != nil || length < 0 || length > len(rest)-1 {
+		return position, false
+	}
+	position.nodes = feedPosition{state: nodesState, cursor: rest[:length]}
+	position.runs = feedPosition{state: feedState(rest[length]), cursor: rest[length+1:]}
+	return position, position.valid()
+}
+
+// valid says that the position is one the hub could have written: canonical instants, a state for each feed, and a cursor for the feeds that have one and for none other.
+func (p *watchPosition) valid() bool {
+	for _, instant := range [...]graphhistory.Instant{p.after, p.end} {
+		if _, err := instant.Micros(); err != nil {
+			return false
+		}
+	}
+	for _, feed := range [...]feedPosition{p.nodes, p.runs} {
+		switch feed.state {
+		case feedFirst, feedDone:
+			if feed.cursor != "" {
+				return false
+			}
+		case feedMore:
+			if feed.cursor == "" || len(feed.cursor) > graphhistory.MaxCursorBytes || !utf8.ValidString(feed.cursor) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// bindWatch binds the cursors of the call to the kind of the caller, the read and the changes that the watch follows. It is bound to what the reach of the caller depends on and not
+// to the caller itself, and to no token: a cursor is a position in the history for a reach, and it outlives the watch that gave it, the window that held it and the scope of an agent
+// that was issued again, so that a caller that takes another watch of the same changes continues from it. What it reads is read under its own reach, as every read is.
+func (c *call) bindWatch(changes *WatchChanges) {
+	rk := reachKeyOf(c.principal)
+	f := &fields{sum: sha256.New()}
+	f.text(string(rk.kind), rk.plugin, rk.session, c.operation)
+	f.count(len(c.extra))
+	for i := range c.extra {
+		f.text(c.extra[i].Provider, c.extra[i].Connection, c.extra[i].ResourceType)
+	}
+	f.count(len(changes.Connections))
+	for i := range changes.Connections {
+		f.text(changes.Connections[i].PluginID, changes.Connections[i].Connection).list(changes.Connections[i].Types)
+	}
+	if root := changes.Root; root != nil {
+		f.count(1).target(&root.Target).count(root.Up).count(root.Down).list(root.Relationships).flag(root.Links)
+	} else {
+		f.count(0)
+	}
+	c.bound = f.digest()
+}
+
+// sealPosition writes a position as the cursor a caller is given.
+func (c *call) sealPosition(position *watchPosition) string {
+	return c.hub.cursors.sealText(position.text(), &c.bound)
+}
+
+// openPosition turns the cursor a caller sent into its position, for the caller and the changes the call is bound to, and refuses one that this hub did not seal for them, in the
+// one answer to a forged cursor, to a cursor of another caller and of another watch. An empty cursor is no position: the caller says so.
+func (c *call) openPosition(sealed string) (watchPosition, error) {
+	if len(sealed) > MaxWatchCursorBytes {
+		return watchPosition{}, refusedCursor()
+	}
+	text, ok := c.hub.cursors.openText(sealed, &c.bound)
+	if !ok {
+		return watchPosition{}, refusedCursor()
+	}
+	position, ok := parsePosition(text)
+	if !ok {
+		return watchPosition{}, refusedCursor()
+	}
+	return position, nil
+}

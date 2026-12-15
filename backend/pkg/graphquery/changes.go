@@ -46,23 +46,13 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 // changesOf names the resources of every change in the caller's terms and admits each of them again. The changes of keys are no part of the answer: a read that
 // follows no link has none to tell of, and the history's own are of resources of the caller's reach alone.
 func (c *call) changesOf(ctx context.Context, out graphhistory.ChangesResult) (Changes, error) {
-	nodes := make([]NodeChange, 0, len(out.Nodes))
-	for i := range out.Nodes {
-		change := &out.Nodes[i]
-		resource, err := c.resourceOf(ctx, change.Ref, change.Incarnation)
-		if err != nil {
-			return Changes{}, err
-		}
-		nodes = append(nodes, NodeChange{Kind: ChangeKind(change.Kind), At: Instant(change.At), AtGap: Instant(change.AtGap), Resource: resource})
+	nodes, err := c.nodeChangesOf(ctx, out.Nodes)
+	if err != nil {
+		return Changes{}, err
 	}
-	edges := make([]EdgeChange, 0, len(out.Links))
-	for i := range out.Links {
-		change := &out.Links[i]
-		edge, err := c.edgeChangeOf(ctx, change)
-		if err != nil {
-			return Changes{}, err
-		}
-		edges = append(edges, edge)
+	edges, err := c.edgeChangesOf(ctx, out.Links, false)
+	if err != nil {
+		return Changes{}, err
 	}
 	page, err := c.pageOf(out.Next, out.Coverage, out.Truncation, out.Settled)
 	if err != nil {
@@ -71,7 +61,37 @@ func (c *call) changesOf(ctx context.Context, out graphhistory.ChangesResult) (C
 	return Changes{Page: page, Nodes: nodes, Edges: edges}, nil
 }
 
-func (c *call) edgeChangeOf(ctx context.Context, change *graphhistory.LinkChange) (EdgeChange, error) {
+// nodeChangesOf names the resources of the changes of resources in the caller's terms. The feed of the changes of populations, which a watch reads, is translated by the same
+// functions as the changes around one resource: a typed read of the changes of populations takes them from here.
+func (c *call) nodeChangesOf(ctx context.Context, in []graphhistory.NodeChange) ([]NodeChange, error) {
+	nodes := make([]NodeChange, 0, len(in))
+	for i := range in {
+		change := &in[i]
+		resource, err := c.resourceOf(ctx, change.Ref, change.Incarnation)
+		if err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, NodeChange{Kind: ChangeKind(change.Kind), At: Instant(change.At), AtGap: Instant(change.AtGap), Resource: resource})
+	}
+	return nodes, nil
+}
+
+// edgeChangesOf names the ends of the changes of links in the caller's terms: see edgeChangeOf for keyed.
+func (c *call) edgeChangesOf(ctx context.Context, in []graphhistory.LinkChange, keyed bool) ([]EdgeChange, error) {
+	edges := make([]EdgeChange, 0, len(in))
+	for i := range in {
+		edge, err := c.edgeChangeOf(ctx, &in[i], keyed)
+		if err != nil {
+			return nil, err
+		}
+		edges = append(edges, edge)
+	}
+	return edges, nil
+}
+
+// edgeChangeOf names the ends of a change of a link in the caller's terms. A read that follows no link has no change of one that keys made, and what the history returns as
+// such is its fault; a read that follows the links of keys (keyed) tells it with what joined the two ends, and without the value of the key.
+func (c *call) edgeChangeOf(ctx context.Context, change *graphhistory.LinkChange, keyed bool) (EdgeChange, error) {
 	held, err := c.resourceOf(ctx, change.Link.Source, "")
 	if err != nil {
 		return EdgeChange{}, err
@@ -80,13 +100,20 @@ func (c *call) edgeChangeOf(ctx context.Context, change *graphhistory.LinkChange
 	if err != nil {
 		return EdgeChange{}, err
 	}
-	sense, err := storedLink(&change.Link)
+	origin, via := OriginStored, (*Via)(nil)
+	var sense Sense
+	if keyed && change.Link.Via != nil {
+		sense, err = keyedLink(&change.Link)
+		origin, via = OriginKeys, &Via{Kind: change.Link.Via.Kind, Value: "", Rule: change.Link.Via.Rule, Strength: string(change.Link.Via.Strength)}
+	} else {
+		sense, err = storedLink(&change.Link)
+	}
 	if err != nil {
 		return EdgeChange{}, err
 	}
 	source, end := edgeEnds(sense, held, target)
 	return EdgeChange{
 		Kind: ChangeKind(change.Kind), At: Instant(change.At), AtGap: Instant(change.AtGap), Source: source, Target: end,
-		Type: change.Link.Relationship, Label: change.Link.Label, Sense: sense, Origin: OriginStored, Via: nil,
+		Type: change.Link.Relationship, Label: change.Link.Label, Sense: sense, Origin: origin, Via: via,
 	}, nil
 }

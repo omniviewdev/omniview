@@ -82,14 +82,19 @@ func (k cursors) seal(seam string, bound *binding) (string, error) {
 	if len(seam) > graphhistory.MaxCursorBytes || !utf8.ValidString(seam) {
 		return "", resourcev2.NewError("INTERNAL", "Graph history returned a cursor that cannot be shown.")
 	}
-	sealed := make([]byte, k.aead.NonceSize(), k.aead.NonceSize()+len(seam)+k.aead.Overhead())
+	return k.sealText(seam, bound), nil
+}
+
+// sealText seals text that the caller has bounded and checked: the cursor of the seam when it is one, and the position of a watch, which holds the cursors of two feeds of the seam.
+func (k cursors) sealText(text string, bound *binding) string {
+	sealed := make([]byte, k.aead.NonceSize(), k.aead.NonceSize()+len(text)+k.aead.Overhead())
 	// crypto/rand.Read fills the nonce or terminates the process.
 	_, _ = rand.Read(sealed)
 	nonce := sealed[:k.aead.NonceSize():k.aead.NonceSize()]
-	sealed = append(sealed, seam...)
+	sealed = append(sealed, text...)
 	// The cursor is encrypted where it lies, after the nonce: its storage is the output's, which the cipher allows when both begin at the same place.
 	sealed = k.aead.Seal(sealed[:len(nonce)], nonce, sealed[len(nonce):], bound[:])
-	return cursorEncoding.EncodeToString(sealed), nil
+	return cursorEncoding.EncodeToString(sealed)
 }
 
 // open turns a cursor a window sent back into the cursor of the seam, and says false for one that this hub did not seal for this binding. The length is bounded before
@@ -98,6 +103,11 @@ func (k cursors) open(sealed string, bound *binding) (string, bool) {
 	if len(sealed) > MaxCursorBytes {
 		return "", false
 	}
+	return k.openText(sealed, bound)
+}
+
+// openText is open for a cursor whose length the caller has bounded.
+func (k cursors) openText(sealed string, bound *binding) (string, bool) {
 	raw, err := cursorEncoding.DecodeString(sealed)
 	if err != nil || len(raw) < k.aead.NonceSize()+k.aead.Overhead() {
 		return "", false

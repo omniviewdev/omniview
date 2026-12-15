@@ -1,6 +1,12 @@
 package graphquery
 
-import "github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+import (
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+)
 
 // The limits of every read of the graph. The ones below the seam are the seam's own bounds, read from it, so that nothing is edited here when
 // the seam moves one. Every other place that holds a graph to a limit imports it from here: there is no second definition of a depth or of a
@@ -66,3 +72,55 @@ const (
 	// DefaultRelated is how many an agent is given when it names no limit.
 	DefaultRelated = 1_000
 )
+
+// The limits of the watches. They are the hub's own: the seam bounds none of them.
+const (
+	// WatchInterval is the least time between two nudges of one watch: a quarter of a second, four a second at most. It is the span of the history's own live commits (a
+	// busy population is committed about four times a second) and the Graph page's floor between two refreshes, so a faster nudge would only be merged again, and it keeps
+	// what a busy cluster costs every open window to a few hundred bytes a second for each watch. It is also the least time between two reads that the hub makes for one entry
+	// of the registry.
+	WatchInterval = 250 * time.Millisecond
+	// MaxWatchWait is the longest a call of Next waits for a change: an agent calls tools in turns, so it blocks for a change for as long as a tool call may, and a longer wait
+	// would outlast the call that holds it.
+	MaxWatchWait = 30 * time.Second
+	// MaxWatchesWindow is how many watches one window may hold: a window shows a few connections, and a page that leaves watches behind meets this bound only through the
+	// eviction of the watches of its earlier loads.
+	MaxWatchesWindow = 64
+	// MaxWatchesHost is how many watches the host's own calls may hold: the checks engine holds one population watch for each enabled type of each open connection, which is a
+	// few dozen connections of a few dozen types.
+	MaxWatchesHost = 1_024
+	// MaxWatchesGuest is how many watches every other kind of caller may hold: a plugin, its pages, an agent session or an automation follows a few things at a time.
+	MaxWatchesGuest = 16
+	// MaxRetiredOwners is how many owners that were retired the registry remembers, so that a call of theirs that was still running when they were retired cannot take a
+	// watch afterwards.
+	MaxRetiredOwners = 256
+	// MaxWatchLoad is the longest identifier of a page load.
+	MaxWatchLoad = 64
+	// MaxWatchTargets is the most connections, and types of a connection, one watch names: it is the most connections one reach reads.
+	MaxWatchTargets = access.MaxConnections
+	// MaxWatchRunLinks is the most resources of a watch that one action run of a delta lists: a run that linked more says that it was cut with the cause of rows.
+	MaxWatchRunLinks = 32
+	// maxEndedPending is how many watches that were let go of are held until the registry has told their pages, which it does at once: a caller that would let go of more than
+	// this waits for the registry to tell them, and is refused for room until it has.
+	maxEndedPending = 2 * MaxWatchesHost
+	// maxPositionBytes is the longest position a cursor of a watch holds: two instants, the cursors of the two feeds of the seam, and what separates them.
+	maxPositionBytes = 2*maxInstantChars + 2*graphhistory.MaxCursorBytes + positionFraming
+	// maxInstantChars is the most characters of an instant, and positionFraming what a position writes besides its parts.
+	maxInstantChars = 19
+	positionFraming = 16
+	// MaxWatchCursorBytes is the longest cursor a watch gives or is given: its position sealed by the hub (the nonce and the tag are added to it) and written in base 64 without
+	// padding.
+	MaxWatchCursorBytes = ((sealedNonceBytes+maxPositionBytes+sealedTagBytes)*bitsPerByte + bitsPerCharacter - 1) / bitsPerCharacter
+)
+
+// WatchLimit is how many watches one owner of a kind may hold.
+func WatchLimit(kind invocation.Kind) int {
+	switch kind {
+	case invocation.KindWindow:
+		return MaxWatchesWindow
+	case invocation.KindHost:
+		return MaxWatchesHost
+	case invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent, invocation.KindAutomation:
+	}
+	return MaxWatchesGuest
+}

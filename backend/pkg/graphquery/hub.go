@@ -16,6 +16,8 @@ type Reader interface {
 	Info(ctx context.Context) (graphhistory.Info, error)
 	History(ctx context.Context, query graphhistory.HistoryQuery) (graphhistory.HistoryResult, error)
 	ActionRuns(ctx context.Context, query graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error)
+	PopulationActionRuns(ctx context.Context, query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error)
+	PopulationChanges(ctx context.Context, query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error)
 	Neighbourhood(ctx context.Context, query graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
 	Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error)
 	Changes(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
@@ -82,6 +84,11 @@ type Config struct {
 	// Depth is how many steps around a resource a graph view shows to begin with: the person's setting.
 	Depth  func() int
 	Report Reporter
+	// Clock is the time the registry of watches reads and waits on, and the system's when it is left out.
+	Clock Clock
+	// Nudge tells a window that a watch of its has something to read (see [Nudge]). It is called by one goroutine, and must not wait. A hub with none tells nobody: its watches are
+	// read with Next.
+	Nudge func(Nudge)
 }
 
 // Hub is the one reader of the recorded graph. A call names the principal it is made for, which must be the caller that admitted the call, and the hub computes what
@@ -97,15 +104,19 @@ type Hub struct {
 	report  Reporter
 	cursors cursors
 	rows    rowKeys
+	// watches is the registry of the watches that the hub's callers hold.
+	watches *registry
 }
 
 // New returns the hub over what the host gives it. The keys of its cursors and of the names it gives to action runs are made here, random for the hub: a cursor or a name
 // of one hub is nothing to another.
 func New(config Config) *Hub {
-	return &Hub{
+	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
-		cursors: newCursors(), rows: newRowKeys(),
+		cursors: newCursors(), rows: newRowKeys(), watches: nil,
 	}
+	h.watches = newRegistry(h, config.Clock, config.Nudge)
+	return h
 }
 
 // call is the state of one read.
@@ -404,9 +415,11 @@ func (c *call) resourceOf(ctx context.Context, ref graphhistory.Ref, incarnation
 	return known, nil
 }
 
-// namesTwice says whether the answer of the read may name a resource more than once: the changes of a window name it for each change and each edge that reaches it. The nodes of a
-// neighbourhood and the matches of a find are each a resource once.
-func (c *call) namesTwice() bool { return c.operation == OperationChanges }
+// namesTwice says whether the answer of the read may name a resource more than once: the changes of a window name it for each change and each edge that reaches it, and so does the
+// delta of a watch. The nodes of a neighbourhood and the matches of a find are each a resource once.
+func (c *call) namesTwice() bool {
+	return c.operation == OperationChanges || c.operation == OperationWatch
+}
 
 // nameOf names a resource the history returned, and admits it.
 func (c *call) nameOf(ctx context.Context, ref graphhistory.Ref) (Resource, error) {

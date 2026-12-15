@@ -318,9 +318,12 @@ type Origin string
 const (
 	// OriginStored means a resource declared the edge, and the history recorded it.
 	OriginStored Origin = "stored"
+	// OriginKeys means keys made the edge: Via says which rule joined which kind of key.
+	OriginKeys Origin = "keys"
 )
 
-// Via says what joined the two ends of an edge that keys made. No read of the hub returns an edge of that origin yet.
+// Via says what joined the two ends of an edge that keys made. Only the deltas of a watch of a neighbourhood that follows links return an edge of that origin yet, and they
+// leave Value empty: whether a window may be told the value of a key is the host's table of kinds to say, and it has none.
 type Via struct {
 	Kind     string `json:"kind"`
 	Value    string `json:"value"`
