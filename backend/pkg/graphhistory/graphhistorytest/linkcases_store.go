@@ -13,10 +13,14 @@ import (
 // cases, for linktest.Run with linktest.JoinStore. It gives the history the rules of the case, records every resource of the scenario in a history of its own, whether or not the case
 // calls it live (a history has no live end: the cases that both joins must agree on are the same cases for it), tick by tick, with the keys that each carries then, at most the bound of
 // the seam. It reads neighbourhoods, changes and differences at the instants of the requested ticks. The evaluator gives the history the strength mode of the read and
-// withholds the values of kinds the host declares sensitive.
+// withholds the values of kinds the host declares sensitive. An expectation of cuts must name one root: separate
+// reads give counts, not the identities needed to take the union of the omitted holders.
 func StoreEvaluator(harness Harness) linktest.Evaluator {
 	return func(t testing.TB, c linktest.Case, s linktest.Scenario, e linktest.Expectation) linktest.Result {
 		t.Helper()
+		if e.Root == "" && len(e.Cuts) > 0 {
+			t.Fatalf("%s: cuts require a root; separate read counts cannot identify distinct holders omitted across roots", c.Name)
+		}
 		if _, err := c.Table(); err != nil {
 			t.Fatalf("the kinds of the case %q are not valid: %v", c.Name, err)
 		}
@@ -303,10 +307,81 @@ func (w *scenarioWorld) readWindow(k *kit, c *linktest.Case, e *linktest.Expecta
 		if link.Via == nil {
 			k.t.Fatalf("a link change between %v and %v lacks its key evidence", link.Source, link.Target)
 		}
-		result.Changes = append(result.Changes, linktest.LinkChange{
-			Kind: linktest.ChangeKind(change.Kind), At: w.tickOf(change.At), Link: w.linkOf(link, c), From: w.tickOf(link.From), Until: w.tickOf(link.To),
-		})
+		if projected, keep := w.projectChange(k, root, change, e.Window.Read); keep {
+			projected.Link = w.linkOf(link, c)
+			result.Changes = append(result.Changes, projected)
+		}
 	}
+}
+
+// The sink stamps each population's frame independently. A real piece wholly between two frames of one SDK
+// tick exists at no tick. Its neighbours meet at that tick: changes to Agree still split them, even if the
+// conflict flag is unchanged. A pair, in contrast, continues when its chosen evidence changed only between frames.
+func (w *scenarioWorld) projectChange(k *kit, root graphhistory.Ref, change *graphhistory.LinkChange, read linktest.WindowRead) (linktest.LinkChange, bool) {
+	link := &change.Link
+	var out linktest.LinkChange
+	out.Kind, out.At = linktest.ChangeKind(change.Kind), w.tickOf(change.At)
+	out.From, out.Until = w.tickOf(link.From), w.tickOf(link.To)
+	if link.To != "" && out.From == out.Until && compareInstants(link.From, link.To) < 0 {
+		return out, false
+	}
+	if link.Via.With == nil {
+		return out, true
+	}
+	begin, end := out.From, out.Until
+	out.From, out.Until = w.pairBounds(k, root, link, begin, end)
+	// Changes has the outer boundary separately. Diff has just this entry for the net addition or removal.
+	switch {
+	case out.Kind == linktest.Added && out.From != begin:
+		out.At = out.From
+		return out, read == linktest.Diff
+	case out.Kind == linktest.Removed && out.Until != end:
+		out.At = out.Until
+		return out, read == linktest.Diff
+	}
+	return out, true
+}
+
+func (w *scenarioWorld) pairBounds(k *kit, root graphhistory.Ref, link *graphhistory.Link, begin, end int) (int, int) {
+	first, last := link, link
+	for begin > 0 && w.bothChange(first, begin) {
+		previous := w.pairAt(k, root, first, begin-1)
+		if previous == nil || w.tickOf(previous.To) != begin || compareInstants(previous.To, first.From) >= 0 {
+			break
+		}
+		first, begin = previous, w.tickOf(previous.From)
+	}
+	for end > 0 && w.bothChange(last, end) {
+		next := w.pairAt(k, root, last, end)
+		if next == nil || w.tickOf(next.From) != end || compareInstants(last.To, next.From) >= 0 {
+			break
+		}
+		last, end = next, w.tickOf(next.To)
+	}
+	return begin, end
+}
+
+func (w *scenarioWorld) bothChange(link *graphhistory.Link, tick int) bool {
+	changes := func(key linktest.Key) bool { return key.From == tick || key.Until == tick }
+	return slices.ContainsFunc(w.resources[w.ids[link.Source]].Keys, changes) && slices.ContainsFunc(w.resources[w.ids[link.Target]].Keys, changes)
+}
+
+// Ask the provider, not the SDK join, for the neighbouring piece. A window can report only one of the two
+// outer boundaries (especially a Diff), so its own events need not contain the other piece.
+func (w *scenarioWorld) pairAt(k *kit, root graphhistory.Ref, link *graphhistory.Link, tick int) *graphhistory.Link {
+	k.t.Helper()
+	around, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{
+		Root: root, At: w.marks[tick], Up: 1, Down: 1, Relationships: nil, Links: true, Weak: link.Via.Strength == graphhistory.KeyWeak, Beyond: false, MaxNodes: 0, Allow: w.allow,
+	})
+	k.must("Neighbourhood at a pair boundary", err)
+	for i := range around.Links {
+		other := &around.Links[i]
+		if other.Source == link.Source && other.Target == link.Target && other.Via != nil && other.Via.With != nil &&
+			other.Via.Rule == link.Via.Rule && other.Via.Value == link.Via.Value && *other.Via.With == *link.Via.With {
+			return other
+		}
+	}
+	return nil
 }
 
 // scenarioLinkKey is what makes two reads of one link the same link, as the cases say it: the two ends, the rule and the key.

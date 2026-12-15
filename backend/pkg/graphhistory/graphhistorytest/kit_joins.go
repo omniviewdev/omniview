@@ -519,6 +519,16 @@ func sentenceSymmetricJoinsAreCapped(t T, harness Harness) {
 				t.Errorf("%s from %s: want a fan-out cut of one holder, got %v %v", rule.Name, name, around.LinkCuts, around.Truncation)
 			}
 		}
+		// h-9 omits h-8, but its neighbours link h-8 and omit h-9. Each was left out by some visit.
+		const depth, distinct = 2, 2
+		around, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{
+			Root: ref(holders, "h-9"), At: "", Up: 0, Down: depth, Relationships: nil, Links: true, Weak: false, Beyond: false, MaxNodes: 0, Allow: allow,
+		})
+		k.must("Neighbourhood", err)
+		if !slices.Contains(otherHolders(ref(holders, nameH0), around.Links), "h-8") ||
+			!slices.Equal(around.LinkCuts, []graphhistory.LinkCut{{Rule: rule.Name, Count: distinct}}) {
+			t.Errorf("%s: h-8 must be linked on the second hop and counted among the two omissions, got %v", rule.Name, around.LinkCuts)
+		}
 	}
 }
 

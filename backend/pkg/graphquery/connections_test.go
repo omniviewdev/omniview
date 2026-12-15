@@ -74,6 +74,7 @@ func (s *seamAllows) Find(ctx context.Context, q graphhistory.FindQuery) (graphh
 
 func (s *seamAllows) Changes(ctx context.Context, q graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
 	s.seen(q.Allow)
+	assert.False(s.t, q.Weak, "reading changes must not opt the caller into weak links")
 	return s.Reader.Changes(ctx, q)
 }
 
@@ -84,6 +85,7 @@ func (s *seamAllows) Coverage(ctx context.Context, q graphhistory.CoverageQuery)
 
 func (s *seamAllows) Statement(ctx context.Context, q graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
 	s.seen(q.Allow)
+	assert.False(s.t, q.Weak, "submitting a statement must not opt the caller into weak links")
 	return s.Reader.Statement(ctx, q)
 }
 

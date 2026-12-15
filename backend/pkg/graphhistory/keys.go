@@ -283,8 +283,9 @@ type LinkVia struct {
 	With *LinkKey `json:"with,omitempty"`
 }
 
-// LinkCut says how many distinct visible holders [MaxLinksPerReference] left out of joins the read followed, by rule. A window counts the
-// union of the holders left out at either endpoint, by reference: a holder left out twice counts once, even across several visited nodes.
+// LinkCut counts distinct visible holders omitted under [MaxLinksPerReference], by rule. A holder counts if any
+// visited node's join left it out, even if another visit linked it. A window counts the union of the holders left
+// out at either endpoint. Each holder counts once per rule, however many visits or endpoints left it out.
 type LinkCut struct {
 	// Rule is the name of the [KeyLinkRule] whose links were cut.
 	Rule string `json:"rule"`

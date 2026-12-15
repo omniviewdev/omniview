@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	sdklink "github.com/omniviewdev/plugin-sdk/pkg/link"
 	"github.com/omniviewdev/plugin-sdk/pkg/link/linktest"
 )
 
@@ -66,6 +67,97 @@ func TestLinkCases(t *testing.T) {
 // The SDK's cases are the conformance of the store: a history that joins keys by the rules of the seam makes the links that every case says, tick by tick, as the reference does.
 func TestTheReferenceMakesTheLinksOfTheCasesOfTheSDK(t *testing.T) {
 	linktest.Run(t, linktest.JoinStore, StoreEvaluator(referenceHarness(mutNone)))
+}
+
+func TestStoreEvaluatorSeesSimultaneousAgreementChanges(t *testing.T) {
+	const (
+		accountAt = 2
+		readUntil = 3
+	)
+	var c linktest.Case
+	c.Name = "agreement changes in two environments at the same tick"
+	c.Rules = []linktest.Rule{{
+		Name: "same instance", Join: linktest.RuleHolders, Kind: sdklink.KindAWSEC2Instance, With: "", Agree: []string{sdklink.KindAWSAccount},
+		Relationship: sdklink.RelationshipSameResource, Sense: linktest.SenseSymmetric, Strength: sdklink.Strong,
+	}}
+	instance := func(id, account string) linktest.Resource {
+		var r linktest.Resource
+		r.ID, r.Name, r.Environment, r.Type = id, id, id, "instances"
+		r.Keys = []linktest.Key{
+			{Key: sdklink.Key{Kind: sdklink.KindAWSEC2Instance, Value: "i-0123456789abcdef0", Relationship: ""}, From: 1, Until: 0},
+			{Key: sdklink.Key{Kind: sdklink.KindAWSAccount, Value: account, Relationship: ""}, From: accountAt, Until: 0},
+		}
+		return r
+	}
+	for _, account := range []string{"111111111111", "222222222222"} {
+		var s linktest.Scenario
+		s.Resources = []linktest.Resource{instance("a", "111111111111"), instance("b", account)}
+		var e linktest.Expectation
+		e.Root, e.PageSize = "a", 1
+		e.Window = &linktest.Window{From: 1, To: readUntil, Read: linktest.Changes}
+		e.Changes = linktest.Evaluate(t, c, s, e).Changes
+		require.Len(t, e.Changes, replacementEntries, "both agreement changes together replace exactly one piece, even when the verdict stays the same")
+		got := StoreEvaluator(referenceHarness(mutNone))(t, c, s, e)
+		assert.Empty(t, linktest.Differences(e, got), "account on b: %s", account)
+	}
+}
+
+func TestStoreEvaluatorJoinsPiecesSeparatedOnlyByAnIntratickPair(t *testing.T) {
+	cases := linktest.Cases()
+	i := slices.IndexFunc(cases, func(c linktest.Case) bool { return c.Name == "combined spki and origin rule" })
+	require.GreaterOrEqual(t, i, 0)
+	c := cases[i]
+	s := c.Scenarios[0]
+	// The two ends exchange smaller SPKIs. Whichever population is written first, its new key temporarily
+	// matches the other end's old key. At every tick the same original SPKI is the only one shared.
+	const begin, swap, end = 2, 3, 4
+	x := sdklink.Key{Kind: c.Rules[0].Kind, Value: "0000000000000000000000000000000000000000000000000000000000000000", Relationship: ""}
+	y := sdklink.Key{Kind: x.Kind, Value: "0000000000000000000000000000000000000000000000000000000000000001", Relationship: ""}
+	for index := range s.Resources {
+		r := &s.Resources[index]
+		for j := range r.Keys {
+			r.Keys[j].From, r.Keys[j].Until = begin, end
+		}
+		r.Keys = append(r.Keys, linktest.Key{Key: x, From: begin, Until: swap}, linktest.Key{Key: y, From: swap, Until: end})
+		x, y = y, x
+	}
+	for _, window := range []linktest.Window{
+		{From: 1, To: swap, Read: linktest.Changes}, {From: begin, To: end, Read: linktest.Changes},
+		{From: 1, To: swap, Read: linktest.Diff}, {From: begin, To: end, Read: linktest.Diff},
+	} {
+		var e linktest.Expectation
+		e.Root, e.PageSize, e.Window = s.Resources[0].ID, 1, &window
+		e.Changes = linktest.Evaluate(t, c, s, e).Changes
+		require.Len(t, e.Changes, 1)
+		got := StoreEvaluator(referenceHarness(mutNone))(t, c, s, e)
+		assert.Empty(t, linktest.Differences(e, got))
+	}
+}
+
+// The SDK evaluator asks for testing.TB. Route a refusal to the kit's recorder instead of failing this test.
+type recordingFatal struct {
+	testing.TB
+	report T
+}
+
+func (r recordingFatal) Fatalf(format string, args ...any) { r.report.Fatalf(format, args...) }
+
+func TestStoreEvaluatorRefusesCutsWithoutARoot(t *testing.T) {
+	cases := linktest.Cases()
+	i := slices.IndexFunc(cases, func(c linktest.Case) bool { return c.Name == "holders cap visible peers per shared key" })
+	require.GreaterOrEqual(t, i, 0)
+	c := cases[i]
+	s := c.Scenarios[0]
+	e := s.Expect[0]
+	e.Root = ""
+	e.Cuts = linktest.Evaluate(t, c, s, e).Cuts
+	require.NotEmpty(t, e.Cuts)
+	failures := attempt(Sentence{Name: c.Name, Run: func(report T, h Harness) {
+		StoreEvaluator(h)(recordingFatal{TB: t, report: report}, c, s, e)
+	}}, referenceHarness(mutNone))
+	require.Len(t, failures, 1)
+	assert.Contains(t, failures[0], "require a root")
+	assert.Contains(t, failures[0], "distinct holders")
 }
 
 // The hub-only scenarios include Beyond, for which a provider also has a contract. Exercise the adapter with all
