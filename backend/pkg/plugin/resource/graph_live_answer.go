@@ -12,11 +12,11 @@ import (
 
 // follow takes the edges that a sweep crosses from the nodes of its level to the nodes of the next. A resource a sweep has reached is not followed from again, and at most
 // [maxGraphResultItems] resources are reached: a walk that would reach more is over a limit of the live graph.
-func (w *liveWalk) follow(front []liveNode, sign int, seen map[graphhistory.Ref]bool) ([]liveNode, error) {
+func (w *liveWalk) follow(ctx context.Context, front []liveNode, sign int, seen map[graphhistory.Ref]bool) ([]liveNode, error) {
 	var next []liveNode
 	for _, node := range front {
 		for _, step := range w.graph.steps(node.ref, sign, w.request.Relationships) {
-			if seen[step.far] {
+			if seen[step.far] || !w.visible(ctx, step.far) {
 				continue
 			}
 			if len(seen) >= maxGraphResultItems {
@@ -48,7 +48,7 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 	if capNodes <= 0 || capNodes > graphquery.MaxNeighbourhoodNodes {
 		capNodes = graphquery.MaxNeighbourhoodNodes
 	}
-	walked := w.graph.walk(root.ref, w.request.Up, w.request.Down, w.request.Relationships, capNodes)
+	walked := w.graph.walk(root.ref, w.request.Up, w.request.Down, w.request.Relationships, capNodes, func(ref graphhistory.Ref) bool { return w.visible(ctx, ref) })
 	index := make(map[graphhistory.Ref]int, len(walked.refs))
 	nodes := make([]graphquery.Node, 0, len(walked.refs))
 	for _, ref := range walked.refs {
@@ -80,6 +80,33 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 		return graphquery.LiveNeighbourhood{}, err
 	}
 	return graphquery.LiveNeighbourhood{Nodes: nodes, Edges: edges, Truncation: causes.truncation(), Unread: unread}, nil
+}
+
+// visible says whether the caller may be shown a resource the walk reached, by the admission that came with the call, asked once of each. A resource it refuses is not part of the
+// graph the caller reads: it is followed to nothing, and counts toward no bound, so that neither the nodes of the answer nor the cause that cuts it say that it is there.
+func (w *liveWalk) visible(ctx context.Context, ref graphhistory.Ref) bool {
+	if w.request.Admit == nil {
+		return true
+	}
+	if allowed, asked := w.admitted[ref]; asked {
+		return allowed
+	}
+	allowed := ref == refOf(w.root.Address)
+	if !allowed {
+		var reference resourcev2.ResourceReference
+		named := false
+		if observed := w.observed[ref]; observed != nil {
+			reference, named = observed.reference, true
+		} else if node, found := w.nodeOf(ref); found {
+			reference, named = resourcev2.ResourceReference{Address: node.address, Incarnation: nil}, true
+		}
+		allowed = named && w.request.Admit(ctx, reference) == nil
+	}
+	if w.admitted == nil {
+		w.admitted = make(map[graphhistory.Ref]bool)
+	}
+	w.admitted[ref] = allowed
+	return allowed
 }
 
 // nodeAnswer names a resource of the answer. A resource that a source listed stands live, as the member it listed. The root is the resource the call named, as it was listed when
@@ -127,7 +154,7 @@ const liveOwnedBeyond = 2
 func (l *GraphLive) Owned(ctx context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, limit int) ([]resourcev2.ResourceReference, bool, error) {
 	answer, err := l.Neighbourhood(ctx, graphquery.LiveRequest{
 		Operation: "resource.Get", Target: graphquery.Target{PluginID: pluginID, Route: route, Reference: &reference}, Up: 0, Down: 1,
-		Relationships: []string{string(resourcev2.RelOwns)}, MaxNodes: limit + liveOwnedBeyond,
+		Relationships: []string{string(resourcev2.RelOwns)}, MaxNodes: limit + liveOwnedBeyond, Admit: nil,
 	})
 	if err != nil {
 		return nil, false, err

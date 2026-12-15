@@ -276,6 +276,23 @@ func TestAConnectionTheCallerMayNotReadOrThatIsNotConnectedIsSkippedAndSaid(t *t
 	assert.Equal(t, "UNAVAILABLE", codeOf(err), "and one that names only a connection that is not connected is told so")
 }
 
+// A caller that may not read the connection a call names is refused, whatever else the call reaches and whatever the history says of the recording of that connection: what the
+// history says of a connection, that nothing is recorded of it included, is for the callers that may read it.
+func TestAConnectionTheCallerMayNotReadIsRefusedBeforeItsRecordingIsConsulted(t *testing.T) {
+	c := newClusters(t)
+	c.agents = accesstest.NewAgents(access.Key{Plugin: "kubernetes", Connection: "w1"})
+	agent := invocation.ForAgent("session-1")
+	c.callerIn, c.caller = agent, agent.Principal()
+	c.open()
+	c.gate.set(func(g *scriptedGate) { g.disabled = true })
+
+	_, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("e1"), Type: "pods"}, WithTargets(alsoTarget("w1", "")))
+	assert.Equal(t, "FORBIDDEN", codeOf(err), "the connection the call names is not the caller's, and the one it also reaches does not change that")
+
+	_, err = c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, WithTargets(alsoTarget("w1", "")))
+	assert.Equal(t, "FORBIDDEN", codeOf(err), "nor does a read of a resource of it")
+}
+
 func mustJSON(t *testing.T, value any) []byte {
 	t.Helper()
 	encoded, err := json.Marshal(value)

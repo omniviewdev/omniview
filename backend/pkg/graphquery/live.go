@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -31,6 +32,10 @@ type LiveRequest struct {
 	Relationships []string
 	// MaxNodes is the most nodes the answer holds, the resource included: the hub has set it between one and [MaxNeighbourhoodNodes].
 	MaxNodes int
+	// Admit says whether the caller may be shown a resource of the answer, as the hub admits every resource of it again: nil when it may, an error when not. The walk asks it of every
+	// resource it would count toward MaxNodes and its other bounds, and leaves out what it refuses, so that what bounds the walk, and what its truncation says, is only what the caller
+	// may see. The resource the call names is not asked. A nil Admit admits every resource.
+	Admit func(ctx context.Context, reference resourcev2.ResourceReference) error
 }
 
 // LiveNeighbourhood is what a live walk found. Its nodes and its edges are the model of the hub, and its edges carry no origin: the hub marks them as live.
@@ -67,6 +72,22 @@ func notRecorded(connection string) error {
 	return resourcev2.NewError("UNAVAILABLE", "No history is recorded for connection "+connection+".")
 }
 
+// primaryNotPermitted says whether the connection a call names is one that the caller may not read: the first connection of the call, which the reach lists with the reason.
+func (c *call) primaryNotPermitted(reach access.Reach) bool {
+	connections := reach.Connections()
+	return c.target.Route.Connection != "" && len(connections) > 0 && connections[0].Reason == access.NotPermitted
+}
+
+// recordsNothing says whether the history cannot serve the connection a call names because it records nothing of it: the person has recording off for it, or this build has no
+// history. A history whose file cannot be used is an outage, which holds something of the connection that cannot be read, and is told as one.
+func (c *call) recordsNothing(err error) bool {
+	var unavailable *graphhistory.UnavailableError
+	if c.target.Route.Connection == "" || !errors.As(err, &unavailable) {
+		return false
+	}
+	return unavailable.Reason == graphhistory.ReasonOff || unavailable.Reason == graphhistory.ReasonNotInBuild
+}
+
 // holdsNothing says whether the history holds nothing of the connection a call names: no connection of the call reads, and the one it names is not being read now, which is
 // the answer of recording turned off for it, of a connection that observes none of its types and of one whose sources have not listed anything yet. A connection that
 // reads some of its types is recorded, and a type of it that is not read is told as such.
@@ -91,6 +112,9 @@ func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request Neighbourh
 	}
 	out, err := h.live.Neighbourhood(ctx, LiveRequest{
 		Operation: c.operation, Target: request.Target, Up: request.Up, Down: request.Down, Relationships: request.Relationships, MaxNodes: maxNodes,
+		Admit: func(ctx context.Context, reference resourcev2.ResourceReference) error {
+			return c.hub.admit(ctx, c.operation, access.Location{PluginID: request.Target.PluginID, Route: request.Target.Route, Reference: reference})
+		},
 	})
 	if err != nil {
 		return Neighbourhood{}, c.liveWords(ctx, err)
@@ -98,21 +122,45 @@ func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request Neighbourh
 	return c.liveOf(ctx, request, maxNodes, out)
 }
 
-// liveWords turns what a live walk failed with into the host's words. The walk speaks the host's own: what it tells of a plugin is classed and worded by the host before it
-// gets here, so a classified error is told as it is, the end of the call as the bare error of the context, and anything else as a failure that the host logs.
+// liveWords turns what a live walk failed with into the host's words. A walk reads plugins, and what a plugin says of a failure is its own text, which a classified error can carry
+// through the walk: only the class of the failure is kept, and told in the host's sentence for it. The end of the call is told as the bare error of the context, and anything of a
+// class that has no sentence as a failure that the host logs.
 func (c *call) liveWords(ctx context.Context, err error) error {
-	var classified *resourcev2.ResourceOperationError
-	if errors.As(err, &classified) && classified != nil {
-		return err
-	}
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return context.DeadlineExceeded
 	}
+	var classified *resourcev2.ResourceOperationError
+	if errors.As(err, &classified) && classified != nil {
+		if sentence, told := liveSentence(classified.Code); told {
+			return resourcev2.NewError(classified.Code, sentence)
+		}
+	}
 	c.hub.report.Failed(ctx, c.operation, err)
 	return resourcev2.NewError("INTERNAL", "The live graph could not complete the request.")
+}
+
+// liveSentence is the host's sentence for a class of failure of a live walk, and says whether the class has one.
+func liveSentence(code string) (string, bool) {
+	switch code {
+	case "FORBIDDEN":
+		return "The caller may not read this connection as it is now.", true
+	case "UNAUTHORIZED":
+		return "The connection did not let the host read it as it is now.", true
+	case "NOT_FOUND":
+		return "The resource is not found in the connection as it is now.", true
+	case "RESOURCE_LIMIT":
+		return "The connection is too large to read as it is now.", true
+	case "RESET_REQUIRED":
+		return "The connection changed while it was read.", true
+	case "UNAVAILABLE":
+		return "The connection cannot be read as it is now.", true
+	case "UNSUPPORTED":
+		return "The connection does not support being read as it is now.", true
+	}
+	return "", false
 }
 
 // liveOf checks what a live walk returned against what it was asked and admits every resource of it again, then marks each edge as one the walk made. The walk is not trusted

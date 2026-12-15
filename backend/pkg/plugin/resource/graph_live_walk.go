@@ -170,15 +170,16 @@ type liveWalked struct {
 	causes liveCauses
 }
 
-// walk reads the resources around the root, up and down, in at most capNodes nodes.
-func (g *liveGraph) walk(root graphhistory.Ref, up, down int, relationships []string, capNodes int) liveWalked {
+// walk reads the resources around the root, up and down, in at most capNodes nodes. visible says which resources are part of the graph for the caller: one that is not is followed
+// to nothing and counted toward nothing.
+func (g *liveGraph) walk(root graphhistory.Ref, up, down int, relationships []string, capNodes int, visible func(graphhistory.Ref) bool) liveWalked {
 	found := &liveHood{nodes: map[graphhistory.Ref]int{root: 0}, links: make(map[*liveEdge]struct{}), causes: 0, beyond: nil}
 	for _, s := range [...]*liveSweep{
 		{sign: 1, depth: down, level: map[graphhistory.Ref]int{root: 0}, front: []graphhistory.Ref{root}, links: 0},
 		{sign: -1, depth: up, level: map[graphhistory.Ref]int{root: 0}, front: []graphhistory.Ref{root}, links: 0},
 	} {
 		if s.depth > 0 {
-			g.sweep(s, found, relationships, capNodes)
+			g.sweep(s, found, relationships, capNodes, visible)
 		}
 	}
 	for _, ref := range found.beyond {
@@ -190,11 +191,11 @@ func (g *liveGraph) walk(root graphhistory.Ref, up, down int, relationships []st
 	return found.finish(root, capNodes)
 }
 
-func (g *liveGraph) sweep(s *liveSweep, found *liveHood, relationships []string, capNodes int) {
+func (g *liveGraph) sweep(s *liveSweep, found *liveHood, relationships []string, capNodes int, visible func(graphhistory.Ref) bool) {
 	for round := 0; len(s.front) > 0; round++ {
 		chosen := make([]liveStep, 0, len(s.front))
 		for _, here := range s.front {
-			steps := g.steps(here, s.sign, relationships)
+			steps := slices.DeleteFunc(g.steps(here, s.sign, relationships), func(step liveStep) bool { return !visible(step.far) })
 			if len(steps) > capNodes {
 				steps, found.causes = steps[:capNodes], found.causes|liveCutFanOut
 			}

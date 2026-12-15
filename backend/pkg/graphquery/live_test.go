@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -281,6 +282,68 @@ func TestLiveRouteTellsAFailureOfTheWalkInTheHostsWords(t *testing.T) {
 	assert.Equal(t, "INTERNAL", codeOf(err), "and anything else is a failure whose text no window is shown")
 	assert.NotContains(t, err.Error(), assert.AnError.Error())
 	assert.Len(t, f.reporter.failed, 1)
+}
+
+// The walk is handed the admission of the call, so that it counts only the resources that the caller may be shown toward its bounds.
+func TestLiveRouteHandsTheWalkTheAdmissionOfTheCall(t *testing.T) {
+	f := newFixture(t, false)
+	live := &scriptedLive{answer: ownedPods()}
+	f.withLive(live, nil)
+	f.gate.set(func(g *scriptedGate) { g.disabled = true })
+	_, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
+	require.NoError(t, err)
+	require.Len(t, live.asked(), 1)
+	admit := live.asked()[0].Admit
+	require.NotNil(t, admit)
+
+	f.denied["web-1"] = true
+
+	require.Error(t, admit(f.ctx, *f.pod("web-1").Reference), "a resource that the hub would refuse is one the walk is told it may not count")
+	require.NoError(t, admit(f.ctx, *f.pod("web-0").Reference))
+}
+
+func TestLiveRouteNeverTellsWhatAPluginSaidOfAFailure(t *testing.T) {
+	f := newFixture(t, false)
+	live := &scriptedLive{err: resourcev2.NewError("UNAVAILABLE", "the credential token=abc123 was refused by https://private.example")}
+	f.withLive(live, nil)
+	f.gate.set(func(g *scriptedGate) { g.disabled = true })
+
+	_, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
+
+	assert.Equal(t, "UNAVAILABLE", codeOf(err), "the class of the failure is told")
+	assert.NotContains(t, err.Error(), "abc123", "and not what the plugin said of it")
+	assert.NotContains(t, err.Error(), "private.example")
+}
+
+// A history that cannot be used because its file cannot is down, and is told so. It is not a connection that records nothing, and nothing is answered from the live graph in its place.
+func TestLiveRouteIsNotTakenWhenTheHistoryIsDownForWantOfItsFile(t *testing.T) {
+	f := newFixture(t, false)
+	live := &scriptedLive{answer: ownedPods()}
+	f.hub, _ = New(Config{
+		Reader: graphhistory.NewUnavailable(graphhistory.ReasonFile), Policy: access.New(f), Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter, Live: live,
+	})
+
+	_, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
+
+	require.Error(t, err, "the live graph does not stand in for a history that is down")
+	assert.Equal(t, "UNAVAILABLE", codeOf(err))
+	assert.Contains(t, err.Error(), "Graph history is not available.")
+	assert.Empty(t, live.asked(), "an outage of the history is not answered from the live graph")
+}
+
+// A resource of a scope that the connection does not list is refused whether the history is on or not: what the connection lists is what a caller may name of it.
+func TestLiveRouteKeepsTheRefusalOfAResourceOfAScopeTheConnectionDoesNotList(t *testing.T) {
+	f := newFixture(t, false)
+	live := &scriptedLive{answer: ownedPods()}
+	f.allow = []graphhistory.Population{{Environment: f.env, Type: "replicasets", Scope: access.ScopeKey([]resourcev2.ScopeEntry{{Dimension: "namespace", Value: "other"}})}}
+	f.withLive(live, nil)
+	f.gate.set(func(g *scriptedGate) { g.disabled = true })
+
+	_, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
+
+	require.Error(t, err)
+	assert.Equal(t, "NOT_FOUND", codeOf(err))
+	assert.Empty(t, live.asked(), "the live graph is not asked for what the connection does not list")
 }
 
 func TestARecordedNeighbourhoodNamesTheTypesThatCanHoldWhatItAsksAndAreNotRead(t *testing.T) {

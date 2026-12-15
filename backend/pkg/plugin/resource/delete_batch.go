@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -155,7 +156,7 @@ func (c *controller) recheckDeleteBatch(ctx context.Context, source actionCatalo
 		if err != nil {
 			return err
 		}
-		if _, err = c.observeDeleteRecord(child, source, catalog, descriptor, request); err != nil {
+		if _, err = c.observeDeleteRecord(child, source, catalog, descriptor, request); err != nil && !errors.Is(err, errDeleteReadRefused) {
 			return err
 		}
 	}

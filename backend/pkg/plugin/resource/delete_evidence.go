@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -18,6 +19,8 @@ const (
 	deleteDependentLink   = "delete.dependent"
 	deleteEvidenceItems   = 16
 	deleteEvidenceBytes   = 256
+	// deleteEvidenceLimited is what the review says when what it lists, or what it could not list, is not the whole of what the provider and the graph hold of the resource.
+	deleteEvidenceLimited = "Some provider deletion evidence could not be shown."
 )
 
 func deleteRepresentation(descriptor resourcev2.ResourceType) string {
@@ -83,10 +86,14 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 	return observed, nil
 }
 
+// errDeleteReadRefused is what an optional read of the review returns when the plugin or the caller's permission refused it. An optional read grants no mutation permission and
+// fails nothing, and what it would have shown is missing from the review, which says so: it never reads as a resource with nothing to show.
+var errDeleteReadRefused = errors.New("optional deletion read refused")
+
 func optionalDeleteReadError(err error) error {
 	switch apperror.ForResource(err, "").Code {
 	case scopeCodeUnsupported, forbiddenCode:
-		return nil // An optional read grants no mutation permission.
+		return errDeleteReadRefused
 	default:
 		return err
 	}
@@ -102,6 +109,10 @@ type deletePreview struct {
 func (c *controller) readDeleteEvidence(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest, relationshipObservation Observation) (actions.DeleteEvidence, error) {
 	var preview deletePreview
 	record, err := c.observeDeleteRecord(ctx, source, catalog, descriptor, request)
+	if errors.Is(err, errDeleteReadRefused) {
+		preview.Warnings = append(preview.Warnings, deleteEvidenceLimited)
+		return preview.DeleteEvidence, nil
+	}
 	if err != nil || record.SourceRevision == nil {
 		return preview.DeleteEvidence, err
 	}
@@ -122,10 +133,12 @@ func (c *controller) readDeleteEvidence(ctx context.Context, source actionCatalo
 		}
 	}
 	if relationshipObservation.admission.generation != nil {
-		c.readDeleteRelationships(WithObservation(ctx, relationshipObservation), source, catalog, record, &preview)
+		if err = c.readDeleteRelationships(WithObservation(ctx, relationshipObservation), source, catalog, descriptor, request, record, &preview); err != nil {
+			return preview.DeleteEvidence, err
+		}
 	}
 	if preview.limited {
-		preview.Warnings = append(preview.Warnings, "Some provider deletion evidence could not be shown.")
+		preview.Warnings = append(preview.Warnings, deleteEvidenceLimited)
 	}
 	return preview.DeleteEvidence, nil
 }
@@ -179,24 +192,37 @@ func (p *deletePreview) publicText(text string) string {
 // readDeleteRelationships lists what the host's own graph says the resource owns, which a deletion of it takes with it: the members whose owner references name it, read
 // from the connection as it is now. The plugin is not asked: what it resolves is its own word, and the host can say what it reads. A graph that cannot vouch for the list
 // (the plugin refused to list a type that holds such references, or a bound cut the read) says so with the mark of a list that could not be shown, never with a short list.
-func (c *controller) readDeleteRelationships(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, record resourcev2.Record, preview *deletePreview) {
+func (c *controller) readDeleteRelationships(
+	ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest, record resourcev2.Record, preview *deletePreview,
+) error {
 	live := c.live.Load()
 	if live == nil {
 		preview.limited = true
-		return
+		return nil
 	}
 	owned, complete, err := live.Owned(ctx, source.plugin, source.route, record.Reference, deleteEvidenceItems)
 	if err != nil {
-		// Relationship discovery is optional and does not authorize deletion.
-		preview.limited = preview.limited || optionalDeleteReadError(err) != nil
-		return
+		// Relationship discovery is optional and does not authorize deletion, and whatever stopped it, the review does not read as if the resource owned nothing.
+		preview.limited = true
+		return nil //nolint:nilerr // the failure of an optional read is said in the mark of the review and fails nothing
+	}
+	// The members are listed by the name of the resource. They are its members only if the resource that was selected stood while they were listed: one that was replaced has the
+	// members of its replacement listed under its name. It is read again, and a resource that is not the one selected fails the review, as it does when the first read finds it so.
+	again, err := c.observeDeleteRecord(ctx, source, catalog, descriptor, request)
+	if errors.Is(err, errDeleteReadRefused) || (err == nil && again.SourceRevision == nil) {
+		preview.limited = true
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	for _, reference := range owned {
 		if !c.addDeleteDependent(ctx, source, catalog, preview, reference, "") {
-			return
+			return nil
 		}
 	}
 	preview.limited = preview.limited || !complete
+	return nil
 }
 
 func (c *controller) addDeleteDependent(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, preview *deletePreview, reference resourcev2.ResourceReference, uid string) bool {

@@ -150,6 +150,21 @@ func parityCases() []parityCase {
 			reads: []parityRead{{typ: "nodes", id: "node-1", down: 1}, {typ: "nodes", id: "node-2", down: 1}, {typ: "pods", id: "pod-1", up: 1}},
 		},
 		{
+			name: "a selector of a member that was first read only as a holder",
+			declarations: map[string][]resourcev2.RelationshipDescriptor{
+				"pods": {
+					ingestDeclared(resourcev2.RelOwns, "nodes", resourcev2.EdgeIncoming, ingestFieldPath("spec.nodeName")),
+					paritySelector(resourcev2.RelExposes, "nodes", "selector", resourcev2.MethodLabelSelector),
+				},
+			},
+			nodes: []parityMember{{id: "node-1"}, {id: "node-2", labels: map[string]string{"app": "web"}}},
+			pods: []parityMember{{id: "pod-1", body: map[string]resourcev2.Value{
+				"spec":     parityObject(map[string]resourcev2.Value{"nodeName": parityString("node-1")}),
+				"selector": parityObject(map[string]resourcev2.Value{"app": parityString("web")}),
+			}}},
+			reads: []parityRead{{typ: "nodes", id: "node-1", down: 2}},
+		},
+		{
 			name:         "a derived owns link",
 			declarations: map[string][]resourcev2.RelationshipDescriptor{"pods": {runsOn}},
 			links:        map[string][]string{"pods": {resourcev2.LinkRelationOwns}},

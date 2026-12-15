@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -22,6 +23,17 @@ import (
 
 // liveMemberMetadataBytes is what the walk charges for the metadata of a member besides its header: its place in the maps of the walk.
 const liveMemberMetadataBytes = 512
+
+// liveEdgeBytes is what the walk charges for an edge it holds besides the text of the resource it points at: the edge itself, and its place in the two lists the graph keeps it in.
+const liveEdgeBytes = 256
+
+// liveIndexed says what a member was read as: the header it was listed with, whether its body was read, and the sweeps it was read for. A member that is wanted by a sweep it was not
+// read for is read again, so that the selectors it holds go to find the populations they select in.
+type liveIndexed struct {
+	header *sourceMemberHeader
+	body   bool
+	sweeps uint8
+}
 
 // liveEnvironment names the one environment of a live walk: a walk reads one connection, so that every resource it names is of the same one, and no history gives it a handle.
 const liveEnvironment graphhistory.Environment = "live"
@@ -127,12 +139,15 @@ type liveWalk struct {
 	memberMetadataCharge int
 	resultHeld           bool
 
-	// index answers selectors; graph holds the edges read; observed are the members that were listed; indexed says what each was read as.
-	index    *graphextract.Index
-	graph    liveGraph
-	observed map[graphhistory.Ref]*sourceMemberHeader
-	indexed  map[string]graphIndexedMember
-	cut      bool
+	// index answers selectors; graph holds the edges read, and edgeBytes what each member's are charged to the walk; observed are the members that were listed; indexed says what each
+	// was read as; admitted says which of the resources the walk reached the caller may be shown.
+	index     *graphextract.Index
+	graph     liveGraph
+	edgeBytes map[graphhistory.Ref]int
+	observed  map[graphhistory.Ref]*sourceMemberHeader
+	indexed   map[string]liveIndexed
+	admitted  map[graphhistory.Ref]bool
+	cut       bool
 }
 
 func (l *GraphLive) newWalk(ctx context.Context, request graphquery.LiveRequest) (*liveWalk, error) {
@@ -170,10 +185,11 @@ func (l *GraphLive) newWalk(ctx context.Context, request graphquery.LiveRequest)
 	}
 	walk := &liveWalk{ //nolint:exhaustruct // the walk is made in two steps: what it reads and retains is set as it goes
 		live: l, request: request, pluginID: pluginID, route: route, root: *request.Target.Reference, operation: request.Operation, admission: admission, catalog: catalog,
-		declarations: make(map[string][]resourcev2.RelationshipDescriptor), revision: catalog.Revision, authorities: make(map[string]string), readers: make(map[string]graphextract.Reader),
-		candidates: make(map[string]bool), targets: make(map[string]resourcev2.ReadTarget), interests: make(map[string]*sourceInterest), covers: make(map[string]liveCover),
+		declarations: make(map[string][]resourcev2.RelationshipDescriptor), revision: catalog.Revision, authorities: make(map[string]string),
+		targets: make(map[string]resourcev2.ReadTarget), interests: make(map[string]*sourceInterest), covers: make(map[string]liveCover),
 		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), unread: make(map[string]graphquery.UnreadReason),
-		index: graphextract.NewIndex(), graph: newLiveGraph(), observed: make(map[graphhistory.Ref]*sourceMemberHeader), indexed: make(map[string]graphIndexedMember),
+		index: graphextract.NewIndex(), graph: newLiveGraph(), edgeBytes: make(map[graphhistory.Ref]int), observed: make(map[graphhistory.Ref]*sourceMemberHeader),
+		indexed: make(map[string]liveIndexed),
 	}
 	accepted := false
 	defer func() {
@@ -239,8 +255,15 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 // compile makes what reads the edges of each type of the catalog, from the declarations the host takes of the plugin and the relations its types declare for their links, by
 // the rules the history is recorded with: a declaration is read by the end that holds it, to a type of the catalog in the same environment.
 func (w *liveWalk) compile() {
-	declared, _ := graphextract.Admit(w.pluginID, w.declarations)
-	types, _ := graphextract.AdmitLinks(w.pluginID, w.catalog.Types)
+	w.readers, w.candidates = compileLiveReaders(w.pluginID, w.declarations, w.catalog.Types)
+}
+
+// compileLiveReaders makes what reads the edges of each type of a catalog from the declarations of its types, and says which types selectors select the members of: what a walk
+// reads its members for is a function of the two, so that a walk is carried on over a catalog of another revision only when they make the same.
+func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.RelationshipDescriptor, catalogTypes []resourcev2.ResourceType) (map[string]graphextract.Reader, map[string]bool) {
+	readers, candidates := make(map[string]graphextract.Reader), make(map[string]bool)
+	declared, _ := graphextract.Admit(pluginID, declarations)
+	types, _ := graphextract.AdmitLinks(pluginID, catalogTypes)
 	byType := make(map[string]resourcev2.ResourceType, len(types))
 	kept := make(map[string]bool, len(types))
 	for _, descriptor := range types {
@@ -252,13 +275,14 @@ func (w *liveWalk) compile() {
 		if len(reader.Rules) == 0 && len(reader.Links.Relations) == 0 {
 			continue
 		}
-		w.readers[descriptor.Type] = reader
+		readers[descriptor.Type] = reader
 		for i := range reader.Rules {
 			if reader.Rules[i].Selecting() {
-				w.candidates[reader.Rules[i].Target] = true
+				candidates[reader.Rules[i].Target] = true
 			}
 		}
 	}
+	return readers, candidates
 }
 
 // liveLinksOf says which derived links the members of a type are read for: the relations the type declares for its links, and the types they may point at, which are the
@@ -290,7 +314,7 @@ func (w *liveWalk) close() {
 		delete(w.interests, key)
 	}
 	w.live.ctrl.sources.releaseInterests(interests)
-	w.index, w.observed, w.indexed = nil, nil, nil
+	w.index, w.observed, w.indexed, w.edgeBytes, w.admitted = nil, nil, nil, nil, nil
 	w.graph = newLiveGraph()
 	w.releaseMetadata(w.metadataUsed)
 	w.releaseResult()
@@ -678,20 +702,53 @@ func (w *liveWalk) take(seen map[string]sourceMember, member sourceMember, retai
 
 // retire forgets the members that an earlier round listed and this one does not.
 func (w *liveWalk) retire(seen map[string]sourceMember) {
-	for address, previous := range w.indexed {
-		if _, listed := seen[address]; listed {
+	for ref, header := range w.observed {
+		if _, listed := seen[header.key]; listed {
 			continue
 		}
-		address := previous.header.reference.Address
-		ref := refOf(address)
+		address := header.reference.Address
 		delete(w.observed, ref)
-		delete(w.indexed, previous.header.key)
-		w.graph.drop(ref)
-		w.index.Release(graphextract.Holder{Type: address.Type, Key: previous.header.key})
+		delete(w.indexed, header.key)
+		w.dropEdges(ref)
+		w.index.Release(graphextract.Holder{Type: address.Type, Key: header.key})
 		if w.candidates[address.Type] {
 			w.index.Remove(address.Type, ref.Scope, ref.Name)
 		}
 	}
+}
+
+// holdEdges keeps the edges a member holds in place of the ones it held, and charges them to the metadata the walk may hold: a broad selector makes an edge for each member it
+// selects, so what they cost is bound before anything is cut for the answer.
+func (w *liveWalk) holdEdges(ref graphhistory.Ref, edges []graphhistory.Edge) error {
+	cost := 0
+	for i := range edges {
+		edge := &edges[i]
+		cost += liveEdgeBytes + len(edge.Target.Type) + len(edge.Target.Scope) + len(edge.Target.Name) + len(edge.Relationship) + len(edge.Label)
+	}
+	switch charged := w.edgeBytes[ref]; {
+	case cost > charged:
+		if !w.reserveMetadata(cost - charged) {
+			return resourcev2.NewError("RESOURCE_LIMIT", "Graph edge limit reached.")
+		}
+	case cost < charged:
+		w.releaseMetadata(charged - cost)
+	}
+	if cost == 0 {
+		delete(w.edgeBytes, ref)
+	} else {
+		w.edgeBytes[ref] = cost
+	}
+	w.graph.replace(ref, edges)
+	return nil
+}
+
+// dropEdges forgets the edges a member holds, and gives back what they were charged.
+func (w *liveWalk) dropEdges(ref graphhistory.Ref) {
+	if charged, held := w.edgeBytes[ref]; held {
+		w.releaseMetadata(charged)
+		delete(w.edgeBytes, ref)
+	}
+	w.graph.drop(ref)
 }
 
 // list names a member that was listed, and gives the index of selectors its labels when a selector may select it.
@@ -748,7 +805,7 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 		return nil
 	}
 	holder := graphextract.Holder{Type: typ, Key: header.key}
-	witness := graphIndexedMember{header: header, body: bodied}
+	witness := liveIndexed{header: header, body: bodied, sweeps: w.own[header.key]}
 	if _, changed := dirty[holder]; !changed && w.indexed[address] == witness {
 		return nil
 	}
@@ -776,7 +833,10 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 	result := reader.Read(liveEnvironment, read, w.index, maxGraphIngestEdges)
 	w.cut = w.cut || result.Cut > 0
 	// An edge to a type that the connection has no authority for names a resource that nothing can name.
-	w.graph.replace(ref, slices.DeleteFunc(result.Edges, func(edge graphhistory.Edge) bool { _, bound := w.authorities[edge.Target.Type]; return !bound }))
+	edges := slices.DeleteFunc(result.Edges, func(edge graphhistory.Edge) bool { _, bound := w.authorities[edge.Target.Type]; return !bound })
+	if err := w.holdEdges(ref, edges); err != nil {
+		return err
+	}
 	w.indexed[address] = witness
 	if bodied && w.own[header.key] != 0 {
 		w.wantCandidates(reader, w.own[header.key], read.Body)
@@ -851,12 +911,30 @@ func (w *liveWalk) current(ctx context.Context) error {
 			return err
 		}
 	}
+	if err = w.admitUnread(ctx); err != nil {
+		return err
+	}
 	if catalog.Revision != w.revision {
 		if err = w.sameDeclarations(ctx, catalog); err != nil {
 			return err
 		}
 	}
 	return ctrl.currentGeneration(ctx, w.pluginID, w.admission.generation)
+}
+
+// admitUnread asks again for the types the plugin refused to list. They are named in the answer, so the caller must still be allowed to read them when the answer is made, and they are
+// not among the populations that are checked as the walk reads.
+func (w *liveWalk) admitUnread(ctx context.Context) error {
+	for typ := range w.unread {
+		target, err := w.typeTarget(typ, nil)
+		if err != nil {
+			return err
+		}
+		if _, err = w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, target)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // sameDeclarations asks the plugin for the declarations of a catalog of another revision, and refuses the walk when they are not the ones it read.
@@ -900,6 +978,12 @@ func (w *liveWalk) sameDeclarations(ctx context.Context, catalog resourcev2.Cata
 	}
 	if err = ctrl.currentGeneration(work, w.pluginID, w.admission.generation); err != nil {
 		return err
+	}
+	// The declarations are as they were, but what the members of a type are read for comes from the catalog too: the relations a type declares for its links, the types they may
+	// point at and the environments those are in.
+	readers, candidates := compileLiveReaders(w.pluginID, w.declarations, catalog.Types)
+	if !reflect.DeepEqual(readers, w.readers) || !maps.Equal(candidates, w.candidates) {
+		return resourcev2.NewError("RESET_REQUIRED", "Graph link declarations changed.")
 	}
 	w.revision = catalog.Revision
 	return nil
@@ -953,7 +1037,7 @@ func (w *liveWalk) run(ctx context.Context) (graphquery.LiveNeighbourhood, error
 		for i := range fronts {
 			var next []liveNode
 			if depth+1 < fronts[i].depth {
-				if next, err = w.follow(fronts[i].front, fronts[i].sign, fronts[i].seen); err != nil {
+				if next, err = w.follow(ctx, fronts[i].front, fronts[i].sign, fronts[i].seen); err != nil {
 					return graphquery.LiveNeighbourhood{}, err
 				}
 			}

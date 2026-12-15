@@ -331,15 +331,21 @@ func (c *call) reachable(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if why == access.NotPermitted {
+	if why == access.NotPermitted || why == access.NotConnected {
 		return c.refusal(ctx, why)
 	}
-	if why == access.NotConnected {
-		return c.refusal(ctx, why)
+	// What the history says of the connection a call names, that it records nothing of it included, is for the callers that may read the connection: one that may not is refused
+	// whatever else the call reaches, before the history is asked.
+	if c.primaryNotPermitted(reach) {
+		return c.refusal(ctx, access.NotPermitted)
 	}
 	info, err := c.hub.available(ctx, c.target)
 	if err != nil {
-		if c.target.Route.Connection != "" && errors.Is(err, graphhistory.ErrUnavailable) {
+		if c.recordsNothing(err) {
+			// The history holds nothing of the connection, which is no reason to name a resource of a scope the connection did not list, or to read more than a call may.
+			if why == access.Unlisted || why == access.Capped {
+				return c.refusal(ctx, why)
+			}
 			return noRecordError{words: notRecorded(c.target.Route.Connection)}
 		}
 		return c.words(ctx, err)

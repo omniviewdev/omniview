@@ -3,12 +3,15 @@ package resource
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -36,27 +39,47 @@ func ownedByName(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]res
 	}}, nil
 }
 
-// deleteReviewOf asks what the review of a deletion lists of a holder that three members name as their owner, while the sources of the connection list them as the test says.
-// No plugin resolves relationships: the provider of the test registers no resolver.
-func deleteReviewOf(t *testing.T, provider interface {
-	ResourceProvider
-	sources() *scriptedSourceProvider
-}, serve func(open scriptedSourceOpen)) deletePreview {
+// reviewOf asks what the review of a deletion says of a holder that members name as their owner, while the sources of the connection list them as the test says. No plugin
+// resolves relationships: the provider of the test registers no resolver. get is what the plugin answers each time the review reads the holder itself, by the number of the read,
+// and a plugin that answers it with the record of the holder when none is given.
+func reviewOf(
+	t *testing.T, provider *refusingMemberProvider, get func(read int, request resourcev2.GetRequest) (resourcev2.Record, error), serve func(open scriptedSourceOpen),
+) (actions.DeleteEvidence, error) {
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
+	var reads atomic.Int32
+	provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+		if get == nil {
+			return batchDeleteRecord(request), nil
+		}
+		return get(int(reads.Add(1)), request)
+	}
 	registerMockPlugin(ctrl, "p1", provider)
 	NewGraphLive(ctrl, nil)
 	peer := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
 	holder := sourceTestRecord(peer.Target, "holder", "holder-incarnation")
-	catalog, err := ctrl.Catalog(testInvocationContext(), "p1", resourcev2.CatalogRequest{Route: peer.Target.Route})
+	_, generation, ctx, release, err := ctrl.operationGeneration(testInvocationContext(), "p1", peer.Target.Route)
 	require.NoError(t, err)
-	source := actionCatalogSource{ctrl: ctrl, plugin: "p1", route: peer.Target.Route, provider: provider, admission: catalogAdmission{}}
-	record := resourcev2.Record{Reference: holder.Reference}
-	var preview deletePreview
+	defer release()
+	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: peer.Target.Route})
+	require.NoError(t, err)
+	at := slices.IndexFunc(catalog.Types, func(descriptor resourcev2.ResourceType) bool { return descriptor.Type == "native::Peer" })
+	require.GreaterOrEqual(t, at, 0)
+	descriptor := catalog.Types[at]
+	source := actionCatalogSource{ctrl: ctrl, plugin: "p1", route: peer.Target.Route, provider: provider, admission: captureCatalogAdmission(ctx, generation)}
+	request := resourcev2.MutationRequest{
+		Route: peer.Target.Route, Reference: holder.Reference, Operation: "delete", Input: resourcev2.Value{Kind: "null"}, ExpectedRevision: new("revision-holder"),
+	}
+	observation, err := deleteRelationshipObservation(ctx, source, catalog, descriptor)
+	require.NoError(t, err)
+	var (
+		evidence actions.DeleteEvidence
+		readErr  error
+	)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ctrl.readDeleteRelationships(testInvocationContext(), source, catalog, record, &preview)
+		evidence, readErr = ctrl.readDeleteEvidence(ctx, source, catalog, descriptor, request, observation)
 	}()
 	if serve != nil {
 		serve(sourceNextOpen(t, provider.sources()))
@@ -66,19 +89,16 @@ func deleteReviewOf(t *testing.T, provider interface {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the review of the deletion did not settle")
 	}
-	return preview
+	return evidence, readErr
 }
 
 func (p *refusingMemberProvider) sources() *scriptedSourceProvider {
 	return p.scriptedSourceProvider
 }
 
-func TestDeleteReviewListsWhatTheGraphOfTheHostSaysAHolderOwnsWithNoResolverRegistered(t *testing.T) {
-	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
-	provider.GetRelationshipsFunc = ownedByName
-	require.Nil(t, provider.ResolveRelationshipsFunc, "no plugin resolves what a resource owns: the host reads it from the members that name it")
-
-	preview := deleteReviewOf(t, provider, func(open scriptedSourceOpen) {
+// threeOwned lists three members that name the holder as their owner, and one that names another.
+func threeOwned(t *testing.T) func(open scriptedSourceOpen) {
+	return func(open scriptedSourceOpen) {
 		require.Equal(t, "native::Pod", open.request.Target.Type, "the members that can name a holder are listed, and nothing else")
 		observations := make([]resourcev2.SourceObservation, 0, 4)
 		for i := range 3 {
@@ -87,22 +107,91 @@ func TestDeleteReviewListsWhatTheGraphOfTheHostSaysAHolderOwnsWithNoResolverRegi
 		observations = append(observations, resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(demandRecord(t, open.request.Target, "stranger", "someone-else"))})
 		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
 		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	})
+	}
+}
 
-	require.Len(t, preview.Dependents, 3)
-	for i, dependent := range preview.Dependents {
+func TestDeleteReviewListsWhatTheGraphOfTheHostSaysAHolderOwnsWithNoResolverRegistered(t *testing.T) {
+	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
+	provider.GetRelationshipsFunc = ownedByName
+	require.Nil(t, provider.ResolveRelationshipsFunc, "no plugin resolves what a resource owns: the host reads it from the members that name it")
+
+	evidence, err := reviewOf(t, provider, nil, threeOwned(t))
+
+	require.NoError(t, err)
+	require.Len(t, evidence.Dependents, 3)
+	for i, dependent := range evidence.Dependents {
 		assert.Equal(t, fmt.Sprintf("member-%d", i), dependent.Address.ID)
 		require.NotNil(t, dependent.Incarnation)
 	}
-	assert.False(t, preview.limited, "the graph vouches for the list: every type that can hold an owner reference to the holder was read")
+	assert.Empty(t, evidence.Warnings, "the graph vouches for the list: every type that can hold an owner reference to the holder was read")
 }
 
 func TestDeleteReviewSaysItCouldNotListWhenAMemberTypeCannotBeRead(t *testing.T) {
 	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: "native::Pod"}
 	provider.GetRelationshipsFunc = ownedByName
 
-	preview := deleteReviewOf(t, provider, nil)
+	evidence, err := reviewOf(t, provider, nil, nil)
 
-	assert.Empty(t, preview.Dependents, "nothing could be listed")
-	assert.True(t, preview.limited, "and that is said with the mark of a list that could not be shown, not left as an empty list")
+	require.NoError(t, err)
+	assert.Empty(t, evidence.Dependents, "nothing could be listed")
+	assert.Equal(t, []string{deleteEvidenceLimited}, evidence.Warnings, "and that is said with the mark of a list that could not be shown, not left as an empty list")
+}
+
+// An empty review reads as a resource that takes nothing with it. Whatever stopped the host from listing what the resource owns, the plugin refusing the declarations the listing
+// is made from or not offering them, it is said: the list is not shown empty.
+func TestDeleteReviewSaysItCouldNotListWhateverStoppedTheListing(t *testing.T) {
+	for _, code := range []string{"FORBIDDEN", "UNSUPPORTED", "UNAVAILABLE"} {
+		t.Run(code, func(t *testing.T) {
+			provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
+			provider.GetRelationshipsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
+				return nil, resourcev2.NewError(code, "The plugin cannot say.")
+			}
+
+			evidence, err := reviewOf(t, provider, nil, nil)
+
+			require.NoError(t, err, "relationship discovery is optional and fails nothing")
+			assert.Empty(t, evidence.Dependents)
+			assert.Equal(t, []string{deleteEvidenceLimited}, evidence.Warnings)
+		})
+	}
+}
+
+// The review of a resource whose own record the plugin will not give is not a review of a resource with nothing to show: what the record would have said, and the listing that is
+// made for it, are missing, and the review says so.
+func TestDeleteReviewSaysItCouldNotReadWhenThePluginRefusesTheRecordOfTheResource(t *testing.T) {
+	for _, code := range []string{"FORBIDDEN", "UNSUPPORTED"} {
+		t.Run(code, func(t *testing.T) {
+			provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
+			provider.GetRelationshipsFunc = ownedByName
+			refuse := func(int, resourcev2.GetRequest) (resourcev2.Record, error) {
+				return resourcev2.Record{}, resourcev2.NewError(code, "The plugin refuses this.")
+			}
+
+			evidence, err := reviewOf(t, provider, refuse, nil)
+
+			require.NoError(t, err)
+			assert.Empty(t, evidence.Dependents)
+			assert.Equal(t, []string{deleteEvidenceLimited}, evidence.Warnings)
+		})
+	}
+}
+
+// A resource that is replaced while the graph is read has the members of its replacement listed under its name. The review reads the resource again after the listing, and a
+// resource that is not the one selected fails the review, as it fails when the first read finds it so.
+func TestDeleteReviewListsNothingOfAHolderThatWasReplacedWhileTheGraphWasRead(t *testing.T) {
+	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
+	provider.GetRelationshipsFunc = ownedByName
+	replaced := func(read int, request resourcev2.GetRequest) (resourcev2.Record, error) {
+		record := batchDeleteRecord(request)
+		if read > 1 {
+			record.Reference.Incarnation = new("replacement-incarnation")
+		}
+		return record, nil
+	}
+
+	evidence, err := reviewOf(t, provider, replaced, threeOwned(t))
+
+	require.Error(t, err)
+	assert.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
+	assert.Empty(t, evidence.Dependents, "the members of the replacement are not listed as the dependents of the resource that was selected")
 }
