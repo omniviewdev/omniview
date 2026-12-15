@@ -148,13 +148,10 @@ jobs:
           HOST_MODFILE="$(GOWORK=off GOFLAGS= go run ./scripts/hostmod/main.go --root "$PWD" --sdk-source "$SDK_SOURCE")"
           printf 'GO_MODFILE=%s\n' "$HOST_MODFILE" >> "$GITHUB_ENV"
 
-      - name: Install Wails v3
-        shell: bash
-        run: GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh
-
+      # Task runs the Wails version from go.mod. Share setup-go's cache with that invocation.
       - name: Build frontend
         shell: bash
-        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production'
+        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production' GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)"
 
       - name: Prepare updater public keys
         shell: bash
@@ -197,7 +194,7 @@ jobs:
 
       - name: Create macOS .app bundle
         run: |
-          task common:generate:icons
+          task common:generate:icons GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)"
           mkdir -p bin/Omniview.app/Contents/MacOS
           mkdir -p bin/Omniview.app/Contents/Resources
           cp build/darwin/icons.icns bin/Omniview.app/Contents/Resources/
@@ -370,11 +367,8 @@ jobs:
 
       - *prepare-host
 
-      - name: Install Wails v3
-        run: GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh
-
       - name: Build frontend
-        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production'
+        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production' GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)"
 
       - name: Prepare updater public keys
         shell: bash
@@ -455,13 +449,10 @@ jobs:
 
       - *prepare-host
 
-      - name: Install Wails v3
-        shell: bash
-        run: GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh
-
+      # Task runs the Wails version from go.mod. Share setup-go's cache with that invocation.
       - name: Build frontend
         shell: bash
-        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production'
+        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production' GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)"
 
       - name: Prepare updater public keys
         shell: bash

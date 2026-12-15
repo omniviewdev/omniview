@@ -16,20 +16,25 @@ tasks:
     cmds:
       - GOWORK=off GOFLAGS= pnpm install --frozen-lockfile
 
+  prepare:frontend:
+    internal: true
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - task: install:frontend:deps
+      - '[ "${OMNIVIEW_UI:-current}" != "next" ] || pnpm --filter @omniviewdev/kit run build'
+
   build:frontend:
     label: build:frontend (DEV={{.DEV}})
     summary: Build the frontend project
     dir: "{{.ROOT_DIR}}"
+    # Kit has no dependency on host bindings. Only the app needs both outputs.
     deps:
-      - task: install:frontend:deps
+      - task: prepare:frontend
       - task: generate:bindings
         vars:
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
     cmds:
-      # The new tree consumes the kit as a built package, and no release workflow runs `task packages` before this task.
-      # Stable and nightly (OMNIVIEW_UI unset or `current`) never build it.
-      - '[ "${OMNIVIEW_UI:-current}" != "next" ] || pnpm --filter @omniviewdev/kit run build'
       - GOWORK=off GOFLAGS= pnpm run {{.BUILD_COMMAND}}
     env:
       PRODUCTION: '{{if eq .DEV "true"}}false{{else}}true{{end}}'

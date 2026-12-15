@@ -65,17 +65,13 @@ jobs:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Install Wails v3
-        shell: bash
-        run: GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh
-
       - name: Build workspace packages
         shell: bash
         run: task packages
 
       - name: Build frontend
         shell: bash
-        run: task common:build:frontend
+        run: task common:build:frontend GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)"
 
       - name: Build Omniview (universal)
         shell: bash
@@ -85,7 +81,7 @@ jobs:
           CGO_LDFLAGS: -mmacosx-version-min=13.0
           MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: |
-          HOST_MODFILE="$(task --silent host:prepare)"
+          HOST_MODFILE="$(task --silent host:prepare GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)")"
           bash build/darwin/build-universal.sh bin/Omniview -modfile="$HOST_MODFILE" -tags production -trimpath -buildvcs=false \
             -ldflags "-w -s \
               -X github.com/omniviewdev/omniview/internal/version.Version=0.0.0-main.${GITHUB_RUN_NUMBER} \
