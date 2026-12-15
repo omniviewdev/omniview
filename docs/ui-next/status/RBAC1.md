@@ -8,7 +8,7 @@
 ## Result
 
 - Foundation plugin PR (merged): https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/403 as `3d2b0312` (`KindDetail.useSections`, a hook a kind's page runs to add Overview sections from its backend; NetworkOverview's Service and NetworkPolicy sections use it too).
-- Plugin PR: PLUGIN_PR_PLACEHOLDER
+- Plugin PR (merged, base `feature/ui-next`): https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/405 as `5c552825`. The pin `KUBERNETES_PLUGIN_REF` is not bumped here (the lead bumps once).
 - Screenshots (1440x900, Chromium through Playwright, browser server mode, real host with a kind v1.34 cluster): `docs/ui-next/status/RBAC1-assets/before/` and `after/`. The bindings had no page before: their `before` shots are the list, where a binding's name is plain text.
 - Cluster: the namespace `rbac-demo` and the cluster-scoped `rbac-demo-*` ClusterRoles and ClusterRoleBinding of the kind cluster `kind-kind` were seeded for the shots (`/tmp/rbac-run/fixtures/rbac.yaml`) and are deleted at the end; both throwaway hosts were started by `/tmp/rbac-run/start.sh` and stopped by their recorded pids.
 
@@ -38,7 +38,7 @@ Every state is said in words and never as a zero: `Reading access`, `Not allowed
 
 ## Checks run
 
-PLACEHOLDER_CHECKS
+Plugin UI (`ui/`): `tsc --noEmit` clean; `eslint src` 0 errors (19 warnings, none in a file of this change); `vitest run`: 283 files, 8,120 tests green (new: the rules matrix, the aggregation card, the binding pages, the cards' words, the hook that asks again on a newer revision, the decoders of both answers, the generic view's matrix, count and action, `useSections`); `vite build` and `check-bundle`: ok. Go: `go vet ./pkg/...` clean, `go test -short ./pkg/plugin/resource/...` green, and the race run of CI green on the second attempt (the first failed in `pkg/plugin/logs` `TestAReselectedSourceOfASinceSessionIsResumedWithItsOwnBounds`, which this change does not touch). New Go tests: a Role's bindings (own namespace, same-named Role elsewhere, ClusterRole of the same name), a ClusterRole's bindings (cluster and every namespace), 25 subjects of 40, a forbidden list as an issue and never an empty answer, a stale record reads no binding, a read that crosses a change is made again (twice) then asks to start again, the scope is never widened, and `via` (account, user name, group; the most direct one). The plugin PR's CI (Go lint, build and vet, race tests, UI checks) green. Real host: browser server mode, macOS arm64, `OMNIVIEW_UI=next` host with the history provider linked, kind v1.34 cluster, load average 9 to 15 (shared machine). Host guard `TestNoTrackedFileNamesTheHistoryProviderOrHoldsTheFileOfItsLink`: ok on this file.
 
 ## Not verified
 
