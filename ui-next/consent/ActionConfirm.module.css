@@ -171,6 +171,19 @@
     margin: 0;
   }
 
+  /* What a check wrote can be as long as the check says: each quotation and the evidence scroll in a box of their own, so that what the host says about the change stays where the window is. */
+  .quote,
+  .evidence {
+    max-block-size: calc(var(--ov-lh-16) * 5);
+    overflow-y: auto;
+  }
+
+  .quote:focus-visible,
+  .evidence:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
   /* Quoted data, as the kit draws a quotation: on the inline fill, behind a rule. A check's sentence is never mistaken for the page's own. */
   .quote {
     margin: 0;

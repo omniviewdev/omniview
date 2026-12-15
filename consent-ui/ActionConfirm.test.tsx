@@ -16,6 +16,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   Reflect.deleteProperty(document, 'fonts');
+  vi.useRealTimers();
 });
 
 const challenge = 'private-answer-challenge';
@@ -69,9 +70,22 @@ const findPrompt = async () => screen.findByRole('alertdialog');
 const focused = async (control: HTMLElement) => waitFor(() => {
   expect(control).toHaveFocus();
 });
+// The command that approves is armed 500 ms after the page is first drawn. A test that presses it runs on a fake clock from before the page is rendered, and lets that moment pass once the page is up. Only `setTimeout` is
+// faked, because Testing Library polls by interval; it drains its own waits through `jest.advanceTimersByTime` when it finds fake timers, and user-event is told not to wait on the clock.
+const ARMING_MS = 500;
+const fakeClock = () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+};
+
+const armed = async () => act(async () => {
+  vi.advanceTimersByTime(ARMING_MS);
+});
+
+const person = () => userEvent.setup({ delay: null });
 async function findDialog() {
   const prompt = await findPrompt();
-  await userEvent.setup().click(within(prompt).getByRole('button', { name: 'Details' }));
+  await person().click(within(prompt).getByRole('button', { name: 'Details' }));
   return prompt;
 }
 
@@ -189,8 +203,8 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
       } satisfies ActionConfirmProps['request'];
       privateChannel(Response.json({ request: credentialCopy, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
-      // The legacy page always starts on denial. The next one starts on the primary for a person's own write.
-      await focused(within(await find()).getByRole('button', { name: flavour === 'next' ? 'Allow' : denyLabel }));
+      // Both pages start on denial.
+      await focused(within(await find()).getByRole('button', { name: denyLabel }));
       const prompt = within(await open());
       const stage = prompt.getByText('Approval stage').nextElementSibling;
       expect(stage).toHaveTextContent('Copy bearer credential to clipboard');
@@ -209,12 +223,14 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
     });
 
     it('requires the explicit approval control and submits at most one answer', async () => {
+      fakeClock();
       const fetch = privateChannel(Response.json({
-        request: { ...request, kind: 'window', sessionID: 'human-window', label: 'Restart Pods' },
+        request: { ...request, kind: 'window', sessionID: 'human-window', label: 'Restart Pods', effect: 'write' },
         challenge,
       }));
       render(<ConsentPage Confirm={Confirm} />);
       const prompt = within(await open());
+      await armed();
       expect(prompt.getByText('You (IDE window, including its plugins)')).toBeVisible();
       expect(prompt.getByText('human-window')).toBeVisible();
       const allow = prompt.getByRole('button', { name: allowLabel });
@@ -300,6 +316,7 @@ function batchArguments(targets: readonly unknown[]) {
 }
 
 it('shows all 50 pinned batch targets and exact common input in one native approval', async () => {
+  fakeClock();
   const argumentsJSON = batchArguments(batchTargets);
   const fetch = privateChannel(Response.json({ request: { ...nativeBatch, argumentsJSON }, challenge }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
@@ -317,7 +334,11 @@ it('shows all 50 pinned batch targets and exact common input in one native appro
   expect(targets[49]).toHaveTextContent('incarnation-50');
   expect(dialog.queryByText('Expected revision')).toBeNull();
   expect(dialog.getByLabelText('Parameters')).toHaveTextContent(batchInput);
-  await userEvent.setup().click(dialog.getByRole('button', { name: 'Allow' }));
+  const user = person();
+  await armed();
+  // A destructive question that names no subject asks for a word of the host's own.
+  await user.type(dialog.getByRole('textbox', { name: 'Type delete to confirm' }), 'delete');
+  await user.click(dialog.getByRole('button', { name: 'Allow' }));
   await screen.findByText('Decision sent.');
   expectDecision(fetch, true);
 });
@@ -620,6 +641,7 @@ it('shows the native command identity and exact parameters without disclosing op
 });
 
 it('can approve an exact command from a context without a connection or display label', async () => {
+  fakeClock();
   const fetch = privateChannel(Response.json({
     challenge,
     request: {
@@ -632,7 +654,8 @@ it('can approve an exact command from a context without a connection or display 
 
   const dialog = within(await findDialog());
   expect(dialog.queryByText('Context label')).toBeNull();
-  await userEvent.setup().click(dialog.getByRole('button', { name: `Purge ${inert}⟦U+202E⟧` }));
+  await armed();
+  await person().click(dialog.getByRole('button', { name: `Purge ${inert}⟦U+202E⟧` }));
   await screen.findByText('Decision sent.');
   expectDecision(fetch, true);
 });
@@ -718,16 +741,8 @@ describe('next consent window', () => {
     expect(destructive.getByRole('button', { name: 'Cancel' })).toHaveAttribute('data-ov-tone', 'neutral');
   });
 
-  it('starts on the primary command for a person, so Enter approves', async () => {
-    const { fetch, prompt } = await show();
-    await focused(prompt.getByRole('button', { name: 'Restart Pods' }));
-    await userEvent.setup().keyboard('{Enter}');
-    await screen.findByText('Decision sent.');
-    expectDecision(fetch, true);
-  });
-
-  it('starts on Cancel for an agent or a destructive request, so Enter denies', async () => {
-    for (const overrides of [{ kind: 'agent' }, { effect: 'destructive' }] as const) {
+  it('starts every question on Cancel, so that Enter is the safe answer', async () => {
+    for (const overrides of [{}, { kind: 'agent' }] as const) {
       const { fetch, prompt } = await show(overrides);
       await focused(prompt.getByRole('button', { name: 'Cancel' }));
       await userEvent.setup().keyboard('{Enter}');
@@ -735,6 +750,50 @@ describe('next consent window', () => {
       expectDecision(fetch, false);
       cleanup();
     }
+  });
+
+  it('asks for the word delete before it takes a destructive request that names no subject, as an agent’s names none', async () => {
+    for (const overrides of [{ effect: 'destructive' }, { kind: 'agent', effect: 'destructive' }] as const) {
+      const { fetch, prompt } = await show({ ...overrides, label: 'ok' });
+      const field = prompt.getByRole('textbox', { name: 'Type delete to confirm' });
+      await focused(field);
+      await userEvent.setup().keyboard('{Enter}');
+      expect(exchange(fetch)).toHaveLength(1);
+      await userEvent.setup().keyboard('{Escape}');
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, false);
+      cleanup();
+    }
+  });
+
+  it('keeps the command off for 500 ms after the page is first drawn, and then lets it be pressed', async () => {
+    fakeClock();
+    const { fetch, prompt } = await show();
+    const allow = prompt.getByRole('button', { name: 'Restart Pods' });
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    expect(allow).toHaveAccessibleDescription('Wait a moment to enable Restart Pods');
+    await person().click(allow);
+    act(() => {
+      vi.advanceTimersByTime(ARMING_MS - 1);
+    });
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await person().click(allow);
+    expect(exchange(fetch)).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(allow).not.toHaveAttribute('aria-disabled');
+    await person().click(allow);
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
+
+  it('never keeps Cancel off, nor Escape', async () => {
+    fakeClock();
+    const { fetch, prompt } = await show();
+    await person().click(prompt.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, false);
   });
 
   it('says an external agent asked', async () => {
@@ -827,8 +886,10 @@ describe('a question with none of the new members', () => {
           div class="FormActions-module_root" data-ov-part="actions" role="group"
             button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
               "Cancel"
-            button class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
-              "Restart Pods""
+            button aria-describedby="id-4" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
+              "Restart Pods"
+              span hidden="" id="id-4"
+                "Wait a moment to enable Restart Pods""
     `);
   });
 
@@ -938,11 +999,18 @@ describe('a question with none of the new members', () => {
                       bdi
                         "Sample connection"
         footer class="_footer"
+          div class="_typed"
+            div class="Field-module_root" data-ov-layout="stacked"
+              label class="Field-module_label" data-ov-part="label" for="id-5" id="id-6"
+                "Type delete to confirm"
+              input autocapitalize="off" autocomplete="off" class="control-module_face TextInput-module_input" data-ov-mono="true" data-ov-width="fill" id="id-5" spellcheck="false" type="text" value=""
           div class="FormActions-module_root" data-ov-part="actions" role="group"
             button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
               "Cancel"
-            button class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
-              "Allow""
+            button aria-describedby="id-7" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
+              "Allow"
+              span hidden="" id="id-7"
+                "Wait a moment to enable Allow""
     `);
   });
 
@@ -1165,16 +1233,24 @@ describe('the next window for a question that names its subject', () => {
 });
 
 describe('the next window for a destructive request that names its subject', () => {
-  async function typing(wire: Record<string, unknown> = removal) {
+  // The page is up and its command armed, unless the test says it wants to see the moment before.
+  async function typing(wire: Record<string, unknown> = removal, settle = true) {
+    fakeClock();
     const shown = await showWire(wire);
-    const user = userEvent.setup();
-    return { ...shown, user, field: shown.prompt.getByRole('textbox'), allow: shown.prompt.getByRole('button', { name: 'Delete' }) };
+    if (settle) {
+      await armed();
+    }
+
+    return { ...shown, user: person(), field: shown.prompt.getByRole('textbox'), allow: shown.prompt.getByRole('button', { name: 'Delete' }) };
   }
 
   it('keeps the command off until the name is typed, and says why', async () => {
-    const { prompt, field, allow, user, fetch } = await typing();
+    const { prompt, field, allow, user, fetch } = await typing(removal, false);
     expect(field).toHaveAccessibleName('Type grafana to confirm');
     expect(allow).toHaveAttribute('aria-disabled', 'true');
+    // The command is not armed yet, and says so; once it is, it says what is left to do.
+    expect(allow).toHaveAccessibleDescription('Wait a moment to enable Delete');
+    await armed();
     expect(allow).toHaveAccessibleDescription('Type grafana to enable Delete');
     expect(prompt.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute('aria-disabled');
 
@@ -1304,13 +1380,13 @@ describe('the next window for a destructive request that names its subject', () 
     expect(field).toHaveAccessibleName('Type delete to confirm');
   });
 
-  it('asks for the name as it is drawn, so that what a person reads is what they type', async () => {
+  it('asks for the host’s word, and not the name, when the name has a character that the page can only mark', async () => {
     const { field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name: 'a\u202Eb' } });
-    expect(field).toHaveAccessibleName('Type a⟦U+202E⟧b to confirm');
-    await user.type(field, 'a\u202Eb');
+    expect(field).toHaveAccessibleName('Type delete to confirm');
+    await user.type(field, 'a⟦U+202E⟧b');
     expect(allow).toHaveAttribute('aria-disabled', 'true');
     await user.clear(field);
-    await user.type(field, 'a⟦U+202E⟧b');
+    await user.type(field, 'delete');
     expect(allow).not.toHaveAttribute('aria-disabled');
   });
 
@@ -1323,14 +1399,34 @@ describe('the next window for a destructive request that names its subject', () 
   it('asks for nothing when the request is not destructive', async () => {
     const { prompt } = await showWire(fixRun);
     expect(prompt.queryByRole('textbox')).toBeNull();
-    expect(prompt.getByRole('button', { name: 'Scale up' })).not.toHaveAttribute('aria-disabled');
+    // Nothing is to be typed: the command is held only for the moment before it is armed.
+    expect(prompt.getByRole('button', { name: 'Scale up' })).toHaveAccessibleDescription('Wait a moment to enable Scale up');
   });
 
-  it('asks for nothing when the host names no subject, as it always has not', async () => {
-    const { prompt } = await showWire({ ...removal, subject: undefined });
-    expect(prompt.queryByRole('textbox')).toBeNull();
-    await focused(prompt.getByRole('button', { name: 'Cancel' }));
-    expect(prompt.getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-disabled');
+  it('asks for the host’s word delete when the host names no subject', async () => {
+    const { field, allow, user } = await typing({ ...removal, subject: undefined });
+    expect(field).toHaveAccessibleName('Type delete to confirm');
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await user.type(field, 'delete');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('never asks for a word that a plugin wrote, whatever the label of its command', async () => {
+    const batch = {
+      ...nativeDelete, label: 'ok', subject: { name: '2 resources of Widget', kind: 'Widget', meta: 'connection-42' },
+      argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]),
+    };
+    const wires = [
+      batch,
+      { ...removal, label: 'ok', subject: undefined },
+      { ...removal, label: 'ok', subject: { ...removal.subject, name: 'n'.repeat(101) } },
+      { ...removal, label: 'ok', subject: { ...removal.subject, name: 'a\u202Eb' } },
+    ];
+    for (const wire of wires) {
+      const { prompt } = await showWire(wire);
+      expect(prompt.getByRole('textbox')).toHaveAccessibleName('Type delete to confirm');
+      cleanup();
+    }
   });
 });
 
@@ -1351,6 +1447,31 @@ describe('the next window for a fix that says why', () => {
     expect(follows(why.getByRole('heading', { level: 2 }), prompt.getByRole('button', { name: 'Details' }))).toBe(true);
     expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
     expect(prompt.queryByText('Approval stage')).toBeNull();
+  });
+
+  it('puts the changes first, ahead of everything the check wrote, and boxes each long text', async () => {
+    const evidence = Array.from({ length: 16 }, (_, index) => ({ label: `Label ${String(index)}`, value: 'e'.repeat(512) }));
+    const context = { ...fixRun.context, checkTitle: 't'.repeat(256), message: 'm'.repeat(4096), verification: 'v'.repeat(4096), evidence };
+    const { prompt } = await showWire({ ...fixRun, context });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    const changes = why.getByRole('heading', { level: 3, name: 'Changes (5)' });
+    // The changes, with the mark, come before every word of the check.
+    expect(follows(why.getByRole('heading', { level: 2 }), changes)).toBe(true);
+    expect(follows(changes, why.getByText('Previewed'))).toBe(true);
+    expect(follows(why.getByRole('list', { name: 'Changes' }), why.getByText('Check', { selector: 'dt' }))).toBe(true);
+    for (const later of ['Finding', 'Evidence', 'Verification']) {
+      expect(follows(why.getByText('Check', { selector: 'dt' }), why.getByText(later, { selector: 'dt' }))).toBe(true);
+    }
+
+    // Each long text scrolls in a box of its own that a keyboard can reach. The commands are in the footer, and the changes are in the scroller, which no check can make taller than the window.
+    for (const name of ['Check title', 'Finding', 'Evidence rows', 'Verification']) {
+      expect(why.getByLabelText(name)).toHaveAttribute('tabindex', '0');
+    }
+
+    expect(prompt.getByRole('button', { name: 'Scale up' }).closest('footer')).not.toBeNull();
+    expect(prompt.getByRole('button', { name: 'Cancel' }).closest('footer')).not.toBeNull();
+    expect(changes.closest('footer')).toBeNull();
+    expect(changes.closest('header')).toBeNull();
   });
 
   it('lists each change by its op, its path and its two values, and counts those it was not shown', async () => {
@@ -1441,9 +1562,9 @@ describe('the next window for a fix that says why', () => {
     expect(prompt.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('keeps the person’s own write, which is no fix, on the command', async () => {
+  it('starts the person’s own write, which is no fix, on Cancel as well', async () => {
     const { prompt } = await showWire({ ...fixRun, origin: undefined, context: undefined });
-    await focused(prompt.getByRole('button', { name: 'Scale up' }));
+    await focused(prompt.getByRole('button', { name: 'Cancel' }));
   });
 
   it('reports the height of everything the scroller holds, from the section to the details', async () => {
@@ -1546,13 +1667,13 @@ describe('the next window for text from a check, a plugin or a cluster', () => {
     const { prompt } = await showWire({
       ...fixRun, context: { ...fixRun.context, message: 'Allow', checkTitle: 'Cancel', verification: 'Why', evidence: [{ label: 'Details', value: 'Allow' }] },
     });
-    expect(prompt.getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Cancel', 'Scale up']);
+    expect(prompt.getAllByRole('button').map(button => (button.textContent ?? '').replace(/Wait a moment to enable.*$/, ''))).toEqual(['Details', 'Cancel', 'Scale up']);
     expect(prompt.getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Scale Deployment grafana?', 'Why', 'Changes (5)', 'Details']);
     // What a check wrote is inside its quote or its evidence row, and nowhere else.
     expect(within(prompt.getByRole('region', { name: 'Why' })).getAllByText('Allow').map(element => element.closest('blockquote, dd') !== null)).toEqual([true, true]);
   });
 
-  it('escapes the name that a person is asked to type, in its label, its description and its field', async () => {
+  it('asks for a word of the host’s where the name cannot be typed, and draws nothing of it unescaped', async () => {
     const { prompt } = await showWire(hostile);
     const field = prompt.getByRole('textbox');
     expect(hiddenIn(document.body)).toEqual([]);

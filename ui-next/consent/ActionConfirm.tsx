@@ -11,6 +11,10 @@ const MESSAGE_LIMIT = 300;
 const NAME_LIMIT = 100;
 const KIND_LIMIT = 48;
 const META_LIMIT = 72;
+// The command that approves does nothing for this long after the page is first drawn: an Enter or a click that was already on its way when the window appeared lands on a command that is not armed yet.
+const ARMING_MS = 500;
+// What a person types when the page has no name of the subject to ask for. It is the host's own word, by the effect, and never one that a plugin wrote.
+const hostVerb = (effect: string) => (effect === 'destructive' ? 'delete' : 'confirm');
 
 type Cut = { readonly text: string; readonly hidden: number };
 
@@ -28,9 +32,9 @@ function Cutoff({ hidden }: { readonly hidden: number }) {
   return hidden === 0 ? null : <Text variant="caption" tone="muted" data-cut="">{`…${String(hidden)} more characters`}</Text>;
 }
 
-/** Text from a check, a plugin or a cluster, drawn as quoted data: escaped, and set apart from the words of the host. */
-function Quote({ text }: { readonly text: string }) {
-  return <blockquote className={styles.quote}><bdi>{visibleText(text)}</bdi></blockquote>;
+/** Text from a check, a plugin or a cluster, drawn as quoted data: escaped, and set apart from the words of the host. It scrolls in a box of its own when it is long, and the box is a Tab stop, so that a keyboard can read the rest. */
+function Quote({ text, label }: { readonly text: string; readonly label: string }) {
+  return <blockquote className={styles.quote} tabIndex={0} aria-label={label}><bdi>{visibleText(text)}</bdi></blockquote>;
 }
 
 const opWord = { add: 'Add', replace: 'Replace', remove: 'Remove' } as const;
@@ -60,8 +64,9 @@ function ChangeItem({ change: { path, op, before, after } }: { readonly change: 
   );
 }
 
-// Why a fix or a rollback runs, and what it will change. It is a named section of its own, so that what else a question has to say beside this has a place next to it. Every string here is
-// from a check or a plugin: it is quoted, never the page's own words. A mark says whether the changes were previewed, and the words of the page do not say it again.
+// Why a fix or a rollback runs, and what it will change. It is a named section of its own, so that what else a question has to say beside this has a place next to it. The changes come first: they are
+// the host's own preview, and they are what the check's sentences, which follow, must not push out of the window. Every string of the check is quoted, never the page's own words, and each long
+// one scrolls in a box of its own. A mark says whether the changes were previewed, and the words of the page do not say it again.
 function Why({ context }: { readonly context: RunContext }) {
   const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
@@ -69,36 +74,6 @@ function Why({ context }: { readonly context: RunContext }) {
   return (
     <section className={styles.why} aria-label="Why">
       <Text as="h2" variant="title">Why</Text>
-      <dl className={styles.facts}>
-        {(hasTitle || hasID) && <>
-          <dt>Check</dt>
-          <dd>
-            {hasTitle && <Quote text={checkTitle} />}
-            {hasID && <Text variant="caption" tone="muted"><bdi>{visibleText(checkID)}</bdi></Text>}
-          </dd>
-        </>}
-        {message && <>
-          <dt>Finding</dt>
-          <dd><Quote text={message} /></dd>
-        </>}
-        {evidence.length > 0 && <>
-          <dt>Evidence</dt>
-          <dd>
-            <dl className={styles.evidence}>
-              {evidence.map(({ label, value }, index) => (
-                <Fragment key={index}>
-                  <dt><bdi>{visibleText(label)}</bdi></dt>
-                  <dd><bdi>{visibleText(value)}</bdi></dd>
-                </Fragment>
-              ))}
-            </dl>
-          </dd>
-        </>}
-        {verification && <>
-          <dt>Verification</dt>
-          <dd><Quote text={verification} /></dd>
-        </>}
-      </dl>
       <div className={styles.changes}>
         <div className={styles.changesHead}>
           <Text as="h3" variant="title">{previewedAt === undefined ? 'Changes' : `Changes (${String(changes.length + omittedChanges)})`}</Text>
@@ -114,6 +89,36 @@ function Why({ context }: { readonly context: RunContext }) {
         </ol>}
         {omittedChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more not shown`}</Text>}
       </div>
+      <dl className={styles.facts}>
+        {(hasTitle || hasID) && <>
+          <dt>Check</dt>
+          <dd>
+            {hasTitle && <Quote text={checkTitle} label="Check title" />}
+            {hasID && <Text variant="caption" tone="muted"><bdi>{visibleText(checkID)}</bdi></Text>}
+          </dd>
+        </>}
+        {message && <>
+          <dt>Finding</dt>
+          <dd><Quote text={message} label="Finding" /></dd>
+        </>}
+        {evidence.length > 0 && <>
+          <dt>Evidence</dt>
+          <dd>
+            <dl className={styles.evidence} tabIndex={0} aria-label="Evidence rows">
+              {evidence.map(({ label, value }, index) => (
+                <Fragment key={index}>
+                  <dt><bdi>{visibleText(label)}</bdi></dt>
+                  <dd><bdi>{visibleText(value)}</bdi></dd>
+                </Fragment>
+              ))}
+            </dl>
+          </dd>
+        </>}
+        {verification && <>
+          <dt>Verification</dt>
+          <dd><Quote text={verification} label="Verification" /></dd>
+        </>}
+      </dl>
     </section>
   );
 }
@@ -171,6 +176,17 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     };
   }, [onDecision]);
 
+  // The command that approves is armed once, a moment after the page is first drawn.
+  const [isArmed, setArmed] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setArmed(true);
+    }, ARMING_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
+
   const { subject, origin, context } = request;
   const isExplained = subject !== undefined || origin !== undefined || context !== undefined;
   // A question the host explains is cut where it is long. One that it does not is drawn as it always was.
@@ -183,19 +199,17 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const confirmLabel = visibleText((request.label ?? '').trim()) || CONSENT_ALLOW;
   const isDestructive = request.effect === 'destructive';
   const isAgent = request.kind === 'agent';
-  const isFix = origin !== undefined || context !== undefined;
 
   const named = subject === undefined ? undefined : cut(subject.name, NAME_LIMIT);
   // The kind and the connection are cut apart, so that a long kind never takes the place of the connection: which connection it is on is the part of the line that is asked for.
   const kind = subject === undefined ? undefined : cut(subject.kind, KIND_LIMIT);
   const meta = subject === undefined ? undefined : cut(subject.meta, META_LIMIT);
   const kindLine = kind === undefined || meta === undefined ? '' : [kind.text, meta.text].filter(part => part !== '').join(' · ');
-  // What a person types before a destructive request can be approved: the subject's name, as the page draws it, so that what is read is what is typed. A batch has no one name, and a name the
-  // page cuts is not one a person can read whole: for these the phrase is the verb of the command ("delete").
+  // What a person types before a destructive request can be approved: the name of its one subject, when the page draws that name whole and as it is, with no marker for a hidden character, so that what is read is what is
+  // typed. Otherwise it is a word of the host's own, never one that a plugin wrote: a batch has no one name, a name that is cut or marked cannot be typed, and a question with no subject (an agent's) has none to ask for.
   const isBatch = 'details' in request && request.details.kind === 'batch' && request.details.targets.length > 1;
-  const subjectName = named === undefined ? '' : visibleText(named.text).trim();
-  const phrase = !isDestructive || named === undefined ? undefined
-    : isBatch || named.hidden > 0 || subjectName === '' ? confirmLabel.toLowerCase() : subjectName;
+  const name = named === undefined || named.hidden > 0 || visibleText(named.text) !== named.text ? '' : named.text.trim();
+  const phrase = !isDestructive ? undefined : !isBatch && name !== '' ? name : hostVerb(request.effect);
   const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
 
   return (
@@ -246,17 +260,17 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           } }}
           primary={{
             label: confirmLabel,
-            // The command does nothing until the phrase is typed, whatever the kit's own guard does, and Enter in the field is not a way to press it.
+            // The command does nothing until it is armed and the phrase is typed, whatever the kit's own guard does, and Enter in the field is not a way to press it.
             onSelect: () => {
-              if (isTyped) {
+              if (isArmed && isTyped) {
                 onDecision(true);
               }
             },
-            disabledReason: isTyped ? undefined : `Type ${phrase ?? ''} to enable ${confirmLabel}`,
+            disabledReason: !isArmed ? `Wait a moment to enable ${confirmLabel}` : isTyped ? undefined : `Type ${phrase ?? ''} to enable ${confirmLabel}`,
           }}
           tone={isDestructive ? 'danger' : 'neutral'}
-          // A person's own click may be answered with Enter. An agent's request, a fix and a destructive one start on the safe answer, and where a name is to be typed the focus starts on its field.
-          autoFocus={phrase !== undefined ? undefined : isAgent || isDestructive || isFix ? 'cancel' : 'primary'}
+          // Every question starts on the safe answer, and where a phrase is to be typed the focus starts on its field.
+          autoFocus={phrase === undefined ? 'cancel' : undefined}
         />
       </footer>
     </div>
