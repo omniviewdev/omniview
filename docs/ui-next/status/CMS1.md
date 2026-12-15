@@ -11,6 +11,8 @@
 
 - 2026-12-14: finished the tests of the page source hook and of `useDiagnostics`, the README section and the Go CI set; built the plugin and the host; seeded `cms1-demo` on kind-kind; shots in browser server mode and in the native app (the Reveal confirmation cannot be approved in server mode); opened plugin PR #402. Next: host docs PR, merge the plugin PR, pin bump and the Pods check.
 
+- 2026-12-14: plugin PR #402 merged (squash `8c425cbd7193ed793ab0ff9d9b84d592eff52ea3`, CI green: Go build and vet, Go lint, Go test (race), UI checks; the first UI run failed on a copy-confirmation timer that outlived its card, fixed in the PR with a test). Pin PR #1172 bumps `KUBERNETES_PLUGIN_REF` to it (`pin.mjs` ok) and supersedes #1168; the "UI next Pods cluster check" run on that branch (49442357571) succeeded.
+
 ## Findings that changed the plan
 
 - **The plugin does not hold a Secret's values.** The brief said that if the person can read the Secret the plugin already has the data. It does not, by design (SEC1, `resourcers/projection.go`): every read (list, Get, live source, result of a mutation) sends each key's NAME and SIZE and nothing else. The one way to a value is `kubernetes.secret-value.v1` (one key, one press, a confirmation by the host). The Data tab of a Secret therefore reveals key by key through that action, never decodes anything it was not handed, and edits only the keys the person opened.
@@ -81,7 +83,8 @@ Also checked: the saved write landed (`kubectl` read after Save), and the confli
 
 - Download in the native window (the icon is disabled by design, catalog item 4); Edit of a Secret key after Reveal, and the Secret review, in the native window (the browser run covers the blind replace only); Reveal of the TLS and dockerconfig keys.
 - Windows and Linux; WebKit in browser mode (Chromium was used); Firefox.
-- The Pods cluster check on the pin bump: see the log.
+- The Data tab itself in the Pods cluster check: that check does not open it.
+- CodeRabbit: skipped on the plugin PR (auto review is off for a base other than the default branch), did not answer the `@coderabbitai review` request in 10 minutes (0 reviews, 0 comments), and was rate limited on this PR.
 - The certificate viewer link (catalog item 6): no viewer exists.
 
 ## Dev tools
