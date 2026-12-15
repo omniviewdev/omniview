@@ -78,7 +78,7 @@ describe('benchmark schema fixture through the current resource client', () => {
 describe('benchmark source view fixture', () => {
   const open = () => {
     const handler = native.handlers.get('resource/servicewrapper.OpenSourceView') as
-      (plugin: string, view: unknown) => { viewId: string; topic: string };
+      (plugin: string, view: unknown) => { viewId: string };
     return handler('kubernetes', { targetId: 'bench', target: { type: 'k8s:/pods', route: { connection: 'bench' }, scope: [] }, updates: 'none' });
   };
 
@@ -88,6 +88,5 @@ describe('benchmark source view fixture', () => {
     servePods(makePods(1));
     const opened = [...earlier, open(), open()];
     expect(new Set(opened.map(view => view.viewId)).size).toBe(opened.length);
-    expect(new Set(opened.map(view => view.topic)).size).toBe(opened.length);
   });
 });

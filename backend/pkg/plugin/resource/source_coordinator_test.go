@@ -373,7 +373,7 @@ func TestSourceCoordinatorSyncWaitsForSnapshotBoundary(t *testing.T) {
 		return err == nil && states.Types[target.Target.Type].State == "snapshotting"
 	}, 5*time.Second, time.Millisecond)
 	require.Never(t, func() bool {
-		for _, emitted := range events.EventsWithKey(view.Topic) {
+		for _, emitted := range events.EventsWithKey(view.ViewID) {
 			if len(emitted.Data) == 1 {
 				if event, ok := emitted.Data[0].(HostSourceViewEvent); ok && event.Kind == "snapshotEnd" {
 					return true
@@ -383,10 +383,10 @@ func TestSourceCoordinatorSyncWaitsForSnapshotBoundary(t *testing.T) {
 		return false
 	}, 100*time.Millisecond, time.Millisecond, "view must not complete before the source boundary")
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+	snapshot := waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
 		return event.Kind == "snapshot" && len(event.Records) == 1
 	})
-	end := waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+	end := waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
 	require.Equal(t, record, snapshot.Records[0].Record)
@@ -414,7 +414,7 @@ func TestSourceCoordinatorSnapshotAndRemove(t *testing.T) {
 	require.Error(t, err, "staged records must not authorize observed identity")
 	require.Nil(t, guard)
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 	})
 	guard, err = ctrl.GuardObservedReference(testInvocationContext(), "metric.Query", "p1", target.Target.Route, record.Reference)
@@ -427,7 +427,7 @@ func TestSourceCoordinatorSnapshotAndRemove(t *testing.T) {
 	updated := record
 	updated.Body.Map = map[string]resourcev2.Value{"name": {Kind: "string", String: "changed"}}
 	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(updated)}}}}})
-	change := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
+	change := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 	require.Equal(t, updated, change.Upserts[0].Record)
 	require.NoError(t, guard(testInvocationContext()), "old incarnation removal must not retire the current observed identity")
 	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
@@ -442,7 +442,7 @@ func TestSourceCoordinatorRefreshRetirement(t *testing.T) {
 			record := sourceTestRecord(target.Target, "pod", "")
 			sourceSend(first.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 			sourceSend(first.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-			waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+			waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 				return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 			})
 			require.NoError(t, ctrl.RefreshSourceView(testInvocationContext(), "p1", view.ViewID))
@@ -514,7 +514,7 @@ func TestSourceCoordinatorRouteInvalidationClosesView(t *testing.T) {
 	record := sourceTestRecord(target.Target, "pod", "")
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 	})
 	ctrl.pluginsMu.Lock()
@@ -529,7 +529,7 @@ func TestSourceCoordinatorRouteInvalidationClosesView(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("route invalidation did not close stream")
 	}
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "reset" && e.Reset != nil && e.Reset.Reason == "closed"
 	})
 	ctrl.sources.mu.Lock()
@@ -594,6 +594,7 @@ func TestSourceViewOverflowResetsGeneration(t *testing.T) {
 	emitter := newRecordingEmitter()
 	ctrl := &controller{emitter: emitter}
 	session := &sourceSession{coordinator: newSourceCoordinator(ctrl), pluginGeneration: &pluginState{generationID: "generation"}, members: make(map[string]sourceMember), hasSnapshot: true}
+	tellViewsTo(session.coordinator, emitter)
 	view := newSourceView(session, "view", "owner", "target")
 	view.generation = "old"
 	view.synced = true
@@ -607,10 +608,10 @@ func TestSourceViewOverflowResetsGeneration(t *testing.T) {
 		return view.control != nil && view.control.Reset != nil && view.control.Reset.Reason == "overflow" && view.generation != "old"
 	}, 5*time.Second, time.Millisecond)
 	go view.emitLoop()
-	reset := waitSourceView(t, emitter, "resource/source-view/view", func(event HostSourceViewEvent) bool {
+	reset := waitSourceView(t, emitter, "view", func(event HostSourceViewEvent) bool {
 		return event.Kind == "reset" && event.Reset != nil && event.Reset.Reason == "overflow"
 	})
-	end := waitSourceView(t, emitter, "resource/source-view/view", func(event HostSourceViewEvent) bool { return event.Kind == "snapshotEnd" })
+	end := waitSourceView(t, emitter, "view", func(event HostSourceViewEvent) bool { return event.Kind == "snapshotEnd" })
 	require.NotEqual(t, reset.ViewGeneration, end.ViewGeneration)
 	require.Equal(t, "1", end.Sequence)
 	view.close()

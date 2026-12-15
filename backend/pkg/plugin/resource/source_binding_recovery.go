@@ -9,6 +9,8 @@ import (
 // Recovery follows surviving authenticated interests. It never reconstructs a
 // connection-wide inventory or adds populations from catalog membership.
 func (sc *sourceCoordinator) recoverBinding(pluginID, connection string, generation *pluginState, epoch uint64) {
+	// A session that lingers has no reader to recover the binding for, and one of the binding that changed would make a reader's open wait for a renewal that is not coming.
+	sc.closeLingering(pluginID, connection)
 	sc.mu.Lock()
 	var candidates []*sourceSession
 	for _, s := range sc.sessions {

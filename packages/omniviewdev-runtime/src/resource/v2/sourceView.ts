@@ -5,8 +5,7 @@ import { onEventsReconnect } from '../../eventsReconnect';
 import { classifyFrontendError, recordFrontendSpan } from '../../telemetry/frontendSpans';
 import { CloseSourceView, OpenSourceView, RefreshSourceView, SyncSourceView } from './client';
 import { CollectionRootSource } from './extensionRoot';
-import type { HostRecord, HostRecordRemoval, HostSourceStatus, HostSourceViewEvent, HostSourceViewOpened, HostSourceViewRequest } from './host';
-import { MIN_DELIVERY_INTERVAL_MS } from './sourceViewLimits';
+import type { HostRecord, HostRecordRemoval, HostSourceStatus, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewOpened, HostSourceViewRequest } from './host';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './sourceViewFailure';
 import { visualStore } from '../../visuals/host';
 
@@ -57,9 +56,39 @@ type SyncReason = 'initial' | 'sequence_gap' | 'reset_required' | 'binding_chang
 // Private to the host event stream. The provider only controls its status.
 type NativeSourceViewEvent = HostSourceViewEvent & { viewSyncFailed?: true };
 
-const now = (): number => typeof performance !== 'undefined' && typeof performance.now === 'function'
-  ? performance.now()
-  : Date.now();
+/**
+ * The one topic the window hears its views on. The host tells the window the events of every view it holds, as a batch and in the order the views made them, at most once in
+ * 100 ms, and tells no other window: the views are told apart here, by the id they were opened with, and nothing here waits between one delivery and the next.
+ */
+const SOURCE_VIEWS_TOPIC = 'resource/source-views';
+
+/** The views of this window that listen, by id. */
+const viewListeners = new Map<string, (event: NativeSourceViewEvent) => void>();
+let stopListening: (() => void) | undefined;
+
+/**
+ * Makes the view hear its own events. The window listens for the topic once: from the first view that listens until the last that stops. A view that fails to take an event of its own does
+ * not keep the others of its batch from theirs.
+ */
+function listenToView(viewId: string, listener: (event: NativeSourceViewEvent) => void): () => void {
+  viewListeners.set(viewId, listener);
+  stopListening ??= Events.On(SOURCE_VIEWS_TOPIC, ({ data }) => {
+    for (const event of (data as HostSourceViewBatch).events) {
+      try {
+        viewListeners.get(event.viewId)?.(event as NativeSourceViewEvent);
+      } catch (error) {
+        queueMicrotask(() => { throw error; });
+      }
+    }
+  });
+  return () => {
+    if (viewListeners.get(viewId) === listener) viewListeners.delete(viewId);
+    if (viewListeners.size === 0) {
+      stopListening?.();
+      stopListening = undefined;
+    }
+  };
+}
 
 const emptyMembers: ReadonlyMap<string, HostRecord> = new Map();
 // A replacement can wait for the old socket's realm slot to retire.
@@ -122,8 +151,6 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   let revision = 0;
   let frame: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let intervalTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastDelivery: number | undefined;
   let attempts: number[] = [];
   const listeners = new Set<() => void>();
   let membershipFailure: SourceMembershipFailure | undefined;
@@ -134,35 +161,21 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
 
   function notify(immediate: boolean) {
     // A view nobody listens to (a released one that lingers keeps following its source) has nothing to deliver and schedules nothing: whoever subscribes next reads the snapshot it finds, and every reader does so when it subscribes.
-    if (closed || listeners.size === 0 || (!immediate && (frame !== undefined || timer !== undefined || intervalTimer !== undefined))) return;
+    if (closed || listeners.size === 0 || (!immediate && (frame !== undefined || timer !== undefined))) return;
     const deliver = () => {
       frame = undefined;
       timer = undefined;
       if (closed) return;
-      lastDelivery = now();
       for (const listener of listeners) listener();
     };
     if (immediate) {
       if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
       clearTimeout(timer);
-      clearTimeout(intervalTimer);
-      intervalTimer = undefined;
       deliver();
       return;
     }
-    const schedule = () => {
-      if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(deliver);
-      else timer = setTimeout(deliver, 0);
-    };
-    const wait = lastDelivery === undefined ? 0 : MIN_DELIVERY_INTERVAL_MS - (now() - lastDelivery);
-    if (wait <= 0) {
-      schedule();
-      return;
-    }
-    intervalTimer = setTimeout(() => {
-      intervalTimer = undefined;
-      if (!closed) schedule();
-    }, wait);
+    if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(deliver);
+    else timer = setTimeout(deliver, 0);
   }
 
   function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset', viewSyncFailed = false) {
@@ -393,7 +406,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     roots = view.mode === 'snapshotAndUpdates' && connection
       ? new CollectionRootSource(pluginID, connection, view.viewId, targetId, provider, authority, resourceType)
       : undefined;
-    unsubscribe = Events.On(view.topic, event => accept(event.data as NativeSourceViewEvent));
+    unsubscribe = listenToView(view.viewId, accept);
   }
 
   function closeNative(view: HostSourceViewOpened) {
@@ -516,7 +529,6 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
       stopView();
       if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
       clearTimeout(timer);
-      clearTimeout(intervalTimer);
       listeners.clear();
       releaseHeld();
     },

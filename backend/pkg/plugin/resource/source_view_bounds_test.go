@@ -126,6 +126,7 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 			t.Cleanup(v.close)
 			emitter := newRecordingEmitter()
 			v.ctrl.emitter = emitter
+			tellViewsTo(v.session.coordinator, emitter)
 			s := v.session
 			s.mode = resourcev2.SourceModeSnapshotAndUpdates
 			s.status = HostSourceStatus{State: sourceStateFollowing, Mode: s.mode}
@@ -157,7 +158,7 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 				v.syncLocked("")
 			}
 
-			const topic = "resource/source-view/view"
+			const topic = "view"
 			go v.emitLoop()
 			end := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
 				return event.Kind == "snapshotEnd" || event.Reset != nil && event.Reset.Reason == "closed"

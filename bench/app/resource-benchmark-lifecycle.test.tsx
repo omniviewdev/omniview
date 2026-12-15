@@ -76,7 +76,7 @@ beforeEach(() => {
   }));
   api.OpenSourceView.mockImplementation(async (_plugin, request) => {
     watches.add(request.target.route.connection);
-    return { viewId: request.target.route.connection, topic: "source-view", mode: "snapshotAndUpdates" };
+    return { viewId: request.target.route.connection, mode: "snapshotAndUpdates" };
   });
   api.CloseSourceView.mockImplementation(async (_plugin, viewID) => {
     watches.delete(viewID);
@@ -230,7 +230,7 @@ describe("P02 root ownership versus table-only retention", () => {
     api.OpenSourceView.mockImplementation(async (_plugin, request) => {
       await open.promise;
       watches.add(request.target.route.connection);
-      return { viewId: request.target.route.connection, topic: "source-view", mode: "snapshotAndUpdates" };
+      return { viewId: request.target.route.connection, mode: "snapshotAndUpdates" };
     });
     const view = mount();
     fireEvent.click(view.getByText("Mount container event diagnostic"));

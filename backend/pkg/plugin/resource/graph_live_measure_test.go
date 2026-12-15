@@ -67,7 +67,7 @@ func TestGraphLiveMeasureNeighbourhoodOfATenThousandResourceConnection(t *testin
 	}
 	sourceSend(listed["native::Pod"].stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	for _, view := range []HostSourceViewOpened{podView, peerView} {
-		waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+		waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
 			return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 		})
 	}

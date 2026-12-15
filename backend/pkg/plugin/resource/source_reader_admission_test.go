@@ -160,7 +160,7 @@ func (r *audienceRig) openWith(ctx context.Context, t *testing.T, updates string
 func (r *audienceRig) delivered(t *testing.T, view HostSourceViewOpened) []string {
 	t.Helper()
 	var ids []string
-	for _, emitted := range r.events.EventsWithKey(view.Topic) {
+	for _, emitted := range r.events.EventsWithKey(view.ViewID) {
 		event := requireSourceViewEvent(t, emitted)
 		for _, record := range event.Records {
 			ids = append(ids, record.Record.Reference.Address.ID)
@@ -297,11 +297,11 @@ func TestAReaderRetiredBeforeItPublishesItsViewCannotPublishItWhileTheRetirement
 func (r *audienceRig) awaitRows(t *testing.T, view HostSourceViewOpened, ids ...string) {
 	t.Helper()
 	for {
-		emitted := r.events.CountEvents(view.Topic)
+		emitted := r.events.CountEvents(view.ViewID)
 		if slices.Equal(r.rows(t, view), ids) {
 			return
 		}
-		r.events.WaitForNEvents(t, view.Topic, emitted+1, time.Minute)
+		r.events.WaitForNEvents(t, view.ViewID, emitted+1, time.Minute)
 	}
 }
 
@@ -356,6 +356,7 @@ func TestAReaderDeniedALinkedTypeIsNotServedItBecauseAnotherReaderOfTheSessionMa
 		require.Equal(t, "web", style.Identity, "the pod of A carries what its Deployment says")
 
 		ctrl.RetireSourceOwner(a.Principal().Owner())
+		time.Sleep(sourceSessionLinger)
 		synctest.Wait()
 		require.True(t, streamClosed(owners), "the Deployments are not held open for a reader that is denied them")
 		style = engine.Visual(derived.ResourceKeyPrefix + key)
@@ -421,8 +422,9 @@ func TestEachOwnerOfASessionIsHeldItsLinkedSourcesOpenAndReleasesThemWhenItLeave
 		require.Equal(t, 1, heldBy(a))
 		require.False(t, streamClosed(owners), "the Deployments stay open for the window that reads on")
 		ctrl.RetireSourceOwner(a.Principal().Owner())
+		time.Sleep(sourceSessionLinger)
 		synctest.Wait()
-		require.True(t, streamClosed(owners), "and close with the last reader")
+		require.True(t, streamClosed(owners), "and close with the last reader, once the linger is over")
 	})
 }
 

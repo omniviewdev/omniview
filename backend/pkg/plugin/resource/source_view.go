@@ -59,6 +59,8 @@ type sourceView struct {
 	snapshotGeneration  string
 	retryCancel         chan struct{}
 	snapshotMode        string
+	// resync says that the window was not told what the view made while it could not be reached, so the worker builds the view again (resyncLater).
+	resync bool
 }
 
 func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
@@ -73,6 +75,39 @@ func (v *sourceView) signal() {
 	default:
 	}
 }
+
+// resyncLater asks the worker of the view to build it again, which tells the window a reset and every row the view holds: the window was not told what the view made while it
+// could not be reached (see windowQueue.tell), so what it holds of the view is not known to be current. It holds no lock of the session.
+func (v *sourceView) resyncLater() {
+	v.mu.Lock()
+	v.resync = true
+	v.mu.Unlock()
+	v.signal()
+}
+
+// takeResync says whether the view is to be built again, and takes the request.
+func (v *sourceView) takeResync() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	resync := v.resync && !v.closed && v.synced
+	v.resync = false
+	return resync
+}
+
+// resyncAdmitted builds the view again from the rows the session holds, for a window that was not told what the view made: the host is asked about the reader first, as it is for a
+// sync that the reader asks for, and a view that is no longer the session's is left as it is.
+func (v *sourceView) resyncAdmitted() {
+	s := v.session
+	if !s.lockAdmitted(true, false) {
+		return
+	}
+	defer s.unlockAdmitted()
+	if s.views[v.id] != v {
+		return
+	}
+	v.syncLocked("resync")
+}
+
 func (v *sourceView) nextLocked(kind string) HostSourceViewEvent {
 	v.sequence++
 	return HostSourceViewEvent{ViewID: v.id, ViewGeneration: v.generation, Sequence: strconv.FormatUint(v.sequence, 10), Kind: kind}
@@ -850,6 +885,9 @@ func (v *sourceView) emitLoop() {
 		<-v.wake
 	drain:
 		for {
+			if v.takeResync() {
+				v.resyncAdmitted()
+			}
 			v.mu.Lock()
 			var item queuedSourceViewEvent
 			var retirement *sourceViewSnapshotStatus
@@ -863,6 +901,7 @@ func (v *sourceView) emitLoop() {
 				if v.snapshotOffset < len(v.snapshot) {
 					end := v.snapshotEnds[0]
 					transient, valid := 0, true
+					weight := 0
 					for i := v.snapshotOffset; i < end; i++ {
 						cost, ok := v.snapshotMemberTransient(v.snapshot[i])
 						if !ok || cost > maxSourceTransientBytes-transient {
@@ -870,6 +909,7 @@ func (v *sourceView) emitLoop() {
 							break
 						}
 						transient += cost
+						weight += v.snapshot[i].bodyOutput + sourceRecordEnvelopeBytes
 					}
 					reserved := valid && v.transientLedger.reserve(transient)
 					if !reserved {
@@ -885,6 +925,7 @@ func (v *sourceView) emitLoop() {
 					} else {
 						item.event.Kind = "snapshot"
 						item.transient = transient
+						item.bytes = weight
 						item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
 						// Transfer references into a bounded chunk. A concurrent reset
 						// cannot release these handles or retain the full snapshot array.
@@ -926,7 +967,8 @@ func (v *sourceView) emitLoop() {
 			revision := v.deliveryRevision
 			v.mu.Unlock()
 			func() {
-				defer item.release(v.transientLedger)
+				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
+				release := func() { item.release(v.transientLedger) }
 				event, err := item.materialize(v.ctrl, v.owner, v.targetID)
 				if err != nil {
 					v.logError("materialize", err)
@@ -936,6 +978,7 @@ func (v *sourceView) emitLoop() {
 				// belonging to the generation they replace.
 				if revision != v.deliveryRevision && event.Kind != "reset" {
 					v.mu.Unlock()
+					release()
 					return
 				}
 				if retirement != nil {
@@ -956,11 +999,9 @@ func (v *sourceView) emitLoop() {
 					v.failSnapshotLocked("Source view record could not be decoded.")
 				}
 				v.mu.Unlock()
-				// This worker orders admitted deliveries ahead of the next
-				// control. Never hold the lock across the emitter callback.
-				if emitter := v.ctrl.emitter; emitter != nil {
-					emitter.Emit("resource/source-view/"+v.id, event)
-				}
+				// This worker orders admitted deliveries ahead of the next control. The event is given to the delivery of the view's window, which tells the window in order,
+				// and no lock is held across the call that tells it.
+				v.session.coordinator.delivery.add(v.owner, event, max(item.bytes, sourceControlBytes), release)
 				if retirement != nil && (!retirement.syncFailed || retirement.syncDeferred) {
 					s := v.session
 					// The catch-up builds the snapshot again from the rows the session holds: the host is asked about the reader first.

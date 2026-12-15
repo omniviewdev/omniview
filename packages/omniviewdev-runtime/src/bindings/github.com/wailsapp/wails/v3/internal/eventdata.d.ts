@@ -95,6 +95,7 @@ declare module "@wailsio/runtime" {
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
             "resource/graph-watch/changed": graphquery$0.Nudge;
             "resource/scope-values/changed": resource$0.ScopeValuesChangedPayload;
+            "resource/source-views": resource$0.HostSourceViewBatch;
             "settings/changed": settings$0.Change;
             "settings/state": window$0.SettingsState;
             "source/STATE": resource$0.HostSourceStateEvent;

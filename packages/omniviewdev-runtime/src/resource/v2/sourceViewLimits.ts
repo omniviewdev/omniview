@@ -1,8 +1,5 @@
 // Tuning for source views. Internal to the runtime: this module is not part of the package's public exports.
 
-/** Minimum time between listener deliveries for one source view. */
-export const MIN_DELIVERY_INTERVAL_MS = 100;
-
 /**
  * How long a collection's source view stays open after its last observer leaves, so a quick return reuses it. Connection readiness
  * lingers as long (`READINESS_LINGER_MS`), so the generation that keys a returning page's catalog, target and view is still current.

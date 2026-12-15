@@ -52,6 +52,7 @@ func TestSourceViewTransientContentionAndRelease(t *testing.T) {
 	v := boundedSourceViewFixture(t, 0, 1)
 	emitter := &blockingSourceViewEmitter{entered: make(chan struct{}), release: make(chan struct{}), ended: make(chan struct{})}
 	v.ctrl.emitter = emitter
+	tellViewsTo(v.session.coordinator, emitter)
 	v.syncLocked("")
 	require.True(t, v.synced)
 	var release sync.Once
@@ -179,6 +180,7 @@ func TestSourceViewChangeEmissionReservationReleased(t *testing.T) {
 	v := boundedSourceViewFixture(t, 0, 1)
 	emitter := &blockingChangeEmitter{entered: make(chan struct{}), release: make(chan struct{}), status: make(chan struct{})}
 	v.ctrl.emitter = emitter
+	tellViewsTo(v.session.coordinator, emitter)
 	v.syncLocked("")
 	v.changesLocked([]sourceMember{v.session.members["0"]}, nil)
 	require.Len(t, v.queue, 1)

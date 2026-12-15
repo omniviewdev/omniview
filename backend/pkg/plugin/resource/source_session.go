@@ -44,7 +44,13 @@ type sourceSession struct {
 	// of the session runs as a reader, whose principal ends when its window does. A reader's principal is checked at its own attach and nowhere else.
 	principal invocation.Principal
 	// owners is the set of owners that read the session, with the interests each holds (source_owners.go). It changes under the coordinator's lock.
-	owners             atomic.Pointer[sourceOwners]
+	owners atomic.Pointer[sourceOwners]
+	// lingering is the linger of the session while it has no reader and stays for one that may come back (source_linger.go); nil while it has readers, and for a session that
+	// does not linger. The coordinator's lock guards it.
+	lingering *sourceLinger
+	// warm says that the session holds a committed snapshot: the rows that a reader that joins it is given at once. It is hasSnapshot, which the session's lock guards, where the
+	// coordinator can read it under its own lock alone, to decide whether a session that lost its last reader is worth keeping.
+	warm               atomic.Bool
 	target             resourcev2.ReadTarget
 	mode               string
 	opener             resourcev2.SourceStreamOpener
@@ -144,6 +150,7 @@ func (s *sourceSession) retireMembersLocked() {
 	s.members = nil
 	s.memberBytes = 0
 	s.hasSnapshot = false
+	s.warm.Store(false)
 	s.admission = nil
 	s.admissionContext = nil
 	s.status.Coverage = nil
@@ -1048,6 +1055,7 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 	s.staging = nil
 	s.stagingBytes = 0
 	s.hasSnapshot = true
+	s.warm.Store(true)
 	s.autoReopening = false
 }
 

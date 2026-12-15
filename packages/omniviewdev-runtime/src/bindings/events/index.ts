@@ -259,6 +259,11 @@ export const ResourceGraphWatchChanged = "resource/graph-watch/changed";
 export const ResourceScopeValuesChanged = "resource/scope-values/changed";
 
 /**
+ * Name of the custom event "resource/source-views".
+ */
+export const ResourceSourceViews = "resource/source-views";
+
+/**
  * Name of the custom event "settings/changed".
  */
 export const SettingsChanged = "settings/changed";

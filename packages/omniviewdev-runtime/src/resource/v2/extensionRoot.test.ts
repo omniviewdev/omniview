@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extensionRootOf, type ExtensionRootV1 } from '../../ui/v2';
 import { extensionRootProof, subscribeExtensionRoot } from '../../ui/extensions/wire';
-import type { HostRecord, HostSourceStatus, HostSourceViewEvent, HostSourceViewRequest } from './host';
+import type { HostRecord, HostSourceStatus, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewRequest } from './host';
 import { openSourceView, type SourceViewClient } from './sourceView';
 
 // Exercise real collection delivery, structural sharing, owner accessor and broker entry. Only the native transport is substituted.
@@ -21,13 +21,13 @@ function record(key = 'row-1', incarnation = 'uid-1', version = 'a'): HostRecord
     representation: { id: 'native', revision: '1' }, body: { kind: 'string', value: version }, coverage: { kind: 'complete', paths: [] },
   } };
 }
-let deliver: (event: { data: HostSourceViewEvent }) => void;
+let deliver: (event: { data: HostSourceViewBatch }) => void;
 let client: SourceViewClient;
 const send = (kind: HostSourceViewEvent['kind'], sequence: string, other: Partial<HostSourceViewEvent> = {}) =>
-  deliver({ data: { viewId: 'view', viewGeneration: 'first', sequence, kind,
-    memberRevisions: (other.records ?? other.upserts)?.map(() => sequence), ...other } });
+  deliver({ data: { events: [{ viewId: 'view', viewGeneration: 'first', sequence, kind,
+    memberRevisions: (other.records ?? other.upserts)?.map(() => sequence), ...other }] } });
 async function open(snapshotOnly = false) {
-  io.open.mockResolvedValue({ viewId: 'view', topic: 'topic', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates' });
+  io.open.mockResolvedValue({ viewId: 'view', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates' });
   client = await openSourceView('owner', request);
   return client;
 }

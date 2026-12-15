@@ -158,10 +158,12 @@ func (s *sourceSession) viewOwnersLocked() []string {
 	return owners
 }
 
-// attachInterestLocked makes the interest read the session, and its owner one of the session's owners. The caller holds the coordinator's lock.
+// attachInterestLocked makes the interest read the session, and its owner one of the session's owners. A session that lingers has a reader again, and stops lingering. The caller
+// holds the coordinator's lock.
 func (sc *sourceCoordinator) attachInterestLocked(interest *sourceInterest, s *sourceSession) {
 	interest.session = s
 	s.addOwnerLocked(interest)
+	sc.stopLingerLocked(s)
 }
 
 // closeInterestLocked ends an interest, and counts it out of the owners of its session. An interest that is closed is not closed again. The caller holds the

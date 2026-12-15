@@ -52,7 +52,7 @@ export interface ResourceView extends HostSourcePage {
   };
 }
 export interface HostSourceViewRequest { targetId: string; target: ReadTarget; updates: 'none' | 'ifSupported' }
-export interface HostSourceViewOpened { viewId: string; topic: string; mode: SourceMode }
+export interface HostSourceViewOpened { viewId: string; mode: SourceMode }
 export interface HostSourceStatus {
   state: SourceSessionState;
   mode: SourceMode;
@@ -76,6 +76,8 @@ export interface HostSourceViewEvent {
   status?: HostSourceStatus;
   reset?: HostSourceViewReset;
 }
+/** What the host tells a window of its views, on the one topic of the window: the events that its views made since it was last told, in the order they were made. */
+export interface HostSourceViewBatch { events: HostSourceViewEvent[] }
 export interface HostSourceStates { route: AccessRoute; types: Record<string, HostSourceStatus> }
 export interface HostSourceStateEvent { pluginID: string; route: AccessRoute; type: string; status: HostSourceStatus }
 /** Native client readiness, not network health. UNKNOWN is not disconnected. */

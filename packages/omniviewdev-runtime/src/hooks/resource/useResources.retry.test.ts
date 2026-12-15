@@ -4,9 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parseAppError } from '../../errors/parseAppError';
 import { resourceQueryKeys } from '../../resourceQueryKeys';
-import { MIN_DELIVERY_INTERVAL_MS, VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
 import { useResources } from './useResources';
-import type { HostEnumerateRequest, HostRecord, HostSourceStatus, HostSourceViewEvent, HostSourceViewOpened, ResourceView } from '../../resource/v2/host';
+import type { HostEnumerateRequest, HostRecord, HostSourceStatus, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewOpened, ResourceView } from '../../resource/v2/host';
 import { jsonToValue, valueToJSONText } from '../../resource/v2/value';
 
 const native = vi.hoisted(() => ({
@@ -95,20 +95,22 @@ function Collection({ name = 'Collection' }: { name?: string }) {
 
 let client: QueryClient;
 type NativeViewEvent = HostSourceViewEvent & { viewSyncFailed?: true };
-let emit: (event: { data: NativeViewEvent }) => void;
+let hear: (event: { data: HostSourceViewBatch }) => void;
+/** One event of a view, told to the window as the host tells it: in a batch. */
+const emit = ({ data }: { data: NativeViewEvent }) => { hear({ data: { events: [data] } }); };
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.clearAllMocks();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  native.open.mockResolvedValue({ viewId: 'view', topic: 'resource-view', mode: 'snapshotAndUpdates' });
-  native.on.mockImplementation((_topic: string, listener: typeof emit) => {
-    emit = listener;
+  native.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates' });
+  native.on.mockImplementation((_topic: string, listener: typeof hear) => {
+    hear = listener;
     return () => {};
   });
-  native.sync.mockImplementation(async () => {
-    emit({ data: { viewId: 'view', viewGeneration: 'generation-1', sequence: '1', kind: 'snapshot', records: [row] } });
+  native.sync.mockImplementation(async (_plugin: string, viewId: string) => {
+    emit({ data: { viewId, viewGeneration: 'generation-1', sequence: '1', kind: 'snapshot', records: [row] } });
     emit({ data: {
-      viewId: 'view', viewGeneration: 'generation-1', sequence: '2', kind: 'snapshotEnd',
+      viewId, viewGeneration: 'generation-1', sequence: '2', kind: 'snapshotEnd',
       status: following,
     } });
   });
@@ -235,13 +237,15 @@ it('shares one collection across page hints and retires it without revoking othe
   expect(first.result.current.resources.data).toBe(second.result.current.resources.data);
   expect(native.open).toHaveBeenCalledTimes(1);
 
+  // The window tells its views apart by id, as the host issues them: one each.
+  native.open.mockResolvedValueOnce({ viewId: 'scoped-view', mode: 'snapshotAndUpdates' });
   const scoped = renderHook(() => useCollection(scopedRequest), { wrapper });
   await waitFor(() => expect(scoped.result.current.acquired?.page.records).toEqual([row]));
-  native.open.mockResolvedValueOnce({ viewId: 'view', topic: 'resource-view', mode: 'snapshot' });
+  native.open.mockResolvedValueOnce({ viewId: 'finite-view', mode: 'snapshot' });
   native.sync.mockImplementationOnce(async () => {
-    emit({ data: { viewId: 'view', viewGeneration: 'finite', sequence: '1', kind: 'snapshot', records: [row] } });
+    emit({ data: { viewId: 'finite-view', viewGeneration: 'finite', sequence: '1', kind: 'snapshot', records: [row] } });
     emit({ data: {
-      viewId: 'view', viewGeneration: 'finite', sequence: '2', kind: 'snapshotEnd',
+      viewId: 'finite-view', viewGeneration: 'finite', sequence: '2', kind: 'snapshotEnd',
       status: { ...following, mode: 'snapshot', state: 'finished' },
     } });
   });
@@ -260,7 +264,7 @@ it('shares one collection across page hints and retires it without revoking othe
     publishShared({ data: {
       viewId: 'view', viewGeneration: 'denied', sequence: '1', kind: 'snapshotEnd', status: accessFailure('FORBIDDEN'),
     } });
-    await vi.advanceTimersByTimeAsync(MIN_DELIVERY_INTERVAL_MS + 20);
+    await vi.advanceTimersByTimeAsync(20);
   });
   for (const { result } of [first, second]) {
     expect(parseAppError(result.current.resources.error).code).toBe('FORBIDDEN');
@@ -437,7 +441,7 @@ it('reattaches to a lingering collection without certifying its retained replay 
 });
 
 it('reattaches every mounted observer to one pending Retry, then refreshes the recovered view', async () => {
-  const opened: HostSourceViewOpened = { viewId: 'view', topic: 'resource-view', mode: 'snapshotAndUpdates' };
+  const opened: HostSourceViewOpened = { viewId: 'view', mode: 'snapshotAndUpdates' };
   const pending = Promise.withResolvers<HostSourceViewOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },
@@ -493,7 +497,7 @@ it('reattaches every mounted observer to one pending Retry, then refreshes the r
 });
 
 it('keeps a shared pending Retry alive when its initiating observer unmounts', async () => {
-  const opened: HostSourceViewOpened = { viewId: 'view', topic: 'resource-view', mode: 'snapshotAndUpdates' };
+  const opened: HostSourceViewOpened = { viewId: 'view', mode: 'snapshotAndUpdates' };
   const pending = Promise.withResolvers<HostSourceViewOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },

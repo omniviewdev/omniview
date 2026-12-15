@@ -87,10 +87,10 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(siblingCtx, "p1", second.ViewID)) })
 	require.NoError(t, ctrl.SyncSourceView(siblingCtx, "p1", second.ViewID))
-	secondSnapshot := waitSourceView(t, events, second.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" })
+	secondSnapshot := waitSourceView(t, events, second.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" })
 	require.Len(t, secondSnapshot.Records, 1)
 	require.Equal(t, proof.Reference, secondSnapshot.Records[0].Record.Reference)
-	waitSourceView(t, events, second.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+	waitSourceView(t, events, second.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
 
 	// Another connection's session is independent of the failure.
 	otherCtx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
@@ -128,8 +128,8 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	start := len(events.Events())
 	sourceSend(stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "private provider detail"}})
 	firstGeneration, _, _ := strings.Cut(proof.ViewGeneration, ":")
-	firstEnd := requireSourceAccessEnd(t, events, first.Topic, firstGeneration, "FORBIDDEN", start)
-	requireSourceAccessEnd(t, events, second.Topic, secondSnapshot.ViewGeneration, "FORBIDDEN", start)
+	firstEnd := requireSourceAccessEnd(t, events, first.ViewID, firstGeneration, "FORBIDDEN", start)
+	requireSourceAccessEnd(t, events, second.ViewID, secondSnapshot.ViewGeneration, "FORBIDDEN", start)
 	waitSourceViewTransient(t, readCtx.Done())
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(rootGuard(ctx)))
 	require.Equal(t, 1, gets, "an old receipt cannot dispatch another Get")
@@ -150,13 +150,13 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 
 	start = len(events.Events())
 	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", first.ViewID))
-	requireSourceAccessEnd(t, events, first.Topic, firstEnd.ViewGeneration, "FORBIDDEN", start)
+	requireSourceAccessEnd(t, events, first.ViewID, firstEnd.ViewGeneration, "FORBIDDEN", start)
 	require.NoError(t, otherGuard(otherCtx))
 	otherRecord := sourceTestRecord(otherTarget.Target, "still-live", "uid-other")
 	sourceSend(otherStream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
 		Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(otherRecord)},
 	}}}})
-	change := waitSourceView(t, events, other.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "changes" })
+	change := waitSourceView(t, events, other.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "changes" })
 	require.Len(t, change.Upserts, 1)
 	require.Equal(t, otherRecord.Reference, change.Upserts[0].Record.Reference)
 	states, err := ctrl.GetSourceStates(otherCtx, "p1", otherTarget.Target.Route)
@@ -178,10 +178,10 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	fresh.Body.Map["name"] = resourcev2.Value{Kind: "string", String: "fresh"}
 	sourceSend(reopened.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(fresh)}}}})
 	sourceSend(reopened.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	freshSnapshot := waitSourceView(t, events, first.Topic, func(e HostSourceViewEvent) bool {
+	freshSnapshot := waitSourceView(t, events, first.ViewID, func(e HostSourceViewEvent) bool {
 		return len(e.Records) == 1 && e.Records[0].Record.Body.Map["name"].String == "fresh"
 	})
-	waitSourceView(t, events, first.Topic, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, first.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "snapshotEnd" && e.ViewGeneration == freshSnapshot.ViewGeneration
 	})
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(rootGuard(ctx)), "reacquisition of the same address and incarnation cannot revive a receipt")
@@ -257,7 +257,7 @@ func (tc sourceFailureCase) run(t *testing.T) {
 	record := sourceTestRecord(target.Target, "committed", "uid-committed")
 	sourceSend(stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	before := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+	before := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
 	start := len(events.Events())
 	session := retryTestSession(ctrl, view.ViewID)
 	failure := resourcev2.NewError(tc.code, "private provider detail")
@@ -302,12 +302,12 @@ func (tc sourceFailureCase) run(t *testing.T) {
 		recvFailure <- tracker.TransportError(resourceplugin.ResourceRPCError(failure))
 	}
 	if tc.denied {
-		end := requireSourceAccessEnd(t, events, view.Topic, before.ViewGeneration, tc.code, start)
+		end := requireSourceAccessEnd(t, events, view.ViewID, before.ViewGeneration, tc.code, start)
 		states, err := ctrl.GetSourceStates(ctx, "p1", target.Target.Route)
 		require.NoError(t, err)
 		require.Equal(t, *end.Status, states.Types[target.Target.Type])
 	} else {
-		failed := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+		failed := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 			return e.Kind == "status" && e.Status != nil && e.Status.State == "failed"
 		})
 		require.NotNil(t, failed.Status.Error)
@@ -316,13 +316,13 @@ func (tc sourceFailureCase) run(t *testing.T) {
 		require.NotNil(t, failed.Status.Count.Value)
 		require.Equal(t, "1", *failed.Status.Count.Value)
 		require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
-		retained := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+		retained := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 			return e.Kind == "snapshot" && e.ViewGeneration != failed.ViewGeneration && e.ViewGeneration != before.ViewGeneration
 		})
 		require.Len(t, retained.Records, 1)
 		require.Equal(t, record.Reference, retained.Records[0].Record.Reference)
 		require.Equal(t, record.Body, retained.Records[0].Record.Body)
-		boundary := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+		boundary := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 			return e.Kind == "snapshotEnd" && e.ViewGeneration == retained.ViewGeneration
 		})
 		require.False(t, boundary.ViewSyncFailed)
@@ -345,7 +345,7 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var unblock sync.Once
 	defer unblock.Do(func() { close(release) })
-	ctrl.emitter = emitterFunc(func(topic string, data ...any) {
+	tellViewsTo(ctrl.sources, emitterFunc(func(topic string, data ...any) {
 		events.Emit(topic, data...)
 		if len(data) != 1 {
 			return
@@ -354,7 +354,7 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 			close(entered)
 			<-release
 		}
-	})
+	}))
 	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(context.Background())
 	view, openErr := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
@@ -364,7 +364,7 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 	session := retryTestSession(ctrl, view.ViewID)
 	stream := sourceNextOpen(t, provider).stream
 	sourceSend(stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	before := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+	before := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
 	upsert := func(id string) {
 		record := sourceTestRecord(target.Target, id, "")
 		sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
@@ -404,19 +404,19 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 		require.Equal(t, resourcev2.Count{Kind: "unknown"}, status.Count)
 	}
 	unblock.Do(func() { close(release) })
-	denied := requireSourceAccessEnd(t, events, view.Topic, before.ViewGeneration, "FORBIDDEN", start)
+	denied := requireSourceAccessEnd(t, events, view.ViewID, before.ViewGeneration, "FORBIDDEN", start)
 	if retireOwner {
-		closed := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+		closed := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 			return e.Kind == "reset" && e.Reset != nil && e.Reset.Reason == "closed"
 		})
 		require.Equal(t, denied.ViewGeneration, closed.ViewGeneration)
 		require.Equal(t, "2", closed.Sequence)
 	} else {
-		requireSourceAccessEnd(t, events, view.Topic, denied.ViewGeneration, "PROVIDER_ERROR", start)
+		requireSourceAccessEnd(t, events, view.ViewID, denied.ViewGeneration, "PROVIDER_ERROR", start)
 	}
 	denialDelivered := false
 	for _, emitted := range events.Events()[start:] {
-		if emitted.Key != view.Topic {
+		if emitted.Key != view.ViewID {
 			continue
 		}
 		e := requireSourceViewEvent(t, emitted)

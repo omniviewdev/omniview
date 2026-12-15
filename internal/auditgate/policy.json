@@ -547,7 +547,7 @@
     {"match": "prefix", "name": "core/logs2/", "decision": "allow", "reason": "log viewer lines and session events, contract v2 (Q1)"},
     {"match": "prefix", "name": "core/metrics/", "decision": "allow", "reason": "metric stream data and errors (Q5)"},
     {"match": "prefix", "name": "activity/change/", "decision": "allow", "reason": "activity center feed"},
-    {"match": "prefix", "name": "resource/source-view/", "decision": "allow", "reason": "source view row stream for resource tables (Q3)"},
+    {"match": "exact", "name": "resource/source-views", "decision": "allow", "reason": "source view row stream for resource tables (Q3): one topic of batches, with every row the views of a window show; a native window is told through its own and nothing else hears it, but Wails can address no page of a browser, so what is told to a page reaches every page and every audit session, whichever views they hold"},
     {"match": "suffix", "name": "/connection/sync", "decision": "allow", "reason": "<pluginID>/connection/sync connection list refresh"},
     {"match": "suffix", "name": "/source/STATE", "decision": "allow", "reason": "<pluginID>/<connectionID>/source/STATE; connection IDs may contain slashes, so match the suffix"}
   ]

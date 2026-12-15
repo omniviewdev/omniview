@@ -77,6 +77,7 @@ func init() {
 	application.RegisterEvent[HostSourceStateEvent](EventSourceState)
 	application.RegisterEvent[ScopeValuesChangedPayload](EventScopeValuesChanged)
 	application.RegisterEvent[graphquery.Nudge](EventGraphWatchChanged)
+	application.RegisterEvent[HostSourceViewBatch](EventSourceViews)
 }
 
 var tracer = otel.Tracer("omniview.resource")
@@ -120,6 +121,8 @@ type Controller interface {
 	GuardObservedReference(context.Context, string, string, resource.AccessRoute, resource.ResourceReference) (func(context.Context) error, error)
 	// SetDerived installs the derived-metadata store every source session feeds. Native composition only.
 	SetDerived(*derived.Engine)
+	// SetViewWindows installs the windows that the events of the source views are told to: each window is told those of its own views, and no other. Native composition only.
+	SetViewWindows(ViewWindows)
 	// ConfigureEstateInventory installs the shared native inventory worker at startup.
 	ConfigureEstateInventory(EstateInventoryPolicy, ...EstateInventoryOptions) *EstateInventory
 	ConfigureEstateSearch(*os.File, EstateSearchOptions) error

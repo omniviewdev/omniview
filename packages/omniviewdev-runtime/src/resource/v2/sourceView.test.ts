@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostRecord, HostSourceViewEvent, HostSourceViewRequest } from './host';
+import type { HostRecord, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewRequest } from './host';
 
 const mocks = vi.hoisted(() => ({
   on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
@@ -13,23 +13,24 @@ vi.mock('./client', () => ({
 vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
 import { openSourceView } from './sourceView';
-import { MIN_DELIVERY_INTERVAL_MS } from './sourceViewLimits';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
 
 const request = { targetId: 'target', target: {}, updates: 'ifSupported' } as HostSourceViewRequest;
 const status = { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } } as const;
 const record = (key: string) => ({ key }) as HostRecord;
-let emit: (event: { data: HostSourceViewEvent }) => void;
+let emit: (event: { data: HostSourceViewBatch }) => void;
 let reconnect: () => void;
 let frame: FrameRequestCallback | undefined;
+/** What the host tells the window: one batch, the events of its views in the order they were made. */
+const tell = (events: HostSourceViewEvent[]) => { emit({ data: { events } }); };
 const event = (generation: string, sequence: string, kind: HostSourceViewEvent['kind'], extra: Partial<HostSourceViewEvent> = {}) => {
-  emit({ data: { viewId: 'view', viewGeneration: generation, sequence, kind, ...extra } });
+  tell([{ viewId: 'view', viewGeneration: generation, sequence, kind, ...extra }]);
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
   frame = undefined;
-  mocks.open.mockResolvedValue({ viewId: 'view', topic: 'topic', mode: 'snapshotAndUpdates' });
+  mocks.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates' });
   mocks.sync.mockResolvedValue(undefined);
   mocks.refresh.mockResolvedValue(undefined);
   mocks.close.mockResolvedValue(undefined);
@@ -48,7 +49,7 @@ describe('source view spans', () => {
   it('records the initial snapshot and a sequence-gap resync with record counts', async () => {
     const records: Parameters<FrontendSpanRecorder>[] = [];
     setFrontendSpanRecorder((...args) => records.push(args));
-    await openSourceView('plugin', { ...request, target: { type: 'core::v1::Pod' } } as HostSourceViewRequest);
+    const view = await openSourceView('plugin', { ...request, target: { type: 'core::v1::Pod' } } as HostSourceViewRequest);
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status });
     expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', records: 1, plugin_id: 'plugin', resource_type: 'core::v1::Pod', outcome: 'success' });
@@ -56,6 +57,7 @@ describe('source view spans', () => {
     event('two', '1', 'snapshot', { records: [record('a')] });
     event('two', '2', 'snapshotEnd', { status });
     expect(records[1][1]).toMatchObject({ mode: 'resync', reason: 'sequence_gap', attempt: 1, records: 1, outcome: 'success' });
+    view.close();
   });
 
   it('records a failed open without the error text', async () => {
@@ -345,7 +347,7 @@ describe('source views', () => {
   });
 
   it('certifies a healthy finite empty snapshot, not a status-only empty set', async () => {
-    mocks.open.mockResolvedValueOnce({ viewId: 'view', topic: 'topic', mode: 'snapshot' });
+    mocks.open.mockResolvedValueOnce({ viewId: 'view', mode: 'snapshot' });
     const view = await openSourceView('plugin', request);
     const finished = { state: 'finished', mode: 'snapshot', count: { kind: 'exact', value: '0' } } as const;
     event('finite', '1', 'status', { status: finished });
@@ -445,8 +447,6 @@ describe('source views', () => {
       expect(frame).toBeUndefined();
       expect(view.getSnapshot().status).toBe(held);
       event('one', '3', 'status', { status: { ...status, state: 'finished' } });
-      expect(frame).toBeUndefined();
-      vi.advanceTimersByTime(MIN_DELIVERY_INTERVAL_MS);
       expect(frame).toBeDefined();
       expect(view.getSnapshot().status?.state).toBe('finished');
       view.close();
@@ -485,11 +485,11 @@ describe('source views', () => {
     event('old', '2', 'snapshotEnd', { status });
     mocks.open
       .mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: 'Resource limit', message: 'No free window slot' })
-      .mockResolvedValueOnce({ viewId: 'new-view', topic: 'new-topic', mode: 'snapshotAndUpdates' });
+      .mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates' });
 
     reconnect();
     expect(view.getSnapshot().readableGeneration).toBeUndefined();
-    oldEvent({ data: { viewId: 'view', viewGeneration: 'old', sequence: '3', kind: 'changes', upserts: [record('late')] } });
+    oldEvent({ data: { events: [{ viewId: 'view', viewGeneration: 'old', sequence: '3', kind: 'changes', upserts: [record('late')] }] } });
     expect([...view.getSnapshot().records.keys()]).toEqual(['old']);
     await vi.advanceTimersByTimeAsync(100);
     expect(mocks.open.mock.calls).toEqual([['plugin', request], ['plugin', request], ['plugin', request]]);
@@ -509,7 +509,7 @@ describe('source views', () => {
   it('reopens a missing view when a manual refresh discovers its retirement', async () => {
     const view = await openSourceView('plugin', request);
     mocks.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
-    mocks.open.mockResolvedValueOnce({ viewId: 'new-view', topic: 'new-topic', mode: 'snapshotAndUpdates' });
+    mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates' });
 
     await view.refresh();
     event('reopened', '1', 'snapshotEnd', { viewId: 'new-view', status });
@@ -536,18 +536,18 @@ describe('source views', () => {
   it('disposes replacement opens that finish after another reconnect or after close', async () => {
     useTimers();
     const view = await openSourceView('plugin', request);
-    type Opened = { viewId: string; topic: string; mode: 'snapshotAndUpdates' };
+    type Opened = { viewId: string; mode: 'snapshotAndUpdates' };
     const first = Promise.withResolvers<Opened>();
     const latest = Promise.withResolvers<Opened>();
     mocks.open.mockReturnValueOnce(first.promise).mockReturnValueOnce(latest.promise);
 
     reconnect();
     reconnect();
-    first.resolve({ viewId: 'superseded', topic: 'superseded-topic', mode: 'snapshotAndUpdates' });
+    first.resolve({ viewId: 'superseded', mode: 'snapshotAndUpdates' });
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.open).toHaveBeenCalledTimes(3);
     view.close();
-    latest.resolve({ viewId: 'disposed', topic: 'disposed-topic', mode: 'snapshotAndUpdates' });
+    latest.resolve({ viewId: 'disposed', mode: 'snapshotAndUpdates' });
     await vi.advanceTimersByTimeAsync(0);
 
     expect(mocks.sync.mock.calls).toEqual([['plugin', 'view']]);
@@ -575,7 +575,7 @@ describe('source views', () => {
       view.close();
     });
 
-    it('coalesces events after a delivery into one trailing delivery of the latest snapshot', async () => {
+    it('coalesces the events that arrive before a frame runs into one delivery of the latest snapshot, and waits for no timer', async () => {
       useTimers();
       const view = await openSourceView('plugin', request);
       const seen: string[][] = [];
@@ -583,20 +583,11 @@ describe('source views', () => {
       event('one', '1', 'snapshotEnd', { status });
       runFrame();
       expect(seen).toHaveLength(1);
-      const deliveredAt = performance.now();
 
-      for (let i = 0; i < 10; i++) {
-        vi.advanceTimersByTime(5);
-        event('one', String(i + 2), 'changes', { upserts: [record(`k${i}`)] });
-      }
-      expect(frame).toBeUndefined();
-      expect(vi.getTimerCount()).toBe(1);
-
-      vi.advanceTimersByTime(MIN_DELIVERY_INTERVAL_MS - (performance.now() - deliveredAt) - 1);
-      expect(frame).toBeUndefined();
-      vi.advanceTimersByTime(1);
-      expect(performance.now() - deliveredAt).toBeGreaterThanOrEqual(MIN_DELIVERY_INTERVAL_MS);
+      for (let i = 0; i < 10; i++) event('one', String(i + 2), 'changes', { upserts: [record(`k${i}`)] });
+      // The host keeps the interval between the batches it tells: nothing here waits for another one.
       expect(frame).toBeDefined();
+      expect(vi.getTimerCount()).toBe(0);
       expect(seen).toHaveLength(1);
       runFrame();
       expect(seen).toHaveLength(2);
@@ -640,7 +631,6 @@ describe('source views', () => {
       expect(first).toHaveBeenCalledTimes(1);
 
       stop();
-      vi.advanceTimersByTime(MIN_DELIVERY_INTERVAL_MS);
       event('one', '2', 'changes', { upserts: [record('a')] });
       expect(frame).toBeUndefined();
       expect(vi.getTimerCount()).toBe(0);
@@ -654,22 +644,22 @@ describe('source views', () => {
       view.close();
     });
 
-    it('delivers on the next frame once the interval has elapsed', async () => {
+    it('asks for the next frame as soon as the delivery before it has run', async () => {
       useTimers();
       const view = await openSourceView('plugin', request);
       const listener = vi.fn();
       view.subscribe(listener);
       event('one', '1', 'snapshotEnd', { status });
       runFrame();
-      vi.advanceTimersByTime(MIN_DELIVERY_INTERVAL_MS);
       event('one', '2', 'changes', { upserts: [record('a')] });
+      expect(frame).toBeDefined();
       expect(vi.getTimerCount()).toBe(0);
       runFrame();
       expect(listener).toHaveBeenCalledTimes(2);
       view.close();
     });
 
-    it('keeps a map a reader holds unmodified while delivery is delayed', async () => {
+    it('keeps a map a reader holds unmodified while a delivery is pending', async () => {
       useTimers();
       const view = await openSourceView('plugin', request);
       view.subscribe(() => {});
@@ -679,14 +669,13 @@ describe('source views', () => {
       event('one', '2', 'changes', { upserts: [record('a')] });
       event('one', '3', 'changes', { upserts: [record('b')] });
       expect(held.size).toBe(0);
-      vi.advanceTimersByTime(MIN_DELIVERY_INTERVAL_MS);
       runFrame();
       expect([...view.getSnapshot().records.keys()]).toEqual(['a', 'b']);
       expect(held.size).toBe(0);
       view.close();
     });
 
-    it('close cancels a pending trailing delivery', async () => {
+    it('close cancels a pending delivery', async () => {
       useTimers();
       const view = await openSourceView('plugin', request);
       const listener = vi.fn();
@@ -694,12 +683,74 @@ describe('source views', () => {
       event('one', '1', 'snapshotEnd', { status });
       runFrame();
       event('one', '2', 'changes', { upserts: [record('a')] });
-      expect(vi.getTimerCount()).toBe(1);
+      expect(frame).toBeDefined();
       view.close();
-      expect(vi.getTimerCount()).toBe(0);
-      vi.advanceTimersByTime(MIN_DELIVERY_INTERVAL_MS * 2);
+      expect(cancelAnimationFrame).toHaveBeenCalledOnce();
       runFrame();
       expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the window\'s listener', () => {
+    const opened = (viewId: string) => ({ viewId, mode: 'snapshotAndUpdates' as const });
+    const open = async (viewId: string) => {
+      mocks.open.mockResolvedValueOnce(opened(viewId));
+      return openSourceView('plugin', request);
+    };
+
+    it('listens once to the window\'s one topic, for every view from the first to open until the last to close', async () => {
+      const first = await open('first');
+      const second = await open('second');
+      expect(mocks.on).toHaveBeenCalledOnce();
+      expect(mocks.on).toHaveBeenCalledWith('resource/source-views', expect.any(Function));
+      first.close();
+      expect(mocks.off).not.toHaveBeenCalled();
+      second.close();
+      expect(mocks.off).toHaveBeenCalledOnce();
+
+      const later = await open('later');
+      expect(mocks.on).toHaveBeenCalledTimes(2);
+      later.close();
+      expect(mocks.off).toHaveBeenCalledTimes(2);
+    });
+
+    it('tells each view its own events of a batch, in the order the host made them, and ignores the events of a view it does not hold', async () => {
+      const first = await open('first');
+      const second = await open('second');
+      tell([
+        { viewId: 'first', viewGeneration: 'a', sequence: '1', kind: 'snapshot', records: [record('f1')] },
+        { viewId: 'second', viewGeneration: 'b', sequence: '1', kind: 'snapshot', records: [record('s1')] },
+        { viewId: 'gone', viewGeneration: 'c', sequence: '1', kind: 'snapshot', records: [record('lost')] },
+        { viewId: 'first', viewGeneration: 'a', sequence: '2', kind: 'snapshotEnd', status },
+        { viewId: 'first', viewGeneration: 'a', sequence: '3', kind: 'changes', upserts: [record('f2')] },
+        { viewId: 'second', viewGeneration: 'b', sequence: '2', kind: 'snapshotEnd', status },
+      ]);
+      expect([...first.getSnapshot().records.keys()]).toEqual(['f1', 'f2']);
+      expect([...second.getSnapshot().records.keys()]).toEqual(['s1']);
+      expect(first.getSnapshot().event).toEqual({ kind: 'changes', revision: 2 });
+      expect(second.getSnapshot().event).toEqual({ kind: 'snapshotEnd', revision: 1 });
+      first.close();
+      second.close();
+    });
+
+    it('does not let a view that fails on an event keep the others of its batch from theirs, and does not hide the failure', async () => {
+      const first = await open('first');
+      const second = await open('second');
+      const failure = new Error('a reader that broke');
+      first.subscribe(() => { throw failure; });
+      const rethrown = vi.fn();
+      vi.stubGlobal('queueMicrotask', rethrown);
+      // The loss of access reaches the readers of a view at once, so the reader that throws does so inside the event.
+      const denied = { ...status, state: 'failed', count: { kind: 'unknown' }, error: { code: 'GRANT_DENIED', title: '', message: 'Source session failed.' } } as const;
+      tell([
+        { viewId: 'first', viewGeneration: 'a', sequence: '1', kind: 'snapshotEnd', status: denied },
+        { viewId: 'second', viewGeneration: 'b', sequence: '1', kind: 'snapshotEnd', status },
+      ]);
+      expect(second.getSnapshot().readableGeneration).toBe('b');
+      expect(rethrown).toHaveBeenCalledOnce();
+      expect(rethrown.mock.calls[0][0]).toThrow(failure);
+      first.close();
+      second.close();
     });
   });
 });

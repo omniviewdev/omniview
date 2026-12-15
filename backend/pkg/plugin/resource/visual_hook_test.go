@@ -132,7 +132,7 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 		tiered(target.Target, "gold", "gold", nil), hostile,
 	}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 2 })
+	snapshot := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 2 })
 	records := recordsByID(snapshot.Records)
 	gold := records["gold"]
 	require.NotNil(t, gold.Visuals)
@@ -149,10 +149,10 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 
 	// A change that no longer matches clears the record's visuals; matching again restores them.
 	sourceSend(open.stream, upsert(tiered(target.Target, "gold", "silver", nil)))
-	change := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
+	change := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 	require.Nil(t, change.Upserts[0].Visuals)
 	sourceSend(open.stream, upsert(tiered(target.Target, "gold", "gold", nil)))
-	change = waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	change = waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "changes" && len(e.Upserts) == 1 && e.Upserts[0].Visuals != nil
 	})
 	require.Equal(t, "gold", change.Upserts[0].Visuals.Self.Identity)
@@ -164,7 +164,7 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 	again := nextOpenOf(t, provider, visualPodType)
 	sourceSend(again.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{tiered(target.Target, "gold", "gold", nil)}}})
 	sourceSend(again.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	refreshed := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	refreshed := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "snapshot" && e.ViewGeneration != snapshot.ViewGeneration && len(e.Records) == 1
 	})
 	require.NotNil(t, refreshed.Records[0].Visuals)
@@ -199,7 +199,7 @@ func TestVisualIncompleteSnapshotStopsHoldingUnseenMembers(t *testing.T) {
 		tiered(target.Target, "db-1", "gold", nil, controllerLink(target.Target, "db", "d2")),
 	}}})
 	sourceSend(pods.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	first := recordsByID(waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 2 }).Records)
+	first := recordsByID(waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 2 }).Records)
 	web, db := first["web-1"], first["db-1"]
 	opened := map[string]scriptedSourceOpen{}
 	for len(opened) < 2 {
@@ -214,7 +214,7 @@ func TestVisualIncompleteSnapshotStopsHoldingUnseenMembers(t *testing.T) {
 		tiered(target.Target, "db-1", "gold", nil, controllerLink(target.Target, "db", "d2")),
 	}}})
 	sourceSend(partial.stream, sourceBoundary(resourcev2.EnumerationPartial))
-	waitSourceView(t, events, view.Topic, soleRecord("db-1"))
+	waitSourceView(t, events, view.ViewID, soleRecord("db-1"))
 	_, held := engine.Facts(web.AddressKey)
 	require.False(t, held, "the store holds a member the session no longer has")
 	require.Zero(t, log.cleared(derived.ResourceKeyPrefix+web.AddressKey), "an incomplete snapshot retracted a member it did not see")
@@ -229,7 +229,7 @@ func TestVisualIncompleteSnapshotStopsHoldingUnseenMembers(t *testing.T) {
 		tiered(target.Target, "web-1", "gold", nil),
 	}}})
 	sourceSend(complete.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	require.NotNil(t, waitSourceView(t, events, view.Topic, soleRecord("web-1")).Records[0].Visuals)
+	require.NotNil(t, waitSourceView(t, events, view.ViewID, soleRecord("web-1")).Records[0].Visuals)
 	_, held = engine.Facts(web.AddressKey)
 	require.True(t, held)
 	_, held = engine.Facts(db.AddressKey)
@@ -248,7 +248,7 @@ func TestVisualAccessLossDetachesMembers(t *testing.T) {
 		tiered(target.Target, "web-1", "gold", nil),
 	}}})
 	sourceSend(pods.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	web := waitSourceView(t, events, view.Topic, soleRecord("web-1")).Records[0]
+	web := waitSourceView(t, events, view.ViewID, soleRecord("web-1")).Records[0]
 	require.NotNil(t, web.Visuals)
 
 	sourceSend(pods.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "denied"}})
@@ -289,7 +289,10 @@ func TestVisualDemandOpensLinkedAndReleaseTypesAndReleasesThem(t *testing.T) {
 	require.False(t, streamClosed(opened[visualReleaseType]))
 
 	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
-	require.Eventually(t, func() bool { return streamClosed(opened[visualReleaseType]) && streamClosed(pods) }, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool {
+		endLingers(ctrl)
+		return streamClosed(opened[visualReleaseType]) && streamClosed(pods)
+	}, 5*time.Second, time.Millisecond)
 	ctrl.sources.mu.Lock()
 	require.Empty(t, ctrl.sources.sessions)
 	ctrl.sources.mu.Unlock()

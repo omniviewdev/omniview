@@ -671,6 +671,8 @@ func newTestControllerWithEmitter(t testing.TB) (*controller, *recordingEmitter)
 	svc := appstate.NewTestService(t)
 	ctrl := NewController(logging.NewNop(), nil, svc.PluginStore, nil).(*controller)
 	ctrl.emitter = emitter
+	tellViewsTo(ctrl.sources, emitter)
+	t.Cleanup(func() { endLingers(ctrl) })
 	t.Cleanup(ctrl.Hub.Runs().StopAll)
 	// The state service closes after this cleanup: no write of the last-known metadata may be left to fire after it.
 	t.Cleanup(ctrl.lastKnown.close)
