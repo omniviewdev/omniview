@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -132,41 +133,39 @@ func TestGraphLiveWalkSharesThePersonsSessionWithAnotherWindowsViewAndLeavingKee
 }
 
 func TestGraphLiveTwoOwnersReleaseIndependently(t *testing.T) {
-	ctrl, _ := newTestControllerWithEmitter(t)
-	provider := demandOwnershipTestProvider()
-	provider.GetRelationshipsFunc = demandFieldRelationships
-	registerMockPlugin(ctrl, "p1", provider)
-	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	record := demandRecord(t, target.Target, "pod", "peer")
-	live := NewGraphLive(ctrl, nil)
-	root := relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}
-	first, cancel := context.WithCancel(invocation.NewScope(invocation.KindWindow).Context(context.Background()))
-	second := invocation.NewScope(invocation.KindWindow).Context(context.Background())
-	canceled := demandRelated(first, live, root, "outgoing")
-	kept := demandRelated(second, live, root, "outgoing")
-	// The windows of one person are one audience: their walks read one session.
-	remaining := sourceNextOpen(t, provider.scriptedSourceProvider)
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		provider := demandOwnershipTestProvider()
+		provider.GetRelationshipsFunc = demandFieldRelationships
+		registerMockPlugin(ctrl, "p1", provider)
+		target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
+		record := demandRecord(t, target.Target, "pod", "peer")
+		live := NewGraphLive(ctrl, nil)
+		root := relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}
+		first, cancel := context.WithCancel(invocation.NewScope(invocation.KindWindow).Context(t.Context()))
+		defer cancel()
+		second := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+		canceled := demandRelated(first, live, root, "outgoing")
+		kept := demandRelated(second, live, root, "outgoing")
+		remaining := sourceNextOpen(t, provider.scriptedSourceProvider)
 
-	cancel()
-	select {
-	case result := <-canceled:
-		require.Error(t, result.err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("the walk of the owner that went did not return")
-	}
-	select {
-	case <-remaining.stream.closed:
-		t.Fatal("one owner going stopped the source of the other")
-	default:
-	}
-	require.Empty(t, provider.opens, "the two walks read one upstream")
-	demandSnapshot(remaining, record)
-	require.Len(t, demandRelatedDone(t, kept), 1)
-	select {
-	case <-remaining.stream.closed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the walk that ended kept its source")
-	}
+		// The open proves only that one walk arrived. Wait for both to be reading the same session before either leaves.
+		synctest.Wait()
+		require.Len(t, ctrl.sources.sessions, 1)
+		for _, session := range ctrl.sources.sessions {
+			require.Len(t, session.ownerSet(), 2)
+		}
+
+		cancel()
+		require.ErrorIs(t, (<-canceled).err, context.Canceled)
+		synctest.Wait()
+		require.False(t, streamClosed(remaining), "one owner going stopped the source of the other")
+		require.Empty(t, provider.opens, "the two walks read one upstream")
+		demandSnapshot(remaining, record)
+		require.Len(t, demandRelatedDone(t, kept), 1)
+		synctest.Wait()
+		require.True(t, streamClosed(remaining), "the walk that ended kept its source")
+	})
 }
 
 func TestGraphLiveSaysWhichTypesThePluginRefusedToListAndWalksWhatItCan(t *testing.T) {

@@ -132,9 +132,12 @@ func (c *controller) bindingCurrent(pluginID, connection string, bound *routeBin
 
 // fetchBinding waits for the one fetch of the catalog that the reads of a route share, but leaves when its own call ends.
 func (c *controller) fetchBinding(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (*routeBinding, error) {
-	detached := context.WithoutCancel(ctx)
 	taken := c.bindingFlights.DoChan(pluginID+"\x00"+route.Connection, func() (any, error) {
-		fetching, cancel := context.WithTimeout(detached, routeBindingTimeout)
+		// A previous flight may have kept the binding and ended between bindingOf's lookup and this flight starting.
+		if bound := c.currentRouteBinding(pluginID, route.Connection); bound != nil {
+			return bound, nil
+		}
+		fetching, cancel := context.WithTimeout(context.WithoutCancel(ctx), routeBindingTimeout)
 		defer cancel()
 		return c.readRouteBinding(fetching, pluginID, route)
 	})
