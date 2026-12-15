@@ -65,9 +65,12 @@ arguments=" $* "
 [[ "$arguments" == *' -test.count=5 '* && "$arguments" == *' -test.benchtime=500ms '* &&
    "$arguments" == *' -test.cpu=2 '* && "$arguments" == *' -test.run=^$ '* &&
    "$arguments" == *' -test.short '* && "$arguments" == *' -test.benchmem '* ]]
-selection=
+selection= skip=
 for arg; do
-  if [[ $arg == -test.bench=* ]]; then selection=\${arg#*=}; fi
+  case $arg in
+    -test.bench=*) selection=\${arg#*=} ;;
+    -test.skip=*) skip=\${arg#*=} ;;
+  esac
 done
 [[ -n $selection ]]
 printf '%s %s\\n' "$package" "\${report##*/}" >> "$run_log"
@@ -76,12 +79,24 @@ if [[ $package == backend/pkg/plugin/resource ]]; then
 else
   [[ -z \${OMNIVIEW_ACTION_BASELINE_CATALOG-} ]]
 fi
-awk -v selection="$selection" '
+# Translate Go's anchored slash components into full-name patterns for these fixtures.
+BENCH_SELECTION="$selection" BENCH_SKIP="$skip" awk '
+  BEGIN {
+    selection = ENVIRON["BENCH_SELECTION"]
+    skip = ENVIRON["BENCH_SKIP"]
+    gsub(/\\$\\/\\^/, "/", selection)
+    gsub(/\\$\\/\\^/, "/", skip)
+  }
+  function matches(name, pattern) {
+    do {
+      if (name ~ pattern) return 1
+    } while (sub("/[^/]+$", "", name))
+    return 0
+  }
   /^Benchmark/ {
-    split($1, parts, "/")
-    parent = parts[1]
-    sub(/-2$/, "", parent)
-    if (parent !~ selection) next
+    name = $1
+    sub(/-2$/, "", name)
+    if (!matches(name, selection) || (skip != "" && matches(name, skip))) next
   }
   { print }
 ' "$report"
@@ -124,6 +139,32 @@ const packages = [
   [sdk, 'pkg/v1/tools', family('BenchmarkActionBaselineToolsSchemaAdmission', 'Valid', 'ValidClosedMinLength',
     'RejectByteBudget', 'RejectDepthBudget', 'RejectNodeBudget', 'RejectExponentBudget', 'RejectNumberLengthBudget',
     'RejectLocalReference')],
+  [sdk, 'pkg/signals', [
+    'BenchmarkFrameBuildValidate/series-10000-grid',
+    'BenchmarkFrameProto/series-10000-grid/marshal',
+    'BenchmarkFrameWindowJSON/series-10000-grid/encode',
+  ]],
+  [host, 'backend/pkg/access', ['BenchmarkReach/targets=50/clusters=5']],
+  [host, 'backend/pkg/agentout', [
+    ...family('BenchmarkFit', 'list-whole/rows=170', 'list-cut/rows=5000', 'object/pods=170'),
+    ...family('BenchmarkQuote', 'tags/32KiB', 'plain/32KiB', 'colors/32KiB'),
+    ...family('BenchmarkRedact', 'clean/32KiB', 'credentials/32KiB'),
+  ]],
+  [host, 'backend/pkg/checks', [
+    'BenchmarkCompilePack/load', 'BenchmarkEvaluateSubject/facts-warm', 'BenchmarkEvaluatePack',
+    'BenchmarkIncremental/checks=50', 'BenchmarkFullPass/objects=100000/workers=2',
+    'BenchmarkRelist', 'BenchmarkStoreApply/clear-of-a-subject-with-no-finding', 'BenchmarkStoreFindings/nothing-changed',
+  ]],
+  [host, 'backend/pkg/graphextract', family('BenchmarkSelectorChange', 'indexed/distinct', 'scan/distinct')],
+  [host, 'backend/pkg/graphquery', [
+    ...['History/page=1000', 'Neighbourhood/now/depth=2', 'Neighbourhood/at-7d/depth=2', 'Find/with-removed',
+      'Changes/first-page', 'Changes/next-page', 'Statement/names', 'Statement/relationships', 'ActionRuns/page=50']
+      .map((read) => `BenchmarkGraphRead/${read}/seam`),
+    'BenchmarkWatchCommitted/idle=1000',
+    'BenchmarkWatchFanout/watches=1000', 'BenchmarkWatchCommitToNudge', 'BenchmarkWatchCommitToNext',
+    ...family('BenchmarkWatchMemory/watches=1000', 'distinct-entries', 'one-entry'),
+    'BenchmarkWatchBurst/connection',
+  ]],
   [host, registryPackage, [
     'BenchmarkRegistryLookup', 'BenchmarkRegistryList', ...family('BenchmarkCatalogAdmit', '64-types', '512-types'),
   ]],
@@ -134,6 +175,7 @@ const packages = [
   [host, 'internal/mcprelay', [
     'BenchmarkActionBaselineMCPProjection', 'BenchmarkMCPProjection',
     ...family('BenchmarkActionBaselineGroupedDiscovery', 'ToolList', 'Catalog'),
+    'BenchmarkActionBaselineListedBytes', 'BenchmarkPolicyUpdate',
   ]],
   [host, resourcePackage, [
     ...family('BenchmarkInvokePrepared', 'Unary', 'Stream', 'TrackedUnary', 'TrackedStream'),
@@ -141,13 +183,19 @@ const packages = [
       'TrackedUnary/ColdDiscovery', 'TrackedStream/ColdDiscovery', 'Unary/StaleDescriptor', 'Stream/OpenAndCancel'),
     ...family('BenchmarkActionBaselineCatalogAdmission', 'ColdFetch', 'Fetched'),
     ...family('BenchmarkActionBaselineCatalogDiscovery', 'ColdObservation', 'RetainedObservation'),
+    ...family('BenchmarkGraphIngest', 'upsertOf', 'edges', 'project'),
+    'BenchmarkGraphIngestSelectors/relabel/distinct',
   ]],
 ];
 
 function benchmarkReport(module, pkg, names, scenario) {
   const lines = ['goos: linux', 'goarch: arm64', `pkg: ${module}/${pkg}`];
   if (pkg !== kubePackage || scenario !== 'no-cpu') lines.push('cpu: test CPU');
-  for (const name of names) {
+  const unlisted = {
+    'pkg/signals': ['BenchmarkFrameProto/series-10000-grid-3-decimals/marshal'],
+    'backend/pkg/checks': ['BenchmarkIncremental/checks=50/prefilter=off'],
+  };
+  for (const name of names.concat(unlisted[pkg] ?? [])) {
     const repetitions = name === pageEight && scenario === 'short-family' ? 4 : 5;
     const ns = name === 'BenchmarkRegistryLookup' && scenario === 'regression' ? 111
       : name === 'BenchmarkMCPProjection' && scenario === 'high-mcp' ? 5_000_001 : 100;
@@ -216,7 +264,7 @@ function runScenario(t, scenario, { paired = false, status = 1 } = {}) {
     SCENARIO: scenario,
   };
   const args = paired ? ['--paired', ...roots] : roots.slice(0, 3);
-  const result = spawnSync('bash', [runner, ...args, output], { cwd: dir, encoding: 'utf8', timeout: 5_000, env });
+  const result = spawnSync('bash', [runner, ...args, output], { cwd: dir, encoding: 'utf8', timeout: 20_000, env });
   if (result.error) throw result.error;
   assert.equal(result.status, status, result.stderr);
 
