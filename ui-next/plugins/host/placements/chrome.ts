@@ -1,8 +1,8 @@
 import type { ColumnChooserColumn } from '@omniviewdev/kit';
 import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { ArrangedItem, ChromeLayoutStore, ColumnLayouts } from '../../../page/columnLayout';
-import { StatusItems } from '../../../shell/chrome/StatusItems';
-import type { ChromeBar, ChromeBindings, ChromeChoices } from '../../../shell/chrome/types';
+import { StatusItems, TopItems } from '../../../shell/chrome/kinds';
+import type { ChromeBar, ChromeBindings, ChromeChoices, ChromeCustomizing } from '../../../shell/chrome/types';
 import type { ExtensionAuthority } from '../extensionAuthority';
 import { commandActs } from '../extensionMenu';
 import { contributorName } from '../notices';
@@ -15,9 +15,9 @@ import { createItemController, type ItemController } from './items';
 import { hasItems, pointOf } from './points';
 import type { ChromeSources } from './useChromeBindings';
 
-// The bars as the shell reads them, made from the item controller and what a person can do with a bar: the controller says which items stand in a bar, and this adds Hide, the list of Customize layout and the report of an item that did not draw. The shell knows
-// none of it: it is given `ChromeBindings` (`shell/chrome/types.ts`) and draws what they say, with the component that is here, in the same chunk as the controller. This module is what `useChromeBindings` reads after the window's first paint, for a window that has
-// something to put in a bar, and nothing else in the window imports it.
+// The bars as the shell reads them (the status bar and the top row), made from the item controller and what a person can do with a bar: the controller says which items stand in a bar, and this adds Hide, the list of Customize layout and the report of an item that
+// did not draw. The shell knows none of it: it is given `ChromeBindings` (`shell/chrome/types.ts`) and draws what they say, with the components that are here, in the same chunk as the controller. This module is what `useChromeBindings` reads after the window's first
+// paint, for a window that has something to put in a bar, and nothing else in the window imports it.
 
 const WAITING = 'Layout choices are loading';
 const UNREADABLE = 'Layout choices could not be read';
@@ -61,6 +61,38 @@ function choicesOf(placement: ItemPlacement, { authority, layouts, hostItems }: 
   };
 }
 
+/** Whether the list of Customize layout is open, for one bar: one store, so that the bar's own menu and the palette's command open the same list. It remembers the control that had the focus when it was asked for, which takes the focus back when the list closes. */
+function customizeOf(): ChromeBar['customize'] {
+  let state: ChromeCustomizing | undefined;
+  const listeners = new Set<() => void>();
+  const set = (next: ChromeCustomizing | undefined) => {
+    state = next;
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
+
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot: () => state,
+    open: () => {
+      if (state === undefined) {
+        set({ from: document.activeElement });
+      }
+    },
+    close: () => {
+      if (state !== undefined) {
+        set(undefined);
+      }
+    },
+  };
+}
+
 function barOf(placement: ItemPlacement, parts: Parts): ChromeBar {
   const { controller, authority, layouts, hostItems } = parts;
   const store = controller.bar(placement);
@@ -97,12 +129,13 @@ function barOf(placement: ItemPlacement, parts: Parts): ChromeBar {
         write(itemsOfLayout(next));
       },
     },
+    customize: customizeOf(),
   };
 }
 
 /** The bars a window draws, from its item controller: each bar and the component that draws its items. */
 export function createChromeBindings(parts: Parts): ChromeBindings {
-  return { statusBar: { bar: barOf('status-bar', parts), Items: StatusItems } };
+  return { statusBar: { bar: barOf('status-bar', parts), Items: StatusItems }, topBar: { bar: barOf('top-bar', parts), Items: TopItems } };
 }
 
 /** What a window that has what the bars are made from starts them with. */

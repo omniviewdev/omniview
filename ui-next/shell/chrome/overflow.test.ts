@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { fitCount, ITEM_GAP } from './overflow';
+import { fitCount, ITEM_GAP, LANE_KEEP, TOP_SHOWN } from './overflow';
 
-// The rule of the status bar's overflow: items leave from the end of the displayed order, and More stands after what is left. Widths are in pixels; the bar measures and this decides.
+// The rule of the bars' overflow: items leave from the end of the displayed order, and More stands after what is left. Widths are in pixels; the bar measures and this decides.
 
 const MORE = 40;
 const hundreds = (count: number) => Array.from({ length: count }, () => 100);
@@ -37,5 +37,34 @@ describe('how many items stand in the bar', () => {
 
   it('has nothing to fit with no item', () => {
     expect(fitCount([], 0, MORE)).toBe(0);
+  });
+});
+
+describe('how many items stand in the top row', () => {
+  const SQUARE = 30;
+  const squares = (count: number) => Array.from({ length: count }, () => SQUARE);
+  /** What the lane has to give: what it is and what the group holds now, beyond what it keeps. */
+  const room = (lane: number, group: number) => lane + group - LANE_KEEP;
+  const row = (count: number) => count * SQUARE + Math.max(0, count - 1) * ITEM_GAP;
+
+  it('never draws more than the most it is given, whatever room there is, and the rest are in More', () => {
+    expect(fitCount(squares(5), 10_000, SQUARE, TOP_SHOWN)).toBe(TOP_SHOWN);
+    expect(fitCount(squares(TOP_SHOWN), 10_000, SQUARE, TOP_SHOWN)).toBe(TOP_SHOWN);
+    expect(fitCount(squares(1), 10_000, SQUARE, TOP_SHOWN)).toBe(1);
+  });
+
+  it('keeps room for More beside the ones that stand only when something is left for it', () => {
+    expect(fitCount(squares(3), row(2) + ITEM_GAP + SQUARE, SQUARE, TOP_SHOWN)).toBe(2);
+    expect(fitCount(squares(3), row(2) + ITEM_GAP + SQUARE - 1, SQUARE, TOP_SHOWN)).toBe(1);
+    // With no item left over, there is no More to leave room for.
+    expect(fitCount(squares(2), row(2), SQUARE, TOP_SHOWN)).toBe(2);
+  });
+
+  it('leaves the lane above its 48 px floor: a lane that stands at it is a strip that gave way, so no item stands and all are in More', () => {
+    // Two items are drawn (64 px) and the lane is 48 px: the tabs have used the rest of the row.
+    expect(fitCount(squares(2), room(48, row(2)), SQUARE, TOP_SHOWN)).toBe(0);
+    expect(fitCount(squares(2), room(49, row(2)), SQUARE, TOP_SHOWN)).toBe(2);
+    // With three items and the lane just above its floor, the 64 px it gives hold one item and More, and not two.
+    expect(fitCount(squares(3), room(49, row(2)), SQUARE, TOP_SHOWN)).toBe(1);
   });
 });

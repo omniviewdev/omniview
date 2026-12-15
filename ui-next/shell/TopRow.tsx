@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ChromeSeat } from './chrome/types';
 import { isFullscreenWindow, isNativeWindow } from './core/native';
 import type { TabId } from './core/tabs';
 import { useMaybePalette } from './palette/context';
@@ -14,15 +15,19 @@ type TopRowProps = {
   readonly panelId: string;
   readonly onNewTab: ((after?: TabId) => void) | undefined;
   readonly scope: ReactNode;
+  /** The items the host adds, once it has them: seated after the scope and before the window actions, taking their width from the drag lane (`chrome/`). Absent, and while the host has nothing to give: the row is as it was. */
+  readonly chrome?: ChromeSeat | undefined;
 };
 
 /**
- * The window's top row: OS controls, Back and Forward, the tab strip and its drag lane, the active page's optional scope, and window actions.
+ * The window's top row: OS controls, Back and Forward, the tab strip and its drag lane, the active page's optional scope, the items the host adds and window actions.
  * Scope stays outside the tablist so each picker keeps its own Tab stop. Only contributed faces consume space.
  */
-export function TopRow({ prefix, panelId, onNewTab, scope }: TopRowProps) {
+export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps) {
   const palette = useMaybePalette();
   const settings = useMaybeSettings();
+  const row = useRef<HTMLElement>(null);
+  const lane = useRef<HTMLDivElement>(null);
   // The native window draws the real window controls in the safe area, and the 84 px stay theirs. A browser has no window controls, and a fullscreen window hides them:
   // in both the area goes, and the row's content starts at the left edge.
   const [native] = useState(isNativeWindow);
@@ -38,15 +43,16 @@ export function TopRow({ prefix, panelId, onNewTab, scope }: TopRowProps) {
     };
   }, []);
   return (
-    <header className={styles.topRow} data-shell-region="topRow" aria-label="Window">
+    <header ref={row} className={styles.topRow} data-shell-region="topRow" aria-label="Window">
       {native && !fullscreen ? <div className={styles.safeArea} data-shell-part="safeArea" aria-hidden="true" /> : null}
       <NavButtons />
       <div className={styles.gap} aria-hidden="true" />
       <div className={styles.tracks}>
         <TabStrip prefix={prefix} panelId={panelId} onNewTab={onNewTab} />
-        <div className={styles.dragLane} data-shell-part="dragLane" />
+        <div ref={lane} className={styles.dragLane} data-shell-part="dragLane" />
       </div>
       {scope}
+      {chrome === undefined ? null : <chrome.Items bar={chrome.bar} yields={lane} region={row} />}
       {palette === null && settings === null ? (
         <div className={styles.actions} data-shell-part="actions" aria-hidden="true" />
       ) : (

@@ -11,6 +11,8 @@ import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import { makeNotices, type Fixture } from '../../../shell/core/notices/testing';
 import type { TabsStore } from '../../../shell/core/tabs';
 import { installPopover, teardown } from '../../../shell/notices/testing';
+import type { PanelBindings } from '../../../shell/panel/host';
+import { staticPanel } from '../../../shell/panel/testing';
 import type { ShellRegistration } from '../../../shell/registration';
 import { Shell } from '../../../shell/Shell';
 import { staticTabs } from '../../../shell/testing';
@@ -18,9 +20,10 @@ import type { PluginSource } from '../contributions';
 import { ExtensionAuthority, type ExtensionSource } from '../extensionAuthority';
 import type * as Chunk from './chrome';
 import { createHostItems, type HostBarSpec, type HostItemStore } from './hostItems';
+import type { ItemPlacement } from './itemResult';
 import { useChromeBindings } from './useChromeBindings';
 
-// The status bar as a person sees it, from the window's gate to the pixels' DOM: the real shell region, the real gate (`useChromeBindings`), the chunk it reads, the real item controller, the real extension authority and the real role loader, with invented contributors
+// The status bar and the top row as a person sees them, from the window's gate to the pixels' DOM: the real shell regions, the real gate (`useChromeBindings`), the chunk it reads, the real item controller, the real extension authority and the real role loader, with invented contributors
 // and a fake clock and animation frame. What is asserted is what the bar draws, what it says to a person who reads it, and what a person's actions write and run; the controller's own rules (the gate, the lane, the coalescing, the hidden window, the run of a command) are
 // `items.test.ts`'s, and the gate's own are `useChromeBindings.test.tsx`'s.
 
@@ -136,10 +139,10 @@ const ran: Array<{ readonly key: string; readonly input: unknown; readonly conte
 const answers = new Map<string, () => unknown>();
 
 type Wanted = { readonly id: string; readonly info?: true; readonly hint?: number; readonly command?: true };
-/** A route-less contributor with the items it offers at the status bar. */
-function contributor(plugin: string, items: readonly Wanted[]): ExtensionSource {
+/** A route-less contributor with the items it offers at a bar: the status bar's unless it is said. */
+function contributor(plugin: string, items: readonly Wanted[], placement: ItemPlacement = 'status-bar'): ExtensionSource {
   modules.set(plugin, { ids: items.map((item) => item.id), commands: items.filter((item) => item.command === true).map((item) => item.id) });
-  const { hostPoint } = PLACEMENTS['status-bar'];
+  const { hostPoint } = PLACEMENTS[placement];
   const offers = items.map(({ id, info, hint, command }) => ({
     id, label: id, kind: 'item', protocol: hostPoint.protocol, requests: [],
     ...(hint === undefined ? {} : { order: hint }), ...(info === undefined ? {} : { action: { kind: 'info' } }), ...(command === undefined ? {} : { action: { kind: 'command' } }),
@@ -152,8 +155,8 @@ function contributor(plugin: string, items: readonly Wanted[]): ExtensionSource 
 
 type FakeLayouts = { readonly store: ChromeLayoutStore; readonly written: ChromeArrangement[] };
 
-function fakeLayouts(initial: readonly ArrangedItem[] = [], writable = true): FakeLayouts {
-  let state: ChromeLayoutSnapshot = { statusBar: initial, topBar: [], writable };
+function fakeLayouts(initial: readonly ArrangedItem[] = [], writable = true, top: readonly ArrangedItem[] = []): FakeLayouts {
+  let state: ChromeLayoutSnapshot = { statusBar: initial, topBar: top, writable };
   const written: ChromeArrangement[] = [];
   const listeners = new Set<() => void>();
   const store: ChromeLayoutStore = {
@@ -191,21 +194,30 @@ type WindowProps = {
   readonly hostItems: HostItemStore;
   readonly tabs: TabsStore;
   readonly notices: Fixture;
+  readonly panel?: PanelBindings | undefined;
 };
 
 /** What the host makes of a window: the gate, and the shell that draws what the gate gives it. */
-function Window({ authority, layouts, hostItems, tabs, notices }: WindowProps) {
+function Window({ authority, layouts, hostItems, tabs, notices, panel }: WindowProps) {
   const chrome = useChromeBindings({ authority, layouts: { chrome: layouts.store }, hostItems, tabs, notices: notices.store, plugins, navigation: null });
   return (
     <MenuHost>
-      <Shell registration={registration} tabs={tabs} renderPage={() => null} empty={null} chrome={chrome} />
+      <Shell registration={registration} tabs={tabs} renderPage={() => null} empty={null} chrome={chrome} panel={panel} />
     </MenuHost>
   );
 }
 
 const tabsOf = (): TabsStore => staticTabs(PAGES.map((page) => ({ ...page, context: { plugin: { id: 'acme', name: 'Acme' } } })));
 
-type Options = { readonly layout?: readonly ArrangedItem[]; readonly writable?: boolean; readonly hostItems?: readonly HostBarSpec[]; readonly open?: boolean };
+type Options = {
+  readonly layout?: readonly ArrangedItem[];
+  readonly topLayout?: readonly ArrangedItem[];
+  readonly writable?: boolean;
+  readonly hostItems?: readonly HostBarSpec[];
+  readonly open?: boolean;
+  /** The window has a bottom panel, and so its toggle in the status bar: a control of the bar that has the focus. */
+  readonly panel?: boolean;
+};
 type World = {
   readonly authority: ExtensionAuthority;
   readonly layouts: FakeLayouts;
@@ -213,6 +225,8 @@ type World = {
   readonly tabs: TabsStore;
   readonly user: UserEvent;
   readonly bar: HTMLElement;
+  /** The window's top row. */
+  readonly row: HTMLElement;
   /** What the person was told, as the notices hold it: the contributor, the title, the text and the severity of each record. */
   readonly told: () => ReadonlyArray<readonly [string, string, string, string]>;
   /** Runs the window's frames and timers, and what they cause: the first paint, a publish. */
@@ -223,7 +237,7 @@ type World = {
 async function mount(sources: readonly ExtensionSource[], options: Options = {}): Promise<World> {
   const authority = new ExtensionAuthority();
   await authority.replaceSources(sources);
-  const layouts = fakeLayouts(options.layout, options.writable);
+  const layouts = fakeLayouts(options.layout, options.writable, options.topLayout);
   const hostItems = createHostItems();
   for (const spec of options.hostItems ?? []) {
     hostItems.set(spec);
@@ -231,7 +245,7 @@ async function mount(sources: readonly ExtensionSource[], options: Options = {})
 
   const tabs = tabsOf();
   const notices = makeNotices();
-  render(<Window authority={authority} layouts={layouts} hostItems={hostItems} tabs={tabs} notices={notices} />);
+  render(<Window authority={authority} layouts={layouts} hostItems={hostItems} tabs={tabs} notices={notices} panel={options.panel === true ? staticPanel() : undefined} />);
   const pass = async () => {
     await act(async () => {
       frame();
@@ -251,7 +265,9 @@ async function mount(sources: readonly ExtensionSource[], options: Options = {})
   };
 
   const told = () => notices.store.selectors.recent().map((record) => [record.source, record.title, record.text, record.severity] as const);
-  const world: World = { authority, layouts, hostItems, tabs, user: userEvent.setup({ delay: null }), bar: screen.getByRole('contentinfo', { name: 'Status bar' }), told, pass, emit };
+  const world: World = {
+    authority, layouts, hostItems, tabs, user: userEvent.setup({ delay: null }), bar: screen.getByRole('contentinfo', { name: 'Status bar' }), row: screen.getByRole('banner', { name: 'Window' }), told, pass, emit,
+  };
   if (options.open !== false) {
     await pass();
   }
@@ -694,6 +710,295 @@ describe('the status bar over the item controller', () => {
     expectNoProse(screen.getByRole('dialog', { name: 'jobs' }), { tips: true });
     check();
     errors.mockReset();
+  });
+});
+
+const TOP = 'top-bar';
+const topToolbar = (row: HTMLElement) => within(row).queryByRole('toolbar', { name: 'Top bar items' });
+/** What each child of the top row is, by the part it says it is, else its role, else its tag. */
+const partsOf = (row: HTMLElement): readonly string[] => [...row.children].map((child) => child.getAttribute('data-shell-part') ?? child.getAttribute('role') ?? child.tagName.toLowerCase());
+
+describe('the top row over the item controller', () => {
+  it('is the row it is without them for a top bar that has nothing at its point, though the window has read the code for the status bar: no element, no width, no gap and no menu', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'jobs' }])]);
+    await world.emit('alpha/jobs', { text: 'one' });
+
+    expect(chunk).toHaveBeenCalledOnce();
+    expect(topToolbar(world.row)).toBeNull();
+    expect(world.row.hasAttribute('data-ov-menu')).toBe(false);
+    expect(partsOf(world.row)).toEqual(['group', 'div', 'div', 'actions']);
+  });
+
+  it('is read for an offer at the top bar alone, once, and draws it between the scope and the window actions as one toolbar named Top bar items: a glyph in a square, with its tone and its count', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'alerts' }], TOP)], { open: false });
+    expect(chunk).not.toHaveBeenCalled();
+    expect(native).not.toHaveBeenCalled();
+    expect(partsOf(world.row)).toEqual(['group', 'div', 'div', 'actions']);
+
+    await world.pass();
+    await world.emit('alpha/alerts', { icon: 'bell', tip: '3 firing', tone: 'error', count: 3 });
+
+    expect(chunk).toHaveBeenCalledOnce();
+    expect(partsOf(world.row)).toEqual(['group', 'div', 'div', 'barGroup', 'actions']);
+    const item = within(topToolbar(world.row)!).getByRole('img', { name: 'alerts, 3 firing, 3' });
+    expect(item.getAttribute('data-tone')).toBe('error');
+    expect(item.getAttribute('data-ov-tip')).toBe('alerts, 3 firing, 3');
+    expect(item.querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe('bell');
+    expect(item.querySelector('[data-ov-glyph]')?.getAttribute('data-ov-size')).toBe('20');
+    expect(item.querySelector('[data-ov-part="count-box"]')?.textContent).toBe('3');
+
+    // A count of 0 draws no badge and says nothing of itself.
+    await world.emit('alpha/alerts', { icon: 'bell', tip: 'All clear', count: 0 });
+    const clear = within(topToolbar(world.row)!).getByRole('img', { name: 'alerts, All clear' });
+    expect(clear.querySelector('[data-ov-part="count-box"]')).toBeNull();
+  });
+
+  it('draws at most two items and puts the rest in More, whatever room the row has, and a choice in More does what pressing the item does', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'jobs', info: true }], TOP), contributor('beta', [{ id: 'alerts', info: true }], TOP), contributor('gamma', [{ id: 'audit', info: true }], TOP)]);
+    for (const key of ['alpha/jobs', 'beta/alerts', 'gamma/audit']) {
+      await world.emit(key, { icon: 'bell', tip: `The ${key.split('/')[1] ?? ''}` });
+    }
+
+    expect(namesOf(world.row)).toEqual(['jobs', 'alerts']);
+    const more = within(topToolbar(world.row)!).getByRole('button', { name: 'More' });
+    await world.user.click(more);
+    const rows = within(screen.getByRole('menu')).getAllByRole('menuitem');
+    expect(rows.map((row) => [row.textContent, row.querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')])).toEqual([['audit', 'bell']]);
+    await world.user.click(rows[0]);
+    expect(screen.getByRole('dialog', { name: 'audit' }).textContent).toBe('The audit');
+  });
+
+  it('lets the drag lane keep its floor: the items take its width, and where it would fall under it none stands and all are in More', async () => {
+    vi.stubGlobal('ResizeObserver', Observer);
+    const world = await mount([contributor('alpha', [{ id: 'jobs' }], TOP), contributor('beta', [{ id: 'alerts' }], TOP)]);
+    for (const key of ['alpha/jobs', 'beta/alerts']) {
+      await world.emit(key, { icon: 'bell', tip: `The ${key.split('/')[1] ?? ''}` });
+    }
+
+    // Each box is 30 px, 4 px apart. The browser reports the lane and the group when they change, and the lane is what is left of the row: it keeps 48 px, and an item never counts on the pixel after them.
+    const report = (lane: number, group: number) => {
+      act(() => {
+        for (const observer of Observer.live) {
+          observer.report((element) => (element.matches('[data-shell-part="dragLane"]') ? lane : element.matches('[data-shell-part="barGroup"]') ? group : 30));
+        }
+      });
+    };
+
+    const more = () => within(topToolbar(world.row)!).queryByRole('button', { name: 'More' });
+    report(120, 2 * 30 + 4);
+    expect(namesOf(world.row)).toHaveLength(2);
+    expect(more()).toBeNull();
+
+    // The window narrows: the lane would fall under its floor with two, and with one beside More. The browser reports the box of More when it is first drawn, so the bar settles in two reports.
+    report(40, 2 * 30 + 4);
+    report(40, 30 + 4 + 30);
+    expect(namesOf(world.row)).toEqual([]);
+    expect(more()).not.toBeNull();
+    report(60, 30);
+    expect(namesOf(world.row)).toEqual([]);
+
+    // It widens: both stand again.
+    report(200, 30);
+    expect(namesOf(world.row)).toHaveLength(2);
+    expect(more()).toBeNull();
+  });
+
+  it('hides an item from its own menu and writes the top bar\'s arrangement alone: every id it held stays, and the status bar\'s is as it was', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'jobs', hint: 10 }], TOP), contributor('beta', [{ id: 'alerts', hint: 20 }], TOP)], { layout: [{ id: 'keep/status' }], topLayout: [{ id: 'gone/other' }] });
+    await world.emit('alpha/jobs', { icon: 'bell', tip: 'one' });
+    await world.emit('beta/alerts', { icon: 'bell', tip: 'two' });
+
+    fireEvent.contextMenu(within(world.row).getByRole('img', { name: 'jobs, one' }), { button: 2, clientX: 10, clientY: 10 });
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['Hide', 'Customize layout']);
+    await world.user.click(within(menu).getByRole('menuitem', { name: 'Hide' }));
+    await world.pass();
+
+    expect(world.layouts.written).toEqual([{ statusBar: [{ id: 'keep/status' }], topBar: [{ id: 'gone/other' }, { id: 'alpha/jobs', hidden: true }] }]);
+    expect(namesOf(world.row)).toEqual(['alerts, two']);
+    expect(document.activeElement).toBe(within(world.row).getByRole('img', { name: 'alerts, two' }));
+  });
+
+  it('opens the list of Customize layout from the row\'s own menu, over every item of the top bar and the hidden ones too, and writes what is chosen', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'jobs', hint: 10 }], TOP), contributor('beta', [{ id: 'alerts', hint: 20 }], TOP)], { topLayout: [{ id: 'beta/alerts', hidden: true }] });
+    await world.emit('alpha/jobs', { icon: 'bell', tip: 'one' });
+
+    fireEvent.contextMenu(world.row.querySelector('[data-shell-part="dragLane"]')!, { button: 2, clientX: 10, clientY: 10 });
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['Customize layout']);
+    await world.user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Customize layout' }));
+
+    const list = screen.getByRole('dialog', { name: 'Customize layout' });
+    const boxes = within(list).getAllByRole<HTMLInputElement>('checkbox');
+    expect(boxes.map((box) => [box.closest('label')?.textContent, box.checked])).toEqual([['jobs', true], ['alerts', false]]);
+    await world.user.click(boxes[1]);
+    await world.pass();
+
+    expect(world.layouts.written).toEqual([{ statusBar: [], topBar: [{ id: 'alpha/jobs' }, { id: 'beta/alerts' }] }]);
+    await world.emit('beta/alerts', { icon: 'bell', tip: 'two' });
+    expect(namesOf(world.row)).toEqual(['jobs, one', 'alerts, two']);
+  });
+
+  it('opens the tip in a popover for an item that gives information, and Escape gives the focus back to the item', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'jobs', info: true }], TOP)]);
+    await world.emit('alpha/jobs', { icon: 'activity', tip: 'Three jobs are running.', count: 3 });
+
+    const trigger = within(topToolbar(world.row)!).getByRole('button', { name: 'jobs' });
+    expect(trigger.getAttribute('aria-describedby')).not.toBeNull();
+    await world.user.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'jobs' }).textContent).toBe('Three jobs are running.');
+
+    await world.user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('is one Tab stop of a toolbar, and the arrows, Home and End move between the items', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'jobs', hint: 10, info: true }], TOP), contributor('beta', [{ id: 'alerts', hint: 20 }], TOP)]);
+    await world.emit('alpha/jobs', { icon: 'bell', tip: 'one' });
+    await world.emit('beta/alerts', { icon: 'bell', tip: 'two' });
+
+    const items = [...topToolbar(world.row)!.querySelectorAll<HTMLElement>('button, [data-roving-item]')];
+    expect(items.map((item) => item.getAttribute('tabindex'))).toEqual(['0', '-1']);
+    items[0].focus();
+    await world.user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(items[1]);
+    await world.user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(items[1]);
+    await world.user.keyboard('{Home}');
+    expect(document.activeElement).toBe(items[0]);
+    await world.user.keyboard('{End}');
+    expect(document.activeElement).toBe(items[1]);
+    await world.user.keyboard('{Home}{Enter}');
+    expect(screen.getByRole('dialog', { name: 'jobs' })).toBeTruthy();
+  });
+
+  it('keeps the place of an item that failed and draws the kit\'s dash with the host\'s sentence, and the others are as they were', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'jobs' }], TOP), contributor('beta', [{ id: 'alerts' }], TOP)]);
+    await world.emit('alpha/jobs', { icon: 'bell', tip: 'fine' });
+    errors.mockImplementation(() => undefined);
+    await world.emit('beta/alerts', { icon: 'not a glyph', tip: 'x' });
+
+    const failed = topToolbar(world.row)!.querySelector<HTMLElement>('[data-failed]')!;
+    expect(failed.getAttribute('aria-label')).toBe('alerts, Information unavailable.');
+    expect(failed.textContent).toBe('—');
+    expect(namesOf(world.row)).toEqual(['jobs, fine', 'alerts, Information unavailable.']);
+    expect(errors.mock.calls.map(([first]) => first)).toEqual(['[extensions] beta/alerts at host/top-bar']);
+    errors.mockReset();
+  });
+
+  it('presses an item that carries a command: it runs once, the item shows that it is busy while it runs, a second press meanwhile does nothing, and the person is told what came of it', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'sweep', command: true }], TOP)]);
+    const finish = Promise.withResolvers<unknown>();
+    answers.set('alpha/sweep', async () => finish.promise);
+    await world.emit('alpha/sweep', { icon: 'activity', tip: 'Sweep' });
+
+    const button = within(topToolbar(world.row)!).getByRole('button', { name: 'sweep, Sweep' });
+    await world.user.click(button);
+    await until(() => ran.length === 1, 'the command to begin');
+    await until(() => button.getAttribute('aria-busy') === 'true', 'the busy mark');
+    expect(button.getAttribute('data-busy')).toBe('true');
+    expect(world.told()).toEqual([]);
+
+    await world.user.click(button);
+    await world.pass();
+    expect(ran).toHaveLength(1);
+
+    await act(async () => {
+      finish.resolve({ ok: true, message: 'Swept.' });
+      await settle();
+    });
+    await until(() => world.told().length === 1, 'the notice');
+    expect(world.told()).toEqual([['alpha', 'sweep', 'Swept.', 'info']]);
+    await until(() => button.getAttribute('aria-busy') === null, 'the item to be free');
+  });
+
+  it('draws again only the item that changed, and none when the tab changes and the facts do not', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'jobs', hint: 10 }], TOP), contributor('beta', [{ id: 'alerts', hint: 20 }], TOP)]);
+    await world.emit('alpha/jobs', { icon: 'bell', tip: 'one' });
+    await world.emit('beta/alerts', { icon: 'bell', tip: 'two' });
+
+    rendered.length = 0;
+    await world.emit('alpha/jobs', { icon: 'bell', tip: 'three' });
+    expect(rendered).toEqual(['alpha/jobs']);
+
+    rendered.length = 0;
+    act(() => {
+      world.tabs.goto(2);
+    });
+    await world.pass();
+    expect(rendered).toEqual([]);
+    expect(namesOf(world.row)).toEqual(['jobs, three', 'alerts, two']);
+  });
+
+  it('says no sentence in any state: empty, with items, failed, busy, overflowed, with a menu and a popover open', async () => {
+    vi.stubGlobal('ResizeObserver', Observer);
+    const world = await mount([contributor('alpha', [{ id: 'jobs', hint: 10, info: true }], TOP), contributor('beta', [{ id: 'alerts', hint: 20 }], TOP), contributor('gamma', [{ id: 'audit', hint: 30 }], TOP)], { open: false });
+    // What the row draws besides the items is the window's own (the tips of Back and Forward say why they cannot go): the items are the group.
+    const check = () => {
+      const group = world.row.querySelector<HTMLElement>('[data-shell-part="barGroup"]');
+      if (group !== null) {
+        expectNoProse(group, { tips: true });
+      }
+    };
+
+    check();
+    await world.pass();
+    check();
+
+    await world.emit('alpha/jobs', { icon: 'activity', tone: 'attention', tip: 'Three jobs are running right now.', count: 99 });
+    await world.emit('beta/alerts', { icon: 'bell', tip: 'It says it in many words, and the bar does not count them.' });
+    errors.mockImplementation(() => undefined);
+    await world.emit('gamma/audit', { icon: 'not a glyph', tip: 'x' });
+    check();
+
+    expect(within(topToolbar(world.row)!).getByRole('button', { name: 'More' })).toBeTruthy();
+    check();
+
+    fireEvent.contextMenu(world.row.querySelector('[data-shell-part="dragLane"]')!, { button: 2, clientX: 10, clientY: 10 });
+    expectNoProse(screen.getByRole('menu'), { tips: true });
+    await world.user.keyboard('{Escape}');
+
+    await world.user.click(within(topToolbar(world.row)!).getByRole('button', { name: 'jobs' }));
+    expectNoProse(screen.getByRole('dialog', { name: 'jobs' }), { tips: true });
+    check();
+    errors.mockReset();
+  });
+});
+
+describe('the way to Customize layout by keyboard', () => {
+  it('is the menu key on a control of the status bar, while every item is hidden: the bar keeps its menu, and the focus goes back to the control when the list closes', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'jobs' }])], { layout: [{ id: 'alpha/jobs', hidden: true }], panel: true });
+    await until(() => world.bar.hasAttribute('data-ov-menu'), 'the bar\'s menu');
+    expect(toolbar(world.bar)).toBeNull();
+
+    const control = within(world.bar).getByRole('button', { name: 'Panel' });
+    control.focus();
+    fireEvent.keyDown(control, { key: 'ContextMenu' });
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['Customize layout']);
+    await world.user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Customize layout' }));
+    expect(within(screen.getByRole('dialog', { name: 'Customize layout' })).getByRole('checkbox')).toBeTruthy();
+
+    await world.user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(control);
+  });
+
+  it('is the menu key on a control of the top row, while every item is hidden: the row keeps its menu, and the focus goes back to the control when the list closes', async () => {
+    const world = await mount([contributor('alpha', [{ id: 'alerts' }], TOP)], { topLayout: [{ id: 'alpha/alerts', hidden: true }] });
+    await until(() => world.row.hasAttribute('data-ov-menu'), 'the row\'s menu');
+    expect(topToolbar(world.row)).toBeNull();
+    expect(native).not.toHaveBeenCalled();
+
+    const control = within(world.row).getByRole('button', { name: 'Back' });
+    control.focus();
+    fireEvent.keyDown(control, { key: 'F10', shiftKey: true });
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['Customize layout']);
+    await world.user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Customize layout' }));
+    expect(within(screen.getByRole('dialog', { name: 'Customize layout' })).getByRole('checkbox')).toBeTruthy();
+
+    await world.user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(control);
   });
 });
 
