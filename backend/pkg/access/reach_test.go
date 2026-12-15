@@ -112,13 +112,11 @@ func TestAPluginThatHasNoNameAndAnAgentWithNoPolicyReadNothing(t *testing.T) {
 		{Key: key("p1", "a"), Reason: access.NotPermitted}, {Key: key("", "a"), Reason: access.NotPermitted},
 	}, reach.Connections())
 
-	reach, err = access.New(estate()).Reach(t.Context(), agent(), nil)
-	require.NoError(t, err)
-	require.Empty(t, reach.Connections(), "a policy that was given no agent policy lets an agent read nothing")
-	require.Empty(t, reach.Allow())
-	reach, err = access.New(estate()).Reach(t.Context(), agent(), targets(key("p1", "a")))
-	require.NoError(t, err)
-	require.Equal(t, []access.Connection{{Key: key("p1", "a"), Reason: access.NotPermitted}}, reach.Connections())
+	for _, named := range [][]invocation.Target{nil, targets(key("p1", "a"))} {
+		_, err = access.New(estate()).Reach(t.Context(), agent(), named)
+		require.ErrorIs(t, err, access.ErrDenied, "a policy that was given no agent policy lets an agent read nothing, and refuses it")
+		require.ErrorIs(t, access.New(estate()).Admits(agent()), access.ErrDenied)
+	}
 }
 
 func TestAConnectionThatReadsNothingSaysWhy(t *testing.T) {

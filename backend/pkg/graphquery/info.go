@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -13,13 +14,28 @@ import (
 // unavailable history is an answer and never an error, so a window can ask before it shows anything. What it says of a connection is what that connection
 // observes: the start of the history is told only to a connection that reaches something of it, and a connection that reaches nothing is told nothing of the
 // environment it shares. The size and the settings are those of the whole history.
+//
+// What the history says of itself is told only to a caller that may read it: a kind of caller that reads no graph, and a caller that may not read the connection the
+// request names, are refused before the history is asked anything, and learn nothing of whether it is on, how large it is or what it is set to.
 func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request InfoRequest, opts ...Option) (Info, error) {
-	if err := owned(ctx, principal); err != nil {
+	if err := h.admits(ctx, principal); err != nil {
 		return Info{}, err
 	}
 	target := Target{PluginID: request.PluginID, Route: request.Route, Reference: nil}
 	if err := ValidateTarget(target, TargetOptional); err != nil {
 		return Info{}, err
+	}
+	c := h.begin(OperationInfo, principal, target, opts)
+	named := len(c.targets()) > 0
+	if named {
+		reach, err := c.readsOf(ctx)
+		if err != nil {
+			return Info{}, err
+		}
+		if len(reach.Allow()) == 0 && firstReason(reach) == access.NotPermitted {
+			return Info{}, c.refusal(ctx, access.NotPermitted)
+		}
+		c.reach = reach
 	}
 	if !h.gate.Active() {
 		return unavailableInfo(ReasonOff), nil
@@ -36,16 +52,17 @@ func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request 
 	}
 	result := Info{
 		Available: true, Reason: "", Version: info.Version, Usage: usageOf(info.Usage), HistoryStart: "", Settings: settingsOf(info.Settings),
-		Promptness: string(info.Promptness), NeighbourhoodDepth: h.depth(),
+		Promptness: string(info.Promptness), NeighbourhoodDepth: h.depth(), Skipped: []Skipped{},
 	}
-	if c := h.begin(OperationInfo, principal, target, opts); len(c.targets()) > 0 {
-		if c.reachOf(ctx) == nil {
+	if named {
+		if len(c.reach.Allow()) > 0 {
 			result.HistoryStart = historyStartOf(info.Horizons, c.reach.Allow())
 		} else {
 			// A connection that reaches nothing is told nothing of when the history it shares began, in whichever field: with one environment the usage says it
 			// too. The sizes stay.
 			result.Usage.HistoryStart = ""
 		}
+		result.Skipped = c.skipped()
 	}
 	return result, nil
 }
@@ -53,7 +70,7 @@ func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request 
 func unavailableInfo(reason Reason) Info {
 	return Info{
 		Available: false, Reason: reason, Version: "", Usage: Usage{FileBytes: 0, LogBytes: 0, UsedBytes: 0, FreeBytes: 0, HistoryStart: ""},
-		HistoryStart: "", Settings: []Setting{}, Promptness: "", NeighbourhoodDepth: 0,
+		HistoryStart: "", Settings: []Setting{}, Promptness: "", NeighbourhoodDepth: 0, Skipped: []Skipped{},
 	}
 }
 

@@ -91,15 +91,15 @@ func validateCoverage(request CoverageRequest) ([]graphhistory.Unit, error) {
 	return units, nil
 }
 
-// checkPopulations refuses an answer that holds a population that was not named, when units were named, one the caller may not read, whether the read named units
-// or discovered them, and one that puts a gap or an observation before the population was first observed: the time before that is before the history of the
+// checkPopulations refuses an answer that holds a population of another environment than the one the read was asked of, whether the read named units or discovered them, a
+// population that was not named, when units were named, one the caller may not read, and one that puts a gap or an observation before the population was first observed: the time before that is before the history of the
 // population, which is never a gap. The history is not trusted to have kept to what it was asked or allowed.
 func checkPopulations(populations []graphhistory.PopulationCoverage, environment graphhistory.Environment, units []graphhistory.Unit, allow []graphhistory.Population) error {
 	broken := resourcev2.NewError("INTERNAL", "Graph history returned a population that breaks what was asked.")
 	for i := range populations {
 		population := &populations[i]
 		unit := graphhistory.Unit{Type: population.Population.Type, Scope: population.Population.Scope}
-		named := len(units) == 0 || (population.Population.Environment == environment && slices.Contains(units, unit))
+		named := population.Population.Environment == environment && (len(units) == 0 || slices.Contains(units, unit))
 		if !named || !unit.Within(population.Population.Environment, allow) || !observedInOrder(population) {
 			return broken
 		}

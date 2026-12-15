@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -31,12 +30,22 @@ type seamAllows struct {
 	t      *testing.T
 	mu     sync.Mutex
 	allows [][]graphhistory.Population
+	// calls counts every call that reached the history, Info included.
+	calls int
+}
+
+func (s *seamAllows) Info(ctx context.Context) (graphhistory.Info, error) {
+	s.mu.Lock()
+	s.calls++
+	s.mu.Unlock()
+	return s.Reader.Info(ctx)
 }
 
 func (s *seamAllows) seen(allow []graphhistory.Population) {
 	s.t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.calls++
 	assert.NotEmpty(s.t, allow, "no read reaches the history with an empty list")
 	assert.LessOrEqual(s.t, len(allow), graphhistory.MaxAllow, "and none with a list over what the history reads")
 	require.NoError(s.t, graphhistory.ValidateAllow(allow))
@@ -85,14 +94,17 @@ func (s *seamAllows) Catalog(ctx context.Context, q graphhistory.CatalogQuery) (
 
 // clusters are two clusters recorded in two environments, and the hub that reads them through the connections that observe them.
 type clusters struct {
-	t        *testing.T
-	ref      *graphhistorytest.Reference
-	seam     *seamAllows
-	east     graphhistory.Environment
-	west     graphhistory.Environment
-	hub      *Hub
-	sources  []accesstest.Connection
-	agents   access.AgentPolicy
+	t       *testing.T
+	ref     *graphhistorytest.Reference
+	seam    *seamAllows
+	east    graphhistory.Environment
+	west    graphhistory.Environment
+	hub     *Hub
+	gate    *scriptedGate
+	sources []accesstest.Connection
+	agents  access.AgentPolicy
+	// off holds the connections the person does not record.
+	off      map[string]bool
 	ctx      context.Context
 	caller   invocation.Principal
 	callerIn invocation.ContextScope
@@ -125,7 +137,7 @@ func newClusters(t *testing.T) *clusters {
 		require.NoError(t, err)
 		return env
 	}
-	c := &clusters{t: t, ref: ref, east: environment("east"), west: environment("west")}
+	c := &clusters{t: t, ref: ref, east: environment("east"), west: environment("west"), off: map[string]bool{}}
 	population := func(env graphhistory.Environment, typ string) graphhistory.Population {
 		return graphhistory.Population{Environment: env, Type: typ, Scope: ""}
 	}
@@ -150,14 +162,15 @@ func newClusters(t *testing.T) *clusters {
 // open builds the hub over the connections of the clusters, and admits a call of the caller.
 func (c *clusters) open() *clusters {
 	c.t.Helper()
-	options := []access.Option{}
+	options := []access.Option{access.WithRecording(func(_, connection string) bool { return !c.off[connection] })}
 	if c.agents != nil {
 		options = append(options, access.WithAgents(c.agents))
 	}
 	c.seam = &seamAllows{Reader: c.ref, t: c.t}
+	c.gate = &scriptedGate{}
 	c.hub = New(Config{
 		Reader: c.seam, Policy: access.New(accesstest.NewSources(c.sources...), options...), Admit: func(context.Context, string, access.Location) error { return nil },
-		Gate: &scriptedGate{}, Depth: func() int { return 2 }, Report: &recordedFailures{},
+		Gate: c.gate, Depth: func() int { return 2 }, Report: &recordedFailures{},
 	})
 	var err error
 	admitAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
@@ -295,23 +308,184 @@ func TestAFindPagesFromOneEnvironmentToTheNextAndABoundCursorCannotBeMoved(t *te
 	assert.Greater(t, pages, 1)
 
 	require.NotEmpty(t, cursors)
-	position, sealed, named := strings.Cut(cursors[len(cursors)-1], ".")
-	require.True(t, named, "the page that goes on in the second environment says so")
-	other := "2"
-	if position == "2" {
-		other = "1"
-	}
+	last := cursors[len(cursors)-1]
+	sealed := last[tagChars:]
 	for name, forged := range map[string]string{
-		"another position":                 other + "." + sealed,
-		"a position of no environment":     "9." + sealed,
-		"a position that is not canonical": "0" + position + "." + sealed,
+		"the tag of another environment": c.hub.cursors.tagOf("another-environment") + sealed,
+		"a tag that is not canonical":    "!" + last[1:tagChars] + sealed,
+		"no tag":                         sealed,
+		"a cursor too short for a tag":   last[:tagChars-1],
 	} {
 		_, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("e1"), Type: "pods", Limit: 2, Cursor: forged}, both)
 		require.Error(t, err, name)
 		assert.Equal(t, "INVALID_REQUEST", codeOf(err), name)
 	}
-	_, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: clusterPod("e1", "web-0"), Cursor: "1.x"}, both)
-	assert.Equal(t, "INVALID_REQUEST", codeOf(err), "a read that does not span environments refuses a cursor that names a position")
+	_, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: clusterPod("e1", "web-0"), Cursor: last}, both)
+	assert.Equal(t, "INVALID_REQUEST", codeOf(err), "a read that does not span environments does not open a cursor that names one")
+}
+
+// A cursor is the answer's of the connections the call reads: it is not one for another set of connections, and a page cannot go on in an environment that the reach no longer
+// holds.
+func TestACursorIsNotReplayedUnderAnotherSetOfConnectionsNorAfterTheReachChanged(t *testing.T) {
+	c := newClusters(t).open()
+	both := WithTargets(alsoTarget("w1", ""))
+	request := FindRequest{Target: clusterTarget("e1"), Type: "pods", Limit: 2}
+	first, err := c.hub.Find(c.ctx, c.caller, request, both)
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Next)
+	request.Cursor = first.Next
+	calls := c.seam.calls
+
+	for name, opts := range map[string][]Option{
+		"no other connection":      nil,
+		"another other connection": {WithTargets(alsoTarget("e2", ""))},
+		"the same and one more":    {WithTargets(alsoTarget("w1", ""), alsoTarget("e2", ""))},
+	} {
+		_, err = c.hub.Find(c.ctx, c.caller, request, opts...)
+		require.Error(t, err, name)
+		assert.Equal(t, "INVALID_REQUEST", codeOf(err), name)
+	}
+	assert.Equal(t, calls, c.seam.calls, "a cursor of another call opens for nothing, and costs no read of the history")
+	_, err = c.hub.Find(c.ctx, c.caller, request, both)
+	require.NoError(t, err, "the same call goes on")
+
+	c.off["w1"] = true
+	_, err = c.hub.Find(c.ctx, c.caller, request, both)
+	require.Error(t, err)
+	assert.Equal(t, "RESET_REQUIRED", codeOf(err), "the environment the page goes on in is no longer read")
+}
+
+// withIncarnation is the target of a resource at one incarnation of it, which is what the runs of actions are linked to.
+func withIncarnation(target Target, incarnation string) Target {
+	reference := *target.Reference
+	reference.Incarnation = &incarnation
+	target.Reference = &reference
+	return target
+}
+
+// everyRead is the nine reads of the hub about a connection and one of its pods, and a statement and a catalog that name no connection, by name.
+func (c *clusters) everyRead(connection, pod Target, opts ...Option) map[string]func() error {
+	info := InfoRequest{PluginID: connection.PluginID, Route: connection.Route}
+	statement := "MATCH (n) RETURN n"
+	return map[string]func() error{
+		"Info": func() error { _, err := c.hub.Info(c.ctx, c.caller, info, opts...); return err },
+		"History": func() error {
+			_, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: pod}, opts...)
+			return err
+		},
+		"ActionRuns": func() error {
+			_, err := c.hub.ActionRuns(c.ctx, c.caller, HistoryRequest{Target: withIncarnation(pod, "uid-web-0")}, DetailTrimmed, opts...)
+			return err
+		},
+		"Neighbourhood": func() error {
+			_, err := c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: pod, Up: 1, Down: 1}, opts...)
+			return err
+		},
+		"Find": func() error {
+			_, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: connection, Type: "pods"}, opts...)
+			return err
+		},
+		"Changes": func() error {
+			_, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: pod, Up: 1, Down: 1}, opts...)
+			return err
+		},
+		"Coverage": func() error {
+			_, err := c.hub.Coverage(c.ctx, c.caller, CoverageRequest{Target: connection}, opts...)
+			return err
+		},
+		"Statement": func() error {
+			_, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: connection, Text: statement}, opts...)
+			return err
+		},
+		"Catalog": func() error {
+			_, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: connection}, opts...)
+			return err
+		},
+		"Statement of every connection": func() error {
+			_, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: statement}, opts...)
+			return err
+		},
+		"Catalog of every connection": func() error {
+			_, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: Target{}}, opts...)
+			return err
+		},
+	}
+}
+
+// An agent reads nothing of the graph while the host gives the policy no policy for agents: every read refuses it, before the host or the history is asked anything.
+func TestAnAgentIsRefusedEveryReadWhileTheHostGivesItNoPolicy(t *testing.T) {
+	c := newClusters(t)
+	agent := invocation.ForAgent("session-1")
+	c.callerIn, c.caller = agent, agent.Principal()
+	c.open()
+	c.gate.set(func(g *scriptedGate) { g.off = true })
+
+	for name, read := range c.everyRead(clusterTarget("e1"), clusterPod("e1", "web-0")) {
+		err := read()
+		require.Error(t, err, name)
+		assert.Equal(t, "FORBIDDEN", codeOf(err), name)
+	}
+	assert.Zero(t, c.seam.calls, "no read reaches the history, Info included, and the refusal does not say that the history is off")
+}
+
+// A caller that may not read a connection is refused before it is told the state of the history: not by the answer of Info, and not by the refusal of a read.
+func TestACallerThatMayNotReadAConnectionIsRefusedBeforeItIsToldWhetherTheHistoryIsOn(t *testing.T) {
+	c := newClusters(t)
+	c.agents = accesstest.NewAgents(access.Key{Plugin: "kubernetes", Connection: "e1"})
+	agent := invocation.ForAgent("session-1")
+	c.callerIn, c.caller = agent, agent.Principal()
+	c.open()
+	c.gate.set(func(g *scriptedGate) { g.off = true })
+
+	for name, read := range c.everyRead(clusterTarget("e2"), clusterPod("e2", "web-0")) {
+		if name == "Statement of every connection" || name == "Catalog of every connection" {
+			continue
+		}
+		err := read()
+		require.Error(t, err, name)
+		assert.Equal(t, "FORBIDDEN", codeOf(err), name)
+	}
+	assert.Zero(t, c.seam.calls)
+
+	info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: "kubernetes", Route: clusterTarget("e1").Route})
+	require.NoError(t, err)
+	assert.False(t, info.Available, "a caller that may read the connection is told the history is off")
+}
+
+// A connection that the person does not record is read by no call, whether the call names it or expands to it, and every answer says that it was left out.
+func TestAConnectionThatIsNotRecordedIsLeftOutOfEveryReadAndSaid(t *testing.T) {
+	c := newClusters(t).open()
+	c.off["w1"] = true
+	left := []Skipped{{Plugin: "kubernetes", Connection: "w1", Reason: SkipNotObserved}}
+	named := WithTargets(alsoTarget("w1", ""))
+	web := clusterPod("e1", "web-0")
+
+	found, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("e1"), Type: "pods"}, named)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"web-0": "e1"}, connectionsOf(found.Matches), "nothing of the west cluster is read")
+	assert.Equal(t, left, found.Coverage.Skipped)
+
+	statement, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
+	require.NoError(t, err)
+	assert.Equal(t, left, statement.Skipped, "a statement that names no connection says which it did not read")
+
+	catalog, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: Target{}})
+	require.NoError(t, err)
+	assert.Equal(t, left, catalog.Coverage.Skipped)
+
+	runs, err := c.hub.ActionRuns(c.ctx, c.caller, HistoryRequest{Target: withIncarnation(web, "uid-web-0")}, DetailTrimmed, named)
+	require.NoError(t, err)
+	assert.Equal(t, left, runs.Skipped)
+
+	info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: "kubernetes", Route: clusterTarget("e1").Route}, named)
+	require.NoError(t, err)
+	assert.Equal(t, left, info.Skipped)
+
+	for _, allow := range c.seam.allows {
+		for _, population := range allow {
+			assert.NotEqual(t, c.west, population.Environment, "no read asks the history for a population of a connection that is not recorded")
+		}
+	}
 }
 
 // A statement and a catalog that name no connection read the union of what the caller may read of every connection, and the union is cut at the most connections and the

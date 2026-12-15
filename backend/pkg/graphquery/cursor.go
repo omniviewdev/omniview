@@ -11,7 +11,6 @@ import (
 	"hash"
 	"io"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -43,16 +42,36 @@ var cursorEncoding = base64.RawURLEncoding.Strict()
 type binding [sha256.Size]byte
 
 // cursors seals and opens the cursors of one hub.
-type cursors struct{ aead cipher.AEAD }
+type cursors struct {
+	aead cipher.AEAD
+	// tagKey makes the tags that name the environment a cursor continues in.
+	tagKey [cursorKeyBytes]byte
+}
 
 func newCursors() cursors {
-	var key [cursorKeyBytes]byte
-	// crypto/rand.Read fills the key or terminates the process.
+	var key, tagKey [cursorKeyBytes]byte
+	// crypto/rand.Read fills the keys or terminates the process.
 	_, _ = rand.Read(key[:])
+	_, _ = rand.Read(tagKey[:])
 	// A key of 32 bytes is a size of AES, and the block of AES is the size GCM needs: neither can fail.
 	block, _ := aes.NewCipher(key[:])
 	aead, _ := cipher.NewGCM(block)
-	return cursors{aead: aead}
+	return cursors{aead: aead, tagKey: tagKey}
+}
+
+// The tag that names an environment in a cursor of a read that spans them: the first bytes of a keyed digest of its handle, written in base 64 without padding.
+const (
+	tagBytes = 9
+	tagChars = 12
+)
+
+// tagOf names an environment for the cursors of a read that spans environments: a keyed digest of its handle, with a key that is random for the process. It tells a window
+// nothing of the handle, and only this hub can make it.
+func (k *cursors) tagOf(environment graphhistory.Environment) string {
+	mac := hmac.New(sha256.New, k.tagKey[:])
+	_, _ = io.WriteString(mac, string(environment))
+	var sum [sha256.Size]byte
+	return cursorEncoding.EncodeToString(mac.Sum(sum[:0])[:tagBytes])
 }
 
 // seal turns a cursor of the seam into the cursor a window is given: the nonce, the cursor, and the tag, in one buffer, written as text. A cursor longer than the seam
@@ -93,49 +112,52 @@ func (k cursors) open(sealed string, bound *binding) (string, bool) {
 func refusedCursor() error { return Invalid("The cursor is not one this call gave.") }
 
 // continuesAt opens the cursor of a page that continues an answer, for the caller, the operation and the request that bind names, and binds every cursor the read gives to
-// the same. The cursor of a first page is empty, and opens to the empty cursor. A read that spans environments may go on in the n-th of the environments it reaches, and
-// then the cursor is written "n." and the sealed cursor, bound to that position as well as to the request, so that a window cannot move it to another environment: the
-// position is returned with the cursor of the seam, and a cursor that names none is at the first. A read that does not span environments refuses one that does.
-func (c *call) continuesAt(sealed string, bind func(*fields) *fields, spans bool) (int, string, error) {
-	position, text, written := positionOf(sealed)
+// the same. The cursor of a first page is empty, and opens to the empty cursor. A read that spans environments names the environment it goes on in: its cursor is written
+// as the tag of that environment and the sealed cursor, bound to the tag as well as to the request, so that a window cannot move it to another environment. The tag is
+// returned with the cursor of the seam; the read finds the environment it names among the ones it reaches. The cursor of a read that does not span environments is the
+// sealed cursor alone.
+func (c *call) continuesAt(sealed string, bind func(*fields) *fields, spans bool) (string, string, error) {
+	tag, text, written := tagOfCursor(sealed, spans)
 	c.bound = bind(c.request()).digest()
-	if !written || (position != 0 && !spans) {
-		return 0, "", refusedCursor()
+	if !written {
+		return "", "", refusedCursor()
 	}
 	if sealed == "" {
-		return 0, "", nil
+		return "", "", nil
 	}
-	bound := c.bound.at(position)
+	bound := c.bound.at(tag)
 	seam, ok := c.hub.cursors.open(text, &bound)
 	if !ok {
-		return 0, "", refusedCursor()
+		return "", "", refusedCursor()
 	}
-	return position, seam, nil
+	return tag, seam, nil
 }
 
-// positionOf splits the position of an environment off the cursor a window sent: "n." before the sealed cursor, for n from one, and no position for a cursor that has
-// none, which is the first. It says false for a position that is not written in its canonical form, which no cursor of the hub has.
-func positionOf(cursor string) (int, string, bool) {
-	written, sealed, named := strings.Cut(cursor, ".")
-	if !named {
-		return 0, cursor, true
+// tagOfCursor splits the tag of an environment off the cursor a window sent to a read that spans environments: its first tagChars characters, before the sealed cursor. The
+// cursor of a read that does not span environments has none, and neither has the empty cursor of a first page. It says false for a cursor too short to hold a tag, or whose
+// tag is not written in its canonical form, which no cursor of the hub has.
+func tagOfCursor(cursor string, spans bool) (string, string, bool) {
+	if !spans || cursor == "" {
+		return "", cursor, true
 	}
-	position, err := strconv.Atoi(written)
-	if err != nil || position < 1 || position > MaxEnvironments || strconv.Itoa(position) != written {
-		return 0, "", false
+	if len(cursor) < tagChars {
+		return "", "", false
 	}
-	return position, sealed, true
+	tag := cursor[:tagChars]
+	if raw, err := cursorEncoding.DecodeString(tag); err != nil || len(raw) != tagBytes {
+		return "", "", false
+	}
+	return tag, cursor[tagChars:], true
 }
 
-// at is the binding of the cursors that continue in the n-th environment of a read that spans them: the binding of the request, and for any position after the first, the
-// position.
-func (b binding) at(position int) binding {
-	if position == 0 {
+// at is the binding of the cursors that continue in the environment a tag names, for a read that spans environments: the binding of the request, and the tag.
+func (b binding) at(tag string) binding {
+	if tag == "" {
 		return b
 	}
 	sum := sha256.New()
 	_, _ = sum.Write(b[:])
-	_, _ = sum.Write(strconv.AppendInt(nil, int64(position), decimal))
+	_, _ = io.WriteString(sum, tag)
 	var bound binding
 	sum.Sum(bound[:0])
 	return bound
@@ -149,15 +171,16 @@ func (c *call) sealed(next string) (string, error) {
 	return c.hub.cursors.seal(next, &c.bound)
 }
 
-// sealedAt turns the cursor the history returned for the page that goes on in the n-th environment of a read that spans them into the cursor a window is given: it is the
-// cursor of the seam sealed for that position, and written with it for any position after the first. The cursor of the seam is empty for a page that begins the environment.
-func (c *call) sealedAt(seam string, position int) (string, error) {
-	bound := c.bound.at(position)
+// sealedIn turns the cursor the history returned for the page that goes on in an environment of a read that spans them into the cursor a window is given: it is the cursor
+// of the seam sealed for the tag of the environment, and written after it. The cursor of the seam is empty for a page that begins the environment.
+func (c *call) sealedIn(seam string, environment graphhistory.Environment) (string, error) {
+	tag := c.hub.cursors.tagOf(environment)
+	bound := c.bound.at(tag)
 	sealed, err := c.hub.cursors.seal(seam, &bound)
-	if err != nil || position == 0 {
-		return sealed, err
+	if err != nil {
+		return "", err
 	}
-	return strconv.Itoa(position) + "." + sealed, nil
+	return tag + sealed, nil
 }
 
 // fields is the digest of what a cursor is bound to, written one field at a time so that no two requests write the same bytes: each text is written with its
@@ -167,7 +190,13 @@ type fields struct{ sum hash.Hash }
 // request starts the fields of a request with what is true of every read: the caller, who it is and what kind it is, and the operation.
 func (c *call) request() *fields {
 	f := &fields{sum: sha256.New()}
-	return f.text(c.principal.Owner(), string(c.principal.Kind()), c.operation)
+	f.text(c.principal.Owner(), string(c.principal.Kind()), c.operation)
+	// The connections the call names besides its target are what it reads: the answer, and so the cursor, is theirs.
+	f.count(len(c.extra))
+	for i := range c.extra {
+		f.text(c.extra[i].Provider, c.extra[i].Connection, c.extra[i].ResourceType)
+	}
+	return f
 }
 
 func (f *fields) text(values ...string) *fields {

@@ -17,6 +17,12 @@ type Presence struct{ reader Reader }
 // NewPresence returns the host's own question over the history.
 func NewPresence(reader Reader) *Presence { return &Presence{reader: reader} }
 
+// Open asks whether the history is open, so that what keeps it may be asked to do its work. Whether the person has the history on is the settings' to say, and it is asked of them.
+func (p *Presence) Open(ctx context.Context) bool {
+	info, err := p.reader.Info(ctx)
+	return err == nil && info.Available
+}
+
 // Holds asks whether the history holds a resource of a type of an environment, one that exists or one that was removed, as of an instant. A page with no match and a
 // cursor is a read that the bound on its work ended: it cannot rule the type out, so it counts as holding it.
 func (p *Presence) Holds(ctx context.Context, environment graphhistory.Environment, resourceType string, at graphhistory.Instant) (bool, error) {

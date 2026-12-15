@@ -318,18 +318,36 @@ computed for itself, its locator and the assumption that a read has one connecti
   `RESOURCE_LIMIT` "The caller can reach more populations than one read covers.".
 - `access.Observation.Unobserved` is a list of `access.Unobserved{Type, Reason}`. The reason is `access.Refused` when the provider answered `FORBIDDEN` or `UNAUTHORIZED` to the
   source's last request, and `access.Pending` otherwise. `access.Connection.Unobserved` carries the list to a caller of `Reach`.
-- What each kind reads is what `access` says: the host and a window as before. An agent reads the connections its authority names, where every read was refused to it; automation and
-  a kind that is not valid read nothing (`FORBIDDEN`, "Graph history is not read by this kind of caller."). `GraphQueryService` holds no list of the kinds that may read: the
-  boundary's rules for each kind apply. `requireWindow` stays for `Subscribe` and `Unsubscribe`, which are not reads, and, as `requireHostWindow`, for the admin service.
+- Only a window reads the graph through `GraphQueryService`, as before the cutover: `requireWindow` is the caller rule of every read, so a host, a plugin-ui, a plugin, an agent or an
+  automation is refused `FORBIDDEN` after the boundary admitted the call and before a place or a slot is taken, a route is looked up, or the host or the history is asked anything.
+  `Subscribe`, `Unsubscribe` and the admin service keep it too. The hub holds its own rule beneath it: every read of the hub first asks `access.Policy.Admits`, which refuses a kind that has
+  no rule (`FORBIDDEN`, "Graph history is not read by this kind of caller."), and only then computes the reach. An agent reads nothing: `main.go` gives the policy no `access.WithAgents`, the
+  policy refuses an agent while it has none, and `mcprelay.Authority.Reads` (a port that checked the plugin switch and the connection policy, and none of the session, the bound call or the
+  tool gates) is deleted. G7 builds the principal-aware port with `agentout`.
+- A read of the hub is decided in this order: the call is the caller's, its kind reads a graph, the reach says whether it may read the connection (`FORBIDDEN` when it may not), the history is
+  on and open and recording is on for the connection (`UNAVAILABLE`), and only then is a call that reads nothing answered from why. A caller that is refused is told nothing of the state of
+  the history and costs it no read. `Info` follows the same order, with no exception for a request that names no connection: a kind that reads no graph and a caller that may not read the
+  connection it names are refused, where both were answered with the usage, the sizes and the settings. What keeps the history (the loop that expires it) asks `graphquery.Presence.Open` and
+  the settings, and not the hub.
+- `access.WithRecording(settings.Enabled)` makes the person's switch of recording part of the reach: a connection that is not recorded is listed `notObserved` and the host is not asked about
+  it, whether a call names it or expands to it. It was checked for the connection of the request alone, and the ingest stopped the sources of the others in its own time.
 - A read names every connection of its call: the one of its target, and the ones `graphquery.WithTargets(...)` adds (no caller of the host passes any yet). A statement or a
   catalog that names no connection reads every connection the caller may read, up to the caps of `graphquery/limits.go`. `Find` and `Coverage` read each environment of the
-  reach in turn, and a page of a find goes on from one environment to the next: its cursor carries the position, which the seal binds to the call, so a position cannot be moved.
+  reach in turn, and a page of a find goes on from one environment to the next: its cursor begins with a tag of the environment it goes on in (a keyed digest of its handle, 12 characters:
+  no handle reaches a window), and the seal binds the cursor to the call, to its `WithTargets` connections and to that tag, so a cursor cannot be moved to another environment or replayed
+  under another set of connections; a page that goes on in an environment the reach no longer holds is `RESET_REQUIRED`.
   `Neighbourhood`, `History`, `Changes` and the statement read the populations of every environment of the reach as one list, and `Info.historyStart` is the latest start
   among the environments reached. No read reaches the seam with an empty list, or with one over `graphhistory.MaxAllow`.
 - `Coverage.skipped` lists the connections a read left out and why (`notConnected`, `notObserved`, `neverRecorded`, `notPermitted`, `capped`). It is `[]` when none, never null.
-  `Statement`, `ActionRuns` and `Info` answer no coverage, so they do not say which connections they skipped.
+  `StatementResult`, `ActionRunsResult` and `Info` carry the same `skipped`, so no read that can leave a connection out says nothing of it. The runtime's `GraphHistoryCoverage`,
+  `GraphHistoryInfo`, `GraphActionRunsResult` and `GraphHistoryStatementResult` declare it, and the Graph page marks a read that has one as partly observed, with the mark it has for the kinds
+  that were not observed.
+- A coverage that discovers asks the history for one environment at a time: a population of another environment in its answer is refused as `INTERNAL`, whether or not the caller may read it.
 - A cell of a statement that holds the handle of an environment of the reach names its connection, where it said the empty text for every environment but the call's own.
-- Tests: `TestGraphHistoryEveryReadOfAConnectionIsAnsweredAsItWasWhenTheIngestDecidedItsReach` pins the answer of every caller kind to every read, and was green on the
-  old code before it was deleted. `TestIngestReachNamesTheTypes...`, `TestIngestReachLeavesOutATypeTheBoundaryRefuses` and `TestIngestReachSaysWhyAConnectionHasNoHistory` tested a
-  function that is gone; `backend/pkg/access/reach_test.go` and that parity test hold the same words. `TestEveryCallIsAdmittedAsAWindowOnly...` is
-  `TestEveryCallMeetsTheRulesOfItsKindBeforeTheHistoryIsAsked`: a kind that is not a window now meets the rules of its kind, and is no longer refused as a kind.
+- Tests: `TestGraphHistoryEveryKindOfCallerIsAnsweredEveryReadAsItWasBeforeTheCutover` is a table written out from the old code (60d700777: `GraphIngest.reach` and `notObservedError`, and the
+  tests of `graph_history_reach_test.go` and `graph_history_service_test.go`), over every kind the `invocation` package exports (it reads the package, so a kind that is added without a row fails
+  it), every read of the service (the nine, and the two that name no connection) and the situations a connection can be in. It was not run against the old code for the rows added to it; the
+  window rows it shares with the first version of the table were green there. What it records as changed is one outcome: a statement or a catalog that names no connection was answered "The
+  connection is not connected.", and reads every connection the caller may read now. `TestEveryCallIsAdmittedAsAWindowOnlyAndReachesNothingForAnyOtherKind` holds every other kind to a refusal
+  that takes no slot and asks the host and the history nothing. `TestIngestReachNamesTheTypes...`, `TestIngestReachLeavesOutATypeTheBoundaryRefuses` and
+  `TestIngestReachSaysWhyAConnectionHasNoHistory` tested a function that is gone; `backend/pkg/access/reach_test.go` and the table hold the same words.

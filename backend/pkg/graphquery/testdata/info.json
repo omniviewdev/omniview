@@ -11,5 +11,6 @@
   "historyStart": "1700000000000001",
   "settings": [],
   "promptness": "live",
-  "neighbourhoodDepth": 2
+  "neighbourhoodDepth": 2,
+  "skipped": []
 }

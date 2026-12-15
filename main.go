@@ -743,9 +743,9 @@ func main() {
 	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
 	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary,
 		graphHistorySettings, graphIngest, log.Named("graph-history"))
-	// One policy says what a caller may read of the recorded graph: the ingest says what each connection observes, the relay's policy which connections an agent may read, and
-	// the transport which windows it authenticated.
-	graphAccess := access.New(graphIngest, access.WithAgents(mcpAuthority), access.WithWindows(authenticatedWindows))
+	// One policy says what a caller may read of the recorded graph: the ingest says what each connection observes, the person's switches which connections are recorded, and
+	// the transport which windows it authenticated. An agent reads nothing of it: its policy is built with the agent's output.
+	graphAccess := access.New(graphIngest, access.WithRecording(graphHistorySettings.Enabled), access.WithWindows(authenticatedWindows))
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
 	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess)
 	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess)

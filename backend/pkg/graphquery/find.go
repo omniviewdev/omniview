@@ -25,7 +25,7 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	if err != nil {
 		return Matches{}, err
 	}
-	c, position, cursor, err := h.openPageAt(ctx, OperationFind, principal, request.Target, request.Cursor, func(f *fields) *fields {
+	c, tag, cursor, err := h.openPageAt(ctx, OperationFind, principal, request.Target, request.Cursor, func(f *fields) *fields {
 		return f.target(&request.Target).scope(request.Scope).text(request.Type, request.Prefix, string(request.At)).flag(request.IncludeRemoved)
 	}, opts, true)
 	if err != nil {
@@ -37,8 +37,13 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	if len(environments) == 0 {
 		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
 	}
-	if position >= len(environments) {
-		return Matches{}, refusedCursor()
+	position := 0
+	if tag != "" {
+		// The cursor names the environment it goes on in, whichever place it has among the ones the call reaches now. An environment that the reach no longer holds is one the
+		// page cannot go on in.
+		if position = slices.IndexFunc(environments, func(environment graphhistory.Environment) bool { return c.hub.cursors.tagOf(environment) == tag }); position < 0 {
+			return Matches{}, connectionChanged()
+		}
 	}
 	return c.findIn(ctx, request, unit, environments, position, cursor)
 }
@@ -85,7 +90,7 @@ func (c *call) findIn(ctx context.Context, request FindRequest, unit graphhistor
 	sealed := ""
 	if more {
 		var err error
-		if sealed, err = c.sealedAt(next, position); err != nil {
+		if sealed, err = c.sealedIn(next, environments[position]); err != nil {
 			return Matches{}, err
 		}
 	}
@@ -117,7 +122,7 @@ func validateFind(request FindRequest) (graphhistory.Unit, error) {
 	if err = validateInstant(request.At); err != nil {
 		return graphhistory.Unit{}, err
 	}
-	_, sealed, written := positionOf(request.Cursor)
+	_, sealed, written := tagOfCursor(request.Cursor, true)
 	if !written {
 		return graphhistory.Unit{}, refusedCursor()
 	}

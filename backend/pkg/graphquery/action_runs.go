@@ -84,12 +84,17 @@ func (c *call) stillReachable(ctx context.Context, root graphhistory.Ref, enviro
 	if err := c.hub.admit(ctx, c.operation, access.Location{PluginID: c.target.PluginID, Route: c.target.Route, Reference: reference}); err != nil {
 		return err
 	}
-	if err := c.reachOf(ctx); err != nil {
+	reach, now, why, err := c.resolve(ctx)
+	if err != nil {
 		return err
 	}
-	if c.root != root {
-		return resourcev2.NewError("RESET_REQUIRED", "The connection changed while the history was read.")
+	if why != access.Reads {
+		return c.refusal(ctx, why)
 	}
+	if now != root {
+		return connectionChanged()
+	}
+	c.reach, c.root = reach, now
 	if !c.hub.gate.Active() || !c.hub.gate.Enabled(c.target.PluginID, c.target.Route.Connection) {
 		return c.words(ctx, graphhistory.Unavailable(graphhistory.ReasonOff))
 	}
@@ -137,5 +142,5 @@ func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
-	return ActionRunsResult{Runs: runs, Next: next}, nil
+	return ActionRunsResult{Runs: runs, Next: next, Skipped: c.skipped()}, nil
 }

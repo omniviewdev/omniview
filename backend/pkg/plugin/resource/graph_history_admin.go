@@ -9,7 +9,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // graphHistoryCloseTimeout is how long shutdown waits for the history to write what it holds.
@@ -94,10 +93,10 @@ func (s *GraphHistoryAdminService) requireHost(ctx context.Context) error {
 	return requireHostWindow(ctx, s.realm)
 }
 
-// open says whether the history can be used by what keeps it: the hub says whether it is on and open.
+// open says whether the history can be used by what keeps it: the person has it on and it is open. What keeps the history works in no caller's call, so it asks the host's own
+// question, which is no read of a caller and is told to no window.
 func (s *GraphHistoryAdminService) open(ctx context.Context) bool {
-	info, err := s.hub.Info(ctx, principalOf(ctx), graphquery.InfoRequest{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}})
-	return err == nil && info.Available
+	return s.settings.Active() && s.presence.Open(ctx)
 }
 
 // available says whether the history can serve the connection of a call: the hub says the same to a window that asked first, so that a window that asked is never

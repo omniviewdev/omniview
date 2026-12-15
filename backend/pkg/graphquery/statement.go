@@ -34,7 +34,7 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: false, Explain: request.Explain, MaxRows: request.MaxRows, Allow: c.reach.Allow(),
 	})
 	if diagnostic, refused := diagnosticOf(request.Text, err); refused {
-		return StatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: &diagnostic, Settled: ""}, nil
+		return StatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: &diagnostic, Settled: "", Skipped: c.skipped()}, nil
 	}
 	if err != nil {
 		return StatementResult{}, c.words(ctx, err)
@@ -56,7 +56,7 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 		}
 		return StatementResult{}, err
 	}
-	return StatementResult{EnvelopeVersion: StatementEnvelopeVersion, Envelope: envelope, Diagnostic: nil, Settled: settledOf(out.Settled)}, nil
+	return StatementResult{EnvelopeVersion: StatementEnvelopeVersion, Envelope: envelope, Diagnostic: nil, Settled: settledOf(out.Settled), Skipped: c.skipped()}, nil
 }
 
 // answerOverBounds is the answer to a history that returned more than the request allows, whatever it was asked: the history is not trusted to have kept to a bound.

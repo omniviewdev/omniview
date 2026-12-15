@@ -330,45 +330,29 @@ func everyCall(ctx context.Context, f historyFixture) map[string]func() error {
 	}
 }
 
-// One admission path serves every kind of caller: a window is admitted, and every other kind meets the rules of its kind in the reach before the history is asked anything.
-// A caller whose kind reads none of the connection it names is refused, and the history, the reach of another connection and the plugin are asked nothing. Taking an
-// interest in the history of a connection is no read, and is for the windows of the host alone. A remote window and a session of the audit gateway are windows of the host
-// and so are admitted; what they are shown differs only in the runs of actions (TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun).
-func TestEveryCallMeetsTheRulesOfItsKindBeforeTheHistoryIsAsked(t *testing.T) {
+// Only a window of the host reads the graph or takes an interest in its history, whatever the reach says of the other kinds of caller until the permissions of the graph are
+// decided: every other kind is refused by every call of the service, with nothing taken for it and nothing asked of the host or the history. A remote window and a session of the
+// audit gateway are windows of the host and so are admitted; what they are shown differs only in the runs of actions (TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun).
+func TestEveryCallIsAdmittedAsAWindowOnlyAndReachesNothingForAnyOtherKind(t *testing.T) {
 	window := invocation.ForWindow(nil, "", nil).Principal()
-	connection := access.Key{Plugin: "kubernetes", Connection: "c1"}
-	for name, test := range map[string]struct {
-		realm  invocation.ContextScope
-		agents access.AgentPolicy
-		reads  bool
-	}{
-		"the host":                                {invocation.NewScope(invocation.KindHost), nil, true},
-		"the plugin-ui of the plugin":             {invocation.ForPluginUI("kubernetes", window), nil, true},
-		"the plugin":                              {invocation.ForPlugin("kubernetes"), nil, true},
-		"the plugin-ui of another plugin":         {invocation.ForPluginUI("other", window), nil, false},
-		"another plugin":                          {invocation.ForPlugin("other"), nil, false},
-		"an agent that the relay does not allow":  {invocation.ForAgent("session-1"), nil, false},
-		"an agent that the relay allows":          {invocation.ForAgent("session-1"), accesstest.NewAgents(connection), true},
-		"an agent of a relay that allows another": {invocation.ForAgent("session-1"), accesstest.NewAgents(access.Key{Plugin: "kubernetes", Connection: "c2"}), false},
+	for name, realm := range map[string]invocation.ContextScope{
+		"host":      invocation.NewScope(invocation.KindHost),
+		"plugin-ui": invocation.ForPluginUI("kubernetes", window),
+		"plugin":    invocation.ForPlugin("kubernetes"),
+		"agent":     invocation.ForAgent("session-1"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			fixture := newHistoryFixture(t, fixtureOptions{realm: test.realm, agents: test.agents})
+			fixture := newHistoryFixture(t, fixtureOptions{realm: realm})
+			// A call that took a slot would wait for one that is free, and be told it is busy: with none free, the refusal of a kind is the only answer that comes at once.
+			for range cap(fixture.admission.slots) {
+				fixture.admission.slots <- struct{}{}
+			}
 			for method, call := range everyCall(context.Background(), fixture) {
-				err := call()
-				switch {
-				case method == "Subscribe":
-					assert.Equal(t, "FORBIDDEN", codeOf(t, err), "an interest is the windows' alone")
-				case method == "Info":
-					require.NoError(t, err, "Info answers for a connection that reaches nothing")
-				case test.reads:
-					assert.NotEqual(t, "FORBIDDEN", errorClassOf(err), method)
-				default:
-					assert.Equal(t, "FORBIDDEN", codeOf(t, err), method)
-				}
+				assert.Equal(t, "FORBIDDEN", codeOf(t, call()), method)
 			}
-			if !test.reads {
-				assert.Zero(t, fixture.backend.readCount(), "the history is asked nothing for a kind that reads nothing of the connection")
-			}
+			assert.Zero(t, fixture.backend.readCount(), "the history is asked nothing")
+			assert.Zero(t, fixture.backend.infoCount())
+			assert.Empty(t, *fixture.validated, "no route is looked up for it")
 		})
 	}
 }

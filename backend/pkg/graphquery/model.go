@@ -75,6 +75,9 @@ type Info struct {
 	Promptness string `json:"promptness"`
 	// NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with: the person's setting.
 	NeighbourhoodDepth int `json:"neighbourhoodDepth"`
+	// Skipped lists the connections the request reached for besides the one it names and did not read, each with why. It is empty when every one was read, and for a request that
+	// names none, which reads no connection. It is never null.
+	Skipped []Skipped `json:"skipped"`
 }
 
 // Resource is a recorded resource named the way the host names every resource: the plugin, and the subject (the route of one of the caller's connections, the
@@ -259,6 +262,8 @@ type ActionRun struct {
 type ActionRunsResult struct {
 	Runs []ActionRun `json:"runs"`
 	Next string      `json:"next"`
+	// Skipped lists the connections the read reached for and did not read, each with why: empty when every one was read. It is never null.
+	Skipped []Skipped `json:"skipped"`
 }
 
 // NodeState says how a resource stands now, compared with the state that was returned of it.
@@ -546,6 +551,9 @@ type StatementResult struct {
 	Diagnostic *Diagnostic `json:"diagnostic"`
 	// Settled is the instant up to which the answer is complete for what the caller may read.
 	Settled Instant `json:"settled,omitempty"`
+	// Skipped lists the connections the statement reached for and did not read, each with why: the ones that read nothing, and the ones the caps of a read left out. A statement
+	// that names no connection reads every one its caller may read, so this is how it says that its answer is not of all of them. It is never null.
+	Skipped []Skipped `json:"skipped"`
 }
 
 // CatalogRequest asks what the history of a connection holds.

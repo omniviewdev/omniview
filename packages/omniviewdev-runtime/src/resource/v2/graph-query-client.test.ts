@@ -53,7 +53,7 @@ const populationKeys = keysOf<GraphHistoryPopulation>('type', 'scope');
 const coverageKeys = keysOf<GraphHistoryCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart');
 
 function readsAsCoverage(coverage: unknown): void {
-  readsAs(coverage, coverageKeys, [], ['skipped']);
+  readsAs(coverage, coverageKeys, keysOf<GraphHistoryCoverage>('skipped'));
   for (const population of (coverage as { unobserved: unknown[] }).unobserved) {
     readsAs(population, populationKeys, [], ['connection']);
   }
@@ -100,9 +100,9 @@ describe('what a window is sent', () => {
   });
 
   it('reads the info and the action runs as the hand-written types', () => {
-    readsAs(golden('info.json'), keysOf<GraphHistoryInfo>('available', 'usage', 'historyStart', 'settings', 'neighbourhoodDepth'), ['reason', 'version', 'promptness', 'recording']);
+    readsAs(golden('info.json'), keysOf<GraphHistoryInfo>('available', 'usage', 'historyStart', 'settings', 'neighbourhoodDepth'), ['reason', 'version', 'promptness', 'recording', 'skipped']);
     const runs = golden('actionRuns.json');
-    readsAs(runs, ['runs', 'next']);
+    readsAs(runs, ['runs', 'next'], ['skipped']);
     for (const run of runs.runs as unknown[]) {
       readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete'), [], ['paramsHash']);
     }
@@ -111,6 +111,7 @@ describe('what a window is sent', () => {
   it('names no environment: the envelope says its connections, and its version is 2', () => {
     const statement = golden('statement.json');
     expect(statement.envelopeVersion).toBe(2);
+    expect(statement.skipped).toEqual([]);
     expect(JSON.stringify(statement)).not.toMatch(/"env"/);
   });
 

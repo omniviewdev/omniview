@@ -260,6 +260,13 @@ describe('the status line', () => {
     expect(labelsOf(statusLineOf(cut.model.getSnapshot(), say))).toContain('Bars partial');
   });
 
+  it('marks a read that left a connection out as partly observed, with no kinds to name', async () => {
+    const left = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], { skipped: [{ plugin: 'checkout', connection: 'c2', reason: 'notObserved' }] });
+    const made = await drawn(left);
+
+    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toEqual([{ icon: 'circle-half', tone: 'warning', label: 'Partly observed', description: 'Partly observed' }]);
+  });
+
   it('marks the kinds that were not observed as partly observed, with their names in the tip, as unknown and not absent, and says when there are others', async () => {
     const partial = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], {
       partial: true,

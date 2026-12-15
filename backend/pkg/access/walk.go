@@ -33,7 +33,7 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 	if len(targets) == 0 {
 		return p.expanded(ctx, permit)
 	}
-	w := newWalk(p.sources, len(targets))
+	w := newWalk(p.sources, p.recording, len(targets))
 	for _, target := range targets {
 		key := Key{Plugin: target.Provider, Connection: target.Connection}
 		if !permit.permits(key) {
@@ -51,7 +51,7 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 // out, not listed, so that the caller learns of none it did not name and may not read.
 func (p *Policy) expanded(ctx context.Context, permit rule) (Reach, error) {
 	keys := p.sources.Connected()
-	w := newWalk(p.sources, len(keys))
+	w := newWalk(p.sources, p.recording, len(keys))
 	for _, key := range keys {
 		if !permit.permits(key) {
 			continue
@@ -67,6 +67,8 @@ func (p *Policy) expanded(ctx context.Context, permit rule) (Reach, error) {
 // walk is a call that is being answered.
 type walk struct {
 	sources Sources
+	// recording says whether the person records a connection. It is nil when every connection is recorded.
+	recording func(plugin, connection string) bool
 	// expected is the number of connections the call looks at, which sizes what it builds.
 	expected    int
 	connections []Connection
@@ -80,9 +82,9 @@ type walk struct {
 	capped bool
 }
 
-func newWalk(sources Sources, expected int) walk {
+func newWalk(sources Sources, recording func(plugin, connection string) bool, expected int) walk {
 	w := walk{
-		sources: sources, expected: expected, connections: make([]Connection, 0, expected), readers: nil, allow: nil,
+		sources: sources, recording: recording, expected: expected, connections: make([]Connection, 0, expected), readers: nil, allow: nil,
 		environments: nil, capped: false,
 	}
 	if expected > 1 {
@@ -106,6 +108,10 @@ func (w *walk) listing(key Key, reason Reason, unobserved []Unobserved) {
 
 // read asks the host what a connection observes, and adds what it reads, narrowed to one type when only names one.
 func (w *walk) read(ctx context.Context, key Key, only string) error {
+	if w.recording != nil && !w.recording(key.Plugin, key.Connection) {
+		w.list(key, NotObserved)
+		return nil
+	}
 	if w.capped {
 		w.list(key, Capped)
 		return nil

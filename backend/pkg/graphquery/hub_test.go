@@ -94,7 +94,7 @@ func TestEveryReadRefusesWhatTheHistoryCannotServeBeforeItReaches(t *testing.T) 
 					assert.Equal(t, "UNAVAILABLE", codeOf(err))
 				}
 				assert.Zero(t, f.reader.readCount())
-				assert.Zero(t, f.reaches, "a history that cannot serve the connection is not asked what the caller may read")
+				assert.Equal(t, 1, f.reaches, "what the caller may read is decided first: a caller that may not read it is refused before it is told that the history is off")
 			})
 		}
 	}
