@@ -412,7 +412,7 @@ func (sc *sourceCoordinator) acquire(ctx context.Context, pluginID string, targe
 		}
 	}
 	//nolint:exhaustruct // An interest starts with no session, open, with no admission and no read: the zero value of each.
-	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target}
+	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil}
 	sc.mu.Lock()
 	if sc.interests == nil {
 		sc.interests = make(map[string]*sourceInterest)
@@ -540,7 +540,11 @@ type sourceInterest struct {
 	// window says that the owner of the interest is a window.
 	window bool
 	// holdsView says that the interest holds a view of its owner (set where the view is published, under the coordinator's lock).
-	holdsView     bool
+	holdsView bool
+	// demand says that the interest keeps open a source that the rows of a session link to (visualDemand).
+	demand bool
+	// retired says that the owner's principal was refused and the interest ended for it (retireReadersLocked).
+	retired       atomic.Bool
 	ctx           context.Context
 	target        resourcev2.ReadTarget
 	session       *sourceSession
@@ -735,6 +739,7 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 		if interest.closed {
 			continue
 		}
+		interest.retired.Store(true)
 		for id, v := range s.views {
 			if sc.viewInterests[id] == interest {
 				delete(sc.views, id)
@@ -758,6 +763,7 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 			s.closeSearchSourceLocked(owner)
 		}
 	}
+	sc.ctrl.visualDemand.retired(interests)
 	return views
 }
 
@@ -897,7 +903,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	sc.mu.Unlock()
 	if attached != nil && s.hasSnapshot && (s.status.State == sourceStateFollowing || s.status.State == sourceStateFinished) {
 		c.pluginsMu.RLock()
-		s.publishSearchSnapshotLocked(s.ctx, []string{owner}, false, attached)
+		s.publishSearchSnapshotLocked(s.ctx, readerSet{owner: {}}, false, attached)
 		c.pluginsMu.RUnlock()
 	}
 	s.mu.Unlock()

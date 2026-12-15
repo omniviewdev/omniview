@@ -35,6 +35,9 @@ type sourceOwner struct {
 	// views is how many of them are views. A view is given what the session reads, so the owner of one is asked again, whenever the session reads a new snapshot, whether
 	// its own principal may still be given it.
 	views int
+	// demands is how many of them are kept open for the rows a session links to (a demand): an owner of one is asked again as an owner of a view is, since the rows
+	// of the source it keeps open reach the derived store.
+	demands int
 	// window says that the owner is a window: the owners that the search store keeps a store of its own for.
 	window bool
 	// ctx is the context of the owner's first interest. It carries the principal of the owner, which is what the host is asked about, whenever the session needs to know
@@ -67,9 +70,12 @@ func (s *sourceSession) addOwnerLocked(interest *sourceInterest) {
 	maps.Copy(next, current)
 	held, joined := current[interest.owner]
 	if !joined {
-		held = sourceOwner{interests: 0, views: 0, window: interest.window, ctx: interest.ctx}
+		held = sourceOwner{interests: 0, views: 0, demands: 0, window: interest.window, ctx: interest.ctx}
 	}
 	held.interests++
+	if interest.demand {
+		held.demands++
+	}
 	next[interest.owner] = held
 	s.owners.Store(&next)
 	if !joined {
@@ -106,6 +112,9 @@ func (s *sourceSession) dropOwnerLocked(interest *sourceInterest) {
 		held.interests--
 		if interest.holdsView {
 			held.views--
+		}
+		if interest.demand {
+			held.demands--
 		}
 		next[interest.owner] = held
 	}

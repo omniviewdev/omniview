@@ -52,7 +52,17 @@ type demandEntry struct {
 	refs     int
 	interest *sourceInterest
 	opening  bool
-	timer    *time.Timer
+	// refreshing is the session whose refresh this entry counts in (a snapshot-only source), nil for a source that follows.
+	refreshing *sourceSession
+}
+
+// demandInterestKey marks the context of an interest that keeps a linked source open.
+type demandInterestKey struct{}
+
+// demandRefresher re-reads one snapshot-only linked source: one timer for the session, however many owners keep it open.
+type demandRefresher struct {
+	timer  *time.Timer
+	owners int
 }
 
 // demandWant is what a demanded source is opened with: the scope of the type,
@@ -88,16 +98,18 @@ type visualDemand struct {
 	entries  map[demandKey]*demandEntry
 	sessions map[*sourceSession]map[demandKey]bool
 	names    map[*sourceSession][]demandName // what each session named when it was last reconciled
-	retries  map[*sourceSession]*time.Timer
-	dirty    []*sourceSession
-	queued   map[*sourceSession]demandWork
-	running  bool
-	stopped  bool
+	// refreshers re-read the snapshot-only sources that no view reads, one for each source session.
+	refreshers map[*sourceSession]*demandRefresher
+	retries    map[*sourceSession]*time.Timer
+	dirty      []*sourceSession
+	queued     map[*sourceSession]demandWork
+	running    bool
+	stopped    bool
 }
 
 func newVisualDemand(c *controller) *visualDemand {
 	return &visualDemand{c: c, retry: visualDemandRetry, mu: sync.Mutex{}, entries: map[demandKey]*demandEntry{}, sessions: map[*sourceSession]map[demandKey]bool{},
-		names: map[*sourceSession][]demandName{}, retries: map[*sourceSession]*time.Timer{}, dirty: nil, queued: map[*sourceSession]demandWork{}, running: false, stopped: false}
+		names: map[*sourceSession][]demandName{}, refreshers: map[*sourceSession]*demandRefresher{}, retries: map[*sourceSession]*time.Timer{}, dirty: nil, queued: map[*sourceSession]demandWork{}, running: false, stopped: false}
 }
 
 // visualLinkDeltaLocked counts the controller types a member's links name as
@@ -212,13 +224,14 @@ func (vd *visualDemand) stop() {
 	vd.stopped = true
 	var held []*sourceInterest
 	for key, entry := range vd.entries {
-		if entry.timer != nil {
-			entry.timer.Stop()
-		}
 		if entry.interest != nil {
 			held = append(held, entry.interest)
 		}
 		delete(vd.entries, key)
+	}
+	for s, refresher := range vd.refreshers {
+		refresher.timer.Stop()
+		delete(vd.refreshers, s)
 	}
 	for s, timer := range vd.retries {
 		timer.Stop()
@@ -411,7 +424,7 @@ func (vd *visualDemand) moveLocked(s *sourceSession, desired map[demandKey]deman
 func (vd *visualDemand) ref(key demandKey) bool {
 	entry := vd.entries[key]
 	if entry == nil {
-		entry = &demandEntry{refs: 0, interest: nil, opening: false, timer: nil}
+		entry = &demandEntry{refs: 0, interest: nil, opening: false, refreshing: nil}
 		vd.entries[key] = entry
 	}
 	entry.refs++
@@ -453,10 +466,50 @@ func (vd *visualDemand) unref(key demandKey) *sourceInterest {
 		return nil
 	}
 	delete(vd.entries, key)
-	if entry.timer != nil {
-		entry.timer.Stop()
-	}
+	vd.releaseRefreshLocked(entry)
 	return entry.interest
+}
+
+// holdRefreshLocked counts the entry among the owners of the session's refresh, and starts the one timer with the first.
+func (vd *visualDemand) holdRefreshLocked(entry *demandEntry, s *sourceSession) {
+	refresher := vd.refreshers[s]
+	if refresher == nil {
+		refresher = &demandRefresher{timer: time.AfterFunc(visualDemandRefresh, func() { vd.refresh(s) }), owners: 0}
+		vd.refreshers[s] = refresher
+	}
+	refresher.owners++
+	entry.refreshing = s
+}
+
+// releaseRefreshLocked takes the entry out of the owners of the session's refresh, and stops the timer with the last.
+func (vd *visualDemand) releaseRefreshLocked(entry *demandEntry) {
+	s := entry.refreshing
+	if s == nil {
+		return
+	}
+	entry.refreshing = nil
+	if refresher := vd.refreshers[s]; refresher != nil {
+		if refresher.owners--; refresher.owners <= 0 {
+			refresher.timer.Stop()
+			delete(vd.refreshers, s)
+		}
+	}
+}
+
+// retired lets go of the entries whose interests were retired with their owner, which the host refuses: the source is no longer kept open for that owner, and is
+// tried again when a session names it anew (session, coordinator locks held).
+func (vd *visualDemand) retired(interests []*sourceInterest) {
+	if vd == nil {
+		return
+	}
+	vd.mu.Lock()
+	defer vd.mu.Unlock()
+	for _, entry := range vd.entries {
+		if entry.interest != nil && slices.Contains(interests, entry.interest) {
+			entry.interest = nil
+			vd.releaseRefreshLocked(entry)
+		}
+	}
 }
 
 // acquire opens the demanded source for the key's owner, through the same
@@ -475,6 +528,11 @@ func (vd *visualDemand) acquire(key demandKey, want demandWant) {
 	if entry != nil {
 		entry.opening = false
 	}
+	if interest != nil && interest.retired.Load() {
+		// The owner was retired as the source opened: it is not kept open for it.
+		vd.mu.Unlock()
+		return
+	}
 	if entry == nil || entry.refs == 0 || entry.interest != nil || vd.stopped {
 		vd.mu.Unlock()
 		vd.c.sources.releaseInterest(interest)
@@ -490,7 +548,7 @@ func (vd *visualDemand) acquire(key demandKey, want demandWant) {
 	}
 	entry.interest = interest
 	if snapshot {
-		entry.timer = time.AfterFunc(visualDemandRefresh, func() { vd.refresh(key, interest) })
+		vd.holdRefreshLocked(entry, interest.session)
 	}
 	vd.mu.Unlock()
 }
@@ -524,27 +582,35 @@ func (vd *visualDemand) open(base context.Context, key demandKey, scope resource
 	}
 	target := resourcev2.ReadTarget{Route: route, Provider: catalog.Provider, Authority: authority.Authority, Type: key.typ,
 		Representation: representation, Scope: scope}
-	admitted, err := vd.c.admit(base, demandOperation, readTarget(key.plugin, target))
+	admitted, err := vd.c.admit(context.WithValue(base, demandInterestKey{}, true), demandOperation, readTarget(key.plugin, target))
 	if err != nil {
 		return nil, err
 	}
 	return vd.c.sources.acquire(admitted, key.plugin, target, "ifSupported")
 }
 
-// refresh re-reads a snapshot-only demanded source no view reads.
-func (vd *visualDemand) refresh(key demandKey, interest *sourceInterest) {
+// refresh re-reads a snapshot-only linked source that no view reads, for the owners that keep it open and that the host still admits: each is asked again before the
+// source is read, and the ones it refuses are retired. A source that no owner is left to keep open closes.
+func (vd *visualDemand) refresh(s *sourceSession) {
 	vd.mu.Lock()
-	entry := vd.entries[key]
-	if entry == nil || entry.interest != interest || vd.stopped {
+	refresher := vd.refreshers[s]
+	if refresher == nil || vd.stopped {
 		vd.mu.Unlock()
 		return
 	}
-	entry.timer = time.AfterFunc(visualDemandRefresh, func() { vd.refresh(key, interest) })
+	refresher.timer = time.AfterFunc(visualDemandRefresh, func() { vd.refresh(s) })
 	vd.mu.Unlock()
-	s := interest.session
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.views) == 0 {
-		_ = s.refreshBoundLocked(s.ctx)
+	if !s.lockAdmitted(s.targetNow(), true, false) {
+		return
+	}
+	defer s.unlockAdmitted()
+	if len(s.views) != 0 {
+		return
+	}
+	for _, held := range s.ownerSet() {
+		if held.demands > 0 {
+			_ = s.refreshBoundLocked(s.ctx)
+			return
+		}
 	}
 }

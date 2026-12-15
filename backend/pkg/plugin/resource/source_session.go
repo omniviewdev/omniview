@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"maps"
-	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -105,6 +104,8 @@ type sourceSession struct {
 	searchKindName   string
 	searchSensitive  bool
 	searchResnapshot bool
+	// ticket is what the host answered of the owners of the session, for the critical section that took the lock with lockAdmitted (source_readers.go).
+	ticket readerTicket
 }
 
 func (s *sourceSession) updateCount() {
@@ -415,22 +416,14 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				)
 			}
 		}
-		admission := s.admitFrame(request.Target, frame, searchCatalog.revision != "")
-		s.mu.Lock()
-		for s.owners.Load() != admission.owners {
-			// An owner came or left while the host answered: it has no answer, or its answer is for a reader that is not there. Ask again, under no lock.
-			s.mu.Unlock()
-			admission = s.admitFrame(request.Target, frame, searchCatalog.revision != "")
-			s.mu.Lock()
-		}
-		if s.closed || s.generation != request.Generation {
-			s.mu.Unlock()
+		givesRows := frame.SnapshotEnd != nil || frame.Changes != nil || frame.Reset != nil || frame.Failed != nil
+		searchable := searchCatalog.revision != "" && (frame.SnapshotEnd != nil || frame.Changes != nil)
+		if !s.lockAdmitted(request.Target, givesRows, searchable) {
+			// Every reader of the session is refused: nobody is left to read it.
 			return
 		}
-		if len(admission.refused) != 0 && s.retireRefusedLocked(admission.refused) {
-			// Every reader of the session is refused: nobody is left to read it.
-			s.mu.Unlock()
-			s.closeWithoutJoin()
+		if s.closed || s.generation != request.Generation {
+			s.unlockAdmitted()
 			return
 		}
 		// Reserve frame and tracker scratch before constructing the wire tree.
@@ -450,7 +443,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				)
 			}
 			s.statusLocked("failed", resourcev2.NewError("RESOURCE_LIMIT", "Source frame transient exceeds host limits."))
-			s.mu.Unlock()
+			s.unlockAdmitted()
 			return
 		}
 		// The legacy producer retains its page charge until this frame's
@@ -472,7 +465,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				return true, true
 			}
 			terminal, applyErr := s.applyLocked(frame, sourceFrameContext{
-				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, search: admission.search,
+				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, search: s.ticket.search,
 			})
 			if applyErr != nil {
 				if errors.Is(applyErr, errSourceReadTransition) {
@@ -487,7 +480,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		if rebind {
 			s.retireMismatchedBindingLocked("Source binding does not match the current catalog.")
 		}
-		s.mu.Unlock()
+		s.unlockAdmitted()
 		if rebind {
 			if checkBinding {
 				s.checkBindingMismatch(operationCtx, request, expected, binding)
@@ -565,8 +558,11 @@ func (s *sourceSession) retireMismatchedBindingLocked(detail string) {
 }
 
 func (s *sourceSession) receiveError(generation string, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// A reset sends the snapshot the session holds again, to the owners that the host admits.
+	if !s.lockAdmitted(s.targetNow(), true, false) {
+		return
+	}
+	defer s.unlockAdmitted()
 	if s.closed || s.generation != generation {
 		return
 	}
@@ -643,8 +639,8 @@ func (s *sourceSession) resetLocked(message string) {
 	s.statusLocked("resetRequired", nil)
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", message)
-		v.syncLocked("")
 	}
+	s.deliverSnapshotLocked("")
 	now := s.coordinator.now()
 	recent := s.attempts[:0]
 	for _, t := range s.attempts {
@@ -689,8 +685,10 @@ func (s *sourceSession) resetLocked(message string) {
 	}()
 }
 func (s *sourceSession) refresh(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if !s.lockAdmitted(s.targetNow(), true, false) {
+		return ctx.Err()
+	}
+	defer s.unlockAdmitted()
 	return s.refreshBoundLocked(ctx)
 }
 
@@ -735,8 +733,8 @@ func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) error {
 	}
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", "Source refreshed.")
-		v.syncLocked("")
 	}
+	s.deliverSnapshotLocked("")
 	// Closing the stream and rebuilding view snapshots may block. Recheck
 	// under the source fence before publishing a new opening state.
 	c.pluginsMu.RLock()
@@ -849,11 +847,11 @@ type sourceFrameContext struct {
 	frameReserved int
 	// search are the window owners whose search stores the frame may be published to: the owners that the host admits to observe the source, asked of each one's own
 	// principal (frameAdmission).
-	search []string
+	search readerSet
 }
 
 // searches says that the frame may be published to the search store of the owner.
-func (f sourceFrameContext) searches(owner string) bool { return slices.Contains(f.search, owner) }
+func (f sourceFrameContext) searches(owner string) bool { return f.search.has(owner) }
 
 // prevalidateFrameReference checks generation and authority before a complete
 // snapshot or change batch may replace committed membership.
@@ -969,9 +967,7 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	} else {
 		s.publishStatusLocked(sourceStateFollowing, nil)
 	}
-	for _, v := range s.views {
-		v.syncLocked("resync")
-	}
+	s.deliverSnapshotLocked("resync")
 	return nil
 }
 
@@ -1439,9 +1435,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			s.notifyReadLocked()
 		}
 		s.emitStateLocked()
-		for _, v := range s.views {
-			v.changesLocked(upserts, removes)
-		}
+		s.deliverChangesLocked(upserts, removes)
 	case frame.Reset != nil:
 		s.resetLocked("Source continuity lost.")
 		return true, nil

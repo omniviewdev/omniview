@@ -40,8 +40,11 @@ func (sc *sourceCoordinator) refreshSearchCatalog(pluginID string, refresh *cata
 }
 
 func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// The refresh sends the snapshot the session holds again, to the owners that the host admits.
+	if !s.lockAdmitted(s.targetNow(), true, false) {
+		return
+	}
+	defer s.unlockAdmitted()
 	if s.closed || len(s.searchActors) == 0 || s.mode != resourcev2.SourceModeSnapshotAndUpdates || s.readBindingRetired ||
 		s.searchCatalog == refresh.stamp || captureCatalogAdmission(s.ctx, s.pluginGeneration) != refresh.admission {
 		return

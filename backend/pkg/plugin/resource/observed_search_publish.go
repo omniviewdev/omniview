@@ -2,7 +2,6 @@ package resource
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -261,7 +260,7 @@ func (s *sourceSession) searchScopeKey(ctx context.Context) (observedSearchScope
 // publishSearchSnapshotLocked publishes the members of the session to the search store of every window that reads it and that the host admits (allowed names the owners
 // it admits), or to the one store that only names: the store of a window that has just joined the session, which the others already hold the members in. The store of
 // a window that is not admitted is not fed, and drops what it holds of the session.
-func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed []string, committed bool, only *observedSearchActor) {
+func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed readerSet, committed bool, only *observedSearchActor) {
 	key, ok := s.searchScopeKey(ctx)
 	if !ok {
 		return
@@ -272,7 +271,7 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 	// Replaying a cached snapshot for a newly attached view is not new IO.
 	if committed {
 		for owner, held := range s.ownerSet() {
-			if !held.window || !slices.Contains(allowed, owner) {
+			if !held.window || !allowed.has(owner) {
 				continue
 			}
 			st.noteSearchSuccessLocked(key, owner)
@@ -288,7 +287,7 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 	}
 	for owner, actor := range s.searchActors {
 		if only == nil || actor == only {
-			s.publishSearchActorLocked(st, key, actor, slices.Contains(allowed, owner))
+			s.publishSearchActorLocked(st, key, actor, allowed.has(owner))
 		}
 	}
 }
