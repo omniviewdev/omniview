@@ -212,7 +212,8 @@ export class Coverage {
      * is the start of its history. A read that reaches before the first observation of a population its answer depends on
      * ([PopulationCoverage.FirstObserved]) names the latest of the start of the environment and of those first observations,
      * the first instant from which every population it depends on has a history. It is set whenever it is known, and always
-     * when BeforeHistoryStart is.
+     * when BeforeHistoryStart is. A read depends on the populations that its allow list holds and on no other: where the history of a population that
+     * the list leaves out starts is told by no read, however late that population began recording, and does not move HistoryStart or set BeforeHistoryStart.
      */
     "historyStart": Instant;
 
@@ -777,8 +778,8 @@ export class Usage {
     "logBytes": number;
 
     /**
-     * UsedBytes is the part of the main file that holds data. A size cap bounds this figure, because the rest is
-     * reused by the next writes.
+     * UsedBytes is the part of the main file that holds data. The host's size limit for the whole history bounds this figure, because the rest is
+     * reused by the next writes. It is not [EnvironmentUsage.UsedBytes], the measure of one environment that its cap bounds, which is the history's.
      */
     "usedBytes": number;
 
@@ -792,7 +793,7 @@ export class Usage {
      * HistoryStart is the earliest instant the history answers for any environment, and empty while nothing has
      * been recorded. It is never before the first write: a history that was never expired starts at its first write, and not
      * at a horizon that was asked for. The host reads it to choose how much of the oldest history to delete when the history
-     * is over its size cap, and a start before the first write would make that delete nothing.
+     * is over its own size limit, which it does until the caps of the environments replace that trim, and a start before the first write would make that delete nothing.
      */
     "historyStart": Instant;
 
