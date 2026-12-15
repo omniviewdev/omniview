@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 

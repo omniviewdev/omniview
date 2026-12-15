@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	"github.com/omniviewdev/omniview/internal/nativeapps"
@@ -64,7 +65,7 @@ func (s *ServiceWrapper) CreateSession(
 ) (*execsdk.Session, error) {
 	var opts execsdk.SessionOptions
 	if err := transportjson.Decode(encoded, &opts, plugin, connectionID); err != nil {
-		_, end := startOp(ctx, "exec.CreateSession",
+		_, end := telemetryutil.StartOp(ctx, tracer, "exec.CreateSession",
 			attribute.String("plugin_id", plugin), attribute.String("connection_id", connectionID))
 		end(&err)
 		return nil, err
@@ -77,7 +78,7 @@ func (s *ServiceWrapper) CreateSession(
 func (s *ServiceWrapper) OpenNativeSession(ctx context.Context, plugin, connectionID, encoded string) error {
 	var opts execsdk.SessionOptions
 	if err := transportjson.Decode(encoded, &opts, plugin, connectionID); err != nil {
-		_, end := startOp(ctx, "exec.OpenNativeSession",
+		_, end := telemetryutil.StartOp(ctx, tracer, "exec.OpenNativeSession",
 			attribute.String("plugin_id", plugin), attribute.String("connection_id", connectionID))
 		end(&err)
 		return err
@@ -93,7 +94,7 @@ func (s *ServiceWrapper) GetNativeTerminalSupport() bool {
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (s *ServiceWrapper) GetNativeTerminalApplications() (_ []nativeapps.Application, err error) {
-	ctx, end := startOp(context.Background(), "exec.GetNativeTerminalApplications")
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetNativeTerminalApplications")
 	defer end(&err)
 	return nativeapps.Discover(ctx)
 }

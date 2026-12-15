@@ -9,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -82,11 +83,10 @@ func (h *Hub) GetActions(ctx context.Context, pluginID string, route resourcev2.
 // ObserveActions retains exact descriptor continuity for a native discovery
 // consumer. The token cannot authorize dispatch or cross the Wails surface.
 func (h *Hub) ObserveActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, ActionObservation, error) {
-	ctx, end := startOperation(ctx, "resource.GetActions",
+	ctx, end := telemetryutil.StartOp(ctx, resourceTracer(), "resource.GetActions",
 		attribute.String("plugin_id", pluginID),
 		attribute.String("connection_id", route.Connection),
-		attribute.String("resource_type", typ),
-	)
+		attribute.String("resource_type", typ))
 	var err error
 	defer end(&err)
 	target := invocation.Target{

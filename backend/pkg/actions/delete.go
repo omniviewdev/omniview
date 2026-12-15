@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -168,7 +169,7 @@ func ownDeleteBatch(input DeleteBatchRequest) ([]resourcev2.MutationRequest, err
 // RunNativeDeleteBatch runs the reserved destructive builtin for an admitted
 // window. Ordinary provider action lanes cannot approve or dispatch it.
 func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input DeleteBatchRequest, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (_ DeleteBatchResult, retErr error) {
-	ctx, end := startOperation(ctx, "resource.Mutate", attribute.String("plugin_id", pluginID))
+	ctx, end := telemetryutil.StartOp(ctx, resourceTracer(), "resource.Mutate", attribute.String("plugin_id", pluginID))
 	defer end(&retErr)
 	defer func() {
 		if retErr != nil {

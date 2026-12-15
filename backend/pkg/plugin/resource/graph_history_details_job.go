@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
 // The removal of older details is work of the loop that maintains the history, and runs in it, so that it never overlaps a step of

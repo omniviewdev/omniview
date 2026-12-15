@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
 // uninstallCleanupError reports that the installation of an uninstalled plugin

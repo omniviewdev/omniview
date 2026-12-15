@@ -15,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -530,7 +531,7 @@ func decodeRun(ctx context.Context, operation, pluginID, lane, encoded string, o
 
 func finishRunDecode(ctx context.Context, operation, pluginID string, err error) error {
 	if err != nil {
-		_, end := startOperation(ctx, operation, attribute.String("plugin_id", pluginID))
+		_, end := telemetryutil.StartOp(ctx, resourceTracer(), operation, attribute.String("plugin_id", pluginID))
 		end(&err)
 	}
 	return err

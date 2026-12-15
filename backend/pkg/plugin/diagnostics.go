@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"

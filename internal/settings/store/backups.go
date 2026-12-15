@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
 // A settings file of the old GOB format that was migrated into the database is

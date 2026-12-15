@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
 // The clearing of a history is work of the loop that maintains the history, as the removal of older details is, for the same reasons: the

@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/reveal"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 )
 
@@ -156,7 +157,7 @@ func (c *controller) shellIntegrationOn() (bool, error) {
 func (c *controller) CreateTerminal(
 	ctx context.Context, owner terminal.Owner, opts terminal.Options,
 ) (_ *terminal.Session, err error) {
-	ctx, end := startOp(ctx, "exec.CreateTerminal")
+	ctx, end := telemetryutil.StartOp(ctx, tracer, "exec.CreateTerminal")
 	defer end(&err)
 	if isResourceProcessID(opts.ID) {
 		return nil, invalidShellRequest()
@@ -218,9 +219,8 @@ func (c *controller) createChannelTerminal(ctx context.Context, opts terminal.Op
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) WriteTerminal(sessionID string, seq uint64, data []byte) (err error) {
-	_, span := tracer.Start(context.Background(), "exec.WriteTerminal")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.WriteTerminal", attribute.String("session_id", sessionID))
+	defer end(&err)
 	return c.terminalManager.Write(sessionID, seq, data)
 }
 
@@ -228,9 +228,8 @@ func (c *controller) WriteTerminal(sessionID string, seq uint64, data []byte) (e
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) ResizeTerminal(sessionID string, seq uint64, rows, cols int) (err error) {
-	_, span := tracer.Start(context.Background(), "exec.ResizeTerminal")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ResizeTerminal", attribute.String("session_id", sessionID))
+	defer end(&err)
 	return c.terminalManager.Resize(sessionID, seq, rows, cols)
 }
 
@@ -245,9 +244,8 @@ func (c *controller) AckTerminal(sessionID string, n int) error {
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) IsBusy(sessionID string) (_ terminal.Foreground, err error) {
-	_, span := tracer.Start(context.Background(), "exec.IsBusy")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.IsBusy", attribute.String("session_id", sessionID))
+	defer end(&err)
 	var none terminal.Foreground
 	index, _, ok := c.lookupSession(sessionID)
 	if !ok {
@@ -264,9 +262,8 @@ func (c *controller) IsBusy(sessionID string) (_ terminal.Foreground, err error)
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) GetCwd(sessionID string) (_ terminal.Directory, err error) {
-	_, span := tracer.Start(context.Background(), "exec.GetCwd")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetCwd", attribute.String("session_id", sessionID))
+	defer end(&err)
 	var none terminal.Directory
 	index, _, ok := c.lookupSession(sessionID)
 	if !ok {
@@ -307,9 +304,8 @@ func (c *controller) CloseTerminalUnlessTakenOver(sessionID string, owner termin
 func (c *controller) AttachTerminal(
 	ctx context.Context, owner terminal.Owner, sessionID string, request terminal.AttachRequest,
 ) (_ *terminal.Attached, err error) {
-	_, span := tracer.Start(ctx, "exec.AttachTerminal")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(ctx, tracer, "exec.AttachTerminal", attribute.String("session_id", sessionID))
+	defer end(&err)
 	return c.terminalManager.Attach(sessionID, owner, request)
 }
 
@@ -319,9 +315,8 @@ func (c *controller) AttachTerminal(
 func (c *controller) DetachTerminal(
 	ctx context.Context, owner terminal.Owner, sessionID string, request terminal.DetachRequest,
 ) (_ *terminal.Detached, err error) {
-	_, span := tracer.Start(ctx, "exec.DetachTerminal")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(ctx, tracer, "exec.DetachTerminal", attribute.String("session_id", sessionID))
+	defer end(&err)
 	detached, err := c.terminalManager.Detach(sessionID, owner, request)
 	if err != nil {
 		return nil, err
@@ -345,8 +340,8 @@ func (c *controller) ServeTerminalChannel(ch terminal.Channel) { c.terminalManag
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) CloseChannelTerminal(capability string) (err error) {
-	_, span := tracer.Start(context.Background(), "exec.CloseChannelTerminal")
-	defer finishOp(span, &err)
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.CloseChannelTerminal")
+	defer end(&err)
 	err = c.terminalManager.CloseChannel(capability)
 	if errors.Is(err, terminal.ErrCloseTimeout) {
 		c.logger.Warnw(context.Background(), "a channel terminal was still ending when its close stopped waiting")
@@ -358,8 +353,8 @@ func (c *controller) CloseChannelTerminal(capability string) (err error) {
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) ChannelTerminalBusy(capability string) (_ terminal.Foreground, err error) {
-	_, span := tracer.Start(context.Background(), "exec.ChannelTerminalBusy")
-	defer finishOp(span, &err)
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ChannelTerminalBusy")
+	defer end(&err)
 	return c.terminalManager.ChannelBusy(capability)
 }
 
@@ -367,8 +362,8 @@ func (c *controller) ChannelTerminalBusy(capability string) (_ terminal.Foregrou
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) ChannelTerminalCwd(capability string) (_ terminal.Directory, err error) {
-	_, span := tracer.Start(context.Background(), "exec.ChannelTerminalCwd")
-	defer finishOp(span, &err)
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ChannelTerminalCwd")
+	defer end(&err)
 	return c.terminalManager.ChannelCwd(capability)
 }
 
@@ -376,8 +371,8 @@ func (c *controller) ChannelTerminalCwd(capability string) (_ terminal.Directory
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) ChannelTerminalCommands(capability string) (_ terminal.Commands, err error) {
-	_, span := tracer.Start(context.Background(), "exec.ChannelTerminalCommands")
-	defer finishOp(span, &err)
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ChannelTerminalCommands")
+	defer end(&err)
 	return c.terminalManager.ChannelCommands(capability)
 }
 
@@ -386,8 +381,8 @@ func (c *controller) ChannelTerminalCommands(capability string) (_ terminal.Comm
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) ChannelTerminalResolveLink(capability, rowDirectory, text string) (_ terminal.LinkResolution, err error) {
-	_, span := tracer.Start(context.Background(), "exec.ChannelTerminalResolveLink")
-	defer finishOp(span, &err)
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ChannelTerminalResolveLink")
+	defer end(&err)
 	return c.terminalManager.ChannelResolveLink(capability, rowDirectory, text)
 }
 
@@ -395,8 +390,8 @@ func (c *controller) ChannelTerminalResolveLink(capability, rowDirectory, text s
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) ChannelTerminalRevealFile(capability, rowDirectory, path string) (_ terminal.RevealResult, err error) {
-	_, span := tracer.Start(context.Background(), "exec.ChannelTerminalRevealFile")
-	defer finishOp(span, &err)
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ChannelTerminalRevealFile")
+	defer end(&err)
 	shown, reason, err := c.terminalManager.ChannelRevealPath(capability, rowDirectory, path)
 	if err != nil || reason != "" {
 		return terminal.RevealResult{Revealed: false, Reason: reason}, err
@@ -437,7 +432,7 @@ func (c *controller) ListChannelTerminals(capabilities []string) ([]terminal.Cha
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) DismissChannelTerminal(capability string) (err error) {
-	_, span := tracer.Start(context.Background(), "exec.DismissChannelTerminal")
-	defer finishOp(span, &err)
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.DismissChannelTerminal")
+	defer end(&err)
 	return c.terminalManager.DismissChannel(capability)
 }

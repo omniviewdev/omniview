@@ -12,7 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
