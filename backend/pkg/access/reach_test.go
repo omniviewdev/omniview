@@ -1,0 +1,431 @@
+package access_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+func TestEachKindReadsWhatItsRuleAllowsAndNoMore(t *testing.T) {
+	reading, idle := access.Reads, access.NeverRecorded
+	cluster1 := []graphhistory.Population{population("env-1", "nodes"), population("env-1", "pods")}
+	everything := append(append([]graphhistory.Population(nil), cluster1...), population("env-2", "deployments"))
+	for _, tc := range []struct {
+		name   string
+		caller invocation.Principal
+		want   []access.Connection
+		allow  []graphhistory.Population
+	}{
+		{"host", host(), []access.Connection{
+			{Key: key("p1", "a"), Reason: reading}, {Key: key("p1", "b"), Reason: reading},
+			{Key: key("p1", "idle"), Reason: idle}, {Key: key("p2", "c"), Reason: reading},
+		}, everything},
+		{"window", window(), []access.Connection{
+			{Key: key("p1", "a"), Reason: reading}, {Key: key("p1", "b"), Reason: reading},
+			{Key: key("p1", "idle"), Reason: idle}, {Key: key("p2", "c"), Reason: reading},
+		}, everything},
+		{"plugin-ui of p1", pluginUI("p1"), []access.Connection{
+			{Key: key("p1", "a"), Reason: reading}, {Key: key("p1", "b"), Reason: reading}, {Key: key("p1", "idle"), Reason: idle},
+		}, cluster1},
+		{"plugin p1", plugin("p1"), []access.Connection{
+			{Key: key("p1", "a"), Reason: reading}, {Key: key("p1", "b"), Reason: reading}, {Key: key("p1", "idle"), Reason: idle},
+		}, cluster1},
+		{"plugin p2", plugin("p2"), []access.Connection{{Key: key("p2", "c"), Reason: reading}},
+			[]graphhistory.Population{population("env-2", "deployments")}},
+		{"agent", agent(), []access.Connection{{Key: key("p1", "a"), Reason: reading}, {Key: key("p2", "c"), Reason: reading}}, everything},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reach, err := withAgents(estate()).Reach(t.Context(), tc.caller, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, tc.want, reach.Connections(), "a call that names none reads every connection the caller may read, and lists no other")
+			require.Equal(t, tc.allow, reach.Allow())
+		})
+	}
+}
+
+// An automation has no constructor until action phase P11, so a principal that holds no kind stands for it here: the
+// table test of the package walks every kind the invocation package exports, the automation included.
+func TestAKindWithNoRuleIsDeniedAndReadsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		targets []invocation.Target
+	}{
+		{"names none", nil},
+		{"names a connection", targets(key("p1", "a"))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reach, err := withAgents(estate()).Reach(t.Context(), invocation.Principal{}, tc.targets)
+
+			require.ErrorIs(t, err, access.ErrDenied)
+			require.Empty(t, reach.Allow())
+			require.Empty(t, reach.Connections(), "a caller that is refused learns of no connection")
+		})
+	}
+}
+
+func TestANamedTargetThatTheRulesRefuseIsNotPermittedWhetherOrNotItExists(t *testing.T) {
+	policy := withAgents(estate())
+	named := []access.Key{key("p2", "c"), key("p2", "gone"), key("p1", "gone")}
+
+	reach, err := policy.Reach(t.Context(), plugin("p1"), targets(named...))
+
+	require.NoError(t, err)
+	require.Equal(t, []access.Connection{
+		{Key: key("p2", "c"), Reason: access.NotPermitted},
+		{Key: key("p2", "gone"), Reason: access.NotPermitted},
+		{Key: key("p1", "gone"), Reason: access.NotConnected},
+	}, reach.Connections(), "the rules refuse a connection of another plugin the same way whether or not the host has it")
+	require.Empty(t, reach.Allow())
+
+	reach, err = policy.Reach(t.Context(), agent(), targets(key("p1", "b"), key("p1", "gone"), key("p1", "a")))
+
+	require.NoError(t, err)
+	require.Equal(t, []access.Connection{
+		{Key: key("p1", "b"), Reason: access.NotPermitted},
+		{Key: key("p1", "gone"), Reason: access.NotPermitted},
+		{Key: key("p1", "a"), Reason: access.Reads},
+	}, reach.Connections(), "an agent reads only what its policy allows")
+	require.Equal(t, []graphhistory.Population{population("env-1", "nodes"), population("env-1", "pods")}, reach.Allow())
+
+	reach, err = policy.Reach(t.Context(), window(), targets(key("p2", "c"), key("p9", "gone")))
+
+	require.NoError(t, err)
+	require.Equal(t, []access.Connection{{Key: key("p2", "c"), Reason: access.Reads}, {Key: key("p9", "gone"), Reason: access.NotConnected}},
+		reach.Connections(), "a window may read any connection, and one the host does not have is not connected")
+}
+
+func TestAPluginThatHasNoNameAndAnAgentWithNoPolicyReadNothing(t *testing.T) {
+	nameless := invocation.NewScope(invocation.KindPlugin).Principal()
+	reach, err := access.New(estate()).Reach(t.Context(), nameless, targets(key("p1", "a"), key("", "a")))
+	require.NoError(t, err)
+	require.Equal(t, []access.Connection{
+		{Key: key("p1", "a"), Reason: access.NotPermitted}, {Key: key("", "a"), Reason: access.NotPermitted},
+	}, reach.Connections())
+
+	reach, err = access.New(estate()).Reach(t.Context(), agent(), nil)
+	require.NoError(t, err)
+	require.Empty(t, reach.Connections(), "a policy that was given no agent policy lets an agent read nothing")
+	require.Empty(t, reach.Allow())
+	reach, err = access.New(estate()).Reach(t.Context(), agent(), targets(key("p1", "a")))
+	require.NoError(t, err)
+	require.Equal(t, []access.Connection{{Key: key("p1", "a"), Reason: access.NotPermitted}}, reach.Connections())
+}
+
+func TestAConnectionThatReadsNothingSaysWhy(t *testing.T) {
+	reach, err := access.New(estate()).Reach(t.Context(), window(), []invocation.Target{
+		target("p1", "gone"),
+		target("p1", "idle"),
+		narrowed("p1", "idle", "jobs"),
+		narrowed("p1", "idle", "pods"),
+		narrowed("p1", "a", "jobs"),
+		narrowed("p1", "a", "pods"),
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, []access.Connection{
+		{Key: key("p1", "gone"), Reason: access.NotConnected},
+		{Key: key("p1", "idle"), Reason: access.NeverRecorded},
+		{Key: key("p1", "idle"), Reason: access.NotObserved},
+		{Key: key("p1", "idle"), Reason: access.NeverRecorded},
+		{Key: key("p1", "a"), Reason: access.NeverRecorded},
+		{Key: key("p1", "a"), Reason: access.Reads},
+	}, reach.Connections(), "a type of the plan that is not observed now is one to ask again, and any other was never recorded")
+	require.Equal(t, []graphhistory.Population{population("env-1", "pods")}, reach.Allow())
+}
+
+func TestATargetNarrowsAConnectionToOneType(t *testing.T) {
+	reach, err := access.New(estate()).Reach(t.Context(), window(), []invocation.Target{narrowed("p1", "a", "nodes"), target("p2", "c")})
+
+	require.NoError(t, err)
+	require.Equal(t, []graphhistory.Population{population("env-1", "nodes"), population("env-2", "deployments")}, reach.Allow())
+	_, located := reach.Locate(graphhistory.Ref{Environment: "env-1", Type: "nodes", Scope: "", Name: "n"})
+	require.True(t, located)
+	_, located = reach.Locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "", Name: "p"})
+	require.False(t, located, "a type the target left out is not named")
+	_, found := reach.Ref("p1", resourcev2.AccessRoute{Connection: "a"}, reference("pods", "p", nil))
+	require.False(t, found, "nor is a root of that type")
+}
+
+func TestTwoConnectionsToOneClusterAreOneCopyOfEachResource(t *testing.T) {
+	reach, err := access.New(estate()).Reach(t.Context(), window(), targets(key("p1", "a"), key("p1", "b"), key("p2", "c")))
+
+	require.NoError(t, err)
+	require.Equal(t, []graphhistory.Population{
+		population("env-1", "nodes"), population("env-1", "pods"), population("env-2", "deployments"),
+	}, reach.Allow(), "what both observe of one cluster is in the list once")
+	require.Equal(t, map[access.Key]access.Reason{
+		key("p1", "a"): access.Reads, key("p1", "b"): access.Reads, key("p2", "c"): access.Reads,
+	}, reasons(reach), "and both connections read")
+}
+
+func TestTheOrderOfTheTargetsChoosesTheConnectionThatNamesAResourceAndNotTheSet(t *testing.T) {
+	ref := graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "", Name: "web"}
+	policy := access.New(estate())
+
+	forward, err := policy.Reach(t.Context(), window(), targets(key("p1", "a"), key("p1", "b")))
+	require.NoError(t, err)
+	backward, err := policy.Reach(t.Context(), window(), targets(key("p1", "b"), key("p1", "a")))
+	require.NoError(t, err)
+
+	require.ElementsMatch(t, forward.Allow(), backward.Allow())
+	first, found := forward.Locate(ref)
+	require.True(t, found)
+	second, found := backward.Locate(ref)
+	require.True(t, found)
+	require.Equal(t, resourcev2.AccessRoute{Connection: "a"}, first.Route)
+	require.Equal(t, "authority-of-a", first.Reference.Address.Authority)
+	require.Equal(t, resourcev2.AccessRoute{Connection: "b"}, second.Route)
+	require.Equal(t, "authority-of-b", second.Reference.Address.Authority)
+	require.Equal(t, first.Reference.Address.ID, second.Reference.Address.ID, "it is the same resource through either")
+}
+
+func TestALocationNamesOnlyWhatAConnectionThatReadsObserves(t *testing.T) {
+	member := accesstest.Observing("p1", "member", "env-1", "pods")
+	member.Observed[0].Scopes = []string{"namespace=shop", "namespace=ops"}
+	policy := access.New(accesstest.NewSources(member, accesstest.Observing("p2", "c", "env-2", "deployments")))
+	reach, err := policy.Reach(t.Context(), window(), targets(key("p1", "member")))
+	require.NoError(t, err)
+
+	location, found := reach.Locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "namespace=shop", Name: "web"})
+
+	require.True(t, found)
+	require.Equal(t, access.Location{
+		PluginID: "p1",
+		Route:    resourcev2.AccessRoute{Connection: "member"},
+		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+			Provider: "p1", Authority: "authority-of-member", Type: "pods",
+			Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "shop"}}, ID: "web",
+		}, Incarnation: nil},
+	}, location)
+	for name, ref := range map[string]graphhistory.Ref{
+		"a scope the connection did not list":   {Environment: "env-1", Type: "pods", Scope: "namespace=other", Name: "web"},
+		"a type it does not observe":            {Environment: "env-1", Type: "nodes", Scope: "namespace=shop", Name: "n"},
+		"another environment":                   {Environment: "env-2", Type: "pods", Scope: "namespace=shop", Name: "web"},
+		"a connection that was not a target":    {Environment: "env-2", Type: "deployments", Scope: "", Name: "d"},
+		"a scope key that is not one":           {Environment: "env-1", Type: "pods", Scope: "namespace=%zz", Name: "web"},
+		"a population of another environment":   {Environment: "env-3", Type: "pods", Scope: "namespace=ops", Name: "web"},
+		"a scope of an unlisted type, in a key": {Environment: "env-1", Type: "events", Scope: "", Name: "e"},
+	} {
+		_, found = reach.Locate(ref)
+		require.False(t, found, name)
+	}
+}
+
+func TestALocationDropsAScopeKeyThatIsNotOneEvenWhenAConnectionObservesEveryScope(t *testing.T) {
+	reach, err := access.New(estate()).Reach(t.Context(), window(), targets(key("p1", "a")))
+	require.NoError(t, err)
+
+	_, found := reach.Locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "namespace=%zz", Name: "web"})
+
+	require.False(t, found)
+}
+
+func TestARootIsNamedThroughTheConnectionThatObservesItsTypeAndScope(t *testing.T) {
+	member := accesstest.Observing("p1", "member", "env-1", "pods")
+	member.Observed[0].Scopes = []string{"namespace=shop"}
+	reach, err := access.New(accesstest.NewSources(member, accesstest.Observing("p1", "a", "env-1", "nodes"))).Reach(
+		t.Context(), window(), targets(key("p1", "member"), key("p1", "a")))
+	require.NoError(t, err)
+	shop := []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "shop"}}
+
+	ref, found := reach.Ref("p1", resourcev2.AccessRoute{Connection: "member"}, reference("pods", "web", shop))
+	require.True(t, found)
+	require.Equal(t, graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "namespace=shop", Name: "web"}, ref)
+
+	for name, tc := range map[string]struct {
+		connection string
+		root       resourcev2.ResourceReference
+	}{
+		"a scope the connection did not list":  {"member", reference("pods", "web", []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "ops"}})},
+		"a type it does not observe":           {"member", reference("nodes", "n", nil)},
+		"another connection of the call":       {"a", reference("pods", "web", shop)},
+		"a connection that is not in the call": {"b", reference("nodes", "n", nil)},
+	} {
+		_, found = reach.Ref("p1", resourcev2.AccessRoute{Connection: tc.connection}, tc.root)
+		require.False(t, found, name)
+	}
+	_, found = reach.Ref("p2", resourcev2.AccessRoute{Connection: "member"}, reference("pods", "web", shop))
+	require.False(t, found, "a plugin names a connection with the connection")
+}
+
+func TestAReachThatNamedNoConnectionThatReadsNamesNoResource(t *testing.T) {
+	reach, err := access.New(estate()).Reach(t.Context(), plugin("p1"), targets(key("p2", "c"), key("p1", "idle")))
+	require.NoError(t, err)
+
+	require.Empty(t, reach.Allow())
+	_, found := reach.Locate(graphhistory.Ref{Environment: "env-2", Type: "deployments", Scope: "", Name: "d"})
+	require.False(t, found)
+	_, found = reach.Ref("p2", resourcev2.AccessRoute{Connection: "c"}, reference("deployments", "d", nil))
+	require.False(t, found)
+	var nothing access.Reach
+	require.Empty(t, nothing.Allow())
+	require.Empty(t, nothing.Connections())
+	_, found = nothing.Locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "", Name: "p"})
+	require.False(t, found)
+}
+
+func TestAConnectionTheHostCannotObserveIsToAskAgainAndAnEndedCallFails(t *testing.T) {
+	broken := failing{Sources: estate(), key: key("p1", "b"), err: errors.New("the catalog could not be read")}
+	policy := access.New(broken)
+
+	reach, err := policy.Reach(t.Context(), window(), targets(key("p1", "a"), key("p1", "b"), key("p2", "c")))
+
+	require.NoError(t, err)
+	require.Equal(t, access.NotObserved, reasons(reach)[key("p1", "b")], "one connection that cannot be read does not fail the call")
+	require.Equal(t, access.Reads, reasons(reach)[key("p1", "a")])
+	require.Equal(t, access.Reads, reasons(reach)[key("p2", "c")])
+	require.Len(t, reach.Allow(), 3)
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	broken.err = ended.Err()
+	reach, err = access.New(broken).Reach(ended, window(), targets(key("p1", "a"), key("p1", "b"), key("p2", "c")))
+
+	require.ErrorIs(t, err, context.Canceled, "a call that ended is failed, and not answered as one that reads nothing")
+	require.Empty(t, reach.Allow())
+}
+
+func TestTheCapOnConnectionsIsToldAndEverythingAfterItIsNotAsked(t *testing.T) {
+	sources := &counting{Sources: accesstest.NewSources(many(access.MaxConnections+8, "pods")...), observed: 0}
+
+	reach, err := access.New(sources).Reach(t.Context(), host(), nil)
+
+	require.NoError(t, err)
+	require.Len(t, reach.Allow(), access.MaxConnections)
+	require.Len(t, reach.Connections(), access.MaxConnections+8)
+	for i, connection := range reach.Connections() {
+		want := access.Reads
+		if i >= access.MaxConnections {
+			want = access.Capped
+		}
+		require.Equal(t, want, connection.Reason, "connection %d", i)
+	}
+	require.Equal(t, key("p1", "c032"), reach.Connections()[access.MaxConnections].Key, "the first one that would pass the bound is the first listed as capped")
+	require.Equal(t, access.MaxConnections+1, sources.observed, "the host is asked about the one that passed the bound and about no one after it")
+}
+
+func TestTheCapOnConnectionsCountsOnlyTheConnectionsThatRead(t *testing.T) {
+	connections := many(access.MaxConnections, "pods")
+	for i := range 10 {
+		idle := accesstest.Observing("p1", "idle"+string(rune('a'+i)), "env-idle")
+		connections = append(connections, idle)
+	}
+
+	reach, err := access.New(accesstest.NewSources(connections...)).Reach(t.Context(), host(), nil)
+
+	require.NoError(t, err)
+	require.Len(t, reach.Allow(), access.MaxConnections)
+	reading, idle := 0, 0
+	for _, connection := range reach.Connections() {
+		switch connection.Reason {
+		case access.Reads:
+			reading++
+		case access.NeverRecorded:
+			idle++
+		case access.NotConnected, access.NotObserved, access.NotPermitted, access.Capped:
+			t.Errorf("%v is listed as %q", connection.Key, connection.Reason)
+		}
+	}
+	require.Equal(t, access.MaxConnections, reading)
+	require.Equal(t, 10, idle, "a connection that reads nothing is not one the cap cuts")
+}
+
+func TestTheCapOnPopulationsIsToldAndAConnectionReadsWholeOrNotAtAll(t *testing.T) {
+	reachOf := func(second, third int) access.Reach {
+		sources := accesstest.NewSources(
+			accesstest.Observing("p1", "a", "env-a", typesOf(1000)...),
+			accesstest.Observing("p1", "b", "env-b", typesOf(second)...),
+			accesstest.Observing("p1", "c", "env-c", typesOf(third)...),
+		)
+		reach, err := access.New(sources).Reach(t.Context(), host(), nil)
+		require.NoError(t, err)
+		return reach
+	}
+
+	fits := reachOf(graphhistory.MaxAllow-1000, 0)
+	require.Len(t, fits.Allow(), graphhistory.MaxAllow, "exactly as many populations as the history reads fit")
+	require.Equal(t, access.Reads, reasons(fits)[key("p1", "b")])
+
+	over := reachOf(graphhistory.MaxAllow-1000+1, 1)
+	require.Len(t, over.Allow(), 1000, "a connection that would pass the bound adds none of its populations")
+	require.Equal(t, access.Reads, reasons(over)[key("p1", "a")])
+	require.Equal(t, access.Capped, reasons(over)[key("p1", "b")])
+	require.Equal(t, access.Capped, reasons(over)[key("p1", "c")], "and neither does one after it, whatever it holds")
+}
+
+func TestTheCapOnPopulationsIsTheCapAfterTheUnion(t *testing.T) {
+	sources := accesstest.NewSources(
+		accesstest.Observing("p1", "a", "env-1", typesOf(1000)...),
+		accesstest.Observing("p1", "b", "env-1", typesOf(1000)...),
+		accesstest.Observing("p1", "c", "env-1", typesOf(1024)...),
+		accesstest.Observing("p1", "d", "env-1", typesOf(1025)...),
+	)
+
+	reach, err := access.New(sources).Reach(t.Context(), host(), nil)
+
+	require.NoError(t, err)
+	require.Len(t, reach.Allow(), 1024, "three connections to one cluster hold 1,024 populations, where 3,024 would not fit")
+	require.Equal(t, map[access.Key]access.Reason{
+		key("p1", "a"): access.Reads, key("p1", "b"): access.Reads, key("p1", "c"): access.Reads, key("p1", "d"): access.Capped,
+	}, reasons(reach))
+}
+
+func TestAnExpandedListFollowsTheOrderOfPluginAndConnection(t *testing.T) {
+	reach, err := access.New(estate()).Reach(t.Context(), host(), nil)
+
+	require.NoError(t, err)
+	require.Equal(t, []access.Key{key("p1", "a"), key("p1", "b"), key("p1", "idle"), key("p2", "c")}, keysOf(reach))
+	require.Equal(t, []graphhistory.Population{
+		population("env-1", "nodes"), population("env-1", "pods"), population("env-2", "deployments"),
+	}, reach.Allow(), "the union follows the same order")
+}
+
+func TestAReachDoesNotChangeWhatTheHostHolds(t *testing.T) {
+	sources := estate()
+	policy := access.New(sources)
+	first, err := policy.Reach(t.Context(), window(), nil)
+	require.NoError(t, err)
+	allow := append([]graphhistory.Population(nil), first.Allow()...)
+
+	second, err := policy.Reach(t.Context(), window(), targets(key("p1", "a"), key("p1", "b")))
+	require.NoError(t, err)
+
+	require.Equal(t, allow, first.Allow(), "a reach is not changed by another")
+	require.Len(t, second.Allow(), 2)
+	observed, err := sources.Observe(t.Context(), "p1", "a")
+	require.NoError(t, err)
+	require.Len(t, observed.Types, 2, "nor is what the host holds")
+}
+
+func TestAReachAllocatesTheSameOnEveryCall(t *testing.T) {
+	policy := access.New(estate())
+	caller := window()
+	one := targets(key("p1", "a"))
+	ask := func() {
+		if _, err := policy.Reach(context.Background(), caller, one); err != nil {
+			t.Error(err)
+		}
+	}
+	ask()
+
+	first := testing.AllocsPerRun(1, ask)
+	later := testing.AllocsPerRun(1000, ask)
+
+	require.InDelta(t, first, later, 0.5, "the allocations of a call do not grow with the calls before it")
+}
+
+func reference(typ, id string, scope []resourcev2.ScopeEntry) resourcev2.ResourceReference {
+	return resourcev2.ResourceReference{
+		Address:     resourcev2.ResourceAddress{Provider: "p1", Authority: "any", Type: typ, Scope: scope, ID: id},
+		Incarnation: nil,
+	}
+}

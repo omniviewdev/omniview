@@ -1,0 +1,115 @@
+package access
+
+import (
+	"context"
+	"errors"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+)
+
+var (
+	// ErrDenied is what [Policy.Reach] answers for a kind of caller that has no rule: it reads nothing.
+	ErrDenied = errors.New("access: this kind of caller reads no graph")
+	// ErrNotConnected is what [Sources.Observe] answers for a connection the host does not have open.
+	ErrNotConnected = errors.New("access: the connection is not connected")
+)
+
+// Key names one connection: the plugin that serves it and its identifier.
+type Key struct {
+	Plugin     string
+	Connection string
+}
+
+// Sources is what the host says of its connections: which it has open, and what the history reads of each. The ingest of
+// the history implements it. Every method may be called from many goroutines.
+type Sources interface {
+	// Connected lists the connections the host has open, sorted by plugin and then by connection, without repeats. The
+	// caller may keep the list but must not change it.
+	Connected() []Key
+	// Observe says what the history reads of one connection now. A connection that is not open is [ErrNotConnected]; any
+	// other error says that the connection cannot be read just now, and the call is not failed by it. An observation is
+	// read, never changed, by the policy, and the source must not change what it returned.
+	Observe(ctx context.Context, plugin, connection string) (Observation, error)
+}
+
+// Observation is what the history reads of one open connection now: a connection reads from the history only what it is
+// itself observing now, whichever connection recorded it.
+type Observation struct {
+	// Provider is the provider of the connection's route: it names every resource of the connection.
+	Provider string
+	// Types lists the types the connection observes now, one entry for each type.
+	Types []Observed
+	// Unobserved lists the types of the connection's plan that it does not observe now: they are told as ones to ask
+	// about again, where a type that is in neither list was never recorded.
+	Unobserved []string
+}
+
+// Observed is a type a connection observes now.
+type Observed struct {
+	Type string
+	// Authority is the authority the host assigns the type for this connection.
+	Authority string
+	// Environment is the environment the history recorded the type in. Two connections to one cluster share it.
+	Environment graphhistory.Environment
+	// Scopes lists the scope keys the connection listed, never none. The empty key means every scope of the type.
+	Scopes []string
+}
+
+// AgentPolicy is the relay's policy for the connections an agent may read. The relay's authority implements it.
+type AgentPolicy interface {
+	// Reads says whether an agent may read the connection: the plugin is allowed and so is the connection.
+	Reads(plugin, connection string) bool
+}
+
+// Windows is the transport that authenticates the windows of the host. [invocation.AuthenticatedWindows] implements it.
+type Windows interface {
+	// AdmitCaller returns the scope of the window a call comes from, or an error for a call that no authenticated
+	// window made.
+	AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error)
+}
+
+// Policy says what a caller may read. It holds no state of its own: what is open and what is observed is the sources'.
+// It is safe for use by many goroutines when its ports are.
+type Policy struct {
+	sources Sources
+	agents  AgentPolicy
+	windows Windows
+}
+
+// Option sets a port of a [Policy] that it can do without.
+type Option func(*Policy)
+
+// WithAgents sets the policy for agents. Without it an agent reads nothing.
+func WithAgents(agents AgentPolicy) Option {
+	return func(p *Policy) { p.agents = agents }
+}
+
+// WithWindows sets the transport that authenticates windows. Without it no call is an authenticated window.
+func WithWindows(windows Windows) Option {
+	return func(p *Policy) { p.windows = windows }
+}
+
+// New returns the policy over the connections of sources.
+func New(sources Sources, options ...Option) *Policy {
+	policy := &Policy{sources: sources, agents: nil, windows: nil}
+	for _, option := range options {
+		option(policy)
+	}
+	return policy
+}
+
+// AuthenticatedWindow returns the principal of the window a call comes from when the transport authenticated it: a
+// native window with the transport's id stamp, or a browser page whose events socket is mapped. A call from anything
+// else, a remote audit session included, is not one.
+func (p *Policy) AuthenticatedWindow(ctx context.Context) (invocation.Principal, bool) {
+	var none invocation.Principal
+	if p.windows == nil {
+		return none, false
+	}
+	_, scope, err := p.windows.AdmitCaller(ctx)
+	if err != nil {
+		return none, false
+	}
+	return scope.Principal(), true
+}

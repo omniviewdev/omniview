@@ -1,0 +1,84 @@
+package resource
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The ingest says to the access policy what the host has open and what the history reads of each connection.
+var _ access.Sources = (*GraphIngest)(nil)
+
+// Connected lists the connections the host has open that the ingest was told of, sorted by plugin and then by connection.
+func (g *GraphIngest) Connected() []access.Key {
+	if g == nil {
+		return nil
+	}
+	g.mu.Lock()
+	keys := make([]access.Key, 0, len(g.connections))
+	for key := range g.connections {
+		keys = append(keys, access.Key{Plugin: key.pluginID, Connection: key.connection})
+	}
+	g.mu.Unlock()
+	slices.SortFunc(keys, func(a, b access.Key) int {
+		return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Connection, b.Connection))
+	})
+	return keys
+}
+
+// Observe says what the history reads of a connection now. A connection reads from the history only what it is itself
+// observing now (see [GraphIngest.observedBy]): the types whose listing one of its own sources holds that the history took,
+// with the environment the history named for each, the scopes it listed, and the authority its route's binding gives the
+// type; the binding is the one the plugin was asked for when something changed, and it is not asked again for each call.
+// The types of its plan that it does not observe now are told apart from the types that were never recorded, so that a read
+// about one can be asked again. A connection that is not open is [access.ErrNotConnected]. A host that records nothing, one
+// with no ingest, has no connection and no history to observe.
+func (g *GraphIngest) Observe(ctx context.Context, pluginID, connection string) (access.Observation, error) {
+	var none access.Observation
+	if g == nil || g.ctrl == nil {
+		return none, nil
+	}
+	held := g.connection(pluginID, connection)
+	if held == nil {
+		return none, access.ErrNotConnected
+	}
+	plan, _, sources := held.decided()
+	observed := g.observedBy(held, sources)
+	unobserved := unobservedTypes(plan, observed)
+	if len(observed) == 0 {
+		return access.Observation{Provider: "", Types: nil, Unobserved: unobserved}, nil
+	}
+	binding, err := g.ctrl.bindingOf(ctx, pluginID, resourcev2.AccessRoute{Connection: connection})
+	if err != nil {
+		return none, err
+	}
+	return access.Observation{Provider: binding.provider, Types: boundTypes(binding, observed), Unobserved: unobserved}, nil
+}
+
+// unobservedTypes lists the types of a plan that the connection does not observe now.
+func unobservedTypes(plan ingestPlan, observed []ingestReached) []string {
+	var unobserved []string
+	for _, planned := range plan.types {
+		if !slices.ContainsFunc(observed, func(reached ingestReached) bool { return reached.typ == planned.typ }) {
+			unobserved = append(unobserved, planned.typ)
+		}
+	}
+	return unobserved
+}
+
+// boundTypes names what a connection observes with the authority its binding gives each type. A type the binding does not
+// hold is left out: nothing can name its resources.
+func boundTypes(binding *routeBinding, observed []ingestReached) []access.Observed {
+	types := make([]access.Observed, 0, len(observed))
+	for _, reached := range observed {
+		bound, bindable := binding.types[reached.typ]
+		if !bindable {
+			continue
+		}
+		types = append(types, access.Observed{Type: reached.typ, Authority: bound.authority, Environment: reached.environment, Scopes: reached.units})
+	}
+	return types
+}
