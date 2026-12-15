@@ -42,6 +42,13 @@ vi.mock('./chrome', async (original) => {
     },
   };
 });
+// The two reads the window makes with `import()` (the chunk, by the gate, and the runtime's `api` entry, by the role loader) are made here, before any test, and the hook waits for them. The first read of a module graph lasts as long as the machine makes it (seconds, on a
+// cold transform cache and a loaded runner), which no count of turns of the event loop waits for. A test that gave up on it left its read running, and the next test's own read then raced it: Vitest hands a mock to only the first of several concurrent dynamic imports of a
+// specifier, so that test drew its bars with the real chunk and never counted the read. Once they are read, every later `import()` of them is a few microtasks.
+beforeAll(async () => {
+  await import('./chrome');
+  await import('@omniviewdev/runtime/api');
+}, 60_000);
 
 // Each item of the bar is drawn inside its own boundary, which is drawn again when its item is: the ids of the boundaries that render say which items were drawn.
 const rendered: string[] = [];
@@ -71,11 +78,18 @@ const frame = () => {
   }
 };
 
-/** Lets the window run until `done`: the frames and the timers are the test's, and a load is turns of the event loop. Never a wait on the clock of the machine. */
+/** The running test's own signal, which Vitest aborts when its time is up. */
+let testSignal: AbortSignal;
+
+/**
+ * Lets the window run until `done`: the frames and the timers are the test's, and what the window waits for besides is turns of the event loop. It waits for the condition itself, however many turns that takes: no count of turns and no clock of the machine decides. A window that
+ * never reaches it is ended by the test's own timeout, and the signal of the test that asked, which that timeout aborts, ends this loop too: a loop that went on would run the frames and the timers of the next test.
+ */
 async function until(done: () => boolean, what: string): Promise<void> {
-  for (let i = 0; i < 400; i++) {
-    if (done()) {
-      return;
+  const signal = testSignal;
+  while (!done()) {
+    if (signal.aborted) {
+      throw new Error(`never: ${what}`);
     }
 
     await act(async () => {
@@ -84,8 +98,6 @@ async function until(done: () => boolean, what: string): Promise<void> {
       await tick();
     });
   }
-
-  throw new Error(`never: ${what}`);
 }
 
 type Change = { readonly target: Element; readonly borderBoxSize: ReadonlyArray<{ readonly inlineSize: number }>; readonly contentRect: { readonly width: number } };
@@ -309,7 +321,8 @@ let errors: MockInstance<typeof console.error>;
 
 beforeAll(installPopover);
 afterAll(teardown);
-beforeEach(() => {
+beforeEach(({ signal }) => {
+  testSignal = signal;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
   frames.clear();
   live.clear();
