@@ -9,6 +9,7 @@ export {
 export {
     ConfigView,
     ConnectionPolicyView,
+    ContextSharing,
     PresetView,
     Scope,
     Status,

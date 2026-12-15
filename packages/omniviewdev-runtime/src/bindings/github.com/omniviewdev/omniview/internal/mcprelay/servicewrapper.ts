@@ -81,12 +81,37 @@ export function SaveUserPreset(name: string): $CancellablePromise<void> {
     return $Call.ByID(2852029597, name);
 }
 
+/**
+ * SetAgentContent sets whether what a plugin offers agents is shown to them. Turning it on for a plugin that is on asks in the native
+ * window; turning it off applies at once, and so does turning it on for a plugin that is off, which shows nothing until the plugin
+ * is switched on (see [ServiceWrapper.SetPluginEnabled]).
+ */
+export function SetAgentContent(pluginID: string, enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(823224834, pluginID, enabled);
+}
+
 export function SetBlockConnectionsByDefault(block: boolean): $CancellablePromise<void> {
     return $Call.ByID(2119350976, block);
 }
 
 export function SetConnectionAccess(pluginID: string, connectionID: string, level: string): $CancellablePromise<void> {
     return $Call.ByID(1507504662, pluginID, connectionID, level);
+}
+
+/**
+ * SetContextSearchText sets whether the text typed into a search field is part of what an agent may be shown of what the person has
+ * open. Turning it on asks in the native window; turning it off applies at once.
+ */
+export function SetContextSearchText(include: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1498423752, include);
+}
+
+/**
+ * SetContextSharing sets how much of what the person has open an agent may be shown. Raising the level asks in the native window;
+ * lowering it applies at once.
+ */
+export function SetContextSharing(level: $models.ContextSharing): $CancellablePromise<void> {
+    return $Call.ByID(1283610385, level);
 }
 
 export function SetEnabled(enabled: boolean): $CancellablePromise<void> {

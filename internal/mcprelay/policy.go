@@ -65,6 +65,8 @@ type Config struct {
 	PluginEnabled             map[string]bool                        `json:"pluginEnabled"` // absent = true
 	UserPresets               map[string]UserPreset                  `json:"userPresets"`
 	Connections               map[string]map[string]ConnectionPolicy `json:"connections"` // pluginID -> connectionID
+	Context                   ContextPolicy                          `json:"context"`
+	AgentContent              map[string]bool                        `json:"agentContent"` // absent = true; see context_policy.go
 }
 
 // DefaultConfig returns the initial document: server off, read-only preset.
@@ -77,6 +79,8 @@ func DefaultConfig(token string) Config {
 		PluginEnabled: map[string]bool{},
 		UserPresets:   map[string]UserPreset{},
 		Connections:   map[string]map[string]ConnectionPolicy{},
+		Context:       ContextPolicy{Sharing: SharingPage, SearchText: false},
+		AgentContent:  map[string]bool{},
 	}
 }
 
@@ -93,6 +97,12 @@ func (c *Config) normalize() {
 	}
 	if c.Connections == nil {
 		c.Connections = map[string]map[string]ConnectionPolicy{}
+	}
+	if c.Context.Sharing == "" {
+		c.Context.Sharing = SharingPage
+	}
+	if c.AgentContent == nil {
+		c.AgentContent = map[string]bool{}
 	}
 	for pluginID, policies := range c.Connections {
 		for connectionID, policy := range policies {
@@ -111,6 +121,7 @@ func (c Config) clone() Config {
 	out := c
 	out.Global.ToolOverrides = cloneOverrides(c.Global.ToolOverrides)
 	out.PluginEnabled = maps.Clone(c.PluginEnabled)
+	out.AgentContent = maps.Clone(c.AgentContent)
 	out.UserPresets = make(map[string]UserPreset, len(c.UserPresets))
 	for name, preset := range c.UserPresets {
 		out.UserPresets[name] = UserPreset{Tools: slices.Clone(preset.Tools)}
@@ -172,6 +183,9 @@ func (c *Config) Validate() error {
 	}
 	if !c.presetExists(c.Global.Preset) {
 		return fmt.Errorf("unknown global preset %q", c.Global.Preset)
+	}
+	if !c.Context.Sharing.valid() {
+		return fmt.Errorf("context sharing %q is not one of off, page, selection", c.Context.Sharing)
 	}
 	for pluginID, policies := range c.Connections {
 		for connectionID, policy := range policies {

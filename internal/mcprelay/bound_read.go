@@ -78,15 +78,32 @@ func (b BoundRead) Principal() invocation.Principal { return b.principal }
 func (b BoundRead) Operation() ReadOperation { return b.operation }
 
 // Sees says whether an agent may be told of a connection: the plugin is switched on and the connection is allowed. It is
-// the relay's rule for naming a connection, read from the policy the call was admitted under.
+// the relay's rule for naming a connection, read from the policy the call was admitted under. It does not look at the switch of the
+// plugin's agent content, which decides what the plugin offers agents ([BoundRead.PluginContent]) and not which connections an agent may
+// be told of.
 func (b BoundRead) Sees(plugin, connection string) bool {
 	return b.config != nil && b.config.PluginOn(plugin) && b.config.ConnectionAccess(plugin, connection)
 }
 
-// PluginContent says whether an agent may be shown the content of a plugin, and always answers true for the host's own.
+// PluginContent says whether an agent may be shown the content of a plugin: the plugin is switched on and so is its agent content.
+// It always answers true for the host's own, and, as [BoundRead.Sees] does, it answers for the policy the call was admitted under.
 func (b BoundRead) PluginContent(plugin string) bool {
 	return b.config != nil && b.config.contentOn(plugin)
 }
+
+// Sharing is how much of what the person has open an agent may be shown, in the policy the call was admitted under. The relay holds the
+// level and does not apply it: a provider that serves what the person has open answers by it. A BoundRead that was not made by
+// [Authority.BindRead] shares nothing.
+func (b BoundRead) Sharing() ContextSharing {
+	if b.config == nil {
+		return SharingOff
+	}
+	return b.config.Context.Sharing
+}
+
+// SearchText says whether the text that the person typed into a search field may be part of what [BoundRead.Sharing] lets through. It is
+// the key and nothing more: with sharing off, a provider shows nothing of the page, search text included.
+func (b BoundRead) SearchText() bool { return b.config != nil && b.config.Context.SearchText }
 
 // Budget is the room that the reply has.
 func (BoundRead) Budget() agentout.Budget {
@@ -103,8 +120,11 @@ func (b BoundRead) Reach(ctx context.Context, targets ...invocation.Target) (acc
 	return b.reach.Reach(ctx, b.principal, targets)
 }
 
-// contentOn says whether an agent may be shown the content of a plugin. The host's own content has no plugin.
-func (c *Config) contentOn(plugin string) bool { return plugin == "" || c.PluginOn(plugin) }
+// contentOn says whether an agent may be shown the content of a plugin: the plugin is switched on and so is its agent content. The
+// host's own content has no plugin.
+func (c *Config) contentOn(plugin string) bool {
+	return plugin == "" || (c.PluginOn(plugin) && c.agentContentOn(plugin))
+}
 
 // BindRead admits one read of the content of a provider for the session that ctx names (see [Authority.Session]) and
 // audits it. The read is a bound call that holds the policy as it is now: the update of the policy and the end of the
