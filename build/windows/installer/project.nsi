@@ -69,18 +69,32 @@ Function .onInit
   StrCpy $INSTDIR "${INSTALL_DIR}"
 FunctionEnd
 
+# Omniview cannot start without the WebView2 Runtime, so a failed runtime install
+# stops setup before anything of Omniview is written.
 Section "Omniview"
+  # An empty, missing or 0.0.0.0 pv means the runtime is not installed.
   ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\${WEBVIEW2_CLIENT}" "pv"
   ReadRegStr $1 HKCU "Software\${WEBVIEW2_CLIENT}" "pv"
+  ${If} $0 == "0.0.0.0"
+    StrCpy $0 ""
+  ${EndIf}
+  ${If} $1 == "0.0.0.0"
+    StrCpy $1 ""
+  ${EndIf}
   ${If} $0 == ""
   ${AndIf} $1 == ""
     DetailPrint "Installing the WebView2 Runtime"
     InitPluginsDir
     SetOutPath "$PLUGINSDIR"
     File "/oname=MicrosoftEdgeWebview2Setup.exe" "${WEBVIEW2_BOOTSTRAPPER}"
+    ClearErrors
     ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' $0
-    ${If} $0 != 0
-      DetailPrint "The WebView2 Runtime installer failed with exit code $0; Omniview needs it to start."
+    ${If} ${Errors}
+    ${OrIf} $0 != 0
+      DetailPrint "The WebView2 Runtime installer failed (exit code $0)."
+      MessageBox MB_OK|MB_ICONSTOP "The WebView2 Runtime, which Omniview needs, could not be installed. Connect to the internet and run setup again." /SD IDOK
+      SetErrorLevel 66
+      Abort
     ${EndIf}
   ${EndIf}
 
@@ -113,7 +127,16 @@ FunctionEnd
 
 # The whole folder goes: it also holds the updater's Omniview.exe.old.* asides and
 # staging folders. User data lives in the profile, never here.
+# A running Omniview.exe cannot be deleted; then nothing is removed, so the
+# uninstall entry stays and the user can uninstall again after closing Omniview.
 Section "Uninstall"
+  ClearErrors
+  Delete "$INSTDIR\Omniview.exe"
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONSTOP "Close Omniview, then uninstall again." /SD IDOK
+    SetErrorLevel 67
+    Abort
+  ${EndIf}
   RMDir /r "$INSTDIR"
   Delete "$SMPROGRAMS\Omniview.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
