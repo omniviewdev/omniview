@@ -323,7 +323,10 @@ func (c *call) resourceOf(ctx context.Context, ref graphhistory.Ref, incarnation
 		}
 	}
 	if incarnation != "" {
-		known.Reference.Incarnation = &incarnation
+		// The reference is shared with the resource kept in located: an answer gets its own.
+		reference := *known.Reference
+		reference.Incarnation = &incarnation
+		known.Reference = &reference
 	}
 	return known, nil
 }

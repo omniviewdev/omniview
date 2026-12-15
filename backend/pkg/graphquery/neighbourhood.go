@@ -79,7 +79,10 @@ func (c *call) neighbourhoodOf(ctx context.Context, out graphhistory.Neighbourho
 		var resource Resource
 		if first, again := position[node.Ref]; again {
 			resource = nodes[first].Resource
-			resource.Reference.Incarnation = nil
+			// The reference is shared with the node named first: this node gets its own.
+			reference := *resource.Reference
+			reference.Incarnation = nil
+			resource.Reference = &reference
 		} else {
 			var err error
 			if resource, err = c.nameOf(ctx, node.Ref); err != nil {
@@ -87,7 +90,7 @@ func (c *call) neighbourhoodOf(ctx context.Context, out graphhistory.Neighbourho
 			}
 		}
 		if node.Incarnation != "" {
-			resource.Reference.Incarnation = &node.Incarnation
+			resource.Reference.Incarnation = &node.Incarnation // its own reference: made by nameOf or copied above
 		}
 		position[node.Ref] = len(nodes)
 		nodes = append(nodes, Node{Resource: resource, Depth: node.Depth, State: NodeState(node.State), Unresolved: node.Unresolved})
