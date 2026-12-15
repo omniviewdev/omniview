@@ -73,6 +73,13 @@ func (r *Reference) tallyFact(v *version, attribute string) json.RawMessage {
 	if r.is(mutTallyNullMissing) && string(value) == "null" {
 		return nil
 	}
+	if r.is(mutTallyCompactsFact) && len(value) > 0 {
+		compact, err := json.Marshal(value)
+		if err != nil {
+			panic(err)
+		}
+		return compact
+	}
 	if r.is(mutTallyReencodes) && len(value) > 0 {
 		var decoded any
 		if err := json.Unmarshal(value, &decoded); err != nil {
@@ -220,6 +227,11 @@ func (r *Reference) linkedRootLocked(ctx context.Context, q *graphhistory.Linked
 		return answer, nil
 	}
 	answer.Found = true
+	if r.is(mutLinkedSplitSnapshot) {
+		// Model a concurrent removal that a second snapshot sees after the first found the root.
+		gone := remove(root.Scope, root.Name)
+		r.graph.remove(populationOfRef(root), &gone, r.tickLocked())
+	}
 	walk := read.walk(root, 1, 1, q.Relationships, q.Kinds)
 	switch {
 	case r.is(mutLeakLinkedFar):

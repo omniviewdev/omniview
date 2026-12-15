@@ -29,6 +29,139 @@ func groupOf(relationship string, sense graphhistory.Sense, direction graphhisto
 	return graphhistory.RelationshipCount{Relationship: relationship, Sense: sense, Direction: direction, Kind: kind, Count: exactCount(n)}
 }
 
+const (
+	// Cross a page of work, not a seam result limit. The page boundary must not affect an answer.
+	fanoutPage            = 10_000
+	sentenceTailSenses    = "tally: inverse and symmetric tails keep their senses after ten thousand forward edges"
+	sentenceParallelEdges = "tally: thousands of labels to one unresolved name count once across the whole walk"
+	sentenceWholeLevel    = "tally: finish the first hop before assigning groups at the next level"
+	sentenceCutLevel      = "tally: a cut deep walk never adds a group absent from the complete walk"
+)
+
+// parallelEdges names one neighbour through distinct labels, already in label order.
+func parallelEdges(far graphhistory.Ref, n int) []graphhistory.Edge {
+	edges := make([]graphhistory.Edge, n)
+	for i := range edges {
+		edges[i] = edgeTo(far, relOwns, graphhistory.SenseForward)
+		edges[i].Label = numbered("label", graphhistory.MaxCountScan+i)
+	}
+	return edges
+}
+
+func sentenceLargeWalkSenses(t T, harness Harness) {
+	k := start(t, harness)
+	widgets, gadgets := k.pop(typeWidgets), k.pop(typeGadgets)
+	allow := []graphhistory.Population{widgets, gadgets}
+	root, peer := ref(widgets, nameW0), ref(gadgets, "z-peer")
+	edges := make([]graphhistory.Edge, fanoutPage, fanoutPage+linksOfOwner)
+	for i := range edges {
+		edges[i] = edgeTo(ref(gadgets, numbered("g", fanoutPage+i)), relUses, graphhistory.SenseForward)
+	}
+	edges = append(edges, edgeTo(ref(gadgets, "z-inverse"), relUses, graphhistory.SenseInverse))
+	k.list(widgets, linked("", root.Name, "1", edges...))
+	k.snapshot(gadgets, peer.Name)
+	k.flush()
+	q := tallyQuery(allow, root)
+	forward := groupOf(relUses, graphhistory.SenseForward, graphhistory.TallyDown, typeGadgets, fanoutPage)
+	inverse := groupOf(relUses, graphhistory.SenseInverse, graphhistory.TallyUp, typeGadgets, 1)
+	k.wantExactGroups(q, forward, inverse)
+	edges = append(edges, edgeTo(peer, relUses, graphhistory.SenseSymmetric))
+	k.give(widgets, []graphhistory.Upsert{linked("", root.Name, "2", edges...)})
+	k.flush()
+	symmetric := groupOf(relUses, graphhistory.SenseSymmetric, graphhistory.TallyDown, typeGadgets, 1)
+	k.wantExactGroups(q, forward, symmetric, inverse)
+	q.Down = 0
+	symmetric.Direction = graphhistory.TallyUp
+	k.wantExactGroups(q, inverse, symmetric)
+	q.Root, symmetric.Kind = peer, typeWidgets
+	k.wantExactGroups(q, symmetric)
+	q.Up, q.Down, symmetric.Direction = 0, 1, graphhistory.TallyDown
+	k.wantExactGroups(q, symmetric)
+}
+
+func (k *kit) wantExactGroups(q graphhistory.TallyQuery, groups ...graphhistory.RelationshipCount) {
+	k.t.Helper()
+	total := 0
+	for _, group := range groups {
+		total += group.Count.N
+	}
+	got := k.tally(q)
+	if got.Total != exactCount(total) || got.Truncation.Truncated || !slices.Equal(got.ByRelationship, groups) {
+		k.t.Errorf("groups from %v (up %d, down %d): got %+v, want %+v", q.Root, q.Up, q.Down, got, groups)
+	}
+}
+
+func sentenceOneNameManyLabels(t T, harness Harness) {
+	k := start(t, harness)
+	widgets, gadgets := k.pop(typeWidgets), k.pop(typeGadgets)
+	root, far := ref(widgets, nameW0), ref(gadgets, nameG0)
+	allow := []graphhistory.Population{widgets, gadgets}
+	q := tallyQuery(allow, root)
+	batch := linkedQuery(allow, []graphhistory.Ref{root}, typeGadgets)
+	edges := parallelEdges(far, graphhistory.MaxCount+fanoutPage)
+	for _, n := range []int{fanoutPage + 1, len(edges)} {
+		k.list(widgets, linked("", root.Name, numbered("revision", n), edges[:n]...))
+		k.flush()
+		k.wantExactGroups(q, groupOf(relOwns, graphhistory.SenseForward, graphhistory.TallyDown, typeGadgets, 1))
+		q.Attribute = factReady
+		got := k.tally(q)
+		if got.Total != exactCount(1) || got.Truncation.Truncated || len(got.ByAttribute) != 1 ||
+			len(got.ByAttribute[0].Value) != 0 || got.ByAttribute[0].Count != got.Total ||
+			len(got.ByRelationship) != 1 || got.ByRelationship[0].Count != got.Total {
+			t.Errorf("%d labels must partition a total of one: %+v", n, got)
+		}
+		q.Attribute = ""
+		listed := k.linked(batch)
+		if len(listed.Roots) != 1 || listed.Roots[0].Count != exactCount(1) || len(listed.Roots[0].Nodes) != 1 ||
+			!listed.Roots[0].Nodes[0].Unresolved || len(listed.Roots[0].Links) != 1 || listed.Roots[0].Links[0].Label != edges[0].Label || listed.Truncation.Truncated {
+			t.Errorf("%d labels must give a single linked neighbour: %+v", n, listed)
+		}
+		if counts := k.counts(allow, ""); !slices.Equal(counts.Populations, []graphhistory.PopulationCount{populationWith(widgets, 1)}) || counts.Truncation.Truncated {
+			t.Errorf("only the holder has live state: %+v", counts)
+		}
+	}
+}
+
+func sentenceFinishLevelBeforeExpanding(t T, harness Harness) {
+	k := start(t, harness)
+	widgets, gadgets := k.pop(typeWidgets), k.pop(typeGadgets)
+	root, x, y := ref(widgets, nameW0), ref(gadgets, "x"), ref(gadgets, "y")
+	edges := parallelEdges(x, fanoutPage+1)
+	edges[fanoutPage].Target = y
+	k.list(widgets, linked("", root.Name, "1", edges...))
+	k.list(gadgets, linked("", x.Name, "1", edgeTo(y, relUses, graphhistory.SenseForward)), upsert("", y.Name, "1"))
+	k.flush()
+	q := tallyQuery([]graphhistory.Population{widgets, gadgets}, root)
+	q.Up, q.Down = 0, twoLevels
+	k.wantExactGroups(q, groupOf(relOwns, graphhistory.SenseForward, graphhistory.TallyDown, typeGadgets, linksOfOwner))
+}
+
+func sentenceCutOnlyRealGroups(t T, harness Harness) {
+	k := start(t, harness)
+	widgets, gadgets := k.pop(typeWidgets), k.pop(typeGadgets)
+	root, x, y := ref(widgets, nameW0), ref(gadgets, "a"), ref(gadgets, "z")
+	// x is first and y last. Expanding x early would put y in the uses group. In the
+	// complete walk every one of the neighbours, including y, was reached by owns.
+	edges := make([]graphhistory.Edge, fanoutPage+1)
+	edges[0], edges[fanoutPage] = edgeTo(x, relOwns, graphhistory.SenseForward), edgeTo(y, relOwns, graphhistory.SenseForward)
+	for i := 1; i < fanoutPage; i++ {
+		edges[i] = edgeTo(ref(gadgets, numbered("g", fanoutPage+i)), relOwns, graphhistory.SenseForward)
+	}
+	k.list(widgets, linked("", root.Name, "1", edges...))
+	k.list(gadgets, linked("", x.Name, "1", edgeTo(y, relUses, graphhistory.SenseForward)), upsert("", y.Name, "1"))
+	k.flush()
+	q := tallyQuery([]graphhistory.Population{widgets, gadgets}, root)
+	q.Up = 0
+	group := groupOf(relOwns, graphhistory.SenseForward, graphhistory.TallyDown, typeGadgets, len(edges))
+	k.wantExactGroups(q, group)
+	q.Down = twoLevels
+	got := k.tally(q)
+	group.Count = graphhistory.Count{N: graphhistory.MaxTally, AtLeast: true}
+	if got.Total != group.Count || !scanCut(got.Truncation) || !slices.Equal(got.ByRelationship, []graphhistory.RelationshipCount{group}) {
+		t.Errorf("a truncated prefix cannot introduce a second-hop group: %+v", got)
+	}
+}
+
 func sentenceTallyFirstHop(t T, harness Harness) {
 	k := start(t, harness)
 	widgets, gadgets := k.pop(typeWidgets), k.pop(typeGadgets)

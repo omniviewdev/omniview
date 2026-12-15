@@ -7,9 +7,111 @@ import (
 )
 
 const (
-	sentenceCountScan = "count: one scan covers each distinct population, including candidates with no state at the instant"
-	sentenceWalkScan  = "tally: the scan charges reachable steps before filtering, shared by every root in a linked read"
+	sentenceCountScan     = "count: one scan covers each distinct population, including candidates with no state at the instant"
+	sentenceWalkScan      = "tally: the scan charges reachable steps before filtering, shared by every root in a linked read"
+	sentenceIntervalSteps = "tally: both closed intervals and filtered live intervals exhaust the shared scan before a match"
+	sentenceIdentitySteps = "count: dead identities spend the same shared scan now and at a past instant"
+	sentenceManyScopes    = "count: every admitted scope counts even beyond ten thousand scopes"
 )
+
+func sentenceChargeBeforeFilters(t T, harness Harness) {
+	k := start(t, harness)
+	widgets, early, late := k.pop(typeWidgets), k.pop("early"), k.pop("late")
+	first, second := ref(widgets, nameW0), ref(widgets, nameW1)
+	match := edgeTo(ref(late, nameG0), relOwns, graphhistory.SenseForward)
+	edges := make([]graphhistory.Edge, graphhistory.MaxCountScan+1)
+	for i := range graphhistory.MaxCountScan {
+		edges[i] = edgeTo(ref(early, numbered("n", graphhistory.MaxCountScan+i)), relOwns, graphhistory.SenseForward)
+	}
+	edges[graphhistory.MaxCountScan] = match
+	k.snapshot(late, nameG0)
+	k.list(widgets, linked("", first.Name, "1", edges...), linked("", second.Name, "1", match))
+	k.flush()
+	allow := []graphhistory.Population{widgets, early, late}
+	q := tallyQuery(allow, first)
+	batch := linkedQuery(allow, []graphhistory.Ref{first, second}, late.Type)
+	q.Kinds = batch.Kinds
+	k.wantScanBeforeMatch("live but filtered", q, batch)
+	// Keep the last edge, close every predecessor, and admit both kinds. The very same
+	// intervals still cost one step apiece, now because time is checked after charging.
+	k.give(widgets, []graphhistory.Upsert{linked("", first.Name, "2", match)})
+	k.flush()
+	q.Kinds, batch.Kinds = nil, []string{early.Type, late.Type}
+	k.wantScanBeforeMatch("closed", q, batch)
+}
+
+func (k *kit) wantScanBeforeMatch(why string, q graphhistory.TallyQuery, batch graphhistory.LinkedQuery) {
+	k.t.Helper()
+	unknown := graphhistory.Count{N: 0, AtLeast: true}
+	got := k.tally(q)
+	if got.Total != unknown || !scanCut(got.Truncation) || len(got.ByRelationship) != 0 || got.Coverage.Partial {
+		k.t.Errorf("%s steps must cut before the first match: %+v", why, got)
+	}
+	listed := k.linked(batch)
+	if !scanCut(listed.Truncation) || len(listed.Roots) != len(batch.Roots) || listed.Coverage.Partial {
+		k.t.Fatalf("%s steps did not exhaust the linked scan: %+v", why, listed)
+	}
+	for i, row := range listed.Roots {
+		if !row.Found || row.Count != unknown || len(row.Nodes)+len(row.Links) != 0 {
+			k.t.Errorf("%s steps: root %d must be found with a lower bound of zero, got %+v", why, i, row)
+		}
+	}
+}
+
+func sentenceSameScanNowAndThen(t T, harness Harness) {
+	k := start(t, harness)
+	a, b, c := k.pop("a"), k.pop("b"), k.pop("c")
+	const (
+		liveA = graphhistory.MaxCount + 1
+		liveB = graphhistory.MaxCountScan - liveA - 1
+	)
+	// The dead identity sorts first. It and the extra match needed to prove A's lower bound
+	// leave exactly enough steps to finish B, and none for C.
+	const dead = "dead"
+	resources := make([]graphhistory.Upsert, liveA+1)
+	resources[0].Name = dead
+	for i := range liveA {
+		resources[i+1].Name = numbered("live", graphhistory.MaxCountScan+i)
+	}
+	k.list(a, resources...)
+	k.give(a, nil, remove("", dead))
+	k.list(b, resources[1:liveB+1]...)
+	k.snapshot(c, nameW0)
+	at := k.mark()
+	k.change(c, nameW0, "2")
+	k.flush()
+	allow := []graphhistory.Population{a, b, c}
+	want := []graphhistory.PopulationCount{
+		{Population: a, Count: graphhistory.Count{N: graphhistory.MaxCount, AtLeast: true}},
+		populationWith(b, liveB),
+		{Population: c, Count: graphhistory.Count{N: 0, AtLeast: true}},
+	}
+	for _, instant := range []graphhistory.Instant{at, ""} {
+		got := k.counts(allow, instant)
+		if !slices.Equal(got.Populations, want) || !scanCut(got.Truncation) || got.Coverage.Partial {
+			t.Errorf("at %q, expected the same cut before C: got %+v, want %+v", instant, got, want)
+		}
+	}
+}
+
+func sentenceCountEveryScope(t T, harness Harness) {
+	k := start(t, harness)
+	wide := k.pop(typeWidgets)
+	resources := make([]graphhistory.Upsert, fanoutPage+1)
+	for i := range resources {
+		resources[i].Scope, resources[i].Name = scopeOf(numbered("s", fanoutPage+i)), nameW0
+	}
+	k.list(wide, resources...)
+	k.flush()
+	scoped := wide
+	scoped.Scope = resources[fanoutPage].Scope
+	for _, want := range []graphhistory.PopulationCount{populationWith(wide, len(resources)), populationWith(scoped, 1)} {
+		got := k.counts([]graphhistory.Population{want.Population}, "")
+		if len(got.Populations) != 1 || got.Populations[0] != want || got.Truncation.Truncated {
+			t.Errorf("wide and scoped counts must cover exactly the requested scopes: got %+v, want %+v", got, want)
+		}
+	}
+}
 
 func sentencePopulationScan(t T, harness Harness) {
 	k := start(t, harness)

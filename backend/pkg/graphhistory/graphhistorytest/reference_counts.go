@@ -39,7 +39,7 @@ func (s *countScan) take() bool {
 
 func (r *Reference) countedCoverageLocked(allow, depends []graphhistory.Population, at int64) graphhistory.Coverage {
 	start := r.startOfLocked(depends)
-	when := judged{first: at, after: r.past(at), named: true, now: at == 0}
+	when := judged{first: at, after: r.past(at), named: !r.is(mutCountNoLeadingStart), now: at == 0}
 	return r.coverageLocked(allow, depends, when, start, at != 0 && at < start)
 }
 
@@ -114,18 +114,22 @@ func (r *Reference) populationCountLocked(ctx context.Context, p graphhistory.Po
 		p.Scope = ""
 	}
 	n := 0
-	for _, res := range index.inScope(p.Scope) {
+	for _, res := range r.populationResources(index, p.Scope) {
+		if r.is(mutCountFreeDead) && at == 0 && res.live() == nil {
+			continue
+		}
 		if !scan.take() {
 			break
 		}
 		if err := ctx.Err(); err != nil {
 			return graphhistory.Count{}, err
 		}
-		if res.at(at) != nil {
-			n++
-			if n > graphhistory.MaxCount {
-				break
-			}
+		if res.at(at) == nil {
+			continue
+		}
+		n++
+		if n > graphhistory.MaxCount {
+			break
 		}
 	}
 	count := boundedCount(n, graphhistory.MaxCount)
@@ -134,6 +138,14 @@ func (r *Reference) populationCountLocked(ctx context.Context, p graphhistory.Po
 		count.AtLeast = false
 	}
 	return count, nil
+}
+
+func (r *Reference) populationResources(index *typeIndex, scope string) []*resource {
+	resources := index.inScope(scope)
+	if r.is(mutCountOneScopePage) && scope == "" {
+		return resources[:min(len(resources), fanoutPage)]
+	}
+	return resources
 }
 
 // Both ends are index lookups: neither a hidden prefix nor a hidden suffix spends a step.

@@ -39,6 +39,13 @@ func (r *Reference) countedRootLocked(read *walkRead, root graphhistory.Ref) boo
 	if !r.is(mutWalkSkipsRootCoverage) {
 		read.depends[r.dependsLocked(read.allow, root)] = true
 	}
+	if r.is(mutWalkIncidentCoverage) && r.graph.out[root] != nil {
+		for _, edge := range r.graph.out[root].all {
+			if admits(read.allow, edge.target) {
+				read.depends[r.dependsLocked(read.allow, edge.target)] = true
+			}
+		}
+	}
 	return true
 }
 
@@ -161,7 +168,7 @@ func (r *Reference) walkCountedLocked(ctx context.Context, walk *countedWalk) (g
 }
 
 func (r *Reference) countLevelLocked(ctx context.Context, walk *countedWalk, front *countFront, level int) error {
-	var next []graphhistory.Ref
+	next := countFront{sign: front.sign, depth: front.depth, refs: nil}
 	for _, here := range front.refs {
 		edges := r.incidentLocked(here, front.sign*level)
 		for taken, ok := edges.next(); ok; taken, ok = edges.next() {
@@ -169,14 +176,24 @@ func (r *Reference) countLevelLocked(ctx context.Context, walk *countedWalk, fro
 				return err
 			}
 			if r.countStepLocked(walk, taken, front.sign*level) && level < front.depth {
-				next = append(next, taken.far)
+				if err := r.queueNextLocked(ctx, walk, &next, level+1, taken.far); err != nil {
+					return err
+				}
 			}
 			if walk.n > walk.bound || walk.read.scan.cut {
 				return nil
 			}
 		}
 	}
-	front.refs = next
+	front.refs = next.refs
+	return nil
+}
+
+func (r *Reference) queueNextLocked(ctx context.Context, walk *countedWalk, next *countFront, level int, far graphhistory.Ref) error {
+	next.refs = append(next.refs, far)
+	if r.is(mutTallyEarlyFrontier) {
+		return r.countLevelLocked(ctx, walk, next, level)
+	}
 	return nil
 }
 
@@ -184,7 +201,7 @@ func (r *Reference) countStepLocked(walk *countedWalk, taken step, depth int) bo
 	if !admits(walk.spec.allow, taken.far) {
 		return false
 	}
-	if !walk.read.scan.take() || !taken.edge.current(walk.spec.at) || !r.wantedLocked(walk.spec.relationships, taken.edge.relationship) {
+	if !r.chargeStep(walk, taken) || !taken.edge.current(walk.spec.at) || !r.wantedLocked(walk.spec.relationships, taken.edge.relationship) {
 		return false
 	}
 	far := taken.far
@@ -211,4 +228,16 @@ func (r *Reference) countStepLocked(walk *countedWalk, taken step, depth int) bo
 	}
 	walk.seen[far] = prior + sign
 	return true
+}
+
+func (r *Reference) chargeStep(walk *countedWalk, taken step) bool {
+	switch {
+	case r.is(mutWalkFreeClosed) && !taken.edge.current(walk.spec.at):
+		return false
+	case r.is(mutWalkFreeFiltered) && len(walk.kinds) > 0 && !slices.Contains(walk.kinds, taken.far.Type):
+		return false
+	case r.is(mutWalkForgetsPage) && walk.read.scan.left%fanoutPage == 0:
+		clear(walk.seen)
+	}
+	return walk.read.scan.take()
 }

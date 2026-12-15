@@ -3,6 +3,7 @@ package graphhistorytest
 import (
 	"reflect"
 	"slices"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
@@ -21,6 +22,114 @@ func (k *kit) linked(q graphhistory.LinkedQuery) graphhistory.LinkedResult {
 	result, err := k.b.Linked(k.ctx, q)
 	k.must("Linked", err)
 	return result
+}
+
+const (
+	sentenceLinkedOrder    = "linked: a hidden holder cannot change which admitted neighbour comes first"
+	sentenceLinkedSnapshot = "linked: concurrent removal cannot split root presence from its sole edge"
+)
+
+func sentenceLinkedAdmittedOrder(t T, harness Harness) {
+	// An early reference from the hidden holder may give "a" a different storage position.
+	// In both histories "a" itself is created after every other target and sorts first.
+	for _, withHidden := range []bool{false, true} {
+		k := start(t, harness)
+		widgets, gadgets, hidden := k.pop(typeWidgets), k.pop(typeGadgets), k.pop(leak)
+		root, first := ref(widgets, nameW0), ref(gadgets, "a")
+		if withHidden {
+			k.list(hidden, linked("", leak, "1", edgeTo(first, relUses, graphhistory.SenseForward)))
+			k.flush()
+		}
+		targets := make([]graphhistory.Upsert, fanoutPage)
+		edges := make([]graphhistory.Edge, fanoutPage+1)
+		for i := range targets {
+			targets[i].Name = numbered("z", fanoutPage+i)
+			edges[i] = edgeTo(ref(gadgets, targets[i].Name), relUses, graphhistory.SenseForward)
+		}
+		k.list(gadgets, targets...)
+		k.flush()
+		k.change(gadgets, first.Name, "1")
+		edges[fanoutPage] = edgeTo(first, relUses, graphhistory.SenseForward)
+		k.list(widgets, linked("", nameW0, "1", edges...))
+		k.flush()
+		q := linkedQuery([]graphhistory.Population{widgets, gadgets}, []graphhistory.Ref{root}, typeGadgets)
+		q.PerRoot = 1
+		got := k.linked(q)
+		if len(got.Roots) != 1 || !got.Truncation.Truncated || !slices.Equal(got.Truncation.Causes, []graphhistory.Cause{graphhistory.CauseNodes}) || trace(got) {
+			t.Fatalf("hidden holder %t: expected one root and only the list cut, got %+v", withHidden, got)
+		}
+		row := got.Roots[0]
+		if !row.Found || row.Count != exactCount(len(edges)) || len(row.Nodes) != 1 || row.Nodes[0].Ref != first || row.Nodes[0].Unresolved ||
+			len(row.Links) != 1 || row.Links[0].Source != root || row.Links[0].Target != first {
+			t.Errorf("hidden holder %t: first neighbour must be %v, got %+v", withHidden, first, row)
+		}
+	}
+}
+
+func sentenceConcurrentLinkedReads(t T, harness Harness) {
+	k := start(t, harness)
+	widgets, gadgets := k.pop(typeWidgets), k.pop(typeGadgets)
+	root, far := ref(widgets, nameW0), ref(gadgets, nameG0)
+	present := []graphhistory.Upsert{linked("", root.Name, "1", edgeTo(far, relUses, graphhistory.SenseForward))}
+	absent := []graphhistory.Remove{remove("", root.Name)}
+	k.snapshot(gadgets, nameG0)
+	k.list(widgets, present...)
+	k.flush()
+	q := linkedQuery([]graphhistory.Population{widgets, gadgets}, []graphhistory.Ref{root}, typeGadgets)
+	// Overlap each commit with readers, then check its settled state. No particular scheduling
+	// or fraction of reads seeing either side of a commit is required.
+	const rounds, readers = 32, 2
+	for i := range rounds {
+		var answers [readers]graphhistory.LinkedResult
+		var errs [readers]error
+		var wg sync.WaitGroup
+		startRead := make(chan struct{})
+		for j := range readers {
+			wg.Go(func() {
+				<-startRead
+				answers[j], errs[j] = k.b.Linked(k.ctx, q)
+			})
+		}
+		var puts []graphhistory.Upsert
+		var removes []graphhistory.Remove
+		if i%2 == 0 {
+			removes = absent
+		} else {
+			puts = present
+		}
+		close(startRead)
+		writeErr := k.b.Update(widgets, puts, removes)
+		flushErr := k.b.Flush(k.ctx)
+		wg.Wait()
+		k.must("Update", writeErr)
+		k.must("Flush", flushErr)
+		for j := range answers {
+			k.must("concurrent Linked", errs[j])
+			wantWholeLinked(t, answers[j], root, far)
+		}
+		if found := wantWholeLinked(t, k.linked(q), root, far); found != (puts != nil) {
+			t.Fatalf("settled root presence %t, wanted %t", found, puts != nil)
+		}
+	}
+}
+
+func wantWholeLinked(t T, got graphhistory.LinkedResult, root, far graphhistory.Ref) bool {
+	t.Helper()
+	if len(got.Roots) != 1 || got.Truncation.Truncated {
+		t.Fatalf("one complete root answer required: %+v", got)
+	}
+	row := got.Roots[0]
+	if !row.Found {
+		if row.Count != exactCount(0) || len(row.Nodes)+len(row.Links) != 0 {
+			t.Fatalf("absent root with neighbours: %+v", row)
+		}
+		return false
+	}
+	if row.Count != exactCount(1) || len(row.Nodes) != 1 || row.Nodes[0].Ref != far || row.Nodes[0].Unresolved ||
+		len(row.Links) != 1 || row.Links[0].Source != root || row.Links[0].Target != far || row.Links[0].To != "" {
+		t.Fatalf("present root without its one live edge: %+v", row)
+	}
+	return true
 }
 
 func sentenceLinkedManyRoots(t T, harness Harness) {

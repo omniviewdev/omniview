@@ -391,7 +391,7 @@ func (g *graph) edges(res *resource, u *graphhistory.Upsert, stamp int64, reorde
 		g.indexIncoming(opening, reorder)
 		changed = true
 	}
-	if changed && !slices.IsSortedFunc(set.all, compareOutgoing) {
+	if changed && !g.is(mutLinkedStorageOrder) && !slices.IsSortedFunc(set.all, compareOutgoing) {
 		slices.SortFunc(set.all, compareOutgoing)
 	}
 	return changed

@@ -41,9 +41,10 @@ const (
 	// MaxTally bounds a count that reads node details or follows more than one hop.
 	MaxTally = 1_000
 	// MaxCountScan bounds the steps examined by one Count, Tally or Linked read, across all its populations or
-	// roots in request order. Count examines a resource identity in scope and name order, before checking its
-	// state at At. A walk examines a directed edge interval in walk order, before testing its time, relationship,
-	// far kind or whether it reaches a new resource. Nothing outside Allow consumes a step. See [Count].
+	// roots in request order. A Count step is one admitted resource identity in scope and name order,
+	// including a dead one, now as at a past instant. A walk step is one admitted directed edge interval in
+	// walk order. Charge it before checking time (even a closed interval), relationship, far kind or whether
+	// it reaches a new resource. Nothing outside Allow consumes a step. See [Count].
 	MaxCountScan = 100_000
 	// MaxKindFilters is the most far types a tally or a linked read may name.
 	MaxKindFilters = 64
@@ -81,6 +82,8 @@ const (
 )
 
 // Reader answers the reads of the history. Every call carries a context with a deadline, and returns when it ends.
+// One read sees one snapshot. In particular, a concurrent change cannot split the presence of a root from
+// its relationships, counts or facts, or split a Linked batch across different states of the history.
 //
 // Every read but Info carries an allow list: the populations the caller may read, computed by the host from the caller's
 // permissions at the time of the call. An implementation reads nothing outside it. A resource, an edge or a
@@ -770,8 +773,11 @@ const (
 )
 
 // RelationshipCount groups resources by the last step of the shortest walk to each. Down wins ties with Up.
-// Within a direction take the first such step in breadth-first order, visiting neighbours in reference order,
-// then by relationship, label, start, sense and holder. A cycle or a second path never adds another resource.
+// Finish each breadth-first level before expanding the next. Within a direction the first step to reach a
+// resource wins. Visit each resource's admitted neighbours in ascending byte order of environment, type,
+// scope and name, never storage order, breaking ties by relationship, label, start, sense and holder.
+// Read the sense of each edge: a symmetric one reads both ways at either end. A cycle, another label or
+// a second path never adds another resource, even across pages of work.
 type RelationshipCount struct {
 	Relationship string         `json:"relationship"`
 	Sense        Sense          `json:"sense"`
@@ -781,7 +787,8 @@ type RelationshipCount struct {
 }
 
 // AttributeCount groups resources by the recorded JSON bytes of the fact, without rewriting or decoding the
-// value: 1 and 1.0 are different groups. A recorded null has Value "null"; an absent Value means no such fact.
+// value: 1 and 1.0 are different groups, as are [1, 2] and [1,2]. A recorded null has Value "null"; an
+// absent Value means no such fact.
 type AttributeCount struct {
 	Value json.RawMessage `json:"value,omitempty"`
 	Count Count           `json:"count"`
@@ -790,6 +797,8 @@ type AttributeCount struct {
 // TallyResult partitions Total by relationship and, when asked, by attribute. Groups are in order of first encounter.
 // Total is bounded by MaxCount for one hop without attributes, MaxTally otherwise. When the result or scan
 // bound cuts Total, only the first N contribute: all their groups are lower bounds and other groups may exist.
+// A deep walk cut at MaxTally reports AtLeast and CauseScan. Each breakdown partitions the counted prefix,
+// and no cut can introduce a group that would be empty in the complete walk.
 // Coverage judges only the populations of the root and the counted neighbours.
 type TallyResult struct {
 	Total          Count               `json:"total"`
@@ -841,7 +850,7 @@ func (q LinkedQuery) Validate() error {
 }
 
 // LinkedRoot lists distinct neighbours of one root, down then up, as [RelationshipCount] chooses them. Links[i]
-// is the first stored edge that reached Nodes[i], never a second link to the same neighbour. A name with no
+// is the first edge in that order that reached Nodes[i], never a second link to the same neighbour. A name with no
 // state counts and is listed as Unresolved. Count includes neighbours past PerRoot, up to MaxCount.
 // A root outside Allow or without state at At (never recorded, removed before it, created after it or only
 // named by an edge) has Found false, no entries and a zero count, even if the scan ran out of steps.

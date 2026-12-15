@@ -459,6 +459,20 @@ func mutationCases() []mutationCase {
 		{"a linked count cut at the bound", mutLinkedEarly, sentenceCountLimit},
 		{"a batch listing both edges to one neighbour", mutLinkedExtraLink, sentenceUnresolved},
 		{"a batch that lists an unresolved name as live", mutNeighbourhoodAlwaysLive, sentenceUnresolved},
+		{"a batch that takes storage order for reference order", mutLinkedStorageOrder, sentenceLinkedOrder},
+		{"a walk that infers all senses from the stored direction", mutNeighbourhoodStoredDirection, sentenceTailSenses},
+		{"a symmetric tail treated as one-way", mutSenseSymmetricIsForward, sentenceTailSenses},
+		{"a walk that forgets names between pages", mutWalkForgetsPage, sentenceParallelEdges},
+		{"a walk that expands an unfinished level", mutTallyEarlyFrontier, sentenceWholeLevel},
+		{"a deep cut that includes a spurious group", mutTallyEarlyFrontier, sentenceCutLevel},
+		{"a walk that charges only current intervals", mutWalkFreeClosed, sentenceIntervalSteps},
+		{"a walk that charges only matching kinds", mutWalkFreeFiltered, sentenceIntervalSteps},
+		{"a population count that skips dead identities now", mutCountFreeDead, sentenceIdentitySteps},
+		{"a population count that reads one page of scopes", mutCountOneScopePage, sentenceManyScopes},
+		{"a walk judging the coverage of rejected steps", mutWalkIncidentCoverage, sentenceRejectedCoverage},
+		{"a count ignoring a population's later start", mutCountNoLeadingStart, sentenceFirstObservation},
+		{"a tally that compacts recorded JSON before grouping", mutTallyCompactsFact, sentenceFactSpacing},
+		{"a batch that sees a removal after its presence check", mutLinkedSplitSnapshot, sentenceLinkedSnapshot},
 	}
 }
 

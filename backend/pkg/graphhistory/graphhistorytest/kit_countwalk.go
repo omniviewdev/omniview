@@ -15,6 +15,106 @@ const (
 	sentenceCountCover  = "coverage: a population count omits exact zeros but judges every requested population"
 )
 
+const (
+	sentenceRejectedCoverage = "coverage: a large rejected direction or a filter cannot make the answer partial"
+	sentenceFirstObservation = "coverage: before a population's first observation is before history, not a gap"
+	sentenceFactSpacing      = "tally: whitespace inside a recorded fact distinguishes groups"
+)
+
+func sentenceIgnoreRejectedPopulations(t T, harness Harness) {
+	k := start(t, harness)
+	widgets, gadgets := k.pop(typeWidgets), k.pop(typeGadgets)
+	down := make([]graphhistory.Edge, fanoutPage+1)
+	for i := range down {
+		down[i] = edgeTo(ref(gadgets, numbered("g", fanoutPage+i)), relOwns, graphhistory.SenseForward)
+	}
+	filtered := make([]graphhistory.Edge, graphhistory.MaxUnobserved+1)
+	allow := []graphhistory.Population{widgets, gadgets}
+	for i := range filtered {
+		p := k.pop(numbered("unobserved", i))
+		allow = append(allow, p)
+		filtered[i] = edgeTo(ref(p, nameG0), relOwns, graphhistory.SenseForward)
+	}
+	k.list(widgets, linked("", nameW0, "1", down...), linked("", nameW1, "1", filtered...))
+	k.flush()
+	q := tallyQuery(allow, ref(widgets, nameW0))
+	q.Down = 0
+	k.wantEmptyCoveredWalk(q)
+	q.Root, q.Down, q.Kinds = ref(widgets, nameW1), 1, []string{typeWidgets}
+	k.wantEmptyCoveredWalk(q)
+	listed := k.linked(linkedQuery(allow, []graphhistory.Ref{q.Root}, typeWidgets))
+	if len(listed.Roots) != 1 || !listed.Roots[0].Found || listed.Roots[0].Count != exactCount(0) ||
+		listed.Truncation.Truncated || listed.Coverage.BeforeHistoryStart {
+		t.Errorf("the linked answer should be empty and complete: %+v", listed)
+	}
+	wantUnobserved(t, listed.Coverage)
+}
+
+func (k *kit) wantEmptyCoveredWalk(q graphhistory.TallyQuery) {
+	k.t.Helper()
+	got := k.tally(q)
+	if got.Total != exactCount(0) || len(got.ByRelationship) != 0 || got.Truncation.Truncated || got.Coverage.BeforeHistoryStart {
+		k.t.Errorf("a rejected population affected the answer: %+v", got)
+	}
+	wantUnobserved(k.t, got.Coverage)
+}
+
+func sentenceReadBeforeObservation(t T, harness Harness) {
+	k := start(t, harness)
+	widgets, gadgets := k.pop(typeWidgets), k.pop(typeGadgets)
+	allow := []graphhistory.Population{widgets, gadgets}
+	root := ref(widgets, nameW0)
+	k.list(widgets, linked("", root.Name, "1", edgeTo(ref(gadgets, nameG0), relUses, graphhistory.SenseForward)))
+	at := k.mark()
+	k.snapshot(gadgets, nameG0)
+	k.flush()
+	units := k.coverageOf(allow, unit(typeGadgets)).Populations
+	if len(units) != 1 || micros(t, "FirstObserved", units[0].FirstObserved) <= micros(t, "At", at) {
+		t.Fatalf("the gadget listing must begin after %s: %+v", at, units)
+	}
+	first := units[0].FirstObserved
+	check := func(read string, coverage graphhistory.Coverage) {
+		t.Helper()
+		wantUnobserved(t, coverage)
+		if !coverage.BeforeHistoryStart || coverage.HistoryStart != first {
+			t.Errorf("%s before the first observation: got %+v, want history starting at %s", read, coverage, first)
+		}
+	}
+	counts := k.counts(allow, at)
+	if !slices.Equal(counts.Populations, []graphhistory.PopulationCount{populationWith(widgets, 1)}) {
+		t.Errorf("only the root had state at %s: %+v", at, counts)
+	}
+	check("count", counts.Coverage)
+	q := tallyQuery(allow, root)
+	q.At = at
+	check("tally", k.tally(q).Coverage)
+	batch := linkedQuery(allow, []graphhistory.Ref{root}, typeGadgets)
+	batch.At = at
+	check("linked", k.linked(batch).Coverage)
+}
+
+func sentenceKeepFactSpacing(t T, harness Harness) {
+	k := start(t, harness)
+	widgets, gadgets := k.pop(typeWidgets), k.pop(typeGadgets)
+	root := ref(widgets, nameW0)
+	k.snapshot(widgets, nameW0)
+	edge := edgeTo(root, relUses, graphhistory.SenseInverse)
+	k.list(gadgets,
+		withFacts(linked("", nameG0, "1", edge), `{"values":[1, 2]}`),
+		withFacts(linked("", nameG1, "1", edge), `{"values":[1,2]}`))
+	k.flush()
+	q := tallyQuery([]graphhistory.Population{widgets, gadgets}, root)
+	q.Attribute = "values"
+	got := k.tally(q)
+	want := []graphhistory.AttributeCount{
+		{Value: []byte("[1, 2]"), Count: exactCount(1)},
+		{Value: []byte("[1,2]"), Count: exactCount(1)},
+	}
+	if got.Total != exactCount(len(want)) || !reflect.DeepEqual(got.ByAttribute, want) {
+		t.Errorf("recorded array bytes changed or merged: got %+v, want %+v", got.ByAttribute, want)
+	}
+}
+
 func sentenceTallyRecordedBytes(t T, harness Harness) {
 	k := start(t, harness)
 	widgets, gadgets := k.pop(typeWidgets), k.pop(typeGadgets)

@@ -363,6 +363,19 @@ const (
 	mutLinkedEarly
 	mutLinkedExtraLink
 
+	// The order and the snapshot of a read extend across all its steps.
+	mutLinkedStorageOrder
+	mutWalkForgetsPage
+	mutTallyEarlyFrontier
+	mutWalkFreeClosed
+	mutWalkFreeFiltered
+	mutCountFreeDead
+	mutCountOneScopePage
+	mutWalkIncidentCoverage
+	mutCountNoLeadingStart
+	mutTallyCompactsFact
+	mutLinkedSplitSnapshot
+
 	// mutCount is the number of mutations, which the test that holds the table to them reads: a mutation is added above it.
 	mutCount
 )
