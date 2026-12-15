@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -45,7 +46,7 @@ func (b *builderLowerer) emit(parts ...string) {
 		return
 	}
 	for _, part := range parts {
-		if len(part) > maxPredicateSourceBytes-b.source.Len() {
+		if len(part) > celprofile.MaxSourceBytes-b.source.Len() {
 			b.err = limit("lowered Builder predicate exceeds source limit")
 			return
 		}
@@ -224,7 +225,7 @@ func (b *builderLowerer) guardPath(p builderPath) (string, *resourcecatalog.Node
 			b.emit("size(", path, ") > ", index, " && ")
 			path += "[" + index + "]"
 		case builderSelectName(step.member):
-			if len(step.member)+1 > maxPredicateSourceBytes-len(path) {
+			if len(step.member)+1 > celprofile.MaxSourceBytes-len(path) {
 				return "", nil, limit("lowered Builder field path exceeds source limit")
 			}
 			path += "." + step.member

@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"sync"
 
 	"cel.dev/cel-go/cel"
+
+	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -22,11 +23,6 @@ type BuilderDocument struct {
 }
 
 const (
-	maxPredicateSourceBytes = 16384
-	maxPredicateDepth       = 64
-)
-
-const (
 	builderState   = "state"
 	builderAll     = "all"
 	builderAny     = "any"
@@ -34,26 +30,6 @@ const (
 	builderExists  = "exists"
 	builderLiteral = "literal"
 )
-
-var parserOnce sync.Once
-var parserEnv *cel.Env
-var parserInitErr error
-
-func predicateParser() (*cel.Env, error) {
-	parserOnce.Do(func() {
-		parserEnv, parserInitErr = cel.NewEnv(cel.CrossTypeNumericComparisons(true), cel.ParserRecursionLimit(maxPredicateDepth), cel.ParserExpressionSizeLimit(maxPredicateSourceBytes))
-	})
-	if parserInitErr != nil {
-		return nil, resourcev2.NewError("INTERNAL", "predicate parser initialization failed")
-	}
-	return parserEnv, nil
-}
-
-// PredicateParser returns the parse-only CEL environment of profile
-// omniview.resource-predicate.v1, with its parser recursion and size limits.
-// Authoring parses drafts with the same environment that admits saved queries,
-// so there is one parser configuration. The environment is immutable and shared.
-func PredicateParser() (*cel.Env, error) { return predicateParser() }
 
 // Parse parses a previously admitted predicate without evaluating or type-checking it.
 func Parse(ctx context.Context, q QuerySpec) (ParsedPredicate, error) {
@@ -66,10 +42,10 @@ func Parse(ctx context.Context, q QuerySpec) (ParsedPredicate, error) {
 		if p.Profile != "omniview.resource-predicate.v1" || p.Version != "" || p.Document != nil || p.Source == "" {
 			return ParsedPredicate{}, invalid("invalid CEL predicate")
 		}
-		if len(p.Source) > maxPredicateSourceBytes {
+		if len(p.Source) > celprofile.MaxSourceBytes {
 			return ParsedPredicate{}, limit("predicate source too large")
 		}
-		env, err := predicateParser()
+		env, err := celprofile.Parser()
 		if err != nil {
 			return ParsedPredicate{}, err
 		}
