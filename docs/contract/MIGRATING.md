@@ -28,4 +28,22 @@ Entries are newest first, keyed by surface id. Surfaces with a persisted format 
 
 ## Entries
 
-None yet.
+### `sdk/resource@4` → `sdk/resource@5` (host unreleased / SDK v0.45.0)
+
+**What broke.** The relationship vocabulary of `DerivedLink.Relation`, `ResourceType.Links` and `RelationshipDescriptor.Type` is closed, `LinkRelationController` and `LinkRelationMember` are removed, `DerivedLink` carries a `Direction`, `RelationshipExtractor.Method` is an `ExtractorMethod`, and the resource wire moves from `4` to `5`.
+
+**Why.** A relationship now has one meaning and one direction for every plugin, so the host reads a link without knowing which plugin wrote it.
+
+**Before.**
+
+    resourcev2.DerivedLink{Relation: resourcev2.LinkRelationController, UID: uid, Target: owner}
+    resourcev2.DerivedLink{Relation: resourcev2.LinkRelationMember, Target: member}
+
+**After.**
+
+    resourcev2.DerivedLink{Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: uid, Target: owner}
+    resourcev2.DerivedLink{Relation: resourcev2.LinkRelationMemberOf, Direction: resourcev2.EdgeIncoming, Target: member}
+
+**Plugin changes.** Rebuild on SDK `v0.45.0`. Rename `LinkRelationController` to `LinkRelationOwns` and `LinkRelationMember` to `LinkRelationMemberOf`. Set `Direction` on every derived link: `EdgeIncoming` when the object that carries the link is the owned one or the member, `EdgeSymmetric` for `same_resource` alone. Use a relation of the closed vocabulary (a core type, or `<plugin>.<name>`) and set `Method` to `MethodFieldPath`, `MethodLabelSelector` or `MethodLabelSelectorObject`. A plugin on wire `4` and a host on wire `5` refuse each other's first call. The SDK's [migration table](https://github.com/omniviewdev/plugin-sdk/blob/v0.45.0/docs/plugins/MIGRATING.md) lists every change.
+
+**First-party plugins.** `omniview-plugin-kubernetes` moves in the same release train.

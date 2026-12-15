@@ -34,7 +34,7 @@ func TestLinksBindToTheirTargetTypesAuthority(t *testing.T) {
 			if bound {
 				h.links = boundAuthorities{"deployment": "local:deployments"}
 			}
-			stamped := resourcev2.DerivedLink{Relation: resourcev2.LinkRelationController, UID: "d1", Target: resourcev2.ResourceReference{
+			stamped := resourcev2.DerivedLink{Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: "d1", Target: resourcev2.ResourceReference{
 				Address: resourcev2.ResourceAddress{Provider: fixtureProvider, Authority: "local:pods", Type: "deployment", ID: "web"},
 			}}
 			owner := item{typ: "deployment", id: "web", uid: "d1", authority: "local:deployments"}

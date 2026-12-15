@@ -91,7 +91,7 @@ func (s *sourceSession) visualFactsDeltaLocked(before, after *derived.FactSet) {
 
 func (s *sourceSession) countVisualLinks(facts *derived.FactSet, delta int) {
 	for _, link := range facts.Links() {
-		if link.Relation != resourcev2.LinkRelationController || link.Target.Provider != s.target.Provider || link.Target.Type == s.target.Type {
+		if link.Relation != resourcev2.LinkRelationOwns || link.Direction != resourcev2.EdgeIncoming || link.Target.Provider != s.target.Provider || link.Target.Type == s.target.Type {
 			continue
 		}
 		if s.visualLinks == nil {
@@ -256,7 +256,7 @@ func demandSubjectOf(s *sourceSession) demandSubject {
 	if !subject.closed {
 		subject.base = context.WithoutCancel(s.ctx)
 		binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-		subject.release = slices.Contains(binding.Descriptor.Links, resourcev2.LinkRelationMember)
+		subject.release = slices.Contains(binding.Descriptor.Links, resourcev2.LinkRelationMemberOf)
 	}
 	return subject
 }
@@ -273,7 +273,7 @@ func (vd *visualDemand) desired(subject demandSubject) (map[demandKey]resourcev2
 	for i := range catalog.Types {
 		descriptor := &catalog.Types[i]
 		if catalog.Provider != subject.provider || descriptor.Type == subject.own ||
-			(!slices.Contains(subject.linked, descriptor.Type) && (subject.release || !slices.Contains(descriptor.Links, resourcev2.LinkRelationMember))) {
+			(!slices.Contains(subject.linked, descriptor.Type) && (subject.release || !slices.Contains(descriptor.Links, resourcev2.LinkRelationMemberOf))) {
 			continue
 		}
 		demanded, scopeErr := demandScope(*descriptor, subject.scope)

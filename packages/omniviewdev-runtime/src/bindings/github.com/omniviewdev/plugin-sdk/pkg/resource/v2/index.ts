@@ -18,6 +18,7 @@ export {
     EdgeDirection,
     EnumerateRequest,
     EventSeverity,
+    ExtractorMethod,
     FactField,
     FactKind,
     FactTrack,

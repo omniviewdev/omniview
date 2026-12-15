@@ -94,6 +94,7 @@ type PartFacts struct {
 // Link is a retained derived link. TargetKey is the target's canonical address key.
 type Link struct {
 	Relation  string
+	Direction resourcev2.EdgeDirection
 	Target    resourcev2.ResourceAddress
 	TargetKey string
 	UID       string
@@ -150,7 +151,7 @@ func NewFactSet(derived *resourcev2.DerivedFacts, authorities LinkAuthorities) (
 			if err != nil {
 				return nil, err
 			}
-			set.links[i] = Link{Relation: strings.Clone(link.Relation), Target: target,
+			set.links[i] = Link{Relation: strings.Clone(link.Relation), Direction: resourcev2.EdgeDirection(strings.Clone(string(link.Direction))), Target: target,
 				TargetKey: key, UID: strings.Clone(link.UID), facts: retainFacts(link.Facts)}
 		}
 	}
@@ -188,7 +189,7 @@ func (s *FactSet) Same(derived *resourcev2.DerivedFacts, authorities LinkAuthori
 	for i := range derived.Links {
 		link, held := &derived.Links[i], &s.links[i]
 		target := &link.Target.Address
-		if link.Relation != held.Relation || link.UID != held.UID || held.Target.Authority != linkAuthority(authorities, target) ||
+		if link.Relation != held.Relation || link.Direction != held.Direction || link.UID != held.UID || held.Target.Authority != linkAuthority(authorities, target) ||
 			held.Target.Provider != target.Provider || held.Target.Type != target.Type || held.Target.ID != target.ID ||
 			!slices.Equal(held.Target.Scope, target.Scope) || !sameFacts(held.facts, link.Facts) {
 			return false
@@ -214,7 +215,7 @@ func (s *FactSet) equal(o *FactSet) bool {
 	}
 	for i := range s.links {
 		a, b := &s.links[i], &o.links[i]
-		if a.Relation != b.Relation || a.UID != b.UID || a.TargetKey != b.TargetKey || !sameFactList(a.facts, b.facts) {
+		if a.Relation != b.Relation || a.Direction != b.Direction || a.UID != b.UID || a.TargetKey != b.TargetKey || !sameFactList(a.facts, b.facts) {
 			return false
 		}
 	}
@@ -263,6 +264,18 @@ func (p *PartFacts) Lookup(name string) (Value, bool) {
 
 // Lookup reads one link fact.
 func (l *Link) Lookup(name string) (Value, bool) { return lookupFact(l.facts, name) }
+
+// owner reports whether l names the carrying object's controlling owner: the
+// carrier is the owned end, so the link is incoming.
+func (l *Link) owner() bool {
+	return l.Relation == resourcev2.LinkRelationOwns && l.Direction == resourcev2.EdgeIncoming
+}
+
+// member reports whether l names an object the carrying grouping object (a
+// release) rendered: the carrier is the destination, so the link is incoming.
+func (l *Link) member() bool {
+	return l.Relation == resourcev2.LinkRelationMemberOf && l.Direction == resourcev2.EdgeIncoming
+}
 
 func lookupFact(facts []fact, name string) (Value, bool) {
 	i, found := slices.BinarySearchFunc(facts, name, func(f fact, name string) int { return strings.Compare(f.name, name) })
@@ -383,7 +396,7 @@ const (
 	factEntryBytes = int(unsafe.Sizeof(fact{name: "", value: Value{kind: 0, text: "", num: 0, list: nil, dict: nil}})) + 48 // slice slot plus map bucket share while retaining
 	partBytes      = int(unsafe.Sizeof(PartFacts{Category: "", Name: "", facts: nil}))
 	linkBytes      = int(unsafe.Sizeof(Link{
-		Relation: "", Target: resourcev2.ResourceAddress{Provider: "", Authority: "", Type: "", ID: "", Scope: nil}, TargetKey: "", UID: "", facts: nil,
+		Relation: "", Direction: "", Target: resourcev2.ResourceAddress{Provider: "", Authority: "", Type: "", ID: "", Scope: nil}, TargetKey: "", UID: "", facts: nil,
 	})) + 64
 	scopeBytes          = int(unsafe.Sizeof(resourcev2.ScopeEntry{Dimension: "", Value: ""}))
 	scopeKeyBytes       = 96
@@ -409,7 +422,7 @@ func EstimateBytes(derived *resourcev2.DerivedFacts) int {
 		for _, entry := range address.Scope {
 			text += len(entry.Dimension) + len(entry.Value)
 		}
-		size += linkBytes + len(link.Relation) + len(link.UID) + 8*text + len(address.Scope)*(scopeBytes+scopeKeyBytes) + factsBytes(link.Facts)
+		size += linkBytes + len(link.Relation) + len(link.Direction) + len(link.UID) + 8*text + len(address.Scope)*(scopeBytes+scopeKeyBytes) + factsBytes(link.Facts)
 	}
 	return size
 }

@@ -5,7 +5,7 @@
 #   docs/ui-next/status/SDK1/bump.sh --check <TAG>   after the two files below are written: prove the tree states the bump, then run the tests that depend on it
 #
 # What the first form does: checks the tag (it exists, it holds SDK #79, #80 and #81, the Go proxy and the checksum database serve it and agree),
-# runs `go get` and `go mod tidy` in the root module and in the nested module that pins the SDK (e2e/fixtures/workspace-probe), and prints the two
+# runs `go get` and `go mod tidy` in the root module and in the nested module that moves with the floor (e2e/fixtures/fakevault), and prints the two
 # edits it does NOT make: FloorVersion and the new reviewed row of internal/devsdk/policy.go, and the line of docs/development-cli.md. Those are written by
 # hand on purpose: a reviewed row is a statement a person makes, and the checksums are the ones printed here after they were read from the checksum
 # database, not copied from the proposer's own go.sum.
@@ -19,7 +19,8 @@ SDK_MODULE=github.com/omniviewdev/plugin-sdk
 SDK_REPOSITORY=omniviewdev/plugin-sdk
 # The first commit of the SDK that holds #79 (the error sentence), #80 (the start deadline) and #81 (plugin.yaml closed). A tag must contain it.
 FIRST_COMMIT=ae56fb095c665edc0298c7a7e19cfa8bad8aabca
-NESTED=(e2e/fixtures/workspace-probe)
+# Nested modules whose SDK pin moves with the floor (docs/development-cli.md). workspace-probe and testbench keep their own, older pins and are not moved.
+NESTED=(e2e/fixtures/fakevault)
 # Every package whose tests depend on the controller's pin, the floor or the reviewed table (the red list of the pseudo-version rehearsal, 2026-11-21), and the
 # four packages of the tripwires.
 DEPENDENT=(./internal/devsdk/... ./internal/devworkspace/... ./internal/instance/... ./backend/pkg/plugin/devserver/... ./bench/app/...)
@@ -101,7 +102,7 @@ gomod_sum="$(recorded_sum "/go.mod")"
 [ -n "$module_sum" ] && [ -n "$gomod_sum" ] || fail "go.sum has no lines for $SDK_MODULE $TAG: run bump.sh $TAG first"
 grep -q "^	$SDK_MODULE $TAG\$" go.mod || fail "go.mod does not require $SDK_MODULE $TAG"
 for directory in "${NESTED[@]}"; do
-  grep -q "^require $SDK_MODULE $TAG\$" "$directory/go.mod" || fail "$directory/go.mod does not require $SDK_MODULE $TAG"
+  grep -Eq "^(require |[[:space:]]+)$SDK_MODULE $TAG\$" "$directory/go.mod" || fail "$directory/go.mod does not require $SDK_MODULE $TAG"
 done
 grep -q "^	FloorVersion = \"$TAG\"\$" internal/devsdk/policy.go || fail "internal/devsdk/policy.go: FloorVersion is not $TAG"
 row="$(awk -v v="$TAG" '

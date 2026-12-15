@@ -92,11 +92,25 @@ export interface ResourceEvent {
   firstSeen: string;
   lastSeen: string;
 }
-export type RelationshipType =
-  'owns' | 'runs_on' | 'uses' | 'exposes' | 'manages' | 'member_of' | 'selects';
-export type EdgeDirection = '' | 'incoming';
+export type CoreRelationshipType =
+  | 'owns'
+  | 'runs_on'
+  | 'uses'
+  | 'exposes'
+  | 'manages'
+  | 'member_of'
+  | 'selects'
+  | 'same_resource'
+  | 'backed_by'
+  | 'authenticates_with'
+  | 'issued_by';
+/** A core type, or a plugin's own relation named `<plugin>.<name>`. */
+export type RelationshipType = CoreRelationshipType | `${string}.${string}`;
+/** '' is outgoing; `same_resource` alone is 'symmetric'. */
+export type EdgeDirection = '' | 'incoming' | 'symmetric';
+export type ExtractorMethod = 'fieldPath' | 'labelSelector' | 'labelSelectorObject';
 export interface RelationshipExtractor {
-  method: string;
+  method: ExtractorMethod;
   fieldPath?: string;
   labelSelector?: { [key: string]: string };
 }

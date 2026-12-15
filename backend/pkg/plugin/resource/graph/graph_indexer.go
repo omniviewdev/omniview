@@ -101,13 +101,13 @@ func (gi *Indexer) extractEdges(entry registry.ResourceEntry, raw json.RawMessag
 		}
 		// Optional absent relationship fields are known absence, not failed mapping.
 		field := gjson.GetBytes(raw, decl.Extractor.FieldPath)
-		if !field.Exists() || (decl.Extractor.Method == MethodFieldPath && field.Type == gjson.String && field.String() == "") {
+		if !field.Exists() || (decl.Extractor.Method == resource.MethodFieldPath && field.Type == gjson.String && field.String() == "") {
 			continue
 		}
-		if decl.Extractor.Method == MethodFieldPath && field.IsArray() && len(field.Array()) == 0 {
+		if decl.Extractor.Method == resource.MethodFieldPath && field.IsArray() && len(field.Array()) == 0 {
 			continue
 		}
-		if decl.Extractor.Method == MethodLabelSelector && field.IsObject() && len(field.Map()) == 0 {
+		if decl.Extractor.Method == resource.MethodLabelSelector && field.IsObject() && len(field.Map()) == 0 {
 			continue
 		}
 		var targetBinding TargetBinding
@@ -150,9 +150,9 @@ func (gi *Indexer) extractEdges(entry registry.ResourceEntry, raw json.RawMessag
 		}
 		decl.TargetScope = scope
 		switch decl.Extractor.Method {
-		case MethodFieldPath:
+		case resource.MethodFieldPath:
 			gi.extractFieldPath(sourceNode, entry, raw, decl, targetBinding, snapshot)
-		case MethodLabelSelector, MethodLabelSelectorObject:
+		case resource.MethodLabelSelector, resource.MethodLabelSelectorObject:
 			gi.extractLabelSelector(sourceNode, entry, raw, decl, targetBinding, snapshot)
 		}
 	}
@@ -256,7 +256,7 @@ func (gi *Indexer) extractLabelSelector(
 	}
 
 	var selector labelSelector
-	if decl.Extractor.Method == MethodLabelSelectorObject {
+	if decl.Extractor.Method == resource.MethodLabelSelectorObject {
 		sel, ok := parseLabelSelectorObject(result)
 		if !ok {
 			gi.graph.unresolvedNode(source, "invalid label selector object", snapshot)

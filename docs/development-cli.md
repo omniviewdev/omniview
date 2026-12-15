@@ -17,7 +17,7 @@ omniview-dev --help
 
 For source development, bootstrap the CLI through the public task, which prints
 its actual immutable absolute executable path. The host consumes the published
-plugin SDK declared in `go.mod`, currently [v0.44.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.44.0):
+plugin SDK declared in `go.mod`, currently [v0.45.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.45.0):
 
 ```sh
 DEV="$(task --silent dev:cli:build)"
@@ -487,13 +487,13 @@ is cloned, fetched or added automatically, and consumer Go files are never
 edited. `--reviewed-sdk-revision` stays removed.
 
 Published mode accepts a released tag at or above the controller's own pinned
-SDK (`devsdk.FloorVersion`, currently `v0.44.0`) whose module and go.mod checksums
+SDK (`devsdk.FloorVersion`, currently `v0.45.0`) whose module and go.mod checksums
 equal a row of the controller's compiled-in reviewed-release table. The table is
 append-only and retains `v0.17.0`, `v0.18.0`, `v0.19.0`, `v0.19.2`, `v0.19.3`,
 `v0.20.0`, `v0.21.0`, `v0.22.0`, `v0.22.1`, `v0.23.0`, `v0.24.0`, `v0.25.0`,
 `v0.26.0`, `v0.28.0`, `v0.29.0`, `v0.30.0`, `v0.31.0`, `v0.32.0`, `v0.33.0`,
 `v0.34.0`, `v0.35.0`, `v0.36.0`, `v0.37.0`, `v0.38.0`, `v0.39.0`, `v0.40.0`,
-`v0.41.0`, `v0.42.0`, `v0.43.0`, and `v0.44.0`; the current pin's row equals the controller's own `go.sum` lines.
+`v0.41.0`, `v0.42.0`, `v0.43.0`, `v0.44.0`, and `v0.45.0`; the current pin's row equals the controller's own `go.sum` lines.
 A branch's own `go.sum` cannot attest itself: it must agree with a row the
 controller already reviewed. An unknown version or a different checksum
 tuple is refused with `sdk_release_untrusted` (exit 4), saying the release is not
@@ -990,7 +990,7 @@ with no vault and no cloud account. It is laid out as the other fixtures are
 (`e2e/fixtures/testbench`, `workspace-probe`): its own Go module, a `plugin.yaml`
 that declares the `credential` capability, `pkg/main.go` and its tests. It requires the
 plugin SDK at the floor that a development workspace admits (`devsdk.FloorVersion`,
-currently `v0.44.0`; its `go.mod` and `go.sum` move with the floor). It starts only
+currently `v0.45.0`; its `go.mod` and `go.sum` move with the floor). It starts only
 in an isolated development workspace, as `testbench` does (it refuses to run
 without the workspace file and state directory variables that the host sets).
 
@@ -1119,8 +1119,8 @@ answers quoted below are as they were. Step 12 was run on the host-wide service.
     ```
 
     That was recorded while the floor was `v0.34.0`. A host pinned to the current
-    floor (`v0.44.0`) refuses plugins below it. Upgrade such a plugin with
-    `go get github.com/omniviewdev/plugin-sdk@v0.44.0`.
+    floor (`v0.45.0`) refuses plugins below it. Upgrade such a plugin with
+    `go get github.com/omniviewdev/plugin-sdk@v0.45.0`.
 
 3. **Run.** `credentials issuers` and `credentials candidates`, and `candidates` for a
     plugin that does not run:
