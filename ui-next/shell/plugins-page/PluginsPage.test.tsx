@@ -737,8 +737,10 @@ describe('registry', () => {
       await settle();
     });
     show(onRetry);
-    await screen.findByRole('button', { name: /Berry/ });
-    expect(names()).toEqual(['Berry']);
+    // The list is the condition: a role query by name also matches the detail's "More actions for Berry", and `getByRole` fails on two matches for as long as the detail stays.
+    await waitFor(() => {
+      expect(names()).toEqual(['Berry']);
+    });
   });
 
   it('keeps the catalog it has, and asks the registry for nothing, when a commit of another category is told (a column choice), and discards it for the developer settings', async () => {
@@ -761,8 +763,9 @@ describe('registry', () => {
       h.events.emit('settings/changed', { kind: 'host', categories: ['layout', 'developer'] });
       await settle();
     });
-    await screen.findByRole('button', { name: /Berry/ });
-    expect(names()).toEqual(['Berry']);
+    await waitFor(() => {
+      expect(names()).toEqual(['Berry']);
+    });
     expect(catalog).toHaveBeenCalledTimes(2);
   });
 
