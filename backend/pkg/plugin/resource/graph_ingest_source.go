@@ -116,6 +116,12 @@ type ingestSource struct {
 	keyMu sync.Mutex
 	// keyMarks counts the values left out of the keys of the members since the type was last listed.
 	keyMarks graphextract.KeyMarks
+	// session numbers the source among the sources that followed types of the ingest, in the order they began: the feed of keys is told it with every call, so that it never takes the end of
+	// a source for the end of the one that replaced it.
+	session uint64
+	// listing says that a list of a polled type is under way or asked for, and not yet begun: the connect list is under way from the moment the source is made. A request to list again
+	// that comes while it is set joins that list and makes none (see [ingestSource.busy]).
+	listing atomic.Bool
 }
 
 func newIngestSource(conn *ingestConnection, t ingestType, environment graphhistory.Environment, revision string, retired []string) *ingestSource {
@@ -137,7 +143,10 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
 		refused: atomic.Bool{}, cut: 0, keys: nil, hasher: nil, keyReady: false, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
+		session: conn.sourceSession(), listing: atomic.Bool{},
 	}
+	// A polled type is listed as soon as its source runs, which is the list of its connecting.
+	source.listing.Store(t.polled)
 	source.followKeys()
 	return source
 }
@@ -176,6 +185,13 @@ func (s *ingestSource) keyMarksNow() graphextract.KeyMarks {
 	return marks
 }
 
+// followFeed tells the feed of keys that the source follows its type, before it lists it, so that the feed knows the type is one it has not heard of yet.
+func (s *ingestSource) followFeed() {
+	if feed := s.keyFeed(); feed != nil {
+		feed.Follow(s.keySource())
+	}
+}
+
 // forgetKeys tells the feed of keys that the type of the connection is no longer followed, as the source ends.
 func (s *ingestSource) forgetKeys() {
 	if feed := s.keyFeed(); feed != nil {
@@ -185,14 +201,14 @@ func (s *ingestSource) forgetKeys() {
 
 // keyFeed returns the feed that the keys of the type go to, which is none unless the type declares keys and something takes them.
 func (s *ingestSource) keyFeed() graphextract.KeyFeed {
-	if !s.typ.keys.declared() {
+	if s.session == 0 || !s.typ.keys.declared() {
 		return nil
 	}
 	return s.conn.ingest.keyFeed()
 }
 
 func (s *ingestSource) keySource() graphextract.KeySource {
-	return graphextract.KeySource{Plugin: s.conn.key.pluginID, Connection: s.conn.key.connection, Type: s.typ.typ}
+	return graphextract.KeySource{Plugin: s.conn.key.pluginID, Connection: s.conn.key.connection, Type: s.typ.typ, Session: s.session, Polled: s.typ.polled}
 }
 
 // revisit says that the members the holders name select something else than they were recorded to, and are to be recorded again.
@@ -320,6 +336,10 @@ func (s *ingestSource) relistSoon() {
 	s.observed.following, s.observed.units = false, nil
 	s.watching.Unlock()
 	s.changed()
+	if s.typ.polled {
+		s.listAgain()
+		return
+	}
 	select {
 	case s.relist <- struct{}{}:
 	default:
@@ -436,6 +456,7 @@ func (s *ingestSource) run() {
 	defer close(s.done)
 	defer s.forgetIndex()
 	defer s.forgetKeys()
+	s.followFeed()
 	if s.typ.polled {
 		s.poll()
 		return
@@ -699,8 +720,9 @@ func (l *ingestListing) flush(unit string) error {
 
 // end writes what is left, and closes every listing: a listing is complete only when the session's enumeration was
 // exhaustive and the units of the type are all the listing names. The feed of keys is told when the listing was made, by the clock of the host.
-func (l *ingestListing) end(complete bool) error {
+func (l *ingestListing) end(whole bool) error {
 	s := l.source
+	complete := whole && s.typ.scopes.mode != ingestScopeMember
 	listed := s.conn.ingest.clock.Now()
 	for _, unit := range slices.Sorted(maps.Keys(l.begun)) {
 		if err := l.flush(unit); err != nil {
@@ -711,9 +733,12 @@ func (l *ingestListing) end(complete bool) error {
 				return err
 			}
 		}
-		if l.feed != nil {
+		if l.feed != nil && !s.typ.polled {
 			l.feed.End(s.keySource(), unit, complete, listed)
 		}
+	}
+	if l.feed != nil && s.typ.polled {
+		l.feed.EndPoll(s.keySource(), whole, listed)
 	}
 	return nil
 }
@@ -739,7 +764,6 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 	s.passMarks = nil
 	listing := &ingestListing{source: s, begun: make(map[string]bool), pending: make(map[string][]graphhistory.Upsert), feed: s.keyFeed(), keyed: make(map[string][]graphextract.KeyMember)}
 	next := make(map[string]ingestMember, len(s.members))
-	complete := exhaustive && s.typ.scopes.mode != ingestScopeMember
 	uncertain := false
 	// A type listed by every scope, or by a list of them, has its units whether or not a member names them: a unit with
 	// no member is a complete listing of nothing.
@@ -770,13 +794,13 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 		return err
 	}
 	s.members = next
-	if err = listing.end(complete && !uncertain); err != nil {
+	whole := exhaustive && !uncertain
+	if err = listing.end(whole); err != nil {
 		return err
 	}
 	// A scope of a listing is observed when the session enumerated everything it was asked to and no row was uncertain. The
 	// scopes a type is written by member are the ones its members name: such a listing is never complete for the history, and
 	// a scope that no member names is one the source did not list.
-	whole := exhaustive && !uncertain
 	var units []string
 	if whole {
 		units = slices.Sorted(maps.Keys(listing.begun))
@@ -1137,7 +1161,7 @@ func (s *ingestSource) resetUnits(reason graphhistory.ResetReason) {
 				s.conn.ingest.log.Warnw(context.Background(), "graph history could not take a reset", "errorClass", telemetryutil.ErrorClass(err))
 			}
 		}
-		if feed != nil {
+		if feed != nil && !s.typ.polled {
 			feed.Reset(s.keySource(), unit, reason)
 		}
 	}

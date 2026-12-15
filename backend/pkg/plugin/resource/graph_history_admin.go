@@ -92,11 +92,6 @@ func (s *GraphHistoryAdminService) serve(
 	return s.serveWith(ctx, s.realm, operation, target, timeout, true, s.requireHost, run)
 }
 
-// requireHost is the caller rule of the service: only a window the host created itself may ask.
-func (s *GraphHistoryAdminService) requireHost(ctx context.Context) error {
-	return requireHostWindow(ctx, s.realm)
-}
-
 // open says whether the history can be used by what keeps it: the person has it on and it is open. What keeps the history works in no caller's call, so it asks the host's own
 // question, which is no read of a caller and is told to no window. A failure that no class names is reported once, when the history begins to fail, and not at every pass of the
 // loop that asks again: the hub words it, and reports what it cannot class.

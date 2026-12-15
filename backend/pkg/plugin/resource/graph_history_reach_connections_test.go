@@ -408,7 +408,7 @@ func TestGraphHistoryAReachEndsAtOnceWhenTheHistoryAsksForAListingAndReturnsWith
 }
 
 func TestGraphHistoryAListingThatARequestOutdatedWhileItWasWrittenIsNoReach(t *testing.T) {
-	source := newIngestSource(&ingestConnection{ctx: context.Background()}, ingestType{typ: "pods"}, "env-1", "r1", nil)
+	source := newIngestSource(&ingestConnection{ctx: context.Background(), ingest: &GraphIngest{}}, ingestType{typ: "pods"}, "env-1", "r1", nil)
 	defer source.cancel()
 	listing := source.requested()
 

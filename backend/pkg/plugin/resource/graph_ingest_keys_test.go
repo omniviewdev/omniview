@@ -48,6 +48,8 @@ func ownKind(name string) link.KindSpec {
 type recordingFeed struct {
 	mu    sync.Mutex
 	calls []feedCall
+	// follows are the sources that said they follow a type, in order: the first call of a source, which the calls are not mixed with.
+	follows []graphextract.KeySource
 }
 
 type feedCall struct {
@@ -67,6 +69,12 @@ func (f *recordingFeed) note(call feedCall) {
 	f.mu.Unlock()
 }
 
+func (f *recordingFeed) Follow(source graphextract.KeySource) {
+	f.mu.Lock()
+	f.follows = append(f.follows, source)
+	f.mu.Unlock()
+}
+
 func (f *recordingFeed) Begin(source graphextract.KeySource, unit string) {
 	f.note(feedCall{kind: "begin", source: source, unit: unit})
 }
@@ -77,6 +85,14 @@ func (f *recordingFeed) Part(source graphextract.KeySource, unit string, members
 
 func (f *recordingFeed) End(source graphextract.KeySource, unit string, complete bool, listed time.Time) {
 	f.note(feedCall{kind: "end", source: source, unit: unit, complete: complete, listed: listed})
+}
+
+func (f *recordingFeed) EndPoll(source graphextract.KeySource, whole bool, listed time.Time) {
+	f.note(feedCall{kind: "endPoll", source: source, complete: whole, listed: listed})
+}
+
+func (f *recordingFeed) FailPoll(source graphextract.KeySource) {
+	f.note(feedCall{kind: "failPoll", source: source})
 }
 
 func (f *recordingFeed) Update(source graphextract.KeySource, unit string, upserts []graphextract.KeyMember, removes []graphextract.KeyGone) {
@@ -332,7 +348,8 @@ func TestIngestKeysOfATypeThatIsNotRecordedGoToTheFeedWhileRecordingIsOff(t *tes
 	require.Eventually(t, func() bool { return len(feed.kinds("pods")) >= 3 }, 10*time.Second, time.Millisecond, "a type that bears keys is followed for them while its recording is off")
 	assert.Equal(t, []string{"begin", "part", "end"}, feed.kinds("pods")[:3])
 	part := feed.of("pods")[1]
-	assert.Equal(t, graphextract.KeySource{Plugin: "p1", Connection: "conn-1", Type: "pods"}, part.source)
+	assert.Equal(t, graphextract.KeySource{Plugin: "p1", Connection: "conn-1", Type: "pods", Session: part.source.Session, Polled: false}, part.source)
+	assert.NotZero(t, part.source.Session, "a source numbers itself, so that a feed can tell it from the one it replaced")
 	assert.Equal(t, []graphextract.KeyMember{{Scope: "", Name: "pod-1", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupA, Relationship: "uses"}}}}, part.members)
 	assert.False(t, feed.of("pods")[2].listed.IsZero(), "the feed is told when the list was made, by the clock of the host")
 	assert.Empty(t, rig.sink.all(), "nothing is written to the history, and no environment is named")

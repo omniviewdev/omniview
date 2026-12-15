@@ -108,11 +108,25 @@ export function Neighbourhood(request: graphquery$0.NeighbourhoodRequest): $Canc
 }
 
 /**
+ * RefreshLinks asks a connection to list again the types whose keys it lists when it connects and never otherwise (the polled ones), so that the links that its keys make are as of now: a
+ * person's refresh of what the section of a resource says is as old as its last list. Only a window of the host may ask, and the connection is admitted as for a read of it. It never waits
+ * for a list: it says what it did, and the change that the list makes when it lands is told as any change of what a window reads is.
+ * 
+ * A connection is listed at most once in an interval, whoever asks, and a request that comes while a list of it is under way is one with that list: the answer says which of the two
+ * it was, and, for a request that was refused, when it may come again. It says nothing of what the host holds of the keys of the connection, and it takes no slot, for it reads nothing.
+ */
+export function RefreshLinks(request: $models.GraphRefreshLinksRequest): $CancellablePromise<$models.GraphRefreshLinksResult> {
+    return $Call.ByID(997878592, request).then(($result: any) => {
+        return $$createType8($result);
+    });
+}
+
+/**
  * Statement runs one bounded, read-only statement over what the caller may read. See [graphquery.Hub.Statement]. It runs under the longer deadline of a statement.
  */
 export function Statement(request: graphquery$0.StatementRequest): $CancellablePromise<graphquery$0.StatementResult> {
     return $Call.ByID(3774989425, request).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
@@ -138,7 +152,7 @@ export function Unwatch(token: string): $CancellablePromise<void> {
  */
 export function Watch(request: $models.GraphWatchRequest): $CancellablePromise<graphquery$0.Watch> {
     return $Call.ByID(866198823, request).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType10($result);
     });
 }
 
@@ -150,7 +164,7 @@ export function Watch(request: $models.GraphWatchRequest): $CancellablePromise<g
  */
 export function WatchNext(token: string, cursor: string): $CancellablePromise<graphquery$0.Delta> {
     return $Call.ByID(4009205126, token, cursor).then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
@@ -163,6 +177,7 @@ const $$createType4 = graphquery$0.Matches.createFrom;
 const $$createType5 = graphquery$0.HistoryResult.createFrom;
 const $$createType6 = $models.GraphQueryInfo.createFrom;
 const $$createType7 = graphquery$0.Neighbourhood.createFrom;
-const $$createType8 = graphquery$0.StatementResult.createFrom;
-const $$createType9 = graphquery$0.Watch.createFrom;
-const $$createType10 = graphquery$0.Delta.createFrom;
+const $$createType8 = $models.GraphRefreshLinksResult.createFrom;
+const $$createType9 = graphquery$0.StatementResult.createFrom;
+const $$createType10 = graphquery$0.Watch.createFrom;
+const $$createType11 = graphquery$0.Delta.createFrom;

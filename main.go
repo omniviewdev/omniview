@@ -32,6 +32,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
@@ -745,6 +746,11 @@ func main() {
 	graphIngest.SetKeyPolicy(graphKeyPolicy)
 	var actionHistory actions.RunHistory
 	if graphHistoryErr == nil && graphhistory.InBuild() {
+		// The history's live index holds key digests in memory, so the hub can join a resource that is not recorded to one that is.
+		// Without an open history there is no reader, and installing the feed would start unnecessary plugin reads.
+		graphLinks := links.New(links.DefaultLimits())
+		defer graphLinks.Close()
+		graphIngest.SetLinks(graphLinks)
 		actionHistory = actions.WithRunParamsKey(graphIngest)
 	}
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are

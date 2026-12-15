@@ -24,8 +24,10 @@ import (
 // A polled source is observed from its first list that was whole until a list outdates it, which is not when a list fails: what the history holds of the type is what the last whole list saw, and a read
 // of it says when. A source that is followed for its keys alone writes the same frames to the feed of keys, which is told when each list was made.
 
-// poll follows the polled type of the source, until the source ends.
+// poll follows the polled type of the source, until the source ends. It is listing from the moment the source is made, which is the list of the connecting, and from each request it takes
+// to the end of the list that answers it.
 func (s *ingestSource) poll() {
+	defer s.listing.Store(false)
 	for {
 		err := s.listOnce()
 		if s.ctx.Err() != nil {
@@ -35,6 +37,10 @@ func (s *ingestSource) poll() {
 		if !s.listEnded(err) {
 			return
 		}
+		// A history request may already have queued the next poll. Only clear the reservation when no request owns it.
+		s.mu.Lock()
+		s.listing.Store(len(s.relist) != 0)
+		s.mu.Unlock()
 		select {
 		case <-s.ctx.Done():
 			s.finish(s.ctx.Err())
@@ -46,11 +52,17 @@ func (s *ingestSource) poll() {
 
 // listAgain asks a polled source to list its type once more. It never waits. A request that comes while a list is under way is one more list after it, and requests that come while one is kept are one.
 func (s *ingestSource) listAgain() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listing.Store(true)
 	select {
 	case s.relist <- struct{}{}:
 	default:
 	}
 }
+
+// busy says that a list of the type is under way, or asked for and not begun: a request to list it again joins that list, and makes none of its own.
+func (s *ingestSource) busy() bool { return s.listing.Load() }
 
 // listOnce takes one list of the type: it opens a session that lists it, waits for the list to end, writes it, and lets the session go.
 func (s *ingestSource) listOnce() error {
@@ -117,6 +129,9 @@ func (s *ingestSource) listEnded(err error) bool {
 		s.failures = 0
 		s.setRetrying(false)
 		return true
+	}
+	if feed := s.keyFeed(); feed != nil {
+		feed.FailPoll(s.keySource())
 	}
 	reason, action := s.classify(err)
 	if action != ingestRetry {

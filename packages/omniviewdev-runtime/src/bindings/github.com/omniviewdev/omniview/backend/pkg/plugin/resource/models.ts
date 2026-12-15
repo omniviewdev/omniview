@@ -1634,6 +1634,103 @@ export class GraphQueryInfo {
 }
 
 /**
+ * GraphRefreshLinksRequest names the connection whose keys a window asks to be listed again.
+ */
+export class GraphRefreshLinksRequest {
+    "pluginID": string;
+    "route": resourcev2$0.AccessRoute;
+
+    /** Creates a new GraphRefreshLinksRequest instance. */
+    constructor($$source: Partial<GraphRefreshLinksRequest> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("route" in $$source)) {
+            this["route"] = (new resourcev2$0.AccessRoute());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphRefreshLinksRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphRefreshLinksRequest {
+        const $$createField1_0 = $$createType40;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("route" in $$parsedSource) {
+            $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
+        }
+        return new GraphRefreshLinksRequest($$parsedSource as Partial<GraphRefreshLinksRequest>);
+    }
+}
+
+/**
+ * GraphRefreshLinksResult is what a request to list the keys of a connection again answers: what was done, and, for a refusal, when the request may come again. It says nothing of what the
+ * index holds.
+ */
+export class GraphRefreshLinksResult {
+    "outcome": GraphRefreshOutcome;
+
+    /**
+     * RetryAt is the instant a refused request may be made again, and empty otherwise.
+     */
+    "retryAt": graphquery$0.Instant;
+
+    /** Creates a new GraphRefreshLinksResult instance. */
+    constructor($$source: Partial<GraphRefreshLinksResult> = {}) {
+        if (!("outcome" in $$source)) {
+            this["outcome"] = GraphRefreshOutcome.$zero;
+        }
+        if (!("retryAt" in $$source)) {
+            this["retryAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphRefreshLinksResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphRefreshLinksResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new GraphRefreshLinksResult($$parsedSource as Partial<GraphRefreshLinksResult>);
+    }
+}
+
+/**
+ * GraphRefreshOutcome says what a request to list the keys of a connection again did.
+ */
+export enum GraphRefreshOutcome {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The outcomes of a request to list again. They are declared together, in one block, because the binding generator orders the members of an enum by where they are declared.
+     *
+     * GraphRefreshStarted means that a list was asked for: the connection lists the types of its keys that no list is under way for.
+     */
+    GraphRefreshStarted = "started",
+
+    /**
+     * GraphRefreshJoined means that a list of the connection is under way, or asked for, and the request is one with it: no other is made.
+     */
+    GraphRefreshJoined = "joined",
+
+    /**
+     * GraphRefreshRefused means that the connection was asked to list less than an interval ago: nothing was asked, and RetryAt says when it may be.
+     */
+    GraphRefreshRefused = "refused",
+
+    /**
+     * GraphRefreshNone means that there is nothing to list: the connection is not connected, or none of its types is polled and bears keys, or none is stale.
+     */
+    GraphRefreshNone = "none",
+};
+
+/**
  * GraphWatchRequest says what a window asks to be told of, and by which page load: see [GraphQueryService.Watch].
  */
 export class GraphWatchRequest {
@@ -1686,8 +1783,8 @@ export class GraphWatchRequest {
      * Creates a new GraphWatchRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphWatchRequest {
-        const $$createField0_0 = $$createType41;
-        const $$createField1_0 = $$createType43;
+        const $$createField0_0 = $$createType42;
+        const $$createField1_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("changes" in $$parsedSource) {
             $$parsedSource["changes"] = $$createField0_0($$parsedSource["changes"]);
@@ -1735,7 +1832,7 @@ export class HostConnectionMetadata {
      * Creates a new HostConnectionMetadata instance from a string or object.
      */
     static createFrom($$source: any = {}): HostConnectionMetadata {
-        const $$createField6_0 = $$createType45;
+        const $$createField6_0 = $$createType46;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField6_0($$parsedSource["snapshot"]);
@@ -1764,7 +1861,7 @@ export class HostEnumerateRequest {
      * Creates a new HostEnumerateRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostEnumerateRequest {
-        const $$createField1_0 = $$createType46;
+        const $$createField1_0 = $$createType47;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("request" in $$parsedSource) {
             $$parsedSource["request"] = $$createField1_0($$parsedSource["request"]);
@@ -1793,7 +1890,7 @@ export class HostGetRequest {
      * Creates a new HostGetRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostGetRequest {
-        const $$createField1_0 = $$createType47;
+        const $$createField1_0 = $$createType48;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("request" in $$parsedSource) {
             $$parsedSource["request"] = $$createField1_0($$parsedSource["request"]);
@@ -1843,8 +1940,8 @@ export class HostRecord {
      * Creates a new HostRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): HostRecord {
-        const $$createField3_0 = $$createType48;
-        const $$createField4_0 = $$createType49;
+        const $$createField3_0 = $$createType49;
+        const $$createField4_0 = $$createType40;
         const $$createField5_0 = $$createType51;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
@@ -1946,7 +2043,7 @@ export class HostSourceStateEvent {
      * Creates a new HostSourceStateEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStateEvent {
-        const $$createField1_0 = $$createType49;
+        const $$createField1_0 = $$createType40;
         const $$createField3_0 = $$createType55;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
@@ -1979,7 +2076,7 @@ export class HostSourceStates {
      * Creates a new HostSourceStates instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStates {
-        const $$createField0_0 = $$createType49;
+        const $$createField0_0 = $$createType40;
         const $$createField1_0 = $$createType56;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
@@ -2404,7 +2501,7 @@ export class ObservedResourceResolution {
      */
     static createFrom($$source: any = {}): ObservedResourceResolution {
         const $$createField10_0 = $$createType18;
-        const $$createField11_0 = $$createType49;
+        const $$createField11_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField10_0($$parsedSource["reference"]);
@@ -2531,7 +2628,7 @@ export class ResolveReferenceRequest {
      * Creates a new ResolveReferenceRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolveReferenceRequest {
-        const $$createField0_0 = $$createType49;
+        const $$createField0_0 = $$createType40;
         const $$createField2_0 = $$createType76;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
@@ -2569,7 +2666,7 @@ export class ResolveTargetRequest {
      * Creates a new ResolveTargetRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolveTargetRequest {
-        const $$createField0_0 = $$createType49;
+        const $$createField0_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2619,7 +2716,7 @@ export class ResolvedReference {
      */
     static createFrom($$source: any = {}): ResolvedReference {
         const $$createField0_0 = $$createType18;
-        const $$createField1_0 = $$createType49;
+        const $$createField1_0 = $$createType40;
         const $$createField6_0 = $$createType77;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
@@ -2954,16 +3051,16 @@ const $$createType36 = graphquery$0.Skipped.createFrom;
 const $$createType37 = $Create.Array($$createType36);
 const $$createType38 = GraphHistoryRecording.createFrom;
 const $$createType39 = $Create.Nullable($$createType38);
-const $$createType40 = graphquery$0.WatchChanges.createFrom;
-const $$createType41 = $Create.Nullable($$createType40);
-const $$createType42 = graphquery$0.WatchState.createFrom;
-const $$createType43 = $Create.Nullable($$createType42);
-const $$createType44 = resourcev2$0.ConnectionMetadataSnapshot.createFrom;
-const $$createType45 = $Create.Nullable($$createType44);
-const $$createType46 = resourcev2$0.EnumerateRequest.createFrom;
-const $$createType47 = resourcev2$0.GetRequest.createFrom;
-const $$createType48 = resourcev2$0.Record.createFrom;
-const $$createType49 = resourcev2$0.AccessRoute.createFrom;
+const $$createType40 = resourcev2$0.AccessRoute.createFrom;
+const $$createType41 = graphquery$0.WatchChanges.createFrom;
+const $$createType42 = $Create.Nullable($$createType41);
+const $$createType43 = graphquery$0.WatchState.createFrom;
+const $$createType44 = $Create.Nullable($$createType43);
+const $$createType45 = resourcev2$0.ConnectionMetadataSnapshot.createFrom;
+const $$createType46 = $Create.Nullable($$createType45);
+const $$createType47 = resourcev2$0.EnumerateRequest.createFrom;
+const $$createType48 = resourcev2$0.GetRequest.createFrom;
+const $$createType49 = resourcev2$0.Record.createFrom;
 const $$createType50 = derived$0.Visuals.createFrom;
 const $$createType51 = $Create.Nullable($$createType50);
 const $$createType52 = HostRecord.createFrom;

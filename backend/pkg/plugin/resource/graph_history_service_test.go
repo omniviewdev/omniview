@@ -325,6 +325,11 @@ func everyCall(ctx context.Context, f historyFixture) map[string]func() error {
 			_, err := f.service.Catalog(ctx, graphquery.CatalogRequest{Target: historyConnection()})
 			return err
 		},
+		"RefreshLinks": func() error {
+			connection := historyConnection()
+			_, err := f.service.RefreshLinks(ctx, GraphRefreshLinksRequest{PluginID: connection.PluginID, Route: connection.Route})
+			return err
+		},
 		"Watch": func() error {
 			connection := historyConnection()
 			_, err := f.service.Watch(ctx, GraphWatchRequest{
@@ -338,7 +343,7 @@ func everyCall(ctx context.Context, f historyFixture) map[string]func() error {
 
 // Only a window of the host reads the graph or takes an interest in its history, whatever the reach says of the other kinds of caller until the permissions of the graph are
 // decided: every other kind is refused by every call of the service, with nothing taken for it and nothing asked of the host or the history. A remote window and a session of the
-// audit gateway are windows of the host and so are admitted; what they are shown differs only in the runs of actions (TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun).
+// audit gateway may read, but cannot refresh links or see the full runs of actions.
 func TestEveryCallIsAdmittedAsAWindowOnlyAndReachesNothingForAnyOtherKind(t *testing.T) {
 	window := invocation.ForWindow(nil, "", nil).Principal()
 	for name, realm := range map[string]invocation.ContextScope{
@@ -394,10 +399,11 @@ func TestGraphHistoryRefusesAReferenceThatIsNotCurrentForItsRoute(t *testing.T) 
 }
 
 func TestGraphHistoryThatIsTurnedOffIsNotAskedAnything(t *testing.T) {
-	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture := newHistoryFixture(t, fixtureOptions{realm: newHostWindowRealm()})
 	fixture.settings.inactive = true
 
 	for method, call := range everyCall(context.Background(), fixture) {
+		// A watch is granted before there is anything to read.
 		if method == "Watch" {
 			continue
 		}

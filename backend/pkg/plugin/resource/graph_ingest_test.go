@@ -331,13 +331,14 @@ func (s *ingestSink) promptnesses() []graphhistory.Promptness {
 
 // ingestSettings turns recording on and off for every connection.
 type ingestSettings struct {
-	enabled atomic.Bool
-	level   atomic.Value
-	maxSize atomic.Int64
+	enabled  atomic.Bool
+	inactive atomic.Bool
+	level    atomic.Value
+	maxSize  atomic.Int64
 }
 
-func (s *ingestSettings) Active() bool                { return true }
-func (s *ingestSettings) Enabled(string, string) bool { return s.enabled.Load() }
+func (s *ingestSettings) Active() bool                { return !s.inactive.Load() }
+func (s *ingestSettings) Enabled(string, string) bool { return s.Active() && s.enabled.Load() }
 func (s *ingestSettings) NeighbourhoodDepth() int     { return 2 }
 func (s *ingestSettings) RetentionDays() int          { return 30 }
 

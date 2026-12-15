@@ -340,6 +340,11 @@ func requireWindow(ctx context.Context) error {
 	return nil
 }
 
+// requireHost is the caller rule for maintaining history and starting fresh plugin listings.
+func (s *GraphHistoryAdmission) requireHost(ctx context.Context) error {
+	return requireHostWindow(ctx, s.realm)
+}
+
 // requireHostWindow refuses a caller that is not a window the host created itself: the person's own, never a page of a browser or a session of the audit gateway.
 // Only the realm that saw the host create the window can say it is one ([invocation.WindowRealm.HostWindow]), and it says it of the principals it issued: the call
 // is asked of the realm the service stands on, so that a realm made elsewhere cannot give a window that the service takes for the host's, and a service that stands on
