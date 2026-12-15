@@ -43,10 +43,10 @@ type rule struct {
 	agents AgentPolicy
 }
 
-// ruleOf returns the rule of a caller of a kind, and [ErrDenied] for a kind that reads nothing.
+// ruleOf returns the rule of a caller of a kind, and [ErrDenied] for a kind that reads nothing, which an agent does while there is no policy for agents.
 func ruleOf(kind invocation.Kind, plugin string, agents AgentPolicy) (rule, error) {
 	reach := extentOf(kind)
-	if reach == readsNothing {
+	if reach == readsNothing || (reach == readsAllowed && agents == nil) {
 		var none rule
 		return none, ErrDenied
 	}

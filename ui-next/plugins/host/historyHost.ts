@@ -103,6 +103,7 @@ function untold(answer: GraphActionRunsResult): GraphActionRunsResult {
   return {
     runs: answer.runs.map(({ runID, actionID, actorKind, started, finished, outcome, role, disposition, incomplete }) => ({ runID, actionID, actorKind, sessionLabel: '', started, finished, outcome, role, disposition, incomplete })),
     next: answer.next,
+    skipped: answer.skipped,
   };
 }
 

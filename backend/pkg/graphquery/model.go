@@ -75,6 +75,9 @@ type Info struct {
 	Promptness string `json:"promptness"`
 	// NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with: the person's setting.
 	NeighbourhoodDepth int `json:"neighbourhoodDepth"`
+	// Skipped lists every connection the request asked for that was not read, the one it names included, each with why. It is empty when every one was read, and for a request that
+	// names none, which reads no connection. It is never null.
+	Skipped []Skipped `json:"skipped"`
 }
 
 // Resource is a recorded resource named the way the host names every resource: the plugin, and the subject (the route of one of the caller's connections, the
@@ -122,6 +125,31 @@ type Truncation struct {
 	Causes    []Cause `json:"causes"`
 }
 
+// SkipReason says why a read did not read a connection it was asked to: the word a window chooses its sentence from. They are the reasons of the caller's reach.
+type SkipReason string
+
+// The reasons a connection is skipped. They are declared together, in one block of one file.
+const (
+	// SkipNotConnected means the host does not have the connection open.
+	SkipNotConnected SkipReason = "notConnected"
+	// SkipNotObserved means the connection is open and what was asked of it is not being read just now: ask again.
+	SkipNotObserved SkipReason = "notObserved"
+	// SkipNeverRecorded means nothing was recorded of what was asked of the connection.
+	SkipNeverRecorded SkipReason = "neverRecorded"
+	// SkipNotPermitted means the caller may not read the connection.
+	SkipNotPermitted SkipReason = "notPermitted"
+	// SkipCapped means the read reached the most connections or populations it covers before it came to the connection: it was not read, and nor was any after it.
+	SkipCapped SkipReason = "capped"
+)
+
+// Skipped is a connection a read did not read, and why. A read that reaches several connections says which it left out, so that an answer is never taken for the whole of
+// what the caller may read.
+type Skipped struct {
+	Plugin     string     `json:"plugin"`
+	Connection string     `json:"connection"`
+	Reason     SkipReason `json:"reason"`
+}
+
 // Coverage tells how far to trust an answer: an answer that lacks what a person expects can be empty because nothing was there, or because nobody was looking.
 type Coverage struct {
 	// Partial is true when the answer depends on populations that were not observed at the instant of the read, or throughout its window.
@@ -134,6 +162,8 @@ type Coverage struct {
 	HistoryStart Instant `json:"historyStart"`
 	// BeforeHistoryStart is true when the instant or the window of the read reaches before HistoryStart, so that the answer covers only the part from it on.
 	BeforeHistoryStart bool `json:"beforeHistoryStart"`
+	// Skipped lists the connections the read reached for and did not read, each with why: it is empty when every connection was read. It is never null.
+	Skipped []Skipped `json:"skipped"`
 }
 
 // Page is what every answer that pages or says how far to trust it carries: the cursor of the next page, how far to trust the answer, which bound cut it and
@@ -232,6 +262,8 @@ type ActionRun struct {
 type ActionRunsResult struct {
 	Runs []ActionRun `json:"runs"`
 	Next string      `json:"next"`
+	// Skipped lists the connections the read reached for and did not read, each with why: empty when every one was read. It is never null.
+	Skipped []Skipped `json:"skipped"`
 }
 
 // NodeState says how a resource stands now, compared with the state that was returned of it.
@@ -519,6 +551,9 @@ type StatementResult struct {
 	Diagnostic *Diagnostic `json:"diagnostic"`
 	// Settled is the instant up to which the answer is complete for what the caller may read.
 	Settled Instant `json:"settled,omitempty"`
+	// Skipped lists the connections the statement reached for and did not read, each with why: the ones that read nothing, and the ones the caps of a read left out. A statement
+	// that names no connection reads every one its caller may read, so this is how it says that its answer is not of all of them. It is never null.
+	Skipped []Skipped `json:"skipped"`
 }
 
 // CatalogRequest asks what the history of a connection holds.

@@ -27,8 +27,8 @@ type Connection struct {
 	Provider string
 	// Observed is what the connection observes now.
 	Observed []access.Observed
-	// Unobserved is the types of the connection's plan that it does not observe now.
-	Unobserved []string
+	// Unobserved is the types of the connection's plan that it does not observe now, each with why.
+	Unobserved []access.Unobserved
 }
 
 // Observing returns an open connection of a plugin that observes each of the types, in every scope, in one environment.

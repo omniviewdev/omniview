@@ -388,6 +388,20 @@ func requireClass(t *testing.T, err error, code string) {
 	assert.Equal(t, code, codeOf(err), "an answer that breaks what was asked or allowed is the fault of the history, and nothing of it is shown")
 }
 
+// A coverage that discovers asks the history about one environment at a time, and an answer that names a population of another environment is the history's fault even when the
+// caller may read that population: it would be told twice.
+func TestACoverageThatDiscoversAPopulationOfAnotherEnvironmentTheCallerMayReadIsRefused(t *testing.T) {
+	c := newClusters(t).open()
+	c.seam.Reader = &liar{Reader: c.ref, coverage: func(graphhistory.CoverageQuery) (graphhistory.CoverageResult, error) {
+		return graphhistory.CoverageResult{Populations: discovered(graphhistory.Population{Environment: c.west, Type: "pods", Scope: ""})}, nil
+	}}
+
+	_, err := c.hub.Coverage(c.ctx, c.caller, CoverageRequest{Target: clusterTarget("e1")}, WithTargets(alsoTarget("w1", "")))
+
+	require.Error(t, err)
+	assert.Equal(t, "INTERNAL", codeOf(err), "an answer that breaks what was asked is the fault of the history, and nothing of it is shown")
+}
+
 // coverageLies are the answers whose coverage, or whose populations, say what the caller may not read, and the neighbourhoods and changes that name it.
 func coverageLies() []lie {
 	return []lie{

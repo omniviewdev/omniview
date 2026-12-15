@@ -424,7 +424,7 @@ describe('what came of a statement', () => {
 
   it('is unreadable when the answer is not what the envelope says, and is never drawn as an empty table', async () => {
     const made = await run();
-    made.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 2, columns: [{ name: 'n', type: 'node' }], rows: [[{ node: 3 }]], graph: { nodes: [], edges: [] }, meta: wireMeta() }, diagnostic: null });
+    made.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 2, columns: [{ name: 'n', type: 'node' }], rows: [[{ node: 3 }]], graph: { nodes: [], edges: [] }, meta: wireMeta() }, diagnostic: null, skipped: [] });
     await settle();
 
     expect(snapshot(made).view).toEqual({ kind: 'unreadable' });
@@ -432,12 +432,12 @@ describe('what came of a statement', () => {
 
   it('is of a version the page does not know when the answer says so, in the answer or in the envelope', async () => {
     const answer = await run();
-    answer.host.calls.statement[0]?.resolve({ envelopeVersion: 3, envelope: { version: 3 }, diagnostic: null });
+    answer.host.calls.statement[0]?.resolve({ envelopeVersion: 3, envelope: { version: 3 }, diagnostic: null, skipped: [] });
     await settle();
     expect(snapshot(answer).view).toEqual({ kind: 'version', version: 3 });
 
     const inside = await run();
-    inside.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 3 }, diagnostic: null });
+    inside.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 3 }, diagnostic: null, skipped: [] });
     await settle();
     expect(snapshot(inside).view).toEqual({ kind: 'version', version: 3 });
   });
@@ -622,7 +622,7 @@ describe('how the kinds are joined, which the examples are made from', () => {
     expect(snapshot(made)).toMatchObject({ joins: [], catalog: { kind: 'ready', stale: undefined } });
 
     made.model.retry('catalog');
-    made.host.calls.joins[2]?.resolve({ envelopeVersion: 9, envelope: { version: 9 }, diagnostic: null });
+    made.host.calls.joins[2]?.resolve({ envelopeVersion: 9, envelope: { version: 9 }, diagnostic: null, skipped: [] });
     await settle();
     expect(snapshot(made).joins).toEqual([]);
   });
@@ -692,7 +692,7 @@ describe('which kinds carry which label keys, which the example of a label is ma
     expect(snapshot(made)).toMatchObject({ carriers: [], catalog: { kind: 'ready', stale: undefined } });
 
     made.model.retry('catalog');
-    made.host.calls.carriers[2]?.resolve({ envelopeVersion: 9, envelope: { version: 9 }, diagnostic: null });
+    made.host.calls.carriers[2]?.resolve({ envelopeVersion: 9, envelope: { version: 9 }, diagnostic: null, skipped: [] });
     await settle();
     expect(snapshot(made).carriers).toEqual([]);
   });

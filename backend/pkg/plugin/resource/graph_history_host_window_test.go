@@ -29,8 +29,7 @@ func TestOnlyAWindowTheHostCreatedIsShownFullRunsAndMayAskWhatAPersonChoosesAbou
 	}
 	for name, realm := range refused {
 		t.Run(name, func(t *testing.T) {
-			fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}, realm: realm})
-			WithAuthenticatedActionHistory(windows)(fixture.service)
+			fixture := newHistoryFixture(t, fixtureOptions{realm: realm, windows: windows})
 			fixture.backend.actionRuns = func(query graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error) {
 				return graphhistory.ActionRunsResult{Runs: []graphhistory.ActionRun{historyActionRun(query.Incarnation)}}, nil
 			}
@@ -65,7 +64,7 @@ func TestOnlyAWindowTheHostCreatedIsShownFullRunsAndMayAskWhatAPersonChoosesAbou
 	}
 
 	t.Run("a window the host created", func(t *testing.T) {
-		fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}, realm: windows.WindowRealm})
+		fixture := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
 		admin := NewGraphHistoryAdminService(fixture.admission, fixture.hub, graphquery.NewPresence(fixture.backend), fixture.backend, nil)
 
 		_, err := admin.ListOlderDetails(transport)
@@ -79,8 +78,7 @@ func TestOnlyAWindowTheHostCreatedIsShownFullRunsAndMayAskWhatAPersonChoosesAbou
 func TestAHostWindowOfARealmMadeElsewhereIsNotShownWhatTheHostsWindowsAre(t *testing.T) {
 	windows, _ := newActionTestWindows(t.Context(), t, nil)
 	elsewhere := newHostWindowRealm()
-	fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}, realm: elsewhere})
-	WithAuthenticatedActionHistory(windows)(fixture.service)
+	fixture := newHistoryFixture(t, fixtureOptions{realm: elsewhere, windows: windows})
 	fixture.backend.actionRuns = func(query graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error) {
 		return graphhistory.ActionRunsResult{Runs: []graphhistory.ActionRun{historyActionRun(query.Incarnation)}}, nil
 	}

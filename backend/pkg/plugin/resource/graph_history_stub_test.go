@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -25,8 +26,9 @@ func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
 		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), settings, nil, logging.Default(),
 	)
-	hub := NewGraphHub(backend, admission)
-	service := NewGraphQueryService(admission, hub)
+	policy := access.New(admission.ingest)
+	hub := NewGraphHub(backend, admission, policy)
+	service := NewGraphQueryService(admission, hub, policy)
 	ctx := context.Background()
 	connection := graphquery.InfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}}
 

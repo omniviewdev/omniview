@@ -72,7 +72,7 @@ const deep = (connection: string): HostRoute => ({ plugin: 'acme', page: 'sprock
 
 /** The history that answers `Info` at once; every other read waits for nothing and is not asked. */
 const answered = <T,>(value: T): Cancellable<T> => Object.assign(Promise.resolve(value), { cancel: () => undefined });
-const INFO: GraphHistoryInfo = { available: true, usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, historyStart: '1700000000000000', settings: [], neighbourhoodDepth: 2 };
+const INFO: GraphHistoryInfo = { available: true, usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, historyStart: '1700000000000000', settings: [], neighbourhoodDepth: 2, skipped: [] };
 
 /** The setting that says which connections are recorded: the test turns recording on and off. */
 function setting(initial: RecordedState) {

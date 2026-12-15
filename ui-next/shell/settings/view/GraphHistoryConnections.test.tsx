@@ -63,6 +63,7 @@ const info = (connected: boolean, ...states: ReadonlyArray<GraphHistoryRecordedT
   historyStart: '1700000000000000',
   settings: [],
   neighbourhoodDepth: 2,
+  skipped: [],
   recording: { connected, environment: true, unrecordedRelationships: [], types: states.map((state, index) => ({ type: `acme::Kind${String(index)}`, state, partial: false })) },
 });
 
@@ -70,7 +71,7 @@ const info = (connected: boolean, ...states: ReadonlyArray<GraphHistoryRecordedT
 const following: AccessSource = async () => info(true, 'recording');
 
 /** A host that counts a few resources for any connection it is asked about. */
-const counting = (): ResourcesSource => async () => ({ types: [{ name: 'acme::Widget', count: 3 }], relationships: [], labelKeys: [], coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false }, truncation: { truncated: false, causes: [] }, settled: '' });
+const counting = (): ResourcesSource => async () => ({ types: [{ name: 'acme::Widget', count: 3 }], relationships: [], labelKeys: [], coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, truncation: { truncated: false, causes: [] }, settled: '' });
 
 afterEach(cleanup);
 

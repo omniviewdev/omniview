@@ -58,7 +58,7 @@ func asCaller(ctx context.Context, name string) context.Context {
 // the pool keeps slots for the others, and the call that waits holds none.
 func TestGraphHistoryAPrincipalAtItsLimitWaitsBehindItsOwnCallsAndAnotherIsStillServed(t *testing.T) {
 	realm := newCallersRealm([]string{"looping", "other"}, "other")
-	fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}, realm: realm})
+	fixture := newHistoryFixture(t, fixtureOptions{realm: realm})
 	clock := &ingestFakeClock{}
 	fixture.admission.clock = clock
 	limit := access.CallLimit(invocation.KindWindow)
@@ -129,7 +129,7 @@ func TestGraphHistoryAPrincipalAtItsLimitWaitsBehindItsOwnCallsAndAnotherIsStill
 // other half whatever the pages do.
 func TestGraphHistoryPagesOfABrowserThatLoopHoldHalfThePoolAndAWindowOfTheHostIsStillServed(t *testing.T) {
 	realm := newCallersRealm([]string{"page 1", "page 2", "person"}, "person")
-	fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}, realm: realm})
+	fixture := newHistoryFixture(t, fixtureOptions{realm: realm})
 	clock := &ingestFakeClock{}
 	fixture.admission.clock = clock
 	limit := access.CallLimit(invocation.KindWindow)

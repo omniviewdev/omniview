@@ -11,7 +11,7 @@ import (
 // the resource as it was at the start of the window and as it was at its end: a resource linked to it only inside the window may be missing. As for a
 // neighbourhood, a resource that the connection does not observe, and a relationship that reaches one, is not among them. The cursor of a page is the hub's, sealed for
 // the caller and the request it continues.
-func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, request ChangesRequest) (Changes, error) {
+func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, request ChangesRequest, opts ...Option) (Changes, error) {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return Changes{}, err
 	}
@@ -26,18 +26,18 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 	}
 	c, cursor, err := h.openPage(ctx, OperationChanges, principal, request.Target, request.Cursor, func(f *fields) *fields {
 		return f.target(&request.Target).count(request.Up).count(request.Down).list(request.Relationships).text(string(request.From), string(request.To))
-	})
+	}, opts)
 	if err != nil {
 		return Changes{}, err
 	}
 	out, err := h.reader.Changes(ctx, graphhistory.ChangesQuery{
-		Root: subject(c.reach.Environment, *request.Target.Reference), Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false,
-		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow,
+		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false,
+		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow(),
 	})
 	if err != nil {
 		return Changes{}, c.words(ctx, err)
 	}
-	if err = checkBounds(len(out.Nodes)+len(out.Links)+len(out.Keys), MaxChangeEntries, out.Coverage, c.reach.Allow); err != nil {
+	if err = checkBounds(len(out.Nodes)+len(out.Links)+len(out.Keys), MaxChangeEntries, out.Coverage, c.reach.Allow()); err != nil {
 		return Changes{}, err
 	}
 	return c.changesOf(ctx, out)

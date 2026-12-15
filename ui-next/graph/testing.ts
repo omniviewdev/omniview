@@ -67,7 +67,7 @@ export const node = (type: string, id: string, depth: number, state: GraphHistor
 
 export const edge = (source: number, target: number, type = 'owns', from = '1000', to = ''): GraphHistoryEdge => ({ source, target, type, label: '', from, to });
 
-export const COMPLETE: GraphHistoryCoverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1000000', beforeHistoryStart: false };
+export const COMPLETE: GraphHistoryCoverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1000000', beforeHistoryStart: false, skipped: [] };
 
 export const neighbourhood = (nodes: readonly GraphHistoryNode[], edges: readonly GraphHistoryEdge[] = [], coverage: Partial<GraphHistoryCoverage> = {}, truncated: ReadonlyArray<'depth' | 'nodes' | 'edges' | 'fanOut' | 'rows' | 'scan'> = []): GraphHistoryNeighbourhood => ({
   nodes,
@@ -112,10 +112,11 @@ export const info = (overrides: Partial<GraphHistoryInfo> = {}): GraphHistoryInf
   settings: [],
   neighbourhoodDepth: 2,
   recording: recording(),
+  skipped: [],
   ...overrides,
 });
 
-export const off = (): GraphHistoryInfo => ({ available: false, reason: 'off', usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, historyStart: '', settings: [], neighbourhoodDepth: 0 });
+export const off = (): GraphHistoryInfo => ({ available: false, reason: 'off', usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, historyStart: '', settings: [], neighbourhoodDepth: 0, skipped: [] });
 
 export const version = (from: string, to = '', overrides: Partial<GraphHistoryVersion> = {}): GraphHistoryVersion => ({
   from,
@@ -291,11 +292,12 @@ export function answerRows(columns: ReadonlyArray<readonly [string, string]>, ro
     envelopeVersion: 2,
     envelope: { version: 2, columns: columns.map(([name, type]) => ({ name, type })), rows, graph: over.graph ?? { nodes: [], edges: [] }, meta: wireMeta(over.meta) },
     diagnostic: null,
+    skipped: [],
   };
 }
 
 /** A statement the host refused, and what it says is wrong with it and where. */
-export const refusal = (message: string, line: number, column: number): GraphHistoryStatementResult => ({ envelopeVersion: 0, envelope: null, diagnostic: { message, line, column } });
+export const refusal = (message: string, line: number, column: number): GraphHistoryStatementResult => ({ envelopeVersion: 0, envelope: null, diagnostic: { message, line, column }, skipped: [] });
 
 /** What the history of the connection holds: the kinds, relationships and label keys of the invented widgets. */
 export const catalogOf = (over: Partial<GraphHistoryCatalog> = {}): GraphHistoryCatalog => ({

@@ -9,22 +9,22 @@ import (
 
 // Catalog lists the resource types, relationships and label keys that what the caller may read holds, with counts, for completion and filters. A type the
 // connection does not observe is not listed, and nothing of it is counted.
-func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, request CatalogRequest) (CatalogResult, error) {
+func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, request CatalogRequest, opts ...Option) (CatalogResult, error) {
 	if err := ValidateTarget(request.Target, TargetOptional); err != nil {
 		return CatalogResult{}, err
 	}
-	c, err := h.open(ctx, OperationCatalog, principal, request.Target)
+	c, err := h.open(ctx, OperationCatalog, principal, request.Target, opts)
 	if err != nil {
 		return CatalogResult{}, err
 	}
-	out, err := h.reader.Catalog(ctx, graphhistory.CatalogQuery{Allow: c.reach.Allow})
+	out, err := h.reader.Catalog(ctx, graphhistory.CatalogQuery{Allow: c.reach.Allow()})
 	if err != nil {
 		return CatalogResult{}, c.words(ctx, err)
 	}
-	if err = checkBounds(max(len(out.Types), len(out.Relationships), len(out.LabelKeys)), MaxCatalogEntries, out.Coverage, c.reach.Allow); err != nil {
+	if err = checkBounds(max(len(out.Types), len(out.Relationships), len(out.LabelKeys)), MaxCatalogEntries, out.Coverage, c.reach.Allow()); err != nil {
 		return CatalogResult{}, err
 	}
-	if err = checkCatalogTypes(out.Types, c.reach.Allow); err != nil {
+	if err = checkCatalogTypes(out.Types, c.reach.Allow()); err != nil {
 		return CatalogResult{}, err
 	}
 	page, err := c.pageOf("", out.Coverage, out.Truncation, out.Settled)

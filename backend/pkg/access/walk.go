@@ -33,7 +33,7 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 	if len(targets) == 0 {
 		return p.expanded(ctx, permit)
 	}
-	w := newWalk(p.sources, len(targets))
+	w := newWalk(p.sources, p.recording, len(targets))
 	for _, target := range targets {
 		key := Key{Plugin: target.Provider, Connection: target.Connection}
 		if !permit.permits(key) {
@@ -51,7 +51,7 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 // out, not listed, so that the caller learns of none it did not name and may not read.
 func (p *Policy) expanded(ctx context.Context, permit rule) (Reach, error) {
 	keys := p.sources.Connected()
-	w := newWalk(p.sources, len(keys))
+	w := newWalk(p.sources, p.recording, len(keys))
 	for _, key := range keys {
 		if !permit.permits(key) {
 			continue
@@ -67,6 +67,8 @@ func (p *Policy) expanded(ctx context.Context, permit rule) (Reach, error) {
 // walk is a call that is being answered.
 type walk struct {
 	sources Sources
+	// recording says whether the person records a connection. It is nil when every connection is recorded.
+	recording func(plugin, connection string) bool
 	// expected is the number of connections the call looks at, which sizes what it builds.
 	expected    int
 	connections []Connection
@@ -80,9 +82,9 @@ type walk struct {
 	capped bool
 }
 
-func newWalk(sources Sources, expected int) walk {
+func newWalk(sources Sources, recording func(plugin, connection string) bool, expected int) walk {
 	w := walk{
-		sources: sources, expected: expected, connections: make([]Connection, 0, expected), readers: nil, allow: nil,
+		sources: sources, recording: recording, expected: expected, connections: make([]Connection, 0, expected), readers: nil, allow: nil,
 		environments: nil, capped: false,
 	}
 	if expected > 1 {
@@ -96,11 +98,20 @@ func (w *walk) reach() Reach {
 }
 
 func (w *walk) list(key Key, reason Reason) {
-	w.connections = append(w.connections, Connection{Key: key, Reason: reason})
+	w.listing(key, reason, nil)
+}
+
+// listing lists a connection the host was asked about, with the types of its plan that it does not observe now.
+func (w *walk) listing(key Key, reason Reason, unobserved []Unobserved) {
+	w.connections = append(w.connections, Connection{Key: key, Reason: reason, Unobserved: unobserved})
 }
 
 // read asks the host what a connection observes, and adds what it reads, narrowed to one type when only names one.
 func (w *walk) read(ctx context.Context, key Key, only string) error {
+	if w.recording != nil && !w.recording(key.Plugin, key.Connection) {
+		w.list(key, NotObserved)
+		return nil
+	}
 	if w.capped {
 		w.list(key, Capped)
 		return nil
@@ -112,12 +123,12 @@ func (w *walk) read(ctx context.Context, key Key, only string) error {
 	types, reason := chosen(observation, only)
 	switch {
 	case reason != Reads:
-		w.list(key, reason)
+		w.listing(key, reason, observation.Unobserved)
 	case w.admit(key, observation.Provider, types):
-		w.list(key, Reads)
+		w.listing(key, Reads, observation.Unobserved)
 	default:
 		w.capped = true
-		w.list(key, Capped)
+		w.listing(key, Capped, observation.Unobserved)
 	}
 	return nil
 }
@@ -150,7 +161,7 @@ func chosen(observation Observation, only string) ([]Observed, Reason) {
 			return observation.Types[i : i+1], Reads
 		}
 	}
-	if slices.Contains(observation.Unobserved, only) {
+	if slices.ContainsFunc(observation.Unobserved, func(unobserved Unobserved) bool { return unobserved.Type == only }) {
 		return nil, NotObserved
 	}
 	return nil, NeverRecorded

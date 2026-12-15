@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -138,7 +139,7 @@ func unitsOf(units []Unit) ([]graphhistory.Unit, error) {
 	}
 	named := make([]graphhistory.Unit, len(units))
 	for i, unit := range units {
-		key := graphhistory.ScopeKey(scopeEntries(unit.Scope))
+		key := access.ScopeKey(unit.Scope)
 		if _, err := graphhistory.ParseScopeKey(key); err != nil {
 			return nil, Invalid("A scope names each dimension once, with a dimension that is not empty.")
 		}

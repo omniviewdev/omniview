@@ -3,8 +3,8 @@ package graphquery
 import (
 	"context"
 	"errors"
-	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -24,32 +24,21 @@ type Reader interface {
 	Catalog(ctx context.Context, query graphhistory.CatalogQuery) (graphhistory.CatalogResult, error)
 }
 
-// Location is a recorded resource named in the host's terms.
-type Location struct {
-	PluginID  string
-	Route     resourcev2.AccessRoute
-	Reference resourcev2.ResourceReference
-}
-
-// Reach is what a call may reach: the environment recorded for its connection, the populations it may read, and how to name what the history returns in the
-// caller's own terms.
-type Reach struct {
-	// Environment is the environment recorded for the connection the call names. It is empty for a call that names none.
-	Environment graphhistory.Environment
-	// Allow is what the caller may read now. It is never empty: a caller that may read nothing has no reach.
-	Allow []graphhistory.Population
-	// Locate names a resource of the history as the caller's connections name it, with the current authority of the connection, and reports false when the
-	// caller has no connection to its environment now. It is asked about a population too, which it names with an empty name: the hub never shows an
-	// environment handle, so every one the history returns is located or the call fails.
-	Locate func(graphhistory.Ref) (Location, bool)
-}
-
-// ReachFunc computes the reach of a call: what the caller may read, which the host decides from what the connections of the caller observe at that moment.
-type ReachFunc func(ctx context.Context, principal invocation.Principal, target Target) (Reach, error)
-
 // AdmitFunc admits one resource of an answer again, for an operation, before the answer shows it: the history was asked for what the caller may read and is not
 // trusted to have kept to it.
-type AdmitFunc func(ctx context.Context, operation string, location Location) error
+type AdmitFunc func(ctx context.Context, operation string, location access.Location) error
+
+// Option changes what a read reaches.
+type Option func(*options)
+
+type options struct{ targets []invocation.Target }
+
+// WithTargets names connections that a read reaches besides the one its request names, which is read first: the call reads the union of what the caller may read
+// of them, in the order they are named, and says in its coverage which of them it did not read and why. A target may narrow its connection to one resource type. The
+// Wails services of the host name none: a window asks about one connection at a time.
+func WithTargets(targets ...invocation.Target) Option {
+	return func(o *options) { o.targets = append(o.targets, targets...) }
+}
 
 // Gate says whether the history is open to a call, and what a person chose to clear.
 type Gate interface {
@@ -75,7 +64,9 @@ type Reporter interface {
 // Config is what the hub stands on. The host builds it from the history, its ingest and its settings.
 type Config struct {
 	Reader Reader
-	Reach  ReachFunc
+	// Policy says what a caller may read of which connections, and how to name what the history returns in the caller's terms. The hub reads nothing that the reach
+	// of a call does not hold.
+	Policy *access.Policy
 	Admit  AdmitFunc
 	Gate   Gate
 	// Depth is how many steps around a resource a graph view shows to begin with: the person's setting.
@@ -89,7 +80,7 @@ type Config struct {
 // can use it as the host's windows do. Every read of it names a principal, and none reads the history without one ([Presence] is the host's own question).
 type Hub struct {
 	reader  Reader
-	reach   ReachFunc
+	policy  *access.Policy
 	admit   AdmitFunc
 	gate    Gate
 	depth   func() int
@@ -102,7 +93,7 @@ type Hub struct {
 // of one hub is nothing to another.
 func New(config Config) *Hub {
 	return &Hub{
-		reader: config.Reader, reach: config.Reach, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
+		reader: config.Reader, policy: config.Policy, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
 		cursors: newCursors(), rows: newRowKeys(),
 	}
 }
@@ -113,8 +104,12 @@ type call struct {
 	operation string
 	principal invocation.Principal
 	target    Target
-	reach     Reach
-	located   map[graphhistory.Ref]Resource
+	// extra are the connections the read names besides the one of its request.
+	extra []invocation.Target
+	reach access.Reach
+	// root is the resource a call about one is about, in the history's terms, named through the connection of its request.
+	root    graphhistory.Ref
+	located map[graphhistory.Ref]Resource
 	// bound is what the cursors of the read are bound to, set by a read that pages when it opens the cursor it was sent.
 	bound binding
 	// horizons and usage are what the history told of its environments when the call began (see [graphhistory.Info]): an environment that holds nothing yet has a usage and no
@@ -140,9 +135,31 @@ func owned(ctx context.Context, principal invocation.Principal) error {
 	return nil
 }
 
-func (h *Hub) begin(operation string, principal invocation.Principal, target Target) *call {
+// admits refuses a read that is not the caller's, and a read of a kind of caller that reads no graph, before the history is asked anything and before the host is. What a
+// caller may read of the connections is the reach's to say; whether its kind reads at all costs the host nothing and tells the caller nothing.
+func (h *Hub) admits(ctx context.Context, principal invocation.Principal) error {
+	if err := owned(ctx, principal); err != nil {
+		return err
+	}
+	if err := h.policy.Admits(principal); err != nil {
+		return resourcev2.NewError("FORBIDDEN", "Graph history is not read by this kind of caller.")
+	}
+	return nil
+}
+
+// connectionChanged is the answer to a page that continues in a connection, or an environment, that the reach of the call no longer holds.
+func connectionChanged() error {
+	return resourcev2.NewError("RESET_REQUIRED", "The connection changed while the history was read.")
+}
+
+func (h *Hub) begin(operation string, principal invocation.Principal, target Target, opts []Option) *call {
+	var chosen options
+	for _, option := range opts {
+		option(&chosen)
+	}
 	return &call{
-		hub: h, operation: operation, principal: principal, target: target, reach: Reach{Environment: "", Allow: nil, Locate: nil}, located: nil, bound: binding{},
+		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, reach: access.Reach{}, located: nil, bound: binding{},
+		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
 		horizons: nil, usage: nil, maxRows: 0, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}
 }
@@ -196,11 +213,11 @@ func (h *Hub) available(ctx context.Context, target Target) (graphhistory.Info, 
 
 // open starts a read that reaches the history and pages through nothing: the call must be the caller's, the history must be able to serve the connection, and the reach of
 // the call is computed and checked before the history is asked anything.
-func (h *Hub) open(ctx context.Context, operation string, principal invocation.Principal, target Target) (*call, error) {
-	if err := owned(ctx, principal); err != nil {
+func (h *Hub) open(ctx context.Context, operation string, principal invocation.Principal, target Target, opts []Option) (*call, error) {
+	if err := h.admits(ctx, principal); err != nil {
 		return nil, err
 	}
-	c := h.begin(operation, principal, target)
+	c := h.begin(operation, principal, target, opts)
 	if err := c.reachable(ctx); err != nil {
 		return nil, err
 	}
@@ -212,96 +229,140 @@ func (h *Hub) open(ctx context.Context, operation string, principal invocation.P
 // that another caller, another read or another request was given, costs no read of the seam, not even its Info, and no computation of the host. It returns the call and the
 // cursor of the seam to continue from, empty for a first page. bind adds the fields of the request that the cursors of the read are bound to.
 func (h *Hub) openPage(
-	ctx context.Context, operation string, principal invocation.Principal, target Target, sealed string, bind func(*fields) *fields,
+	ctx context.Context, operation string, principal invocation.Principal, target Target, sealed string, bind func(*fields) *fields, opts []Option,
 ) (*call, string, error) {
-	if err := owned(ctx, principal); err != nil {
-		return nil, "", err
-	}
-	c := h.begin(operation, principal, target)
-	cursor, err := c.continues(sealed, bind)
-	if err != nil {
-		return nil, "", err
-	}
-	if err = c.reachable(ctx); err != nil {
-		return nil, "", err
-	}
-	return c, cursor, nil
+	c, _, cursor, err := h.openPageAt(ctx, operation, principal, target, sealed, bind, opts, false)
+	return c, cursor, err
 }
 
-// reachable says that the history can serve the connection of the call and what the caller may read of it, and keeps both in the call, with the environments the history told of.
+// openPageAt is openPage for a read that may go on in another environment than the one it began in, as a find of a type that several environments hold does: the cursor it
+// is sent may name the environment it continues in, by a tag that only this hub can make, and the tag is returned with the cursor of the seam. A read that does not span
+// environments refuses a cursor that names one.
+func (h *Hub) openPageAt(
+	ctx context.Context, operation string, principal invocation.Principal, target Target, sealed string, bind func(*fields) *fields, opts []Option, spans bool,
+) (*call, string, string, error) {
+	if err := h.admits(ctx, principal); err != nil {
+		return nil, "", "", err
+	}
+	c := h.begin(operation, principal, target, opts)
+	tag, cursor, err := c.continuesAt(sealed, bind, spans)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if err = c.reachable(ctx); err != nil {
+		return nil, "", "", err
+	}
+	return c, tag, cursor, nil
+}
+
+// resolve computes what the caller may read of the connections of the call, and says why a call that reads nothing does not, which is [access.Reads] when it does: the reach,
+// the resource of the history that a call about a resource names, and the reason. A call about a resource is about one the caller may read: a resource of a type or a scope
+// that the connection of the request does not observe is answered as one that was never recorded, so that what the history says of the neighbours or the versions of a
+// resource it was not allowed to read is never passed on.
+func (c *call) resolve(ctx context.Context) (access.Reach, graphhistory.Ref, access.Reason, error) {
+	root, why := graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, access.Reads
+	reach, err := c.readsOf(ctx)
+	if err != nil {
+		return reach, root, why, err
+	}
+	if reference := c.target.Reference; reference != nil {
+		root, why = reach.Ref(c.target.PluginID, c.target.Route, *reference)
+	} else if len(reach.Allow()) == 0 {
+		why = firstReason(reach)
+	}
+	return reach, root, why, nil
+}
+
+// reachable says what the caller may read of the connections of the call and that the history can serve them, and keeps both in the call, with the environments the history
+// told of. What the caller may not read is refused first, before the history is asked anything, so that a caller that is refused is told nothing of the state of the history;
+// then the history must be on and open; then a call that reads nothing is answered from why, and never reaches the history with an empty list.
 func (c *call) reachable(ctx context.Context) error {
+	reach, root, why, err := c.resolve(ctx)
+	if err != nil {
+		return err
+	}
+	if why == access.NotPermitted {
+		return c.refusal(ctx, why)
+	}
 	info, err := c.hub.available(ctx, c.target)
 	if err != nil {
 		return c.words(ctx, err)
 	}
-	c.horizons, c.usage = info.Horizons, info.Environments
-	return c.reachOf(ctx)
-}
-
-// reachOf computes the reach of a call, and checks the allow list it returns. A call about a resource is about one the caller may read: a resource of a type or a
-// scope outside the list is answered as one that was never recorded, before the history is asked anything, so that what the history says of the neighbours or the
-// versions of a resource it was not allowed to read is never passed on.
-func (c *call) reachOf(ctx context.Context) error {
-	reach, err := c.hub.reach(ctx, c.principal, c.target)
-	if err != nil {
-		return err
+	if why != access.Reads {
+		return c.refusal(ctx, why)
 	}
-	if len(reach.Allow) > MaxAllow {
-		return resourcev2.NewError("RESOURCE_LIMIT", "The caller can reach more populations than one read covers.")
-	}
-	if err = graphhistory.ValidateAllow(reach.Allow); err != nil {
+	if err = graphhistory.ValidateAllow(reach.Allow()); err != nil {
 		return c.words(ctx, err)
 	}
-	if reference := c.target.Reference; reference != nil && !allowed(reach.Allow, subject(reach.Environment, *reference)) {
-		return c.words(ctx, graphhistory.ErrNotFound)
-	}
-	c.reach = reach
+	c.horizons, c.usage, c.root, c.reach = info.Horizons, info.Environments, root, reach
 	return nil
+}
+
+// readsOf computes the reach of a call: what its caller may read of the connections it names, and of every one it may read when it names none.
+func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
+	reach, err := c.hub.policy.Reach(ctx, c.principal, c.targets())
+	if err != nil {
+		return reach, c.words(ctx, err)
+	}
+	return reach, nil
+}
+
+// targets lists the connections a call reads: the one its request names, then the ones its options name. None at all is every connection the caller may read.
+func (c *call) targets() []invocation.Target {
+	named := make([]invocation.Target, 0, 1+len(c.extra))
+	if connection := c.target.Route.Connection; connection != "" {
+		named = append(named, invocation.Target{Provider: c.target.PluginID, Connection: connection, ResourceType: "", Object: "", Action: "", Scope: nil})
+	}
+	return append(named, c.extra...)
+}
+
+// firstReason is why the first connection of a reach that reads nothing does not read, in the order the call named them. A call that reached no connection at all reads
+// from none: it is answered as the call of a connection that is not connected, which is what it names none of.
+func firstReason(reach access.Reach) access.Reason {
+	for _, connection := range reach.Connections() {
+		if connection.Reason != access.Reads {
+			return connection.Reason
+		}
+	}
+	return access.NotConnected
+}
+
+// refusal says in the host's words why a resource or a connection is not read: a connection the host does not have open, a kind it does not read just now, which a page may
+// ask again, something that was never recorded, a connection the caller may not read, a call that reaches more than one read covers, and a resource of a scope the
+// connection did not list.
+func (c *call) refusal(ctx context.Context, why access.Reason) error {
+	switch why {
+	case access.NotConnected:
+		return resourcev2.NewError("UNAVAILABLE", "The connection is not connected.")
+	case access.NotObserved:
+		return resourcev2.NewError("UNAVAILABLE", "The history of this kind is not being read just now.")
+	case access.NeverRecorded:
+		return resourcev2.NewError("NOT_FOUND", "No history is recorded for this connection.")
+	case access.NotPermitted:
+		return resourcev2.NewError("FORBIDDEN", "The caller may not read the history of this connection.")
+	case access.Capped:
+		return resourcev2.NewError("RESOURCE_LIMIT", "The caller can reach more populations than one read covers.")
+	case access.Unlisted, access.Reads:
+	}
+	return c.words(ctx, graphhistory.ErrNotFound)
 }
 
 // within reports whether the caller may read a resource of an answer. An answer names a great many, in any order, and the list may hold a thousand populations: the list is laid
 // out once for the call, so that each resource is one lookup and not a search of the list.
 func (c *call) within(ref graphhistory.Ref) bool {
 	if !c.isLaid {
-		c.laid, c.isLaid = graphhistory.NewAllowSet(c.reach.Allow), true
+		c.laid, c.isLaid = graphhistory.NewAllowSet(c.reach.Allow()), true
 	}
 	return c.laid.Covers(ref)
 }
 
-// allowed reports whether a population of the list holds a resource: the environment, the type, and a scope that is the population's or one within it. It reads the list through,
-// for the one resource a call is about.
-func allowed(allow []graphhistory.Population, ref graphhistory.Ref) bool {
-	return slices.ContainsFunc(allow, func(population graphhistory.Population) bool { return population.Covers(ref) })
-}
-
-// subject names the resource a call is about in the history's terms: the environment of the connection, the type, the scope key and the ID of the address. The
-// authority and the provider belong to the connection, not to the resource, and the history never sees them.
-func subject(environment graphhistory.Environment, reference resourcev2.ResourceReference) graphhistory.Ref {
-	return graphhistory.Ref{
-		Environment: environment,
-		Type:        reference.Address.Type,
-		Scope:       graphhistory.ScopeKey(scopeEntries(reference.Address.Scope)),
-		Name:        reference.Address.ID,
-	}
-}
-
-func scopeEntries(scope []resourcev2.ScopeEntry) []graphhistory.ScopeEntry {
-	entries := make([]graphhistory.ScopeEntry, len(scope))
-	for i, entry := range scope {
-		entries[i] = graphhistory.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value}
-	}
-	return entries
-}
-
 // locate names a recorded resource or population in the caller's terms. What cannot be named for the caller fails the whole call: it is never shown.
-func (c *call) locate(ref graphhistory.Ref) (Location, error) {
-	if c.reach.Locate != nil {
-		if location, found := c.reach.Locate(ref); found {
-			return location, nil
-		}
+func (c *call) locate(ref graphhistory.Ref) (access.Location, error) {
+	if location, found := c.reach.Locate(ref); found {
+		return location, nil
 	}
 	var none resourcev2.ResourceReference
-	return Location{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: none}, resourcev2.NewError("RESET_REQUIRED", "The connection changed while the history was read.")
+	return access.Location{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: none}, connectionChanged()
 }
 
 // resourceOf names a resource the history returned in the caller's terms, and admits it again, once for a call. The history was asked for what the caller may
@@ -402,7 +463,7 @@ func (c *call) connectionOf(ref graphhistory.Ref) (string, error) {
 // populationOfEnvironment names a population of an environment that the caller may read, to ask the reach for the connection that observes the environment. A reach that lists
 // none of it is asked about the environment alone.
 func (c *call) populationOfEnvironment(environment graphhistory.Environment) graphhistory.Ref {
-	for _, population := range c.reach.Allow {
+	for _, population := range c.reach.Allow() {
 		if population.Environment == environment {
 			return graphhistory.Ref{Environment: environment, Type: population.Type, Scope: population.Scope, Name: ""}
 		}

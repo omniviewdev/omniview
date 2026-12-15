@@ -3,6 +3,7 @@ package graphquery
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"unicode/utf8"
 
@@ -979,19 +980,24 @@ func (t *translation) rowsValue() error {
 }
 
 // environmentHandles are the handles of the environments that the hub knows for a call, which no window is told. A statement may return what it reads, and "env" is a property
-// of a node, so a cell of a row may be a handle. A cell that holds the handle of the environment the call reads says the connection instead, and one that holds the handle of
-// another environment that the hub knows says nothing: it is the empty text, and the call is answered all the same. Refusing the call would make the statement a test of a handle:
-// a window that wrote a handle into the text of its statement, as a literal, would be told by the refusal that it had guessed one.
+// of a node, so a cell of a row may be a handle. A cell that holds the handle of an environment the call reads says the connection of the caller that observes it instead, and
+// one that holds the handle of another environment that the hub knows says nothing: it is the empty text, and the call is answered all the same. Refusing the call would make
+// the statement a test of a handle: a window that wrote a handle into the text of its statement, as a literal, would be told by the refusal that it had guessed one.
 type environmentHandles struct {
-	own string
-	// quoted is the connection of the call, as a JSON string, once a cell has needed it.
-	quoted []byte
+	// own are the handles of the environments the call reads, each with its connection as a JSON string once a cell has needed it.
+	own []ownHandle
 	// others are the handles of the other environments that the hub knows for the call.
 	others map[string]struct{}
 	// lengths says which lengths below 64 a handle has, and long that one is longer: a string of another length is none, and is not looked up.
 	lengths           uint64
 	long              bool
 	shortest, longest int
+}
+
+// ownHandle is the handle of an environment the call reads, and the connection that observes it, as a JSON string, once a cell has needed it.
+type ownHandle struct {
+	handle string
+	quoted []byte
 }
 
 // handleClass says what a text is, of the handles that the call knows.
@@ -1006,14 +1012,12 @@ const (
 // maskedLengths is how many lengths the set of the lengths of the handles holds.
 const maskedLengths = 64
 
-// environmentHandles collects the handles that the rows of the call are held to: the environment of its reach, and every other environment that the hub knows for the call: the ones
-// the reach lets the caller read, and the ones the history told of, with a horizon or with a usage. It is nil when the call knows none, so that a call of a history of no
-// environment pays nothing for it.
+// environmentHandles collects the handles that the rows of the call are held to: the environments of its reach, and every other environment that the hub knows for the call: the
+// ones the history told of, with a horizon or with a usage. It is nil when the call knows none, so that a call of a history of no environment pays nothing for it.
 func (c *call) environmentHandles() *environmentHandles {
-	h := &environmentHandles{own: string(c.reach.Environment), quoted: nil, others: nil, lengths: 0, long: false, shortest: 0, longest: 0}
-	h.note(h.own)
-	for _, population := range c.reach.Allow {
-		h.know(string(population.Environment))
+	h := &environmentHandles{own: nil, others: nil, lengths: 0, long: false, shortest: 0, longest: 0}
+	for _, population := range c.reach.Allow() {
+		h.read(string(population.Environment))
 	}
 	for _, horizon := range c.horizons {
 		h.know(string(horizon.Environment))
@@ -1027,9 +1031,18 @@ func (c *call) environmentHandles() *environmentHandles {
 	return h
 }
 
-// know takes the handle of an environment into the others, unless it is empty or the handle of the call's own environment.
+// read takes the handle of an environment the call reads into the own handles, unless it is empty or already one.
+func (h *environmentHandles) read(handle string) {
+	if handle == "" || slices.ContainsFunc(h.own, func(own ownHandle) bool { return own.handle == handle }) {
+		return
+	}
+	h.own = append(h.own, ownHandle{handle: handle, quoted: nil})
+	h.note(handle)
+}
+
+// know takes the handle of an environment into the others, unless it is empty or the handle of an environment the call reads.
 func (h *environmentHandles) know(handle string) {
-	if handle == "" || handle == h.own {
+	if handle == "" || slices.ContainsFunc(h.own, func(own ownHandle) bool { return own.handle == handle }) {
 		return
 	}
 	if h.others == nil {
@@ -1064,9 +1077,9 @@ func (h *environmentHandles) candidate(n int) bool {
 	return h.long
 }
 
-// classOf says whether a text is the handle of the environment of the call, or the handle of another, or none.
+// classOf says whether a text is the handle of an environment the call reads, or the handle of another, or none.
 func (h *environmentHandles) classOf(text []byte) handleClass {
-	if h.own != "" && string(text) == h.own {
+	if h.own != nil && h.ownOf(text) != nil {
 		return isOwnHandle
 	}
 	if h.others != nil {
@@ -1077,8 +1090,18 @@ func (h *environmentHandles) classOf(text []byte) handleClass {
 	return isNoHandle
 }
 
-// checkString holds a string of the rows to what a window may be told of an environment. It writes the connection in place of the handle of the environment of the call, and the
-// empty text in place of the handle of another environment, and reports that it did.
+// ownOf returns the handle of an environment the call reads that a text is, and nil for any other text. It allocates nothing.
+func (h *environmentHandles) ownOf(text []byte) *ownHandle {
+	for i := range h.own {
+		if string(text) == h.own[i].handle {
+			return &h.own[i]
+		}
+	}
+	return nil
+}
+
+// checkString holds a string of the rows to what a window may be told of an environment. It writes the connection in place of the handle of an environment the call reads, and
+// the empty text in place of the handle of another environment, and reports that it did.
 func (t *translation) checkString(q quoted) (bool, error) {
 	h := t.handles
 	length := q.end - q.start - len(`""`)
@@ -1097,13 +1120,14 @@ func (t *translation) checkString(q quoted) (bool, error) {
 		return true, nil
 	case isOwnHandle:
 	}
-	if h.quoted == nil {
-		entry, connectionErr := t.call.connectionFor(t.call.populationOfEnvironment(t.call.reach.Environment))
+	own := h.ownOf(text)
+	if own.quoted == nil {
+		entry, connectionErr := t.call.connectionFor(t.call.populationOfEnvironment(graphhistory.Environment(own.handle)))
 		if connectionErr != nil {
 			return false, connectionErr
 		}
-		h.quoted = entry.quoted
+		own.quoted = entry.quoted
 	}
-	t.out = append(t.out, h.quoted...)
+	t.out = append(t.out, own.quoted...)
 	return true, nil
 }

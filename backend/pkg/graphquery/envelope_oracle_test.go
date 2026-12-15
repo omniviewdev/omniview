@@ -7,10 +7,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -178,23 +180,27 @@ func oracleEncode(value any) (json.RawMessage, error) {
 // translationEnvironment is the handle of the environment that the envelopes of these tests name: a connection of one plugin reaches it.
 const translationEnvironment = "env-ref-1"
 
+// translationReach is what a window reads of the connection c1 of the plugin kubernetes, which observes the types that the envelopes of these tests name in the environment of
+// theirs. It is made once: a call of the translation holds it, and the allocations of the translation are the call's.
+//
+//nolint:gochecknoglobals // A value computed once, which the tests only read.
+var translationReach = sync.OnceValue(func() access.Reach {
+	return reachOfTypes(translationEnvironment, "nodes", "pods", "replicasets", "deployments", "k", "po")
+})
+
 // translationCall is the call that translates an envelope of the environment, and the connection that the old translation named a reference through. Both name the environment as c1,
 // and refuse every other as one the connection no longer reaches.
 func translationCall() (*call, func(graphhistory.Ref) (string, error)) {
-	locate := func(ref graphhistory.Ref) (Location, bool) {
-		if ref.Environment != translationEnvironment {
-			return Location{}, false
-		}
-		return Location{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: resourcev2.ResourceReference{}}, true
-	}
+	reach := translationReach()
 	connection := func(ref graphhistory.Ref) (string, error) {
-		location, found := locate(ref)
+		// What the translation that was replaced named a reference by was its type in its environment, whatever its scope and its name.
+		location, found := reach.Locate(graphhistory.Ref{Environment: ref.Environment, Type: ref.Type, Scope: "", Name: ""})
 		if !found {
 			return "", resourcev2.NewError("RESET_REQUIRED", "The connection changed while the history was read.")
 		}
 		return location.Route.Connection, nil
 	}
-	return &call{reach: Reach{Locate: locate}}, connection
+	return &call{reach: reach}, connection
 }
 
 // breaksTheNameRule reports whether an object of the document that the translation reads (the envelope, its graph and its meta, their nodes, edges and populations, and the
@@ -325,6 +331,10 @@ func requireSameTranslation(t testing.TB, raw []byte) {
 		return
 	}
 	if wantErr == nil {
+		if resourcev2.ErrorCode(err) == "RESET_REQUIRED" {
+			// The locator of the reach names no resource of a scope that is not a scope key, which the one that was replaced was never asked about.
+			return
+		}
 		require.True(t, breaksTheNameRule(raw), "the translation refused %q, which the one it replaced wrote as %q: %v", shown, want, err)
 	}
 }
@@ -425,7 +435,13 @@ func translationWords() []string {
 		`{"a":tru}`, `{"a":"\x"}`, `{"a":"\u12"}`, `{"a":[1,2,]}`, `{"a":1.5e}`, "\ufeff{}",
 	}
 	for _, inside := range []string{`"graph"`, `"meta"`, `"rows"`, `"columns"`, `"nodes"`, `"edges"`, `"ref"`, `"src_ref"`, `"unobserved"`} {
-		for _, value := range []string{`null`, `0`, `-1.5e3`, `"s"`, `true`, `[]`, `{}`, `[{}]`, `[null]`, `[0]`, `{"a":1}`, `[` + ref + `]`, ref} {
+		// A cell of the rows that holds the handle of an environment the call reads says its connection, which the translation that was replaced never did: the rows of these
+		// words name the other environment, whose handle the call knows nothing of.
+		named := ref
+		if inside == `"rows"` {
+			named = other
+		}
+		for _, value := range []string{`null`, `0`, `-1.5e3`, `"s"`, `true`, `[]`, `{}`, `[{}]`, `[null]`, `[0]`, `{"a":1}`, `[` + named + `]`, named} {
 			documents = append(documents,
 				`{`+inside+`:`+value+`}`,
 				`{"graph":{`+inside+`:`+value+`}}`,

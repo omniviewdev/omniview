@@ -8,7 +8,7 @@ const reference: ResourceReference = { address: { provider: 'acme', authority: '
 const versions: GraphHistoryVersions = {
   versions: [],
   next: '',
-  coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false },
+  coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false, skipped: [] },
   truncation: { truncated: false, causes: [] },
 };
 

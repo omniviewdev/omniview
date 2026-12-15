@@ -37,7 +37,8 @@ const (
 	// MaxText is the longest plugin, connection, type or relationship a request names.
 	MaxText = graphhistory.MaxNameBytes
 	// MaxCursorBytes is the longest cursor a window is given or gives back: the longest cursor of the seam, sealed by the hub (the nonce and the tag are added to it) and
-	// written in base 64 without padding. It is the one bound of the hub that is not the seam's own.
+	// written in base 64 without padding. It is the one bound of the hub that is not the seam's own. The cursor of a read that spans environments begins with the tag of its
+	// environment, which is [tagChars] characters more; the bound holds for the sealed cursor that follows it.
 	MaxCursorBytes = ((sealedNonceBytes+graphhistory.MaxCursorBytes+sealedTagBytes)*bitsPerByte + bitsPerCharacter - 1) / bitsPerCharacter
 )
 

@@ -200,10 +200,9 @@ func TestTheCountKeepsNothingForAPrincipalThatRunsNoCall(t *testing.T) {
 	require.Empty(t, calls.running)
 }
 
-func TestAnAgentWithNoPolicyReadsNothing(t *testing.T) {
-	permit, err := ruleOf(invocation.KindAgent, "", nil)
-	require.NoError(t, err)
-	require.Empty(t, permitted(permit))
+func TestAnAgentWithNoPolicyIsDenied(t *testing.T) {
+	_, err := ruleOf(invocation.KindAgent, "", nil)
+	require.ErrorIs(t, err, ErrDenied)
 }
 
 // A kind has a limit on the calls it runs at once, or none, and the limits are the table of the decision: a window keeps

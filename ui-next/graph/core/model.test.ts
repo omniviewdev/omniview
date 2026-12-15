@@ -1067,7 +1067,7 @@ describe('the History view', () => {
     expect(made.model.getSnapshot().history.selected?.entry).toMatchObject({ kind: 'removal', last });
     expect(read?.request).toEqual({ target: { pluginID: PLUGIN, route: { connection: 'north' }, reference: { address: CENTRE, incarnation: 'removed-uid' } }, limit: 50, cursor: '' });
     const run = actionRun('widget.remove');
-    read?.resolve({ runs: [run], next: '' });
+    read?.resolve({ runs: [run], next: '', skipped: [] });
     await settle();
 
     expect(made.model.getSnapshot().history.actions).toMatchObject({ kind: 'ready', runs: [run] });
@@ -1087,9 +1087,9 @@ describe('the History view', () => {
     const newest = made.host.calls.actionRuns[1];
     expect(newest?.request.target.reference?.incarnation).toBe('old-uid');
     const run = actionRun('widget.remove');
-    newest?.resolve({ runs: [run], next: '' });
+    newest?.resolve({ runs: [run], next: '', skipped: [] });
     await settle();
-    stale?.resolve({ runs: [actionRun('widget.update')], next: '' });
+    stale?.resolve({ runs: [actionRun('widget.update')], next: '', skipped: [] });
     await settle();
 
     made.model.selectVersion(`v:${old.from}`);

@@ -40,10 +40,29 @@ type Observation struct {
 	Provider string
 	// Types lists the types the connection observes now, one entry for each type.
 	Types []Observed
-	// Unobserved lists the types of the connection's plan that it does not observe now: they are told as ones to ask
-	// about again, where a type that is in neither list was never recorded.
-	Unobserved []string
+	// Unobserved lists the types of the connection's plan that it does not observe now, each with why: they are told as
+	// ones to ask about again, where a type that is in neither list was never recorded.
+	Unobserved []Unobserved
 }
+
+// Unobserved is a type of a connection's plan that the connection does not observe now, and why.
+type Unobserved struct {
+	Type   string
+	Reason TypeReason
+}
+
+// TypeReason says why a type of a connection's plan is not observed now. It tells a type that nobody reads for the connection
+// apart from one that the connection cannot list.
+type TypeReason string
+
+const (
+	// Pending says that the type is not read yet or not just now: its listing is not taken, it is tried again after an
+	// interruption, it was listed in part, or its connection stopped.
+	Pending TypeReason = "pending"
+	// Refused says that the provider answered the request to read the type with FORBIDDEN or UNAUTHORIZED: the connection
+	// cannot list it, and the host does not try again until the connection is planned again.
+	Refused TypeReason = "refused"
+)
 
 // Observed is a type a connection observes now.
 type Observed struct {
@@ -56,7 +75,8 @@ type Observed struct {
 	Scopes []string
 }
 
-// AgentPolicy is the relay's policy for the connections an agent may read. The relay's authority implements it.
+// AgentPolicy is the policy for the connections an agent may read. The host gives the policy none yet, so an agent reads nothing: the checks the relay makes of an agent's
+// call (the session, the bound call, the tool and the preset gates) are not what a port that names a plugin and a connection can say.
 type AgentPolicy interface {
 	// Reads says whether an agent may read the connection: the plugin is allowed and so is the connection.
 	Reads(plugin, connection string) bool
@@ -72,17 +92,25 @@ type Windows interface {
 // Policy says what a caller may read. It holds no state of its own: what is open and what is observed is the sources'.
 // It is safe for use by many goroutines when its ports are.
 type Policy struct {
-	sources Sources
-	agents  AgentPolicy
-	windows Windows
+	sources   Sources
+	agents    AgentPolicy
+	windows   Windows
+	recording func(plugin, connection string) bool
 }
 
 // Option sets a port of a [Policy] that it can do without.
 type Option func(*Policy)
 
-// WithAgents sets the policy for agents. Without it an agent reads nothing.
+// WithAgents sets the policy for agents. Without it an agent reads nothing, and [Policy.Admits] and [Policy.Reach] answer [ErrDenied] for one.
 func WithAgents(agents AgentPolicy) Option {
 	return func(p *Policy) { p.agents = agents }
+}
+
+// WithRecording sets the person's switch of the recording of a connection. A connection it says is not recorded is listed as [NotObserved] and the host is not asked about
+// it, so that what the history still holds of it until what records it has stopped is read by no call, whether the call names the connection or not. Without it every
+// connection is recorded.
+func WithRecording(recording func(plugin, connection string) bool) Option {
+	return func(p *Policy) { p.recording = recording }
 }
 
 // WithWindows sets the transport that authenticates windows. Without it no call is an authenticated window.
@@ -92,11 +120,18 @@ func WithWindows(windows Windows) Option {
 
 // New returns the policy over the connections of sources.
 func New(sources Sources, options ...Option) *Policy {
-	policy := &Policy{sources: sources, agents: nil, windows: nil}
+	policy := &Policy{sources: sources, agents: nil, windows: nil, recording: nil}
 	for _, option := range options {
 		option(policy)
 	}
 	return policy
+}
+
+// Admits says whether the kind of a caller reads any graph, and answers [ErrDenied] for one that reads none: a kind that has no rule, and an agent while the host gave the
+// policy no policy for agents. It asks the host nothing and names no connection, so a call is refused for its kind before anything is done for it.
+func (p *Policy) Admits(caller invocation.Principal) error {
+	_, err := ruleOf(caller.Kind(), caller.Plugin(), p.agents)
+	return err
 }
 
 // AuthenticatedWindow returns the principal of the window a call comes from when the transport authenticated it: a

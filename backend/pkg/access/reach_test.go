@@ -16,6 +16,7 @@ import (
 
 func TestEachKindReadsWhatItsRuleAllowsAndNoMore(t *testing.T) {
 	reading, idle := access.Reads, access.NeverRecorded
+	jobs := []access.Unobserved{{Type: "jobs", Reason: access.Pending}}
 	cluster1 := []graphhistory.Population{population("env-1", "nodes"), population("env-1", "pods")}
 	everything := append(append([]graphhistory.Population(nil), cluster1...), population("env-2", "deployments"))
 	for _, tc := range []struct {
@@ -26,17 +27,17 @@ func TestEachKindReadsWhatItsRuleAllowsAndNoMore(t *testing.T) {
 	}{
 		{"host", host(), []access.Connection{
 			{Key: key("p1", "a"), Reason: reading}, {Key: key("p1", "b"), Reason: reading},
-			{Key: key("p1", "idle"), Reason: idle}, {Key: key("p2", "c"), Reason: reading},
+			{Key: key("p1", "idle"), Reason: idle, Unobserved: jobs}, {Key: key("p2", "c"), Reason: reading},
 		}, everything},
 		{"window", window(), []access.Connection{
 			{Key: key("p1", "a"), Reason: reading}, {Key: key("p1", "b"), Reason: reading},
-			{Key: key("p1", "idle"), Reason: idle}, {Key: key("p2", "c"), Reason: reading},
+			{Key: key("p1", "idle"), Reason: idle, Unobserved: jobs}, {Key: key("p2", "c"), Reason: reading},
 		}, everything},
 		{"plugin-ui of p1", pluginUI("p1"), []access.Connection{
-			{Key: key("p1", "a"), Reason: reading}, {Key: key("p1", "b"), Reason: reading}, {Key: key("p1", "idle"), Reason: idle},
+			{Key: key("p1", "a"), Reason: reading}, {Key: key("p1", "b"), Reason: reading}, {Key: key("p1", "idle"), Reason: idle, Unobserved: jobs},
 		}, cluster1},
 		{"plugin p1", plugin("p1"), []access.Connection{
-			{Key: key("p1", "a"), Reason: reading}, {Key: key("p1", "b"), Reason: reading}, {Key: key("p1", "idle"), Reason: idle},
+			{Key: key("p1", "a"), Reason: reading}, {Key: key("p1", "b"), Reason: reading}, {Key: key("p1", "idle"), Reason: idle, Unobserved: jobs},
 		}, cluster1},
 		{"plugin p2", plugin("p2"), []access.Connection{{Key: key("p2", "c"), Reason: reading}},
 			[]graphhistory.Population{population("env-2", "deployments")}},
@@ -111,16 +112,15 @@ func TestAPluginThatHasNoNameAndAnAgentWithNoPolicyReadNothing(t *testing.T) {
 		{Key: key("p1", "a"), Reason: access.NotPermitted}, {Key: key("", "a"), Reason: access.NotPermitted},
 	}, reach.Connections())
 
-	reach, err = access.New(estate()).Reach(t.Context(), agent(), nil)
-	require.NoError(t, err)
-	require.Empty(t, reach.Connections(), "a policy that was given no agent policy lets an agent read nothing")
-	require.Empty(t, reach.Allow())
-	reach, err = access.New(estate()).Reach(t.Context(), agent(), targets(key("p1", "a")))
-	require.NoError(t, err)
-	require.Equal(t, []access.Connection{{Key: key("p1", "a"), Reason: access.NotPermitted}}, reach.Connections())
+	for _, named := range [][]invocation.Target{nil, targets(key("p1", "a"))} {
+		_, err = access.New(estate()).Reach(t.Context(), agent(), named)
+		require.ErrorIs(t, err, access.ErrDenied, "a policy that was given no agent policy lets an agent read nothing, and refuses it")
+		require.ErrorIs(t, access.New(estate()).Admits(agent()), access.ErrDenied)
+	}
 }
 
 func TestAConnectionThatReadsNothingSaysWhy(t *testing.T) {
+	jobs := []access.Unobserved{{Type: "jobs", Reason: access.Pending}}
 	reach, err := access.New(estate()).Reach(t.Context(), window(), []invocation.Target{
 		target("p1", "gone"),
 		target("p1", "idle"),
@@ -133,9 +133,9 @@ func TestAConnectionThatReadsNothingSaysWhy(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []access.Connection{
 		{Key: key("p1", "gone"), Reason: access.NotConnected},
-		{Key: key("p1", "idle"), Reason: access.NeverRecorded},
-		{Key: key("p1", "idle"), Reason: access.NotObserved},
-		{Key: key("p1", "idle"), Reason: access.NeverRecorded},
+		{Key: key("p1", "idle"), Reason: access.NeverRecorded, Unobserved: jobs},
+		{Key: key("p1", "idle"), Reason: access.NotObserved, Unobserved: jobs},
+		{Key: key("p1", "idle"), Reason: access.NeverRecorded, Unobserved: jobs},
 		{Key: key("p1", "a"), Reason: access.NeverRecorded},
 		{Key: key("p1", "a"), Reason: access.Reads},
 	}, reach.Connections(), "a type of the plan that is not observed now is one to ask again, and any other was never recorded")
@@ -151,8 +151,8 @@ func TestATargetNarrowsAConnectionToOneType(t *testing.T) {
 	require.True(t, located)
 	_, located = reach.Locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "", Name: "p"})
 	require.False(t, located, "a type the target left out is not named")
-	_, found := reach.Ref("p1", resourcev2.AccessRoute{Connection: "a"}, reference("pods", "p", nil))
-	require.False(t, found, "nor is a root of that type")
+	_, why := reach.Ref("p1", resourcev2.AccessRoute{Connection: "a"}, reference("pods", "p", nil))
+	require.Equal(t, access.NeverRecorded, why, "nor is a root of that type")
 }
 
 func TestTwoConnectionsToOneClusterAreOneCopyOfEachResource(t *testing.T) {
@@ -237,24 +237,55 @@ func TestARootIsNamedThroughTheConnectionThatObservesItsTypeAndScope(t *testing.
 	require.NoError(t, err)
 	shop := []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "shop"}}
 
-	ref, found := reach.Ref("p1", resourcev2.AccessRoute{Connection: "member"}, reference("pods", "web", shop))
-	require.True(t, found)
+	ref, why := reach.Ref("p1", resourcev2.AccessRoute{Connection: "member"}, reference("pods", "web", shop))
+	require.Equal(t, access.Reads, why)
 	require.Equal(t, graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "namespace=shop", Name: "web"}, ref)
 
 	for name, tc := range map[string]struct {
 		connection string
 		root       resourcev2.ResourceReference
+		why        access.Reason
 	}{
-		"a scope the connection did not list":  {"member", reference("pods", "web", []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "ops"}})},
-		"a type it does not observe":           {"member", reference("nodes", "n", nil)},
-		"another connection of the call":       {"a", reference("pods", "web", shop)},
-		"a connection that is not in the call": {"b", reference("nodes", "n", nil)},
+		"a scope the connection did not list": {
+			"member", reference("pods", "web", []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "ops"}}), access.Unlisted,
+		},
+		"a type it does not observe":           {"member", reference("nodes", "n", nil), access.NeverRecorded},
+		"another connection of the call":       {"a", reference("pods", "web", shop), access.NeverRecorded},
+		"a connection that is not in the call": {"b", reference("nodes", "n", nil), access.NotPermitted},
 	} {
-		_, found = reach.Ref("p1", resourcev2.AccessRoute{Connection: tc.connection}, tc.root)
-		require.False(t, found, name)
+		_, why = reach.Ref("p1", resourcev2.AccessRoute{Connection: tc.connection}, tc.root)
+		require.Equal(t, tc.why, why, name)
 	}
-	_, found = reach.Ref("p2", resourcev2.AccessRoute{Connection: "member"}, reference("pods", "web", shop))
-	require.False(t, found, "a plugin names a connection with the connection")
+	_, why = reach.Ref("p2", resourcev2.AccessRoute{Connection: "member"}, reference("pods", "web", shop))
+	require.Equal(t, access.NotPermitted, why, "a plugin names a connection with the connection")
+}
+
+// A root says why it cannot be named: the connection that is not read gives its own reason, and of a type it plans and does not observe now it says to ask again.
+func TestARootThatCannotBeNamedSaysWhy(t *testing.T) {
+	idle := accesstest.Observing("p1", "idle", "env-1")
+	idle.Unobserved = []access.Unobserved{{Type: "jobs", Reason: access.Refused}}
+	reading := accesstest.Observing("p1", "reading", "env-1", "pods")
+	reading.Unobserved = []access.Unobserved{{Type: "jobs", Reason: access.Pending}}
+	reach, err := access.New(accesstest.NewSources(idle, reading)).Reach(
+		t.Context(), window(), targets(key("p1", "idle"), key("p1", "reading"), key("p1", "gone")))
+	require.NoError(t, err)
+
+	for name, tc := range map[string]struct {
+		connection string
+		typ        string
+		why        access.Reason
+	}{
+		"a type of the plan of a connection that reads nothing": {"idle", "jobs", access.NotObserved},
+		"another type of a connection that reads nothing":       {"idle", "pods", access.NeverRecorded},
+		"a type of the plan of a connection that reads":         {"reading", "jobs", access.NotObserved},
+		"another type of a connection that reads":               {"reading", "secrets", access.NeverRecorded},
+		"a connection that is not open":                         {"gone", "pods", access.NotConnected},
+	} {
+		_, why := reach.Ref("p1", resourcev2.AccessRoute{Connection: tc.connection}, reference(tc.typ, "x", nil))
+		require.Equal(t, tc.why, why, name)
+	}
+	require.Equal(t, []access.Unobserved{{Type: "jobs", Reason: access.Refused}}, reach.Connections()[0].Unobserved, "and why the type is not read is told with the connection")
+	require.Equal(t, []access.Unobserved{{Type: "jobs", Reason: access.Pending}}, reach.Connections()[1].Unobserved)
 }
 
 func TestAReachThatNamedNoConnectionThatReadsNamesNoResource(t *testing.T) {
@@ -264,8 +295,8 @@ func TestAReachThatNamedNoConnectionThatReadsNamesNoResource(t *testing.T) {
 	require.Empty(t, reach.Allow())
 	_, found := reach.Locate(graphhistory.Ref{Environment: "env-2", Type: "deployments", Scope: "", Name: "d"})
 	require.False(t, found)
-	_, found = reach.Ref("p2", resourcev2.AccessRoute{Connection: "c"}, reference("deployments", "d", nil))
-	require.False(t, found)
+	_, why := reach.Ref("p2", resourcev2.AccessRoute{Connection: "c"}, reference("deployments", "d", nil))
+	require.Equal(t, access.NotPermitted, why)
 	var nothing access.Reach
 	require.Empty(t, nothing.Allow())
 	require.Empty(t, nothing.Connections())

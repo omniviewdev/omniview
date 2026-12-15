@@ -15,12 +15,14 @@
 //	host                 every connection the host has open
 //	window               the same: a person at a window of the host reads any recorded connection
 //	plugin-ui, plugin    the connections of the caller's own plugin
-//	agent                the connections the relay's policy allows ([AgentPolicy])
+//	agent                the connections the policy for agents allows ([AgentPolicy], [WithAgents]), and nothing while the host gave none: [ErrDenied]
 //	automation, other    nothing: [Policy.Reach] answers [ErrDenied]
 //
 // A connection that a named target points to and the rules refuse is listed as [NotPermitted], and the host is not asked
 // about it. A list of connections that the call did not name holds only connections the rules allow, so a caller never
 // learns of a connection it did not name and may not read.
+//
+// A connection the person does not record ([WithRecording]) is listed as [NotObserved] and the host is not asked about it, whether the call names it or expands to it.
 //
 // # Bounds
 //

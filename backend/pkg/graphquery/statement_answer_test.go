@@ -3,7 +3,6 @@ package graphquery
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -78,11 +78,42 @@ type answerRig struct {
 	ctx       context.Context
 	principal invocation.Principal
 	broken    *brokenRules
-	located   int
 	// history is the scripted history, which a test may tell more environments of.
 	history *scriptedAnswer
-	// reached are the environments of populations that the reach lets the caller read besides the one it reads through.
+	// reached are the environments that connections of the call, other than the one it reads through, observe the pods of: the connection c2 observes the first, c3 the second.
 	reached []graphhistory.Environment
+}
+
+// answerSources is what the host has open for an answer rig: the connection c1 observes the pods and the nodes of the environment answerOwn, and the connections that the
+// test makes it reach observe the pods of another environment each.
+type answerSources struct{ rig *answerRig }
+
+func (s answerSources) Connected() []access.Key {
+	keys := []access.Key{{Plugin: "kubernetes", Connection: "c1"}}
+	for i := range s.rig.reached {
+		keys = append(keys, access.Key{Plugin: "kubernetes", Connection: "c" + strconv.Itoa(i+2)})
+	}
+	return keys
+}
+
+func (s answerSources) Observe(_ context.Context, plugin, connection string) (access.Observation, error) {
+	if plugin != "kubernetes" {
+		return access.Observation{}, access.ErrNotConnected
+	}
+	observed := func(environment graphhistory.Environment, types ...string) []access.Observed {
+		listed := make([]access.Observed, len(types))
+		for i, typ := range types {
+			listed[i] = access.Observed{Type: typ, Authority: "authority:" + connection, Environment: environment, Scopes: []string{""}}
+		}
+		return listed
+	}
+	if connection == "c1" {
+		return access.Observation{Provider: "kubernetes", Types: observed(answerOwn, "nodes", "pods"), Unobserved: nil}, nil
+	}
+	if index, err := strconv.Atoi(strings.TrimPrefix(connection, "c")); err == nil && index >= 2 && index-2 < len(s.rig.reached) {
+		return access.Observation{Provider: "kubernetes", Types: observed(s.rig.reached[index-2], "pods"), Unobserved: nil}, nil
+	}
+	return access.Observation{}, access.ErrNotConnected
 }
 
 // newAnswerRig makes a hub that reaches the pods of the environment answerOwn through the connection c1, over a history that holds the environments, and answers a statement with
@@ -90,25 +121,8 @@ type answerRig struct {
 func newAnswerRig(t testing.TB, result graphhistory.StatementResult, environments ...graphhistory.Environment) *answerRig {
 	t.Helper()
 	rig := &answerRig{broken: &brokenRules{}, history: &scriptedAnswer{Reader: nil, result: result, environments: environments, capped: nil}}
-	allow := []graphhistory.Population{{Environment: answerOwn, Type: "pods", Scope: ""}, {Environment: answerOwn, Type: "nodes", Scope: ""}}
-	reach := func(context.Context, invocation.Principal, Target) (Reach, error) {
-		allowed := slices.Clone(allow)
-		for _, environment := range rig.reached {
-			allowed = append(allowed, graphhistory.Population{Environment: environment, Type: "pods", Scope: ""})
-		}
-		return Reach{
-			Environment: answerOwn, Allow: allowed,
-			Locate: func(ref graphhistory.Ref) (Location, bool) {
-				rig.located++
-				if ref.Environment != answerOwn {
-					return Location{}, false
-				}
-				return Location{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: resourcev2.ResourceReference{}}, true
-			},
-		}, nil
-	}
 	rig.hub = New(Config{
-		Reader: rig.history, Reach: reach, Admit: func(context.Context, string, Location) error { return nil },
+		Reader: rig.history, Policy: access.New(answerSources{rig: rig}), Admit: func(context.Context, string, access.Location) error { return nil },
 		Gate: openGate{}, Depth: func() int { return 2 }, Report: rig.broken,
 	})
 	scope := invocation.NewScope(invocation.KindWindow)
@@ -120,9 +134,13 @@ func newAnswerRig(t testing.TB, result graphhistory.StatementResult, environment
 }
 
 func (r *answerRig) statement(maxRows int) (StatementResult, error) {
+	var opts []Option
+	for i := range r.reached {
+		opts = append(opts, WithTargets(invocation.Target{Provider: "kubernetes", Connection: "c" + strconv.Itoa(i+2), ResourceType: "", Object: "", Action: "", Scope: nil}))
+	}
 	return r.hub.Statement(r.ctx, r.principal, StatementRequest{
 		Target: Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: nil}, Text: "MATCH (n) RETURN n", MaxRows: maxRows,
-	})
+	}, opts...)
 }
 
 // answerOf is an answer of rows of one column of any kind, and no graph.
@@ -178,15 +196,27 @@ func TestARowThatHoldsTheEnvironmentOfTheCallIsAnsweredWithItsConnection(t *test
 	}
 }
 
+// A cell that holds the handle of an environment that a connection of the call observes says that connection, as the handle of the environment of the connection the call is
+// about does: every environment the caller reads is named in its terms, whichever connection the call reaches it through.
+func TestARowThatHoldsAnEnvironmentOfAnotherConnectionOfTheCallSaysThatConnection(t *testing.T) {
+	rig := newAnswerRig(t, scriptedStatementOf(`[[{"string":"`+string(answerOwn)+`"}],[{"string":"`+string(answerOther)+`"}]]`, 2), answerOwn, answerOther)
+	rig.reached = []graphhistory.Environment{answerOther}
+
+	result, err := rig.statement(0)
+
+	require.NoError(t, err)
+	assert.Equal(t, []any{[]any{map[string]any{"string": "c1"}}, []any{map[string]any{"string": "c2"}}}, rowsOf(t, result))
+	assert.NotContains(t, string(result.Envelope), string(answerOther), "a window is shown no handle")
+}
+
 // A cell that holds the handle of another environment that the hub knows is answered with the empty text, and the call is answered: a refusal would tell a window that wrote a
-// handle into its statement, as a literal, that the handle was one. The hub knows an environment from the horizons the history tells of, from the usage it tells of an environment
-// that holds nothing yet, and from the populations the reach lets the caller read.
+// handle into its statement, as a literal, that the handle was one. The hub knows an environment from the horizons the history tells of, and from the usage it tells of an
+// environment that holds nothing yet.
 func TestARowThatHoldsAnotherEnvironmentTheHubKnowsIsAnsweredWithTheEmptyText(t *testing.T) {
 	handle := string(answerOther)
 	knowings := map[string]func(rig *answerRig){
-		"a horizon":                           func(rig *answerRig) { rig.history.environments = []graphhistory.Environment{answerOwn, answerOther} },
-		"a usage and no horizon":              func(rig *answerRig) { rig.history.capped = []graphhistory.Environment{answerOther} },
-		"a population the reach lets it read": func(rig *answerRig) { rig.reached = []graphhistory.Environment{answerOther} },
+		"a horizon":              func(rig *answerRig) { rig.history.environments = []graphhistory.Environment{answerOwn, answerOther} },
+		"a usage and no horizon": func(rig *answerRig) { rig.history.capped = []graphhistory.Environment{answerOther} },
 		"a usage while the call's own is cleared": func(rig *answerRig) {
 			rig.history.environments, rig.history.capped = nil, []graphhistory.Environment{answerOther}
 		},
@@ -420,9 +450,12 @@ func TestTheReachIsAskedOnceForEachTypeOfEachEnvironmentOfAnAnswer(t *testing.T)
 	rig := newAnswerRig(t, result, answerOwn)
 
 	answer, err := rig.statement(0)
+	asked := &call{reach: reachOfTypes(answerOwn, "nodes", "pods")}
+	_, translateErr := asked.envelopeOf(result.Envelope)
 
 	require.NoError(t, err)
-	assert.Equal(t, 2, rig.located, "the pods and the nodes of the environment are 802 references and two types")
+	require.NoError(t, translateErr)
+	assert.Len(t, asked.connections, 2, "the pods and the nodes of the environment are 802 references and two types")
 	assert.NotContains(t, string(answer.Envelope), string(answerOwn))
 	assert.Equal(t, 802, strings.Count(string(answer.Envelope), `"connection":"c1"`), "every reference names the connection: 400 nodes, 400 ends of 200 edges and 2 populations")
 }
@@ -491,12 +524,8 @@ func TestAStatementAllocatesALittleMoreThanTheReadOfTheHistory(t *testing.T) {
 	require.NoError(t, err)
 	hub := New(Config{
 		Reader: fixedInfo{Reader: reference, info: info},
-		Reach: func(context.Context, invocation.Principal, Target) (Reach, error) {
-			return Reach{Environment: environment, Allow: allow, Locate: func(graphhistory.Ref) (Location, bool) {
-				return Location{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: resourcev2.ResourceReference{}}, true
-			}}, nil
-		},
-		Admit: func(context.Context, string, Location) error { return nil }, Gate: openGate{}, Depth: func() int { return 2 }, Report: &brokenRules{},
+		Policy: access.New(&fixture{env: environment, allow: allow}),
+		Admit:  func(context.Context, string, access.Location) error { return nil }, Gate: openGate{}, Depth: func() int { return 2 }, Report: &brokenRules{},
 	})
 	scope := invocation.NewScope(invocation.KindWindow)
 	call, err := invocation.NewBoundary(nil).Admit(scope.Context(ctx), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})

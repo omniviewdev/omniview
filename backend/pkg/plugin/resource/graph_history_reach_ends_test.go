@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -43,25 +45,31 @@ func TestGraphHistoryAConnectionThatWasObservingReadsNothingOnceItIsStoppedOrCan
 }
 
 func TestGraphHistoryTheEnvironmentOfAReadIsTheOneOfTheKindItIsAbout(t *testing.T) {
-	observed := []ingestReached{
-		{typ: "nodes", environment: "env-2", units: []string{""}},
-		{typ: "pods", environment: "env-1", units: []string{""}},
+	scopes := []string{""}
+	sources := accesstest.NewSources(accesstest.Connection{
+		Key: access.Key{Plugin: "p1", Connection: reachFull}, Provider: "p1", Unobserved: nil,
+		Observed: []access.Observed{
+			{Type: "nodes", Authority: "authority:" + reachFull, Environment: "env-2", Scopes: scopes},
+			{Type: "pods", Authority: "authority:" + reachFull, Environment: "env-1", Scopes: scopes},
+		},
+	})
+	reach, err := access.New(sources).Reach(testInvocationContext(), ingestWindow(), ingestNamed(reachFull))
+	require.NoError(t, err)
+	about := func(typ string) resourcev2.ResourceReference {
+		reference := *reachPod(reachFull, "x-1").Reference
+		reference.Address.Type = typ
+		return reference
 	}
-	about := func(typ string) graphquery.Target {
-		target := reachPod(reachFull, "x-1")
-		target.Reference.Address.Type = typ
-		return target
-	}
+	route := resourcev2.AccessRoute{Connection: reachFull}
 
-	environment, found := reachEnvironment(observed, about("pods"))
-	assert.True(t, found)
-	assert.Equal(t, graphhistory.Environment("env-1"), environment, "a read about a pod is in the environment of the pods")
-	environment, found = reachEnvironment(observed, about("nodes"))
-	assert.True(t, found)
-	assert.Equal(t, graphhistory.Environment("env-2"), environment, "and one about a node in the environment of the nodes")
-	_, found = reachEnvironment(observed, about("secrets"))
-	assert.False(t, found, "and a read about a kind that is not observed has none")
-	environment, found = reachEnvironment(observed, reachTarget(reachFull))
-	assert.True(t, found)
-	assert.Equal(t, graphhistory.Environment("env-2"), environment, "a read about no resource is in the environment of the first kind observed")
+	ref, why := reach.Ref("p1", route, about("pods"))
+	assert.Equal(t, access.Reads, why)
+	assert.Equal(t, graphhistory.Environment("env-1"), ref.Environment, "a read about a pod is in the environment of the pods")
+	ref, why = reach.Ref("p1", route, about("nodes"))
+	assert.Equal(t, access.Reads, why)
+	assert.Equal(t, graphhistory.Environment("env-2"), ref.Environment, "and one about a node in the environment of the nodes")
+	_, why = reach.Ref("p1", route, about("secrets"))
+	assert.Equal(t, access.NeverRecorded, why, "and a read about a kind that is not observed has none")
+	assert.ElementsMatch(t, []graphhistory.Population{{Environment: "env-2", Type: "nodes", Scope: ""}, {Environment: "env-1", Type: "pods", Scope: ""}}, reach.Allow(),
+		"a read about the connection alone reads the kinds it observes in each of their environments")
 }

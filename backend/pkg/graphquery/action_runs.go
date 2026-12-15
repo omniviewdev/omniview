@@ -4,6 +4,7 @@ import (
 	"context"
 	"hash"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -26,19 +27,19 @@ const (
 // ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first. The caller may read the resource, and the incarnation is
 // required. A run that was recorded against another name of the resource is never mixed in. A clearing of the history, started or finished while the read
 // ran, ends the read without an answer. The cursor of a page is the hub's, sealed for the caller and the request it continues.
-func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, request HistoryRequest, detail Detail) (ActionRunsResult, error) {
+func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, request HistoryRequest, detail Detail, opts ...Option) (ActionRunsResult, error) {
 	if err := validateActionRuns(request); err != nil {
 		return ActionRunsResult{}, err
 	}
 	c, cursor, err := h.openPage(ctx, OperationActionRuns, principal, request.Target, request.Cursor, func(f *fields) *fields {
 		return f.target(&request.Target).text(string(request.From), string(request.To))
-	})
+	}, opts)
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
 	reference := *request.Target.Reference
 	query := graphhistory.ActionRunsQuery{
-		Node: subject(c.reach.Environment, reference), Incarnation: *reference.Incarnation, Allow: c.reach.Allow,
+		Node: c.root, Incarnation: *reference.Incarnation, Allow: c.reach.Allow(),
 		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor,
 	}
 	if err = query.Validate(); err != nil {
@@ -57,7 +58,7 @@ func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, re
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
-	if err = c.stillReachable(ctx, query.Node.Environment, environments, cleared); err != nil {
+	if err = c.stillReachable(ctx, query.Node, environments, cleared); err != nil {
 		return ActionRunsResult{}, err
 	}
 	return result, nil
@@ -78,21 +79,26 @@ func validateActionRuns(request HistoryRequest) error {
 
 // stillReachable checks, when the read of the history is over, that what it read is still what the caller may read: the same incarnation is admitted, the
 // connection still reaches the same environment, the history is still on, and no clearing of it began or finished meanwhile.
-func (c *call) stillReachable(ctx context.Context, environment graphhistory.Environment, environments []graphhistory.Environment, cleared graphhistory.Instant) error {
+func (c *call) stillReachable(ctx context.Context, root graphhistory.Ref, environments []graphhistory.Environment, cleared graphhistory.Instant) error {
 	reference := *c.target.Reference
-	if err := c.hub.admit(ctx, c.operation, Location{PluginID: c.target.PluginID, Route: c.target.Route, Reference: reference}); err != nil {
+	if err := c.hub.admit(ctx, c.operation, access.Location{PluginID: c.target.PluginID, Route: c.target.Route, Reference: reference}); err != nil {
 		return err
 	}
-	if err := c.reachOf(ctx); err != nil {
+	reach, now, why, err := c.resolve(ctx)
+	if err != nil {
 		return err
 	}
-	if c.reach.Environment != environment {
-		return resourcev2.NewError("RESET_REQUIRED", "The connection changed while the history was read.")
+	if why != access.Reads {
+		return c.refusal(ctx, why)
 	}
+	if now != root {
+		return connectionChanged()
+	}
+	c.reach, c.root = reach, now
 	if !c.hub.gate.Active() || !c.hub.gate.Enabled(c.target.PluginID, c.target.Route.Connection) {
 		return c.words(ctx, graphhistory.Unavailable(graphhistory.ReasonOff))
 	}
-	if c.hub.gate.ClearedIn(environments) != cleared || c.hub.gate.ClearingIn(environment) {
+	if c.hub.gate.ClearedIn(environments) != cleared || c.hub.gate.ClearingIn(root.Environment) {
 		return resourcev2.NewError("UNAVAILABLE", "This graph history changed while it was read.")
 	}
 	return invocation.Recheck(ctx)
@@ -136,5 +142,5 @@ func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
-	return ActionRunsResult{Runs: runs, Next: next}, nil
+	return ActionRunsResult{Runs: runs, Next: next, Skipped: c.skipped()}, nil
 }

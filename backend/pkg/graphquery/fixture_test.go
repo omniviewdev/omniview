@@ -3,6 +3,7 @@ package graphquery
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -161,8 +164,8 @@ func (r *recordedFailures) Broke(_ context.Context, _ string, err error) {
 	r.mu.Unlock()
 }
 
-// fixture is a hub over the reference history of the kit and a reach a test scripts: one environment holds a cluster of one node, one replica set and two pods, and
-// the caller reads the types of the cluster and none other.
+// fixture is a hub over the reference history of the kit and a connection a test scripts: one environment holds a cluster of one node, one replica set and two pods, and
+// the connection c1 of the plugin kubernetes observes the populations of allow, which the caller reads through the policy: the types of the cluster and none other.
 type fixture struct {
 	t         *testing.T
 	ref       *graphhistorytest.Reference
@@ -252,7 +255,7 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 	ref.Advance(time.Second)
 	listing(t, ref, graphhistory.Population{Environment: other, Type: "nodes", Scope: ""}, upsertOf("", "node-9", "1", ""))
 	f.reader = &countingReader{Reader: ref}
-	f.hub = New(Config{Reader: f.reader, Reach: f.reachFunc, Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
+	f.hub = New(Config{Reader: f.reader, Policy: access.New(f), Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
 	return f
 }
 
@@ -271,34 +274,47 @@ func (f *fixture) recordOutside(t *testing.T) {
 	}, nil))
 }
 
-// reachFunc is the reach of the fixture: its environment, and the types the caller may read.
-func (f *fixture) reachFunc(_ context.Context, _ invocation.Principal, target Target) (Reach, error) {
+// Connected says that the host has the connection of the fixture open: the one connection there is.
+func (f *fixture) Connected() []access.Key {
+	return []access.Key{{Plugin: "kubernetes", Connection: "c1"}}
+}
+
+// Observe says what the connection of the fixture observes: the types of the populations of allow, each in the environment of its population and in the scopes the
+// populations list, and every time it is asked, the count of f.reaches is one more. A test that sets reachErr makes the connection fail to say.
+func (f *fixture) Observe(_ context.Context, plugin, connection string) (access.Observation, error) {
 	f.reaches++
 	if f.reachErr != nil {
-		return Reach{}, f.reachErr
+		return access.Observation{}, f.reachErr
 	}
-	return Reach{Environment: f.env, Allow: f.allow, Locate: f.locate(target)}, nil
+	if plugin != "kubernetes" || connection != "c1" {
+		return access.Observation{}, access.ErrNotConnected
+	}
+	var types []access.Observed
+	for _, population := range f.allow {
+		if i := slices.IndexFunc(types, func(observed access.Observed) bool { return observed.Type == population.Type }); i >= 0 {
+			types[i].Scopes = append(types[i].Scopes, population.Scope)
+			continue
+		}
+		types = append(types, access.Observed{Type: population.Type, Authority: "authority:c1", Environment: population.Environment, Scopes: []string{population.Scope}})
+	}
+	return access.Observation{Provider: "kubernetes", Types: types, Unobserved: nil}, nil
 }
 
-func (f *fixture) locate(_ Target) func(graphhistory.Ref) (Location, bool) {
-	return func(ref graphhistory.Ref) (Location, bool) {
-		if ref.Environment != f.env {
-			return Location{}, false
-		}
-		entries, err := graphhistory.ParseScopeKey(ref.Scope)
-		if err != nil {
-			return Location{}, false
-		}
-		scope := make([]resourcev2.ScopeEntry, len(entries))
-		for i, entry := range entries {
-			scope[i] = resourcev2.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value}
-		}
-		address := resourcev2.ResourceAddress{Provider: "kubernetes", Authority: "authority:c1", Type: ref.Type, Scope: scope, ID: ref.Name}
-		return Location{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: resourcev2.ResourceReference{Address: address, Incarnation: nil}}, true
+// reachOfTypes is what a window reads of the connection c1 of the plugin kubernetes, which observes the types in the environment, each in every scope.
+func reachOfTypes(environment graphhistory.Environment, types ...string) access.Reach {
+	observed := make([]access.Observed, len(types))
+	for i, typ := range types {
+		observed[i] = access.Observed{Type: typ, Authority: "authority:c1", Environment: environment, Scopes: []string{""}}
 	}
+	sources := accesstest.NewSources(accesstest.Connection{Key: access.Key{Plugin: "kubernetes", Connection: "c1"}, Provider: "kubernetes", Observed: observed, Unobserved: nil})
+	reach, err := access.New(sources).Reach(context.Background(), invocation.NewScope(invocation.KindWindow).Principal(), nil)
+	if err != nil {
+		panic(err) // A window is a kind that has a rule: it is never refused.
+	}
+	return reach
 }
 
-func (f *fixture) admit(_ context.Context, _ string, location Location) error {
+func (f *fixture) admit(_ context.Context, _ string, location access.Location) error {
 	f.admitted = append(f.admitted, location.Reference.Address.ID)
 	if f.denied[location.Reference.Address.ID] {
 		return resourcev2.NewError("FORBIDDEN", "denied")

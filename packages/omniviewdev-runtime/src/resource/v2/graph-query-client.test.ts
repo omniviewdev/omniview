@@ -11,6 +11,7 @@ import * as client from './graph-query-client';
 import { Resource as GeneratedResource } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/graphquery/models';
 import type {
   GraphActionRun,
+  GraphActionRunsResult,
   GraphHistoryCatalog,
   GraphHistoryCoverage,
   GraphHistoryCoverageResult,
@@ -50,7 +51,7 @@ function readsAs(value: unknown, required: readonly string[], optional: readonly
 
 const resourceKeys = keysOf<GraphHistoryResource>('pluginID', 'route', 'reference', 'addressKey');
 const populationKeys = keysOf<GraphHistoryPopulation>('type', 'scope');
-const coverageKeys = keysOf<GraphHistoryCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart');
+const coverageKeys = keysOf<GraphHistoryCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart', 'skipped');
 
 function readsAsCoverage(coverage: unknown): void {
   readsAs(coverage, coverageKeys);
@@ -100,9 +101,9 @@ describe('what a window is sent', () => {
   });
 
   it('reads the info and the action runs as the hand-written types', () => {
-    readsAs(golden('info.json'), keysOf<GraphHistoryInfo>('available', 'usage', 'historyStart', 'settings', 'neighbourhoodDepth'), ['reason', 'version', 'promptness', 'recording']);
+    readsAs(golden('info.json'), keysOf<GraphHistoryInfo>('available', 'usage', 'historyStart', 'settings', 'neighbourhoodDepth', 'skipped'), ['reason', 'version', 'promptness', 'recording']);
     const runs = golden('actionRuns.json');
-    readsAs(runs, ['runs', 'next']);
+    readsAs(runs, keysOf<GraphActionRunsResult>('runs', 'next', 'skipped'));
     for (const run of runs.runs as unknown[]) {
       readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete'), [], ['paramsHash']);
     }
@@ -111,6 +112,7 @@ describe('what a window is sent', () => {
   it('names no environment: the envelope says its connections, and its version is 2', () => {
     const statement = golden('statement.json');
     expect(statement.envelopeVersion).toBe(2);
+    expect(statement.skipped).toEqual([]);
     expect(JSON.stringify(statement)).not.toMatch(/"env"/);
   });
 

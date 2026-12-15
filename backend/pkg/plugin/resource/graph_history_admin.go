@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // graphHistoryCloseTimeout is how long shutdown waits for the history to write what it holds.
@@ -43,6 +43,9 @@ type GraphHistoryAdminService struct {
 	maintenance   graphHistoryMaintenance
 	redactTimeout time.Duration
 	diskFree      func() (uint64, error)
+	// openFailed says that the history failed the last time what keeps it asked whether it is open, so that a failure no class names is reported when the history begins to fail and
+	// not at every pass of the loop that asks again.
+	openFailed atomic.Bool
 }
 
 // NewGraphHistoryAdminService returns the service over the admission it shares with the service that reads the
@@ -55,7 +58,7 @@ func NewGraphHistoryAdminService(
 	service := &GraphHistoryAdminService{
 		GraphHistoryAdmission: admission, hub: hub, presence: presence, store: store, activity: activity,
 		maintenance:   graphHistoryMaintenance{mu: sync.Mutex{}, cancel: nil, done: nil, wake: make(chan struct{}, 1)},
-		redactTimeout: graphHistoryRedactTimeout, diskFree: nil,
+		redactTimeout: graphHistoryRedactTimeout, diskFree: nil, openFailed: atomic.Bool{},
 	}
 	for _, option := range options {
 		option(service)
@@ -86,13 +89,30 @@ func (s *GraphHistoryAdminService) ServiceShutdown() error {
 func (s *GraphHistoryAdminService) serve(
 	ctx context.Context, operation string, target graphquery.Target, timeout time.Duration, run func(context.Context, *graphHistoryCall) error,
 ) error {
-	return s.serveWith(ctx, s.realm, operation, target, timeout, true, true, run)
+	return s.serveWith(ctx, s.realm, operation, target, timeout, true, s.requireHost, run)
 }
 
-// open says whether the history can be used by what keeps it: the hub says whether it is on and open.
+// requireHost is the caller rule of the service: only a window the host created itself may ask.
+func (s *GraphHistoryAdminService) requireHost(ctx context.Context) error {
+	return requireHostWindow(ctx, s.realm)
+}
+
+// open says whether the history can be used by what keeps it: the person has it on and it is open. What keeps the history works in no caller's call, so it asks the host's own
+// question, which is no read of a caller and is told to no window. A failure that no class names is reported once, when the history begins to fail, and not at every pass of the
+// loop that asks again: the hub words it, and reports what it cannot class.
 func (s *GraphHistoryAdminService) open(ctx context.Context) bool {
-	info, err := s.hub.Info(ctx, principalOf(ctx), graphquery.InfoRequest{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}})
-	return err == nil && info.Available
+	if !s.settings.Active() {
+		return false
+	}
+	open, err := s.presence.Open(ctx)
+	if err != nil {
+		if ctx.Err() == nil && !s.openFailed.Swap(true) {
+			_ = s.hub.Words(ctx, graphquery.OperationInfo, err)
+		}
+		return false
+	}
+	s.openFailed.Store(false)
+	return open
 }
 
 // available says whether the history can serve the connection of a call: the hub says the same to a window that asked first, so that a window that asked is never

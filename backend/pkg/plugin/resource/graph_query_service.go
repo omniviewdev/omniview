@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -28,32 +29,17 @@ type GraphQueryInfo struct {
 // draw on the same slots.
 //
 // The runs of actions are the one answer that depends on who asks: a window of the host that the transport authenticated is shown the session and the parameters
-// of a run, and every other window the same runs without them.
+// of a run, and every other caller the same runs without them.
 type GraphQueryService struct {
 	*GraphHistoryAdmission
-	hub           *graphquery.Hub
-	actionWindows invocation.AuthenticatedWindows
-}
-
-// GraphQueryOption sets what the host knows of the service beyond its admission.
-type GraphQueryOption func(*GraphQueryService)
-
-// WithAuthenticatedActionHistory names the windows the transport authenticated, which are shown the whole of an action run. Without this option every caller is shown
-// the trimmed runs.
-func WithAuthenticatedActionHistory(windows invocation.AuthenticatedWindows) GraphQueryOption {
-	return func(s *GraphQueryService) {
-		s.actionWindows = windows
-	}
+	hub    *graphquery.Hub
+	policy *access.Policy
 }
 
 // NewGraphQueryService returns the service that reads the graph, over the admission it shares with the service that maintains the history
-// ([NewGraphHistoryAdminService]) and the hub that reads it for the host.
-func NewGraphQueryService(admission *GraphHistoryAdmission, hub *graphquery.Hub, options ...GraphQueryOption) *GraphQueryService {
-	service := &GraphQueryService{GraphHistoryAdmission: admission, hub: hub, actionWindows: invocation.AuthenticatedWindows{WindowRealm: nil}}
-	for _, option := range options {
-		option(service)
-	}
-	return service
+// ([NewGraphHistoryAdminService]), the hub that reads it for the host, and the policy that says which windows the transport authenticated.
+func NewGraphQueryService(admission *GraphHistoryAdmission, hub *graphquery.Hub, policy *access.Policy) *GraphQueryService {
+	return &GraphQueryService{GraphHistoryAdmission: admission, hub: hub, policy: policy}
 }
 
 // read admits a call that reads the graph and runs it under a deadline, with the principal the admission made of its caller. The target is checked before the host is
@@ -111,12 +97,13 @@ func (s *GraphQueryService) ActionRuns(ctx context.Context, request graphquery.H
 }
 
 // actionDetail says how much of an action run the caller of an admitted call is shown: all of it for a window the host created itself ([invocation.WindowRealm.HostWindow],
-// which the realm of the authenticated windows says only of the windows it saw the host create and issued a principal for) when the transport authenticated that same
-// window for the call ([invocation.AuthenticatedWindows.CallerCurrent]), and the trimmed run for any other caller, a browser page and an audit session included. Without
-// authenticated windows nobody is shown the whole.
+// which the realm of the service says only of the windows it saw the host create and issued a principal for) when the transport authenticated that same window for the
+// call ([access.Policy.AuthenticatedWindow]), and the trimmed run for any other caller, a browser page and an audit session included. Without authenticated windows
+// nobody is shown the whole.
 func (s *GraphQueryService) actionDetail(ctx context.Context) graphquery.Detail {
 	principal := principalOf(ctx)
-	if s.actionWindows.WindowRealm == nil || !s.actionWindows.HostWindow(principal) || !s.actionWindows.CallerCurrent(ctx, principal) {
+	window, authenticated := s.policy.AuthenticatedWindow(ctx)
+	if hosts := hostWindowsOf(s.realm); !authenticated || window != principal || hosts == nil || !hosts.HostWindow(principal) {
 		return graphquery.DetailTrimmed
 	}
 	return graphquery.DetailFull

@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -178,27 +180,15 @@ func historyConnection() graphquery.Target {
 	return graphquery.Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: nil}
 }
 
-// historyReach reaches two populations of one environment and names every pod that the test lists in the caller's terms.
-func historyReach(located ...string) (graphquery.ReachFunc, *int) {
-	calls := 0
-	return func(context.Context, invocation.Principal, graphquery.Target) (graphquery.Reach, error) {
-		return graphquery.Reach{
-			Environment: historyEnvironment,
-			Allow: []graphhistory.Population{
-				{Environment: historyEnvironment, Type: "pods", Scope: ""},
-				{Environment: historyEnvironment, Type: "replicasets", Scope: ""},
-			},
-			Locate: func(ref graphhistory.Ref) (graphquery.Location, bool) {
-				calls++
-				for _, name := range located {
-					if ref == historyRef(name) {
-						return graphquery.Location{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: historyPod(name)}, true
-					}
-				}
-				return graphquery.Location{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: resourcev2.ResourceReference{}}, false
-			},
-		}, nil
-	}, &calls
+// historySources are the connections the host has open for the history tests: the connection c1 of the plugin kubernetes observes the pods and the replica sets of one
+// environment, in every scope, with the authority the pods of the tests carry.
+func historySources() *accesstest.Sources {
+	observed := func(typ string) access.Observed {
+		return access.Observed{Type: typ, Authority: "authority:c1", Environment: historyEnvironment, Scopes: []string{""}}
+	}
+	return accesstest.NewSources(accesstest.Connection{
+		Key: access.Key{Plugin: "kubernetes", Connection: "c1"}, Provider: "kubernetes", Observed: []access.Observed{observed("pods"), observed("replicasets")}, Unobserved: nil,
+	})
 }
 
 type historySettings struct {
@@ -223,15 +213,17 @@ type historyFixture struct {
 	admitted  *[]invocation.Target
 	validated *[]string
 	settings  *historySettings
-	locates   *int
 }
 
 type fixtureOptions struct {
-	deny    func(invocation.Target) bool
-	refuse  func(resourcev2.ResourceReference) error
-	located []string
+	deny   func(invocation.Target) bool
+	refuse func(resourcev2.ResourceReference) error
 	// realm is the scope every call is made in: a window's unless a test says another kind of caller.
 	realm invocation.ContextScope
+	// windows is the transport that authenticates windows for the policy, none unless a test names one.
+	windows access.Windows
+	// agents is the relay's policy for the connections an agent may read, none unless a test names one.
+	agents access.AgentPolicy
 }
 
 func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
@@ -264,13 +256,20 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 		realm = options.realm
 	}
 	admission := NewGraphHistoryAdmission(validate, realm, boundary, settings, nil, logging.Default())
-	reach, locates := historyReach(options.located...)
+	var policyOptions []access.Option
+	if options.windows != nil {
+		policyOptions = append(policyOptions, access.WithWindows(options.windows))
+	}
+	if options.agents != nil {
+		policyOptions = append(policyOptions, access.WithAgents(options.agents))
+	}
+	policy := access.New(historySources(), policyOptions...)
 	hub := graphquery.New(graphquery.Config{
-		Reader: backend, Reach: reach, Admit: admission.admitLocation, Gate: graphQueryGate{settings: settings, ingest: nil},
+		Reader: backend, Policy: policy, Admit: admission.admitLocation, Gate: graphQueryGate{settings: settings, ingest: nil},
 		Depth: settings.NeighbourhoodDepth, Report: graphQueryReporter{log: admission.log},
 	})
 	return historyFixture{
-		service: NewGraphQueryService(admission, hub), admission: admission, hub: hub, backend: backend, admitted: &admitted, validated: &validated, settings: settings, locates: locates,
+		service: NewGraphQueryService(admission, hub, policy), admission: admission, hub: hub, backend: backend, admitted: &admitted, validated: &validated, settings: settings,
 	}
 }
 
@@ -331,9 +330,9 @@ func everyCall(ctx context.Context, f historyFixture) map[string]func() error {
 	}
 }
 
-// One admission path serves every kind of caller: a window is admitted, and every other kind is refused before the history, the reach or the plugin is asked
-// anything. A remote window and a session of the audit gateway are windows of the host and so are admitted; what they are shown differs only in the runs of
-// actions (TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun).
+// Only a window of the host reads the graph or takes an interest in its history, whatever the reach says of the other kinds of caller until the permissions of the graph are
+// decided: every other kind is refused by every call of the service, with nothing taken for it and nothing asked of the host or the history. A remote window and a session of the
+// audit gateway are windows of the host and so are admitted; what they are shown differs only in the runs of actions (TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun).
 func TestEveryCallIsAdmittedAsAWindowOnlyAndReachesNothingForAnyOtherKind(t *testing.T) {
 	window := invocation.ForWindow(nil, "", nil).Principal()
 	for name, realm := range map[string]invocation.ContextScope{
@@ -343,14 +342,17 @@ func TestEveryCallIsAdmittedAsAWindowOnlyAndReachesNothingForAnyOtherKind(t *tes
 		"agent":     invocation.ForAgent("session-1"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}, realm: realm})
+			fixture := newHistoryFixture(t, fixtureOptions{realm: realm})
+			// A call that took a slot would wait for one that is free, and be told it is busy: with none free, the refusal of a kind is the only answer that comes at once.
+			for range cap(fixture.admission.slots) {
+				fixture.admission.slots <- struct{}{}
+			}
 			for method, call := range everyCall(context.Background(), fixture) {
 				assert.Equal(t, "FORBIDDEN", codeOf(t, call()), method)
 			}
 			assert.Zero(t, fixture.backend.readCount(), "the history is asked nothing")
 			assert.Zero(t, fixture.backend.infoCount())
-			assert.Zero(t, *fixture.locates, "nothing is named for the caller")
-			assert.Empty(t, *fixture.validated)
+			assert.Empty(t, *fixture.validated, "no route is looked up for it")
 		})
 	}
 }
@@ -367,7 +369,7 @@ func TestEveryReadOfAWindowIsAdmittedBeforeTheReachAndTheReachBeforeTheHistory(t
 }
 
 func TestGraphHistoryIsRefusedToACallerThatIsNotAWindow(t *testing.T) {
-	fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}, realm: invocation.ForAgent("session-1")})
+	fixture := newHistoryFixture(t, fixtureOptions{realm: invocation.ForAgent("session-1")})
 
 	_, err := fixture.service.Neighbourhood(context.Background(), graphquery.NeighbourhoodRequest{Target: historyTarget("web-0"), Up: 1})
 
@@ -403,7 +405,7 @@ func TestGraphHistoryThatIsTurnedOffIsNotAskedAnything(t *testing.T) {
 }
 
 func TestGraphHistoryReadStopsAtItsDeadline(t *testing.T) {
-	fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}})
+	fixture := newHistoryFixture(t, fixtureOptions{})
 	fixture.backend.entered = make(chan struct{}, 1)
 	fixture.service.readTimeout = 20 * time.Millisecond
 
@@ -413,7 +415,7 @@ func TestGraphHistoryReadStopsAtItsDeadline(t *testing.T) {
 }
 
 func TestGraphHistoryReadStopsWhenTheCallerLeaves(t *testing.T) {
-	fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}})
+	fixture := newHistoryFixture(t, fixtureOptions{})
 	fixture.backend.entered = make(chan struct{}, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	failed := make(chan error, 1)
@@ -453,9 +455,7 @@ func actionRunsOf(ctx context.Context, t *testing.T, fixture historyFixture) []g
 // a fallback, a page whose socket is not the one the host mapped, a remote session, and every caller when the host has no authenticated windows.
 func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun(t *testing.T) {
 	windows, open := newActionTestWindows(t.Context(), t, nil)
-	authenticated := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}})
-	authenticated.service.realm = windows.WindowRealm
-	WithAuthenticatedActionHistory(windows)(authenticated.service)
+	authenticated := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
 
 	shown := actionRunsOf(open(1), t, authenticated)
 	require.Len(t, shown, 1)
@@ -467,9 +467,7 @@ func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun(t *testing.T) {
 		"a window with no stamp of the transport": invocation.WithNativeWindowID(context.Background(), 0),
 	} {
 		t.Run(name, func(t *testing.T) {
-			fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}})
-			fixture.service.realm = windows.WindowRealm
-			WithAuthenticatedActionHistory(windows)(fixture.service)
+			fixture := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
 
 			runs, err := fixture.service.ActionRuns(ctx, graphquery.HistoryRequest{Target: historyTarget("web-0")})
 
@@ -484,7 +482,7 @@ func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun(t *testing.T) {
 		})
 	}
 
-	none := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}})
+	none := newHistoryFixture(t, fixtureOptions{})
 	runs := actionRunsOf(context.Background(), t, none)
 	require.Len(t, runs, 1)
 	assert.Empty(t, runs[0].SessionLabel, "without authenticated windows nobody is shown the session")

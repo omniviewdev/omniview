@@ -5,7 +5,8 @@
     "unobserved": [],
     "unobservedTotal": 0,
     "historyStart": "1700000000000001",
-    "beforeHistoryStart": false
+    "beforeHistoryStart": false,
+    "skipped": []
   },
   "truncation": {
     "truncated": false,

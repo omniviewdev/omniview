@@ -223,6 +223,15 @@ func (h *sharedHistory) History(_ context.Context, query graphhistory.HistoryQue
 	return graphhistory.HistoryResult{Versions: []graphhistory.Version{{From: "1700000000000001", Incarnation: upsert.Incarnation, Labels: upsert.Labels, Attributes: upsert.Attributes}}}, nil
 }
 
+// ActionRuns answers a page of no runs for a resource the history holds, as it does for the populations of the allow list.
+func (h *sharedHistory) ActionRuns(_ context.Context, query graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error) {
+	held := h.read("action runs", query.Allow)
+	if _, found := h.upsertOf(query.Node); !found || !held(query.Node) {
+		return graphhistory.ActionRunsResult{}, graphhistory.ErrNotFound
+	}
+	return graphhistory.ActionRunsResult{}, nil
+}
+
 func (h *sharedHistory) Neighbourhood(_ context.Context, query graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
 	held := h.read("neighbourhood", query.Allow)
 	root, found := h.upsertOf(query.Root)

@@ -94,7 +94,7 @@ func TestEveryReadRefusesWhatTheHistoryCannotServeBeforeItReaches(t *testing.T) 
 					assert.Equal(t, "UNAVAILABLE", codeOf(err))
 				}
 				assert.Zero(t, f.reader.readCount())
-				assert.Zero(t, f.reaches, "a history that cannot serve the connection is not asked what the caller may read")
+				assert.Equal(t, 1, f.reaches, "what the caller may read is decided first: a caller that may not read it is refused before it is told that the history is off")
 			})
 		}
 	}
@@ -324,23 +324,25 @@ func TestAStatementTheHistoryRefusesIsAnsweredWithItsDiagnostic(t *testing.T) {
 	assert.Equal(t, "INVALID_REQUEST", codeOf(err), "a refusal without a diagnostic is the host's error for an invalid request")
 }
 
+// What the reach cannot name for the caller, whichever way the answer reaches for it, fails the call: a resource, a population, the connection of a reference of a statement.
+// The reach of a call holds every population it may read, so no answer of a history that kept to the list asks for a name that the reach has not: it is a history that
+// returned another environment, or another type, that does.
 func TestAHandleThatDoesNotLocateFailsTheCall(t *testing.T) {
-	f := newFixture(t, false)
-	f.hub.reach = func(ctx context.Context, p invocation.Principal, target Target) (Reach, error) {
-		reach, err := f.reachFunc(ctx, p, target)
-		reach.Locate = func(graphhistory.Ref) (Location, bool) { return Location{}, false }
-		return reach, err
-	}
-	for name, call := range calls(f) {
-		// A history, a catalog and a statement name no resource that the test of the statement below does not, and Info and action runs name the connection alone.
-		if name == "info" || name == "actionRuns" || name == "statement" || name == "history" || name == "catalog" {
-			continue
-		}
+	c := &call{reach: reachOfTypes("env-ref-1", "pods")}
+	unnamed := graphhistory.Ref{Environment: "env-ref-2", Type: "pods", Scope: "", Name: "web-0"}
+	otherType := graphhistory.Ref{Environment: "env-ref-1", Type: "secrets", Scope: "", Name: "token"}
+
+	for name, ref := range map[string]graphhistory.Ref{"a resource of another environment": unnamed, "a resource of another type": otherType} {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, "RESET_REQUIRED", codeOf(call()))
+			_, err := c.locate(ref)
+			assert.Equal(t, "RESET_REQUIRED", codeOf(err))
+			_, err = c.connectionFor(ref)
+			assert.Equal(t, "RESET_REQUIRED", codeOf(err))
+			_, err = c.populationOf(graphhistory.Population{Environment: ref.Environment, Type: ref.Type, Scope: ""})
+			assert.Equal(t, "RESET_REQUIRED", codeOf(err))
 		})
 	}
-	_, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name"})
+	_, err := c.envelopeOf([]byte(`{"version":1,"graph":{"nodes":[{"ref":{"env":"env-ref-2","kind":"pods","scope":"","name":"web-0"}}],"edges":[]}}`))
 	assert.Equal(t, "RESET_REQUIRED", codeOf(err))
 }
 

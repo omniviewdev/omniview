@@ -228,14 +228,9 @@ func FuzzEnvelope(f *testing.F) {
 	} {
 		f.Add([]byte(seed))
 	}
-	locate := func(ref graphhistory.Ref) (Location, bool) {
-		if ref.Environment != "ENV" {
-			return Location{}, false
-		}
-		return Location{PluginID: "p", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: resourcev2.ResourceReference{}}, true
-	}
+	reach := reachOfTypes("ENV", "pods", "nodes", "k", "po")
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		c := &call{reach: Reach{Locate: locate}}
+		c := &call{reach: reach}
 
 		out, err := c.envelopeOf(raw)
 

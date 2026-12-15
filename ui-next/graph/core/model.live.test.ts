@@ -798,7 +798,7 @@ describe('the Query view, followed', () => {
     await settle();
     made.model.setStatement('MATCH (n) RETURN n LIMIT 1');
     made.model.runStatement();
-    made.host.calls.statement[0]?.resolve({ envelopeVersion: 0, envelope: null, diagnostic: { message: 'no', line: 1, column: 1 } });
+    made.host.calls.statement[0]?.resolve({ envelopeVersion: 0, envelope: null, diagnostic: { message: 'no', line: 1, column: 1 }, skipped: [] });
     await settle();
     const before = counts(made);
 
