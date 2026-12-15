@@ -70,6 +70,8 @@ type fakeResources struct {
 	stopped  atomic.Int32 // functions that stop a Changed
 	// read answers a read; nil: the text "content of <uri>".
 	read func(ctx context.Context, call BoundRead, uri string) (agentout.Result, error)
+	// listPanic, when set, is what Resources panics with.
+	listPanic any
 	// gate, when set, holds every call of Resources until it is closed; entered says that one is held.
 	gate    chan struct{}
 	entered chan struct{}
@@ -83,6 +85,12 @@ func (f *fakeResources) Resources() []ResourceSpec {
 	f.calls.Add(1)
 	f.asked.Add(1)
 	f.check()
+	f.mu.Lock()
+	panicWith := f.listPanic
+	f.mu.Unlock()
+	if panicWith != nil {
+		panic(panicWith)
+	}
 	if f.gate != nil {
 		f.entered <- struct{}{}
 		<-f.gate
@@ -148,8 +156,10 @@ type fakePrompts struct {
 	gets     atomic.Int32
 	asked    atomic.Int32
 	stopped  atomic.Int32
-	// get answers a prompt; nil: "prompt <name> <sorted arguments>".
-	get func(ctx context.Context, call BoundRead, name string, args map[string]string) (agentout.Result, error)
+	// get answers a prompt; nil: "prompt <name> <sorted arguments>", with the name a client sees.
+	get func(ctx context.Context, call BoundRead, ref PromptRef, args map[string]string) (agentout.Result, error)
+	// listPanic, when set, is what Prompts panics with.
+	listPanic any
 	// complete answers a completion; nil: no values.
 	complete func(ctx context.Context, call BoundRead, ref CompletionRef, argument, prefix string) ([]string, error)
 	// completed holds what the provider was asked to complete.
@@ -165,30 +175,36 @@ func (f *fakePrompts) Prompts() []PromptSpec {
 	f.asked.Add(1)
 	f.check()
 	f.mu.Lock()
+	panicWith := f.listPanic
+	f.mu.Unlock()
+	if panicWith != nil {
+		panic(panicWith)
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.specs)
 }
 
-func (f *fakePrompts) Get(ctx context.Context, call BoundRead, name string, args map[string]string) (agentout.Result, error) {
+func (f *fakePrompts) Get(ctx context.Context, call BoundRead, ref PromptRef, args map[string]string) (agentout.Result, error) {
 	f.calls.Add(1)
 	f.gets.Add(1)
 	f.check()
 	if f.get != nil {
-		return f.get(ctx, call, name, args)
+		return f.get(ctx, call, ref, args)
 	}
 	keys := slices.Sorted(maps.Keys(args))
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
 		parts = append(parts, key+"="+args[key])
 	}
-	return agentout.Result{Text: "prompt " + name + " " + strings.Join(parts, ","), Structured: nil}, nil
+	return agentout.Result{Text: "prompt " + PromptName(ref.Plugin, ref.Name) + " " + strings.Join(parts, ","), Structured: nil}, nil
 }
 
 func (f *fakePrompts) Complete(ctx context.Context, call BoundRead, ref CompletionRef, argument, prefix string) ([]string, error) {
 	f.calls.Add(1)
 	f.check()
 	f.mu.Lock()
-	f.completed = append(f.completed, ref.Prompt+"/"+argument+"/"+prefix)
+	f.completed = append(f.completed, PromptName(ref.Prompt.Plugin, ref.Prompt.Name)+"/"+argument+"/"+prefix)
 	f.mu.Unlock()
 	if f.complete != nil {
 		return f.complete(ctx, call, ref, argument, prefix)
@@ -241,10 +257,10 @@ func fixtureResources() []ResourceSpec {
 // fixturePrompts are a prompt of a plugin with two arguments, a prompt of the host and a prompt of another plugin.
 func fixturePrompts() []PromptSpec {
 	return []PromptSpec{
-		{Plugin: fixturePlugin, Name: fixturePrompt, Title: "Explain", Description: "Explain a resource.",
+		{Plugin: fixturePlugin, Name: "explain", Title: "Explain", Description: "Explain a resource.",
 			Arguments: []PromptArgument{{Name: "connection", Description: "Which connection.", Required: true}, {Name: "kind", Description: "", Required: false}}},
 		{Plugin: "", Name: "omniview_triage", Title: "", Description: "Triage the problems.", Arguments: nil},
-		{Plugin: otherPlugin, Name: "other-plugin_check", Title: "", Description: "", Arguments: nil},
+		{Plugin: otherPlugin, Name: "check", Title: "", Description: "", Arguments: nil},
 	}
 }
 
@@ -341,7 +357,7 @@ func manyPrompts(plugins, count int) []PromptSpec {
 	for p := range plugins {
 		plugin := fmt.Sprintf("fixture-plugin-%02d", p)
 		for i := range count {
-			specs = append(specs, PromptSpec{Plugin: plugin, Name: fmt.Sprintf("%s_prompt-%04d", plugin, i), Title: "", Description: "A prompt.",
+			specs = append(specs, PromptSpec{Plugin: plugin, Name: fmt.Sprintf("prompt-%04d", i), Title: "", Description: "A prompt.",
 				Arguments: []PromptArgument{{Name: "connection", Description: "", Required: false}}})
 		}
 	}

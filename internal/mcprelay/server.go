@@ -86,7 +86,9 @@ type Options struct {
 	// Names says a plugin's name as a person reads it, for the tools the host builds over its resources; nil or "": its ID.
 	Names func(pluginID string) string
 	// Resources and Prompts are the providers of the resources and prompts the host serves to agents (providers.go). The
-	// relay advertises a kind only when a provider of it is registered, and New panics on an entry that cannot be served.
+	// relay advertises a kind only when a provider of it is registered, and New panics on a fault of the host's own code (an
+	// area that does not exist or that two providers claim, a fault in an entry that has no plugin); a fault in the entry
+	// of a plugin is logged and the entry left out.
 	Resources []ResourceProvider
 	Prompts   []PromptProvider
 	// Access is the policy for what a caller may read of the graph, which a provider asks through its BoundRead; nil: nothing.
@@ -117,8 +119,8 @@ type Relay struct {
 	resourceProviders    []ResourceProvider
 	promptProviders      []PromptProvider
 	unsubscribeProviders []func()
-	refresh              listRefresh // runs the passes that read the providers' lists; its pass alone writes listsRead
-	listsRead            bool
+	refresh              listRefresh // runs the passes that read the providers' lists
+	readTimeout          time.Duration
 	unsubscribeHost      []func()
 	transitionMu         sync.Mutex
 	resyncMu             sync.Mutex
@@ -167,6 +169,7 @@ func New(o Options) *Relay {
 		connections: o.Connections,
 		registered:  map[string]bool{},
 		drain:       drainHTTPServer,
+		readTimeout: defaultReadTimeout,
 	}
 	r.authority = o.Authority
 	if r.authority == nil {

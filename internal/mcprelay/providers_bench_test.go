@@ -148,6 +148,39 @@ func BenchmarkBoundRead(b *testing.B) {
 	})
 }
 
+// BenchmarkShownReply is what the relay does to the text of a reply, whatever the provider did: it removes the credentials and, for
+// the content of a plugin, quotes it as data.
+func BenchmarkShownReply(b *testing.B) {
+	for _, size := range []int{1 << 10, 32 << 10} {
+		text := strings.Repeat("A line of a document, with a path /var/lib/x and a word or two.\n", size/64)
+		for _, plugin := range []string{"", "bench-plugin"} {
+			b.Run(fmt.Sprintf("%dKiB plugin=%t", size>>10, plugin != ""), func(b *testing.B) {
+				b.ReportAllocs()
+				b.SetBytes(int64(len(text)))
+				for b.Loop() {
+					if shown(plugin, "resource", text) == "" {
+						b.Fatal("no text")
+					}
+				}
+			})
+		}
+	}
+}
+
+// BenchmarkAskProviders is a read of the lists of 20 plugins and 1,000 resources and 1,000 prompts that the relay does when a provider changes a
+// list: it validates every entry and makes what a client is told of it, which is cut, defused and has its credentials removed.
+func BenchmarkAskProviders(b *testing.B) {
+	resources := []ResourceProvider{newFakeResources(manyResources(20, 50)...)}
+	prompts := []PromptProvider{newFakePrompts(manyPrompts(20, 50)...)}
+	b.ReportAllocs()
+	for b.Loop() {
+		lists, problems, err := askProviders(resources, prompts)
+		if err != nil || len(problems) != 0 || len(lists.resources) != 1000 || len(lists.prompts) != 1000 {
+			b.Fatalf("asked %d resources, %d prompts, %d problems: %v", len(lists.resources), len(lists.prompts), len(problems), err)
+		}
+	}
+}
+
 // BenchmarkProjectProviders is the work of a change of the policy over the lists of 20 plugins and 1,000 resources and 1,000 prompts: it
 // asks which entries are listed, and gives the server what is new and takes away what is gone.
 func BenchmarkProjectProviders(b *testing.B) {

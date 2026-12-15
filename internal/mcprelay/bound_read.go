@@ -3,7 +3,11 @@ package mcprelay
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strconv"
+	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -32,7 +36,14 @@ const (
 	readExpiredSentence     = "read authorization expired"
 )
 
-var errReplyTooLarge = errors.New("provider reply is larger than the relay allows")
+// defaultReadTimeout is the longest that a provider has to answer a read, a prompt or a completion before its context is cancelled and
+// the client is told that the content is unavailable.
+const defaultReadTimeout = 30 * time.Second
+
+var (
+	errReplyTooLarge = errors.New("provider reply is larger than the relay allows")
+	errReadTimedOut  = errors.New("provider read timed out")
+)
 
 // readBinding is what the audit knows of a bound read: its operation and the names that the host registered for what it
 // asks. It never holds anything the client chose.
@@ -95,8 +106,9 @@ func (c *Config) contentOn(plugin string) bool { return plugin == "" || c.Plugin
 // no tool, and the boundary admits nothing for it ([Authority.Authorize]): a provider reads host stores as the host
 // and the graph through the hub with [BoundRead.Principal].
 //
-// It answers [ErrNotFound] for the content of a plugin that is switched off, and errAuthority for any other refusal.
-func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subject, plugin string, reach *access.Policy) (context.Context, BoundRead, error) {
+// It answers [ErrNotFound] when the content of the plugin, or of any of the others, is switched off, and errAuthority for any
+// other refusal. The others are the plugins of the other entries that the same read can touch (see [providerLists.pluginsOf]).
+func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subject, plugin string, reach *access.Policy, others ...string) (context.Context, BoundRead, error) {
 	var refused BoundRead
 	parent, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	session, bound := ctx.Value(authoritySessionKey{}).(*authoritySession)
@@ -116,7 +128,7 @@ func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subje
 	switch {
 	case !a.allowedLocked(parent) || session.epoch != a.epoch || session.ctx.Err() != nil:
 		refusal = errAuthority
-	case !a.cfg.contentOn(plugin):
+	case !a.cfg.contentOn(plugin) || slices.ContainsFunc(others, func(other string) bool { return !a.cfg.contentOn(other) }):
 		refusal = ErrNotFound
 	}
 	if refusal != nil {
@@ -165,6 +177,103 @@ type readTarget struct {
 	operation ReadOperation
 	subject   string
 	plugin    string
+	// also are the plugins of the other entries that the read can touch, whose content must be on as well.
+	also []string
+}
+
+// providerPanicError is the panic of a provider, kept as the Go type of what it panicked with and no more: the text of a
+// panic may hold what the provider was reading.
+type providerPanicError struct{ kind string }
+
+func (e *providerPanicError) Error() string { return "provider panicked with a " + e.kind }
+
+// Is makes a panic of a provider the content being unavailable, which is all that a client is told of it.
+func (e *providerPanicError) Is(target error) bool { return target == ErrUnavailable }
+
+// guarded calls a function of a provider and answers the error of a panic instead of letting it stop the host.
+func guarded[T any](call func() T) (T, error) {
+	var result T
+	var failure error
+	func() {
+		defer func() {
+			if value := recover(); value != nil {
+				failure = &providerPanicError{kind: fmt.Sprintf("%T", value)}
+			}
+		}()
+		result = call()
+	}()
+	return result, failure
+}
+
+// providerFailureFields describes a failure of a provider for the log: the class and the Go type of the error and, for a panic,
+// the Go type of what it panicked with. Never the text of either.
+func providerFailureFields(err error, kv ...any) []any {
+	fields := errorLogFields(err, kv...)
+	var panicked *providerPanicError
+	if errors.As(err, &panicked) {
+		fields = append(fields, "panicType", panicked.kind)
+	}
+	return fields
+}
+
+// readServedKey carries through a request whether a handler of the relay served it.
+type readServedKey struct{}
+
+// auditUnservedReads audits the reads of a resource or a prompt that the SDK refuses before a handler of the relay runs,
+// because nothing is registered for the URI or the name: content that never existed, and content that a person switched off.
+// Each is audited as the completion of a prompt that nothing serves is, as an unknown read, and the client is told what the
+// SDK tells it.
+func (r *Relay) auditUnservedReads() mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			var operation ReadOperation
+			switch method {
+			case "resources/read":
+				operation = ResourcesRead
+			case "prompts/get":
+				operation = PromptsGet
+			default:
+				return next(ctx, method, req)
+			}
+			served := new(atomic.Bool)
+			result, err := next(context.WithValue(ctx, readServedKey{}, served), method, req)
+			if err != nil && !served.Load() {
+				r.auditUnknownRead(ctx, req, operation)
+			}
+			return result, err
+		}
+	}
+}
+
+// auditUnknownRead audits a read that nothing serves, with the subject unknown and no plugin: what was asked for is a string the
+// client chose and is not recorded.
+func (r *Relay) auditUnknownRead(ctx context.Context, req mcp.Request, operation ReadOperation) {
+	session, ok := req.GetSession().(*mcp.ServerSession)
+	if !ok {
+		return
+	}
+	scope, err := r.authority.Session(ctx, session)
+	if err != nil {
+		return
+	}
+	if bound, _, bindErr := r.authority.BindRead(scope, operation, unknownSubject, "", r.access); bindErr == nil {
+		_ = r.authority.EndRead(bound, ErrNotFound)
+	}
+}
+
+// callProvider runs fn for a provider under a deadline, and answers the content being unavailable when the provider panics or
+// when the deadline ends the call. A provider that does not heed its context is not stopped, as the call of a tool is not.
+func (r *Relay) callProvider(ctx context.Context, call BoundRead, fn func(context.Context, BoundRead) error) error {
+	callCtx, cancel := context.WithTimeoutCause(ctx, r.readTimeout, errReadTimedOut)
+	defer cancel()
+	err, panicked := guarded(func() error { return fn(callCtx, call) })
+	switch {
+	case panicked != nil:
+		return panicked
+	case err != nil && errors.Is(context.Cause(callCtx), errReadTimedOut):
+		return ErrUnavailable
+	}
+	return err
 }
 
 // refusalError is an error that the relay made for a client: a fixed sentence and its JSON-RPC code. A provider cannot
@@ -208,12 +317,15 @@ func checkReply(reply agentout.Result, err error) error {
 // holds one of the fixed sentences. The text of a provider's error goes to no client and to no log; its class and Go type
 // go to the log.
 func (r *Relay) serveRead(requestCtx context.Context, session *mcp.ServerSession, target readTarget, fn func(context.Context, BoundRead) error) error {
+	if served, ok := requestCtx.Value(readServedKey{}).(*atomic.Bool); ok {
+		served.Store(true)
+	}
 	ctx, err := r.authority.Session(requestCtx, session)
 	if err == nil {
 		var call BoundRead
-		ctx, call, err = r.authority.BindRead(ctx, target.operation, target.subject, target.plugin, r.access)
+		ctx, call, err = r.authority.BindRead(ctx, target.operation, target.subject, target.plugin, r.access, target.also...)
 		if err == nil {
-			err = r.authority.EndRead(ctx, fn(ctx, call))
+			err = r.authority.EndRead(ctx, r.callProvider(ctx, call, fn))
 		}
 	}
 	if err == nil {
@@ -234,7 +346,7 @@ func (r *Relay) readFailure(requestCtx context.Context, operation ReadOperation,
 	case errors.Is(err, errAuthority), errors.Is(err, errResultRetired):
 		return wire(jsonrpc.CodeInternalError, readExpiredSentence)
 	}
-	r.log.Warnw(requestCtx, "mcp relay: a provider's read did not complete", errorLogFields(err, "operation", string(operation))...)
+	r.log.Warnw(requestCtx, "mcp relay: a provider's read did not complete", providerFailureFields(err, "operation", string(operation))...)
 	switch {
 	case errors.Is(err, ErrUnavailable):
 		return wire(jsonrpc.CodeInternalError, readUnavailableSentence)

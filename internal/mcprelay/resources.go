@@ -20,7 +20,7 @@ const privateScope = "private"
 func (r *Relay) projectResources(s *surface, lists *providerLists, cfg *Config) {
 	for _, item := range lists.resources {
 		if cfg.contentOn(item.spec.Plugin) && keep(s.resources, item.spec.URI, item, s.pass, sameResource) {
-			s.server.AddResource(mcpResource(item.spec), r.readResource(item))
+			s.server.AddResource(item.resource, r.readResource(item))
 		}
 	}
 	if gone := sweep(s.resources, s.pass); len(gone) > 0 {
@@ -28,7 +28,7 @@ func (r *Relay) projectResources(s *surface, lists *providerLists, cfg *Config) 
 	}
 	for _, item := range lists.templates {
 		if cfg.contentOn(item.spec.Plugin) && keep(s.templates, item.spec.URITemplate, item, s.pass, sameResource) {
-			s.server.AddResourceTemplate(mcpResourceTemplate(item.spec), r.readResource(item))
+			s.server.AddResourceTemplate(item.template, r.readResource(item))
 		}
 	}
 	if gone := sweep(s.templates, s.pass); len(gone) > 0 {
@@ -36,31 +36,46 @@ func (r *Relay) projectResources(s *surface, lists *providerLists, cfg *Config) 
 	}
 }
 
-func sameResource(a, b listedResource) bool { return a == b }
+// resourceName is the name a client reads for a resource: its name as the relay makes it, or its URI when nothing of the name is left.
+func resourceName(spec ResourceSpec) string {
+	if name := label(spec.Name); name != "" {
+		return name
+	}
+	return spec.URI + spec.URITemplate
+}
 
 func mcpResource(spec ResourceSpec) *mcp.Resource {
 	resource := new(mcp.Resource)
-	resource.URI, resource.Name, resource.Title = spec.URI, spec.Name, spec.Title
-	resource.Description, resource.MIMEType = spec.Description, spec.MIMEType
+	resource.URI, resource.Name, resource.Title = spec.URI, resourceName(spec), label(spec.Title)
+	resource.Description, resource.MIMEType = describe(spec.Description), spec.MIMEType
 	return resource
 }
 
 func mcpResourceTemplate(spec ResourceSpec) *mcp.ResourceTemplate {
 	template := new(mcp.ResourceTemplate)
-	template.URITemplate, template.Name, template.Title = spec.URITemplate, spec.Name, spec.Title
-	template.Description, template.MIMEType = spec.Description, spec.MIMEType
+	template.URITemplate, template.Name, template.Title = spec.URITemplate, resourceName(spec), label(spec.Title)
+	template.Description, template.MIMEType = describe(spec.Description), spec.MIMEType
 	return template
 }
 
+// pluginsOf are the plugins whose content a read of uri touches (see [providerLists.pluginsOf]).
+func (r *Relay) pluginsOf(uri string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lists.pluginsOf(uri)
+}
+
 // readResource is what a server runs for a read of a URI that the resource or the template of item matches: only such a
-// URI reaches the provider. A read the policy no longer lets through, and one of content that does not exist, are told as
-// the SDK tells a URI that no resource has.
+// URI reaches the provider. The SDK routes a URI that no resource holds to the first template that matches it, whatever the
+// plugin of the template, so the read is admitted only if the content of the plugin of every entry that can match the URI is
+// on, those that a person switched off included. A read the policy no longer lets through, and one of content that does not
+// exist, are told as the SDK tells a URI that no resource has.
 func (r *Relay) readResource(item listedResource) mcp.ResourceHandler {
 	provider := r.resourceProviders[item.provider]
 	spec := item.spec
-	target := readTarget{operation: ResourcesRead, subject: string(spec.Area), plugin: spec.Plugin}
 	return func(requestCtx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		uri := req.Params.URI
+		target := readTarget{operation: ResourcesRead, subject: string(spec.Area), plugin: spec.Plugin, also: r.pluginsOf(uri)}
 		var reply agentout.Result
 		err := r.serveRead(requestCtx, req.Session, target, func(ctx context.Context, call BoundRead) error {
 			var readErr error
@@ -74,7 +89,7 @@ func (r *Relay) readResource(item listedResource) mcp.ResourceHandler {
 			return nil, err
 		}
 		contents := new(mcp.ResourceContents)
-		contents.URI, contents.MIMEType, contents.Text = uri, spec.MIMEType, reply.Text
+		contents.URI, contents.MIMEType, contents.Text = uri, spec.MIMEType, shown(spec.Plugin, "resource", reply.Text)
 		result := new(mcp.ReadResourceResult)
 		result.Contents = []*mcp.ResourceContents{contents}
 		result.CacheScope = privateScope

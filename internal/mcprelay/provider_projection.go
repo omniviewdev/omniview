@@ -7,88 +7,227 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// providerLists are the lists of every provider that the relay can serve, as they were when it last asked them.
+// providerLists are the lists of every provider that the relay can serve, as they were when it last asked them. They hold
+// every entry that can be served, those of a plugin that is switched off included: the policy decides what a server is
+// given and what a read may touch, and the lists do not change with it.
 type providerLists struct {
 	resources []listedResource
 	templates []listedResource
 	prompts   []listedPrompt
+	// exact is the plugin of each fixed URI in resources, for the gate of a read.
+	exact map[string]string
 }
 
-// listedResource is a resource or a template and the provider, by its place in Options.Resources, that serves it.
+// listedResource is a resource or a template, the provider, by its place in Options.Resources, that serves it, and what a
+// client is told of it, which the relay made once from the spec.
 type listedResource struct {
 	provider int
 	spec     ResourceSpec
+	// pattern is the URI or the template as [matchesPattern] reads it.
+	pattern  string
+	resource *mcp.Resource         // set for a resource
+	template *mcp.ResourceTemplate // set for a template
 }
 
-// listedPrompt is a prompt and the provider, by its place in Options.Prompts, that serves it.
+// listedPrompt is a prompt, the provider, by its place in Options.Prompts, that serves it, the name a client sees and what a
+// client is told of it.
 type listedPrompt struct {
 	provider int
 	spec     PromptSpec
+	name     string
+	prompt   *mcp.Prompt
 }
+
+func sameResource(a, b listedResource) bool { return a.provider == b.provider && a.spec == b.spec }
 
 func (p listedPrompt) same(q listedPrompt) bool {
 	return p.provider == q.provider && slices.Equal(p.spec.Arguments, q.spec.Arguments) &&
 		p.spec.Plugin == q.spec.Plugin && p.spec.Name == q.spec.Name && p.spec.Title == q.spec.Title && p.spec.Description == q.spec.Description
 }
 
-// askProviders reads the list of every provider and keeps the entries that can be served, in the order of the providers
-// and of their lists. Each entry that cannot be is a problem: it is left out. It holds no lock, and the caller holds none:
-// the providers are asked from here and nowhere else.
-func askProviders(resources []ResourceProvider, prompts []PromptProvider) (providerLists, []*specError) {
-	var lists providerLists
-	problems := askResources(&lists, resources)
-	return lists, append(problems, askPrompts(&lists, prompts)...)
+// pluginsOf are the plugins whose content a read of uri touches: the plugin of every entry of the lists that can match it,
+// those switched off included. Only the relay's lock reaches the lists.
+func (l *providerLists) pluginsOf(uri string) []string {
+	var plugins []string
+	if plugin, listed := l.exact[uri]; listed {
+		plugins = append(plugins, plugin)
+	}
+	for _, item := range l.templates {
+		if matchesPattern(item.pattern, uri) {
+			plugins = append(plugins, item.spec.Plugin)
+		}
+	}
+	return plugins
 }
 
-func askResources(lists *providerLists, providers []ResourceProvider) []*specError {
+// repeat is a key that more than one entry of a list has.
+type repeat struct {
+	key string
+	// hostOwn says that more than one of them is the host's own, which is a fault in the host's code.
+	hostOwn bool
+}
+
+// duplicates says which of the entries, each with a key and a plugin, are left out because another entry has their key. An
+// entry of the host's own, whose plugin is empty, stays over those of plugins, which cannot knock it out; entries that are all
+// of one kind leave each other out, so that none of them wins by coming first.
+func duplicates(keys, plugins []string) ([]bool, []repeat) {
+	dropped := make([]bool, len(keys))
+	first := make(map[string]int, len(keys))
+	groups := make(map[string][]int)
+	for i, key := range keys {
+		if earlier, seen := first[key]; !seen {
+			first[key] = i
+		} else if group, grouped := groups[key]; grouped {
+			groups[key] = append(group, i)
+		} else {
+			groups[key] = []int{earlier, i}
+		}
+	}
+	var repeated []repeat
+	for key, group := range groups {
+		hosts := 0
+		for _, i := range group {
+			if plugins[i] == "" {
+				hosts++
+			}
+		}
+		for _, i := range group {
+			dropped[i] = hosts != 1 || plugins[i] != ""
+		}
+		repeated = append(repeated, repeat{key: key, hostOwn: hosts > 1})
+	}
+	slices.SortFunc(repeated, func(a, b repeat) int { return compareStrings(a.key, b.key) })
+	return dropped, repeated
+}
+
+func compareStrings(a, b string) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// askProviders reads the list of every provider and keeps the entries that can be served, in the order of the providers
+// and of their lists. Each entry that cannot be is a problem: it is left out. A provider that panics fails the whole read, and
+// the caller keeps what it has. It holds no lock, and the caller holds none: the providers are asked from here and nowhere else.
+func askProviders(resources []ResourceProvider, prompts []PromptProvider) (providerLists, []*specError, error) {
+	var lists providerLists
+	problems, err := askResources(&lists, resources)
+	if err != nil {
+		return lists, nil, err
+	}
+	more, err := askPrompts(&lists, prompts)
+	if err != nil {
+		return lists, nil, err
+	}
+	return lists, append(problems, more...), nil
+}
+
+func askResources(lists *providerLists, providers []ResourceProvider) ([]*specError, error) {
+	var found []listedResource
 	var problems []*specError
 	owners := make(map[Area]int)
-	uris := make(map[string]struct{})
 	for i, provider := range providers {
-		for _, spec := range provider.Resources() {
+		specs, err := guarded(provider.Resources)
+		if err != nil {
+			return nil, err
+		}
+		for _, spec := range specs {
 			problem := spec.check()
 			if owner, claimed := owners[spec.Area]; problem == nil && claimed && owner != i {
-				problem = specProblem("area claimed by two providers", string(spec.Area))
-			}
-			key := spec.URI + spec.URITemplate
-			if _, repeated := uris[key]; problem == nil && repeated {
-				problem = specProblem("duplicate URI", key)
+				problem = specProblem("area claimed by two providers", string(spec.Area), true)
 			}
 			if problem != nil {
 				problems = append(problems, problem)
 				continue
 			}
 			owners[spec.Area] = i
-			uris[key] = struct{}{}
-			if spec.URI != "" {
-				lists.resources = append(lists.resources, listedResource{provider: i, spec: spec})
-			} else {
-				lists.templates = append(lists.templates, listedResource{provider: i, spec: spec})
+			found = append(found, listedResource{provider: i, spec: spec, pattern: uriPattern(spec.URI + spec.URITemplate), resource: nil, template: nil})
+		}
+	}
+	keys, plugins := make([]string, len(found)), make([]string, len(found))
+	for i, item := range found {
+		keys[i], plugins[i] = item.spec.URI+item.spec.URITemplate, item.spec.Plugin
+	}
+	dropped, repeated := duplicates(keys, plugins)
+	for _, again := range repeated {
+		problems = append(problems, specProblem("duplicate URI", again.key, again.hostOwn))
+	}
+	refused, overlapping := overlaps(found, dropped)
+	problems = append(problems, overlapping...)
+	lists.exact = make(map[string]string, len(found))
+	for i, item := range found {
+		switch {
+		case dropped[i] || refused[i]:
+		case item.spec.URI != "":
+			item.resource = mcpResource(item.spec)
+			lists.resources = append(lists.resources, item)
+			lists.exact[item.spec.URI] = item.spec.Plugin
+		default:
+			item.template = mcpResourceTemplate(item.spec)
+			lists.templates = append(lists.templates, item)
+		}
+	}
+	return problems, nil
+}
+
+// overlaps says which templates of the entries are refused because they can stand for a URI that an entry of another plugin
+// stands for, whether that entry is a URI or a template: such a URI would be served by the template, whatever the person
+// switched off for the plugin of the other entry. Both templates of a pair of templates are refused. An entry that is already
+// dropped is not looked at.
+func overlaps(found []listedResource, dropped []bool) ([]bool, []*specError) {
+	refused := make([]bool, len(found))
+	var problems []*specError
+	for i, item := range found {
+		if dropped[i] || item.spec.URITemplate == "" {
+			continue
+		}
+		for j, other := range found {
+			if i != j && !dropped[j] && other.spec.Plugin != item.spec.Plugin && patternsOverlap(item.pattern, other.pattern) {
+				refused[i] = true
+				problems = append(problems, specProblem("URI template overlaps an entry of another plugin", item.spec.URITemplate, false))
+				break
 			}
 		}
 	}
-	return problems
+	return refused, problems
 }
 
-func askPrompts(lists *providerLists, providers []PromptProvider) []*specError {
+func askPrompts(lists *providerLists, providers []PromptProvider) ([]*specError, error) {
+	var found []listedPrompt
 	var problems []*specError
-	names := make(map[string]struct{})
 	for i, provider := range providers {
-		for _, spec := range provider.Prompts() {
-			problem := spec.check()
-			if _, repeated := names[spec.Name]; problem == nil && repeated {
-				problem = specProblem("duplicate prompt name", spec.Name)
-			}
-			if problem != nil {
+		specs, err := guarded(provider.Prompts)
+		if err != nil {
+			return nil, err
+		}
+		for _, spec := range specs {
+			if problem := spec.check(); problem != nil {
 				problems = append(problems, problem)
 				continue
 			}
-			names[spec.Name] = struct{}{}
 			spec.Arguments = slices.Clone(spec.Arguments) // The provider's own array can change; the list the relay serves cannot.
-			lists.prompts = append(lists.prompts, listedPrompt{provider: i, spec: spec})
+			found = append(found, listedPrompt{provider: i, spec: spec, name: PromptName(spec.Plugin, spec.Name), prompt: nil})
 		}
 	}
-	return problems
+	keys, plugins := make([]string, len(found)), make([]string, len(found))
+	for i, item := range found {
+		keys[i], plugins[i] = item.name, item.spec.Plugin
+	}
+	dropped, repeated := duplicates(keys, plugins)
+	for _, again := range repeated {
+		problems = append(problems, specProblem("duplicate prompt name", again.key, again.hostOwn))
+	}
+	for i, item := range found {
+		if !dropped[i] {
+			item.prompt = mcpPrompt(item)
+			lists.prompts = append(lists.prompts, item)
+		}
+	}
+	return problems, nil
 }
 
 // heldEntry is an entry that a server holds, and the projection that last found it listed.
@@ -245,6 +384,7 @@ func (r *Relay) wireProviders() {
 	if len(r.resourceProviders) == 0 && len(r.promptProviders) == 0 {
 		return
 	}
+	r.server.AddReceivingMiddleware(r.auditUnservedReads())
 	r.refresh.begin()
 	for _, provider := range r.resourceProviders {
 		r.unsubscribeProviders = append(r.unsubscribeProviders, provider.Changed(r.providersChanged))
@@ -252,22 +392,30 @@ func (r *Relay) wireProviders() {
 	for _, provider := range r.promptProviders {
 		r.unsubscribeProviders = append(r.unsubscribeProviders, provider.Changed(r.providersChanged))
 	}
-	r.refresh.drain(r.refreshProviders)
+	wiring := true
+	r.refresh.drain(func() {
+		r.refreshProviders(wiring)
+		wiring = false
+	})
 }
 
 // providersChanged is the function the providers call when a list changed.
-func (r *Relay) providersChanged() { r.refresh.request(r.refreshProviders) }
+func (r *Relay) providersChanged() { r.refresh.request(func() { r.refreshProviders(false) }) }
 
-// refreshProviders reads the lists of the providers and projects them. The first pass is the wiring of the providers by
-// New: an entry that cannot be served is a programming error, which panics. Later it is logged with its reason and
-// left out. The providers are asked with no lock held.
-func (r *Relay) refreshProviders() {
-	lists, problems := askProviders(r.resourceProviders, r.promptProviders)
-	if !r.listsRead {
-		if len(problems) > 0 {
-			panic(problems[0].Error())
+// refreshProviders reads the lists of the providers and projects them. While New wires the providers, an entry that is a
+// fault of the host's own code panics, so that it is found at startup; the entry of a plugin never does. Every other entry that
+// cannot be served is logged with its reason and left out. A provider that panics is logged and the relay keeps what it serves.
+// The providers are asked with no lock held.
+func (r *Relay) refreshProviders(wiring bool) {
+	lists, problems, failure := askProviders(r.resourceProviders, r.promptProviders)
+	if failure != nil {
+		r.log.Errorw(r.lifecycleCtx, "mcp relay: a provider could not be asked for its list", providerFailureFields(failure)...)
+		return
+	}
+	for _, problem := range problems {
+		if wiring && problem.fatal {
+			panic(problem.Error())
 		}
-		r.listsRead = true
 	}
 	for _, problem := range problems {
 		r.log.Warnw(r.lifecycleCtx, "mcp relay: a provider's entry cannot be served", "reason", problem.reason)

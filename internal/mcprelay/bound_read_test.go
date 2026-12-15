@@ -60,6 +60,23 @@ func TestBoundReadAnswersAsTheDocumentItWasAdmittedUnder(t *testing.T) {
 	require.True(t, blocked.Sees("plugin", "c2"))
 }
 
+func TestBoundReadIsAdmittedOnlyWhileTheContentOfEveryPluginItTouchesIsOn(t *testing.T) {
+	a, cfg, _, ctx := authorityFixture(t)
+	cfg.PluginEnabled["other"] = false
+	a.UpdatePolicy(cfg)
+	events := auditedBy(a)
+
+	_, _, err := a.BindRead(ctx, ResourcesRead, string(AreaPlugins), "plugin", nil, "other")
+	require.ErrorIs(t, err, ErrNotFound, "one of the plugins the read touches is off")
+	require.Equal(t, []string{auditRefused}, outcomesOf(events()))
+	_, _, err = a.BindRead(ctx, ResourcesRead, string(AreaPlugins), "", nil, "plugin", "other")
+	require.ErrorIs(t, err, ErrNotFound)
+	events()
+	_, _, err = a.BindRead(ctx, ResourcesRead, string(AreaPlugins), "plugin", nil, "", "plugin")
+	require.NoError(t, err, "the host's own content has no switch")
+	require.Equal(t, []string{auditAdmitted}, outcomesOf(events()))
+}
+
 func TestBoundReadIsNotTheAgentsAuthority(t *testing.T) {
 	a, _, _, ctx := authorityFixture(t)
 	boundary := invocation.NewBoundary(a)

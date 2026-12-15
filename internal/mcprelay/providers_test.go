@@ -25,6 +25,11 @@ import (
 
 func readParams(uri string) *mcp.ReadResourceParams { return &mcp.ReadResourceParams{URI: uri} }
 
+// asData is text as the relay shows the content of a plugin: quoted as data of the plugin.
+func asData(plugin, kind, text string) string {
+	return agentout.Quote(agentout.Source{Plugin: plugin, Kind: kind, Connection: ""}, text)
+}
+
 func completePrompt(name, argument, prefix string) *mcp.CompleteParams {
 	return &mcp.CompleteParams{Ref: &mcp.CompleteReference{Type: promptRefType, Name: name},
 		Argument: mcp.CompleteParamsArgument{Name: argument, Value: prefix}}
@@ -131,7 +136,11 @@ func TestProvidersServeResources(t *testing.T) {
 		require.Len(t, read.Contents, 1)
 		require.Equal(t, uri, read.Contents[0].URI)
 		require.Equal(t, mime, read.Contents[0].MIMEType)
-		require.Equal(t, "content of "+uri, read.Contents[0].Text)
+		wantText := "content of " + uri
+		if uri != fixtureContext {
+			wantText = asData(fixturePlugin, "resource", wantText)
+		}
+		require.Equal(t, wantText, read.Contents[0].Text, "the content of a plugin is data, and the relay quotes it")
 		require.Equal(t, privateScope, read.CacheScope)
 	}
 
@@ -182,7 +191,7 @@ func TestProvidersServePrompts(t *testing.T) {
 	require.Equal(t, mcp.Role("user"), got.Messages[0].Role)
 	text, ok := got.Messages[0].Content.(*mcp.TextContent)
 	require.True(t, ok)
-	require.Equal(t, "prompt "+fixturePrompt+" connection=c1,kind=pods", text.Text)
+	require.Equal(t, asData(fixturePlugin, "prompt", "prompt "+fixturePrompt+" connection=c1,kind=pods"), text.Text)
 
 	gets := f.prompts.gets.Load()
 	big := strings.Repeat("x", maxArgumentBytes+1)
@@ -261,10 +270,12 @@ func TestProvidersCompleteArguments(t *testing.T) {
 	require.ErrorContains(t, err, `unknown prompt "nothing_here"`)
 
 	f.prompts.complete = func(context.Context, BoundRead, CompletionRef, string, string) ([]string, error) {
-		return []string{strings.Repeat("v", agentout.MaxResponseBytes+1)}, nil
+		return []string{strings.Repeat("v", maxCompletionValueBytes+1), "kept", "line\nbreak", "token=abc123def456", ""}, nil
 	}
-	_, err = session.Complete(t.Context(), completePrompt(fixturePrompt, "connection", "c"))
-	require.ErrorContains(t, err, readTooLargeSentence)
+	got, err = session.Complete(t.Context(), completePrompt(fixturePrompt, "connection", "c"))
+	require.NoError(t, err)
+	require.Equal(t, []string{"kept"}, got.Completion.Values, "a value that the relay would have to change is left out, not changed")
+	require.Equal(t, 5, got.Completion.Total)
 }
 
 func TestProvidersSwitchedOffPluginIsNeitherListedNorReadable(t *testing.T) {
@@ -439,8 +450,6 @@ func TestProvidersRegistrationPanicsOnWhatCannotBeServed(t *testing.T) {
 		{name: "a template without a variable", resources: resource(template(AreaContext, "omniview://context/a")), want: `URI template without a variable: "omniview://context/a"`},
 		{name: "a prompt name with a space", prompts: prompt(PromptSpec{Name: "bad name"}), want: `invalid prompt name: "bad name"`},
 		{name: "an empty prompt name", prompts: prompt(PromptSpec{Name: ""}), want: `invalid prompt name: ""`},
-		{name: "a prompt name outside the prefix of its plugin", prompts: prompt(PromptSpec{Plugin: fixturePlugin, Name: "other-plugin_x"}),
-			want: `prompt name outside the prefix of its plugin: "other-plugin_x"`},
 		{name: "a duplicate prompt name", prompts: []PromptProvider{newFakePrompts(PromptSpec{Name: "omniview_x"}), newFakePrompts(PromptSpec{Name: "omniview_x"})},
 			want: `duplicate prompt name: "omniview_x"`},
 		{name: "too many arguments", prompts: prompt(PromptSpec{Name: "omniview_x", Arguments: make([]PromptArgument, maxPromptArguments+1)}), want: `too many prompt arguments: "omniview_x"`},
@@ -465,8 +474,10 @@ func TestProvidersRepliesAreFixedSentences(t *testing.T) {
 		reply agentout.Result
 		err   error
 		want  string
+		// quiet says that a completion with this reply is no failure: the value is left out.
+		quiet bool
 	}{
-		{name: "a reply over the maximum", reply: agentout.Result{Text: strings.Repeat("a", agentout.MaxResponseBytes+1)}, want: readTooLargeSentence},
+		{name: "a reply over the maximum", reply: agentout.Result{Text: strings.Repeat("a", agentout.MaxResponseBytes+1)}, want: readTooLargeSentence, quiet: true},
 		{name: "an error with hostile text", err: hostile, want: readFailedSentence},
 		{name: "a wrapped error with hostile text", err: fmt.Errorf("while reading: %w", hostile), want: readFailedSentence},
 		{name: "a JSON-RPC error a provider made", err: &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "token=abc123"}, want: readFailedSentence},
@@ -475,7 +486,7 @@ func TestProvidersRepliesAreFixedSentences(t *testing.T) {
 	}
 	for _, c := range cases {
 		f.resources.read = func(context.Context, BoundRead, string) (agentout.Result, error) { return c.reply, c.err }
-		f.prompts.get = func(context.Context, BoundRead, string, map[string]string) (agentout.Result, error) {
+		f.prompts.get = func(context.Context, BoundRead, PromptRef, map[string]string) (agentout.Result, error) {
 			return c.reply, c.err
 		}
 		f.prompts.complete = func(context.Context, BoundRead, CompletionRef, string, string) ([]string, error) {
@@ -494,6 +505,10 @@ func TestProvidersRepliesAreFixedSentences(t *testing.T) {
 			{"get", getErr, strings.Replace(c.want, "Resource not found", notFoundOfAPrompt, 1)},
 			{"complete", completeErr, strings.Replace(c.want, "Resource not found", notFoundOfAPrompt, 1)},
 		} {
+			if c.quiet && answer.name == "complete" {
+				require.NoError(t, answer.err, "a value over its cap is left out, which is no failure")
+				continue
+			}
 			require.ErrorContains(t, answer.err, answer.want, c.name+" "+answer.name)
 			require.NotContains(t, answer.err.Error(), "abc123")
 			require.NotContains(t, answer.err.Error(), "pw-secret")
@@ -505,7 +520,7 @@ func TestProvidersRepliesAreFixedSentences(t *testing.T) {
 	}
 	read, err := session.ReadResource(t.Context(), readParams(fixtureInstructions))
 	require.NoError(t, err, "a reply of exactly the maximum is allowed")
-	require.Len(t, read.Contents[0].Text, agentout.MaxResponseBytes)
+	require.Equal(t, asData(fixturePlugin, "resource", strings.Repeat("a", agentout.MaxResponseBytes)), read.Contents[0].Text)
 
 	f.resources.read = func(context.Context, BoundRead, string) (agentout.Result, error) { return agentout.Result{}, hostile }
 	_, err = session.ReadResource(t.Context(), readParams(fixtureInstructions))
@@ -553,7 +568,7 @@ func TestProvidersBoundaryAdmitsNothingForARead(t *testing.T) {
 		try(ctx, call)
 		return agentout.Result{Text: "x"}, nil
 	}
-	f.prompts.get = func(ctx context.Context, call BoundRead, _ string, _ map[string]string) (agentout.Result, error) {
+	f.prompts.get = func(ctx context.Context, call BoundRead, _ PromptRef, _ map[string]string) (agentout.Result, error) {
 		try(ctx, call)
 		return agentout.Result{Text: "x"}, nil
 	}
@@ -607,7 +622,7 @@ func TestProvidersReachIsTheAccessPolicys(t *testing.T) {
 				reach(ctx, call)
 				return agentout.Result{Text: "x"}, nil
 			}
-			f.prompts.get = func(ctx context.Context, call BoundRead, _ string, _ map[string]string) (agentout.Result, error) {
+			f.prompts.get = func(ctx context.Context, call BoundRead, _ PromptRef, _ map[string]string) (agentout.Result, error) {
 				reach(ctx, call)
 				return agentout.Result{Text: "x"}, nil
 			}
@@ -668,14 +683,14 @@ func TestProvidersAuditEachOperationWithoutWhatWasAsked(t *testing.T) {
 				return err
 			},
 			block: func(f *providersFixture, entered chan<- struct{}) {
-				f.prompts.get = func(ctx context.Context, _ BoundRead, _ string, _ map[string]string) (agentout.Result, error) {
+				f.prompts.get = func(ctx context.Context, _ BoundRead, _ PromptRef, _ map[string]string) (agentout.Result, error) {
 					entered <- struct{}{}
 					<-ctx.Done()
 					return agentout.Result{}, ctx.Err()
 				}
 			},
 			fail: func(f *providersFixture) {
-				f.prompts.get = func(context.Context, BoundRead, string, map[string]string) (agentout.Result, error) {
+				f.prompts.get = func(context.Context, BoundRead, PromptRef, map[string]string) (agentout.Result, error) {
 					return agentout.Result{}, errors.New("failed")
 				}
 			}},
@@ -746,7 +761,7 @@ func TestProvidersAuditAndLogHoldNothingTheClientChoseOrTheProviderMade(t *testi
 	f.resources.read = func(context.Context, BoundRead, string) (agentout.Result, error) {
 		return agentout.Result{Text: "secret-content"}, nil
 	}
-	f.prompts.get = func(context.Context, BoundRead, string, map[string]string) (agentout.Result, error) {
+	f.prompts.get = func(context.Context, BoundRead, PromptRef, map[string]string) (agentout.Result, error) {
 		return agentout.Result{Text: "secret-content"}, nil
 	}
 	f.prompts.complete = func(context.Context, BoundRead, CompletionRef, string, string) ([]string, error) {
