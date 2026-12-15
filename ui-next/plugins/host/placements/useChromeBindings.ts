@@ -6,6 +6,7 @@ import type { ChromeBindings } from '../../../shell/chrome/types';
 import type { TabsStore } from '../../../shell/core/tabs';
 import type { PluginSource } from '../contributions';
 import type { ExtensionAuthority } from '../extensionAuthority';
+import { tell } from '../extensionDiagnostics';
 import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
 import type { HostItemStore } from './hostItems';
 import { hasItems, pointOf } from './points';
@@ -43,10 +44,10 @@ function afterFrames(then: () => void): () => void {
 
 /**
  * Once the window has painted, follows the points of the bars and the host's items until there is something to arrange; then reads the code that draws the bars, starts it and hands its bindings to `seat`. Answers what ends it: it lets go of what it follows, stops what it
- * started and takes the bindings back. What else the window has (its tabs, its notices, its plugins and the navigation of the moment) is read from `latest` when the code arrives and when a command asks. Plain code, so that what the window carries of it is only what it
- * says.
+ * started and takes the bindings back. What else the window has (its tabs, its notices, its plugins and the navigation of the moment) is read from `latest` when the code arrives and when a command or a press asks; `moved` hears when the navigation is another. Plain code, so that
+ * what the window carries of it is only what it says.
  */
-function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSources['layouts']>, hostItems: HostItemStore, latest: RefObject<ChromeSources>, seat: (bindings: ChromeBindings | undefined) => void): () => void {
+function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSources['layouts']>, hostItems: HostItemStore, latest: RefObject<ChromeSources>, moved: Set<() => void>, seat: (bindings: ChromeBindings | undefined) => void): () => void {
   let live = true;
   let stop: (() => void) | undefined;
   const following: Array<() => void> = [];
@@ -62,7 +63,15 @@ function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSou
       release();
       void import('./chrome').then((chunk) => {
         if (live) {
-          const started = chunk.startChrome({ authority, layouts, hostItems, now: () => latest.current });
+          const started = chunk.startChrome({
+            authority, layouts, hostItems, now: () => latest.current,
+            navigated: (changed) => {
+              moved.add(changed);
+              return () => {
+                moved.delete(changed);
+              };
+            },
+          });
           stop = started.stop;
           seat(started.bindings);
         }
@@ -92,9 +101,14 @@ export function useChromeBindings(sources: ChromeSources): ChromeBindings | unde
   const { authority, layouts, hostItems } = sources;
   const [bindings, setBindings] = useState<ChromeBindings | undefined>(undefined);
   const latest = useRef(sources);
+  const [moved] = useState(() => new Set<() => void>());
   useLayoutEffect(() => {
+    const another = latest.current.navigation !== sources.navigation;
     latest.current = sources;
+    if (another) {
+      tell(moved);
+    }
   });
-  useEffect(() => (authority === null || layouts === undefined || hostItems === undefined ? undefined : watchBars(authority, layouts, hostItems, latest, setBindings)), [authority, layouts, hostItems]);
+  useEffect(() => (authority === null || layouts === undefined || hostItems === undefined ? undefined : watchBars(authority, layouts, hostItems, latest, moved, setBindings)), [authority, layouts, hostItems, moved]);
   return bindings;
 }

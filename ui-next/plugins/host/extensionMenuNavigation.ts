@@ -1,4 +1,4 @@
-import { isPlacementOf, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
+import { placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
 import { createContext, useLayoutEffect, useMemo, useState } from 'react';
 import { nameOf } from '../../page';
 import type { NoticesStore, Route, TabId, TabsStore } from '../../shell';
@@ -6,6 +6,7 @@ import { navigationOrigin, sameRoute, staleOrigin, type NavigationOrigin } from 
 import { detailMenuTarget } from './detailMenuTarget';
 import { detailResourceParams, type DetailOrigin } from './detailScope';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
+import { openViewActionOf } from './extensionDeclarations';
 import type { ShellOrigin } from './resourceShells';
 import type { OpenView } from './useViewNavigation';
 
@@ -28,22 +29,25 @@ export type ExtensionMenuNavigation = {
 
 export const ExtensionMenuNavigationContext = createContext<ExtensionMenuNavigation | null>(null);
 
-/** Resolve the exact admitted destination. Never use the first matching label or expose a contributor page. */
-export function menuDestination(menu: ExtensionBinding, candidates: readonly ExtensionBinding[], placement: PlacementOf<'view'>): ExtensionBinding | undefined {
-  const declaration = menu.declaration;
-  if (!isPlacementOf('menu', menu.placement) || declaration.kind !== 'menu' || declaration.action.kind !== 'openView') {
+/**
+ * Resolve the exact admitted destination of a menu item or of an item of a bar. Never use the first matching label or expose a contributor page. A menu's destination is a view of its own owner, of the load of it that the menu was issued from. An item of a bar is the host's,
+ * which owns no view: it names a view of the plugin whose sidebar the window has mounted, `owner`, and `candidates` are the bindings that sidebar admits as they stand, so there is no load of the owner to hold it to.
+ */
+export function menuDestination(menu: ExtensionBinding, candidates: readonly ExtensionBinding[], placement: PlacementOf<'view'>, owner?: string): ExtensionBinding | undefined {
+  const action = openViewActionOf(menu.declaration);
+  if (action === undefined || !placementTakes(menu.placement, 'openView')) {
     return undefined;
   }
 
-  const { point, offer } = declaration.action;
-  const owner = menu.point.slice(0, menu.point.indexOf('/') + 1);
+  const { point, offer } = action;
+  const own = owner === undefined;
   const contributor = menu.offer.slice(0, menu.offer.indexOf('/') + 1);
-  if (!point.startsWith(owner)) {
+  if (!point.startsWith(own ? menu.point.slice(0, menu.point.indexOf('/') + 1) : `${owner}/`)) {
     return undefined;
   }
 
   return candidates.find(candidate => candidate.point === point && candidate.offer === `${contributor}${offer}` &&
-    candidate.placement === placement && candidate.ownerGeneration === menu.ownerGeneration && candidate.contributorGeneration === menu.contributorGeneration);
+    candidate.placement === placement && (!own || candidate.ownerGeneration === menu.ownerGeneration) && candidate.contributorGeneration === menu.contributorGeneration);
 }
 
 type Locator = {

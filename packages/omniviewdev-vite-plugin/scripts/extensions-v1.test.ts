@@ -70,7 +70,7 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   // An item names the host's protocol and nothing of its definition, is bound to the host's point by its target and has no contract locator; its feature is a features export like any other.
   assert.deepEqual(data.offers.filter((offer: { kind: string }) => offer.kind === 'item'), [
     { id:'pulse', label:'Peer pulse', requests:['plugin'], order:10, action:{kind:'info'}, protocol:'host/status-item@1', kind:'item' },
-    { id:'alerts', label:'Peer alerts', requests:['plugin'], protocol:'host/top-item@1', kind:'item' },
+    { id:'alerts', label:'Peer alerts', requests:['plugin'], action:{kind:'openView',point:`${OWNER}/sidebar`,offer:'tools-view'}, protocol:'host/top-item@1', kind:'item' },
     { id:'sweep', label:'Peer sweep', requests:['connection'], order:20, action:{kind:'command', confirm:{title:'Sweep the cache', body:'Everything the peer swept is lost.', verb:'Sweep', destructive:true}}, protocol:'host/status-item@1', kind:'item' },
   ]);
   assert.deepEqual(data.bindings.filter((binding: { offer: string }) => ['pulse', 'alerts', 'sweep'].includes(binding.offer)), [{offer:'pulse',target:'host/status-bar'}, {offer:'alerts',target:'host/top-bar'}, {offer:'sweep',target:'host/status-bar'}]);
@@ -324,7 +324,7 @@ test('an item offer is bound to the SDK\'s own point of the host with its own bu
     [items(pulse.replace('hostPoints.statusBar', "{...hostPoints.statusBar, label:'Bar'}")), /expected the actual named export of a pinned public contract package/],
     [items(pulse.replace('defineItemOffer', 'defineOffer')), /defineOffer: unexpected member/],
     [items(`defineOffer(hostPoints.statusBar.protocol,{label:'Pulse',requests:['plugin'],targets:[hostPoints.statusBar]})`), /expected defineItemOffer for this protocol/],
-    [items(pulse.replace("{kind:'info'}", "{kind:'action',id:'cache/restart'}")), /action of offer "pulse": expected a kind that status-bar takes \(info, command\)/],
+    [items(pulse.replace("{kind:'info'}", "{kind:'action',id:'cache/restart'}")), /action of offer "pulse": expected a kind that status-bar takes \(info, openView, command\)/],
     [items(pulse.replace("requests:['plugin']", "requests:['uid']")), /requests of offer "pulse": expected distinct keys declared in fields/],
     [items(pulse.replace('order:5', "order:'5'")), /order of offer "pulse": expected a whole number from 0 to 100/],
     [items(pulse.replace('order:5', 'order:101')), /order of offer "pulse": expected a whole number from 0 to 100/],
@@ -378,6 +378,33 @@ test('an item that carries a command exports it under its id and the word Comman
   write(descriptor, items(sweep, `sweepCommand: defineItemOffer(hostPoints.topBar,{label:'Count',requests:[]})`));
   write(featureFile, code(command));
   await assert.rejects(compile(root), /Extension manifest id of offer "sweepCommand": expected an id that is not the export of the command of offer "sweep"/);
+});
+
+test('an item that opens a view names a view offer of its own contributor at the point it names, and exports its watch and nothing for the view', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts'), featureFile = path.join(src, 'features.ts');
+  const items = (...offers: string[]) => `import {definePlugin, defineItemOffer, defineViewOffer, hostPoints} from '${SDK}'; import {details, sidebar} from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ ${offers.join(', ')} }});`;
+  const show = `show: defineItemOffer(hostPoints.topBar,{label:'Show',requests:[],action:{kind:'openView',point:sidebar,offer:'tools-view'}})`;
+  const tools = `'tools-view': defineViewOffer(sidebar.protocol,{label:'Tools',requests:[],targets:[sidebar]})`;
+  write(descriptor, items(show, tools));
+  write(featureFile, `import type plugin from './extension.js'; import type {ItemWatchV1} from '${SDK}';
+    export const show: ItemWatchV1<typeof plugin.offers.show> = (_input, emit) => { emit({icon: 'bell', tip: 'Show'}); };`);
+  write(path.join(src, 'views.tsx'), `import type {ViewProps} from '${SDK}'; import type plugin from './extension.js';
+    function Tools(_props: ViewProps<(typeof plugin.offers)['tools-view']>) { return null; }
+    export { Tools as 'tools-view' };`);
+  await compile(root);
+  const { offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  assert.deepEqual(offers.map((offer: { id: string }) => offer.id), ['show', 'tools-view']);
+  assert.deepEqual(offers[0].action, {kind:'openView', point:`${OWNER}/sidebar`, offer:'tools-view'});
+  assert.deepEqual(bindings, [{offer:'show', target:'host/top-bar'}, {offer:'tools-view', target:`${OWNER}/sidebar`}]);
+  assert.deepEqual(files(root), ['extensions.js', 'extensions.v1.json', 'views.js']);
+  // The item's own export is its watch, and the view's code is the views module's: no command is exported for an action that is not one.
+  assert.ok(!read(path.join(assets(root), 'extensions.js')).includes('showCommand'));
+  // The view is a view offer of this plugin, and bound to the point the action names: the decoder says which member is not.
+  write(descriptor, items(show.replace("offer:'tools-view'", "offer:'show'"), tools));
+  await assert.rejects(compile(root), /Extension manifest offers\[0\]\.action\.offer: expected a local view offer/);
+  write(descriptor, items(show.replace('point:sidebar', 'point:details'), tools));
+  await assert.rejects(compile(root), /Extension manifest offers\[0\]\.action\.point: expected an explicit binding of the destination view offer to this exact point/);
 });
 
 test('a condition on a list or a scalar compiles on every kind of binding; a malformed one is refused at build time with a sentence', async () => {

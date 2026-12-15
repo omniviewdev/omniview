@@ -401,9 +401,12 @@ describe('offers at the points the host declares', () => {
     const facts = Object.entries(entry.facts);
     const tag: string | undefined = facts[0]?.[1];
     const test = facts[0] === undefined ? [] : [{ field: facts[0][0], ...(tag === 'list' ? { includes: 'x' } : { equals: tag === 'number' ? 1 : 'x' }) }];
+    // What opens a view names one: a local view offer of the contributor, bound to the point it names, which is another plugin's.
+    const view = { id: 'tools', label: 'Tools', kind: 'view', protocol: 'other/tools@1', fields: {}, requests: [] };
     for (const order of [OFFER_ORDER.min, OFFER_ORDER.max, undefined]) {
-      for (const action of [undefined, ...entry.actions.map((kind) => ({ kind }))]) {
-        const data = bindAt(entry, offerAt(entry, { order, action }), test.length === 0 ? {} : { when: test });
+      for (const action of [undefined, ...entry.actions.map((kind) => (kind === 'openView' ? { kind, point: 'other/sidebar', offer: 'tools' } : { kind }))]) {
+        const bound = bindAt(entry, offerAt(entry, { order, action }), test.length === 0 ? {} : { when: test });
+        const data = action?.kind === 'openView' ? { ...bound, offers: [...bound.offers, view], bindings: [...bound.bindings, { offer: 'tools', target: 'other/sidebar' }] } : bound;
         const text = JSON.stringify(document(data));
         expect(JSON.stringify(decodeExtensionManifest('peer', text))).toBe(text);
       }
@@ -596,6 +599,33 @@ describe('what an offer exports', () => {
     // An item that carries no command has no such export: its neighbour may have any id.
     const told = itemAt(placement, 'sweep', { action: { kind: 'info' } });
     expect(decode({ offers: [told, itemAt(other, 'sweepCommand')], bindings: [{ offer: 'sweep', target: targetAt(placement) }, { offer: 'sweepCommand', target: targetAt(other) }] }).offers).toHaveLength(2);
+  });
+});
+
+// An item that opens a view names it as a menu item does: a local view offer of its contributor, bound to the exact point the action names. Unlike a menu item's, the point is not its target's owner's: the target is the host's, and the view is a sidebar view of another plugin.
+describe('where an item opens a view', () => {
+  const sidebar = 'peer/sidebar';
+  const tools = { id: 'tools', label: 'Tools', kind: 'view', protocol: 'peer/tools@1', fields: {}, requests: [] };
+  const itemAt = (placement: (typeof PLACEMENTS_BY_KIND.item)[number], action: unknown) => (
+    { id: 'show', label: 'Show', kind: 'item', protocol: PLACEMENTS[placement].hostPoint.protocol, requests: [], action });
+  const open = { kind: 'openView', point: sidebar, offer: 'tools' };
+  const targetAt = (placement: (typeof PLACEMENTS_BY_KIND.item)[number]) => `host/${PLACEMENTS[placement].hostPoint.id}`;
+
+  it.each(PLACEMENTS_BY_KIND.item)('admits an item at %s whose view is its contributor\'s own offer, bound to the point of another plugin that it names, and exports only its watch', (placement) => {
+    const { offers } = decode({ offers: [itemAt(placement, open), tools], bindings: [{ offer: 'show', target: targetAt(placement) }, { offer: 'tools', target: sidebar }] });
+    expect(offers[0]).toMatchObject({ kind: 'item', action: open });
+    expect(offerExports(offers[0])).toEqual(['show']);
+    expect(commandExportOf(offers[0])).toBeUndefined();
+  });
+
+  it.each(PLACEMENTS_BY_KIND.item)('refuses an item at %s whose view is no view offer of its contributor, or is not bound to the point it names, naming the member', (placement) => {
+    const bindings = [{ offer: 'show', target: targetAt(placement) }, { offer: 'tools', target: sidebar }];
+    const refused = (offers: readonly unknown[]) => expect(() => decode({ offers, bindings }));
+    // No such offer, and an offer that is not a view: the item itself.
+    refused([itemAt(placement, { ...open, offer: 'absent' }), tools]).toThrow('Extension manifest offers[0].action.offer: expected a local view offer');
+    refused([itemAt(placement, { ...open, offer: 'show' }), tools]).toThrow('Extension manifest offers[0].action.offer: expected a local view offer');
+    // A view that is bound to another point than the one the action names.
+    refused([itemAt(placement, { ...open, point: 'peer/elsewhere' }), tools]).toThrow('Extension manifest offers[0].action.point: expected an explicit binding of the destination view offer to this exact point');
   });
 });
 

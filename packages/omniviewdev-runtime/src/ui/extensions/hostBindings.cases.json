@@ -55,6 +55,28 @@
     }
   },
   {
+    "name": "a status item that opens a view of its own at the sidebar of another plugin",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "show", "label": "Show", "kind": "item", "protocol": "host/status-item@1", "requests": ["connection"], "action": { "kind": "openView", "point": "fixture-x-owner/sidebar", "offer": "tools" } },
+        { "id": "tools", "label": "Tools", "kind": "view", "protocol": "fixture-x-owner/tools@1", "fields": {}, "requests": [] }
+      ],
+      "bindings": [{ "offer": "show", "target": "host/status-bar" }, { "offer": "tools", "target": "fixture-x-owner/sidebar" }]
+    }
+  },
+  {
+    "name": "a top item that opens a view, with an order and a condition",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "show", "label": "Show", "kind": "item", "protocol": "host/top-item@1", "requests": ["plugin"], "action": { "kind": "openView", "point": "fixture-x-owner/sidebar", "offer": "tools" }, "order": 30 },
+        { "id": "tools", "label": "Tools", "kind": "view", "protocol": "fixture-x-owner/tools@1", "fields": {}, "requests": [] }
+      ],
+      "bindings": [{ "offer": "show", "target": "host/top-bar", "when": [{ "field": "plugin", "equals": "aws" }] }, { "offer": "tools", "target": "fixture-x-owner/sidebar" }]
+    }
+  },
+  {
     "name": "an order at either end of the range",
     "manifest": {
       "schemaVersion": 1, "id": "fixture-y-peer", "points": [],

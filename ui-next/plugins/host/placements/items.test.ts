@@ -8,10 +8,11 @@ import { makeNotices } from '../../../shell/core/notices/testing';
 import { ExtensionAuthority, type ExtensionSource } from '../extensionAuthority';
 import { recordKey } from '../extensionDiagnostics';
 import { commandActs } from '../extensionMenu';
+import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
 import { EXTENSION_DEADLINE_MS } from '../extensionRoleLoader';
 import { NO_FACTS, type ChromeFacts, type ChromeFactsStore } from './chromeFacts';
 import { createHostItems, type HostBarSpec, type HostPress } from './hostItems';
-import { createItemController, ITEM_LANE, ITEM_REPAINT_MS, type BarEntry, type BarStore, type ItemController } from './items';
+import { createItemController, ITEM_LANE, ITEM_REPAINT_MS, type BarEntry, type BarStore, type ChromeNavigation, type ItemController } from './items';
 import type { ItemPlacement } from './itemResult';
 
 // The item controller over a real extension authority and the real role loader, with fake sources, a fake clock, a fake `requestAnimationFrame` and fake layout and fact stores: it is the timing and the counts that are held here, never milliseconds of a real clock.
@@ -82,17 +83,29 @@ type Wanted = {
   readonly id: string; readonly placement: ItemPlacement; readonly hint?: number; readonly requests?: readonly string[]; readonly info?: true;
   /** The offer carries a command: one that runs at once, or one that asks the person first. */
   readonly command?: 'runs' | 'asks';
+  /** The offer opens a view: the contributor's own local view offer, bound to the sidebar point of another plugin. */
+  readonly opens?: true;
 };
 const QUESTION = { title: 'Sweep the cache', body: 'Everything it holds is lost.', verb: 'Sweep', destructive: true };
+/** The sidebar point of another plugin that an item opens a view at, and the view offer of the contributor that it names. */
+const SIDEBAR = 'owner/sidebar';
+const TOOLS = 'tools';
 /** A route-less contributor with the items it offers, each at the point of its placement. */
 function contributor(id: string, items: readonly Wanted[], generation = 'one'): ExtensionSource {
   modules.set(id, { ids: items.map((item) => item.id), commands: items.filter((item) => item.command !== undefined).map((item) => item.id) });
-  const offers = items.map(({ id: offer, placement, hint, requests = [], info, command }) => ({
+  const offers: unknown[] = items.map(({ id: offer, placement, hint, requests = [], info, command, opens }) => ({
     id: offer, label: offer, kind: 'item', protocol: PLACEMENTS[placement].hostPoint.protocol, requests,
     ...(hint === undefined ? {} : { order: hint }), ...(info === undefined ? {} : { action: { kind: 'info' } }),
     ...(command === undefined ? {} : { action: command === 'asks' ? { kind: 'command', confirm: QUESTION } : { kind: 'command' } }),
+    ...(opens === undefined ? {} : { action: { kind: 'openView', point: SIDEBAR, offer: TOOLS } }),
   }));
-  const bindings = items.map(({ id: offer, placement }) => ({ offer, target: `host/${PLACEMENTS[placement].hostPoint.id}` }));
+  const bindings: unknown[] = items.map(({ id: offer, placement }) => ({ offer, target: `host/${PLACEMENTS[placement].hostPoint.id}` }));
+  if (items.some((item) => item.opens !== undefined)) {
+    // The view the items open: an offer of this contributor at the sidebar point of another plugin, whose code is in a module of its own that nothing here reads.
+    offers.push({ id: TOOLS, label: 'Tools', kind: 'view', protocol: 'owner/tools@1', fields: {}, requests: [] });
+    bindings.push({ offer: TOOLS, target: SIDEBAR });
+  }
+
   return { id, generation, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers, bindings }) };
 }
 
@@ -167,11 +180,49 @@ function fakeFacts(initial: ChromeFacts = NO_FACTS) {
   };
 }
 
+/**
+ * The window's navigation as the controller reads it: one that can open a sidebar view where `can` says so, and opens it when asked (the window's own answer is `openSidebar`'s: whether the guard it is given holds), as an external store the test changes.
+ */
+function fakeNavigation(initial: ExtensionMenuNavigation | null) {
+  let navigation = initial;
+  const listeners = new Set<() => void>();
+  const store: ChromeNavigation = {
+    current: () => navigation,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  return {
+    store, subscribers: () => listeners.size,
+    set: (next: ExtensionMenuNavigation | null) => {
+      navigation = next;
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+  };
+}
+
+/** A navigation whose sidebar is mounted for the connections `can` says, as the window's is for the one it was mounted for: it opens a view where it can, and only while the guard it is given holds. */
+function navigationOf(can: (connection: string | undefined) => boolean = () => true) {
+  const canOpenSidebar = vi.fn<ExtensionMenuNavigation['canOpenSidebar']>((_menu, connection) => can(connection));
+  const openSidebar = vi.fn<ExtensionMenuNavigation['openSidebar']>((_menu, connection, current) => current() && can(connection));
+  const navigation: ExtensionMenuNavigation = { canOpenSidebar, openSidebar, canOpenDetail: () => false, openDetail: () => false, onDetailReady: () => undefined, openPage: () => false };
+  return { navigation, canOpenSidebar, openSidebar };
+}
+
 type World = Awaited<ReturnType<typeof start>>;
-async function start(sources: readonly ExtensionSource[], options: { readonly facts?: ChromeFacts; readonly waiting?: boolean; readonly open?: boolean; readonly awaitSwitches?: boolean } = {}) {
+async function start(
+  sources: readonly ExtensionSource[],
+  options: { readonly facts?: ChromeFacts; readonly waiting?: boolean; readonly open?: boolean; readonly awaitSwitches?: boolean; readonly navigation?: ExtensionMenuNavigation } = {},
+) {
   const authority = new ExtensionAuthority({ awaitSwitches: options.awaitSwitches === true });
   const layouts = fakeLayouts();
   const facts = fakeFacts(options.facts);
+  const navigation = fakeNavigation(options.navigation ?? null);
   const hostItems = createHostItems();
   // What runs a command is the one every surface is given: the real run, which tells the person in the contributor's name. Its `run` is counted, which is how a press is told to have reached it.
   const notices = makeNotices();
@@ -184,9 +235,9 @@ async function start(sources: readonly ExtensionSource[], options: { readonly fa
 
   await authority.replaceSources(sources);
   const begin = vi.spyOn(authority, 'beginDemand');
-  const controller = createItemController({ authority, facts: facts.store, layouts: layouts.store, hostItems, command });
+  const controller = createItemController({ authority, facts: facts.store, layouts: layouts.store, hostItems, command, navigation: navigation.store });
   const told = () => notices.store.selectors.recent().map((record) => [record.source, record.title, record.text, record.severity]);
-  const world = { authority, layouts, facts, hostItems, controller, begin, run, commands: acts.commands, told, bars: (placement: ItemPlacement) => controller.bar(placement), open: async () => {
+  const world = { authority, layouts, facts, navigation, hostItems, controller, begin, run, commands: acts.commands, told, bars: (placement: ItemPlacement) => controller.bar(placement), open: async () => {
     frame();
     frame();
     await vi.advanceTimersByTimeAsync(0);
@@ -680,7 +731,7 @@ describe('what the controller waits for', () => {
     const catalogue = vi.spyOn(world.authority, 'catalogue');
     const points = vi.spyOn(world.authority, 'subscribePoint');
     await watching(...Array.from({ length: 4 }, (_, i) => keyOf(`p${String(i)}`)));
-    expect([world.layouts.subscribers(), world.facts.subscribers()]).toEqual([1, 1]);
+    expect([world.layouts.subscribers(), world.facts.subscribers(), world.navigation.subscribers()]).toEqual([1, 1, 1]);
     // Arranging a bar is a change of order and hiding at the point, and the catalogue is not told of any of it.
     world.layouts.set({ statusBar: [{ id: 'p3/item' }, { id: 'p1/item', hidden: true }, { id: 'gone/item', hidden: true }] });
     await settle();
@@ -691,7 +742,7 @@ describe('what the controller waits for', () => {
     expect(points).not.toHaveBeenCalled(); // Its points are subscribed once, at the start.
     expect(world.authority.catalogue().points.find((point) => point.point === 'host/status-bar')!.entries.map((entry) => entry.state)).toEqual(['active', 'active', 'active', 'active']);
     world.controller.dispose();
-    expect([world.layouts.subscribers(), world.facts.subscribers()]).toEqual([0, 0]);
+    expect([world.layouts.subscribers(), world.facts.subscribers(), world.navigation.subscribers()]).toEqual([0, 0, 0]);
     expect(world.authority.slots().some((slot) => slot.placed)).toBe(false);
     expect(vi.getTimerCount() + frames.size).toBe(0);
     expect(live.get(keyOf('p0'))!.signal.aborted).toBe(true);
@@ -1018,5 +1069,124 @@ describe.each(PLACEMENTS_BY_KIND.item)('a press on an item of %s that carries a 
     expect(ran).toEqual([]);
     expect(world.told()).toEqual([]);
     expect(world.commands.running(JSON.stringify([point, 'peer/item', 'one', 'host', null, null]))).toBe(false);
+  });
+});
+
+// An item that opens a view is a button where the window has somewhere to open it, and a mark where it has none. The window's navigation is what says so (`canOpenSidebar`), and what opens it (`openSidebar`); the controller asks it with the connection of the tab on screen, again when
+// either changes, and never reads the code of the view.
+describe.each(PLACEMENTS_BY_KIND.item)('an item of %s that opens a view', (placement) => {
+  const bar = (world: World) => world.bars(placement);
+  const point = `host/${PLACEMENTS[placement].hostPoint.id}`;
+  /** A world with the items given, each with a first value shown. */
+  async function drawn(options: Parameters<typeof start>[1], ...items: readonly ExtensionSource[]): Promise<World> {
+    const world = await made(items, options);
+    await watching(...items.map(({ id }) => keyOf(id)));
+    for (const { id } of items) {
+      live.get(keyOf(id))!.emit(valueOf(placement, id));
+    }
+
+    frame();
+    return world;
+  }
+
+  it('is a button where the window has somewhere to open the view and a mark where it has none, asks nothing of the window before the first paint, and asks again when the navigation or the connection changes, and renews no other entry', async () => {
+    const west = navigationOf((connection) => connection === 'west');
+    const world = await made([one('peer', placement, { opens: true }), one('quiet', placement)], { navigation: west.navigation, open: false });
+    expect(west.canOpenSidebar).not.toHaveBeenCalled();
+    await world.open();
+    await watching(keyOf('peer'), keyOf('quiet'));
+    live.get(keyOf('peer'))!.emit(valueOf(placement, 'peer'));
+    live.get(keyOf('quiet'))!.emit(valueOf(placement, 'quiet'));
+    frame();
+    // The tab on screen has no connection, and the sidebar is mounted for one: nowhere to open it. The window was asked once the items were there, with the connection the tab says.
+    expect(entriesOf(bar(world))).toMatchObject([{ id: 'peer/item', press: 'none', failed: false }, { id: 'quiet/item', press: 'none' }]);
+    expect(west.canOpenSidebar).toHaveBeenCalledWith(expect.objectContaining({ offer: 'peer/item', point }), undefined);
+    expect(west.canOpenSidebar.mock.calls.every(([binding]) => binding.offer === 'peer/item')).toBe(true); // An item that names no view is not asked about.
+    const quiet = bar(world).entry('quiet/item');
+    const told = vi.fn();
+    bar(world).subscribe(told);
+    world.facts.set({ connection: 'west' });
+    await settle();
+    expect(west.canOpenSidebar).toHaveBeenLastCalledWith(expect.objectContaining({ offer: 'peer/item' }), 'west');
+    expect(entriesOf(bar(world))).toMatchObject([{ id: 'peer/item', press: 'press' }, { id: 'quiet/item', press: 'none' }]);
+    expect(bar(world).entry('quiet/item')).toBe(quiet);
+    expect(told).toHaveBeenCalledTimes(1);
+    // Another page is on screen: the window's navigation is another, and what it says is the controller's answer, with no change of the facts.
+    const away = navigationOf(() => false);
+    world.navigation.set(away.navigation);
+    expect(bar(world).entry('peer/item')).toMatchObject({ press: 'none' });
+    expect(bar(world).entry('quiet/item')).toBe(quiet);
+    expect(told).toHaveBeenCalledTimes(2);
+    world.navigation.set(null);
+    expect(told).toHaveBeenCalledTimes(2); // A mark that stays a mark is not drawn again.
+    world.navigation.set(west.navigation);
+    expect(bar(world).entry('peer/item')).toMatchObject({ press: 'press' });
+    expect(told).toHaveBeenCalledTimes(3);
+  });
+
+  it('opens the view for the connection of the tab on screen on a press, through a lease of its own that ends with the call, and reads no code for it: the watch goes on and no module but its own is read', async () => {
+    const there = navigationOf();
+    const world = await drawn({ facts: { connection: 'west' }, navigation: there.navigation }, one('peer', placement, { opens: true, requests: ['plugin'] }));
+    expect(entriesOf(bar(world))).toMatchObject([{ id: 'peer/item', press: 'press', busy: false }]);
+    const place = vi.spyOn(world.authority, 'setPlacement');
+    const end = vi.spyOn(world.authority, 'endPlacement');
+    const [first] = world.begin.mock.calls[0];
+    world.begin.mockClear();
+    world.controller.activate(placement, 'peer/item');
+    expect(there.openSidebar).toHaveBeenCalledOnce();
+    const [binding, connection, current] = there.openSidebar.mock.calls[0];
+    expect(binding).toMatchObject({ offer: 'peer/item', point });
+    // The connection is the tab's, whatever the offer asked for.
+    expect(connection).toBe('west');
+    expect(place).toHaveBeenCalledOnce();
+    const [, outlet] = place.mock.calls[0];
+    expect(outlet).toMatchObject({ point, owner: 'host', placement, subject: 'host', place: `chrome/${placement}`, ready: true, visible: true, context: { connection: 'west' } });
+    expect(outlet).not.toHaveProperty('connection');
+    expect(outlet).not.toHaveProperty('scopeKey');
+    const lease = place.mock.results[0].value;
+    expect(lease).not.toBe(first);
+    expect(world.begin).toHaveBeenCalledOnce();
+    expect(world.begin).toHaveBeenCalledWith(lease, expect.objectContaining({ offer: 'peer/item' }));
+    expect(end).toHaveBeenCalledOnce();
+    expect(end).toHaveBeenCalledWith(lease);
+    // The watch of the item is as it was, nothing of a command ran, and the only module read is the one the watch came from.
+    expect(live.get(keyOf('peer'))!.signal.aborted).toBe(false);
+    expect(watched).toEqual([keyOf('peer')]);
+    expect(world.run).not.toHaveBeenCalled();
+    expect(native).toHaveBeenCalledTimes(1);
+    // What the navigation waits for after the call (a question about unsaved changes) asks the guard it was given: it holds while the window lives.
+    expect(current()).toBe(true);
+    world.controller.dispose();
+    expect(current()).toBe(false);
+  });
+
+  it('does nothing for a press where the window has no navigation or nowhere to open the view, for an item the person hid, and for what nothing offers, and takes no lease for any of them', async () => {
+    const world = await drawn({}, one('peer', placement, { opens: true }));
+    const place = vi.spyOn(world.authority, 'setPlacement');
+    world.controller.activate(placement, 'peer/item'); // No navigation.
+    const nowhere = navigationOf(() => false);
+    world.navigation.set(nowhere.navigation);
+    world.controller.activate(placement, 'peer/item');
+    expect(nowhere.openSidebar).not.toHaveBeenCalled();
+    const there = navigationOf();
+    world.navigation.set(there.navigation);
+    world.layouts.set({ [placement === 'status-bar' ? 'statusBar' : 'topBar']: [{ id: 'peer/item', hidden: true }] });
+    world.controller.activate(placement, 'peer/item');
+    world.controller.activate(placement, 'nobody/item');
+    world.controller.activate(placement, 'host/nothing');
+    expect(there.openSidebar).not.toHaveBeenCalled();
+    expect(place).not.toHaveBeenCalled();
+  });
+
+  it('ends the lease of a press whose view the window does not open after all', async () => {
+    const shut = navigationOf();
+    const world = await drawn({ navigation: shut.navigation }, one('peer', placement, { opens: true }));
+    // The window mounts nothing between the answer that made the item a button and the press that came: it says no.
+    shut.openSidebar.mockReturnValue(false);
+    const end = vi.spyOn(world.authority, 'endPlacement');
+    world.controller.activate(placement, 'peer/item');
+    expect(shut.openSidebar).toHaveBeenCalledOnce();
+    expect(end).toHaveBeenCalledOnce();
+    expect(live.get(keyOf('peer'))!.signal.aborted).toBe(false);
   });
 });

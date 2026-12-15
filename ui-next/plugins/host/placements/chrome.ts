@@ -11,7 +11,7 @@ import { chromeItemsOf, hidingItem, itemsOfLayout, layoutOfItems, withChromeItem
 import { createChromeFacts } from './chromeFacts';
 import type { HostItemStore } from './hostItems';
 import type { ItemPlacement } from './itemResult';
-import { createItemController, type ItemController } from './items';
+import { createItemController, type ChromeNavigation, type ItemController } from './items';
 import { hasItems, pointOf } from './points';
 import type { ChromeSources } from './useChromeBindings';
 
@@ -145,14 +145,17 @@ export type ChromeStart = {
   readonly hostItems: HostItemStore;
   /** The window's other sources as they are at the moment it is asked: its tabs, notices and plugins are the window's for as long as it lives, and a command that opens a page asks for the navigation of the moment it runs. */
   readonly now: () => ChromeSources;
+  /** Calls `changed` whenever the navigation that `now` gives is another one: an item that opens a view is a button only where the window has somewhere to open it. Answers the stop. */
+  readonly navigated: (changed: () => void) => () => void;
 };
 
 /** An item controller for the window, started, and the bars it makes; `stop` lets go of it. The controller starts working when it is made. */
-export function startChrome({ authority, layouts, hostItems, now }: ChromeStart): { readonly bindings: ChromeBindings; readonly stop: () => void } {
+export function startChrome({ authority, layouts, hostItems, now, navigated }: ChromeStart): { readonly bindings: ChromeBindings; readonly stop: () => void } {
   const { tabs, notices, plugins } = now();
+  const navigation: ChromeNavigation = { current: () => now().navigation, subscribe: navigated };
   // What runs a command is the one every surface is given: the window's record of what runs, and the run itself, which asks the person when the offer says so, runs the code and tells them in the contributor's name. A bar is the window's own: its scope never ends before the window does.
-  const command = commandActs(authority, notices, () => true, (plugin) => contributorName(plugins.getSnapshot(), authority, plugin), () => now().navigation);
-  const controller = createItemController({ authority, facts: createChromeFacts(tabs), layouts: layouts.chrome, hostItems, command });
+  const command = commandActs(authority, notices, () => true, (plugin) => contributorName(plugins.getSnapshot(), authority, plugin), navigation.current);
+  const controller = createItemController({ authority, facts: createChromeFacts(tabs), layouts: layouts.chrome, hostItems, command, navigation });
   return {
     bindings: createChromeBindings({ controller, authority, layouts: layouts.chrome, hostItems }),
     stop: () => {

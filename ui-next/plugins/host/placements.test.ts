@@ -202,6 +202,24 @@ describe('the helpers of a menu at each placement of the catalogue', () => {
     expect(menuDestination(menu, [tab], 'detail-tab')).toBe(entry.kind === 'menu' ? tab : undefined);
   });
 
+  // The view an item of a bar opens is the contributor's own, at the point it names, of the plugin whose sidebar is mounted, as it stands: the owner's load is the sidebar's, so the item's own (the host's) is not held to it, and the contributor's load is.
+  it.each(PLACEMENTS_BY_KIND.item)('finds the view that an item at %s opens only at the point it names, of the owner it is told and the contributor of the item, in the load of it that the item is from', (placement) => {
+    const item = { ownerGeneration: 'host-one', contributorGeneration: 'peer-one', point: 'host/bar', offer: 'peer/open', placement,
+      declaration: { kind: 'item', action: { kind: 'openView', point: 'owner/side', offer: 'tools' } } } as unknown as ExtensionBinding;
+    const view = (change: Record<string, unknown> = {}) => ({ ownerGeneration: 'owner-two', contributorGeneration: 'peer-one', point: 'owner/side', offer: 'peer/tools', placement: 'sidebar', ...change }) as unknown as ExtensionBinding;
+    const found = view();
+    expect(menuDestination(item, [view({ offer: 'peer/other' }), found], 'sidebar', 'owner')).toBe(found);
+    expect(menuDestination(item, [found], 'sidebar', 'other')).toBeUndefined();
+    expect(menuDestination(item, [view({ point: 'owner/elsewhere' })], 'sidebar', 'owner')).toBeUndefined();
+    expect(menuDestination(item, [view({ offer: 'rival/tools' })], 'sidebar', 'owner')).toBeUndefined();
+    expect(menuDestination(item, [view({ contributorGeneration: 'peer-two' })], 'sidebar', 'owner')).toBeUndefined();
+    expect(menuDestination(item, [view({ placement: 'detail-tab' })], 'sidebar', 'owner')).toBeUndefined();
+    const info = { ...item, declaration: { kind: 'item', action: { kind: 'info' } } } as unknown as ExtensionBinding;
+    expect(menuDestination(info, [found], 'sidebar', 'owner')).toBeUndefined();
+    const plain = { ...item, declaration: { kind: 'item' } } as unknown as ExtensionBinding;
+    expect(menuDestination(plain, [found], 'sidebar', 'owner')).toBeUndefined();
+  });
+
   it.each(entries)('labels the menu points of a plugin that declares a point at $placement exactly where the catalogue gives the placement the menu kind', (entry) => {
     const point = { point: 'owner/where', owner: 'owner', label: 'Where', placement: entry.placement, kind: entry.kind, protocol: 'owner/p@1', fields: [], entries: [] };
     const facts = { live: new Map(), catalogue: { points: [point] }, name: (plugin: string) => plugin } as unknown as SlotFacts;

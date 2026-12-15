@@ -121,9 +121,9 @@ const task = {requests:['kind','manager'], targets:[{point:menu, when:[{field:'k
 const probe = defineMenuOffer(menu.protocol, {...task, label:'Probe backend', action:{kind:'command'}});
 const refuse = defineMenuOffer(menu.protocol, {...task, label:'Refuse', action:{kind:'command'}});
 const purge = defineMenuOffer(menu.protocol, {...task, label:'Purge cache', action:{kind:'command', confirm:{title:'Purge the cache', body:'Everything the peer cached is lost.', verb:'Purge', destructive:true}}});
-// An item for each point the host declares: the status bar's applies wherever the window is, shows information when it is chosen and comes before the others; the top bar's asks for the plugin of the tab and has the order of an offer that gives none.
+// An item for each point the host declares: the status bar's applies wherever the window is, shows information when it is chosen and comes before the others; the top bar's asks for the plugin of the tab, has the order of an offer that gives none and opens the owner's Tools view in the sidebar when it is pressed.
 const pulse = defineItemOffer(hostPoints.statusBar, {label:'Peer pulse', requests:['plugin'], order:10, action:{kind:'info'}});
-const alerts = defineItemOffer(hostPoints.topBar, {label:'Peer alerts', requests:['plugin']});
+const alerts = defineItemOffer(hostPoints.topBar, {label:'Peer alerts', requests:['plugin'], action:{kind:'openView',point:sidebar,offer:'tools-view'}});
 // An item that does something when it is pressed: the status bar's second item of this contributor asks for the connection of the tab, and asks first. Its command is a second export, beside its watch, under its id and the word Command.
 const sweep = defineItemOffer(hostPoints.statusBar, {label:'Peer sweep', requests:['connection'], order:20, action:{kind:'command', confirm:{title:'Sweep the cache', body:'Everything the peer swept is lost.', verb:'Sweep', destructive:true}}});
 export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,zone,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare,pulse,alerts,sweep}});`;

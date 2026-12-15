@@ -147,7 +147,7 @@ export { Detail as detail };
 | `section` | `overview-section` | A feature returning `{ label, value }` | |
 | `menu` | `context-menu` | An action: `info`, `openView` or `command` | |
 | `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view may declare a `read`. A `sidebar` point may declare facts and never a read. |
-| `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info` or `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. The bars draw no item yet. |
+| `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info`, `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) or `openView` (see [A view from an item](#a-view-from-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. |
 
 **Facts.** A protocol declares `fields` with the tags `'string'`, `'number'` and `'list'` (a list of strings). A fact is a string, a finite number or a list of at most 64 strings of at most 256 UTF-16 units: no resources, nested objects, `null`, functions or credentials. A contributor is handed *owner-declared ∩ offer-requested*, copied into a frozen snapshot; a key outside that set is absent, not `undefined`. `0`, `''` and `[]` are real values. The type of what the owner hands is exact (`PointContext<typeof point>`); what the contributor is handed is a subset (`OfferInput<typeof offer>`).
 
@@ -180,7 +180,7 @@ An outlet is placed with the pure builders, which return exactly `{ point, conte
 
 Rules for every outlet: place object-scoped mounts only from a ready record that matches the route's object, connection and incarnation; never from loading, denied, not-found, failed, retained or wrong-connection data. `extensionScopeKey` is a nonempty opaque string of at most 256 UTF-16 units, stable for one object and new when it is replaced; it is no route, permission or prop, and the host never says it to a person. A related read needs `DetailView.extensionRoot = extensionRootOf(record)`, from the live record the native collection issued (a clone, a retained record or a matching string is not a witness); without it the Body mounts and is told `unavailable`. The root is not passed to a contributor and is not saved in a route.
 
-**What a menu offers where.** Information and commands are offered on every surface, and an item of the status bar or the top bar carries information or a command too, run by a press on the item. An item that opens a view is offered only where there is somewhere to open it: a **sidebar** view on a page read in a connection (a list's rows and header, a custom page of scope `connection`); a **tab** where the page has its strip (a detail page's header) or on a list row whose list says where the row's page is. A landing, read in no connection, has no sidebar: information and commands only. A known-ineligible destination is not offered.
+**What a menu offers where.** Information and commands are offered on every surface, and an item of the status bar or the top bar carries information or a command too, run by a press on the item. An item that opens a view is offered only where there is somewhere to open it: a **sidebar** view on a page read in a connection (a list's rows and header, a custom page of scope `connection`); a **tab** where the page has its strip (a detail page's header) or on a list row whose list says where the row's page is. A landing, read in no connection, has no sidebar: information and commands only. A known-ineligible destination is not offered. An item of a bar that opens a view has only the sidebar, and where the window has none to open it in, the item shows its value as a mark that is no button ([A view from an item](#a-view-from-an-item)).
 
 ### A tab on a row
 
@@ -247,6 +247,24 @@ export const sweepCommand: ItemCommandV1<Offers['sweep']> = async (input, contex
 | What it was chosen for | The bar and, when the offer asked for the `connection` fact and the tab on screen has one, that connection. The host's question says so. It authorises nothing. |
 | One at a time | While it runs the item shows its busy mark and a press does nothing, whatever tab the person is in. |
 | The name | `<id>Command` is the export of the item's command, so no other offer may have that id: the build and the window refuse a manifest where one does, naming both offers. |
+
+### A view from an item
+
+An item of the status bar or the top bar may open a view of your plugin when it is pressed (`action: { kind: 'openView', point, offer }` on `defineItemOffer`), named as a menu item names one: `offer` is a view offer of your own plugin, bound to the sidebar `point` the action names. It has no second export: the item's `watch` is its one function, and the view's code is in the `views` module like any view's.
+
+```ts
+// extension.ts
+const tools = defineViewOffer(sidebar.protocol, { label: 'Tools', requests: [], targets: [sidebar] });
+const alerts = defineItemOffer(hostPoints.topBar, { label: 'Alerts', requests: ['plugin'], action: { kind: 'openView', point: sidebar, offer: 'tools' } });
+export default definePlugin({ id: 'my-plugin', offers: { tools, alerts } });
+```
+
+| | Rule |
+|---|---|
+| Where it opens | In the sidebar the window has mounted now, which is the sidebar of the plugin on screen, for the connection of the tab on screen. The point is another plugin's (the item's target is the host's), so the build and the window check what a menu's check does, minus the owner: the view is an offer of your own plugin, and it is bound to the exact point the action names. |
+| Where it does not | A `detail-tab` point, a sidebar that is not the one mounted, or a tab with no connection where the sidebar is read in one: the item is a mark that shows its value and its tip, never a button that does nothing, and a press on it is nothing. The window asks again whenever the page on screen or its connection changes. |
+| When its code is read | The view's code is read by the window when the person arrives at the view, as for any sidebar view, and never for an item that is only drawn. The item's `watch` is read after the first paint like any item's. |
+| What a press checks | Like every choice, the press takes a lease of its own at the item's point with the facts as they are then, and the item must still apply to them. Nothing of yours runs for a press. |
 
 ## Reading your own plugin's data
 

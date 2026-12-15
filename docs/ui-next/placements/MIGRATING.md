@@ -177,3 +177,15 @@ The status bar and the top bar take the `command` action as well as `info`. An i
 | `commandKey` inside `contributedMenu` | `commandKey(binding, chosenFor)` of `extensionCommand.ts`: one key for a menu and for a bar |
 | `createItemController({ authority, facts, layouts, hostItems })` | the same and `command`, the run every surface has (`commandActs`); `BarEntry` has `busy` |
 | `ResolveExtensionCommand` refusing every point of the host | it resolves a point the host declares against the catalogue and `extplace.HostGeneration` (the build of the catalogue, generated beside `HOST_GENERATION`) |
+
+## U2: the view of an item
+
+The status bar and the top bar take the `openView` action as well as `info` and `command`: an item may open a view of its own plugin in the sidebar the window has mounted, for the connection of the tab on screen, and is a mark where there is nowhere to open it. The view is a local view offer bound to the sidebar point the action names, checked as a menu item's is, except that the point is another plugin's (the item's target is the host's). The item has no second export, and nothing existing changes for a plugin: items could carry `info` or `command` only.
+
+| Before | After |
+| --- | --- |
+| `actions: ["info", "command"]` of `status-bar` and `top-bar` in `placements.v1.json` | `["info", "openView", "command"]` |
+| the destination check of `manifest()` in `wire.ts`: a menu offer's `openView` names a local view offer bound to the exact point | the same check, for a menu offer and for an item offer, read from the action either carries |
+| `menuDestination(menu, candidates, placement)`: a `menu` binding, the owner of its point | `menuDestination(menu, candidates, placement, owner?)`: a menu or an item binding; the owner is the menu's own unless it is told, which an item of a bar, whose owner is the host, is (the plugin whose sidebar is mounted) |
+| `createItemController({ authority, facts, layouts, hostItems, command })` | the same and `navigation` (`ChromeNavigation`: `current` and `subscribe`); `BarEntry.press` is `press` for an item that opens a view only while the navigation can open it |
+| `startChrome({ authority, layouts, hostItems, now })` | the same and `navigated(changed)`, which `useChromeBindings` calls when `ChromeSources.navigation` is another |

@@ -72,8 +72,12 @@ const sweepItem = defineItemOffer(hostPoints.statusBar, {
   label: 'Sweep', requests: ['connection'], action: { kind: 'command', confirm: { title: 'Sweep the cache', body: 'Everything it holds is lost.', verb: 'Sweep', destructive: true } },
 });
 const purgeItem = defineItemOffer(hostPoints.topBar, { label: 'Purge', requests: [], action: { kind: 'command' } });
+// An item may open a view of its own plugin: a view offer of the same descriptor, bound to the sidebar point the action names. It has no second export: its `watch` is its one function.
+const toolsItem = defineItemOffer(hostPoints.topBar, { label: 'Tools', requests: ['plugin'], action: { kind: 'openView', point: sidebar, offer: 'open-tool' } });
 const plugin = definePlugin({
-  id: 'peer', offers: { 'open-tool': tool, inspected, related, withoutRead, info, open, run, wipe, restart, usage, fact, 'cost-item': costItem, 'alert-item': alertItem, 'sweep-item': sweepItem, 'purge-item': purgeItem },
+  id: 'peer', offers: {
+    'open-tool': tool, inspected, related, withoutRead, info, open, run, wipe, restart, usage, fact, 'cost-item': costItem, 'alert-item': alertItem, 'sweep-item': sweepItem, 'purge-item': purgeItem, 'tools-item': toolsItem,
+  },
 });
 // A test of a list is `includes`, one of a string or number is `equals`; each kind of offer and each placement can carry one.
 const onTag = { field: 'tags', includes: 'on' } as const;
@@ -130,6 +134,9 @@ export type ContractChecks = [
   Assert<Same<OfferInput<Peer['sweep-item']>, { readonly connection?: string }>>,
   Assert<Same<ItemCommandV1<Peer['sweep-item']>, (input: { readonly connection?: string }, context: CommandContextV1) => Promise<CommandResultV1>>>,
   Assert<Same<Peer['sweep-item']['action']['kind'], 'command'>>,
+  Assert<Same<Peer['tools-item']['action']['kind'], 'openView'>>,
+  Assert<Same<Peer['tools-item']['action']['offer'], 'open-tool'>>,
+  Assert<Same<OfferInput<Peer['tools-item']>, { readonly plugin?: string }>>,
 ];
 
 // Whether the protocol of a point may declare a read is the catalogue's to say, placement by placement (`read`): the builder takes a point whose protocol declares one at exactly the view placements that have it, whichever they are.
@@ -227,6 +234,12 @@ defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin'], whe
 defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'action', id: 'cache/restart' } });
 // @ts-expect-error The question of a command is declared whole: its title, its body and its verb.
 defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'command', confirm: { title: 'Sweep' } } });
+// @ts-expect-error The view an item opens is a view point: a menu's is not one.
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'openView', point: menu, offer: 'open-tool' } });
+// @ts-expect-error An item that opens a view names the point and the offer, as a menu does: the offer is missing.
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'openView', point: sidebar } });
+// @ts-expect-error An item opens a view of its own descriptor: this one names no offer of it.
+definePlugin({ id: 'peer', offers: { 'tools-item': toolsItem } });
 // @ts-expect-error Only a command asks a question: information has no confirm.
 defineItemOffer(hostPoints.topBar, { label: 'Item', requests: [], action: { kind: 'info', confirm: { title: 'Sweep', body: 'Everything it holds is lost.', verb: 'Sweep' } } });
 // @ts-expect-error The order hint is a number.

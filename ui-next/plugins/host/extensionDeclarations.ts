@@ -49,6 +49,14 @@ export function commandActionOf(offer: ExtensionOffer): CommandAction | undefine
   return (offer.kind === 'menu' || offer.kind === 'item') && offer.action?.kind === 'command' ? offer.action : undefined;
 }
 
+/** A view to open, and the point it is bound to: what a menu item or an item of a bar does when it carries the `openView` action. */
+export type OpenViewAction = Extract<NonNullable<Extract<ExtensionOffer, { readonly kind: 'menu' | 'item' }>['action']>, { readonly kind: 'openView' }>;
+
+/** The view an offer opens, and nothing for any other offer: the same question as `commandActionOf`, asked of the other action that a menu item and an item of a bar share. */
+export function openViewActionOf(offer: ExtensionOffer): OpenViewAction | undefined {
+  return (offer.kind === 'menu' || offer.kind === 'item') && offer.action?.kind === 'openView' ? offer.action : undefined;
+}
+
 /** One point a plugin declares: a place other plugins may add to. */
 export type DeclaredPoint = {
   /** `<plugin>/<point>`. */
