@@ -237,18 +237,23 @@ type fixtureOptions struct {
 func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 	t.Helper()
 	backend := newHistoryBackend()
+	var recording sync.Mutex
 	var admitted []invocation.Target
 	var validated []string
 	settings := &historySettings{enabled: true, depth: 2}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		recording.Lock()
 		admitted = append(admitted, target)
+		recording.Unlock()
 		if options.deny != nil && options.deny(target) {
 			return errors.New("denied")
 		}
 		return nil
 	}))
 	validate := func(_ context.Context, _ string, _ resourcev2.AccessRoute, reference resourcev2.ResourceReference) error {
+		recording.Lock()
 		validated = append(validated, reference.Address.ID)
+		recording.Unlock()
 		if options.refuse != nil {
 			return options.refuse(reference)
 		}

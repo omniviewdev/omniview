@@ -38,9 +38,10 @@ func requireTheReachOfBefore(t *testing.T, ingest *GraphIngest, connection strin
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, before.Allow, reach.Allow(), "the policy reads the populations the ingest's reach reads")
+	allowed := graphhistory.NewAllowSet(before.Allow)
 	for _, ref := range refs {
 		located, isLocated := reach.Locate(ref)
-		if !graphHistoryAllowed(before.Allow, ref) {
+		if !allowed.Covers(ref) {
 			assert.False(t, isLocated, "%v is outside the populations it reads", ref)
 			continue
 		}

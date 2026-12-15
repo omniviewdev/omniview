@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -35,7 +36,7 @@ func TestGraphHistoryAPrincipalAtItsLimitWaitsBehindItsOwnCallsAndAnotherIsStill
 	fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}, realm: realm})
 	clock := &ingestFakeClock{}
 	fixture.admission.clock = clock
-	limit := graphHistoryCallLimit(invocation.KindWindow)
+	limit := access.CallLimit(invocation.KindWindow)
 	require.Less(t, limit, cap(fixture.admission.slots), "a window does not hold the whole pool")
 	entered, release := make(chan struct{}, limit), make(chan struct{})
 	fixture.backend.history = func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
@@ -74,7 +75,28 @@ func TestGraphHistoryAPrincipalAtItsLimitWaitsBehindItsOwnCallsAndAnotherIsStill
 	close(release)
 	running.Wait()
 	assert.Empty(t, fixture.admission.slots, "every slot is given back")
-	assert.Empty(t, fixture.admission.places.running, "and every place")
+
+	again := make(chan struct{})
+	fixture.backend.history = func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+		entered <- struct{}{}
+		<-again
+		return graphhistory.HistoryResult{}, nil
+	}
+	for range limit {
+		running.Go(func() {
+			_, historyErr := fixture.service.History(asCaller(t.Context(), "looping"), graphquery.HistoryRequest{Target: historyTarget("web-0")})
+			assert.NoError(t, historyErr)
+		})
+	}
+	for range limit {
+		select {
+		case <-entered:
+		case <-time.After(10 * time.Second):
+			require.FailNow(t, "a place of the principal was not given back")
+		}
+	}
+	close(again)
+	running.Wait()
 }
 
 // A target that the boundary refuses is refused as it is, and takes no slot: the slot is taken for a call that was admitted, so that calls that are refused cannot hold
@@ -93,17 +115,4 @@ func TestGraphHistoryATargetThatIsRefusedTakesNoSlot(t *testing.T) {
 	assert.NotEqual(t, "RESOURCE_LIMIT", codeOfOrEmpty(err), "the refusal is the boundary's, and the call did not wait for a slot to be refused")
 	assert.Zero(t, clock.waiting())
 	assert.Len(t, fixture.admission.slots, cap(fixture.admission.slots), "it took no slot, and gave none back")
-	assert.Empty(t, fixture.admission.places.running)
-}
-
-// The numbers are the access package's: the host holds the pool, a person's windows keep half of it, nobody else holds more than a quarter, and a kind that has no
-// limit may run no call.
-func TestGraphHistoryEachKindOfPrincipalHasTheCallsOfTheAccessTable(t *testing.T) {
-	for kind, limit := range map[invocation.Kind]int{
-		invocation.KindHost: 16, invocation.KindWindow: 8, invocation.KindPluginUI: 4, invocation.KindPlugin: 4, invocation.KindAgent: 2, invocation.KindAutomation: 2,
-		invocation.Kind(""): 0, invocation.Kind("other"): 0,
-	} {
-		assert.Equal(t, limit, graphHistoryCallLimit(kind), string(kind))
-	}
-	assert.Equal(t, 16, maxGraphHistoryCalls)
 }

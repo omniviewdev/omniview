@@ -2,10 +2,13 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -18,11 +21,6 @@ const (
 	graphHistoryReadTimeout = 5 * time.Second
 	// graphHistoryStatementTimeout is the deadline of a statement, which may scan more than a read does.
 	graphHistoryStatementTimeout = 10 * time.Second
-	// maxGraphHistoryCalls is the number of calls that run at once, whoever makes them. A call over it waits for a slot for at most
-	// graphHistorySlotWait and is then refused, so that a page that loops cannot queue unbounded work behind the
-	// history's few readers. One principal runs no more than its kind may of them ([graphHistoryCallLimit]), so that one
-	// caller that loops does not hold the pool.
-	maxGraphHistoryCalls = 16
 	// graphHistorySlotWait is how long a call over the limit waits for a slot before it is refused. Windows that read
 	// together (the signal of a change reaches every open graph at once) hold the slots for the length of a read, which
 	// is a few tens of milliseconds, so a wait of a quarter of a second lets the reads of one burst follow each other
@@ -46,8 +44,14 @@ type GraphHistoryAdmission struct {
 	log               logging.Logger
 	readTimeout       time.Duration
 	statementTimeout  time.Duration
-	slots             chan struct{}
-	places            *graphHistoryPlaces
+	// slots is the pool of the calls that run at once, whoever makes them: [access.CallPool] of them. A call over it waits
+	// for a slot for at most graphHistorySlotWait and is then refused, so that a page that loops cannot queue unbounded work
+	// behind the history's few readers. One principal runs no more than its kind may of them ([access.CallLimit]), so that
+	// one caller that loops does not hold the pool.
+	slots chan struct{}
+	calls *access.Calls
+	// noWait is a wait that is over, kept so that a call allocates none.
+	noWait <-chan time.Time
 }
 
 // NewGraphHistoryAdmission returns what the services of the graph history stand on. The validate function checks a
@@ -67,8 +71,35 @@ func NewGraphHistoryAdmission(
 		realm: realm, boundary: boundary, validateReference: validateReference,
 		settings: settings, ingest: ingest, clock: graphHistorySystemClock{}, log: log,
 		readTimeout: graphHistoryReadTimeout, statementTimeout: graphHistoryStatementTimeout,
-		slots: make(chan struct{}, maxGraphHistoryCalls), places: newGraphHistoryPlaces(),
+		slots: make(chan struct{}, access.CallPool), calls: access.NewCalls(), noWait: expiredWait(),
 	}
+}
+
+// graphHistoryBusy is what a call is refused with when it finds no place of its principal and no slot of the pool in the time it may wait.
+func graphHistoryBusy() error {
+	return apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running."), "")
+}
+
+// graphHistoryWait is the one wait of a call for a place and a slot together: the timer is started when the call first has to wait, and the same time is all it has
+// for both.
+type graphHistoryWait struct {
+	clock graphHistoryClock
+	delay time.Duration
+	timer <-chan time.Time
+}
+
+func (w *graphHistoryWait) expired() <-chan time.Time {
+	if w.timer == nil {
+		w.timer = w.clock.After(w.delay)
+	}
+	return w.timer
+}
+
+// expiredWait returns a wait that is over: a place that is not free is refused at once with it.
+func expiredWait() <-chan time.Time {
+	expired := make(chan time.Time)
+	close(expired)
+	return expired
 }
 
 // graphHistoryCall is the state of one call that a person's choice about the history makes.
@@ -158,7 +189,14 @@ func (s *GraphHistoryAdmission) serveAdmitted(
 // under, and ends with its own context; it is refused when none ended in that time.
 func (s *GraphHistoryAdmission) takeSlot(ctx context.Context, principal invocation.Principal, timeout time.Duration) (func(), error) {
 	wait := &graphHistoryWait{clock: s.clock, delay: min(graphHistorySlotWait, timeout), timer: nil}
-	place, err := s.places.take(ctx, principal, wait)
+	// The timer of the wait is started only for a call that has to wait: a place that is free is taken without it.
+	place, err := s.calls.Take(ctx, principal, s.noWait)
+	if errors.Is(err, access.ErrBusy) {
+		place, err = s.calls.Take(ctx, principal, wait.expired())
+	}
+	if errors.Is(err, access.ErrBusy) {
+		return nil, graphHistoryBusy()
+	}
 	if err != nil {
 		return nil, err
 	}
