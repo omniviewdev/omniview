@@ -1,11 +1,10 @@
 import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
-import { createRefreshes } from './port';
+import { createRefreshes } from './refreshes';
 import { RelationshipsSection } from './RelationshipsSection';
-import { RelationshipsSlot } from './RelationshipsSlot';
 import { createPortDouble, link, REQUEST, type PortDouble } from './testing';
 
 // The Relationships section as a person meets it, over invented resources: what it draws for an answer, by marks and rows, and what it reads and when. Every read waits for the test to answer it.
@@ -216,46 +215,5 @@ describe('when it reads', () => {
     double.view.unmount();
     expect(double.follower.listening().changes).toBe(0);
     expect(double.asked[0]?.cancelled).toBe(true);
-  });
-});
-
-describe('the slot a detail page is given', () => {
-  it('is one section for one object: another record of the same name is another section, and reads once', async () => {
-    const double = createPortDouble();
-    const refreshes = createRefreshes();
-    const view = render(<RelationshipsSlot port={double.port} request={REQUEST} refreshes={refreshes} />);
-    // The section is read after the page's first paint: it is drawn when its code has come.
-    await waitFor(() => {
-      expect(double.asked).toHaveLength(1);
-    });
-
-    view.rerender(<RelationshipsSlot port={double.port} request={{ ...REQUEST, reference: { ...REQUEST.reference, address: { ...REQUEST.reference.address } } }} refreshes={refreshes} />);
-    expect(double.asked).toHaveLength(1);
-    view.rerender(<RelationshipsSlot port={double.port} request={{ ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'two' } }} refreshes={refreshes} />);
-    await waitFor(() => {
-      expect(double.asked).toHaveLength(2);
-    });
-    expect(double.asked[0]?.cancelled).toBe(true);
-  });
-
-  it('is the section\'s failure, in its own card with a Retry, when what it draws throws: the page around it stays', async () => {
-    const double = createPortDouble();
-    const port = { ...double.port, changes: { ...double.port.changes, onChange: () => {
-      throw new Error('The follower cannot be reached.');
-    } } };
-    // The boundary reports what it caught to the console, which this test asserts by the exact words of the page.
-    const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    render(
-      <div>
-        <p>the rest of the page</p>
-        <RelationshipsSlot port={port} request={REQUEST} refreshes={createRefreshes()} />
-      </div>,
-    );
-
-    expect(await screen.findByText('Relationships failed to display.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(screen.getByText('the rest of the page')).toBeInTheDocument();
-    expect(reported).toHaveBeenCalled();
-    reported.mockRestore();
   });
 });

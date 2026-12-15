@@ -1,5 +1,4 @@
-import type { Cancellable } from '@omniviewdev/runtime/api';
-import type { GraphHistoryInfo, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest } from '@omniviewdev/runtime/models';
+import type { GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest } from '@omniviewdev/runtime/models';
 import type { ContextV1, DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -8,12 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../graph/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { recordedState } from '../../shell/settings/model/testing';
-import { createFollowerDouble } from '../../testing/followerDouble';
 import { acme } from '../testing';
 import type { HistorySource } from './historyHost';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
-import { link } from './relationships/testing';
+import { createSourceDouble, link } from './relationships/testing';
 import type { HostRoute } from './route';
 
 // The Relationships section through the host, against an invented plugin (Acme) whose detail page reports the reference of the object it shows and contributes no extension strip: the host draws the section in the Overview all the same, reads the hub once
@@ -49,33 +47,10 @@ const noShells = Object.freeze([]);
 const LONG = { timeout: 8000 };
 const deep = (connection: string): HostRoute => ({ plugin: 'acme', page: 'sprocket', connection, params: { name: 'alpha', bay: 'east' } });
 
-const answered = <T,>(value: T): Cancellable<T> => Object.assign(Promise.resolve(value), { cancel: () => undefined });
-const INFO: GraphHistoryInfo = { available: true, usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, size: { usedBytes: 0, capBytes: 0, overCap: false }, historyStart: '1700000000000000', settings: [], neighbourhoodDepth: 2, skipped: [] };
-
 /** The window's history over a hub that answers a neighbourhood with `around`, and keeps what it was asked. The setting records no connection: the section reads all the same. */
 function sourceOf(around: (request: GraphHistoryNeighbourhoodRequest) => GraphHistoryNeighbourhood) {
-  const asked: GraphHistoryNeighbourhoodRequest[] = [];
-  const follower = createFollowerDouble();
-  const never = (): Cancellable<never> => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
-  const source: HistorySource = {
-    reads: {
-      info: () => answered(INFO),
-      neighbourhood: (request) => {
-        asked.push(request);
-        return answered(around(request));
-      },
-      changes: never,
-      coverage: never,
-      history: never,
-      actionRuns: never,
-      find: never,
-    },
-    changes: follower.follower,
-    authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
-    catalog: () => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] } as never),
-    recorded: { getSnapshot: () => RECORDED, subscribe: () => () => undefined, markNoticed: async () => undefined },
-    offered: () => true,
-  };
+  const { source: sources, asked, follower } = createSourceDouble(around);
+  const source: HistorySource = { ...sources, recorded: { getSnapshot: () => RECORDED, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
   return { source, asked, follower };
 }
 

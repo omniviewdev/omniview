@@ -2,17 +2,19 @@ import { ErrorBody, SectionCard } from '@omniviewdev/kit';
 import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
-import type { Refreshes, RelationshipsPort } from './port';
+import type { RelationshipsSource } from './port';
 import type { RelationshipsRequest } from './read';
+import type { Refreshes } from './refreshes';
 import { FAILED_TO_DISPLAY, SECTION_ID, TITLE } from './section';
 
 // What a detail page is given to draw its Relationships section with (`DetailPage`'s `relationships`): the section in a boundary of its own, so that what it does while it draws is its failure and no other part of the page's, and read after the page's first
 // paint, so that the entry of the window does not carry it. The section is for one object: another object, another record of the same name (its incarnation), is another section and reads once when it is drawn.
 
-const RelationshipsSection = lazy(async () => import('./RelationshipsSection').then(({ RelationshipsSection: Section }) => ({ default: Section })));
+const ConnectedSection = lazy(async () => import('./ConnectedSection').then(({ ConnectedSection: Section }) => ({ default: Section })));
 
 type Props = {
-  readonly port: RelationshipsPort;
+  /** The window's reads, follower, authority and catalog: the section makes its port of them when its code has come. */
+  readonly source: RelationshipsSource;
   readonly request: RelationshipsRequest;
   /** The page's Refresh: the section reads again when it is asked. */
   readonly refreshes: Refreshes;
@@ -21,7 +23,7 @@ type Props = {
 /** What names the object a section is for: the same text for the same object, whatever order its address was written in. */
 const identityOf = ({ plugin, connection, reference }: RelationshipsRequest): string => JSON.stringify([plugin, connection, resourceKeyOf(reference.address), reference.incarnation ?? '']);
 
-export function RelationshipsSlot({ port, request, refreshes }: Props) {
+export function RelationshipsSlot({ source, request, refreshes }: Props) {
   const identity = identityOf(request);
   return (
     <PlacementBoundary
@@ -34,7 +36,7 @@ export function RelationshipsSlot({ port, request, refreshes }: Props) {
       )}
     >
       <Suspense fallback={null}>
-        <RelationshipsSection key={identity} port={port} request={request} refreshes={refreshes} />
+        <ConnectedSection key={identity} source={source} request={request} refreshes={refreshes} />
       </Suspense>
     </PlacementBoundary>
   );

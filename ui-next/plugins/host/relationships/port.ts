@@ -16,29 +16,6 @@ export type RelationshipsPort = {
   readonly changes: GraphHistoryFollower;
 };
 
-/** The page's Refresh, told to the section it holds: the page asks, and the section, when it is drawn, reads again. A section that is not drawn hears nothing, and reads when it is. */
-export type Refreshes = {
-  readonly ask: () => void;
-  readonly subscribe: (listener: () => void) => () => void;
-};
-
-export function createRefreshes(): Refreshes {
-  const listeners = new Set<() => void>();
-  return {
-    ask: () => {
-      for (const listener of [...listeners]) {
-        listener();
-      }
-    },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-}
-
 /** What the port is made over: the window's reads of the history, its follower, the plugin's resolution of the authority that is current, and its catalog. */
 export type RelationshipsSource = {
   readonly reads: GraphHistoryReads;
@@ -48,15 +25,23 @@ export type RelationshipsSource = {
   readonly catalog: KindsClient['catalog'];
 };
 
+const ports = new WeakMap<RelationshipsSource, RelationshipsPort>();
+
 /**
- * The port over a window's sources. The catalog of a connection is asked of its plugin once while the window lives: it names kinds, which do not change while a window is open, and each ask is a call into the plugin that the host observes. One that failed
- * is asked again by the next section that opens.
+ * The port over a window's sources: one for each, so that what the window has read of a catalog is kept for every section it opens. The catalog of a connection is asked of its plugin once while the window lives: it names kinds, which do not change while a window
+ * is open, and each ask is a call into the plugin that the host observes. One that failed is asked again by the next section that opens.
  */
-export function relationshipsPortOf({ reads, changes, authority, catalog }: RelationshipsSource): RelationshipsPort {
+export function relationshipsPortOf(source: RelationshipsSource): RelationshipsPort {
+  const existing = ports.get(source);
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const { reads, changes, authority, catalog } = source;
   const read = withCurrentAuthority(reads, authority);
   const catalogOf = createKindsPort({ catalog });
   const named = new Map<string, Promise<KindNames>>();
-  return {
+  const port: RelationshipsPort = {
     neighbourhood: read.neighbourhood,
     changes,
     kinds: (plugin, connection) => {
@@ -77,4 +62,7 @@ export function relationshipsPortOf({ reads, changes, authority, catalog }: Rela
       return cancellable(names.then((held) => held), () => undefined);
     },
   };
+
+  ports.set(source, port);
+  return port;
 }

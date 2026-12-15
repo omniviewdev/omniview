@@ -115,7 +115,7 @@ import { createHostPalette, type HostPalette } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
 import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } from './historyHost';
-import { createRefreshes } from './relationships/port';
+import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
@@ -1429,7 +1429,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const graph = historyHosts?.relationships;
   const relationships = graph === undefined || readIn === undefined || resourceReference === undefined
     ? undefined
-    : <RelationshipsSlot port={graph} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} />;
+    : <RelationshipsSlot source={graph} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} />;
   const list = definition.list;
   const listKind = list === undefined ? undefined : entry.contribution.pages[list.page]?.kind;
   const returnToList = gone && list !== undefined && (listKind === 'list' || listKind === 'filter-list')

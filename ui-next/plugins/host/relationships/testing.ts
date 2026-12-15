@@ -1,8 +1,9 @@
-import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest } from '@omniviewdev/runtime/models';
+import type { Cancellable } from '@omniviewdev/runtime/api';
+import type { GraphHistoryEdge, GraphHistoryInfo, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest } from '@omniviewdev/runtime/models';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { createFollowerDouble, type FollowerDouble } from '../../../testing/followerDouble';
 import type { KindNames } from './model';
-import type { RelationshipsPort } from './port';
+import type { RelationshipsPort, RelationshipsSource } from './port';
 import type { RelationshipsRequest } from './read';
 
 // Test support for the Relationships section: invented resources (widgets, gadgets, sprockets), a port whose every read waits for the test to answer it, and the window's follower as a double. Nothing but tests imports this.
@@ -36,6 +37,34 @@ export type PortDouble = {
   /** How many times the names of the kinds were asked of the plugin. */
   readonly named: () => number;
 };
+
+const answered = <T>(value: T): Cancellable<T> => Object.assign(Promise.resolve(value), { cancel: () => undefined });
+const never = (): Cancellable<never> => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
+const INFO: GraphHistoryInfo = { available: true, usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, size: { usedBytes: 0, capBytes: 0, overCap: false }, historyStart: '1700000000000000', settings: [], neighbourhoodDepth: 2, skipped: [] };
+
+/** The window's sources over a hub that answers a neighbourhood with `around` at once, and keeps what it was asked. The plugin they are of is `acme`, whose catalog names one kind. */
+export function createSourceDouble(around: (request: GraphHistoryNeighbourhoodRequest) => GraphHistoryNeighbourhood) {
+  const asked: GraphHistoryNeighbourhoodRequest[] = [];
+  const follower = createFollowerDouble();
+  const source: RelationshipsSource = {
+    reads: {
+      info: () => answered(INFO),
+      neighbourhood: (request) => {
+        asked.push(request);
+        return answered(around(request));
+      },
+      changes: never,
+      coverage: never,
+      history: never,
+      actionRuns: never,
+      find: never,
+    },
+    changes: follower.follower,
+    authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
+    catalog: () => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] } as never),
+  };
+  return { source, asked, follower };
+}
 
 /** A port over a hub that answers nothing until the test says so. `catalog: 'fails'` is a plugin that cannot give its catalog. */
 export function createPortDouble(options: { readonly names?: KindNames; readonly catalog?: 'answers' | 'fails' } = {}): PortDouble {

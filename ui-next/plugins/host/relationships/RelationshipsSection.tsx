@@ -2,8 +2,9 @@ import { Badge, Button, CellView, Count, ErrorBody, Line, ListRows, ResourceGlyp
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { NotLive } from '../../../shell/core/history/NotLive';
 import type { Group, Relationships, Row } from './model';
-import type { Refreshes, RelationshipsPort } from './port';
+import type { RelationshipsPort } from './port';
 import { createRelationshipsRead, type RelationshipsRequest } from './read';
+import type { Refreshes } from './refreshes';
 import styles from './RelationshipsSection.module.css';
 import { SECTION_ID, TITLE } from './section';
 import { FAILED, MARKS, MORE, NOT_READ, ROW_MARKS } from './words';
