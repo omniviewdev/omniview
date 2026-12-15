@@ -26,7 +26,14 @@ const (
 	sentencePairJoin         = "rules: a pair of kinds links two resources only where both kinds match, and says the second key"
 	sentenceConflictMarked   = "rules: two holders of one value that disagree on another exclusive key are marked, and neither is hidden"
 	sentenceFanOutCapped     = "rules: a reference joins at most eight holders, the first by reference, and says how many it left out, while the reverse side is not capped"
-	sentenceBeyondTold       = "reach: a link to what lies outside the list is told only when asked, as the environment and the type of its far end"
+	sentencePairEvidence     = "rules: a pair rule makes one link per resource pair with the least shared values"
+	sentenceConflictPieces   = "rules: a holders link splits at every change of an agreement key at either end"
+	sentenceReachBeforeCap   = "reach: a holder the read cannot see changes neither the links nor the cut"
+	sentenceWindowCut        = "rules: a window counts distinct holders left out at either end"
+	sentenceSymmetricCap     = "rules: holders and pair joins each reach the first eight other holders from either end"
+	sentenceStrongOnly       = "rules: a read follows and reports strong links alone unless the host opts into weak links"
+	sentenceDangling         = "coverage: a reference to a value that nothing holds is counted by rule, and never named"
+	sentenceBeyondTold       = "reach: a link to what lies outside the list is told only when asked, once per visible node, kind, rule, strength, environment and type"
 	sentenceKeysBounded      = "keys: a resource carries at most the bound, and an upsert of more is not valid and changes nothing"
 	sentenceLinkWritesNoKey  = "keys: a link writes no key: reading the links of two holders adds no key to either"
 	sentenceValuesByteByByte = "keys: a value is compared byte for byte, so that a keyed hash joins as any value does"
@@ -46,18 +53,29 @@ func LinkCoverages() map[string]LinkCoverage {
 		"removal of either key closes the link":             {Sentences: []string{sentenceLinkLasts, sentenceKeysEnd}, HubTests: nil, Pending: pendingHub},
 		"same_resource is symmetric and returned once":      {Sentences: []string{sentenceHoldersJoin, sentenceRuleSense}, HubTests: nil, Pending: pendingHub},
 		"same_resource writes no extra key rows":            {Sentences: []string{sentenceLinkWritesNoKey}, HubTests: nil, Pending: ""},
-		"combined spki and origin rule":                     {Sentences: []string{sentencePairJoin}, HubTests: nil, Pending: pendingHub},
+		"combined spki and origin rule":                     {Sentences: []string{sentencePairJoin, sentencePairEvidence, sentenceSymmetricCap}, HubTests: nil, Pending: pendingHub},
 		"no self link":                                      {Sentences: []string{sentenceRuleJoins, sentenceHoldersJoin}, HubTests: nil, Pending: pendingHub},
 		"out of reach gives a stub without value":           {Sentences: []string{sentenceBeyondTold}, HubTests: nil, Pending: pendingHub},
 		"weak is marked weak":                               {Sentences: []string{sentenceRuleEvidence}, HubTests: nil, Pending: pendingHub},
-		"weak is left out of checks by default":             {Sentences: nil, HubTests: nil, Pending: pendingChecks},
+		"weak is left out of checks by default":             {Sentences: []string{sentenceStrongOnly}, HubTests: nil, Pending: pendingChecks},
 		"conflict on one exclusive identity with two accounts": {
-			Sentences: []string{sentenceConflictMarked}, HubTests: nil, Pending: pendingHub,
+			Sentences: []string{sentenceConflictMarked, sentenceConflictPieces}, HubTests: nil, Pending: pendingHub,
 		},
-		"fan-out truncates at 8 with a count, and the reverse side paginates": {Sentences: []string{sentenceFanOutCapped}, HubTests: nil, Pending: pendingHub},
-		"sensitive values are hashed and withheld":                            {Sentences: []string{sentenceValuesByteByByte}, HubTests: nil, Pending: pendingHub},
-		"MaxNodeKeys is respected":                                            {Sentences: []string{sentenceKeysBounded}, HubTests: nil, Pending: ""},
-		"a recorded end joins a live end":                                     {Sentences: []string{sentenceRuleJoins}, HubTests: nil, Pending: pendingHub},
-		"exclusive same_resource across two profiles of one account":          {Sentences: []string{sentenceHoldersJoin}, HubTests: nil, Pending: pendingHub},
+		"fan-out truncates at 8 with a count, and the reverse side paginates": {
+			Sentences: []string{sentenceFanOutCapped, sentenceReachBeforeCap, sentenceWindowCut}, HubTests: nil, Pending: pendingHub,
+		},
+		"sensitive values are hashed and withheld":                   {Sentences: []string{sentenceValuesByteByByte}, HubTests: nil, Pending: pendingHub},
+		"MaxNodeKeys is respected":                                   {Sentences: []string{sentenceKeysBounded}, HubTests: nil, Pending: ""},
+		"a recorded end joins a live end":                            {Sentences: []string{sentenceRuleJoins}, HubTests: nil, Pending: pendingHub},
+		"exclusive same_resource across two profiles of one account": {Sentences: []string{sentenceHoldersJoin}, HubTests: nil, Pending: pendingHub},
+		"reach precedes the fan-out cap":                             {Sentences: []string{sentenceReachBeforeCap, sentenceBeyondTold}, HubTests: nil, Pending: pendingHub},
+		"conflict follows agreement keys over time":                  {Sentences: []string{sentenceConflictPieces}, HubTests: nil, Pending: ""},
+		"a pair reports one link with the least shared values":       {Sentences: []string{sentencePairEvidence}, HubTests: nil, Pending: pendingHub},
+		"holders sort by environment type scope and name":            {Sentences: []string{sentenceReachBeforeCap}, HubTests: nil, Pending: pendingHub},
+		"holders cap visible peers per shared key":                   {Sentences: []string{sentenceSymmetricCap}, HubTests: nil, Pending: pendingHub},
+		"pairs cap visible peers after matching both keys":           {Sentences: []string{sentenceSymmetricCap}, HubTests: nil, Pending: pendingHub},
+		"strength precedes caps and dangling counts are per rule":    {Sentences: []string{sentenceStrongOnly, sentenceDangling}, HubTests: nil, Pending: pendingHub},
+		"a window cuts distinct holders at either endpoint":          {Sentences: []string{sentenceWindowCut}, HubTests: nil, Pending: ""},
+		"beyond links are distinct under each near end":              {Sentences: []string{sentenceBeyondTold}, HubTests: nil, Pending: pendingHub},
 	}
 }

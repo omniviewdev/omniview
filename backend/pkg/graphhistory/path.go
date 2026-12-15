@@ -44,6 +44,8 @@ type PathQuery struct {
 	Relationships []string `json:"relationships"`
 	// Links says whether the path may cross the links that keys make, as it crosses edges: see [NeighbourhoodQuery.Links].
 	Links bool `json:"links"`
+	// Weak opts into weak links for the search and its answer, as [NeighbourhoodQuery.Weak] does.
+	Weak bool `json:"weak"`
 	// Allow is what the caller may read.
 	Allow []Population `json:"allow"`
 }
@@ -104,10 +106,10 @@ type PathResult struct {
 	Coverage Coverage `json:"coverage"`
 	// Truncation names the bounds that kept the search from seeing every path: [CauseDepth] when a resource at the last level of the search has a
 	// relationship to a resource it did not reach, so that a longer path may exist; [CauseNodes] when the search examined MaxPathNodes resources;
-	// [CauseFanOut] when a resource had more relationships than the search follows, or a reference joined more holders than [MaxLinksPerReference]. A path that was found is a
+	// [CauseFanOut] when a resource had more relationships than the search follows, or a key join reached more holders than [MaxLinksPerReference]. A path that was found is a
 	// shortest of the paths the search saw, and only fan-out can have hidden a shorter one.
 	Truncation Truncation `json:"truncation"`
-	// LinkCuts says, by rule, how many holders the cap on a reference left out of what the search followed: see [NeighbourhoodResult.LinkCuts]. It is absent from the encoding
+	// LinkCuts says, by rule, how many distinct holders the cap left out of what the search followed: see [NeighbourhoodResult.LinkCuts]. It is absent from the encoding
 	// when none was.
 	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
 	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up

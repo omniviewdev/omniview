@@ -14,7 +14,8 @@
 // # What the host guarantees, and what it asks
 //
 // Every read but Info carries an allow list, computed by the host from the caller's permissions at the time of the
-// call, and an implementation reads nothing outside it. An empty list admits nothing; [ValidateAllow] refuses it, so
+// call, and an implementation reads nothing outside it except for the key matches described by [NeighbourhoodQuery.Beyond].
+// An empty list admits nothing; [ValidateAllow] refuses it, so
 // that an implementation never hands an empty list to a backend that reads one as unrestricted. Every read carries a
 // context with a deadline, and requests are held to the bounds in this package before they arrive.
 //
@@ -133,20 +134,26 @@
 // exists only where both match, and says the second key in [LinkVia.With]. The history knows kinds as text, and the host's table says which are exclusive: a rule of holders names, in
 // [KeyLinkRule.Agree], the other exclusive kinds that two holders of a value are compared on, and a set that makes one kind both exclusive and shared is refused.
 //
-// The history joins the keys when it reads, and writes no link: a link writes no key, nor any row of the history. A link exists for as long as the keys it is made of are held together, so it begins when
-// the later of them began and ends when the earlier ended, and a resource that is listed again, a key that goes, a resource that is recreated or removed and a
-// rule that is replaced leave nothing to repair. A reference to a value that no resource holds links nothing, a resource is never linked to itself, and
-// a link to a resource that the allow list leaves out does not exist for the read. A value is compared byte for byte, so that a keyed hash of a sensitive value, which is how the host
-// sends one, joins as any value does. A link of two holders that disagree on another exclusive kind says so ([Link.Conflict]), judged with the keys that the two held when the link began,
-// and neither of them is hidden. A reference joins at most [MaxLinksPerReference] holders: the first in the order of their references, among those that the read may see and that held the value at its
-// instant. The read says how many it left out ([LinkCut], and [CauseFanOut]), and a resource that a reference leaves out still reaches it, for the reverse side is not capped: a holder is linked to every
-// resource that refers to it. A walk reads the references that it follows, and a resource at its last level, which it looks at to see whether the depth cut it, tells no cut. A read that
-// asks for it ([NeighbourhoodQuery.Beyond]) is told the links that keys made to resources that the allow list leaves out, as the environment and the type of the far end and nothing else
-// ([BeyondLink]), and counts the references that no resource it may read holds the value of ([Coverage.Dangling]): a resource outside the list is no holder for a read that does not ask,
-// and the answer is the same whether it exists or not. A read that crosses links says so ([NeighbourhoodQuery.Links], and the
-// same of a path, of changes, of a diff and of a statement): it follows each as it follows an edge, in its sense, and returns it among the links of its answer with
-// [Link.Via], so that a link that keys made says what joined its two ends. A read that does not say so sees declared edges alone. A statement follows the link in the
-// direction it is held in, from the resource that refers to the one that holds the value, as a pattern follows an edge, and its answer says the sense and what joined the ends
+// The history joins keys when it reads, and writes no link. It compares values byte for byte, including keyed hashes of sensitive values.
+// There are no self links. A link lasts for the overlap of its keys. Split a holders link at every change of a held key of an Agree kind on
+// either end and judge [Link.Conflict] separately for each piece, hiding neither resource. A pair rule gives one link per pair of resources,
+// with the least shared value of each kind in byte order. Split it when the chosen evidence changes. See [KeyLinkRule].
+//
+// A neighbourhood, path, changes, diff or statement follows declared edges alone unless Links is set. With Links, it also follows strong
+// key links. Weak links are opt-in: only the host sets Weak. Otherwise they are neither walked nor reported and consume no part of any bound.
+// Apply reach and strength before the cap. From each visited node, [MaxLinksPerReference] takes the first eight other holders per reference,
+// per shared value of a holders rule, or per pair rule. For both the first eight and the lesser reference that holds a symmetric join, compare
+// environment, type, scope key and name in ascending byte order. Only the reverse of a reference, from a holder to its referrers, is uncapped.
+// Report [CauseFanOut] and [LinkCut] by rule, counting distinct visible holders left out at either end of a window once. Looking beyond the last
+// level to check depth reports no such cut.
+//
+// Only the host sets [NeighbourhoodQuery.Beyond], after reach. Each visible [Node] lists each distinct combination once: kind, rule, strength,
+// environment and type of the far end; no value, name or count. These [BeyondLink]s are key matches, never declared edges or steps of the walk.
+// Without Beyond a holder outside the list changes nothing in the answer, including the links, cuts and [Coverage.Dangling]. The latter counts
+// references with no matching holder per rule; only with Beyond does a holder outside the list resolve a reference.
+//
+// A walk follows a key link in its sense and returns it with [Link.Via]. A statement follows it in the direction it is held in, as a pattern
+// follows an edge, and its answer says the sense and what joined the ends
 // (see "What a statement answers"). A link may join a resource to one of any environment that Allow holds, and a key that expired with the history of one of them
 // makes no link, so a neighbourhood, a path, changes or a diff that crosses links depends on the start of the history of every environment that Allow holds, and not on
 // its root's alone: it says [Coverage.BeforeHistoryStart] when its instant lies before the latest of those starts, whether or not a resource of that environment is

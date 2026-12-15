@@ -155,7 +155,7 @@ func checkChanges(q *graphhistory.ChangesQuery) (changesRequest, error) {
 	}
 	after, end, err := parseChangeKey(q.Cursor)
 	return changesRequest{
-		root: q.Root, up: q.Up, down: q.Down, relationships: q.Relationships, links: q.Links, cache: newLinkCache(), report: newLinkReport(), from: from, to: to, floor: 0,
+		root: q.Root, up: q.Up, down: q.Down, relationships: q.Relationships, links: q.Links, cache: newLinkCache(q.Weak), report: newLinkReport(), from: from, to: to, floor: 0,
 		limit: limit, after: after, cursorEnd: end, allow: q.Allow, depths: nil, inclusive: false,
 	}, err
 }
@@ -256,6 +256,9 @@ func (r *Reference) membersLocked(request *changesRequest, start int64) (map[gra
 		instants = append(instants, lower)
 	}
 	for _, at := range instants {
+		if r.is(mutFanOutOneEndpoint) {
+			request.report = newLinkReport()
+		}
 		spec := &walkSpec{
 			root: request.root, at: at, up: request.up, down: request.down, relationships: request.relationships,
 			links: request.links && !r.is(mutChangesLinksIgnored), beyond: false, cache: request.cache, report: request.report, capNodes: graphhistory.MaxNeighbourhoodNodes,
@@ -369,7 +372,10 @@ func emptyKeyChange() graphhistory.KeyChange {
 // keyLinkChangesLocked adds the changes in the window of the links that keys made between a resource that refers and the resources that hold what it refers
 // to, when the other end is among the members too and the caller may read both ends.
 func (r *Reference) keyLinkChangesLocked(entries []changeEntry, ref graphhistory.Ref, request *changesRequest, members map[graphhistory.Ref]int) []changeEntry {
-	for _, e := range r.keyLinksLocked(request.cache, ref) {
+	if request.cache.window == nil {
+		r.windowKeysLocked(request.cache, members)
+	}
+	for _, e := range r.keyLinksLocked(request.cache, nil, ref) {
 		if e.holder != ref || !r.wantedLocked(request.relationships, e.relationship) {
 			continue
 		}

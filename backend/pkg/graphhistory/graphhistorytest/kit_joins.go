@@ -24,6 +24,9 @@ const (
 	pageOfThree = 3
 	entryH0Held = "added h-0 holds kit.id=v1"
 	entryH1Held = "added h-1 holds kit.id=v1"
+	// A change of evidence or conflict removes one piece and adds another.
+	replacementEntries = 2
+	rootAndNeighbour   = 2
 )
 
 // holdersRule is the rule that joins two resources that hold one value of the kind of the references of the kit, which is an exclusive kind: they are one thing seen from two places.
@@ -48,7 +51,7 @@ func pairRule() graphhistory.KeyLinkRule {
 func (k *kit) neighbourhoodWith(allow []graphhistory.Population, root graphhistory.Ref, beyond bool) graphhistory.NeighbourhoodResult {
 	k.t.Helper()
 	result, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{
-		Root: root, At: "", Up: 1, Down: 1, Relationships: nil, Links: true, Beyond: beyond, MaxNodes: 0, Allow: allow,
+		Root: root, At: "", Up: 1, Down: 1, Relationships: nil, Links: true, Weak: false, Beyond: beyond, MaxNodes: 0, Allow: allow,
 	})
 	k.must("Neighbourhood", err)
 	return result
@@ -68,7 +71,7 @@ func endsOf(links []graphhistory.Link) []string {
 // holds, and the first page.
 func (k *kit) pagesOfChanges(allow []graphhistory.Population, root graphhistory.Ref, limit int) ([][]string, graphhistory.ChangesResult) {
 	k.t.Helper()
-	query := graphhistory.ChangesQuery{Root: root, Up: 1, Down: 1, Relationships: nil, Links: true, From: "", To: "", Limit: limit, Cursor: "", Allow: allow}
+	query := graphhistory.ChangesQuery{Root: root, Up: 1, Down: 1, Relationships: nil, Links: true, Weak: false, From: "", To: "", Limit: limit, Cursor: "", Allow: allow}
 	var pages [][]string
 	var first graphhistory.ChangesResult
 	for range attempts {
@@ -183,7 +186,7 @@ func sentenceRulesJoinAPairOfKinds(t T, harness Harness) {
 
 	// A statement that is asked to cross links finds the relationship that the pair made, and says the second key beside the first.
 	const text = "MATCH (a:holders)-[x:same_resource]->(b:holders) RETURN a.name, x, b.name"
-	result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: true, Explain: false, MaxRows: 0, Allow: allow})
+	result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: true, Weak: false, Explain: false, MaxRows: 0, Allow: allow})
 	k.must("Statement", err)
 	if validation := result.ValidateWithin(allow); validation != nil {
 		t.Errorf("a statement that crosses a link of a pair of kinds broke the rules of the seam: %v", validation)
@@ -196,6 +199,41 @@ func sentenceRulesJoinAPairOfKinds(t T, harness Harness) {
 	via := doc.Graph.Edges[0].Via
 	if via == nil || via.With == nil || *via.With != (documentKey{Kind: kindOther, Value: valueV2}) {
 		t.Errorf("the relationship that a pair of kinds made says it was joined by %+v, and does not say the second key", via)
+	}
+}
+
+func sentencePairUsesLeastValues(t T, harness Harness) {
+	k := start(t, harness)
+	holders := k.pop(typeHolders)
+	allow := []graphhistory.Population{holders}
+	k.rules(pairRule())
+	both := []graphhistory.Key{held(kindID, valueV9), held(kindOther, valueV7), held(kindOther, valueV2), held(kindID, valueV1)}
+	k.give(holders, []graphhistory.Upsert{keyed("", nameH0, "1", both...), keyed("", nameH1, "1", both...)})
+	first := k.mark()
+	// With changes, but Kind does not. The old evidence ends exactly when the new evidence begins.
+	k.give(holders, []graphhistory.Upsert{keyed("", nameH1, "1", held(kindID, valueV1), held(kindOther, valueV7))})
+	second := k.mark()
+	root := ref(holders, nameH0)
+	var end graphhistory.Instant
+	for _, test := range []struct {
+		at   graphhistory.Instant
+		with string
+	}{{first, valueV2}, {second, valueV7}} {
+		links := viaLinks(k.neighbourhoodOf(allow, root, test.at, 1, 1, true).Links)
+		if len(links) != 1 || links[0].Via.Value != valueV1 || links[0].Via.With == nil || links[0].Via.With.Value != test.with {
+			t.Errorf("at %s want one pair with %s and %s, got %v", test.at, valueV1, test.with, links)
+			continue
+		}
+		if test.at == first {
+			end = links[0].To
+		} else if end == "" || links[0].From != end {
+			t.Errorf("the first evidence ends at %s but the next begins at %s", end, links[0].From)
+		}
+	}
+	for _, changes := range [][]graphhistory.LinkChange{k.changesAround(allow, root, first, second, true).Links, k.diff(allow, root, first, second, true).Links} {
+		if len(changes) != replacementEntries {
+			t.Errorf("a change of pair evidence must close one link and open one, got %v", changes)
+		}
 	}
 }
 
@@ -246,12 +284,51 @@ func sentenceRulesMarkTheDisagreementOfTwoHolders(t T, harness Harness) {
 			t.Errorf("%s is not among the resources around %s, which it disagrees with", test.other, test.root)
 		}
 	}
+}
 
-	// The disagreement is judged with the keys that the two held when the link began: one that begins later marks no link that was made before it.
-	k.give(holders, []graphhistory.Upsert{keyed("", nameH3, "1", held(kindID, valueV7), held(kindOther, valueV9))})
-	k.settle()
-	if conflict, found := conflictOf(nameH2, nameH3); !found || conflict {
-		t.Errorf("a link that was made while two holders agreed says conflict %t (found %t) after one of them took another value of the other kind", conflict, found)
+func sentenceConflictFollowsTime(t T, harness Harness) {
+	k := start(t, harness)
+	holders := k.pop(typeHolders)
+	allow := []graphhistory.Population{holders}
+	k.rules(holdersRule(kindOther))
+	k.give(holders, []graphhistory.Upsert{
+		keyed("", nameH0, "1", held(kindID, valueV1), held(kindOther, valueV2)),
+		keyed("", nameH1, "1", held(kindID, valueV1), held(kindOther, valueV2)),
+	})
+	root := ref(holders, nameH0)
+	start := k.mark()
+	k.give(holders, []graphhistory.Upsert{keyed("", nameH1, "1", held(kindID, valueV1), held(kindOther, valueV3))})
+	disagree := k.mark()
+	// This change on the other end starts a new piece even though both pieces are in conflict.
+	k.give(holders, []graphhistory.Upsert{keyed("", nameH0, "1", held(kindID, valueV1), held(kindOther, valueV7))})
+	still := k.mark()
+	k.give(holders, []graphhistory.Upsert{keyed("", nameH1, "1", held(kindID, valueV1))})
+	stop := k.mark()
+	var end graphhistory.Instant
+	for _, test := range []struct {
+		at       graphhistory.Instant
+		conflict bool
+	}{{start, false}, {disagree, true}, {still, true}, {stop, false}} {
+		links := viaLinks(k.neighbourhoodOf(allow, root, test.at, 1, 1, true).Links)
+		if len(links) != 1 {
+			t.Errorf("at %s want one holders link, got %v", test.at, links)
+			continue
+		}
+		link := links[0]
+		if link.Conflict != test.conflict || (test.at != start && link.From != end) || (link.To == "") != (test.at == stop) {
+			t.Errorf("at %s want conflict %t on the piece following %s, got %+v", test.at, test.conflict, end, link)
+		}
+		end = link.To
+	}
+	const transitions = 3
+	if changes := k.changesAround(allow, root, start, stop, true); len(changes.Links) != 2*transitions {
+		t.Errorf("each change of an agreement key closes one piece and opens another: %v", changes.Links)
+	}
+	if net := k.diff(allow, root, start, disagree, true); len(net.Links) != replacementEntries {
+		t.Errorf("a conflict that starts between the two instants must replace the unmarked link: %v", net.Links)
+	}
+	if net := k.diff(allow, root, start, stop, true); len(net.Links) != 0 {
+		t.Errorf("a conflict that began and ended between two instants is no net change: %v", net.Links)
 	}
 }
 
@@ -345,6 +422,179 @@ func wantTheReverseSideUncapped(t T, k *kit, allow []graphhistory.Population, ho
 	wantList(t, "the links of the pages of the changes around a holder that nine references name", entries, wantReverse)
 }
 
+func sentenceReachPrecedesTheCap(t T, harness Harness) {
+	k := start(t, harness)
+	far := k.otherEnvironment()
+	first, last := min(k.env, far), max(k.env, far)
+	early := graphhistory.Population{Environment: first, Type: "z", Scope: ""}
+	late := graphhistory.Population{Environment: last, Type: "b", Scope: "a"}
+	laterScope := graphhistory.Population{Environment: last, Type: "b", Scope: "b"}
+	laterType := graphhistory.Population{Environment: last, Type: "c", Scope: ""}
+	hidden := graphhistory.Population{Environment: first, Type: "a", Scope: ""}
+	referrers := k.pop(typeReferrers)
+	allow := []graphhistory.Population{referrers, laterType, laterScope, late, early}
+	rule := ruleFor(kindID, graphhistory.SenseForward, graphhistory.KeyStrong)
+	k.rules(rule)
+	give := func(p graphhistory.Population, names ...string) {
+		t.Helper()
+		var group []graphhistory.Upsert
+		for _, name := range names {
+			group = append(group, keyed(p.Scope, name, "1", held(kindID, valueV1)))
+		}
+		k.give(p, group)
+	}
+	give(laterType, "a")
+	give(laterScope, "b")
+	give(late, "y", "x")
+	give(early, "z", nameH0, nameH1, nameH2, nameH3, nameH4, nameH5)
+	k.give(referrers, []graphhistory.Upsert{keyed("", nameR0, "1", referring(kindID, valueV1))})
+	k.settle()
+	root := ref(referrers, nameR0)
+	want := sortedList("z", nameH0, nameH1, nameH2, nameH3, nameH4, nameH5, "x")
+	const excluded = 3
+	check := func(what string) {
+		t.Helper()
+		read := k.neighbourhoodWith(allow, root, false)
+		wantList(t, what, endsOf(read.Links), want)
+		if !slices.Equal(read.LinkCuts, []graphhistory.LinkCut{{Rule: rule.Name, Count: excluded}}) ||
+			!slices.Equal(read.Truncation.Causes, []graphhistory.Cause{graphhistory.CauseFanOut}) || len(read.Coverage.Dangling) != 0 {
+			t.Errorf("%s: unexpected cut, truncation or dangling references: %v %v %v", what, read.LinkCuts, read.Truncation, read.Coverage.Dangling)
+		}
+	}
+	check("the first eight holders in environment, type, scope and name order")
+	give(hidden, "first")
+	k.settle()
+	check("the same read with a hidden holder sorting before all eight")
+}
+
+func sentenceCutCountsDistinctHolders(t T, harness Harness) {
+	k := start(t, harness)
+	holders, referrers := k.pop(typeHolders), k.pop(typeReferrers)
+	allow := []graphhistory.Population{holders, referrers}
+	rule := ruleFor(kindID, graphhistory.SenseForward, graphhistory.KeyStrong)
+	k.rules(rule)
+	var group []graphhistory.Upsert
+	for i := range graphhistory.MaxLinksPerReference + 2 {
+		group = append(group, keyed("", "h-"+strconv.Itoa(i), "1", held(kindID, valueV1)))
+	}
+	k.give(holders, group)
+	k.give(referrers, []graphhistory.Upsert{keyed("", nameR0, "1", referring(kindID, valueV1))})
+	from := k.mark()
+	k.give(holders, []graphhistory.Upsert{keyed("", "last", "1", held(kindID, valueV1))}, remove("", "h-9"))
+	to := k.mark()
+	root := ref(referrers, nameR0)
+	changes, diff := k.changesAround(allow, root, from, to, true), k.diff(allow, root, from, to, true)
+	const excluded = 3 // h-8 at both ends, h-9 only at the start, last only at the end.
+	for _, cuts := range [][]graphhistory.LinkCut{changes.LinkCuts, diff.LinkCuts} {
+		if !slices.Equal(cuts, []graphhistory.LinkCut{{Rule: rule.Name, Count: excluded}}) {
+			t.Errorf("a window must count each holder left out at either end once, got %v", cuts)
+		}
+	}
+}
+
+func sentenceSymmetricJoinsAreCapped(t T, harness Harness) {
+	k := start(t, harness)
+	holders := k.pop(typeHolders)
+	allow := []graphhistory.Population{holders}
+	var group []graphhistory.Upsert
+	for i := range graphhistory.MaxLinksPerReference + 2 {
+		group = append(group, keyed("", "h-"+strconv.Itoa(i), "1", held(kindID, valueV1), held(kindOther, valueV2)))
+	}
+	k.give(holders, group)
+	k.settle()
+	for _, rule := range []graphhistory.KeyLinkRule{holdersRule(), pairRule()} {
+		k.rules(rule)
+		for _, name := range []string{nameH0, "h-9"} {
+			root := ref(holders, name)
+			around := k.neighbourhoodWith(allow, root, false)
+			got := otherHolders(root, around.Links)
+			var want []string
+			for _, holder := range group {
+				if holder.Name != name && len(want) < graphhistory.MaxLinksPerReference {
+					want = append(want, holder.Name)
+				}
+			}
+			wantList(t, "other holders joined by "+rule.Name+" from "+name, got, want)
+			if !slices.Equal(around.LinkCuts, []graphhistory.LinkCut{{Rule: rule.Name, Count: 1}}) || !slices.Contains(around.Truncation.Causes, graphhistory.CauseFanOut) {
+				t.Errorf("%s from %s: want a fan-out cut of one holder, got %v %v", rule.Name, name, around.LinkCuts, around.Truncation)
+			}
+		}
+	}
+}
+
+func otherHolders(root graphhistory.Ref, links []graphhistory.Link) []string {
+	var names []string
+	for _, link := range viaLinks(links) {
+		switch root {
+		case link.Source:
+			names = append(names, link.Target.Name)
+		case link.Target:
+			names = append(names, link.Source.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+func sentenceWeakLinksAreOptIn(t T, harness Harness) {
+	k := start(t, harness)
+	holders, referrers := k.pop(typeHolders), k.pop(typeReferrers)
+	allow := []graphhistory.Population{holders, referrers}
+	weak := ruleFor(kindOther, graphhistory.SenseForward, graphhistory.KeyWeak)
+	k.rules(ruleFor(kindID, graphhistory.SenseForward, graphhistory.KeyStrong), weak)
+	group := []graphhistory.Upsert{keyed("", "strong", "1", held(kindID, valueV1))}
+	for i := range graphhistory.MaxLinksPerReference + 1 {
+		group = append(group, keyed("", "h-"+strconv.Itoa(i), "1", held(kindOther, valueV2)))
+	}
+	k.give(holders, group)
+	from := k.mark()
+	k.give(referrers, []graphhistory.Upsert{keyed("", nameR0, "1", referring(kindID, valueV1), referring(kindOther, valueV2), referring(kindOther, valueV9))})
+	to := k.mark()
+	root := ref(referrers, nameR0)
+	query := graphhistory.NeighbourhoodQuery{Root: root, At: "", Up: 0, Down: 1, Relationships: nil, Links: true, Weak: false, Beyond: false, MaxNodes: rootAndNeighbour, Allow: allow}
+	strong, err := k.b.Neighbourhood(k.ctx, query)
+	k.must("Neighbourhood", err)
+	wantList(t, "a strong walk with room for one neighbour", endsOf(strong.Links), []string{"strong"})
+	if len(strong.Nodes) != rootAndNeighbour || strong.Truncation.Truncated || len(strong.LinkCuts) != 0 || len(strong.Coverage.Dangling) != 0 {
+		t.Errorf("weak rules affected the strong walk: %+v", strong)
+	}
+	query.Weak, query.MaxNodes = true, 0
+	all, err := k.b.Neighbourhood(k.ctx, query)
+	k.must("Neighbourhood", err)
+	if len(all.Links) != graphhistory.MaxLinksPerReference+1 || !slices.Equal(all.LinkCuts, []graphhistory.LinkCut{{Rule: weak.Name, Count: 1}}) {
+		t.Errorf("a walk that opts in missed the weak links or their cut: %v, %v", all.Links, all.LinkCuts)
+	}
+	wantList(t, "the dangling weak reference after opting in", countsOf(all.Coverage.Dangling), []string{weak.Name + "=1"})
+	for _, include := range []bool{false, true} {
+		wantWeakRead(t, k, allow, root, ref(holders, nameH0), from, to, include)
+	}
+}
+
+func wantWeakRead(t T, k *kit, allow []graphhistory.Population, root, target graphhistory.Ref, from, to graphhistory.Instant, weak bool) {
+	t.Helper()
+	path := k.path(graphhistory.PathQuery{From: root, To: target, At: to, Direction: graphhistory.PathDown, Relationships: nil, Links: true, Weak: weak, MaxHops: 0, Allow: allow})
+	if path.Found != weak {
+		t.Errorf("Weak=%t: path to the weak holder found=%t", weak, path.Found)
+	}
+	changes, err := k.b.Changes(k.ctx, graphhistory.ChangesQuery{
+		Root: root, Up: 1, Down: 1, Relationships: nil, Links: true, Weak: weak, From: from, To: to, Limit: 0, Cursor: "", Allow: allow,
+	})
+	k.must("Changes", err)
+	diff, err := k.b.Diff(k.ctx, graphhistory.DiffQuery{Root: root, Up: 1, Down: 1, Relationships: nil, Links: true, Weak: weak, From: from, To: to, Allow: allow})
+	k.must("Diff", err)
+	const text = "MATCH (r:referrers)-[x:uses]->(h:holders) RETURN r.name, x, h.name"
+	result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: to, Links: true, Weak: weak, Explain: false, MaxRows: 0, Allow: allow})
+	k.must("Statement", err)
+	want := 1
+	if weak {
+		want += graphhistory.MaxLinksPerReference
+	}
+	doc := k.read(result)
+	if len(changes.Links) != want || len(diff.Links) != want || len(doc.Graph.Edges) != want {
+		t.Errorf("Weak=%t: want %d links in changes, diff and statement, got %d, %d and %d", weak, want, len(changes.Links), len(diff.Links), len(doc.Graph.Edges))
+	}
+}
+
 func sentenceReachTellsWhatLiesBeyondTheListOnlyWhenAsked(t T, harness Harness) {
 	k := start(t, harness)
 	far := k.otherEnvironment()
@@ -368,24 +618,22 @@ func sentenceReachTellsWhatLiesBeyondTheListOnlyWhenAsked(t T, harness Harness) 
 	// A read that does not ask never meets what lies outside the list, and the reference that only it holds is one that nothing holds.
 	unasked := k.neighbourhoodWith(here, r0, false)
 	wantNothingOutside("a read that does not ask for what lies beyond the list", unasked)
-	if len(unasked.Beyond) != 0 {
-		t.Errorf("a read that does not ask for what lies beyond the list tells %v", unasked.Beyond)
+	if len(unasked.Nodes) == 1 && len(unasked.Nodes[0].Beyond) != 0 {
+		t.Errorf("a read that does not ask for what lies beyond the list tells %v", unasked.Nodes[0].Beyond)
 	}
-	wantDangling := []graphhistory.DanglingCount{{Kind: kindID, Count: 1}}
+	wantDangling := []graphhistory.DanglingCount{{Rule: "kit-" + kindID, Count: 1}}
 	if !slices.Equal(unasked.Coverage.Dangling, wantDangling) {
 		t.Errorf("the reference that only a resource outside the list holds the value of is counted as %v, and not as %v", unasked.Coverage.Dangling, wantDangling)
 	}
 
-	// A read that asks is told the link, as the resource of the walk and the environment and the type of the far end, and no resource is a node or a link for it. The
-	// relationship that r-0 declared is no link that keys made, and is told as none.
+	// The visible node reports the key match but never the relationship that r-0 declared.
 	asked := k.neighbourhoodWith(here, r0, true)
 	wantNothingOutside("a read that asks for what lies beyond the list", asked)
 	wantBeyond := []graphhistory.BeyondLink{{
-		Near: r0, Relationship: relUses, Sense: graphhistory.SenseForward, Outgoing: true, Kind: kindID, Rule: "kit-" + kindID, Strength: graphhistory.KeyStrong,
-		Environment: far, Type: typeHolders,
+		Kind: kindID, Rule: "kit-" + kindID, Strength: graphhistory.KeyStrong, Environment: far, Type: typeHolders,
 	}}
-	if !slices.Equal(asked.Beyond, wantBeyond) {
-		t.Errorf("a read that asks for what lies beyond the list is told %+v, and not %+v", asked.Beyond, wantBeyond)
+	if len(asked.Nodes) != 1 || !slices.Equal(asked.Nodes[0].Beyond, wantBeyond) {
+		t.Errorf("a read that asks for what lies beyond the list is told %+v, and not %+v", asked.Nodes, wantBeyond)
 	}
 	if len(asked.Coverage.Dangling) != 0 {
 		t.Errorf("the reference that a resource outside the list holds the value of is dangling for a read that was told of it: %v", asked.Coverage.Dangling)
@@ -394,11 +642,10 @@ func sentenceReachTellsWhatLiesBeyondTheListOnlyWhenAsked(t T, harness Harness) 
 	// The other way round: the holder of the value is in the list, and the resource that refers to it is not.
 	inside := []graphhistory.Population{holders}
 	wantBack := []graphhistory.BeyondLink{{
-		Near: h0, Relationship: relUses, Sense: graphhistory.SenseForward, Outgoing: false, Kind: kindID, Rule: "kit-" + kindID, Strength: graphhistory.KeyStrong,
-		Environment: k.env, Type: typeReferrers,
+		Kind: kindID, Rule: "kit-" + kindID, Strength: graphhistory.KeyStrong, Environment: k.env, Type: typeReferrers,
 	}}
-	if back := k.neighbourhoodWith(inside, h0, true); !slices.Equal(back.Beyond, wantBack) {
-		t.Errorf("a holder whose referrer lies outside the list is told %+v, and not %+v", back.Beyond, wantBack)
+	if back := k.neighbourhoodWith(inside, h0, true); len(back.Nodes) != 1 || !slices.Equal(back.Nodes[0].Beyond, wantBack) {
+		t.Errorf("a holder whose referrer lies outside the list is told %+v, and not %+v", back.Nodes, wantBack)
 	}
 
 	// The answer to the read that does not ask is the same whether the resource outside the list exists or not.
@@ -406,9 +653,47 @@ func sentenceReachTellsWhatLiesBeyondTheListOnlyWhenAsked(t T, harness Harness) 
 	k.settle()
 	without := k.neighbourhoodWith(here, r0, false)
 	wantNothingOutside("a read that does not ask for what lies beyond the list, when what lies outside it is gone", without)
-	if !slices.Equal(without.Coverage.Dangling, unasked.Coverage.Dangling) || len(without.Beyond) != 0 || !slices.Equal(without.Truncation.Causes, unasked.Truncation.Causes) {
+	if !slices.Equal(without.Coverage.Dangling, unasked.Coverage.Dangling) || len(without.Nodes) != 1 || len(without.Nodes[0].Beyond) != 0 ||
+		!slices.Equal(without.Truncation.Causes, unasked.Truncation.Causes) {
 		t.Errorf("a read that does not ask answers differently when a resource outside the list exists: dangling %v and %v, truncation %v and %v",
 			unasked.Coverage.Dangling, without.Coverage.Dangling, unasked.Truncation.Causes, without.Truncation.Causes)
+	}
+	wantBeyondPerNode(t, k, referrers, holders)
+}
+
+func wantBeyondPerNode(t T, k *kit, near, far graphhistory.Population) {
+	t.Helper()
+	// Two visible resources refer to two hidden resources of one type. Each visible node gets one entry, not one per hidden resource.
+	root := ref(near, nameR0)
+	declared := linked("", nameR0, "1", edgeTo(ref(near, nameR1), relOwns, graphhistory.SenseForward))
+	declared.Keys = []graphhistory.Key{referring(kindID, valueV1)}
+	k.give(near, []graphhistory.Upsert{declared, keyed("", nameR1, "1", referring(kindID, valueV1))})
+	k.give(far, []graphhistory.Upsert{keyed("", nameH0, "1", held(kindID, valueV1)), keyed("", nameH1, "1", held(kindID, valueV1))})
+	k.settle()
+	read, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{
+		Root: root, At: "", Up: 0, Down: twoLevels, Relationships: nil, Links: true, Weak: false, Beyond: true, MaxNodes: 0, Allow: []graphhistory.Population{near},
+	})
+	k.must("Neighbourhood", err)
+	if len(read.Nodes) != rootAndNeighbour {
+		t.Fatalf("want both visible nodes, got %v", read.Nodes)
+	}
+	const members = 5
+	for _, node := range read.Nodes {
+		encoded, encodeErr := json.Marshal(node)
+		k.must("encode a visible node", encodeErr)
+		var decoded struct {
+			Beyond []map[string]string `json:"beyond"`
+		}
+		k.must("decode the links beyond the list", json.Unmarshal(encoded, &decoded))
+		if len(decoded.Beyond) != 1 {
+			t.Errorf("want one hidden link under %s, got %s", node.Ref.Name, encoded)
+			continue
+		}
+		link := decoded.Beyond[0]
+		if len(link) != members || link["kind"] != kindID || link["rule"] != "kit-"+kindID || link["strength"] != string(graphhistory.KeyStrong) ||
+			link["environment"] != string(far.Environment) || link["type"] != far.Type {
+			t.Errorf("the link under %s must say only kind, rule, strength, environment and type, got %s", node.Ref.Name, encoded)
+		}
 	}
 }
 
@@ -416,12 +701,15 @@ func sentenceCoverageCountsTheReferencesNothingHolds(t T, harness Harness) {
 	k := start(t, harness)
 	holders, referrers := k.pop(typeHolders), k.pop(typeReferrers)
 	allow := []graphhistory.Population{holders, referrers}
-	k.rules(ruleFor(kindID, graphhistory.SenseForward, graphhistory.KeyStrong), ruleFor(kindOther, graphhistory.SenseForward, graphhistory.KeyStrong))
+	first, second := ruleFor(kindID, graphhistory.SenseForward, graphhistory.KeyStrong), ruleFor(kindOther, graphhistory.SenseForward, graphhistory.KeyStrong)
+	third := first
+	third.Name, third.Relationship = "kit-third", relDepends
+	k.rules(first, second, third)
 	k.give(holders, []graphhistory.Upsert{keyed("", nameH0, "1", held(kindID, valueV1))})
 	k.give(referrers, []graphhistory.Upsert{
 		// A reference to a value that a resource holds, one that nothing holds, and one of a kind that no rule joins.
 		keyed("", nameR0, "1", referring(kindID, valueV1), referring(kindOther, valueV9), referring(kindNone, valueV9)),
-		keyed("", nameR1, "1", referring(kindID, valueV3), referring(kindOther, valueV9)),
+		keyed("", nameR1, "1", referring(kindID, valueV3), referring(kindOther, valueV9), graphhistory.Key{Kind: kindID, Value: valueV9, Relationship: relDepends}),
 	})
 	k.settle()
 	before := k.mark()
@@ -429,11 +717,11 @@ func sentenceCoverageCountsTheReferencesNothingHolds(t T, harness Harness) {
 		k.t.Helper()
 		return k.neighbourhoodOf(allow, ref(referrers, root), at, 1, 1, links).Coverage.Dangling
 	}
-	wantList(t, "the references of r-0 that nothing holds, and no more than those that a rule joins", countsOf(danglingOf(nameR0, "", true)), []string{kindOther + "=1"})
-	wantList(t, "the references of r-1 that nothing holds", countsOf(danglingOf(nameR1, "", true)), []string{kindID + "=1", kindOther + "=1"})
+	wantList(t, "the references of r-0 that nothing holds, and no more than those that a rule joins", countsOf(danglingOf(nameR0, "", true)), []string{second.Name + "=1"})
+	wantList(t, "the references of r-1 that nothing holds", countsOf(danglingOf(nameR1, "", true)), []string{first.Name + "=1", second.Name + "=1", third.Name + "=1"})
 	wantList(t, "the references that nothing holds for a read that does not cross links", countsOf(danglingOf(nameR0, "", false)), nil)
 
-	// No value and no resource is named: the count is of a kind.
+	// No value and no resource is named: the count is of a rule.
 	encoded, err := json.Marshal(k.neighbourhoodOf(allow, ref(referrers, nameR1), "", 1, 1, true).Coverage)
 	k.must("encode the coverage", err)
 	for _, secret := range []string{valueV3, valueV9, nameR1} {
@@ -446,14 +734,14 @@ func sentenceCoverageCountsTheReferencesNothingHolds(t T, harness Harness) {
 	k.give(holders, []graphhistory.Upsert{keyed("", nameH1, "1", held(kindOther, valueV9))})
 	k.settle()
 	wantList(t, "the references of r-0 that nothing holds once a resource holds the value", countsOf(danglingOf(nameR0, "", true)), nil)
-	wantList(t, "the references of r-0 that nothing held, as of an instant before a resource held the value", countsOf(danglingOf(nameR0, before, true)), []string{kindOther + "=1"})
+	wantList(t, "the references of r-0 that nothing held, as of an instant before a resource held the value", countsOf(danglingOf(nameR0, before, true)), []string{second.Name + "=1"})
 }
 
-// countsOf writes the counts of references that nothing holds as texts, in order of kind.
+// countsOf writes the counts of references that nothing holds as texts, in order of rule.
 func countsOf(dangling []graphhistory.DanglingCount) []string {
 	var counts []string
 	for _, entry := range dangling {
-		counts = append(counts, entry.Kind+"="+strconv.Itoa(entry.Count))
+		counts = append(counts, entry.Rule+"="+strconv.Itoa(entry.Count))
 	}
 	return counts
 }

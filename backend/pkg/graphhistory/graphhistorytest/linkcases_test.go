@@ -68,6 +68,24 @@ func TestTheReferenceMakesTheLinksOfTheCasesOfTheSDK(t *testing.T) {
 	linktest.Run(t, linktest.JoinStore, StoreEvaluator(referenceHarness(mutNone)))
 }
 
+// The hub-only scenarios include Beyond, for which a provider also has a contract. Exercise the adapter with all
+// their ends recorded, without claiming coverage of the live hub.
+func TestStoreEvaluatorReadsHubScenariosAsRecorded(t *testing.T) {
+	evaluate := StoreEvaluator(referenceHarness(mutNone))
+	for _, c := range linktest.Cases() {
+		for _, s := range c.Scenarios {
+			if slices.Contains(c.JoinsOf(s), linktest.JoinStore) {
+				continue
+			}
+			t.Run(c.Name+"/"+s.Name, func(t *testing.T) {
+				for _, e := range s.Expect {
+					assert.Empty(t, linktest.Differences(e, evaluate(t, c, s, e)))
+				}
+			})
+		}
+	}
+}
+
 // A case is of use when a way of breaking the reference makes it fail. Each row is a way that a case is about, and the case that must notice it.
 func TestEveryCaseOfTheSDKFailsForTheWayOfBreakingTheReferenceThatItIsAbout(t *testing.T) {
 	t.Parallel()
@@ -92,6 +110,19 @@ func TestEveryCaseOfTheSDKFailsForTheWayOfBreakingTheReferenceThatItIsAbout(t *t
 		{"a reference that does not say what it left out", mutFanOutNoCount, "fan-out truncates at 8 with a count, and the reverse side paginates"},
 		{"a holder that is linked to the first eight of its referrers", mutFanOutCapsTheReverse, "fan-out truncates at 8 with a count, and the reverse side paginates"},
 		{"holders of two environments that no rule joins", mutHoldersIgnored, "exclusive same_resource across two profiles of one account"},
+		{"a hidden holder that displaces a visible one", mutFanOutCountsHidden, "reach precedes the fan-out cap"},
+		{"an agreement judged only once", mutConflictAtStart, "conflict follows agreement keys over time"},
+		{"a pair with the greatest evidence", mutPairGreatest, "a pair reports one link with the least shared values"},
+		{"holders ordered by name first", mutFanOutNameFirst, "holders sort by environment type scope and name"},
+		{"uncapped holders", mutFanOutSkipsSymmetric, "holders cap visible peers per shared key"},
+		{"uncapped pairs", mutFanOutSkipsSymmetric, "pairs cap visible peers after matching both keys"},
+		{"weak links that spend the node budget", mutWeakAlways, "strength precedes caps and dangling counts are per rule"},
+		{"dangling references combined by kind", mutDanglingByKind, "strength precedes caps and dangling counts are per rule"},
+		{"a window cut at only one endpoint", mutFanOutOneEndpoint, "a window cuts distinct holders at either endpoint"},
+		{"a cut without a cause", mutFanOutNoCause, "a window cuts distinct holders at either endpoint"},
+		{"an omitted out-of-reach end", mutBeyondIgnored, "out of reach gives a stub without value"},
+		{"a weak link in strong mode", mutWeakAlways, "weak is left out of checks by default"},
+		{"no evidence at the visible ends", mutBeyondIgnored, "beyond links are distinct under each near end"},
 	} {
 		t.Run(test.name+" ("+test.kase+")", func(t *testing.T) {
 			t.Parallel()
@@ -102,13 +133,10 @@ func TestEveryCaseOfTheSDKFailsForTheWayOfBreakingTheReferenceThatItIsAbout(t *t
 	}
 }
 
-// differsFromTheCase reports whether the links that a join makes differ from what a case says, in any expectation of the scenarios that the store runs.
+// differsFromTheCase also reads the hub's scenarios as recorded, just like TestStoreEvaluatorReadsHubScenariosAsRecorded.
 func differsFromTheCase(t *testing.T, evaluate linktest.Evaluator, c linktest.Case) bool {
 	t.Helper()
 	for _, scenario := range c.Scenarios {
-		if !slices.Contains(c.JoinsOf(scenario), linktest.JoinStore) {
-			continue
-		}
 		for _, expectation := range scenario.Expect {
 			if linktest.Differences(expectation, evaluate(t, c, scenario, expectation)) != "" {
 				return true

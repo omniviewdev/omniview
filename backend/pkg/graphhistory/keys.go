@@ -17,9 +17,10 @@ const (
 	MaxKeyLinkRules = 256
 	// MaxKeyKinds is the most kinds of key that one read of the key changes names, and the most that a rule that joins holders compares them on.
 	MaxKeyKinds = 64
-	// MaxLinksPerReference is the most holders that one reference key joins in one read. A value that more resources hold links the first
-	// MaxLinksPerReference of them in the order of their references, and the read says how many it left out: [LinkCut]. The reverse side is not capped: a
-	// resource that holds a value is linked to every resource that refers to it, as far as the bounds of the read allow.
+	// MaxLinksPerReference bounds the other holders joined from one resource at an instant: per reference, per shared value of a
+	// holders rule, and per pair rule. After reach and strength filtering, take the first eight other holders in ascending byte order of
+	// environment, type, scope key and name. Apply this bound from either end of a symmetric join, regardless of which holds the link.
+	// Report omissions with [LinkCut] and [CauseFanOut]. Only the reverse side of a reference (holder to referrers) is exempt.
 	MaxLinksPerReference = 8
 	// MaxBeyondLinks is the most links to what lies outside the allow list that a read that asks for them returns: [BeyondLink].
 	MaxBeyondLinks = MaxNeighbourhoodNodes
@@ -104,8 +105,9 @@ func (j KeyJoin) Valid() bool { return j == JoinReference || j == JoinHolders ||
 // KeyLinkRule says when keys link resources, and what the link is. The history joins the keys of its resources when it reads, and never
 // writes a link: a link exists while the keys that make it do, so a resource that is listed again, a key that goes and a rule that is replaced
 // need no repair of anything the history holds. A link is only made by a rule, so a resource that refers to a value of a kind that no rule names
-// is linked to nothing, and a link is never made between a resource and itself. A link begins when the later of its keys began and ends when the
-// earlier of them ended.
+// is linked to nothing, and a link is never made between a resource and itself. A link lasts while the keys that make it are held together,
+// in the pieces described below. The lesser reference and the first holders use the same order: environment, type, scope key and name, byte
+// for byte. All three joins are subject to [MaxLinksPerReference] after reach and strength filtering.
 //
 // A rule joins keys in one of three ways, which Join says:
 //
@@ -115,11 +117,13 @@ func (j KeyJoin) Valid() bool { return j == JoinReference || j == JoinHolders ||
 //   - [JoinHolders] joins two resources that hold the same value of Kind, which is an exclusive kind: one thing holds a value of it, so two resources
 //     that hold the same value are that thing seen from two places ("same resource"). The link is of Relationship and reads both ways ([SenseSymmetric]), the
 //     resource whose reference sorts first holds it, and it is returned once, never as two. When the two resources each hold a value of a kind that
-//     Agree names, another exclusive kind, and share none, the link says that they disagree ([Link.Conflict]): neither is hidden. The history judges it
-//     with the keys that the two held when the link began.
+//     Agree names, another exclusive kind, and share none, the link says that they disagree ([Link.Conflict]): neither is hidden. Split the overlap at
+//     every start or end of a held key of an Agree kind on either resource, even when the verdict stays the same. Judge each piece with the keys
+//     held at its start. A simultaneous change closes one piece and opens one, with no empty piece between them.
 //   - [JoinPair] joins two resources that hold the same value of Kind and the same value of With, kinds that many resources hold a value of, so that neither
-//     links them alone. The link is of Relationship and reads both ways, the resource whose reference sorts first holds it, it lasts while the four keys are held
-//     together, and it says the second key in [LinkVia.With].
+//     links them alone. The rule makes one link per pair of resources, not one per combination of values. The lesser reference holds it and it
+//     reads both ways. Report the least shared value of Kind in [LinkVia.Value] and of With in [LinkVia.With], each in byte order. A piece lasts
+//     while those four keys are held together and remain the chosen evidence. A change of evidence closes it and opens the next piece.
 type KeyLinkRule struct {
 	// Name names the rule among the rules in force, and is the Rule of the [LinkVia] of every link it makes. At most MaxNameBytes bytes of valid
 	// text.
@@ -279,40 +283,27 @@ type LinkVia struct {
 	With *LinkKey `json:"with,omitempty"`
 }
 
-// LinkCut says that the cap on a reference held links back: the references of the resources that a read followed, joined by the rule named Rule, have Count more
-// holders than [MaxLinksPerReference]. The read returns the first holders of each in the order of their references, so that the same read returns the same links, and
-// a resource that the cap left out is not unknown: the caller that wants it reads the reverse side, from the holder, which no cap limits.
+// LinkCut says how many distinct visible holders [MaxLinksPerReference] left out of joins the read followed, by rule. A window counts the
+// union of the holders left out at either endpoint, by reference: a holder left out twice counts once, even across several visited nodes.
 type LinkCut struct {
 	// Rule is the name of the [KeyLinkRule] whose links were cut.
 	Rule string `json:"rule"`
-	// Count is how many holders were left out, over the references of the rule that the read followed.
+	// Count is the number of distinct holders left out under Rule.
 	Count int `json:"count"`
 }
 
-// DanglingCount is how many references of a kind that a rule joins matched no holder: a resource refers to a value that no resource the caller may read holds. The
-// value is never named, nor the resource that refers to it.
+// DanglingCount counts references that matched no other holder under one reference rule. It names neither a resource nor a value.
 type DanglingCount struct {
-	// Kind is the kind of the keys that no holder matched.
-	Kind string `json:"kind"`
-	// Count is how many references of the kind had no holder.
+	// Rule is the name of the [KeyLinkRule] that joins the references.
+	Rule string `json:"rule"`
+	// Count is how many references of the rule had no holder.
 	Count int `json:"count"`
 }
 
-// BeyondLink is a link that keys made between a resource of a walk and a resource that the allow list leaves out, as a read that asks for them ([NeighbourhoodQuery.Beyond])
-// tells it: the resource of the walk, how the two are related, what kind of key and which rule joined them, and the environment and the type of the far end, and nothing
-// else. The host turns it into the mark of a resource that exists and that the caller may not read; the history names no resource of it and no value of its keys, nor the second
-// key of a pair. A link to a resource that the list leaves out that a resource declared as an edge is never one.
+// BeyondLink is a link made by keys to a resource outside the allow list. Only the host sets [NeighbourhoodQuery.Beyond], after reach.
+// Each visible [Node] lists each distinct combination once: kind, rule, strength, environment and type of the far end; no value, name or count.
 type BeyondLink struct {
-	// Near is the resource of the walk that the link joins.
-	Near Ref `json:"near"`
-	// Relationship and Sense are those of the link, as [Link] says them.
-	Relationship string `json:"relationship"`
-	Sense        Sense  `json:"sense"`
-	// Outgoing is true when Near holds the link, as the resource that refers to the value of the far end, and false when the far end does and Near holds the value. A
-	// link that reads both ways has no end to hold it, and is outgoing.
-	Outgoing bool `json:"outgoing"`
-	// Kind and Rule are those of the key and of the rule that joined the two, as [LinkVia] says them, and the value is never told. Strength is the strength of the rule, so
-	// that a caller that leaves out weak links leaves this one out.
+	// Kind, Rule and Strength are those of [LinkVia].
 	Kind     string      `json:"kind"`
 	Rule     string      `json:"rule"`
 	Strength KeyStrength `json:"strength"`

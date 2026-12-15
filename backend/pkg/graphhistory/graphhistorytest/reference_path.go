@@ -53,7 +53,7 @@ func (r *Reference) Path(ctx context.Context, query graphhistory.PathQuery) (gra
 	}
 	spec := &walkSpec{
 		root: query.From, at: at, up: 0, down: 0, relationships: query.Relationships, links: query.Links && !r.is(mutPathIgnoresLinks), beyond: false,
-		cache: newLinkCache(), report: newLinkReport(), capNodes: graphhistory.MaxNeighbourhoodNodes, allow: allow, peek: false,
+		cache: newLinkCache(query.Weak), report: newLinkReport(), capNodes: graphhistory.MaxNeighbourhoodNodes, allow: allow, peek: false,
 	}
 	if r.is(mutPathIgnoresRelationships) {
 		spec.relationships = nil
@@ -126,7 +126,7 @@ func (r *Reference) pathNodeLocked(at int64, ref graphhistory.Ref, hops int) gra
 	if res != nil {
 		then = res.at(at)
 	}
-	node := graphhistory.Node{Ref: ref, Depth: hops, State: standing(res, then), Incarnation: "", Unresolved: then == nil}
+	node := graphhistory.Node{Ref: ref, Depth: hops, State: standing(res, then), Incarnation: "", Unresolved: then == nil, Beyond: nil}
 	if then != nil {
 		node.Incarnation = then.incarnation
 	}
@@ -193,6 +193,7 @@ func (r *Reference) levelLocked(search *pathSearch, front []graphhistory.Ref, to
 // pathBeyondLocked reports whether a resource of the last level that was searched has a relationship to a resource the search did not reach: a longer
 // path may exist.
 func (r *Reference) pathBeyondLocked(search *pathSearch, front []graphhistory.Ref) bool {
+	search.spec.peek = true
 	for _, here := range front {
 		for _, taken := range r.pathStepsLocked(search, here) {
 			if _, known := search.reached[taken.far]; !known {

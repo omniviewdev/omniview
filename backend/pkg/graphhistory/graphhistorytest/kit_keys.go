@@ -33,7 +33,7 @@ func (k *kit) neighbourhoodOf(
 ) graphhistory.NeighbourhoodResult {
 	k.t.Helper()
 	result, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{
-		Root: root, At: at, Up: up, Down: down, Relationships: nil, Links: links, MaxNodes: 0, Allow: allow,
+		Root: root, At: at, Up: up, Down: down, Relationships: nil, Links: links, Weak: true, Beyond: false, MaxNodes: 0, Allow: allow,
 	})
 	k.must("Neighbourhood", err)
 	return result

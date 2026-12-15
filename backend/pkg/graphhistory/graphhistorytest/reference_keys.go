@@ -173,57 +173,192 @@ type linkID struct {
 	from              int64
 }
 
-// linkCache holds the links that keys made in one read, as edges, so that a link that is met from both of its ends is one edge and not two.
+// linkCache holds each edge once per read. All visits to a value at one instant share its ordered candidates, not a scan
+// of all its holders per visit. After the two walks of a window only their bounded union is needed for historical joins.
 type linkCache struct {
-	edges map[linkID]*edge
+	weak   bool
+	edges  map[linkID]*edge
+	at     map[instantValue]*keyMatches
+	window map[keyValue]*keyMatches
 }
 
-func newLinkCache() *linkCache { return &linkCache{edges: make(map[linkID]*edge)} }
+type instantValue struct {
+	key keyValue
+	at  int64
+}
+
+type keyMatches struct {
+	holders   holderGroup
+	referrers []*keyInterval
+	pairs     map[keyValue]*holderGroup
+}
+
+func newLinkCache(weak bool) *linkCache {
+	return &linkCache{weak: weak, edges: make(map[linkID]*edge), at: make(map[instantValue]*keyMatches), window: nil}
+}
+
+func (r *Reference) follows(cache *linkCache, rule *graphhistory.KeyLinkRule, relationships []string) bool {
+	return (rule.Strength == graphhistory.KeyStrong || cache.weak || r.is(mutWeakAlways)) && r.wantedLocked(relationships, rule.Relationship)
+}
+
+func (r *Reference) windowKeysLocked(cache *linkCache, members map[graphhistory.Ref]int) {
+	cache.window = make(map[keyValue]*keyMatches)
+	for ref := range members {
+		if set := r.graph.keys[ref]; set != nil {
+			for _, held := range set.all {
+				if !held.key.Refers() {
+					key := valueOf(held.key)
+					if cache.window[key] == nil {
+						cache.window[key] = new(keyMatches)
+					}
+					cache.window[key].holders.add(held, true)
+				}
+			}
+		}
+	}
+}
+
+// keyMatchesLocked indexes only the candidates of this instant, with the allow list applied before the cap. Pair buckets
+// are indexed on both values so that many visits sharing a first value need not scan its holders for a second value.
+func (r *Reference) keyMatchesLocked(cache *linkCache, scope *linkScope, key *keyInterval) *keyMatches {
+	if scope == nil {
+		return cache.window[valueOf(key.key)]
+	}
+	id := instantValue{key: valueOf(key.key), at: scope.at}
+	if known := cache.at[id]; known != nil {
+		return known
+	}
+	matches := new(keyMatches)
+	cache.at[id] = matches
+	for _, other := range r.holdersOfLocked(key) {
+		if !r.activeForJoin(other, scope) {
+			continue
+		}
+		visible := admits(scope.allow, other.holder) || r.is(mutFanOutCountsHidden) || r.is(mutLeakKeyLinks) || r.is(mutLeakNeighbourhood) || r.is(mutLeakStatement)
+		if !visible && !scope.beyond && !r.is(mutBeyondUnasked) && !r.is(mutDanglingIgnoresReach) {
+			continue
+		}
+		if other.key.Refers() {
+			matches.referrers = append(matches.referrers, other)
+			continue
+		}
+		matches.holders.add(other, visible)
+		for i := range r.ruleBy.pairs {
+			rule := &r.ruleBy.pairs[i]
+			if rule.Kind == key.key.Kind && r.follows(cache, rule, scope.relationships) {
+				r.indexPairLocked(matches, other, rule.With, scope.at, visible)
+			}
+		}
+	}
+	r.sortHolders(&matches.holders)
+	for _, group := range matches.pairs {
+		r.sortHolders(group)
+	}
+	if r.is(mutFanOutCapsTheReverse) {
+		slices.SortFunc(matches.referrers, func(a, b *keyInterval) int { return compareRefs(a.holder, b.holder) })
+		matches.referrers = matches.referrers[:min(len(matches.referrers), graphhistory.MaxLinksPerReference)]
+	}
+	return matches
+}
+
+func (r *Reference) indexPairLocked(matches *keyMatches, first *keyInterval, with string, at int64, visible bool) {
+	for _, second := range r.graph.keys[first.holder].all {
+		if second.key.Refers() || second.key.Kind != with || !second.current(at) {
+			continue
+		}
+		if matches.pairs == nil {
+			matches.pairs = make(map[keyValue]*holderGroup)
+		}
+		value := valueOf(second.key)
+		if matches.pairs[value] == nil {
+			matches.pairs[value] = new(holderGroup)
+		}
+		matches.pairs[value].add(first, visible)
+	}
+}
+
+func (r *Reference) activeForJoin(key *keyInterval, scope *linkScope) bool {
+	return scope == nil || key.current(scope.at) || r.is(mutKeysLinkIgnoresIntervals) || r.is(mutKeysLinkNeverEnds)
+}
 
 // overlap is the period in which keys were carried together, and whether there was one. A key that goes on has no end.
-func overlap(first *keyInterval, others ...*keyInterval) (int64, int64, bool) {
-	from, to := first.from, first.to
-	for _, next := range others {
-		from = max(from, next.from)
-		if to == 0 || (next.to != 0 && next.to < to) {
-			to = next.to
-		}
+func overlap(first, second *keyInterval) (int64, int64, bool) {
+	from, to := max(first.from, second.from), first.to
+	if to == 0 || (second.to != 0 && second.to < to) {
+		to = second.to
 	}
 	return from, to, to == 0 || from < to
 }
 
-// keyLinksLocked returns the links that keys make between a resource and the others: every one that ever held, each as the edge that its holder holds, which is the
-// resource that refers for a rule of references and the one whose reference sorts first for the other rules. A link is made by a rule, between a reference and a holder
-// of its value, between two holders of one value of an exclusive kind, or between two holders of one value of each of the two kinds of a pair, that are other resources,
-// and lasts while the keys do.
-func (r *Reference) keyLinksLocked(cache *linkCache, here graphhistory.Ref) []*edge {
+// keyLinksLocked joins a node to other holders and to the resources that refer to it. A window gathers only
+// links held here; a walk can also reach them in reverse.
+func (r *Reference) keyLinksLocked(cache *linkCache, scope *linkScope, here graphhistory.Ref) []*edge {
 	set := r.graph.keys[here]
 	if set == nil || r.is(mutKeysNoLinks) {
 		return nil
 	}
 	var found []*edge
 	for _, mine := range set.all {
-		for _, other := range r.holdersOfLocked(mine) {
-			if other.holder == here && !r.is(mutKeysSelfLink) {
-				continue
-			}
-			if mine.key.Refers() == other.key.Refers() {
-				if !mine.key.Refers() {
-					found = appendEdge(found, r.sameLocked(cache, mine, other))
-				}
-				continue
-			}
-			referrer, holder := mine, other
-			if !mine.key.Refers() {
-				if r.is(mutKeysNoReverse) {
-					continue
-				}
-				referrer, holder = other, mine
-			}
-			found = appendEdge(found, r.linkLocked(cache, referrer, holder))
+		if !r.activeForJoin(mine, scope) {
+			continue
+		}
+		if mine.key.Refers() {
+			found = r.fromReferenceLocked(cache, scope, found, mine)
+		} else {
+			found = r.fromHolderLocked(cache, scope, found, mine)
 		}
 	}
-	return append(found, r.pairLinksLocked(cache, here)...)
+	for i := range r.ruleBy.pairs {
+		rule := &r.ruleBy.pairs[i]
+		if r.follows(cache, rule, scope.filters()) {
+			found = r.pairLinksLocked(cache, scope, found, rule, here)
+		}
+	}
+	return found
+}
+
+func (r *Reference) fromReferenceLocked(cache *linkCache, scope *linkScope, found []*edge, mine *keyInterval) []*edge {
+	rule, ok := r.ruleOf(mine.key)
+	if !ok || !r.follows(cache, &rule, scope.filters()) || !walksFromReferrer(scope, rule.Sense) {
+		return found
+	}
+	matches := r.keyMatchesLocked(cache, scope, mine)
+	if matches == nil {
+		return found
+	}
+	for _, other := range r.selected(scope, &rule, mine.holder, &matches.holders) {
+		if other.holder != mine.holder || r.is(mutKeysSelfLink) {
+			found = appendEdge(found, r.linkLocked(cache, rule, mine, other))
+		}
+	}
+	return found
+}
+
+func (r *Reference) fromHolderLocked(cache *linkCache, scope *linkScope, found []*edge, mine *keyInterval) []*edge {
+	matches := r.keyMatchesLocked(cache, scope, mine)
+	if scope != nil && !r.is(mutKeysNoReverse) {
+		for _, other := range matches.referrers {
+			rule, ok := r.ruleOf(other.key)
+			if ok && (other.holder != mine.holder || r.is(mutKeysSelfLink)) && r.follows(cache, &rule, scope.relationships) {
+				found = appendEdge(found, r.linkLocked(cache, rule, other, mine))
+			}
+		}
+	}
+	rule, ok := r.ruleBy.holders[mine.key.Kind]
+	if !ok || r.is(mutHoldersIgnored) || !r.follows(cache, &rule, scope.filters()) {
+		return found
+	}
+	for _, other := range r.selected(scope, &rule, mine.holder, &matches.holders) {
+		if other.holder != mine.holder || r.is(mutKeysSelfLink) {
+			found = r.sameLocked(cache, found, &rule, mine, other)
+		}
+	}
+	return found
+}
+
+// A sweep against the sense of a reference from its referring end must not report a cut.
+func walksFromReferrer(scope *linkScope, sense graphhistory.Sense) bool {
+	return scope == nil || scope.sign == 0 || sense == graphhistory.SenseSymmetric || (scope.sign > 0) == (sense == graphhistory.SenseForward)
 }
 
 // appendEdge adds an edge to a list, unless there is none.
@@ -251,11 +386,7 @@ func (r *Reference) holdersOfLocked(key *keyInterval) []*keyInterval {
 
 // linkLocked returns the link that a rule of references makes of a reference and a key it is held by, as an edge held by the resource that refers, and nil when
 // no rule joins them or the two keys were never carried together.
-func (r *Reference) linkLocked(cache *linkCache, referrer, holder *keyInterval) *edge {
-	rule, found := r.ruleOf(referrer.key)
-	if !found {
-		return nil
-	}
+func (r *Reference) linkLocked(cache *linkCache, rule graphhistory.KeyLinkRule, referrer, holder *keyInterval) *edge {
 	from, to, together := overlap(referrer, holder)
 	if r.is(mutKeysLinkIgnoresIntervals) {
 		from, to, together = referrer.from, 0, true
@@ -271,32 +402,51 @@ func (r *Reference) linkLocked(cache *linkCache, referrer, holder *keyInterval) 
 	})
 }
 
-// sameLocked returns the link that a rule of holders makes of two keys that two resources hold, which carry one value of the kind of the rule: one edge, held by the
-// resource whose reference sorts first, that reads both ways. It is nil when no rule joins the kind or the two keys were never carried together.
-func (r *Reference) sameLocked(cache *linkCache, a, b *keyInterval) *edge {
-	rule, found := r.ruleBy.holders[a.key.Kind]
-	if !found || r.is(mutHoldersIgnored) {
-		return nil
-	}
-	first, second := a, b
+// sameLocked splits the shared interval at every change to the agreement keys on either end, even when the verdict does not change.
+func (r *Reference) sameLocked(cache *linkCache, found []*edge, rule *graphhistory.KeyLinkRule, first, second *keyInterval) []*edge {
 	if compareRefs(first.holder, second.holder) > 0 && !r.is(mutHoldersBothWays) {
 		first, second = second, first
 	}
 	from, to, together := overlap(first, second)
 	if !together {
-		return nil
-	}
-	conflict := r.disagreeLocked(&rule, first.holder, second.holder, from)
-	if conflict && r.is(mutConflictHidesTheLink) {
-		return nil
+		return found
 	}
 	if r.is(mutHoldersWriteKeys) {
 		r.writeKeyLocked(first.holder, graphhistory.Key{Kind: rule.Relationship, Value: second.holder.Name, Relationship: ""}, from)
 		r.writeKeyLocked(second.holder, graphhistory.Key{Kind: rule.Relationship, Value: first.holder.Name, Relationship: ""}, from)
 	}
-	return r.edgeLocked(cache, &joined{
-		rule: rule, source: first.holder, target: second.holder, value: a.key.Value, with: nil, from: from, to: to, conflict: conflict,
-	})
+	var breaks []int64
+	if len(rule.Agree) > 0 && !r.is(mutConflictAtStart) {
+		breaks = r.graph.keys[first.holder].agreementChanges(breaks, rule.Agree, from, to)
+		breaks = r.graph.keys[second.holder].agreementChanges(breaks, rule.Agree, from, to)
+		slices.Sort(breaks)
+		breaks = slices.Compact(breaks)
+	}
+	for _, until := range append(breaks, to) {
+		conflict := r.disagreeLocked(rule, first.holder, second.holder, from)
+		if !conflict || !r.is(mutConflictHidesTheLink) {
+			found = append(found, r.edgeLocked(cache, &joined{
+				rule: *rule, source: first.holder, target: second.holder, value: first.key.Value, with: nil, from: from, to: until, conflict: conflict,
+			}))
+		}
+		from = until
+	}
+	return found
+}
+
+// agreementChanges adds the interior boundaries of the keys on which two holders must agree.
+func (set *keySet) agreementChanges(breaks []int64, agree []string, from, to int64) []int64 {
+	for _, held := range set.all {
+		if held.key.Refers() || !slices.Contains(agree, held.key.Kind) {
+			continue
+		}
+		for _, at := range [...]int64{held.from, held.to} {
+			if at > from && (to == 0 || at < to) {
+				breaks = append(breaks, at)
+			}
+		}
+	}
+	return breaks
 }
 
 // writeKeyLocked gives a resource a key that nothing sent it: what a reference that is broken to write the link that it reads does, as a row of the keys of both of its ends.
@@ -345,65 +495,136 @@ func (r *Reference) heldValuesLocked(ref graphhistory.Ref, kind string, at int64
 	return values
 }
 
-// pairLinksLocked returns the links that the rules of a pair make between a resource and the others that hold the same value of the first kind of a rule and the same value
-// of its second kind.
-func (r *Reference) pairLinksLocked(cache *linkCache, here graphhistory.Ref) []*edge {
-	var found []*edge
+// pairLinksLocked merges the prefixes of all matching value pairs before applying the rule's single cap. A holder
+// outside any prefix cannot be among the first eight of the union. No combination multiplies the link between two resources.
+func (r *Reference) pairLinksLocked(cache *linkCache, scope *linkScope, found []*edge, rule *graphhistory.KeyLinkRule, here graphhistory.Ref) []*edge {
+	var groups []*holderGroup
 	set := r.graph.keys[here]
-	for i := range r.ruleBy.pairs {
-		rule := &r.ruleBy.pairs[i]
-		for _, first := range set.all {
-			if first.key.Refers() || first.key.Kind != rule.Kind {
-				continue
-			}
-			for _, other := range r.graph.keyIndex[valueOf(first.key)] {
-				if !other.key.Refers() && other.holder != here {
-					found = r.pairedLocked(cache, found, rule, first, other)
+	for _, first := range set.all {
+		if first.key.Refers() || first.key.Kind != rule.Kind || !r.activeForJoin(first, scope) {
+			continue
+		}
+		matches := r.keyMatchesLocked(cache, scope, first)
+		if scope == nil || r.is(mutPairEitherKind) {
+			groups = append(groups, &matches.holders)
+			continue
+		}
+		for _, second := range set.all {
+			if !second.key.Refers() && second.key.Kind == rule.With && second.current(scope.at) {
+				if group := matches.pairs[valueOf(second.key)]; group != nil {
+					groups = append(groups, group)
 				}
 			}
 		}
 	}
+	for _, other := range r.pairHolders(scope, rule, here, groups) {
+		if other.holder != here {
+			found = r.pairedLocked(cache, found, rule, here, other.holder)
+		}
+	}
 	return found
 }
 
-// pairedLocked adds the links that a rule of a pair makes of two resources that hold one value of its first kind, one for each value of its second kind that they hold
-// alike: it is none when they hold no value of the second kind alike, unless the reference is broken to link on the first kind alone.
-func (r *Reference) pairedLocked(cache *linkCache, found []*edge, rule *graphhistory.KeyLinkRule, first, other *keyInterval) []*edge {
-	matched := false
-	for _, second := range r.graph.keys[first.holder].all {
-		if second.key.Refers() || second.key.Kind != rule.With {
-			continue
-		}
-		for _, partner := range r.graph.keyIndex[valueOf(second.key)] {
-			if partner.key.Refers() || partner.holder != other.holder {
+func (r *Reference) pairHolders(scope *linkScope, rule *graphhistory.KeyLinkRule, here graphhistory.Ref, groups []*holderGroup) []*keyInterval {
+	if len(groups) == 0 {
+		return nil
+	}
+	if len(groups) == 1 && scope != nil {
+		return r.selected(scope, rule, here, groups[0])
+	}
+	var union holderGroup
+	seen := make(map[graphhistory.Ref]bool)
+	for _, group := range groups {
+		for _, other := range r.selected(scope, rule, here, group) {
+			if other.holder == here || seen[other.holder] {
 				continue
 			}
-			matched = true
-			from, to, together := overlap(first, other, second, partner)
-			if together {
-				with := &graphhistory.LinkKey{Kind: second.key.Kind, Value: second.key.Value}
-				found = appendEdge(found, r.pairEdgeLocked(cache, &joined{
-					rule: *rule, source: first.holder, target: other.holder, value: first.key.Value, with: with, from: from, to: to, conflict: false,
-				}))
+			seen[other.holder] = true
+			union.add(other, scope == nil || admits(scope.allow, other.holder) || r.is(mutFanOutCountsHidden))
+		}
+	}
+	if scope != nil && len(union.visible) > graphhistory.MaxLinksPerReference {
+		r.sortHolders(&union)
+	}
+	return r.selected(scope, rule, here, &union)
+}
+
+// sharedValue is one continuous overlap of a value held by both ends of a pair.
+type sharedValue struct {
+	value    string
+	from, to int64
+}
+
+// leastShared chooses the least shared value at the instant, retaining its interval so that recreation of the same key
+// ends the old piece. The order in which keys arrived never decides the evidence.
+func (r *Reference) leastShared(values []sharedValue, at int64) *sharedValue {
+	var best *sharedValue
+	for i := range values {
+		next := &values[i]
+		if next.from <= at && (next.to == 0 || at < next.to) && (best == nil || (next.value < best.value) != r.is(mutPairGreatest)) {
+			best = next
+		}
+	}
+	return best
+}
+
+// sharedValuesLocked collects overlaps of the same held key and adds their boundaries to the times to sweep.
+func (r *Reference) sharedValuesLocked(a, b graphhistory.Ref, kind string, times []int64) ([]sharedValue, []int64) {
+	var values []sharedValue
+	for _, left := range r.graph.keys[a].all {
+		if left.key.Refers() || left.key.Kind != kind {
+			continue
+		}
+		for _, right := range r.graph.keys[b].all {
+			if left.key != right.key {
+				continue
+			}
+			from, to, ok := overlap(left, right)
+			if !ok {
+				continue
+			}
+			values = append(values, sharedValue{value: left.key.Value, from: from, to: to})
+			times = append(times, from)
+			if to != 0 {
+				times = append(times, to)
 			}
 		}
 	}
-	if !matched && r.is(mutPairEitherKind) {
-		if from, to, together := overlap(first, other); together {
-			found = appendEdge(found, r.pairEdgeLocked(cache, &joined{
-				rule: *rule, source: first.holder, target: other.holder, value: first.key.Value, with: nil, from: from, to: to, conflict: false,
-			}))
-		}
-	}
-	return found
+	return values, times
 }
 
-// pairEdgeLocked makes the edge of a link that a rule of a pair made, held by the resource whose reference sorts first.
-func (r *Reference) pairEdgeLocked(cache *linkCache, made *joined) *edge {
-	if compareRefs(made.source, made.target) > 0 {
-		made.source, made.target = made.target, made.source
+// pairedLocked sweeps the starts and ends of shared values of each kind independently. Only a change in the chosen
+// evidence can close a piece, and only two simultaneous matches open one.
+func (r *Reference) pairedLocked(cache *linkCache, found []*edge, rule *graphhistory.KeyLinkRule, a, b graphhistory.Ref) []*edge {
+	if compareRefs(a, b) > 0 {
+		a, b = b, a
 	}
-	return r.edgeLocked(cache, made)
+	first, times := r.sharedValuesLocked(a, b, rule.Kind, nil)
+	second, times := r.sharedValuesLocked(a, b, rule.With, times)
+	slices.Sort(times)
+	var primary, with *sharedValue
+	var start int64
+	closePiece := func(end int64) {
+		if primary == nil || (with == nil && !r.is(mutPairEitherKind)) {
+			return
+		}
+		var evidence *graphhistory.LinkKey
+		if with != nil {
+			evidence = &graphhistory.LinkKey{Kind: rule.With, Value: with.value}
+		}
+		found = append(found, r.edgeLocked(cache, &joined{
+			rule: *rule, source: a, target: b, value: primary.value, with: evidence, from: start, to: end, conflict: false,
+		}))
+	}
+	for _, at := range slices.Compact(times) {
+		next, other := r.leastShared(first, at), r.leastShared(second, at)
+		if next != primary || other != with {
+			closePiece(at)
+			start, primary, with = at, next, other
+		}
+	}
+	closePiece(0)
+	return found
 }
 
 // joined is a link that a rule made, before it is an edge: the resource that holds it and the one at its far end, the value of the key that joined them, the second key of

@@ -84,7 +84,7 @@ func checkNeighbourhood(q *graphhistory.NeighbourhoodQuery) (walkSpec, error) {
 		capNodes = graphhistory.MaxNeighbourhoodNodes
 	}
 	return walkSpec{
-		root: q.Root, at: at, up: q.Up, down: q.Down, relationships: q.Relationships, links: q.Links, beyond: q.Links && q.Beyond, cache: newLinkCache(), report: newLinkReport(),
+		root: q.Root, at: at, up: q.Up, down: q.Down, relationships: q.Relationships, links: q.Links, beyond: q.Links && q.Beyond, cache: newLinkCache(q.Weak), report: newLinkReport(),
 		capNodes: capNodes, allow: q.Allow, peek: false,
 	}, nil
 }
@@ -287,11 +287,11 @@ func (r *Reference) stepsLocked(spec *walkSpec, here graphhistory.Ref, sign int)
 		}
 	}
 	if spec.links {
-		scope := linkScope{at: spec.at, allow: spec.allow, relationships: spec.relationships, report: spec.report}
+		scope := linkScope{at: spec.at, allow: spec.allow, relationships: spec.relationships, report: spec.report, beyond: spec.beyond, sign: sign}
 		if spec.peek {
 			scope.report = nil
 		}
-		for _, e := range r.capLinksLocked(scope, here, r.keyLinksLocked(spec.cache, here)) {
+		for _, e := range r.keyLinksLocked(spec.cache, &scope, here) {
 			consider(e)
 		}
 	}
@@ -365,7 +365,7 @@ func boolCompare(a, b bool) int {
 // emptyNeighbourhood is the answer for a root that was not there: no node, and what the history says of its population.
 func emptyNeighbourhood(settled graphhistory.Instant, coverage graphhistory.Coverage) graphhistory.NeighbourhoodResult {
 	return graphhistory.NeighbourhoodResult{
-		Nodes: []graphhistory.Node{}, Links: []graphhistory.Link{}, Coverage: coverage, Truncation: graphhistory.Cut(), LinkCuts: nil, Beyond: nil, Settled: settled,
+		Nodes: []graphhistory.Node{}, Links: []graphhistory.Link{}, Coverage: coverage, Truncation: graphhistory.Cut(), LinkCuts: nil, Settled: settled,
 	}
 }
 
@@ -433,7 +433,7 @@ func (r *Reference) neighbourhoodLocked(spec *walkSpec, start int64, settled gra
 	for i, e := range links {
 		seamLinks[i] = linkOf(e)
 	}
-	beyond, beyondCut := spec.report.beyondLinks()
+	beyondCut := spec.report.attachBeyond(nodes)
 	causes := (found.causes | cut | beyondCut).truncation()
 	if r.is(mutNeighbourhoodNoCauses) {
 		causes = graphhistory.Cut()
@@ -441,7 +441,7 @@ func (r *Reference) neighbourhoodLocked(spec *walkSpec, start int64, settled gra
 	coverage := r.coverageLocked(spec.allow, depends, judging, start, reached)
 	coverage.Dangling = r.danglingLocked(spec, refs)
 	return graphhistory.NeighbourhoodResult{
-		Nodes: nodes, Links: seamLinks, Coverage: coverage, Truncation: causes, LinkCuts: spec.report.linkCuts(r), Beyond: beyond, Settled: settled,
+		Nodes: nodes, Links: seamLinks, Coverage: coverage, Truncation: causes, LinkCuts: spec.report.linkCuts(r), Settled: settled,
 	}
 }
 
@@ -502,9 +502,9 @@ func (r *Reference) nodeLocked(spec *walkSpec, ref graphhistory.Ref, depth int, 
 		if then != nil {
 			incarnation = then.incarnation
 		}
-		return graphhistory.Node{Ref: ref, Depth: depth, State: graphhistory.NodeLive, Incarnation: incarnation, Unresolved: false}
+		return graphhistory.Node{Ref: ref, Depth: depth, State: graphhistory.NodeLive, Incarnation: incarnation, Unresolved: false, Beyond: nil}
 	}
-	node := graphhistory.Node{Ref: ref, Depth: depth, State: standing(res, then), Incarnation: "", Unresolved: then == nil}
+	node := graphhistory.Node{Ref: ref, Depth: depth, State: standing(res, then), Incarnation: "", Unresolved: then == nil, Beyond: nil}
 	if then != nil {
 		node.Incarnation = then.incarnation
 	}

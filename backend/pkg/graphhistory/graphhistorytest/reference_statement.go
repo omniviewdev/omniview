@@ -122,7 +122,7 @@ type statementRequest struct {
 }
 
 func checkStatement(q *graphhistory.StatementQuery) (statementRequest, error) {
-	request := statementRequest{params: nil, at: 0, maxRows: 0, allow: q.Allow, links: q.Links, cache: newLinkCache(), report: newLinkReport(), reads: nil}
+	request := statementRequest{params: nil, at: 0, maxRows: 0, allow: q.Allow, links: q.Links, cache: newLinkCache(q.Weak), report: newLinkReport(), reads: nil}
 	if q.Text == "" || len(q.Text) > graphhistory.MaxStatementBytes || !strings.ContainsFunc(q.Text, func(r rune) bool { return r > ' ' }) {
 		return request, invalid("a statement is text of at most 16 KiB")
 	}
@@ -514,8 +514,8 @@ func (r *Reference) relateLocked(rows []row, from graphhistory.Ref, rel *relPatt
 	// A statement crosses the links that keys make only when it is asked to, as every read does, and finds them in the direction they are held in, from the resource that
 	// refers to the one that holds the value.
 	if (request.links || r.is(mutStatementLinksUnasked)) && !r.is(mutStatementLinksIgnored) {
-		scope := linkScope{at: request.at, allow: request.allow, relationships: relationshipsOf(rel.typ), report: request.report}
-		for _, e := range r.capLinksLocked(scope, from, r.keyLinksLocked(request.cache, from)) {
+		scope := linkScope{at: request.at, allow: request.allow, relationships: relationshipsOf(rel.typ), report: request.report, beyond: false, sign: 0}
+		for _, e := range r.keyLinksLocked(request.cache, &scope, from) {
 			if e.holder == from && rel.direction != directionBackward {
 				consider(e, e.target)
 			} else if e.target == from && rel.direction != directionForward {

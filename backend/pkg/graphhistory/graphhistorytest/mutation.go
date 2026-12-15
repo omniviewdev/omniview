@@ -266,6 +266,15 @@ const (
 	mutHoldersWriteKeys
 	mutPairEitherKind
 	mutPairNoSecondKey
+	mutPairGreatest
+	mutConflictAtStart
+	mutWeakAlways
+	mutDanglingByKind
+	mutFanOutCountsHidden
+	mutFanOutNameFirst
+	mutFanOutSkipsSymmetric
+	mutFanOutOneEndpoint
+	mutBeyondOneNode
 	mutConflictNeverMarked
 	mutConflictAlwaysMarked
 	mutConflictHidesTheLink
