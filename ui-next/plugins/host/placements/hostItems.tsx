@@ -1,3 +1,4 @@
+import type { PopoverWidth } from '@omniviewdev/kit';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { sameFace } from './face';
 import type { BarFace, ItemPlacement } from './itemResult';
@@ -6,8 +7,8 @@ import type { BarFace, ItemPlacement } from './itemResult';
 // of extensions applies to them, and no module is read for them. A component of the window that has the state says the item with `useHostBarItem`, and the item controller merges these with what plugins offer (`items.ts`). A person
 // arranges them as any other item of the bar (`arrange.ts`).
 
-/** What a press on a host item does: draws content of the host's in a popover, or calls a function. An item with neither is a mark only. */
-export type HostPress = { readonly kind: 'popover'; readonly content: ReactNode } | { readonly kind: 'press'; readonly run: () => void };
+/** What a press on a host item does: draws content of the host's in a popover, as wide as the content needs (narrow where it says nothing), or calls a function. An item with neither is a mark only. */
+export type HostPress = { readonly kind: 'popover'; readonly content: ReactNode; readonly width?: PopoverWidth | undefined } | { readonly kind: 'press'; readonly run: () => void };
 
 type Spec<P extends ItemPlacement> = {
   /** `host/<name>`: a qualified id, so that the layout document's ids are one kind. */
@@ -46,7 +47,7 @@ function samePress(a: HostPress | undefined, b: HostPress | undefined): boolean 
     return false;
   }
 
-  return a.kind === 'popover' ? b.kind === 'popover' && a.content === b.content : b.kind === 'press' && a.run === b.run;
+  return a.kind === 'popover' ? b.kind === 'popover' && a.content === b.content && a.width === b.width : b.kind === 'press' && a.run === b.run;
 }
 
 const sameSpec = (a: HostBarSpec, b: HostBarSpec): boolean =>

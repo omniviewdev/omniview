@@ -119,12 +119,3 @@ export function ThemeRegistryPreview({ listing, release }: { readonly listing: C
   const selection = JSON.stringify([listing.id, release.registry_source, release.version, channelOf(release), release.artifact_checksum]);
   return <PreviewControl key={selection} id={listing.id} release={release} selection={selection} session={session} />;
 }
-
-export function RegistryThemePreviewStatus() {
-  const session = useRegistryThemePreview();
-  if (!session?.current) {
-    return null;
-  }
-
-  return <Button size="row" icon="paintbrush" description="Restore your saved theme" onClick={session.close}>End theme preview</Button>;
-}

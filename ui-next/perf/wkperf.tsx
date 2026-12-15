@@ -33,10 +33,10 @@ export function attachWkPerf(): WkPerfRecorder | undefined {
 }
 
 /**
- * The window's profiling indicator, for the slot of host items in the status bar (`PluginHostScreen`): in the profiling build, an item that shows what the host's recorder is doing and opens its detail; `undefined` in every other
- * build, which drops the indicator with this branch as it drops the hook. `host` is the window's own runtime; a test gives another.
+ * The window's profiling item, for the entry to put beside the window's other host items (`ChromeItemsProvider`): in the profiling build, the component that says the item of the status bar that shows what the host's recorder is doing and opens its detail;
+ * `undefined` in every other build, which drops the item with this branch as it drops the hook. `host` is the window's own runtime; a test gives another.
  */
-export function wkperfStatusItem(host: WkPerfHost = wailsHost): ReactNode {
+export function wkperfBarItem(host: WkPerfHost = wailsHost): ReactNode {
   if (!OMNIVIEW_WKPERF_BUILD) {
     return undefined;
   }

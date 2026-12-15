@@ -3,7 +3,7 @@ import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/ru
 import { GraphQueryClient, graphHistoryFollower, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
@@ -174,10 +174,8 @@ const loadWindowScopes = async (): Promise<LoadedScopes> => loadScopesWithin(sco
  * is bounded (`READ_DEADLINE_MS`) and never fails, so the window is never held back by it for longer than that, and never blank for good. The capabilities of the window's terminals are read from the tab's own storage (`loadAppTerminalChannels`: synchronous, never failing), so that the terminals the window left are found from the first frame.
  *
  * What a person turned off (`extensionSettings`: the host's settings `extensions.*`) is read beside the first paint and told to the authority, which places no contribution until it has been told (`awaitSwitches`): the window is drawn at once, and an extension turned off is never placed, not even for the moment the host takes to say so. The wait is bounded (`SETTLE_MS`) and never fails: a host that does not answer leaves everything on until it does.
- *
- * `statusItems` is what the entry adds to the window's status bar, beside the bell (`PluginHostProps.statusItems`): the profiling build's indicator today. Absent: nothing.
  */
-export function PluginHostScreen({ statusItems }: { readonly statusItems?: ReactNode }) {
+export function PluginHostScreen() {
   const [store] = useState(() => new PluginStore());
   const [onCloseWindow] = useState(() => (isNativeWindow() ? closeWindow : undefined));
   const [windows] = useState(() => (isNativeWindow() ? windowService : undefined));
@@ -323,7 +321,6 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
                   terminals={loaded.terminals}
                   activity={activity.feed}
                   networker={networker}
-                  statusItems={statusItems}
                   history={historySource}
                   rail={rail}
                   devtools={devPlugins}

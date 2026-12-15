@@ -2,6 +2,8 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { standInSeat } from './chrome/testing';
+import type { ChromeBindings } from './chrome/types';
 import { createTabsStore, type TabsStore } from './core/tabs';
 import type { ShellRegistration } from './registration';
 import { Shell } from './Shell';
@@ -39,11 +41,11 @@ type Extras = {
   readonly onNewTab?: () => void;
   readonly onSelectRail?: (id: string) => void;
   readonly onCloseWindow?: () => void;
-  readonly statusItems?: ReactNode;
+  readonly chrome?: ChromeBindings;
 };
 
 const shellOf = (value: ShellRegistration, tabs: TabsStore, extras: Extras = {}) => (
-  <Shell registration={value} tabs={tabs} renderPage={() => page} empty={null} onChoose={extras.onChoose} onSidebarIntent={extras.onSidebarIntent} onNewTab={extras.onNewTab} onSelectRail={extras.onSelectRail} onCloseWindow={extras.onCloseWindow} statusItems={extras.statusItems} />
+  <Shell registration={value} tabs={tabs} renderPage={() => page} empty={null} onChoose={extras.onChoose} onSidebarIntent={extras.onSidebarIntent} onNewTab={extras.onNewTab} onSelectRail={extras.onSelectRail} onCloseWindow={extras.onCloseWindow} chrome={extras.chrome} />
 );
 
 /** The shell over the real tab model; `again` hands it another registration, keeping the tabs and the state under them. */
@@ -82,22 +84,27 @@ describe('regions are landmarks with names', () => {
     expect(screen.getByRole('group', { name: 'Acme scope' })).toBeInTheDocument();
   });
 
-  it('draws what the host adds to the status bar after the path, as given, and nothing of its own when the host adds none', () => {
+  it('seats what the host gives for the items of the status bar after the path, and for the top row after the scope and before the window actions, and nothing of its own when it gives none', () => {
     const { unmount } = renderShell();
 
-    const bare = screen.getByRole('contentinfo', { name: 'Status bar' });
-    expect(within(bare).queryByText('Host item')).toBeNull();
+    expect(within(screen.getByRole('contentinfo', { name: 'Status bar' })).queryByText('Status item')).toBeNull();
+    expect(within(screen.getByRole('banner', { name: 'Window' })).queryByText('Top item')).toBeNull();
     unmount();
 
-    renderShell(registration, { statusItems: <span data-testid="host-item">Host item</span> });
+    renderShell(registration, { chrome: { statusBar: standInSeat('status-item', 'Status item'), topBar: standInSeat('top-item', 'Top item') } });
     const bar = screen.getByRole('contentinfo', { name: 'Status bar' });
-    const item = within(bar).getByTestId('host-item');
+    const item = within(bar).getByTestId('status-item');
     const path = within(bar).getByRole('navigation', { name: 'Current resource' });
-    expect(item).toHaveTextContent('Host item');
     // Drawn after the path, directly in the bar: not inside the path, and not in the toolbar of the shell's own items.
     expect(path.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(path).not.toContainElement(item);
     expect(item.parentElement).toBe(bar);
+
+    const row = screen.getByRole('banner', { name: 'Window' });
+    const top = within(row).getByTestId('top-item');
+    const scope = within(row).getByRole('group', { name: 'Acme scope' });
+    expect(scope.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(top.parentElement).toBe(row);
   });
 
   it('draws only the regions the registration declares, and none of the plugin\'s words are the shell\'s', () => {

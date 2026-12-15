@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientName, cpuCeiling, faceOf, formatBytes, formatClock, formatCount, formatFigure, labelOf, parseStatus, processName, sameFace, stateOf, type WkPerfFace } from './status';
+import { clientName, cpuCeiling, faceOf, formatBytes, formatClock, formatCount, formatFigure, parseStatus, processName, sameFace, stateOf, type WkPerfFace } from './status';
 import { bootStatus, statusPayload } from './testing';
 
 const live = (changes: Record<string, unknown> = {}) => {
@@ -89,24 +89,18 @@ describe('the face of the recorder', () => {
   });
 });
 
-describe('what the indicator is called', () => {
-  it('names the state, then what is attached and what went wrong: a name, not a sentence', () => {
-    expect(labelOf(faceOf(undefined, undefined))).toBe('Profiling off');
-    expect(labelOf(faceOf(bootStatus, undefined))).toBe('Profiling, idle');
+describe('what the indicator says of its state', () => {
+  it('names the state, then what is attached and what went wrong: a phrase and not a sentence', () => {
+    expect(stateOf(faceOf(undefined, undefined))).toBe('off');
+    expect(stateOf(faceOf(bootStatus, undefined))).toBe('idle');
     const busy = faceOf(bootStatus, live({ clients: [{ kind: 'wkperf', conns: 1, sinceMs: 0 }, { kind: 'inspector', conns: 1, sinceMs: 0 }], captures: [{ kind: 'cpu', startMs: 1 }, { kind: 'webkit', startMs: 2 }], trace: { dropped: 1 } }));
-    expect(labelOf(busy)).toBe('Profiling, capturing CPU and WebKit, 2 clients, events dropped');
-    expect(labelOf(faceOf(bootStatus, live({ clients: [{ kind: 'pprof', conns: 1, sinceMs: 0 }], trace: { failed: true } })))).toBe('Profiling, idle, 1 client, trace write failed');
+    expect(stateOf(busy)).toBe('capturing CPU and WebKit, 2 clients, events dropped');
+    expect(stateOf(faceOf(bootStatus, live({ clients: [{ kind: 'pprof', conns: 1, sinceMs: 0 }], trace: { failed: true } })))).toBe('idle, 1 client, trace write failed');
   });
 
   it('words a refused batch as a refused batch and not as a dropped event, and both when both happened', () => {
-    expect(labelOf(faceOf(bootStatus, live({ trace: { rejected: 2 } })))).toBe('Profiling, idle, batches rejected');
-    expect(labelOf(faceOf(bootStatus, live({ trace: { dropped: 1, rejected: 2 } })))).toBe('Profiling, idle, events dropped, batches rejected');
-  });
-
-  it('says the state alone for a screen reader that has the name already', () => {
-    expect(stateOf(faceOf(undefined, undefined))).toBe('off');
-    expect(stateOf(faceOf(bootStatus, undefined))).toBe('idle');
-    expect(stateOf(faceOf(bootStatus, live({ clients: [{ kind: 'wkperf', conns: 1, sinceMs: 0 }], captures: [{ kind: 'cpu', startMs: 1 }] })))).toBe('capturing CPU, 1 client');
+    expect(stateOf(faceOf(bootStatus, live({ trace: { rejected: 2 } })))).toBe('idle, batches rejected');
+    expect(stateOf(faceOf(bootStatus, live({ trace: { dropped: 1, rejected: 2 } })))).toBe('idle, events dropped, batches rejected');
   });
 
   it('calls a client by its tool, and a process by its role or its plugin', () => {

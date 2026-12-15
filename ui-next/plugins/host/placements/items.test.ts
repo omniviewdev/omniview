@@ -1,4 +1,4 @@
-import { HOST_GENERATION, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
+import { HOST_GENERATION, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createElement, useSyncExternalStore } from 'react';
@@ -817,7 +817,7 @@ describe('the host\'s own items', () => {
     await watching(keyOf('peer'));
     const run = vi.fn();
     const first = hostSpec(placement, 'host/first', 'host', { order: 0, press: { kind: 'press', run } });
-    const second = hostSpec(placement, 'host/second', 'host', { press: { kind: 'popover', content: 'inside' } });
+    const second = hostSpec(placement, 'host/second', 'host', { press: { kind: 'popover', content: 'inside', width: 'wide' } });
     const told = vi.fn();
     world.bars(placement).subscribe(told);
     world.hostItems.set(first);
@@ -826,7 +826,7 @@ describe('the host\'s own items', () => {
     live.get(keyOf('peer'))!.emit(valueOf(placement, 'peer'));
     frame();
     expect(idsOf(world.bars(placement))).toEqual(['host/first', 'host/second', 'peer/item']);
-    expect(entriesOf(world.bars(placement))).toMatchObject([{ press: 'press' }, { press: 'popover', content: 'inside' }, { press: 'none' }]);
+    expect(entriesOf(world.bars(placement))).toMatchObject([{ press: 'press' }, { press: 'popover', content: 'inside', width: 'wide' }, { press: 'none' }]);
     world.controller.activate(placement, 'host/first');
     world.controller.activate(placement, 'host/second');
     world.controller.activate(placement, 'peer/item');
@@ -837,6 +837,24 @@ describe('the host\'s own items', () => {
     world.hostItems.remove('host/second');
     expect(idsOf(world.bars(placement))).toEqual(['peer/item']);
     expect(native).toHaveBeenCalledTimes(1); // The plugin's.
+  });
+
+  it.each(PLACEMENTS_BY_KIND.item)('stand after the offers of plugins at %s when they ask for the end of the order, whatever the ids, and a person\'s arrangement moves them as it moves any item', async (placement) => {
+    const world = await made([one('zeta', placement, {}), one('alpha', placement, { hint: OFFER_ORDER.max - 1 })]);
+    await watching(keyOf('zeta'), keyOf('alpha'));
+    for (const id of ['zeta', 'alpha']) {
+      live.get(keyOf(id))!.emit(valueOf(placement, id));
+    }
+
+    world.hostItems.set(hostSpec(placement, 'host/theme-preview', 't', { order: OFFER_ORDER.max }));
+    world.hostItems.set(hostSpec(placement, 'host/profiling', 'p', { order: OFFER_ORDER.max }));
+    frame();
+    // The offers by their hints, then the host's own, as they have always stood: `zeta` sorts after `host/` by id, and still stands before them, by its hint.
+    expect(idsOf(world.bars(placement))).toEqual(['zeta/item', 'alpha/item', 'host/profiling', 'host/theme-preview']);
+
+    const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
+    world.layouts.set({ [key]: [{ id: 'host/theme-preview' }, { id: 'host/profiling', hidden: true }] });
+    expect(idsOf(world.bars(placement))).toEqual(['host/theme-preview', 'zeta/item', 'alpha/item']);
   });
 
   it('keep the entry of an item while it says the same, so that a change to one replaces that one alone', async () => {

@@ -1,5 +1,5 @@
 import { Icon, Text } from '@omniviewdev/kit';
-import { useRef, type MouseEvent, type ReactNode } from 'react';
+import { useRef, type MouseEvent } from 'react';
 import type { ChromeSeat } from './chrome/types';
 import type { Platform } from './core/chords';
 import { dispositionOf, type Route } from './core/tabs';
@@ -31,12 +31,11 @@ function ParentCrumb({ label, route, platform }: { readonly label: string; reado
 }
 
 /**
- * The status bar holds the panel toggle, the active tab's path (S61), the items the host adds and the notification bell. Only parents with a route are controls;
- * label-only ancestors and the current page are text. The tab model owns the path and refreshes it on a tab switch or a new description. The host's items are drawn as given, after the path: the bar knows nothing of what they are.
- * They are two kinds. `items` is a node the host draws as it is given. `chrome` is the seat of the items plugins and the host offer: a component the host loaded, once the window had painted and the bar had something to arrange, and drawn
- * between the path and `items` (`chrome/`). Until then, and for a bar that has nothing, the bar is exactly what it is without it: no element, no width, no gap and no menu.
+ * The status bar holds the panel toggle, the active tab's path (S61), the items plugins offer and the host adds, and the notification bell. Only parents with a route are controls;
+ * label-only ancestors and the current page are text. The tab model owns the path and refreshes it on a tab switch or a new description. `chrome` is the seat of the items: a component the host loaded, once the window had painted and the bar had
+ * something to arrange, and drawn between the path and the bell (`chrome/`); the bar knows nothing of what they are. Until then, and for a bar that has nothing, the bar is exactly what it is without it: no element, no width, no gap and no menu.
  */
-export function StatusBar({ platform, items, chrome }: { readonly platform: Platform; readonly items?: ReactNode; readonly chrome?: ChromeSeat | undefined }) {
+export function StatusBar({ platform, chrome }: { readonly platform: Platform; readonly chrome?: ChromeSeat | undefined }) {
   const store = useTabs();
   const crumbs = useBreadcrumb(store)?.crumbs ?? [];
   const panel = useMaybePanel();
@@ -70,7 +69,6 @@ export function StatusBar({ platform, items, chrome }: { readonly platform: Plat
         </ol>
       </nav>
       {chrome === undefined ? null : <chrome.Items bar={chrome.bar} yields={path} region={footer} />}
-      {items}
       {centre === undefined ? null : <Bell centre={centre} />}
     </footer>
   );

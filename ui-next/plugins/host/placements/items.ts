@@ -1,3 +1,4 @@
+import type { PopoverWidth } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import { HOST_OWNER, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { ArrangedItem, ChromeLayoutSnapshot, ChromeLayoutStore } from '../../../page/columnLayout';
@@ -59,6 +60,8 @@ export type BarEntry = {
   readonly busy: boolean;
   /** What a host item's popover draws. */
   readonly content?: ReactNode;
+  /** How wide a host item's popover is; narrow where it says nothing. */
+  readonly width?: PopoverWidth | undefined;
 };
 
 /** One bar as an external store. `ids` is the same array until an item comes, goes or changes its place; `entry` is the same object until that item changes, so each item reads its own and a paint of one renders no other. */
@@ -872,7 +875,7 @@ class Items implements ItemController {
       const { press } = spec;
       entry = Object.freeze({
         id: spec.id, label: spec.label, face: spec.face, failed: false, press: press === undefined ? 'none' : press.kind, busy: false,
-        ...(press?.kind === 'popover' ? { content: press.content } : {}),
+        ...(press?.kind === 'popover' ? { content: press.content, ...(press.width === undefined ? {} : { width: press.width }) } : {}),
       });
       this.#hostEntries.set(spec, entry);
     }

@@ -1,51 +1,43 @@
-import { Icon, Popover, tip } from '@omniviewdev/kit';
+import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v1';
 import { useSyncExternalStore } from 'react';
-import { CAPTURE_GLYPHS, labelOf, stateOf, type WkPerfFace } from './status';
+import { useHostBarItem } from '../plugins/host/placements/hostItems';
+import type { BarFace } from '../plugins/host/placements/itemResult';
+import { CAPTURE_GLYPHS, stateOf, type WkPerfFace } from './status';
 import type { WkPerfStore } from './store';
 import { WkPerfPanel } from './WkPerfPanel';
 
-// The window's sign that it is a profiling build and what its recorder is doing (docs/development-wkperf.md), for the status bar's slot of host items. Host only, and only in the profiling build: `wkperfStatusItem` (wkperf.tsx) is
-// what puts it in the bar. It says it in glyphs and numbers, and names itself for assistive technology and the tip: no sentence is drawn.
+// The window's sign that it is a profiling build and what its recorder is doing (docs/development-wkperf.md), as one item of the status bar. Host only, and only in the profiling build: `wkperfBarItem` (wkperf.tsx) is what puts it in the window, and
+// the bar draws it as it draws every item. It says it in a glyph and a number, and names itself for assistive technology and the tip: no sentence is drawn.
 
 /**
- * The face: the glyph of what is captured (the profiler's while nothing is), a mark when the recorder lost something, the programs attached as a count. Nothing in it moves: a glyph that turned would be drawn again by the
- * compositor for as long as a capture runs, in the window that is being profiled.
+ * What the bar draws of the recorder: one glyph (the stopped mark when the host launched with no recorder, else the glyph of the first thing captured, else the profiler's), what it lost as the tone, the programs attached as the text and the state as the tip. Nothing in it moves: a
+ * glyph that turned would be drawn again by the compositor for as long as a capture runs, in the window that is being profiled.
  */
-function Face({ face }: { readonly face: WkPerfFace }) {
-  const captured = [...new Set(face.captures)];
-  return (
-    <>
-      {captured.length === 0 ? <Icon name="activity" /> : captured.map((kind) => <Icon key={kind} name={CAPTURE_GLYPHS[kind]} />)}
-      {face.health === 'ok' ? null : <Icon name={face.health === 'error' ? 'status-error' : 'status-warning'} size={12} />}
-      {face.clients === 0 ? null : (
-        <>
-          <Icon name="plug" size={12} />
-          {face.clients}
-        </>
-      )}
-    </>
-  );
+function barFaceOf(face: WkPerfFace): BarFace<'status-bar'> {
+  const [first] = face.captures;
+  const shown = {
+    // None attached is no text: the bar draws a caption only for words.
+    text: face.clients === 0 ? '' : String(face.clients),
+    icon: face.state === 'off' ? 'power-off' : first === undefined ? 'activity' : CAPTURE_GLYPHS[first],
+    tip: stateOf(face),
+  } as const;
+  return face.health === 'ok' ? shown : { ...shown, tone: face.health };
 }
 
 /**
- * The state of the host's profiling, as one item of the bar. It reads only the face of the store, which changes when the state, the clients, the captures or the recorder's health do, so the bar is drawn for those and for nothing
- * the host measures every second. A host launched with no recorder (the overhead control) has the stopped glyph and no panel; with one, the item opens the detail. The trigger is named "Profiling" and says its state as its
- * description; the tip has both.
+ * The state of the host's profiling, as one item of the bar, last among the others as the host's own indicators have always been, and drawn by the bar like any other: it says nothing of its own and renders nothing. It reads only the face of the store, which
+ * changes when the state, the clients, the captures or the recorder's health do, so the bar is told for those and for nothing the host measures every second. A host launched with no recorder (the overhead control) has the stopped mark and no detail; with one, a
+ * press opens the detail.
  */
 export function WkPerfIndicator({ store }: { readonly store: WkPerfStore }) {
   const face = useSyncExternalStore(store.face.subscribe, store.face.getSnapshot);
-  const label = labelOf(face);
-  if (face.state === 'off') {
-    return (
-      <span role="img" aria-label={label} tabIndex={0} {...tip(label)} data-wkperf-part="indicator">
-        <Icon name="power-off" />
-      </span>
-    );
-  }
-
-  return (
-    <Popover label="Profiling" description={stateOf(face)} align="end" width="wide" face={<Face face={face} />} data-wkperf-part="indicator">
-      <WkPerfPanel store={store} />
-    </Popover>
-  );
+  useHostBarItem({
+    id: 'host/profiling',
+    point: 'status-bar',
+    label: 'Profiling',
+    order: OFFER_ORDER.max,
+    face: barFaceOf(face),
+    press: face.state === 'off' ? undefined : { kind: 'popover', content: <WkPerfPanel store={store} />, width: 'wide' },
+  });
+  return null;
 }

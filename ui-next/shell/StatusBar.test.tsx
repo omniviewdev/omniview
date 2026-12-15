@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { standInSeat } from './chrome/testing';
 import { makeNotices, manualClock } from './core/notices/testing';
 import { createCentre } from './notices/centreControl';
 import { createNoticesAnnouncer, type NoticesBindings } from './notices/host';
@@ -8,7 +9,7 @@ import type { ShellRegistration } from './registration';
 import { Shell } from './Shell';
 import { staticTabs } from './testing';
 
-// What the status bar draws, in the order it draws it: the panel's toggle, the active tab's path, what the host adds, and the notification bell. These are the parts and their order, which the bar's geometry is made of; the rectangles are the probes'.
+// What the status bar draws, in the order it draws it: the panel's toggle, the active tab's path, the items the host seats, and the notification bell. These are the parts and their order, which the bar's geometry is made of; the rectangles are the probes'.
 
 afterEach(cleanup);
 
@@ -20,9 +21,9 @@ function notices(): NoticesBindings {
   return { store: makeNotices({ announce: announcer.announce }, manualClock()).store, announcer, centre: createCentre() };
 }
 
-type Extras = { readonly panel?: boolean; readonly notices?: boolean; readonly statusItems?: boolean };
+type Extras = { readonly panel?: boolean; readonly notices?: boolean; readonly items?: boolean };
 
-function mount({ panel = true, notices: withNotices = true, statusItems = true }: Extras = {}) {
+function mount({ panel = true, notices: withNotices = true, items = true }: Extras = {}) {
   render(
     <Shell
       registration={registration}
@@ -31,7 +32,7 @@ function mount({ panel = true, notices: withNotices = true, statusItems = true }
       empty={null}
       panel={panel ? staticPanel() : undefined}
       notices={withNotices ? notices() : undefined}
-      statusItems={statusItems ? <span data-testid="host-item">Host item</span> : undefined}
+      chrome={items ? { statusBar: standInSeat('host-item', 'Host item'), topBar: standInSeat('top-item', 'Top item') } : undefined}
     />,
   );
   return screen.getByRole('contentinfo', { name: 'Status bar' });
@@ -41,7 +42,7 @@ function mount({ panel = true, notices: withNotices = true, statusItems = true }
 const partsOf = (bar: HTMLElement): readonly string[] => [...bar.children].map((child) => child.getAttribute('role') ?? child.tagName.toLowerCase());
 
 describe('the status bar', () => {
-  it('draws the panel toggle, the path, what the host adds and the bell, in that order', () => {
+  it('draws the panel toggle, the path, the items the host seats and the bell, in that order', () => {
     const bar = mount();
 
     expect(partsOf(bar)).toEqual(['toolbar', 'nav', 'span', 'button']);
@@ -69,13 +70,13 @@ describe('the status bar', () => {
     expect(crumbs.map((crumb) => crumb.getAttribute('aria-current'))).toEqual([null, null, 'page']);
   });
 
-  it('draws only the path where the window has no panel, no notices and the host adds nothing', () => {
-    const bar = mount({ panel: false, notices: false, statusItems: false });
+  it('draws only the path where the window has no panel, no notices and the host seats nothing', () => {
+    const bar = mount({ panel: false, notices: false, items: false });
 
     expect(partsOf(bar)).toEqual(['nav']);
   });
 
-  it('draws no toggle without a panel and no bell without notices, and keeps what the host adds', () => {
+  it('draws no toggle without a panel and no bell without notices, and keeps what the host seats', () => {
     const bar = mount({ panel: false, notices: false });
 
     expect(partsOf(bar)).toEqual(['nav', 'span']);

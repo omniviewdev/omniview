@@ -189,3 +189,14 @@ The status bar and the top bar take the `openView` action as well as `info` and 
 | `menuDestination(menu, candidates, placement)`: a `menu` binding, the owner of its point | `menuDestination(menu, candidates, placement, owner?)`: a menu or an item binding; the owner is the menu's own unless it is told, which an item of a bar, whose owner is the host, is (the plugin whose sidebar is mounted) |
 | `createItemController({ authority, facts, layouts, hostItems, command })` | the same and `navigation` (`ChromeNavigation`: `current` and `subscribe`); `BarEntry.press` is `press` for an item that opens a view only while the navigation can open it |
 | `startChrome({ authority, layouts, hostItems, now })` | the same and `navigated(changed)`, which `useChromeBindings` calls when `ChromeSources.navigation` is another |
+
+## U2: the host's own items
+
+The host's own items of the bars (the profiling build's indicator and a registry theme preview) are items of the bars as the ones plugins offer are. A component of the window that has the state says the item with `useHostBarItem` (`ui-next/plugins/host/placements/hostItems.tsx`), inside `ChromeItemsProvider`, and the shell is given no node for them. They are not offers of the authority: they are not on the Extensions page, and no switch or cap of extensions takes them from a bar. Both ask for the end of the bar's order (`OFFER_ORDER.max`), where they have always stood; a person's arrangement may move or hide them. Nothing changes for a plugin.
+
+| Before | After |
+| --- | --- |
+| the prop of `Shell`, `PluginHost` and `PluginHostScreen` that carried a node of the host's own items, and `items` of `StatusBar`: a node the entry gave the shell to draw after the path | none: `chrome` draws every item of a bar, and an item of the host's own is said with `useHostBarItem` |
+| `wkperfStatusItem()`: the profiling build's indicator, drawn as a node of the shell | `wkperfBarItem()`: the same build's component, which says `host/profiling`; the item is one glyph (the first capture's, else the profiler's, and the stopped mark when the host launched with no recorder), the recorder's health as the tone and the programs attached as the text; `labelOf` of `perf/status.ts` is gone, the tip is `stateOf` |
+| `RegistryThemePreviewStatus` of `shell/plugins-page/ThemeRegistryPreview.tsx`: a kit button drawn in the bar | `RegistryThemePreviewItem` of `ui-next/registryThemePreviewItem.tsx`: `host/theme-preview`, the brush, the words End theme preview and the tip Restore your saved theme; a press ends the preview |
+| the popover of a host item: always narrow | `HostPress` of a popover has an optional `width` (`BarEntry.width`, `ChromeEntry.width`), narrow where it says nothing; the profiling item's detail is wide |

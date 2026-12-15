@@ -235,8 +235,6 @@ export type PluginHostProps = {
    * dimension it declared is a control, and a page and the sidebar of a connection are told what was chosen in it (`ContextV1.scope`). Absent: the window keeps no choice, every such face is the text the plugin wrote, and no page is told a scope (a test of another part).
    */
   readonly scopes?: WindowScopes | undefined;
-  /** What the window's owner adds to the status bar, beside the bell (`ShellProps.statusItems`): the profiling build's indicator. Absent: nothing. */
-  readonly statusItems?: ReactNode;
   /**
    * What the window's history handles are made over (`ContextV1.history`, `historyHost.ts`): the history's reads, the authority a plugin names a resource under, the connections the person records and whether this build has a history. The handle a page is given exists only where this is given AND the page's connection is
    * recorded. Absent: the window has no history, and no page is given a handle, as a host that predates it (a test of another part).
@@ -2244,7 +2242,7 @@ function WindowProviders({ actions, commands, navigation, children }: {
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, statusItems, history, rail: arrangement, devtools }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, history, rail: arrangement, devtools }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
@@ -2886,7 +2884,6 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         palette={host.palette}
         notices={host.notices}
         settings={host.settings}
-        statusItems={statusItems}
         chrome={chrome}
         tabLabels={tabLabels}
       />
