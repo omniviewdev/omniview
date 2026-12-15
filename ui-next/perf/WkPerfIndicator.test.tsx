@@ -1,8 +1,12 @@
 import { Call } from '@wailsio/runtime';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { Profiler } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { attachWkPerf, wkperfStatusItem } from './wkperf';
+import { Profiler, type ReactNode } from 'react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExtensionAuthority } from '../plugins/host/extensionAuthority';
+import { ChromeItemsProvider } from '../plugins/host/placements/hostItems';
+import { StartedBars, stubFrames } from '../plugins/host/placements/testing';
+import { installPopover, teardown } from '../shell/notices/testing';
+import { attachWkPerf, wkperfBarItem } from './wkperf';
 import { createWkPerfStore, PANEL_CLOSE, PANEL_OPEN, WATCH_INTERVAL_MS, type WkPerfHost } from './store';
 import { bootStatus, statusPayload } from './testing';
 import { WkPerfIndicator } from './WkPerfIndicator';
@@ -38,11 +42,22 @@ const hostProcess = { key: 'host', role: 'host', name: '', pid: 1, cpu: [10, 12]
 const client = { kind: 'wkperf', agent: 'wkperf-wails', conns: 2, sinceMs: 56_000 };
 const cpuCapture = { kind: 'cpu', startMs: 50_000, durationMs: 30_000 };
 
+// The item is drawn by the window's status bar, as it is in the application: it says itself to the window's host items, and the bar draws what they say. The window's bars are started with it, so that the first render draws it.
+let authority: ExtensionAuthority;
+
+/** The window with the indicator, or whatever item says it, beside the bars it is drawn in. */
+const windowOf = (item: ReactNode) => (
+  <ChromeItemsProvider>
+    {item}
+    <StartedBars authority={authority} />
+  </ChromeItemsProvider>
+);
+
 function setup(boot = bootStatus) {
   const feed = fakeHost();
   const mark = vi.fn<(stage: string) => void>();
   const store = createWkPerfStore(boot, feed.host, mark);
-  const view = render(<WkPerfIndicator store={store} />);
+  const view = render(windowOf(<WkPerfIndicator store={store} />));
   return { ...feed, store, mark, view };
 }
 
@@ -51,22 +66,23 @@ const trigger = (name: string | RegExp = 'Profiling') => screen.getByRole('butto
 /** What a screen reader says of the trigger after its name: the text its `aria-describedby` points to. */
 const described = (button: HTMLElement) => document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent;
 
-// jsdom has the Popover API's methods and not its `:popover-open` state, so a panel it "shows" stays `display: none` and out of the accessibility tree. The kit draws a fixed box in an engine without the API, which is what these tests read.
-const showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
+// jsdom has the Popover API's methods and not its `:popover-open` state, so a panel it "shows" stays `display: none` and out of the accessibility tree: the window's bars (the shell's card host needs the API) have the rule that shows it.
+beforeAll(installPopover);
+afterAll(teardown);
 
-beforeEach(() => {
+beforeEach(({ signal }) => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-  Object.defineProperty(HTMLElement.prototype, 'showPopover', { value: undefined, configurable: true, writable: true });
+  authority = new ExtensionAuthority();
+  stubFrames(signal);
 });
 
 afterEach(() => {
   cleanup();
+  authority.dispose();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   delete (window as Page).__omniviewWKPerf;
-  if (showPopover !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, 'showPopover', showPopover);
-  }
 });
 
 describe('the item in the bar', () => {
@@ -88,54 +104,67 @@ describe('the item in the bar', () => {
     emit(statusPayload({ clients: [client, { kind: 'inspector', agent: '', conns: 1, sinceMs: 57_000 }], captures: [cpuCapture] }));
 
     const button = trigger();
-    expect(described(button)).toBe('capturing CPU, 2 clients');
-    expect(button.getAttribute('data-ov-tip')).toBe('Profiling, capturing CPU, 2 clients');
-    expect(button.querySelector('svg[data-ov-glyph="cpu"]')).not.toBeNull();
-    expect(button.querySelector('svg[data-ov-glyph="activity"]')).toBeNull();
+    // The count is the item's text, and the state it counts is the tip.
+    expect(described(button)).toBe('2, capturing CPU, 2 clients');
+    expect(button.getAttribute('data-ov-tip')).toBe('Profiling, 2, capturing CPU, 2 clients');
+    expect([...button.querySelectorAll('svg')].map((glyph) => glyph.getAttribute('data-ov-glyph'))).toEqual(['cpu']);
     // A glyph that turns is drawn again by the compositor for as long as the capture runs, in the window that is being profiled: the face is still.
     expect(button.querySelector('svg[data-ov-glyph="loader-circle"]')).toBeNull();
     expect(button.hasAttribute('data-ov-busy')).toBe(false);
     expect(button.hasAttribute('aria-busy')).toBe(false);
-    expect(button.querySelector('svg[data-ov-glyph="plug"]')).not.toBeNull();
     expect(button.textContent).toBe('2');
   });
 
-  it('shows one glyph for each kind that is captured, once, in the order the captures started', () => {
+  it('shows one glyph, the one of the first capture, and the tip says every capture', () => {
     const { emit } = setup();
 
     emit(statusPayload({ captures: [cpuCapture, { kind: 'webkit', startMs: 51_000, durationMs: 0 }, { kind: 'webkit', startMs: 52_000, durationMs: 0 }] }));
 
-    const glyphs = [...trigger().querySelectorAll('svg')].map((glyph) => glyph.getAttribute('data-ov-glyph'));
-    expect(glyphs).toEqual(['cpu', 'globe']);
+    expect([...trigger().querySelectorAll('svg')].map((glyph) => glyph.getAttribute('data-ov-glyph'))).toEqual(['cpu']);
     expect(described(trigger())).toBe('capturing CPU and WebKit and WebKit');
   });
 
-  it('marks what the recorder lost, and says which: a warning for events it was sent and could not keep or batches it refused, an error for a trace it could not write', () => {
+  it('marks what the recorder lost by the tone, and says which: attention for events it was sent and could not keep or batches it refused, an error for a trace it could not write', () => {
     const { emit } = setup();
+    expect(trigger().hasAttribute('data-tone')).toBe(false);
 
     emit(statusPayload({ seq: 2, trace: { dropped: 3 } }));
     expect(described(trigger())).toBe('idle, events dropped');
-    expect(trigger().querySelector('svg[data-ov-glyph="status-warning"]')).not.toBeNull();
+    expect(trigger().getAttribute('data-tone')).toBe('attention');
 
     emit(statusPayload({ seq: 3, trace: { rejected: 1 } }));
     expect(described(trigger())).toBe('idle, batches rejected');
-    expect(trigger().querySelector('svg[data-ov-glyph="status-warning"]')).not.toBeNull();
+    expect(trigger().getAttribute('data-tone')).toBe('attention');
 
     emit(statusPayload({ seq: 4, trace: { failed: true } }));
     expect(described(trigger())).toBe('idle, trace write failed');
-    expect(trigger().querySelector('svg[data-ov-glyph="status-error"]')).not.toBeNull();
+    expect(trigger().getAttribute('data-tone')).toBe('error');
+
+    emit(statusPayload({ seq: 5 }));
+    expect(trigger().hasAttribute('data-tone')).toBe(false);
   });
 
   it('is the power-off glyph, an image that can take the focus and not a button, when the host launched with no recorder', () => {
     const feed = fakeHost();
-    render(<WkPerfIndicator store={createWkPerfStore(undefined, feed.host)} />);
+    render(windowOf(<WkPerfIndicator store={createWkPerfStore(undefined, feed.host)} />));
 
-    const mark = screen.getByRole('img', { name: 'Profiling off' });
+    const mark = screen.getByRole('img', { name: 'Profiling, off' });
     expect(mark.querySelector('svg[data-ov-glyph="power-off"]')).not.toBeNull();
-    expect(mark.getAttribute('data-ov-tip')).toBe('Profiling off');
+    expect(mark.getAttribute('data-ov-tip')).toBe('Profiling, off');
     expect(mark.getAttribute('tabindex')).toBe('0');
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Profiling' })).toBeNull();
     expect(feed.host.onStatus).not.toHaveBeenCalled();
+  });
+
+  it('opens its detail in the wide panel the detail was made for', () => {
+    // jsdom has no layout: the window is as wide as a window is.
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(900);
+    setup();
+
+    fireEvent.click(trigger());
+
+    expect(screen.getByRole('dialog', { name: 'Profiling' }).style.getPropertyValue('--_width')).toBe('480px');
   });
 });
 
@@ -292,7 +321,7 @@ describe('what the bar costs while the host measures', () => {
     const commits: number[] = [];
     render(
       <Profiler id="bar" onRender={(_id, _phase, actual) => commits.push(actual)}>
-        <WkPerfIndicator store={store} />
+        {windowOf(<WkPerfIndicator store={store} />)}
       </Profiler>,
     );
     if (open) {
@@ -311,22 +340,27 @@ describe('what the bar costs while the host measures', () => {
     }
 
     expect(commits.length - mounted).toBe(0);
-    // One change of what the bar draws is one commit.
+    // One change of what the bar draws is two commits: the item says it, and the bar draws it.
     feed.emit(statusPayload({ seq: 61, captures: [cpuCapture] }));
-    expect(commits.length - mounted).toBe(1);
+    expect(commits.length - mounted).toBe(2);
   });
 
   it('commits once for each status while the detail is open, and each commit is the detail\'s alone', () => {
     const { feed, commits, mounted } = profiled(true);
     const opened = commits.length;
     expect(opened).toBeGreaterThanOrEqual(mounted);
+    const status = (seq: number) => statusPayload({ seq, processes: [hostProcess, acme], clients: [client], trace: { bytes: seq * 1000, events: seq * 40, marks: seq, dropped: 0, rejected: 0, failed: false, rate: [seq] } });
 
-    for (let seq = 1; seq <= 60; seq += 1) {
-      feed.emit(statusPayload({ seq, processes: [hostProcess, acme], clients: [client], trace: { bytes: seq * 1000, events: seq * 40, marks: seq, dropped: 0, rejected: 0, failed: false, rate: [seq] } }));
+    // The first status brings the face a client: the item says it and the bar draws it, and the detail is drawn in the first of the two.
+    feed.emit(status(1));
+    expect(commits.length - opened).toBe(2);
+
+    for (let seq = 2; seq <= 60; seq += 1) {
+      feed.emit(status(seq));
     }
 
-    // The first status brings the face a client; after it, one commit for each of the other 59.
-    expect(commits.length - opened).toBe(60);
+    // After it, one commit for each of the other 59.
+    expect(commits.length - opened).toBe(2 + 59);
   });
 });
 
@@ -343,14 +377,14 @@ describe('where it is drawn', () => {
   it('is in no build but the profiling build, whatever the page holds', () => {
     (window as Page).__omniviewWKPerf = { attach: vi.fn(), mark: vi.fn(), status: bootStatus };
 
-    expect(wkperfStatusItem(noHost)).toBeUndefined();
+    expect(wkperfBarItem(noHost)).toBeUndefined();
   });
 
   it('is in the profiling build, and reads what the host told the page', () => {
     vi.stubGlobal('OMNIVIEW_WKPERF_BUILD', true);
     (window as Page).__omniviewWKPerf = { attach: vi.fn(), mark: vi.fn(), status: bootStatus };
 
-    render(<>{wkperfStatusItem(noHost)}</>);
+    render(windowOf(wkperfBarItem(noHost)));
 
     expect(trigger()).toBeTruthy();
     expect(described(trigger())).toBe('idle');
@@ -360,7 +394,7 @@ describe('where it is drawn', () => {
     vi.stubGlobal('OMNIVIEW_WKPERF_BUILD', true);
     const probe = { attach: vi.fn(), mark: vi.fn(), status: bootStatus };
     (window as Page).__omniviewWKPerf = probe;
-    render(<>{wkperfStatusItem(noHost)}</>);
+    render(windowOf(wkperfBarItem(noHost)));
 
     fireEvent.click(trigger());
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
@@ -371,9 +405,9 @@ describe('where it is drawn', () => {
   it('is in the profiling build with no probe in the page too, as the stopped mark: a profiling build launched with no controls', () => {
     vi.stubGlobal('OMNIVIEW_WKPERF_BUILD', true);
 
-    render(<>{wkperfStatusItem(noHost)}</>);
+    render(windowOf(wkperfBarItem(noHost)));
 
-    expect(screen.getByRole('img', { name: 'Profiling off' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Profiling, off' })).toBeTruthy();
   });
 });
 

@@ -51,7 +51,7 @@ function Item({ entry, bar, menu, kind }: { readonly entry: ChromeEntry; readonl
         label={entry.label}
         description={description === '' ? undefined : description}
         align="end"
-        width="narrow"
+        width={entry.width ?? 'narrow'}
         iconOnly={kind.iconOnly}
         busy={busy}
         face={<Face face={face} />}

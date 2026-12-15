@@ -105,8 +105,12 @@ describe('a host item', () => {
     rerender({ ...STATUS, press: { kind: 'popover', content } });
     rerender({ ...STATUS, press: { kind: 'popover', content } });
     expect(told).toHaveBeenCalledTimes(2);
-    rerender({ ...STATUS });
+    // How wide the panel is, is part of what the press says.
+    rerender({ ...STATUS, press: { kind: 'popover', content, width: 'wide' } });
+    rerender({ ...STATUS, press: { kind: 'popover', content, width: 'wide' } });
     expect(told).toHaveBeenCalledTimes(3);
+    rerender({ ...STATUS });
+    expect(told).toHaveBeenCalledTimes(4);
     expect(store().items('top-bar')).toBe(top);
   });
 

@@ -20,12 +20,13 @@ const started = vi.hoisted(() => vi.fn<(sources: ChromeStart) => void>());
 const stopped = vi.hoisted(() => vi.fn());
 // What the chunk makes is a stand-in with one member the gate hands on: the gate does not look into it.
 const BARS = vi.hoisted(() => ({ statusBar: { Items: () => null }, topBar: { Items: () => null } }));
-vi.mock('./chrome', () => ({
+const CHUNK = vi.hoisted(() => ({
   startChrome: (sources: ChromeStart) => {
     started(sources);
     return { bindings: BARS, stop: stopped };
   },
 }));
+vi.mock('./chrome', () => CHUNK);
 
 // ── a fake animation frame ────────────────────────────────────────────────────
 
@@ -82,10 +83,14 @@ type Given = Partial<ChromeSources> & { readonly authority: ExtensionAuthority |
 const tabs = staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }]);
 const notices = makeNotices();
 
-function Probe(given: Given) {
-  const bindings: ChromeBindings | undefined = useChromeBindings({ layouts, hostItems: createStore(), tabs, notices: notices.store, plugins, navigation: null, ...given });
-  return <p data-testid="seat">{bindings === undefined ? 'none' : 'seated'}</p>;
-}
+/** A window that has the bars of `use`: the hook of this file's import, or one imported again (see the last test of the file). */
+const probeOf = (use: typeof useChromeBindings) =>
+  function Probe(given: Given) {
+    const bindings: ChromeBindings | undefined = use({ layouts, hostItems: createStore(), tabs, notices: notices.store, plugins, navigation: null, ...given });
+    return <p data-testid="seat">{bindings === undefined ? 'none' : 'seated'}</p>;
+  };
+
+const Probe = probeOf(useChromeBindings);
 
 /** Counts what a gate follows and has not let go of: the point of the bar and the host's items. */
 function following(authority: ExtensionAuthority, items: HostItemStore): Set<symbol> {
@@ -292,5 +297,79 @@ describe('the gate of the bars', () => {
     stop();
     view.rerender(<Probe authority={authority} navigation={first} />);
     expect(told).toHaveBeenCalledOnce();
+  });
+});
+
+// The chunk is a module of its own, and one that cannot be read is an `import()` that fails: said once, and asked for again when what the gate follows next changes (never at once, never by a timer). The window's tests of another part of the shell make the same chunk fail the same
+// way (`panel/terminal/profiles.test.ts`): the module that reads it is imported again after it is made to fail, because a static import is bound to this file's own stand-in for it. This describe is the file's last, because it ends by taking the stand-in away.
+describe('the gate of the bars when the code that draws them cannot be read', () => {
+  const SAID = '[placements] the code that draws the bars could not be read';
+
+  /** The chunk fails the first time it is read and is the stand-in the next, and a window over a copy of the gate that was imported after that. The console is the test's: what it says is asserted. */
+  async function lost() {
+    let reads = 0;
+    vi.resetModules();
+    vi.doMock('./chrome', () => {
+      if (reads++ === 0) {
+        throw new Error('chunk lost');
+      }
+
+      return CHUNK;
+    });
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { useChromeBindings: fresh } = await import('./useChromeBindings');
+    return { Lost: probeOf(fresh), said };
+  }
+
+  afterEach(() => {
+    vi.doUnmock('./chrome');
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  it('says once that it could not, draws no bar, follows what could give a bar an item again and asks nothing at once, and reads it again when that changes', async () => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([contributor('alpha')]);
+    const followed = following(authority, store);
+    const { Lost, said } = await lost();
+    render(<Lost authority={authority} />);
+    await paint();
+    await arrived();
+
+    // What the read failed with is handed on: an error of the test runner's own realm is not an `Error` of this file's, so it is known by its message.
+    expect(said).toHaveBeenCalledExactlyOnceWith(SAID, expect.objectContaining({ message: expect.any(String) }));
+    expect(started).not.toHaveBeenCalled();
+    expect(seat()).toBe('none');
+    expect(followed.size).toBe(POINTS.length + 1);
+    expect(frames.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+
+    act(() => {
+      store.set({ id: 'host/mark', point: 'status-bar', label: 'mark', face: { text: 'Mark' } });
+    });
+    await arrived();
+    expect(started).toHaveBeenCalledOnce();
+    expect(seat()).toBe('seated');
+    expect(followed.size).toBe(0);
+    expect(said).toHaveBeenCalledOnce();
+  });
+
+  it('says nothing and follows nothing for a window that went before the read failed', async () => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([contributor('alpha')]);
+    const followed = following(authority, store);
+    const { Lost, said } = await lost();
+    const { unmount } = render(<Lost authority={authority} />);
+    // The window paints and asks for the code, and goes before a turn of the event loop could bring the answer.
+    act(() => {
+      frame();
+      frame();
+    });
+    unmount();
+    await arrived();
+
+    expect(said).not.toHaveBeenCalled();
+    expect(followed.size).toBe(0);
+    expect(started).not.toHaveBeenCalled();
   });
 });

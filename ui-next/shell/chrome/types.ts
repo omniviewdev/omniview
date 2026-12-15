@@ -1,9 +1,9 @@
-import type { ColumnChooserColumn, DataTableLayout, IconName, KindTileTone, StatusRole } from '@omniviewdev/kit';
+import type { ColumnChooserColumn, DataTableLayout, IconName, KindTileTone, PopoverWidth, StatusRole } from '@omniviewdev/kit';
 import type { ComponentType, ReactNode, RefObject } from 'react';
 
 // What the window's bars ask of their host. The shell knows no plugin and no extension authority: it is given faces and callbacks, as it is given a panel, a palette and notices. The host's item controller (`plugins/host/placements`) makes these from what plugins
 // offer and what the host itself says, and the code that draws them is a chunk of its own, one for both bars: the host reads it after the window's first paint and only for a window whose bars have something to arrange, and gives the shell the component it drew with
-// (`ChromeSeat.Items`) for each bar. The shell keeps each bar as it always was, and seats that component where the bar says: in the status bar between the path and the host's own node, in the top row between the scope and the window actions.
+// (`ChromeSeat.Items`) for each bar. The shell keeps each bar as it always was, and seats that component where the bar says: in the status bar between the path and the bell, in the top row between the scope and the window actions.
 
 /** The colour of an item's glyph and text: one of the kit's visual tones, or a status role. */
 export type ChromeTone = KindTileTone | StatusRole;
@@ -34,6 +34,8 @@ export type ChromeEntry = {
   readonly press: 'none' | 'popover' | 'press';
   /** What a host item's popover draws; an item with none draws its tip. */
   readonly content?: ReactNode;
+  /** How wide the popover is: narrow where an item says nothing. */
+  readonly width?: PopoverWidth | undefined;
 };
 
 /** What the list of Customize layout shows, and whether a choice can be kept. */
@@ -89,7 +91,7 @@ export type ChromeSeatProps = {
   readonly region: RefObject<HTMLElement | null>;
 };
 
-/** A bar's seat: the component the host loaded to draw its items, and the bar it draws. The shell seats it where the bar says: the status bar after the path and before the host's own node, the top row after the scope and before the window actions. */
+/** A bar's seat: the component the host loaded to draw its items, and the bar it draws. The shell seats it where the bar says: the status bar after the path and before the bell, the top row after the scope and before the window actions. */
 export type ChromeSeat = {
   readonly bar: ChromeBar;
   readonly Items: ComponentType<ChromeSeatProps>;

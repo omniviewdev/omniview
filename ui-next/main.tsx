@@ -13,18 +13,18 @@ import { prepareFirstPaint } from './themeBootstrap';
 import { WindowAppearance } from './appearance';
 import { TooltipStress } from './parts/TooltipStress';
 import { ProfiledWindow } from './perf/perfMark';
-import { attachWkPerf, WkPerfCommit, wkperfStatusItem } from './perf/wkperf';
+import { attachWkPerf, WkPerfCommit, wkperfBarItem } from './perf/wkperf';
 import { PluginHostScreen } from './plugins';
 import { ChromeItemsProvider } from './plugins/host/placements/hostItems';
 import { createQueryClient } from './queryClient';
+import { RegistryThemePreviewItem } from './registryThemePreviewItem';
 import { isNativeWindow, resolveWindowKind, WindowKindScreen } from './shell';
 import { watchRegistryCache } from './shell/plugins-page/registry';
-import { RegistryThemePreviewStatus } from './shell/plugins-page/ThemeRegistryPreview';
 
 // Only a profiler-launched host has a probe in the page (docs/development-wkperf.md): `undefined` otherwise.
 const wkperf = attachWkPerf();
-// The status bar's sign that the build profiles: `undefined` in every build but the profiling build.
-const statusItems = wkperfStatusItem();
+// The window's sign that the build profiles, as an item of the status bar: `undefined` in every build but the profiling build.
+const profilingItem = wkperfBarItem();
 
 // What the window shows comes from the plugins: with no parameter and no hash it opens the first page a loaded plugin contributes, and a plugin names its own
 // route (a native window cannot take a parameter; docs/ui-next/slices/n19-plugin-seam.md, 2.2). `?screen=` picks one of the host's own pages, which exist for
@@ -92,7 +92,9 @@ function Screen() {
     <WindowAppearance boot={firstPaint}>
       <WindowKindScreen native={isNativeWindow()} resolve={windowKind} settings={<SettingsWindow />}>
         <ChromeItemsProvider>
-          <PluginHostScreen statusItems={<>{statusItems}<RegistryThemePreviewStatus /></>} />
+          {profilingItem}
+          <RegistryThemePreviewItem />
+          <PluginHostScreen />
         </ChromeItemsProvider>
       </WindowKindScreen>
     </WindowAppearance>

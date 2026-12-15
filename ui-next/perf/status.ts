@@ -229,11 +229,6 @@ export function stateOf(face: WkPerfFace): string {
   return parts.join(', ');
 }
 
-/** The tip of the indicator: its name, then its state ("Profiling, capturing CPU, 2 clients"; "Profiling off"). */
-export function labelOf(face: WkPerfFace): string {
-  return face.state === 'off' ? 'Profiling off' : `Profiling, ${stateOf(face)}`;
-}
-
 const UNITS = ['B', 'KiB', 'MiB', 'GiB'] as const;
 
 /** A size in bytes: "812 B", "12.3 KiB", "1.2 MiB". */
