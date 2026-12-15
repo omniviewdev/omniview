@@ -507,10 +507,16 @@ type tableFixture struct {
 	sent      chan string
 	faults    chan error
 	abandoned chan int
-	// readmits holds the subscriptions that the table handed over to be admitted again, and have not been answered.
+	// readmits holds the subscriptions that the table handed over to be admitted again, and have not been answered. Each holds a
+	// place for the call of a watch until it is answered ([subscriptions.restart] or [subscriptions.refuse]); closing says that the
+	// test is over, and the hand-overs are refused at once.
+	mu       sync.Mutex
 	readmits chan *subscription
-	// policy is the revision of the policy that the subscriptions that the test records are admitted under.
-	policy uint64
+	closing  bool
+	// policy is the revision of the policy that the subscriptions that the test records are admitted under; revision is the revision
+	// of the policy now, which the table asks.
+	policy   uint64
+	revision atomic.Uint64
 }
 
 // newTableFixture builds a table. onSend, when set, runs in each send before it is recorded.
@@ -522,9 +528,39 @@ func newTableFixture(t *testing.T, onSend func(key string)) *tableFixture {
 			onSend(key)
 		}
 		f.sent <- key
-	}, func(err error) { f.faults <- err }, func(calls int) { f.abandoned <- calls }, func(sub *subscription) { f.readmits <- sub })
-	t.Cleanup(f.table.close)
+	}, func(err error) { f.faults <- err }, func(calls int) { f.abandoned <- calls }, f.handOver, f.revision.Load)
+	t.Cleanup(func() {
+		f.answerHandovers()
+		f.table.close()
+	})
 	return f
+}
+
+// handOver is what the table runs for a subscription that is to be admitted again: the test takes it with nextReadmission.
+func (f *tableFixture) handOver(sub *subscription) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closing {
+		f.table.refuse(sub)
+		return
+	}
+	f.readmits <- sub
+}
+
+// answerHandovers refuses the subscriptions that the table handed over and the test did not answer, so that the places that they
+// hold are given back, and the table's close does not wait for them.
+func (f *tableFixture) answerHandovers() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closing = true
+	for {
+		select {
+		case sub := <-f.readmits:
+			f.table.refuse(sub)
+		default:
+			return
+		}
+	}
 }
 
 func (f *tableFixture) session(t *testing.T) *tableSession {

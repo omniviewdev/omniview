@@ -80,14 +80,14 @@ var errSubscriptionLimit = errors.New("subscription limit reached")
 type ResourceWatcher interface {
 	// Watch says to the relay, by calling updated, that the resource at uri changed after the call. uri is one that Resources
 	// matches and that the policy lets an agent be told of. call is the bound read of the subscription: the policy as it was when
-	// the subscription was admitted, which the provider asks what it may report, as its Read does. The relay checks the plugin of an
-	// entry that has one and nothing else: a provider that serves the content of a plugin through an entry of the host's asks
-	// [BoundRead.PluginContent] for that plugin, and one that reads the graph asks [BoundRead.Sees] and [BoundRead.Reach], and
-	// answers [ErrNotFound] to refuse a subscription that the policy keeps from the agent: the client is told what a read of it is
-	// told. The relay admits a subscription to an entry of the host's again when the policy changes, since what the agent may be told
-	// of can have changed: it calls cancel, and calls Watch with the bound read of the policy of then. A provider that refuses then
-	// ends the subscription, and the client is told nothing; for one that does not the client is told once, with no content, to read
-	// again.
+	// the subscription was admitted, which the provider asks what it may report, as its Read does: a provider that serves the content
+	// of a plugin through an entry of the host's asks [BoundRead.PluginContent] for that plugin, and one that filters by connection
+	// or by what the agent may reach asks [BoundRead.Sees] and [BoundRead.Reach]. It answers [ErrNotFound] to refuse a subscription
+	// that the policy keeps from the agent: the client is told what a read of it is told. The relay itself checks the plugin of an
+	// entry that has one, and nothing else. When the policy changes it admits every subscription again, since what the agent may be
+	// told of can have changed: it calls cancel, and calls Watch with the bound read of the policy of then. A provider that refuses
+	// then ends the subscription, and the client is told nothing; for one that does not the client is told once, with no content, to
+	// read again.
 	//
 	// The relay calls Watch for each subscription, never for one on behalf of another, so that what a session is told, and when,
 	// cannot show that another session subscribed. It calls the function that Watch answers once, when the subscription ends or is
@@ -186,10 +186,10 @@ type heldScope struct {
 type heldScopeKey struct{}
 
 // subscriptions is the relay's table of subscriptions. Its lock is a leaf of the relay's locks: the sweep of the policy and the
-// gate of the notifications take it with the relay's held, and nothing takes the relay's while it is held. No call of a provider,
-// of the server or of a callback of the clock runs under it: a watch is started from a goroutine that the request that asks for it
-// waits on, and a watch is stopped from a goroutine of its own, as each send is. Provider code that runs for the table is counted
-// and bounded.
+// gate of the notifications take it with the relay's held, and nothing takes the relay's while it is held; the one lock that is
+// taken under it is the authority's, for the revision of the policy. No call of a provider, of the server or of a callback of the
+// clock runs under it: a watch is started from a goroutine that the request that asks for it waits on, and a watch is stopped from
+// a goroutine of its own, as each send is. Provider code that runs for the table is counted and bounded.
 type subscriptions struct {
 	clock Clock
 	// notify tells the server to send the notification of the subscription that has this key. It is never called under mu.
@@ -213,26 +213,27 @@ type subscriptions struct {
 	calls    int
 	idle     chan struct{}
 	watching map[*mcp.ServerSession]int
-	// policy is the latest revision of the policy that a sweep saw, and pending are the subscriptions that wait for a place to be
-	// admitted again, in the order of their turns. readmit is what the relay runs for one that has its place, in a goroutine of its
-	// own (see [subscriptions.pumpLocked]); attempts counts those goroutines.
-	policy   uint64
+	// pending are the subscriptions that wait for a place to be admitted again, in the order of their turns. readmit is what the
+	// relay runs for one that has its place, in a goroutine of its own (see [subscriptions.pumpLocked]); attempts counts those
+	// goroutines. revision answers the revision of the policy now, under the authority's lock, which nothing that holds it takes the
+	// table's under.
 	pending  []*subscription
 	readmit  func(sub *subscription)
+	revision func() uint64
 	attempts sync.WaitGroup
 
 	// sends counts the goroutines that ask the server to tell a subscription, which the relay waits for when it stops.
 	sends sync.WaitGroup
 }
 
-func newSubscriptions(clock Clock, notify func(key string), fault func(err error), abandon func(calls int), readmit func(sub *subscription)) *subscriptions {
+func newSubscriptions(clock Clock, notify func(key string), fault func(err error), abandon func(calls int), readmit func(sub *subscription), revision func() uint64) *subscriptions {
 	return &subscriptions{
 		clock: clock, notify: notify, fault: fault, abandon: abandon, closeTimeout: shutdownTimeout,
 		mu: sync.Mutex{}, closed: false, total: 0, nextSlot: 0, free: nil,
 		byKey:     map[string]*subscription{},
 		bySession: map[*mcp.ServerSession]*sessionWatches{},
 		calls:     0, idle: nil, watching: map[*mcp.ServerSession]int{},
-		policy: 0, pending: nil, readmit: readmit, attempts: sync.WaitGroup{},
+		pending: nil, readmit: readmit, revision: revision, attempts: sync.WaitGroup{},
 		sends: sync.WaitGroup{},
 	}
 }
@@ -424,25 +425,26 @@ func (s *subscriptions) restart(ctx context.Context, sub *subscription, policy u
 
 // finishReadmit records how the new watch of a subscription that is admitted again started, under the bound read of policy. The
 // client is told once that what it holds may have changed, through the window of the subscription, since what the agent may see can
-// have changed with the policy. A watch that started under a bound read older than the revision that the latest sweep saw is
-// stopped, and the subscription waits for its turn again.
+// have changed with the policy. A bound read that is older than the revision of the policy now is cancelled by the change, which
+// the sweep that follows has not necessarily seen: the watch that started under it, or the error that ended its start, is of a
+// policy that is not the policy, and the subscription waits for its turn again, while its session lives.
 func (s *subscriptions) finishReadmit(sub *subscription, cancel func(), err error, policy uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
-	case err != nil:
-		s.release(cancel)
-		s.release(s.endLocked(sub))
-		return err
 	case sub.ended:
 		s.release(cancel)
 		return errAuthority
-	case policy < s.policy:
+	case policy < s.revision() && sub.owner.ctx.Err() == nil:
 		s.release(cancel)
 		sub.watchGen++
 		s.pending = append(s.pending, sub)
 		s.pumpLocked()
 		return nil
+	case err != nil:
+		s.release(cancel)
+		s.release(s.endLocked(sub))
+		return err
 	}
 	sub.cancel, sub.policy = cancel, policy
 	sub.committed, sub.readmitting, sub.owed = true, false, true
@@ -695,20 +697,19 @@ func (s *subscriptions) freeSlotLocked(sub *subscription) {
 // revalidate ends the subscriptions that a read of their URI would no longer be admitted for, or that another entry serves now,
 // under the lists and the policy that the caller holds (the relay's lock): the plugin of a resource was switched off, the
 // provider no longer serves the URI, or another entry does. A session whose subscription ended is not told; it subscribes again
-// when it is admitted again. served says which entry serves a URI now, and policy is the revision of the policy. An entry of the
-// host's reads the policy itself, through the bound read that its watch was given, and that is of the revision that the
-// subscription was admitted under: when the revision is another the subscription is admitted again ([subscriptions.readmitLocked]),
-// as a subscribe request of its session would be.
+// when it is admitted again. served says which entry serves a URI now, and policy is the revision of the policy. The watch of every
+// other subscription holds a bound read of the revision that the subscription was admitted under, and its provider asks it what it
+// may report (see [ResourceWatcher]): when the revision is another the subscription is admitted again
+// ([subscriptions.readmitLocked]), as a subscribe request of its session would be.
 func (s *subscriptions) revalidate(served func(uri string) (source, bool), lists *providerLists, cfg *Config, policy uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.policy = max(s.policy, policy)
 	for _, sub := range s.byKey {
 		now, ok := served(sub.uri)
 		switch {
 		case !ok || now != sub.source || !lists.admits(sub.uri, cfg):
 			s.release(s.endLocked(sub))
-		case sub.source.plugin == "" && sub.committed && !sub.readmitting && sub.policy != policy:
+		case sub.committed && !sub.readmitting && sub.policy != policy:
 			s.readmitLocked(sub)
 		}
 	}

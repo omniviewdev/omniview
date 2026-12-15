@@ -61,7 +61,7 @@ func BenchmarkResourceUpdatedFanout(b *testing.B) {
 func BenchmarkSubscriptionsRevalidate(b *testing.B) {
 	const sessions, each = maxSubscriptions / maxSessionSubscriptions, maxSessionSubscriptions
 	relay := providersRelay(b, 20, 50)
-	table := newSubscriptions(wallClock{}, func(string) {}, func(error) {}, func(int) {}, func(*subscription) {})
+	table := newSubscriptions(wallClock{}, func(string) {}, func(error) {}, func(int) {}, func(*subscription) {}, relay.authority.policyRevision)
 	b.Cleanup(table.close)
 	for i := range sessions {
 		life, end := context.WithCancel(context.Background())
@@ -75,7 +75,7 @@ func BenchmarkSubscriptionsRevalidate(b *testing.B) {
 			if !ok {
 				b.Fatalf("nothing serves %s", uri)
 			}
-			sub, _, err := table.reserve(key, owner, uri, src, 0)
+			sub, _, err := table.reserve(key, owner, uri, src, relay.authority.policyRevision())
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -97,7 +97,7 @@ func BenchmarkSubscriptionsHeld(b *testing.B) {
 	var before, after runtime.MemStats
 	for b.Loop() {
 		b.StopTimer()
-		table := newSubscriptions(wallClock{}, func(string) {}, func(error) {}, func(int) {}, func(*subscription) {})
+		table := newSubscriptions(wallClock{}, func(string) {}, func(error) {}, func(int) {}, func(*subscription) {}, func() uint64 { return 0 })
 		keys := make([]*mcp.ServerSession, sessions)
 		owners := make([]*authoritySession, sessions)
 		ends := make([]context.CancelFunc, sessions)

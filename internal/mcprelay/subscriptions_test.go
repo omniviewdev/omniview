@@ -400,7 +400,7 @@ func TestSubscriptionsRevalidateEndsWhatAReadWouldRefuseOrAnotherEntryServes(t *
 	require.Equal(t, [3]int{1, 1, 1}, [3]int{total, keys, sessions})
 }
 
-func TestSubscriptionsAnEntryOfTheHostIsAdmittedAgainWhenThePolicyIsNotTheOneItWasAdmittedUnder(t *testing.T) {
+func TestSubscriptionsEverySubscriptionIsAdmittedAgainWhenThePolicyIsNotTheOneItWasAdmittedUnder(t *testing.T) {
 	f := newTableFixture(t, nil)
 	f.policy = 4
 	s := f.session(t)
@@ -420,31 +420,96 @@ func TestSubscriptionsAnEntryOfTheHostIsAdmittedAgainWhenThePolicyIsNotTheOneItW
 	served := func(uri string) (source, bool) { return entry(uri), true }
 
 	f.table.revalidate(served, &lists, &cfg, 4)
-	require.False(t, watches[host].isStopped(), "the policy is the one that the subscription was admitted under")
+	for uri, watch := range watches {
+		require.False(t, watch.isStopped(), "the policy is the one that the subscription was admitted under: %s", uri)
+	}
 	f.table.revalidate(served, &lists, &cfg, 5)
-	watches[host].waitStopped(t) // Its watch holds a bound read of a policy that is not the policy now.
-	require.Same(t, subs[host], f.nextReadmission(t))
-	require.False(t, watches[plugin].isStopped(), "an entry of a plugin follows its plugin, which the relay checks, and not every change of the policy")
+	for _, watch := range watches {
+		watch.waitStopped(t) // A watch holds a bound read of a policy that is not the policy now: a plugin's entry as the host's.
+	}
+	handed := map[*subscription]bool{}
+	for range watches {
+		handed[f.nextReadmission(t)] = true
+	}
+	require.Equal(t, map[*subscription]bool{subs[host]: true, subs[plugin]: true}, handed)
 
-	again := newRecordedWatch(host)
-	require.NoError(t, f.table.restart(t.Context(), subs[host], 5, again.start))
-	require.Equal(t, subs[host].key, f.next(t), "the client is told once, through the window of the subscription, to read again")
+	again := map[string]*recordedWatch{}
+	for uri, sub := range subs {
+		again[uri] = newRecordedWatch(uri)
+		require.NoError(t, f.table.restart(t.Context(), sub, 5, again[uri].start))
+	}
+	require.ElementsMatch(t, []string{subs[host].key, subs[plugin].key}, []string{f.next(t), f.next(t)}, "each client is told once, to read again")
 	require.Zero(t, f.sentCount())
 	total, keys, sessions := f.held()
 	require.Equal(t, [3]int{2, 2, 1}, [3]int{total, keys, sessions}, "a subscription that is admitted again is the same subscription")
 	f.table.mu.Lock()
-	require.Equal(t, uint64(5), subs[host].policy)
-	require.False(t, subs[host].readmitting)
+	for uri, sub := range subs {
+		require.Equal(t, uint64(5), sub.policy, uri)
+		require.False(t, sub.readmitting, uri)
+	}
 	f.table.mu.Unlock()
 
 	// What the new watch reports is told as ever, once the interval of the notification that was just sent ends, and the old one's
 	// is not.
 	watches[host].updated()
-	again.updated()
+	again[host].updated()
 	require.Equal(t, 1, f.clock.Armed())
 	f.clock.Advance(resourceUpdateInterval)
 	require.Equal(t, subs[host].key, f.next(t))
 	require.Zero(t, f.sentCount())
+}
+
+func TestSubscriptionsASecondPolicyChangeWhileTheWatchOfAnAdmissionAgainStartsAdmitsTheSubscriptionAgain(t *testing.T) {
+	for _, swept := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the sweep has seen the second change=%v", swept), func(t *testing.T) {
+			f := newTableFixture(t, nil)
+			f.policy = 1
+			f.revision.Store(1)
+			const host = "omniview://context/host"
+			lists := providerLists{exact: map[string]string{host: ""}}
+			cfg := DefaultConfig("token")
+			src := source{provider: 0, entry: host, plugin: ""}
+			served := func(string) (source, bool) { return src, true }
+			old := newRecordedWatch(host)
+			sub, _, err := f.hold(t, f.session(t), host, src, old)
+			require.NoError(t, err)
+			f.table.establish(sub)
+			f.revision.Store(2)
+			f.table.revalidate(served, &lists, &cfg, 2)
+			old.waitStopped(t)
+			require.Same(t, sub, f.nextReadmission(t))
+
+			// The watch of the admission again starts, and waits for its provider.
+			slow := newRecordedWatch(host)
+			slow.block = make(chan struct{})
+			var unblock sync.Once
+			t.Cleanup(func() { unblock.Do(func() { close(slow.block) }) }) // Runs before the table's close, which waits for the call.
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var restarted error
+			var done sync.WaitGroup
+			done.Go(func() { restarted = f.table.restart(ctx, sub, 2, slow.start) })
+			<-slow.begun
+			// The policy changes again, which cancels the bound read that the watch started under. The sweep that follows the change
+			// has not necessarily run.
+			f.revision.Store(3)
+			if swept {
+				f.table.revalidate(served, &lists, &cfg, 3)
+			}
+			cancel()
+			done.Wait()
+			require.NoError(t, restarted, "a bound read that the policy cancelled is no reason to end the subscription")
+			total, keys, sessions := f.held()
+			require.Equal(t, [3]int{1, 1, 1}, [3]int{total, keys, sessions})
+			require.Same(t, sub, f.nextReadmission(t), "the subscription waits for its turn again")
+			unblock.Do(func() { close(slow.block) })
+			slow.waitStopped(t) // The watch that returned late is stopped as it comes.
+
+			require.NoError(t, f.table.restart(t.Context(), sub, 3, newRecordedWatch(host).start))
+			require.Equal(t, sub.key, f.next(t), "the client is told once, to read again")
+			require.Zero(t, f.sentCount())
+		})
+	}
 }
 
 func TestSubscriptionsNothingLeavesBetweenAPolicyChangeAndTheAdmissionAgain(t *testing.T) {
@@ -1348,6 +1413,71 @@ func TestSubscriptionsAnEntryOfTheHostIsAdmittedAgainWhenThePolicyChanges(t *tes
 	f.quiet(t, c)
 }
 
+func TestSubscriptionsASecondPolicyChangeWhileASubscriptionIsAdmittedAgainAdmitsItAgainAndEndsNothing(t *testing.T) {
+	f := newSubscriptionsFixture(t)
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureContext)
+	f.watched.next(t)
+	f.quiet(t, c)
+
+	entered, gate := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	var release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate) }) })
+	f.watched.watchHook = func(string, func()) {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-gate
+		}
+	}
+	require.NoError(t, f.service.SetPluginEnabled(f.settingsCtx, otherPlugin, false)) // The watch of the first admission again waits in its provider.
+	<-entered
+	require.NoError(t, f.service.SetPluginEnabled(f.settingsCtx, otherPlugin, true)) // The policy changes again: that watch's bound read is cancelled.
+	release.Do(func() { close(gate) })
+	f.relay.subs.attempts.Wait()
+
+	require.Equal(t, 1, f.stopped(t), "the watch of the last admission is the one that is live, and the late one was stopped")
+	var live *fakeWatch
+	for range 2 { // The one that the first admission started late, and the one that the last started.
+		if watch := f.watched.next(t); !watch.isStopped() {
+			live = watch
+		}
+	}
+	require.NotNil(t, live)
+	require.Equal(t, f.relay.authority.policyRevision(), live.call.policy, "its bound read is the policy of now")
+	c.expect(t, fixtureContext) // Told once, to read again.
+	f.quiet(t, c)
+	total, keys, sessions := f.held()
+	require.Equal(t, [3]int{1, 1, 1}, [3]int{total, keys, sessions})
+}
+
+// TestSubscriptionsAnEntryOfAPluginIsAdmittedAgainWhenAConnectionIsBlocked tests an entry of a plugin whose provider asks the bound
+// read what it may report of a connection: the plugin stays on when the connection is blocked, so the relay's own check passes.
+func TestSubscriptionsAnEntryOfAPluginIsAdmittedAgainWhenAConnectionIsBlocked(t *testing.T) {
+	f := newSubscriptionsFixture(t)
+	const connection = "connection-1"
+	f.watched.refuse = func(call BoundRead, uri string) error {
+		if uri == fixtureInstructions && !call.Sees(fixturePlugin, connection) {
+			return ErrNotFound
+		}
+		return nil
+	}
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureInstructions)
+	first := f.watched.next(t)
+	require.True(t, first.call.Sees(fixturePlugin, connection), "the connection is allowed")
+	f.quiet(t, c)
+
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, connection, AccessBlocked))
+	first.wait(t) // Its bound read no longer says what the policy says: the subscription is admitted again, and its provider refuses.
+	f.relay.subs.attempts.Wait()
+	first.updated()
+	f.quiet(t, c) // The client is told nothing, and the changes of the connection are not told.
+	f.watched.none(t)
+	total, keys, sessions := f.held()
+	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
+}
+
 // TestSubscriptionsAnEntryOfTheHostThatItsProviderRefusesEndsWhenThePolicyChanges tests the entry of the host's that serves the
 // content of a plugin, whose provider asks the bound read that it is given: when the plugin is switched off the subscription is
 // admitted again and refused, and the client is told nothing.
@@ -1389,16 +1519,21 @@ func TestSubscriptionsAPolicyChangeEndsWhatAReadWouldRefuse(t *testing.T) {
 	instructions := f.watched.next(t)
 
 	require.NoError(t, f.service.SetPluginEnabled(f.settingsCtx, otherPlugin, false))
-	require.Equal(t, 1, f.stopped(t), "a plugin's entry follows its plugin: a change of the policy that touches neither ends nothing")
+	readmitted := f.watched.next(t) // A change of the policy that touches neither the plugin nor the URI admits its entry again.
+	instructions.wait(t)
+	a.expect(t, fixtureInstructions) // The client is told once, to read again.
+	f.quiet(t, a)
+	require.Equal(t, 1, f.stopped(t))
+	f.clock.Advance(resourceUpdateInterval) // The interval of that notification ends.
 	f.watched.touch(fixtureInstructions)
 	a.expect(t, fixtureInstructions)
 	f.quiet(t, a)
 
 	require.NoError(t, f.service.SetPluginEnabled(f.settingsCtx, fixturePlugin, false))
-	instructions.wait(t)
+	readmitted.wait(t)
 	require.Zero(t, f.stopped(t))
 	require.Zero(t, f.clock.Started(), "no change waited for an interval, and the subscription that ended arms no timer")
-	instructions.updated() // A provider that kept the function: the subscription is over.
+	readmitted.updated() // A provider that kept the function: the subscription is over.
 	require.Zero(t, f.clock.Started())
 	f.quiet(t, a)
 
@@ -1407,8 +1542,8 @@ func TestSubscriptionsAPolicyChangeEndsWhatAReadWouldRefuse(t *testing.T) {
 	require.NoError(t, f.service.SetPluginEnabled(f.settingsCtx, fixturePlugin, true))
 	b.subscribe(t, fixtureInstructions)
 	second := f.watched.next(t)
-	require.NotSame(t, instructions, second)
-	instructions.updated()
+	require.NotSame(t, readmitted, second)
+	readmitted.updated()
 	second.updated()
 	b.expect(t, fixtureInstructions)
 	f.quiet(t, b)
