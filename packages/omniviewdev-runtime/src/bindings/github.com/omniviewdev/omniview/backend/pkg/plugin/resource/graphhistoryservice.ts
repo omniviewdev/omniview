@@ -5,7 +5,8 @@
  * GraphHistoryService reads the history of the resources of the host's connections: the versions of one resource, the
  * resources around it as of an instant, the resources of a type whose names begin with a prefix, what changed in a window,
  * and since when each population was observed. It is the only way a window reaches the history, and it records nothing:
- * the ingest of the host does.
+ * the ingest of the host does. What a person does to the history, clearing it, removing older details or compacting it, is
+ * [GraphHistoryAdminService]'s.
  * 
  * A connection reads from the history only what that connection is itself observing now. A population, a type and a scope, is
  * in the reach of a call only while one of the connection's own sources holds a listing of exactly that population that the
@@ -70,47 +71,6 @@ export function Changes(request: $models.GraphHistoryChangesRequest): $Cancellab
 }
 
 /**
- * ClearHistory is a person's choice to clear the history a connection recorded into: everything recorded in it is deleted for good, the
- * resources, their relationships, the coverage and the label keys, and so is the host's record of the older details of it. Every other
- * connection that has the history is cleared with it, whether it records now or not, and the request names the ones the person was
- * shown: a request that does not name exactly the connections that have the history now is refused, and nothing is deleted. A
- * connection whose recording is off is cleared like any other; one the host knows no history of has none to clear.
- * 
- * The choice is written before it returns, and from then on the history is closed: no connection reads anything from it, and no source
- * writes into it. The host deletes it a few rows at a time, in the loop that maintains the history, and goes on after a restart; the
- * answer says that the clearing has begun and does not wait for it. When the host has finished, each connection that records the
- * history lists its resources again, which is its first record from then on, and recording goes on if it is on. A person who turns
- * recording off meanwhile has it off. The files of the history keep the bytes of what was deleted until the history is compacted.
- * 
- * It answers what stands of the connection after the choice.
- */
-export function ClearHistory(request: $models.GraphHistoryClearRequest): $CancellablePromise<$models.GraphHistoryConnectionClear> {
-    return $Call.ByID(3994382711, request).then(($result: any) => {
-        return $$createType3($result);
-    });
-}
-
-/**
- * Compact gives the space of deleted history back to the operating system, and removes from its files the bytes of details that
- * were removed from it. It holds the writers of the history off for as long as it takes and needs free disk of up to twice the
- * size of the file, so it is done when a person asks, and the activity list shows it while it runs.
- */
-export function Compact(): $CancellablePromise<void> {
-    return $Call.ByID(931473381);
-}
-
-/**
- * CompactionCost says what compacting the history asks of the disk, so that a window says it before a person starts a compaction that
- * holds recording off for as long as it takes: the size of the history's file, the free space compacting may need (up to twice that
- * size, as Compact says) and the free space the disk has, when the host can read it. It compacts nothing.
- */
-export function CompactionCost(): $CancellablePromise<$models.GraphHistoryCompactionCost> {
-    return $Call.ByID(32128208).then(($result: any) => {
-        return $$createType4($result);
-    });
-}
-
-/**
  * Coverage says, for the populations a request names, or for those it finds when it names none, since when each has
  * been observed and when it was not within a window, so that a view never draws what nobody saw as what did not
  * change. A population that is named must be one the caller may read, and its answer is held to what was named. The
@@ -118,7 +78,7 @@ export function CompactionCost(): $CancellablePromise<$models.GraphHistoryCompac
  */
 export function Coverage(request: $models.GraphHistoryCoverageRequest): $CancellablePromise<graphhistory$0.CoverageResult> {
     return $Call.ByID(3072490714, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType3($result);
     });
 }
 
@@ -133,7 +93,7 @@ export function Coverage(request: $models.GraphHistoryCoverageRequest): $Cancell
  */
 export function Find(request: $models.GraphHistoryFindRequest): $CancellablePromise<$models.GraphHistoryMatches> {
     return $Call.ByID(547288827, request).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType4($result);
     });
 }
 
@@ -144,7 +104,7 @@ export function Find(request: $models.GraphHistoryFindRequest): $CancellableProm
  */
 export function History(request: $models.GraphHistoryRequest): $CancellablePromise<graphhistory$0.HistoryResult> {
     return $Call.ByID(183067576, request).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType5($result);
     });
 }
 
@@ -158,45 +118,7 @@ export function History(request: $models.GraphHistoryRequest): $CancellablePromi
  */
 export function Info(request: $models.GraphHistoryInfoRequest): $CancellablePromise<$models.GraphHistoryInfo> {
     return $Call.ByID(1506179548, request).then(($result: any) => {
-        return $$createType8($result);
-    });
-}
-
-/**
- * KeepOlderDetails is a person's choice to keep the details that were recorded of some types of a connection before their plugins
- * declared them sensitive: they stay in the history, and readable there. It also stops a removal that is under way, which keeps
- * what it has not removed. A person may still choose to remove them later. It answers what stands of the connection after the
- * choice.
- */
-export function KeepOlderDetails(request: $models.GraphHistoryOlderDetailsDecision): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails> {
-    return $Call.ByID(3490915685, request).then(($result: any) => {
-        return $$createType9($result);
-    });
-}
-
-/**
- * ListClearable says, for every connection the host knows a history of, whether its history is being cleared, was cleared, or neither,
- * and which other connections have the same history, so that a window offers to clear it and says whom the choice is for. The host
- * keeps which histories a connection recorded into whether its recording is on or off, so a connection whose recording is off is
- * listed. A connection that never recorded is not. It reads the host's record and nothing of the history, but whether the history can
- * be used now: a history that cannot be used cannot be cleared, so ClearHistory refuses it, and no connection is clearable while that
- * holds. What stands of a clearing is told as it is.
- */
-export function ListClearable(): $CancellablePromise<$models.GraphHistoryConnectionClear[]> {
-    return $Call.ByID(3925880069).then(($result: any) => {
-        return $$createType10($result);
-    });
-}
-
-/**
- * ListOlderDetails says, for every connection the host has something to say of, what stands of the details it recorded of its
- * types before their plugins declared them sensitive: some await a person's choice, some are being removed, some were removed and
- * some were kept. A connection with none is not listed, and a connection that is not connected is, while its types are. It reads
- * the host's record and nothing of the history.
- */
-export function ListOlderDetails(): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails[]> {
-    return $Call.ByID(49112148).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType6($result);
     });
 }
 
@@ -209,43 +131,7 @@ export function ListOlderDetails(): $CancellablePromise<$models.GraphHistoryConn
  */
 export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest): $CancellablePromise<$models.GraphHistoryNeighbourhood> {
     return $Call.ByID(391794985, request).then(($result: any) => {
-        return $$createType12($result);
-    });
-}
-
-/**
- * RecordLoss says whether the host lost its record of choices and clearings, and when it found that out. It reads the host's record and nothing of
- * the history.
- */
-export function RecordLoss(): $CancellablePromise<$models.GraphHistoryRecordLoss> {
-    return $Call.ByID(1155343546).then(($result: any) => {
-        return $$createType13($result);
-    });
-}
-
-/**
- * RemoveOlderDetails is a person's choice to remove the details that were recorded of some types of a connection before their
- * plugins declared them sensitive. The types are the ones the person was told about, and only they are chosen for. The host
- * removes the details a few versions at a time, in the loop that maintains the history, and goes on after a restart; a person
- * who chose to keep them may still choose this. What it removes is the labels and the recorded facts of those versions, and
- * nothing else: their identities, their times and the relationships stay. It answers what stands of the connection after the
- * choice.
- */
-export function RemoveOlderDetails(request: $models.GraphHistoryOlderDetailsDecision): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails> {
-    return $Call.ByID(4176311956, request).then(($result: any) => {
-        return $$createType9($result);
-    });
-}
-
-/**
- * RetryClearing asks the loop that maintains the history to go on with the clearing of the histories of a connection now, and not at its next
- * look. It chooses nothing: it names no history, claims none and deletes nothing that a person was not asked about, so a history that the
- * connection came to after the person chose to clear, or that nobody chose to clear, is as it was. A connection none of whose histories is
- * being cleared has nothing to retry. It answers what stands of the connection.
- */
-export function RetryClearing(target: $models.GraphHistoryTarget): $CancellablePromise<$models.GraphHistoryConnectionClear> {
-    return $Call.ByID(2193005549, target).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType7($result);
     });
 }
 
@@ -260,22 +146,7 @@ export function RetryClearing(target: $models.GraphHistoryTarget): $CancellableP
  */
 export function Statement(request: $models.GraphHistoryStatementRequest): $CancellablePromise<$models.GraphHistoryStatementResult> {
     return $Call.ByID(4063364541, request).then(($result: any) => {
-        return $$createType14($result);
-    });
-}
-
-/**
- * StopClearing is a person's choice to stop the clearing of the histories a connection has when it cannot go on: when it has failed several looks in a
- * row, or its last look found the history unavailable. It deletes nothing and chooses nothing about what is recorded: it ends the deleting. The choice is
- * written before it returns, and the history stays closed until the loop has told the history to abandon the clearing and it has answered, which
- * is at once when it can and at the first look when it cannot, so that a history that still hides what it holds is never opened to the host's reads.
- * Then the history is open again as it is: what the clearing had deleted stays deleted, what it had not is read, and recording goes on, which the
- * record says as a clearing that stopped, with the count of what was deleted. A clearing that is going on is refused as a conflict, and none as not found.
- * It answers what stands of the connection after the choice.
- */
-export function StopClearing(target: $models.GraphHistoryTarget): $CancellablePromise<$models.GraphHistoryConnectionClear> {
-    return $Call.ByID(4008518267, target).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType8($result);
     });
 }
 
@@ -305,15 +176,9 @@ export function Unsubscribe(id: string): $CancellablePromise<void> {
 const $$createType0 = $models.GraphActionRunsResult.createFrom;
 const $$createType1 = graphhistory$0.CatalogResult.createFrom;
 const $$createType2 = $models.GraphHistoryChanges.createFrom;
-const $$createType3 = $models.GraphHistoryConnectionClear.createFrom;
-const $$createType4 = $models.GraphHistoryCompactionCost.createFrom;
-const $$createType5 = graphhistory$0.CoverageResult.createFrom;
-const $$createType6 = $models.GraphHistoryMatches.createFrom;
-const $$createType7 = graphhistory$0.HistoryResult.createFrom;
-const $$createType8 = $models.GraphHistoryInfo.createFrom;
-const $$createType9 = $models.GraphHistoryConnectionOlderDetails.createFrom;
-const $$createType10 = $Create.Array($$createType3);
-const $$createType11 = $Create.Array($$createType9);
-const $$createType12 = $models.GraphHistoryNeighbourhood.createFrom;
-const $$createType13 = $models.GraphHistoryRecordLoss.createFrom;
-const $$createType14 = $models.GraphHistoryStatementResult.createFrom;
+const $$createType3 = graphhistory$0.CoverageResult.createFrom;
+const $$createType4 = $models.GraphHistoryMatches.createFrom;
+const $$createType5 = graphhistory$0.HistoryResult.createFrom;
+const $$createType6 = $models.GraphHistoryInfo.createFrom;
+const $$createType7 = $models.GraphHistoryNeighbourhood.createFrom;
+const $$createType8 = $models.GraphHistoryStatementResult.createFrom;

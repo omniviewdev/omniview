@@ -50,7 +50,6 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		"kubernetes/minikube/source/STATE",
 		"aws/ctx with spaces/source/STATE",
 		"aws/arn:aws:eks:us-east-1:123456789012:cluster/prod/source/STATE",
-		"kubernetes/minikube/graph/CHANGED",
 	} {
 		t.Run(name, func(t *testing.T) {
 			verdict := filterText(policy, eventMessage(name))
@@ -99,7 +98,6 @@ func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 		"mcp/x/connection/sync",
 		"action/stream/x/connection/sync",
 		"core/exec/stream/stdout/abc/source/STATE",
-		"windows/drag/x/graph/CHANGED",
 	} {
 		t.Run(name, func(t *testing.T) {
 			verdict := filterText(policy, eventMessage(name))

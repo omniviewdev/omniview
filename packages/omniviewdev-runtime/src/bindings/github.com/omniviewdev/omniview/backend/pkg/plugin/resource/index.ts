@@ -3,6 +3,7 @@
 
 import * as EstateInventoryBinding from "./estateinventorybinding.js";
 import * as ExtensionReadService from "./extensionreadservice.js";
+import * as GraphHistoryAdminService from "./graphhistoryadminservice.js";
 import * as GraphHistoryService from "./graphhistoryservice.js";
 import * as GraphService from "./graphservice.js";
 import * as ObservedResourceSearch from "./observedresourcesearch.js";
@@ -10,6 +11,7 @@ import * as ServiceWrapper from "./servicewrapper.js";
 export {
     EstateInventoryBinding,
     ExtensionReadService,
+    GraphHistoryAdminService,
     GraphHistoryService,
     GraphService,
     ObservedResourceSearch,

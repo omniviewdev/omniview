@@ -178,9 +178,9 @@ func TestGraph_DeclarationsStayWithPlugin(t *testing.T) {
 	g := NewRelationshipGraph()
 	setTestDeclarations(g, "one", resource.AccessRoute{Connection: "c1"}, "shared/type", []resource.RelationshipDescriptor{{Type: resource.RelUses, TargetType: "one/target"}})
 	setTestDeclarations(g, "two", resource.AccessRoute{Connection: "c1"}, "shared/type", []resource.RelationshipDescriptor{{Type: resource.RelUses, TargetType: "two/target"}})
-	decls, _, _ := g.GetBoundDeclarations("one", resource.AccessRoute{Connection: "c1"}, "shared/type")
-	if len(decls) != 1 || decls[0].TargetType != "one/target" {
-		t.Fatalf("cross-plugin declarations leaked: %v", decls)
+	set, _ := g.boundSnapshot("one", resource.AccessRoute{Connection: "c1"}, "shared/type")
+	if len(set.declarations) != 1 || set.declarations[0].TargetType != "one/target" {
+		t.Fatalf("cross-plugin declarations leaked: %v", set.declarations)
 	}
 }
 
@@ -231,9 +231,9 @@ func TestGraph_DeclarationsStayWithExactRoute(t *testing.T) {
 		setTestDeclarations(g, "plugin", resource.AccessRoute{Connection: connection}, "shared/type", []resource.RelationshipDescriptor{{Type: resource.RelUses, TargetType: connection + "/target"}})
 	}
 	for _, connection := range []string{"route", "route/child"} {
-		decls, _, _ := g.GetBoundDeclarations("plugin", resource.AccessRoute{Connection: connection}, "shared/type")
-		if len(decls) != 1 || decls[0].TargetType != connection+"/target" {
-			t.Fatalf("route %q received another route's declarations: %v", connection, decls)
+		set, _ := g.boundSnapshot("plugin", resource.AccessRoute{Connection: connection}, "shared/type")
+		if len(set.declarations) != 1 || set.declarations[0].TargetType != connection+"/target" {
+			t.Fatalf("route %q received another route's declarations: %v", connection, set.declarations)
 		}
 	}
 }

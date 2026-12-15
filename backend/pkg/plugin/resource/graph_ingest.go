@@ -59,7 +59,7 @@ type GraphIngest struct {
 	signals *graphHistorySignals
 	// promptness is the level the history was last given, so that a level that the person did not change is not told as a change.
 	promptness atomic.Pointer[graphhistory.Promptness]
-	// settingsChanged is called when the person's settings change, once the connections have decided again. The service sets it to wake the loop
+	// settingsChanged is called when the person's settings change, once the connections have decided again. The admin service sets it to wake the loop
 	// that maintains the history: a history that was off is looked at when it is turned on, and not when the pause of the loop ends.
 	settingsChanged atomic.Pointer[func()]
 

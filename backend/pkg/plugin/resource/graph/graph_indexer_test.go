@@ -936,11 +936,11 @@ func TestGraphIndexer_PluginUnloadReloadIsolation(t *testing.T) {
 	// Match controller.cleanupPluginGraphState's graph teardown sequence.
 	g.RemoveEdgesForConnection("one", route.Connection)
 	g.ClearDeclarationsForPlugin("one")
-	if _, _, ok := g.GetBoundDeclarations("one", route, "shared/type"); ok {
+	if _, ok := g.boundSnapshot("one", route, "shared/type"); ok {
 		t.Fatal("unloaded plugin retained declarations")
 	}
-	if decls, _, ok := g.GetBoundDeclarations("two", route, "shared/type"); !ok || len(decls) != 1 || decls[0].TargetType != "two/target" {
-		t.Fatalf("unload changed the other plugin's declarations: %v", decls)
+	if set, ok := g.boundSnapshot("two", route, "shared/type"); !ok || len(set.declarations) != 1 || set.declarations[0].TargetType != "two/target" {
+		t.Fatalf("unload changed the other plugin's declarations: %v", set.declarations)
 	}
 	oneSource := p06Entry("one")
 	oneTarget := node("one", route.Connection, "one/target", "", "one-id")

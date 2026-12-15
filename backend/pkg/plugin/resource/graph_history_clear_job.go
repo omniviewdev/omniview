@@ -62,7 +62,7 @@ var errClearNotSaved = errors.New("graph history: the record could not hold what
 
 // maintainClears does the clearings the person chose, for a time. It reports whether a clearing has more to do now, so that the loop looks
 // again soon.
-func (s *GraphHistoryService) maintainClears(ctx context.Context) bool {
+func (s *GraphHistoryAdminService) maintainClears(ctx context.Context) bool {
 	details := s.details()
 	if _, pending := details.nextClear(nil); !pending {
 		return false
@@ -79,7 +79,7 @@ func (s *GraphHistoryService) maintainClears(ctx context.Context) bool {
 // clearHistories does the clearings the person chose, one step after another, each followed by a pause, until none is left that can go on now or
 // the budget of the loop is spent. A clearing that fails is not tried again before the next look. It reports whether a clearing is left that can
 // go on, which only the budget leaves.
-func (s *GraphHistoryService) clearHistories(ctx context.Context, details *GraphHistoryDetailsRecord) bool {
+func (s *GraphHistoryAdminService) clearHistories(ctx context.Context, details *GraphHistoryDetailsRecord) bool {
 	skip := make(map[graphhistory.Environment]bool)
 	var finish func(bool)
 	succeeded := true
@@ -125,7 +125,7 @@ func (s *GraphHistoryService) clearHistories(ctx context.Context, details *Graph
 // history first, which wait until they have reset what they wrote, flushes what the sink holds so that every frame the host sent has begun a version
 // that the clearing reaches, and has the history name the instant itself on its first call. A clearing whose instant is fixed, because a restart cut
 // it, goes on at once: the sources of the history are held off since the host started.
-func (s *GraphHistoryService) clearStep(ctx context.Context, details *GraphHistoryDetailsRecord, pass clearPass) (clearOutcome, time.Duration) {
+func (s *GraphHistoryAdminService) clearStep(ctx context.Context, details *GraphHistoryDetailsRecord, pass clearPass) (clearOutcome, time.Duration) {
 	if pass.stop {
 		return s.abandonStep(ctx, details, pass)
 	}
@@ -177,7 +177,7 @@ func (s *GraphHistoryService) clearStep(ctx context.Context, details *GraphHisto
 // abandonStep tells the history to abandon the pass of a clearing that a person chose to stop, and, when it has answered, ends the clearing as
 // stopped: the sources that record the history decide again, and list again. A history that does not hold the environment has nothing to abandon.
 // A history that cannot answer leaves the clearing as it is, closed, and the next look tells it again.
-func (s *GraphHistoryService) abandonStep(ctx context.Context, details *GraphHistoryDetailsRecord, pass clearPass) (clearOutcome, time.Duration) {
+func (s *GraphHistoryAdminService) abandonStep(ctx context.Context, details *GraphHistoryDetailsRecord, pass clearPass) (clearOutcome, time.Duration) {
 	began := s.clock.Now()
 	stepCtx, cancel := context.WithTimeout(ctx, s.redactTimeout)
 	_, err := s.backend.Clear(stepCtx, graphhistory.ClearRequest{Environment: pass.environment, Before: pass.before, MaxRows: 0, Abandon: true})
@@ -202,7 +202,7 @@ func (s *GraphHistoryService) abandonStep(ctx context.Context, details *GraphHis
 
 // clearFailure records why a step failed, in the words of the record, and says that the clearing failed. A step that the end of the loop cut is
 // no failure of the clearing.
-func (s *GraphHistoryService) clearFailure(ctx context.Context, details *GraphHistoryDetailsRecord, pass clearPass, err error) clearOutcome {
+func (s *GraphHistoryAdminService) clearFailure(ctx context.Context, details *GraphHistoryDetailsRecord, pass clearPass, err error) clearOutcome {
 	if ctx.Err() != nil {
 		return clearCut
 	}

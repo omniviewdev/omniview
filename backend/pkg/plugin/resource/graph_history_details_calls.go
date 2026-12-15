@@ -8,20 +8,11 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// details is the host's record of how it recorded the details of each type, and of what a person decided about older ones. It
-// is nil for a service that keeps none.
-func (s *GraphHistoryService) details() *GraphHistoryDetailsRecord {
-	if s.ingest == nil {
-		return nil
-	}
-	return s.ingest.details
-}
-
 // ListOlderDetails says, for every connection the host has something to say of, what stands of the details it recorded of its
 // types before their plugins declared them sensitive: some await a person's choice, some are being removed, some were removed and
 // some were kept. A connection with none is not listed, and a connection that is not connected is, while its types are. It reads
 // the host's record and nothing of the history.
-func (s *GraphHistoryService) ListOlderDetails(ctx context.Context) ([]GraphHistoryConnectionOlderDetails, error) {
+func (s *GraphHistoryAdminService) ListOlderDetails(ctx context.Context) ([]GraphHistoryConnectionOlderDetails, error) {
 	var listed []GraphHistoryConnectionOlderDetails
 	err := s.serve(ctx, "graphhistory.ListOlderDetails", GraphHistoryTarget{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}, s.readTimeout, false,
 		func(context.Context, *graphHistoryCall) error {
@@ -37,7 +28,7 @@ func (s *GraphHistoryService) ListOlderDetails(ctx context.Context) ([]GraphHist
 // who chose to keep them may still choose this. What it removes is the labels and the recorded facts of those versions, and
 // nothing else: their identities, their times and the relationships stay. It answers what stands of the connection after the
 // choice.
-func (s *GraphHistoryService) RemoveOlderDetails(ctx context.Context, request GraphHistoryOlderDetailsDecision) (GraphHistoryConnectionOlderDetails, error) {
+func (s *GraphHistoryAdminService) RemoveOlderDetails(ctx context.Context, request GraphHistoryOlderDetailsDecision) (GraphHistoryConnectionOlderDetails, error) {
 	return s.chooseOlderDetails(ctx, "graphhistory.RemoveOlderDetails", request, detailsRemove)
 }
 
@@ -45,11 +36,11 @@ func (s *GraphHistoryService) RemoveOlderDetails(ctx context.Context, request Gr
 // declared them sensitive: they stay in the history, and readable there. It also stops a removal that is under way, which keeps
 // what it has not removed. A person may still choose to remove them later. It answers what stands of the connection after the
 // choice.
-func (s *GraphHistoryService) KeepOlderDetails(ctx context.Context, request GraphHistoryOlderDetailsDecision) (GraphHistoryConnectionOlderDetails, error) {
+func (s *GraphHistoryAdminService) KeepOlderDetails(ctx context.Context, request GraphHistoryOlderDetailsDecision) (GraphHistoryConnectionOlderDetails, error) {
 	return s.chooseOlderDetails(ctx, "graphhistory.KeepOlderDetails", request, detailsKeep)
 }
 
-func (s *GraphHistoryService) chooseOlderDetails(ctx context.Context, operation string, request GraphHistoryOlderDetailsDecision, choice detailsChoice) (GraphHistoryConnectionOlderDetails, error) {
+func (s *GraphHistoryAdminService) chooseOlderDetails(ctx context.Context, operation string, request GraphHistoryOlderDetailsDecision, choice detailsChoice) (GraphHistoryConnectionOlderDetails, error) {
 	var none GraphHistoryConnectionOlderDetails
 	if err := validateGraphHistoryDecision(request); err != nil {
 		return none, err
@@ -89,7 +80,7 @@ func validateGraphHistoryDecision(request GraphHistoryOlderDetailsDecision) erro
 
 // decisionError says what became of a choice in the host's words. What the record could not write is not told: the text of a file
 // error names a path.
-func (s *GraphHistoryService) decisionError(ctx context.Context, operation string, err error) error {
+func (s *GraphHistoryAdminService) decisionError(ctx context.Context, operation string, err error) error {
 	switch {
 	case errors.Is(err, errDetailsNothing):
 		return resourcev2.NewError("NOT_FOUND", "No older details of this type await a choice.")
@@ -103,7 +94,7 @@ func (s *GraphHistoryService) decisionError(ctx context.Context, operation strin
 }
 
 // wakeMaintenance makes the loop that maintains the history look now, and does not wait for it.
-func (s *GraphHistoryService) wakeMaintenance() {
+func (s *GraphHistoryAdminService) wakeMaintenance() {
 	select {
 	case s.maintenance.wake <- struct{}{}:
 	default:

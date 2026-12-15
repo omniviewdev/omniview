@@ -1,5 +1,5 @@
 import { Chip, EmptyState, Line, Notice, StaleIndicator, Stack, Text, tip } from '@omniviewdev/kit';
-import { GraphHistoryClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
+import { GraphHistoryAdminClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import type { GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails as OlderDetails, GraphHistoryOlderDetailsDecision } from '@omniviewdev/runtime/models';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { useContext, useEffect, useState } from 'react';
@@ -54,12 +54,12 @@ export type GraphHistoryOlderDetailsProps = {
 };
 
 const hostClient: GraphHistoryOlderDetailsClient = {
-  list: async () => GraphHistoryClient.ListOlderDetails(),
-  remove: async (decision) => GraphHistoryClient.RemoveOlderDetails(decision),
-  keep: async (decision) => GraphHistoryClient.KeepOlderDetails(decision),
+  list: async () => GraphHistoryAdminClient.ListOlderDetails(),
+  remove: async (decision) => GraphHistoryAdminClient.RemoveOlderDetails(decision),
+  keep: async (decision) => GraphHistoryAdminClient.KeepOlderDetails(decision),
 };
 
-const hostCompact = async (): Promise<void> => GraphHistoryClient.Compact();
+const hostCompact = async (): Promise<void> => GraphHistoryAdminClient.Compact();
 
 /** What a choice is about: the questions the row showed, each type and the instant its details stopped being recorded from. */
 const decisionOf = (entry: GraphHistoryConnectionOlderDetails, types: readonly OlderDetails[]): GraphHistoryOlderDetailsDecision => ({

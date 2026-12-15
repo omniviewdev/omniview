@@ -1,5 +1,5 @@
 import { Badge, Button, Icon, Stack, Text, tip } from '@omniviewdev/kit';
-import { GraphHistoryClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
+import { GraphHistoryAdminClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import { useContext, useEffect, useState } from 'react';
 import { SettingsWindowShown } from '../context';
 import { NotLive } from '../../core/history/NotLive';
@@ -25,7 +25,7 @@ export type GraphHistoryCompactionProps = {
   readonly changes?: GraphHistoryFollower | undefined;
 };
 
-const hostCompact = async (): Promise<void> => GraphHistoryClient.Compact();
+const hostCompact = async (): Promise<void> => GraphHistoryAdminClient.Compact();
 
 export function GraphHistoryCompaction({ level, compact = hostCompact, cost = hostCompactionCost, changes = hostChanges }: GraphHistoryCompactionProps) {
   const shown = useContext(SettingsWindowShown);

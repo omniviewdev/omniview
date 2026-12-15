@@ -219,6 +219,7 @@ func (s *historySettings) Promptness() graphhistory.Promptness { return graphhis
 // historyFixture is the service under test, with what it was given.
 type historyFixture struct {
 	service   *GraphHistoryService
+	admission *GraphHistoryAdmission
 	backend   *historyBackend
 	admitted  *[]invocation.Target
 	validated *[]string
@@ -252,10 +253,11 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 		}
 		return nil
 	}
-	service := NewGraphHistoryService(validate, invocation.NewScope(invocation.KindWindow), boundary, backend, settings, nil, nil, logging.Default())
+	admission := NewGraphHistoryAdmission(validate, invocation.NewScope(invocation.KindWindow), boundary, backend, settings, nil, logging.Default())
+	service := NewGraphHistoryService(admission)
 	reach, locates := historyReach(options.located...)
 	service.reach = reach
-	return historyFixture{service: service, backend: backend, admitted: &admitted, validated: &validated, settings: settings, locates: locates}
+	return historyFixture{service: service, admission: admission, backend: backend, admitted: &admitted, validated: &validated, settings: settings, locates: locates}
 }
 
 // codeOf returns the class of the error a window would be shown.
@@ -420,8 +422,8 @@ func TestGraphHistoryRefusesAReferenceThatIsNotCurrentForItsRoute(t *testing.T) 
 
 func TestGraphHistoryIsRefusedToACallerThatIsNotAWindow(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
-	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindHost), invocation.NewBoundary(nil), fixture.backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
+	service := NewGraphHistoryService(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		invocation.NewScope(invocation.KindHost), invocation.NewBoundary(nil), fixture.backend, &historySettings{enabled: true, depth: 2}, nil, logging.Default()))
 
 	_, err := service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
 	_, connectionErr := service.Coverage(context.Background(), GraphHistoryCoverageRequest{Target: historyConnection()})
@@ -433,8 +435,8 @@ func TestGraphHistoryIsRefusedToACallerThatIsNotAWindow(t *testing.T) {
 
 func TestGraphHistoryHasNoReachUntilTheIngestGivesIt(t *testing.T) {
 	backend := newHistoryBackend()
-	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
+	service := NewGraphHistoryService(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, logging.Default()))
 
 	_, err := service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
 
@@ -1168,14 +1170,6 @@ func codeOfOrEmpty(err error) string {
 	return ""
 }
 
-func TestGraphHistoryServiceShutdownClosesTheBackend(t *testing.T) {
-	fixture := newHistoryFixture(t, fixtureOptions{})
-
-	require.NoError(t, fixture.service.ServiceShutdown())
-
-	assert.Equal(t, 1, fixture.backend.closed)
-}
-
 func TestGraphHistoryThatIsTurnedOffIsNotAskedAnything(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
 	fixture.settings.inactive = true
@@ -1192,8 +1186,9 @@ func TestGraphHistoryThatIsTurnedOffIsNotAskedAnything(t *testing.T) {
 	}
 	_, historyErr := fixture.service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0")})
 	_, statementErr := fixture.service.Statement(ctx, GraphHistoryStatementRequest{Target: historyConnection(), Text: "any statement text"})
-	_, costErr := fixture.service.CompactionCost(ctx)
-	compactErr := fixture.service.Compact(ctx)
+	admin := NewGraphHistoryAdminService(fixture.admission, nil)
+	_, costErr := admin.CompactionCost(ctx)
+	compactErr := admin.Compact(ctx)
 	for name, err := range map[string]error{"History": historyErr, "Statement": statementErr, "CompactionCost": costErr, "Compact": compactErr} {
 		assert.Equal(t, "UNAVAILABLE", codeOf(t, err), name)
 	}

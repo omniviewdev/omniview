@@ -60,7 +60,7 @@ const (
 
 // maintainDetails answers the questions the history is to be asked about the details of its types, and does the removals the
 // person chose, for a time. It reports whether a removal has more to do now, so that the loop looks again soon.
-func (s *GraphHistoryService) maintainDetails(ctx context.Context) bool {
+func (s *GraphHistoryAdminService) maintainDetails(ctx context.Context) bool {
 	details := s.details()
 	if details == nil {
 		return false
@@ -79,7 +79,7 @@ func (s *GraphHistoryService) maintainDetails(ctx context.Context) bool {
 // askAboutTypes asks the history whether it holds a type that the host met sensitive with no record of how it had recorded
 // it. The history is asked as of the instant the host first met the type, before the source that follows it wrote anything, so
 // that what that source writes is not taken for what was there. A question that fails is asked again at the next look.
-func (s *GraphHistoryService) askAboutTypes(ctx context.Context, details *GraphHistoryDetailsRecord) {
+func (s *GraphHistoryAdminService) askAboutTypes(ctx context.Context, details *GraphHistoryDetailsRecord) {
 	for _, probe := range details.probes() {
 		if ctx.Err() != nil {
 			return
@@ -96,7 +96,7 @@ func (s *GraphHistoryService) askAboutTypes(ctx context.Context, details *GraphH
 // holds asks whether the history holds a resource of the type of the probe, one that exists or one that was removed, as of its
 // instant. A page with no match and a cursor is a read that the bound on its work ended: it cannot rule the type out, so it
 // counts as holding it, and the person is told that the host cannot say.
-func (s *GraphHistoryService) holds(ctx context.Context, probe detailsProbe) (bool, error) {
+func (s *GraphHistoryAdminService) holds(ctx context.Context, probe detailsProbe) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.readTimeout)
 	defer cancel()
 	population := graphhistory.Population{Environment: probe.environment, Type: probe.typ, Scope: ""}
@@ -116,7 +116,7 @@ func (s *GraphHistoryService) holds(ctx context.Context, probe detailsProbe) (bo
 // removeDetails does the removals the person chose, one step after another, each followed by a pause, until none is left that can go
 // on now or the budget of the loop is spent. A removal that fails or has to wait is not tried again before the next look. It reports
 // whether a removal is left that can go on, which only the budget leaves.
-func (s *GraphHistoryService) removeDetails(ctx context.Context, details *GraphHistoryDetailsRecord) bool {
+func (s *GraphHistoryAdminService) removeDetails(ctx context.Context, details *GraphHistoryDetailsRecord) bool {
 	skip := make(map[populationKey]bool)
 	var finish func(bool)
 	succeeded := true
@@ -166,7 +166,7 @@ func (s *GraphHistoryService) removeDetails(ctx context.Context, details *GraphH
 // that the removal reaches, and has the history name the instant itself on its first call: everything written so far, whatever the
 // clock of the host says. A removal whose instant is fixed, because details were recorded again since the question was asked, runs
 // at once: what is recorded from that instant on is not its to remove.
-func (s *GraphHistoryService) removalStep(ctx context.Context, details *GraphHistoryDetailsRecord, pass detailsPass) (removalOutcome, time.Duration) {
+func (s *GraphHistoryAdminService) removalStep(ctx context.Context, details *GraphHistoryDetailsRecord, pass detailsPass) (removalOutcome, time.Duration) {
 	if pass.before == "" {
 		if s.ingest.sendsDetailsIn(pass.key.environment, pass.key.typ) {
 			return removalWaiting, 0
@@ -217,7 +217,7 @@ var errRedactNoInstant = errors.New("graph history: a step of a removal named no
 
 // removalFailure records why a step failed, in the words of the record, and says that the removal failed. A step that the end of
 // the loop cut is no failure of the removal.
-func (s *GraphHistoryService) removalFailure(ctx context.Context, details *GraphHistoryDetailsRecord, pass detailsPass, err error) removalOutcome {
+func (s *GraphHistoryAdminService) removalFailure(ctx context.Context, details *GraphHistoryDetailsRecord, pass detailsPass, err error) removalOutcome {
 	if ctx.Err() != nil {
 		return removalCut
 	}

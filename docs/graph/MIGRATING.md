@@ -103,6 +103,29 @@ no trailing newline, and an invalid address has no key. The SDK keeps the golden
 Nothing stored changes, since the bytes are the same: a key that a store wrote before is the key it computes now, and no history, pin, selection, layout or action run needs a
 migration or a reset. The host pins plugin SDK v0.44.0, and `devsdk.FloorVersion` is `v0.44.0` with it, so a development workspace admits plugins from v0.44.0 on.
 
+## Removed services
+
+### The maintenance methods are on `GraphHistoryAdminService` (G1)
+
+`ListClearable`, `ClearHistory`, `RetryClearing`, `StopClearing`, `RecordLoss`, `ListOlderDetails`, `RemoveOlderDetails`, `KeepOlderDetails`, `Compact` and `CompactionCost` left
+`GraphHistoryService` for a Wails service of their own, `GraphHistoryAdminService`, which only a window of the host may call. Their arguments, results, operation names, audit
+decisions and audit reasons are unchanged. The maintenance loop (`ServiceStartup`) and `ServiceShutdown`, which drains the ingest, flushes the history and closes it, went with
+them: the service that reads the history neither starts the loop nor closes the history.
+
+- A caller in the runtime calls `GraphHistoryAdminClient.<method>` (`@omniviewdev/runtime/api`) where it called `GraphHistoryClient.<method>`. `GraphHistoryClient` keeps the
+  reads, `Subscribe` and `Unsubscribe` until the graph query service replaces it.
+- In the host, both services are built over one `GraphHistoryAdmission` (`NewGraphHistoryAdmission`): the pool of 16 slots, the deadlines, the admission of a call and the words
+  of a refusal are shared. `NewGraphHistoryService(admission, options...)` makes the reads and `NewGraphHistoryAdminService(admission, activity, options...)` the other.
+  `WithDiskSpace` is an option of the admin service (`GraphHistoryAdminOption`); `WithAuthenticatedActionHistory` stays an option of the reads.
+- In `internal/auditgate/policy.json` the ten rows are `GraphHistoryAdminService.<method>`, with the decisions and reasons they had: `ClearHistory`, `RetryClearing`,
+  `StopClearing`, `RemoveOlderDetails`, `KeepOlderDetails` and `Compact` are denied; `ListClearable`, `ListOlderDetails`, `RecordLoss` and `CompactionCost` are allowed.
+
+### Dead code removed (G1)
+
+- The audit gateway's event rule `/graph/CHANGED` is gone: nothing emits an event of that name. The live graph's change signal `resource/graph-history/changed` is not that
+  rule and is unchanged.
+- `RelationshipGraph.GetBoundDeclarations` is gone: only tests called it. They read the bound snapshot (`boundSnapshot`) where they need what it holds.
+
 ## The graph history seam, version 2 (G3)
 
 This lists what changed in `backend/pkg/graphhistory` (the seam) and `backend/pkg/graphhistory/graphhistorytest` (the kit and its reference), for

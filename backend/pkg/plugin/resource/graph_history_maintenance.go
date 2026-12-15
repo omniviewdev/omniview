@@ -15,7 +15,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The service looks after the size of the history it reads, and the ingest never does: it holds the settings that say how
+// The admin service looks after the size of the history it reads, and the ingest never does: it holds the settings that say how
 // long the history is kept and how large it may grow, and a loop that deletes what is over either, a step at a time and
 // never one step straight after another. Compacting the files is not part of the loop. It needs up to twice the disk the
 // file uses and holds writers off while it runs, so it is done only when a person asks for it.
@@ -106,12 +106,12 @@ type graphHistoryMaintenance struct {
 }
 
 // ServiceStartup starts the loop that keeps the history within the retention and the size the person set.
-func (s *GraphHistoryService) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
+func (s *GraphHistoryAdminService) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
 	s.startMaintenance()
 	return nil
 }
 
-func (s *GraphHistoryService) startMaintenance() {
+func (s *GraphHistoryAdminService) startMaintenance() {
 	s.maintenance.mu.Lock()
 	defer s.maintenance.mu.Unlock()
 	if s.maintenance.cancel != nil {
@@ -123,7 +123,7 @@ func (s *GraphHistoryService) startMaintenance() {
 }
 
 // stopMaintenance ends the loop, and waits for the step it is in.
-func (s *GraphHistoryService) stopMaintenance() {
+func (s *GraphHistoryAdminService) stopMaintenance() {
 	s.maintenance.mu.Lock()
 	cancel, done := s.maintenance.cancel, s.maintenance.done
 	s.maintenance.mu.Unlock()
@@ -133,7 +133,7 @@ func (s *GraphHistoryService) stopMaintenance() {
 	}
 }
 
-func (s *GraphHistoryService) maintain(ctx context.Context, done chan struct{}) {
+func (s *GraphHistoryAdminService) maintain(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	wait := graphHistoryFirstLook
 	for {
@@ -172,7 +172,7 @@ func (s *GraphHistoryService) maintain(ctx context.Context, done chan struct{}) 
 // ([graphhistory.Maintenance.SetCap]) is the history's own, which it applies by itself and the host never calls, and it touches no other environment. The host's trim stays
 // the host's until the caps of the history replace it, and until then it may still expire every environment, one that has no cap or is within its own included: that is the
 // known exception to the rule that no other environment is touched.
-func (s *GraphHistoryService) trim(ctx context.Context) {
+func (s *GraphHistoryAdminService) trim(ctx context.Context) {
 	if info, err := s.backend.Info(ctx); err != nil || !info.Available {
 		return
 	}
@@ -217,7 +217,7 @@ func laterTime(a, b time.Time) time.Time {
 // returns when the pass is over, and what is deleted after that is what no read reaches: only the size of the history, and the figures that say it,
 // change as the pass goes on. A signal for each step would tell every window, once for every second of a long pass, that something expired somewhere,
 // and the number of them would say how much.
-func (s *GraphHistoryService) expire(ctx context.Context, request graphhistory.ExpireRequest, start graphhistory.Instant) {
+func (s *GraphHistoryAdminService) expire(ctx context.Context, request graphhistory.ExpireRequest, start graphhistory.Instant) {
 	var finish func(bool)
 	end := func(done bool) {
 		if finish != nil {
@@ -272,7 +272,7 @@ func movedHistory(result graphhistory.ExpireResult, start graphhistory.Instant) 
 }
 
 // resumeAfterRoom lets the history record again when it stopped for want of disk and some was freed.
-func (s *GraphHistoryService) resumeAfterRoom(ctx context.Context) {
+func (s *GraphHistoryAdminService) resumeAfterRoom(ctx context.Context) {
 	if s.ingest.stoppedForRoom() {
 		if err := s.backend.Resume(ctx); err != nil && !errors.Is(err, graphhistory.ErrUnavailable) && !errors.Is(err, graphhistory.ErrClosed) {
 			s.log.Warnw(ctx, "graph history could not record again", "errorClass", telemetryutil.ErrorClass(err))
@@ -283,7 +283,7 @@ func (s *GraphHistoryService) resumeAfterRoom(ctx context.Context) {
 // Compact gives the space of deleted history back to the operating system, and removes from its files the bytes of details that
 // were removed from it. It holds the writers of the history off for as long as it takes and needs free disk of up to twice the
 // size of the file, so it is done when a person asks, and the activity list shows it while it runs.
-func (s *GraphHistoryService) Compact(ctx context.Context) error {
+func (s *GraphHistoryAdminService) Compact(ctx context.Context) error {
 	return s.serve(ctx, "graphhistory.Compact", GraphHistoryTarget{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}, graphHistoryCompactTimeout, false,
 		func(ctx context.Context, call *graphHistoryCall) error {
 			if err := s.available(ctx, call.target); err != nil {
@@ -318,13 +318,13 @@ type GraphHistoryCompactionCost struct {
 	FreeKnown bool `json:"freeKnown"`
 }
 
-// GraphHistoryOption sets what the host knows of the service beyond its settings.
-type GraphHistoryOption func(*GraphHistoryService)
+// GraphHistoryAdminOption sets what the host knows of the service beyond its settings.
+type GraphHistoryAdminOption func(*GraphHistoryAdminService)
 
 // WithDiskSpace gives the service the way to read the free space of the disk that holds the history, which is what the cost of a
 // compaction is set against. Without it the free space is unknown.
-func WithDiskSpace(free func() (uint64, error)) GraphHistoryOption {
-	return func(s *GraphHistoryService) {
+func WithDiskSpace(free func() (uint64, error)) GraphHistoryAdminOption {
+	return func(s *GraphHistoryAdminService) {
 		s.diskFree = free
 	}
 }
@@ -332,7 +332,7 @@ func WithDiskSpace(free func() (uint64, error)) GraphHistoryOption {
 // CompactionCost says what compacting the history asks of the disk, so that a window says it before a person starts a compaction that
 // holds recording off for as long as it takes: the size of the history's file, the free space compacting may need (up to twice that
 // size, as Compact says) and the free space the disk has, when the host can read it. It compacts nothing.
-func (s *GraphHistoryService) CompactionCost(ctx context.Context) (GraphHistoryCompactionCost, error) {
+func (s *GraphHistoryAdminService) CompactionCost(ctx context.Context) (GraphHistoryCompactionCost, error) {
 	var cost GraphHistoryCompactionCost
 	err := s.serve(ctx, "graphhistory.CompactionCost", GraphHistoryTarget{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}, s.readTimeout, false,
 		func(ctx context.Context, call *graphHistoryCall) error {

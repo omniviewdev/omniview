@@ -19,10 +19,11 @@ import (
 func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 	backend, err := graphhistory.Open(graphhistory.Config{Directory: nil, Options: graphhistory.Options{Now: nil}, Logger: nil})
 	require.NoError(t, err)
-	service := NewGraphHistoryService(
+	admission := NewGraphHistoryAdmission(
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default(),
+		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, logging.Default(),
 	)
+	service := NewGraphHistoryService(admission)
 	ctx := context.Background()
 	connection := GraphHistoryInfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}}
 
@@ -47,5 +48,5 @@ func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 	} {
 		assert.Equal(t, "UNAVAILABLE", codeOf(t, readErr), name)
 	}
-	require.NoError(t, service.ServiceShutdown(), "shutting down a history that is not there is nothing to do")
+	require.NoError(t, NewGraphHistoryAdminService(admission, nil).ServiceShutdown(), "shutting down a history that is not there is nothing to do")
 }

@@ -91,7 +91,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
   return {
     ...(await importOriginal<typeof RuntimeApi>()),
     graphHistoryFollower: () => follower.follower,
-    GraphHistoryClient: {
+    GraphHistoryAdminClient: {
       ListOlderDetails: async () => [
         entry('c1', [type('Widget', 'awaiting', { also: [{ pluginID: 'acme', connection: 'c2' }] }), type('Sprocket', 'awaiting')]),
         entry('c2', [type('Widget', 'removing', { removed: 4200, before: MARCH, failure: 'limit' })]),
@@ -112,6 +112,8 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
       RecordLoss: async () => ({ unreadable: MARCH }),
       Compact: async () => undefined,
       CompactionCost: async () => ({ fileBytes: 14_000_000_000, neededBytes: 28_000_000_000, freeBytes: 21_000_000_000, freeKnown: true }),
+    },
+    GraphHistoryClient: {
       // The history holds 1.9 GiB of the 2 GiB it may, since March, so it is near its limit; c5 is not connected.
       Info: async (request: { readonly route: { readonly connection: string } }) => {
         const usage = { fileBytes: 0, logBytes: 0, usedBytes: 1900 * 1_048_576, freeBytes: 0, historyStart: MARCH };
