@@ -198,6 +198,8 @@ func New(o Options) *Relay {
 	}
 	r.subs = newSubscriptions(clock, r.sendResourceUpdated, func(err error) {
 		r.log.Warnw(r.lifecycleCtx, "mcp relay: a provider's watch did not stop cleanly", providerFailureFields(err)...)
+	}, func(calls int) {
+		r.log.Warnw(r.lifecycleCtx, "mcp relay: calls of a provider's watch had not returned when the relay stopped", "calls", calls)
 	})
 	for _, family := range r.hostTools {
 		if gated, ok := family.(PluginGated); ok {

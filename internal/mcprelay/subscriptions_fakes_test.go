@@ -153,7 +153,7 @@ type watchedResources struct {
 }
 
 func newWatchedResources(specs ...ResourceSpec) *watchedResources {
-	return &watchedResources{fakeResources: newFakeResources(specs...), started: make(chan *fakeWatch, 1024)}
+	return &watchedResources{fakeResources: newFakeResources(specs...), started: make(chan *fakeWatch, 4096)}
 }
 
 func (f *watchedResources) Watch(uri string, updated func()) func() {
@@ -335,6 +335,19 @@ func (f *subscriptionsFixture) quiet(t *testing.T, c *watchingClient) {
 	c.none(t)
 }
 
+// waitIdle waits until no goroutine runs a provider's code for the table: every watch that was started or stopped has returned.
+func waitIdle(t *testing.T, table *subscriptions) {
+	t.Helper()
+	table.mu.Lock()
+	idle := table.idleLocked()
+	table.mu.Unlock()
+	select {
+	case <-idle:
+	case <-time.After(eventTimeout):
+		t.Fatal("a call of a provider's code never returned")
+	}
+}
+
 // tableSession is a session of a test of the table: the key that the server knows it by and the authority's session, which ends
 // when the test says so.
 type tableSession struct {
@@ -349,9 +362,13 @@ type recordedWatch struct {
 	updated func()
 	// block, when set, holds the watch until it is closed.
 	block chan struct{}
-	// err, when set, is what the watch answers instead of starting.
-	err error
-	// cancelPanics makes the function that stops the watch panic after it records the stop.
+	// panics makes the watch panic once it is released. nudges is how many times it says that the resource changed before it
+	// returns.
+	panics bool
+	nudges int
+	// cancelBlock holds the function that stops the watch, after it records the stop, until it is closed; cancelPanics makes it
+	// panic.
+	cancelBlock  chan struct{}
 	cancelPanics bool
 	begun        chan struct{}
 	stopped      chan struct{}
@@ -362,21 +379,27 @@ func newRecordedWatch(uri string) *recordedWatch {
 	return &recordedWatch{uri: uri, begun: make(chan struct{}), stopped: make(chan struct{})}
 }
 
-func (r *recordedWatch) start(_ context.Context, updated func()) (func(), error) {
+func (r *recordedWatch) start(updated func()) func() {
 	r.updated = updated
 	close(r.begun)
+	for range r.nudges {
+		updated()
+	}
 	if r.block != nil {
 		<-r.block
 	}
-	if r.err != nil {
-		return nil, r.err
+	if r.panics {
+		panic("the watch panicked")
 	}
 	return func() {
 		r.stop.Do(func() { close(r.stopped) })
+		if r.cancelBlock != nil {
+			<-r.cancelBlock
+		}
 		if r.cancelPanics {
 			panic("the watch could not be stopped")
 		}
-	}, nil
+	}
 }
 
 func (r *recordedWatch) isStopped() bool {
@@ -406,28 +429,29 @@ func (r *recordedWatch) waitStopped(t *testing.T) {
 	}
 }
 
-// tableFixture is the table of subscriptions on a clock that a test moves, with a send that records the URI it was asked for.
+// testSource is the entry that serves the URIs of a test of the table.
+func testSource() source { return source{provider: 0, entry: "omniview://context/test", plugin: ""} }
+
+// tableFixture is the table of subscriptions on a clock that a test moves, with a send that records the key it was asked for.
 type tableFixture struct {
-	table  *subscriptions
-	clock  *fakeClock
-	sent   chan string
-	faults chan error
+	table     *subscriptions
+	clock     *fakeClock
+	sent      chan string
+	faults    chan error
+	abandoned chan int
 }
 
 // newTableFixture builds a table. onSend, when set, runs in each send before it is recorded.
-func newTableFixture(t *testing.T, onSend func(uri string)) *tableFixture {
+func newTableFixture(t *testing.T, onSend func(key string)) *tableFixture {
 	t.Helper()
-	f := &tableFixture{clock: newFakeClock(), sent: make(chan string, 4096), faults: make(chan error, 16)}
-	f.table = newSubscriptions(f.clock, func(uri string) {
+	f := &tableFixture{clock: newFakeClock(), sent: make(chan string, 8192), faults: make(chan error, 16), abandoned: make(chan int, 4)}
+	f.table = newSubscriptions(f.clock, func(key string) {
 		if onSend != nil {
-			onSend(uri)
+			onSend(key)
 		}
-		f.sent <- uri
-	}, func(err error) { f.faults <- err })
-	t.Cleanup(func() {
-		f.table.close()
-		f.table.cancelling.Wait()
-	})
+		f.sent <- key
+	}, func(err error) { f.faults <- err }, func(calls int) { f.abandoned <- calls })
+	t.Cleanup(f.table.close)
 	return f
 }
 
@@ -438,20 +462,38 @@ func (f *tableFixture) session(t *testing.T) *tableSession {
 	return &tableSession{server: new(mcp.ServerSession), owner: &authoritySession{id: "table-session", epoch: 0, ctx: ctx, cancel: end}, end: end}
 }
 
-// subscribe subscribes the session to uri with a watch that the test can look at, and answers it with what the table said.
-func (f *tableFixture) subscribe(t *testing.T, s *tableSession, uri string) (*recordedWatch, bool, error) {
+// hold asks for the subscription of s to uri, served by src, as the relay does: it records it, then starts the watch or waits
+// for the start of the one that the session holds. The server does not hold it yet.
+func (f *tableFixture) hold(t *testing.T, s *tableSession, uri string, src source, watch *recordedWatch) (*subscription, bool, error) {
 	t.Helper()
-	watch := newRecordedWatch(uri)
-	added, err := f.table.subscribe(t.Context(), s.server, s.owner, uri, watch.start)
-	return watch, added, err
+	sub, created, err := f.table.reserve(s.server, s.owner, uri, src)
+	if err != nil {
+		return nil, false, err
+	}
+	if !created {
+		return sub, false, f.table.await(t.Context(), sub)
+	}
+	return sub, true, f.table.start(t.Context(), sub, watch.start)
 }
 
-// next waits for a send, and answers the URI of it.
+// subscribe holds a subscription that starts, and says that the server holds it: what the SDK does once the handler returns.
+func (f *tableFixture) subscribe(t *testing.T, s *tableSession, uri string) (*recordedWatch, *subscription) {
+	t.Helper()
+	watch := newRecordedWatch(uri)
+	sub, _, err := f.hold(t, s, uri, testSource(), watch)
+	require.NoError(t, err)
+	f.table.established(s.server, sub.key)
+	return watch, sub
+}
+
+// next waits for a send, and answers the key of the subscription that it is for once the send has ended: what the table decides
+// when a send ends, with a change that came meanwhile, is decided by then.
 func (f *tableFixture) next(t *testing.T) string {
 	t.Helper()
 	select {
-	case uri := <-f.sent:
-		return uri
+	case key := <-f.sent:
+		f.table.sends.Wait()
+		return key
 	case <-time.After(eventTimeout):
 		t.Fatal("nothing was sent")
 		return ""
@@ -464,9 +506,9 @@ func (f *tableFixture) sentCount() int {
 	return len(f.sent)
 }
 
-// held says how many subscriptions, URIs and sessions the table holds.
+// held says how many subscriptions, keys and sessions the table holds.
 func (f *tableFixture) held() (int, int, int) {
 	f.table.mu.Lock()
 	defer f.table.mu.Unlock()
-	return f.table.total, len(f.table.byURI), len(f.table.bySession)
+	return f.table.total, len(f.table.byKey), len(f.table.bySession)
 }

@@ -12,14 +12,17 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-// BenchmarkResourceUpdatedFanout is the notification that a resource changed, from the relay to 32 sessions that subscribed to it
-// over memory: from the send to the last session having it. The send is the relay's own, past the interval, so the benchmark
-// measures what the server does for each session, the gate of each notification included.
+// BenchmarkResourceUpdatedFanout is the notification that a resource changed, from the provider's watches to 32 sessions that
+// subscribed to it over memory: from the change to the last session having it. Each session holds a subscription and a watch of
+// its own, and the clock is moved past the interval before each change, so the benchmark measures what the relay does for each
+// session: the table's decision, the send, the server's, and the gate of each notification.
 func BenchmarkResourceUpdatedFanout(b *testing.B) {
 	const sessions = 32
+	clock := newFakeClock()
+	watched := newWatchedResources(fixtureResources()...)
 	relay := New(Options{
-		Log: logging.NewNop(), Tools: &fakeTools{}, Version: "bench",
-		Resources: []ResourceProvider{newWatchedResources(fixtureResources()...)},
+		Log: logging.NewNop(), Tools: &fakeTools{}, Version: "bench", Clock: clock,
+		Resources: []ResourceProvider{watched},
 	})
 	require.NoError(b, relay.loadConfig())
 	relay.mu.Lock()
@@ -44,7 +47,8 @@ func BenchmarkResourceUpdatedFanout(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		relay.sendResourceUpdated(fixtureContext)
+		clock.Advance(resourceUpdateInterval)
+		watched.touch(fixtureContext)
 		for range sessions {
 			<-received
 		}
@@ -52,12 +56,12 @@ func BenchmarkResourceUpdatedFanout(b *testing.B) {
 }
 
 // BenchmarkSubscriptionsRevalidate is what a change of the policy or of the lists adds for the subscriptions that the relay holds:
-// each of the 1,024 that the relay allows is held to the rule of a read again, over the lists of 20 plugins with 1,000 entries,
-// under the relay's lock.
+// each of the 1,024 that the relay allows is routed as a read of its URI is and held to the rule of a read again, over the lists
+// of 20 plugins with 1,000 entries, under the relay's lock.
 func BenchmarkSubscriptionsRevalidate(b *testing.B) {
 	const sessions, each = maxSubscriptions / maxSessionSubscriptions, maxSessionSubscriptions
 	relay := providersRelay(b, 20, 50)
-	table := newSubscriptions(wallClock{}, func(string) {}, func(error) {})
+	table := newSubscriptions(wallClock{}, func(string) {}, func(error) {}, func(int) {})
 	b.Cleanup(table.close)
 	for i := range sessions {
 		life, end := context.WithCancel(context.Background())
@@ -66,16 +70,23 @@ func BenchmarkSubscriptionsRevalidate(b *testing.B) {
 		key := new(mcp.ServerSession)
 		for j := range each {
 			plugin, doc := (i*each+j)/50%20, (i*each+j)%50
-			_, err := table.subscribe(context.Background(), key, owner, fmt.Sprintf("omniview://plugins/fixture-plugin-%02d/doc-%04d", plugin, doc),
-				func(context.Context, func()) (func(), error) { return func() {}, nil })
+			uri := fmt.Sprintf("omniview://plugins/fixture-plugin-%02d/doc-%04d", plugin, doc)
+			src, ok := relay.servedSource(uri)
+			if !ok {
+				b.Fatalf("nothing serves %s", uri)
+			}
+			sub, _, err := table.reserve(key, owner, uri, src)
 			if err != nil {
 				b.Fatal(err)
+			}
+			if startErr := table.start(context.Background(), sub, func(func()) func() { return func() {} }); startErr != nil {
+				b.Fatal(startErr)
 			}
 		}
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		table.revalidate(&relay.lists, &relay.cfg)
+		table.revalidate(relay.servedSource, &relay.lists, &relay.cfg)
 	}
 }
 
@@ -86,7 +97,7 @@ func BenchmarkSubscriptionsHeld(b *testing.B) {
 	var before, after runtime.MemStats
 	for b.Loop() {
 		b.StopTimer()
-		table := newSubscriptions(wallClock{}, func(string) {}, func(error) {})
+		table := newSubscriptions(wallClock{}, func(string) {}, func(error) {}, func(int) {})
 		keys := make([]*mcp.ServerSession, sessions)
 		owners := make([]*authoritySession, sessions)
 		ends := make([]context.CancelFunc, sessions)
@@ -100,13 +111,19 @@ func BenchmarkSubscriptionsHeld(b *testing.B) {
 		b.StartTimer()
 		for i := range sessions {
 			for j := range each {
-				_, err := table.subscribe(context.Background(), keys[i], owners[i], fmt.Sprintf("omniview://context/%d/%d", i, j),
-					func(context.Context, func()) (func(), error) { return func() {}, nil })
+				sub, _, err := table.reserve(keys[i], owners[i], fmt.Sprintf("omniview://context/%d/%d", i, j), testSource())
 				if err != nil {
 					b.Fatal(err)
 				}
+				if startErr := table.start(context.Background(), sub, func(func()) func() { return func() {} }); startErr != nil {
+					b.Fatal(startErr)
+				}
 			}
 		}
+		table.mu.Lock()
+		idle := table.idleLocked()
+		table.mu.Unlock()
+		<-idle
 		b.StopTimer()
 		runtime.GC()
 		runtime.ReadMemStats(&after)
@@ -118,7 +135,6 @@ func BenchmarkSubscriptionsHeld(b *testing.B) {
 			end()
 		}
 		table.close()
-		table.cancelling.Wait()
 		b.StartTimer()
 	}
 }

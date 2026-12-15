@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"regexp"
 	"slices"
 	"sync"
 
@@ -27,6 +28,8 @@ type listedResource struct {
 	pattern  string
 	resource *mcp.Resource         // set for a resource
 	template *mcp.ResourceTemplate // set for a template
+	// route is the template as the SDK reads it when it routes a read (see [sdkRoute]); set for a template.
+	route *regexp.Regexp
 }
 
 // listedPrompt is a prompt, the provider, by its place in Options.Prompts, that serves it, the name a client sees and what a
@@ -145,7 +148,7 @@ func askResources(lists *providerLists, providers []ResourceProvider) ([]*specEr
 				continue
 			}
 			owners[spec.Area] = i
-			found = append(found, listedResource{provider: i, spec: spec, pattern: uriPattern(spec.URI + spec.URITemplate), resource: nil, template: nil})
+			found = append(found, listedResource{provider: i, spec: spec, pattern: uriPattern(spec.URI + spec.URITemplate), resource: nil, template: nil, route: nil})
 		}
 	}
 	keys, plugins := make([]string, len(found)), make([]string, len(found))
@@ -168,6 +171,7 @@ func askResources(lists *providerLists, providers []ResourceProvider) ([]*specEr
 			lists.exact[item.spec.URI] = item.spec.Plugin
 		default:
 			item.template = mcpResourceTemplate(item.spec)
+			item.route = sdkRoute(item.spec.URITemplate)
 			lists.templates = append(lists.templates, item)
 		}
 	}
@@ -297,7 +301,7 @@ func (r *Relay) projectProviders(s *surface, lists *providerLists, cfg *Config) 
 func (r *Relay) projectProvidersLocked() {
 	if len(r.resourceProviders) > 0 || len(r.promptProviders) > 0 {
 		r.projectProviders(r.surface, &r.lists, &r.cfg)
-		r.subs.revalidate(&r.lists, &r.cfg)
+		r.subs.revalidate(r.servedSource, &r.lists, &r.cfg)
 	}
 }
 
