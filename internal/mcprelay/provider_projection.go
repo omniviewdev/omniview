@@ -292,16 +292,19 @@ func (r *Relay) projectProviders(s *surface, lists *providerLists, cfg *Config) 
 	r.projectPrompts(s, lists.prompts, cfg)
 }
 
-// projectProvidersLocked projects the lists and the policy of the relay on its server.
+// projectProvidersLocked projects the lists and the policy of the relay on its server, and ends the subscriptions that a read of
+// their URI would no longer be admitted for.
 func (r *Relay) projectProvidersLocked() {
 	if len(r.resourceProviders) > 0 || len(r.promptProviders) > 0 {
 		r.projectProviders(r.surface, &r.lists, &r.cfg)
+		r.subs.revalidate(&r.lists, &r.cfg)
 	}
 }
 
 // advertise sets the capabilities of the options of a server from the registered providers. They follow the providers and
 // not the entries that are listed now: a session caches what it is told when it connects, and must be told of a
-// capability whose first entry does not exist yet. With no provider the options are not changed.
+// capability whose first entry does not exist yet. The handlers of a subscription are set together, as the SDK requires, and
+// only when a provider can watch its resources. With no provider the options are not changed.
 func (r *Relay) advertise(options *mcp.ServerOptions) {
 	if len(r.resourceProviders) == 0 && len(r.promptProviders) == 0 {
 		return
@@ -310,7 +313,11 @@ func (r *Relay) advertise(options *mcp.ServerOptions) {
 	//nolint:staticcheck // The relay keeps advertising logging, as the SDK's default capabilities do.
 	capabilities.Logging = new(mcp.LoggingCapabilities)
 	if len(r.resourceProviders) > 0 {
-		capabilities.Resources = &mcp.ResourceCapabilities{ListChanged: true, Subscribe: false}
+		watching := r.watching()
+		capabilities.Resources = &mcp.ResourceCapabilities{ListChanged: true, Subscribe: watching}
+		if watching {
+			options.SubscribeHandler, options.UnsubscribeHandler = r.subscribeResource, r.unsubscribeResource
+		}
 	}
 	if len(r.promptProviders) > 0 {
 		capabilities.Prompts = &mcp.PromptCapabilities{ListChanged: true}

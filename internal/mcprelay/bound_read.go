@@ -26,6 +26,10 @@ const (
 	ResourcesRead      ReadOperation = "resources.read"
 	PromptsGet         ReadOperation = "prompts.get"
 	CompletionComplete ReadOperation = "completion.complete"
+	// ResourcesSubscribe and ResourcesUnsubscribe are the requests to be told when a resource changed, and to stop being told
+	// (subscriptions.go). A subscription is admitted as a read of the URI is.
+	ResourcesSubscribe   ReadOperation = "resources.subscribe"
+	ResourcesUnsubscribe ReadOperation = "resources.unsubscribe"
 )
 
 // What a client is told when a read does not complete. They are fixed: no provider's text reaches a client.

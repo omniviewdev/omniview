@@ -1,8 +1,9 @@
 // Package mcprelay serves one Streamable HTTP MCP endpoint on loopback. It
 // relays tool calls to plugins that expose the SDK "tools" capability and to
 // the host's own tool families, and it serves the resources and prompts that
-// host providers register, with completion of their arguments. Every call is
-// admitted against the relay's policy by the authority.
+// host providers register, with completion of their arguments, and tells a
+// client, with no content, when a resource it subscribed to changed. Every call
+// is admitted against the relay's policy by the authority.
 package mcprelay
 
 import (
@@ -93,6 +94,8 @@ type Options struct {
 	Prompts   []PromptProvider
 	// Access is the policy for what a caller may read of the graph, which a provider asks through its BoundRead; nil: nothing.
 	Access *access.Policy
+	// Clock is the time the relay reads for the notifications of subscriptions (subscriptions.go); nil: the wall clock.
+	Clock Clock
 }
 
 // Relay owns the MCP server, the policy document and the HTTP listener.
@@ -119,7 +122,8 @@ type Relay struct {
 	resourceProviders    []ResourceProvider
 	promptProviders      []PromptProvider
 	unsubscribeProviders []func()
-	refresh              listRefresh // runs the passes that read the providers' lists
+	refresh              listRefresh    // runs the passes that read the providers' lists
+	subs                 *subscriptions // the subscriptions to resources (subscriptions.go); its lock is taken with mu held, never the other way
 	readTimeout          time.Duration
 	unsubscribeHost      []func()
 	transitionMu         sync.Mutex
@@ -188,6 +192,13 @@ func New(o Options) *Relay {
 	r.access = o.Access
 	r.resourceProviders = o.Resources
 	r.promptProviders = o.Prompts
+	clock := o.Clock
+	if clock == nil {
+		clock = wallClock{}
+	}
+	r.subs = newSubscriptions(clock, r.sendResourceUpdated, func(err error) {
+		r.log.Warnw(r.lifecycleCtx, "mcp relay: a provider's watch did not stop cleanly", providerFailureFields(err)...)
+	})
 	for _, family := range r.hostTools {
 		if gated, ok := family.(PluginGated); ok {
 			gated.SetPluginGate(r.pluginReachable)
@@ -222,6 +233,7 @@ func New(o Options) *Relay {
 		r.unsubscribeHost = append(r.unsubscribeHost, family.Subscribe(r.toolsChanged))
 	}
 	r.wireProviders()
+	r.wireSubscriptions()
 	return r
 }
 
@@ -272,6 +284,7 @@ func (r *Relay) ServiceShutdown() error {
 	}
 	r.refresh.close()
 	r.stopListener()
+	r.subs.close()
 	return nil
 }
 
