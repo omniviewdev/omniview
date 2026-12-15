@@ -5,6 +5,13 @@
 - Worktrees: host (this file) `~/Repos/omniviewdev/worktrees/host-used-by` (branch `ui-next/ub1-status`, docs only); plugin `~/Repos/omniviewdev/worktrees/k8s-used-by` (branch `ui-next/used-by`, base `origin/feature/ui-next` 27c6e5e2).
 - Plugin PR: see "Result". Host change: none to code. No SDK, runtime or contract change was needed or made.
 
+## Result
+
+- Plugin PR (ready for review, base `feature/ui-next`): https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/401, commit `e6ae620bd4`. Host PR (this file, docs only): https://github.com/omniviewdev/omniview/pull/1167.
+- Merge SHAs: none yet. Order when green: this host PR (docs only), then the plugin PR (no host code changed, so there is no re-vendor), then a separate pin bump of `KUBERNETES_PLUGIN_REF` in `.github/workflows/ui-next-pods.yml` to the plugin's merge commit with `node scripts/ui-next-pods/pin.mjs <plugin checkout>` and a run of "UI next Pods cluster check" on that branch (not done: the pin is not bumped, and no assertion of that check reads these four kinds).
+- Screenshots: `docs/ui-next/status/UB1-assets/before/` and `after/` (1440x900, WebKit not used: Chromium through Playwright, browser server mode).
+- Cluster: the namespace `ub-demo` of the kind cluster `kind-kind` was seeded for the shots and is deleted at the end; both throwaway hosts were started by `/tmp/usedby-run/start.sh` and stopped by their recorded pids.
+
 ## What was built (plugin PR 1)
 
 | Part | Where (plugin) |
