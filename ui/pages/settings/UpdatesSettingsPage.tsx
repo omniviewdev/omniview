@@ -223,23 +223,25 @@ export default function UpdatesSettingsPage() {
           </Select.Item>)}
         </Select.List></Select.Popup></Select.Positioner></Select.Portal>
       </Select.Root>
-      <label>Show feature channels <Switch checked={showFeatures} onCheckedChange={(checked) => {
-        void commit({ 'developer.show_feature_channels': checked }).then(result => {
-          if (!result.applied || result.uncertain) {
-            setError(result.message ?? 'Could not apply setting');
-          } else if (!checked && selectedChannel.startsWith('feature-') && selectedChannel !== current) {
-            setSelected(current);
-            setCopy(false);
-            setDeleteChannel('');
-            setDeleteConfirmation('');
-          }
-        }).catch((err: unknown) => {
-          setError(String(err));
-        });
-      }} /></label>
-      <Button disabled={busy} onClick={() => {
-        setChannelAttempt(attempt => attempt + 1);
-      }}>Refresh profile data</Button>
+      <div className={styles.channelControls}>
+        <label className={styles.switchLabel}>Show feature channels <Switch checked={showFeatures} onCheckedChange={(checked) => {
+          void commit({ 'developer.show_feature_channels': checked }).then(result => {
+            if (!result.applied || result.uncertain) {
+              setError(result.message ?? 'Could not apply setting');
+            } else if (!checked && selectedChannel.startsWith('feature-') && selectedChannel !== current) {
+              setSelected(current);
+              setCopy(false);
+              setDeleteChannel('');
+              setDeleteConfirmation('');
+            }
+          }).catch((err: unknown) => {
+            setError(String(err));
+          });
+        }} /></label>
+        <Button disabled={busy} onClick={() => {
+          setChannelAttempt(attempt => attempt + 1);
+        }}>Refresh profile data</Button>
+      </div>
       {target && <div className={styles.profile}>
         <p>Data path: {target.statePath}</p>
         <p>Channel data: {target.stateError ? 'Unknown' : target.stateExists ? 'Exists' : 'Not found'}</p>
