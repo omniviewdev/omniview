@@ -351,12 +351,12 @@ export const Activity = () => {
         <div className={styles.row}>
           <GraphViewToggle label="View" view={view} onViewChange={setView} />
           <Button disabledReason={past ? 'Return to live to change the update.' : undefined} onClick={() => {
-            setFinished(!finished); 
+            setFinished(!finished);
           }}>
             {finished ? 'Start update' : 'Finish update'}
           </Button>
           <Button onClick={() => {
-            setPast(!past); 
+            setPast(!past);
           }}>{past ? 'Return to live' : 'Show snapshot'}</Button>
         </div>
         <div className={styles.stage}>
