@@ -2,7 +2,6 @@ import React from 'react';
 import { CancelledError, hashKey, useQueryClient } from '@tanstack/react-query';
 import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
 import { PluginContext } from '../context/plugins/PluginContext';
-import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import { parseAppError } from '../errors/parseAppError';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useInResourcePrefetchScope } from '../hooks/resource/prefetchScope';
@@ -12,10 +11,11 @@ import type { HostRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
 import type { Binding, BindingProjection, ObjectBinding, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { openSourceDenial } from './failure';
+import { hiddenPausePassed } from './limits';
 import { bindingOpenOf } from './open';
-import { acquireView, refreshView, registryFor, releaseView, setObserverHidden, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
+import { acquireView, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
 import { openSchemaView } from './schemaView';
-import { failedState, idleState, loadingState, type DataState } from './state';
+import { failedState, idleState, loadingState, ownState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
 
 /**
@@ -102,21 +102,12 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
   const registry = open && phase === 'connected' ? registryFor(queryClient) : undefined;
   const viewKey = open && generation !== undefined ? hashKey([key, generation]) : '';
   const [published, setPublished] = React.useState<Published>();
-  // Whether the panel is shown, as the host surface around it says (`PanelVisibility`), and the function that tells the registry when it changes: the one of the view that this reader holds now.
-  const panelVisible = usePanelVisible();
-  const panelShown = React.useRef(panelVisible);
-  const tellPanel = React.useRef<(shown: boolean) => void>(undefined);
+  const observer = useViewObserver();
 
   React.useEffect(() => {
     if (!registry || !open || !source || generation === undefined) return;
-    const entry = acquireView(registry, viewKey, specOf(open, source), generation, speculative);
-    let hidden = !panelShown.current;
-    if (hidden) setObserverHidden(entry, true);
-    tellPanel.current = (shown) => {
-      if (hidden === !shown) return;
-      hidden = !shown;
-      setObserverHidden(entry, hidden);
-    };
+    const panel = observer.current;
+    const entry = acquireView(registry, viewKey, specOf(open, source), generation, speculative, panel);
     let active = true;
     let unsubscribe = () => {};
     const publish = (shown: Shown) => { setPublished({ key: viewKey, entry, ...shown }); };
@@ -143,14 +134,8 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
     };
     entry.listeners.add(observe);
     observe(entry.attempt);
-    return () => { active = false; tellPanel.current = undefined; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, entry, source, hidden); };
-  }, [registry, open, source, generation, viewKey, pluginID, connectionID, speculative]);
-
-  // After the effect that holds the view, so that a reader that leaves releases the view before this effect has anything to say of its panel.
-  React.useEffect(() => {
-    panelShown.current = panelVisible;
-    tellPanel.current?.(panelVisible);
-  }, [panelVisible]);
+    return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, panel, source); };
+  }, [registry, open, source, generation, viewKey, pluginID, connectionID, speculative, observer]);
 
   const entry = registry?.views.get(viewKey);
   const told = published?.key === viewKey && published.entry === entry ? published : undefined;
@@ -166,6 +151,8 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
   }, [registry, open, source, viewKey, generation]);
   if (refused) return { data: undefined, state: unsupported, refresh: async () => undefined } as BindingResult<BindingData<B>>;
   return {
-    data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined), state: shown?.state ?? (registry ? loadingState : idleState), refresh,
+    data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined),
+    state: shown?.state.phase === 'ready' && hiddenPausePassed(entry?.hiddenAt) ? ownState('loading', shown.state) : shown?.state ?? (registry ? loadingState : idleState),
+    refresh,
   } as BindingResult<BindingData<B>>;
 }

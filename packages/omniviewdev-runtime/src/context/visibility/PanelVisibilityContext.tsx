@@ -6,7 +6,7 @@ import React from 'react';
  * its view held, and gives back its place in the window; a panel that is shown again is told the current data. A surface that unmounts what it hides, or that React's `Activity` hides (which releases the
  * effects of its children, so that the binding's reader leaves), needs no provider: a reader that has left counts as hidden already.
  *
- * It is the host's: `PanelVisibility` is exported through `@omniviewdev/runtime/api` and not through `ui/v2`, so that the signal comes from the surface that knows where a panel is and never from a plugin's own code.
+ * `PanelVisibility` is exported through `@omniviewdev/runtime/api`, not through `ui/v2`. A plugin using the API shim can hide its own subtree, but cannot override a hidden outer panel.
  */
 const PanelVisibilityContext = React.createContext(true);
 

@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Value } from '../resource/v2/domain';
 import type { ViewDataBatch, ViewDataEvent } from '../resource/v2/host';
 
-const mocks = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), close: vi.fn(), onReconnect: vi.fn(), offReconnect: vi.fn() }));
+const mocks = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), onReconnect: vi.fn(), offReconnect: vi.fn() }));
 vi.mock('@wailsio/runtime', async importOriginal => ({ ...(await importOriginal<object>()), Events: { On: mocks.on }, Call: { ByName: vi.fn() } }));
-vi.mock('./client', async importOriginal => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Close: mocks.close }));
+vi.mock('./client', async importOriginal => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Visible: mocks.visible, Close: mocks.close }));
 vi.mock('../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: vi.fn(), hold: vi.fn(), release: vi.fn() } }));
 import { BINDING_VERSION, type ReadBinding } from './binding';
@@ -35,13 +35,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: {} });
   mocks.sync.mockResolvedValue(undefined);
+  mocks.refresh.mockResolvedValue(undefined);
+  mocks.visible.mockResolvedValue(undefined);
   mocks.close.mockResolvedValue(undefined);
   mocks.on.mockImplementation((_topic, callback) => { emit = callback; return mocks.off; });
   mocks.onReconnect.mockImplementation(() => mocks.offReconnect);
   vi.stubGlobal('requestAnimationFrame', () => 1);
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('the open of a read binding', () => {
   it('writes the binding with the version of the format, names no target the page holds, and takes the plugin and connection it reads from the binding', () => {
@@ -55,6 +57,30 @@ describe('the open of a read binding', () => {
 });
 
 describe('the answer of a read binding in the store', () => {
+  it.each(['show', 'refresh'])('asks for a new run of a shared, non-following action when %s replaces an expired view', async reason => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const opened = { viewId: 'view', mode: 'snapshot', pullCursor: 'first', target: {} };
+    mocks.open.mockResolvedValueOnce(opened).mockResolvedValueOnce({ ...opened, viewId: 'next', pullCursor: 'second' });
+    const view = await openView(bindingOpenOf(binding));
+    event('one', '1', 'snapshot', { read: { value: text('old') } });
+    event('one', '2', 'snapshotEnd', { status: finished, state: ready('stale') });
+    await view.visible(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    if (reason === 'refresh') {
+      mocks.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: '', message: 'Gone.' });
+      await view.refresh();
+    } else {
+      await view.visible(true);
+    }
+    expect(mocks.refresh.mock.calls).toEqual(reason === 'refresh' ? [['view'], ['next']] : [['next']]);
+    expect(mocks.sync.mock.calls).toEqual([['view'], ['next']]);
+    event('two', '1', 'snapshot', { viewId: 'next', read: { value: text('new') } });
+    expect(view.getSnapshot().read).toEqual(text('old'));
+    event('two', '2', 'snapshotEnd', { viewId: 'next', status: finished, state: ready('stale') });
+    expect(view.getSnapshot().read).toEqual(text('new'));
+    await view.close();
+  });
+
   it('stages the answer of a snapshot and holds it from the snapshot end, with the state the host told', async () => {
     const view = await openView(bindingOpenOf(binding));
     event('one', '1', 'snapshot', { read: { value: text('first') } });

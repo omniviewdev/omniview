@@ -4,8 +4,9 @@ import { onEventsReconnect } from '../eventsReconnect';
 import type { ViewDataEvent, ViewDataOpened } from '../resource/v2/host';
 import type { GraphRead } from './binding';
 import * as ViewData from './client';
+import { openSourceDenial } from './failure';
 import { failedState, loadingState, ownState, type DataState } from './state';
-import { closeHostView, listenToView } from './store';
+import { closeHostView, listenToView, viewVisibility } from './store';
 
 /** What a graph view holds now: the answer (a feed's `{ first, deltas }`), and the one state of its binding. An equal delivery is the same object. */
 export interface GraphSnapshot {
@@ -16,6 +17,8 @@ export interface GraphSnapshot {
 export interface GraphViewClient {
   subscribe(listener: () => void): () => void;
   getSnapshot(): GraphSnapshot;
+  /** A graph panel is shown only while both its surface and its window are shown. */
+  visible(shown: boolean): Promise<void>;
   /** Reads the upstream again, at most once in 5 s for an upstream; a view that failed, or that the host no longer holds, is opened again. */
   refresh(): Promise<void>;
   /** Closes the view and answers when the host has. It never rejects: the host retires the views of a window with the window. */
@@ -83,6 +86,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
 
   function stopView(): Promise<void> {
     if (unsubscribe) {
+      visibility.detach();
       unsubscribe();
       unsubscribe = undefined;
       closing = closeHostView(opened);
@@ -90,17 +94,9 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     return closing ?? Promise.resolve();
   }
 
-  /**
-   * Tells the host whether the panel is shown. The host closes the view of a window that stays hidden for 5 s and tells nobody: the view that the reader is shown again for is not found, and it opens another, which
-   * the host tells the answer as it stands.
-   */
-  function tellVisibility(view: ViewDataOpened) {
-    const visible = typeof document === 'undefined' || !document.hidden;
-    void ViewData.Visible(view.viewId, visible).catch((error: unknown) => {
-      if (visible && !closed && !denied && view === opened && parseAppError(error).code === 'NOT_FOUND') void reopen();
-    });
-  }
-  const visibilityChanged = () => { if (unsubscribe) tellVisibility(opened); };
+  const visibility = viewVisibility(() => reopen());
+  let panelShown = true;
+  const visibilityChanged = () => visibility.visible(panelShown && (typeof document === 'undefined' || !document.hidden));
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibilityChanged);
 
   function resync() {
@@ -122,17 +118,21 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     });
   }
 
+  function deny(state: DataState) {
+    denied = true;
+    awaiting = failed = false;
+    hostState = state;
+    first = undefined;
+    deltas = [];
+    void stopView();
+    publish();
+  }
+
   function accept(event: ViewDataEvent) {
     if (closed || denied || event.viewId !== opened.viewId) return;
     // The host retired this view and dropped the answers ahead of its denial, possibly including sequence 1.
     if (event.kind === 'status' && event.state?.phase === 'denied') {
-      denied = true;
-      awaiting = failed = false;
-      hostState = event.state;
-      first = undefined;
-      deltas = [];
-      void stopView();
-      publish();
+      deny(event.state);
       return;
     }
     if (failed) return;
@@ -186,12 +186,11 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
 
   function listen(view: ViewDataOpened) {
     opened = view;
-    unsubscribe = listenToView(view.viewId, view.pullCursor, accept, () => { fail(); });
-    if (typeof document !== 'undefined' && document.hidden) tellVisibility(view);
+    unsubscribe = listenToView(view.viewId, view.pullCursor, accept, fail, visibility.expired);
   }
 
-  async function reopen(): Promise<void> {
-    if (closed || denied) return;
+  async function reopen(explicit = false): Promise<void> {
+    if (closed || denied || (!explicit && (failed || snapshot.state.phase === 'failed' || snapshot.state.phase === 'denied'))) return;
     recovery ??= (async () => {
       const stopped = stopView();
       failed = false;
@@ -209,9 +208,15 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
           generation = undefined;
           listen(replacement);
           await ViewData.Sync(replacement.viewId);
+          if (!closed && !denied) visibility.attach(replacement.viewId);
           return;
         } catch (error) {
           if (closed || denied) return;
+          const refusal = openSourceDenial(error);
+          if (refusal) {
+            deny(failedState(refusal.cause.code, hostState));
+            return;
+          }
           // Release this listener and its window slot before attempting another open, even on the last failure.
           await stopView();
           const delay = REOPEN_DELAYS[attempt];
@@ -231,6 +236,8 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   }
 
   listen(opened);
+  visibility.attach(opened.viewId);
+  void visibilityChanged();
   const stopReconnect = onEventsReconnect(() => { void reopen(); });
   const stopListening = () => {
     stopReconnect();
@@ -250,15 +257,19 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   return {
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getSnapshot: () => snapshot,
+    visible(shown) {
+      panelShown = shown;
+      return visibilityChanged();
+    },
     async refresh() {
       denied = false;
-      if (failed || recovery || !unsubscribe) return reopen();
+      if (failed || recovery || !unsubscribe) return reopen(true);
       const asked = opened;
       try {
         await ViewData.Refresh(asked.viewId);
       } catch (error) {
         if (closed || denied || recovery || asked !== opened) return recovery;
-        if (parseAppError(error).code === 'NOT_FOUND') return reopen();
+        if (parseAppError(error).code === 'NOT_FOUND') return reopen(true);
         throw error;
       }
     },

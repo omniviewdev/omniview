@@ -99,6 +99,7 @@ describe('what the host is told of the panel', () => {
   it('tells the host that a view that nobody holds is hidden, and shown when a reader returns to it', async () => {
     const view = await ready(() => useBinding(binding));
     view.unmount();
+    await advance(0);
     expect(mocks.visible.mock.calls, 'a released view counts as hidden').toEqual([['view', false]]);
 
     const back = renderHook(() => useBinding(binding), { wrapper });
@@ -108,10 +109,35 @@ describe('what the host is told of the panel', () => {
     expect(back.result.current.data).toHaveLength(1);
   });
 
+  it('sends nothing for a release and acquisition in the same commit', async () => {
+    const view = await ready(() => useBinding(binding));
+    view.unmount();
+    const back = renderHook(() => useBinding(binding), { wrapper });
+    await advance(0);
+    expect(back.result.current.data.map(record => record.key)).toEqual(['a']);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(mocks.visible).not.toHaveBeenCalled();
+  });
+
+  it('never shows an already hidden view when another hidden reader joins, even after the pause', async () => {
+    panelShown = false;
+    const first = renderHook(() => useBinding(binding), { wrapper: withPanel });
+    await advance(20);
+    expect(mocks.visible.mock.calls).toEqual([['view', false]]);
+    await advance(5_000);
+    renderHook(() => useBinding(binding), { wrapper: withPanel });
+    await advance(0);
+    first.unmount();
+    await advance(0);
+    expect(mocks.visible.mock.calls).toEqual([['view', false]]);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+  });
+
   it('tells the host when the surface around the panel hides it and shows it again, once for each change', async () => {
     const view = await ready(() => useBinding(binding));
     expect(view.result.current.data).toHaveLength(1);
     view.unmount();
+    await advance(0);
     mocks.visible.mockClear();
 
     const panel = renderHook(() => useBinding(binding), { wrapper: withPanel });
@@ -120,9 +146,11 @@ describe('what the host is told of the panel', () => {
     panelShown = false;
     panel.rerender();
     panel.rerender();
+    await advance(0);
     expect(mocks.visible.mock.calls.slice(1)).toEqual([['view', false]]);
     panelShown = true;
     panel.rerender();
+    await advance(0);
     expect(mocks.visible.mock.calls.slice(1)).toEqual([['view', false], ['view', true]]);
     panel.unmount();
   });
@@ -136,10 +164,13 @@ describe('what the host is told of the panel', () => {
 
     panelShown = false;
     first.rerender();
+    await advance(0);
     expect(mocks.visible, 'the other panel is shown').not.toHaveBeenCalled();
     second.unmount();
+    await advance(0);
     expect(mocks.visible.mock.calls, 'the last reader that is shown leaves: nobody is shown').toEqual([['view', false]]);
     first.unmount();
+    await advance(0);
     expect(mocks.visible.mock.calls, 'and the reader that leaves with its panel hidden changes nothing').toEqual([['view', false]]);
   });
 
@@ -156,9 +187,32 @@ describe('what the host is told of the panel', () => {
     expect(mocks.visible.mock.calls).toEqual([['view', false]]);
   });
 
+  it('shows the retained rows as stale in the first commit after the pause without probing the old view', async () => {
+    const view = await ready(() => useBinding(binding));
+    view.unmount();
+    await advance(0);
+    await advance(5_000);
+    const commits: DataState[] = [];
+    const back = renderHook(() => {
+      const value = useBinding(binding);
+      React.useLayoutEffect(() => { commits.push(value.state); });
+      return value;
+    }, { wrapper });
+    expect(commits[0]).toMatchObject({ phase: 'loading', freshness: 'stale', asOf: live.asOf });
+    expect(back.result.current.data.map(record => record.key)).toEqual(['a']);
+    await advance(20);
+    expect(mocks.visible.mock.calls).toEqual([['view', false]]);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    expect(commits.every(state => state.freshness === 'stale')).toBe(true);
+    await snapshot('two', [row('b')]);
+    expect(back.result.current.state).toEqual(live);
+    expect(back.result.current.data.map(record => record.key)).toEqual(['b']);
+  });
+
   it('opens another view when the host closed the view of a panel that stayed hidden, and shows the rows it held, as stale, until the new snapshot', async () => {
     const view = await ready(() => useBinding(binding));
     view.unmount();
+    await advance(0);
     mocks.open.mockResolvedValueOnce({ viewId: 'view-2', mode: 'snapshotAndUpdates', pullCursor: 'cursor-2', target });
     mocks.visible.mockClear();
     mocks.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
