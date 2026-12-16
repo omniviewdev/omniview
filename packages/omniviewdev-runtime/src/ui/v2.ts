@@ -139,6 +139,12 @@ export type { EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus } fro
 export { callAction } from './callAction';
 export type { CallActionOptions } from './callAction';
 
+// The page that shows a resource, opened from code that has no link to put it behind (a press on a menu item, a canvas node): `openResource(resource, activation?)` asks the window to open the page of the plugin that serves the resource, in the connection it is in, as a `Link` to
+// the same resource (the kit's `LinkTarget` with a `resource`) does, and answers at once whether it did. It navigates and reads nothing: the page it opens reads under the same reach as any page. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without
+// the name, so a plugin tests for it. A contributor is given no copy of it (`ui-next/plugins/host/extensionRuntime.ts`): what it draws links through the kit, and its Body opens nothing.
+export { openResource } from './openResource';
+export type { OpenedResource } from './openResource';
+
 // What a window and a plugin share of drawing the history's graph: the scene of a neighbourhood as the kit's canvas draws it, the rows and the comparisons of the versions of one resource as the kit's list and diff draw them, and what a read made again does with what a page
 // holds. Each is pure, reads the hub's answers as plain data (the `Read*` types, which the generated model satisfies) and says no word: the caller's words are an argument (`SceneWords`, `VersionWords`), so that the host and each plugin say their own. They return the kit's data
 // types, which this entry names and does not import at run time (the kit carries a stylesheet, and `scripts/check-ui-v2.ts` fails a script of this entry that imports it): the kit's functions that they call are an argument too (`GraphKit`: its `parseInstant`, `justBefore` and

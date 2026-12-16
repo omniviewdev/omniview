@@ -1,9 +1,9 @@
-import { BarList, LinkProvider, type BarListRow, type LinkTarget } from '@omniviewdev/kit';
+import { BarList, LinkProvider, type BarListRow, type PageLinkTarget } from '@omniviewdev/kit';
 import styles from './BarList.examples.module.css';
 
 // A link that goes nowhere: the example is about how a row holds it.
 const handler = {
-  hrefOf: (target: LinkTarget) => `#/${target.page}/${target.params?.id ?? ''}`,
+  hrefOf: (target: PageLinkTarget) => `#/${target.page}/${target.params?.id ?? ''}`,
   onOpen: () => undefined,
 };
 

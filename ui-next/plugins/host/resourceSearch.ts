@@ -315,7 +315,8 @@ export function detailRoute(plugins: PluginSource, owner: PluginEntry | undefine
   }
 
   try {
-    const target = resourceTarget(address);
+    // Plugin data, read as such: the mapping answers a page of this plugin, and anything else (a target that names a resource, a page and more) is refused below.
+    const target: unknown = resourceTarget(address);
     if (!isPlainObject(target) || Object.keys(target).some((name) => name !== 'page' && name !== 'params') ||
         (target.params !== undefined && !isPlainObject(target.params))) {
       return undefined;

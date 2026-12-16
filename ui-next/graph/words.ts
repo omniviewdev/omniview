@@ -567,6 +567,9 @@ export const STATUS_LINE = {
   },
 } as const;
 
+/** What the mark of a reference says when no page of the window shows the resource it names: the reference stays and opens nothing. */
+export const NO_PAGE = 'No page';
+
 export const INSPECTOR = {
   empty: { icon: 'target', title: 'Nothing selected' },
   kind: 'Kind',
@@ -927,8 +930,6 @@ export const CELL = {
   resource: (kind: string, name: string): string => `${kind} ${name}`,
   /** Where a resource is, after its name: the values of its scope, in brackets, which the cell of a resource and a sentence that holds two say alike. */
   place: (place: string): string => `(${place})`,
-  /** What the cell of a resource says after its name, muted: its kind, and where it is. */
-  kindAt: (kind: string, place: string): string => (place === '' ? kind : `${kind} (${place})`),
   /** What the tip of the cell of a resource says: the token the history names its kind by, which a statement names it with. The rest of its address is in the cell. */
   kindToken: (token: string): string => `Kind: ${token}`,
   /**

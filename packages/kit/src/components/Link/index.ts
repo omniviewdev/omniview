@@ -1,2 +1,2 @@
 export { Link, LinkProvider } from './Link';
-export type { LinkActivation, LinkHandler, LinkProps, LinkProviderProps, LinkTarget } from './Link';
+export type { LinkActivation, LinkedAddress, LinkedResource, LinkHandler, LinkProps, LinkProviderProps, LinkTarget, PageLinkTarget, ResourceLinkHandler, ResourceLinkTarget } from './Link';

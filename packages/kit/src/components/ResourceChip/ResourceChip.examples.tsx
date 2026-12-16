@@ -11,11 +11,11 @@ import {
   type DataTableColumn,
   type IconName,
   type LinkHandler,
-  type LinkTarget,
+  type PageLinkTarget,
 } from '@omniviewdev/kit';
 import styles from './ResourceChip.examples.module.css';
 
-const hrefOf = (target: LinkTarget) => {
+const hrefOf = (target: PageLinkTarget) => {
   const params = Object.entries<string>(target.params ?? {}).map(([key, value]) => `${key}=${value}`);
   return `#/${target.page}${params.length === 0 ? '' : `?${params.join('&')}`}`;
 };

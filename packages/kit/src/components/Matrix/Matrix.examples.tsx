@@ -1,8 +1,8 @@
-import { Checkbox, LinkProvider, Matrix, SegmentedControl, type LinkHandler, type LinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
+import { Checkbox, LinkProvider, Matrix, SegmentedControl, type LinkHandler, type PageLinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './Matrix.examples.module.css';
 
-const hrefOf = (target: LinkTarget) => `#/${target.page}/${target.params?.name ?? ''}`;
+const hrefOf = (target: PageLinkTarget) => `#/${target.page}/${target.params?.name ?? ''}`;
 
 // A handler that goes nowhere: the examples are about the look of the matrix.
 const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };

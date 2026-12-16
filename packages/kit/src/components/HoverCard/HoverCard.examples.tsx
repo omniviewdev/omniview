@@ -14,12 +14,12 @@ import {
   useHoverCard,
   type HoverCardContent,
   type LinkHandler,
-  type LinkTarget,
+  type PageLinkTarget,
 } from '@omniviewdev/kit';
 
 // The parts page draws every example at once. This example supplies its one hover host, with legacy session keys and a local preview.
 
-const hrefOf = (target: LinkTarget) => `#/${target.page}?name=${target.params?.name ?? ''}`;
+const hrefOf = (target: PageLinkTarget) => `#/${target.page}?name=${target.params?.name ?? ''}`;
 // The links of the cards go nowhere: the example is about the card, not the destination.
 const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
 

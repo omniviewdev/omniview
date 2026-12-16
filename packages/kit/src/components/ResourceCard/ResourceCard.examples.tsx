@@ -11,7 +11,7 @@ import {
   menuTrigger,
   useMenu,
   type LinkHandler,
-  type LinkTarget,
+  type PageLinkTarget,
   type ResourceCardMetric,
 } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
@@ -24,12 +24,12 @@ const METRICS: readonly ResourceCardMetric[] = [
   { label: 'Version', value: '1.31.2' },
 ];
 
-const hrefOf = (target: LinkTarget) => `#/${target.page}/${target.params?.id ?? ''}`;
+const hrefOf = (target: PageLinkTarget) => `#/${target.page}/${target.params?.id ?? ''}`;
 
 // A handler that goes nowhere: the examples are about the look of the card.
 const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
 
-const TARGET: LinkTarget = { page: 'connection', params: { id: 'connection-a' } };
+const TARGET: PageLinkTarget = { page: 'connection', params: { id: 'connection-a' } };
 
 function Frame({ children, narrow = false }: { readonly children: ReactNode; readonly narrow?: boolean }) {
   return <div className={narrow ? styles.narrow : styles.frame}>{children}</div>;

@@ -7,11 +7,11 @@ import {
   type DataTableColumn,
   type IdentityMark,
   type LinkHandler,
-  type LinkTarget,
+  type PageLinkTarget,
 } from '@omniviewdev/kit';
 import styles from './IdentityCell.examples.module.css';
 
-const hrefOf = (target: LinkTarget) => {
+const hrefOf = (target: PageLinkTarget) => {
   const params = Object.entries<string>(target.params ?? {}).map(([key, value]) => `${key}=${value}`);
   return `#/${target.page}${params.length === 0 ? '' : `?${params.join('&')}`}`;
 };
@@ -19,7 +19,7 @@ const hrefOf = (target: LinkTarget) => {
 // A handler that goes nowhere: the examples are about the look of the cell.
 const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
 
-const TARGET: LinkTarget = { page: 'connections', params: { name: 'connection-a' } };
+const TARGET: PageLinkTarget = { page: 'connections', params: { name: 'connection-a' } };
 const PINNED: readonly IdentityMark[] = [{ icon: 'pin', label: 'Pinned' }];
 
 /** Just a name, on one line. */

@@ -2,8 +2,43 @@ import { createContext, useContext, useEffect, useRef, type MouseEvent, type Poi
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import styles from './Link.module.css';
 
-/** Where a link goes, in the host's words: one of the pages of the plugin the link is in, and that page's parameters. The kit never reads either: it hands them to the provider. */
-export type LinkTarget = { readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined };
+/** A page of the plugin the link is in, in the host's words: one of its pages, and that page's parameters. */
+export type PageLinkTarget = { readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined };
+
+/**
+ * The address of a resource as a link names it: what tells the resource apart inside its connection, and no authority. The host issues an authority for each start of a connection, so an authority that a link kept would be refused by the next one, and
+ * nothing a link opens reads with one. The runtime's `ResourceAddress` satisfies it.
+ */
+export type LinkedAddress = {
+  readonly provider: string;
+  readonly type: string;
+  readonly scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>;
+  readonly id: string;
+};
+
+/**
+ * A resource of any plugin, as a link names it: the host finds the page that shows it (the plugin's own mapping of an address to its page) and opens that. It is the shape of the SDK's `Subject`: the connection the resource is reached through, its reference, and
+ * optionally one part of it. The runtime's `ResourceReference` satisfies `reference`.
+ */
+export type LinkedResource = {
+  /** The plugin that serves the resource: its page is the one that opens. */
+  readonly plugin: string;
+  /** The connection the resource is in, which the opened page is read in. */
+  readonly connection: string;
+  /** Which resource. The incarnation says which object of the name it was when the link was made; no page reads it yet. */
+  readonly reference: { readonly address: LinkedAddress; readonly incarnation?: string | undefined };
+  /** One part of the resource that has no address of its own (a column of a table, say). The page of the whole resource opens, and the part says what is meant by it: no page narrows to a part yet. */
+  readonly part?: { readonly kind: string; readonly name: string } | undefined;
+};
+
+/** A resource of any plugin, for the host to find the page that shows it. */
+export type ResourceLinkTarget = { readonly resource: LinkedResource };
+
+/**
+ * Where a link goes: one of the pages of the plugin the link is in (`page`, `params`), or a resource of any plugin (`resource`). The kit reads neither: it hands the one to the provider's page handler and the other to its `resources` handler.
+ * A plugin's own mapping of a record to a page is a page target; a reference to a resource that may be in another plugin is a resource target.
+ */
+export type LinkTarget = PageLinkTarget | ResourceLinkTarget;
 
 /** What the person did, as the facts of the event: the host maps them to where the destination opens. Structurally a `ModifierEvent` of the shell. */
 export type LinkActivation = {
@@ -15,16 +50,26 @@ export type LinkActivation = {
   readonly altKey: boolean;
 };
 
+/** How a host opens a resource that a link names (`ResourceLinkTarget`). Each call finds the page that shows the resource from what the host has admitted, and reads nothing of the resource. */
+export type ResourceLinkHandler = {
+  /** The address of the page that shows the resource: the link's `href`. `undefined` when the host has no page that shows it: the link is then not drawn as one, and a part that says so (`ResourceRef`) marks it. */
+  readonly hrefOf: (resource: LinkedResource) => string | undefined;
+  /** The link was chosen: the modifiers say where the page opens, as they do for a page target. */
+  readonly onOpen: (resource: LinkedResource, activation: LinkActivation) => void;
+};
+
 export type LinkHandler = {
   /** The address a target stands for: the link's `href` (a real anchor: the platform shows it, "Copy Link" copies it). */
-  readonly hrefOf: (target: LinkTarget) => string;
+  readonly hrefOf: (target: PageLinkTarget) => string;
   /** The link was chosen: a click (the modifiers say how), a middle click, Enter on the focused link. */
-  readonly onOpen: (target: LinkTarget, activation: LinkActivation) => void;
+  readonly onOpen: (target: PageLinkTarget, activation: LinkActivation) => void;
+  /** How a resource is opened. Absent: a link to a resource is drawn as plain text, because this host has no page to take it to. */
+  readonly resources?: ResourceLinkHandler | undefined;
   /**
    * Pointer intent starts when a mouse or pen moves over the link without a button held. Entry alone (such as a row scrolling under a stationary pointer) does not start it. Leaving, pressing, or opening the context menu ends pointer intent.
    * Focus starts a separate intent that ends on blur. Unmounting the link or hiding its tab ends both, with `off` sent for the same target and to the same handler as `on`. The host decides how long each intent must last before acting.
    */
-  readonly onIntent?: ((target: LinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
+  readonly onIntent?: ((target: PageLinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
 };
 
 const LinkContext = createContext<LinkHandler | null>(null);
@@ -90,7 +135,7 @@ function activationOf(event: MouseEvent<HTMLAnchorElement>): LinkActivation {
 
 type IntentHow = 'pointer' | 'focus';
 /** What a link told its handler it is about to open, and to which handler: the `off` that ends it names the same. */
-type Told = { readonly handler: LinkHandler; readonly to: LinkTarget };
+type Told = { readonly handler: LinkHandler; readonly to: PageLinkTarget };
 type ToldBy = Record<IntentHow, Told | null> & { pointerId: number | null; x: number; y: number };
 
 /** Says `off` for the intent that began in the way `how` (if one did and has not ended), to the handler it began with. */
@@ -104,11 +149,48 @@ function endIntent(told: ToldBy, how: IntentHow): void {
   held?.handler.onIntent?.(held.to, 'off', how);
 }
 
+/** What choosing a link does, once the host has said where it goes: its address, and the opening. */
+type Opening = { readonly href: string; readonly open: (activation: LinkActivation) => void };
+
+/** Where the host takes a target, or `undefined` for a resource that it has no page for (or no way to open: a host without `resources`). A page target always goes somewhere. */
+function openingOf(handler: LinkHandler, to: LinkTarget): Opening | undefined {
+  if ('page' in to) {
+    return {
+      href: handler.hrefOf(to),
+      open: (activation) => {
+        handler.onOpen(to, activation);
+      },
+    };
+  }
+
+  const { resources } = handler;
+  const href = resources?.hrefOf(to.resource);
+  if (resources === undefined || href === undefined) {
+    return undefined;
+  }
+
+  return {
+    href,
+    open: (activation) => {
+      resources.onOpen(to.resource, activation);
+    },
+  };
+}
+
+/**
+ * Whether choosing `to` opens anything: a page target does, and a resource target does when the host has a page that shows the resource. Kit-internal (not exported from the package): a part that says a resource has no page (`ResourceRef`) asks it, so
+ * the mark and the link agree.
+ */
+export function useOpens(to: LinkTarget | undefined): boolean {
+  const handler = useContext(LinkContext);
+  return to !== undefined && handler !== null && openingOf(handler, to) !== undefined;
+}
+
 /**
  * A link to a destination in the host: a native anchor, so the platform shows its address and offers "Copy Link", and Enter on it is a
  * click. A left click (modified or not) and a middle click are the host's to open: the link reports what the person did through the
  * provider's `onOpen` and stops the platform's own navigation, once per activation. A right click is left to the platform's menu. A click that
- * something else already took is not the link's. It needs a `LinkProvider` above it. Props are closed: no `className`, no `style`, no
+ * something else already took is not the link's. It needs a `LinkProvider` above it. A link to a resource that the host has no page for is its text and no anchor. Props are closed: no `className`, no `style`, no
  * `title`; `data-*` passes through.
  * @category Navigation
  * @icon external-link
@@ -129,13 +211,18 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     throw new TypeError('Link needs a LinkProvider');
   }
 
+  const opening = openingOf(handler, to);
+  if (opening === undefined) {
+    return <>{children}</>;
+  }
+
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.defaultPrevented || event.button !== 0) {
       return;
     }
 
     event.preventDefault();
-    handler.onOpen(to, activationOf(event));
+    opening.open(activationOf(event));
   };
 
   // The middle button fires auxclick, not click: it opens in the background, and the platform's own new tab is not wanted.
@@ -145,7 +232,7 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     }
 
     event.preventDefault();
-    handler.onOpen(to, activationOf(event));
+    opening.open(activationOf(event));
   };
 
   // No autoscroll cursor on a middle press.
@@ -155,11 +242,13 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     }
   };
 
+  // Pointer intent is the host's to act on (a warm-up of the page a link opens): a page target has it, and a resource target does not, since the page that shows it is the host's to find only when it is chosen.
   const { onIntent } = handler;
+  const intended = 'page' in to ? to : undefined;
   const begin = (how: IntentHow) => {
-    if (onIntent !== undefined && told.current[how] === null) {
-      told.current[how] = { handler, to };
-      onIntent(to, 'on', how);
+    if (onIntent !== undefined && intended !== undefined && told.current[how] === null) {
+      told.current[how] = { handler, to: intended };
+      onIntent(intended, 'on', how);
     }
   };
 
@@ -209,15 +298,15 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     <a
       {...dataAttributes(rest)}
       className={styles.root}
-      href={handler.hrefOf(to)}
+      href={opening.href}
       data-ov-part="link"
       aria-label={label}
       data-ov-mono={mono === true ? 'true' : undefined}
       onClick={onClick}
       onAuxClick={onAuxClick}
       onMouseDown={onMouseDown}
-      onPointerEnter={onIntent === undefined ? undefined : onPointerEnter}
-      onPointerMove={onIntent === undefined ? undefined : onPointerMove}
+      onPointerEnter={onIntent === undefined || intended === undefined ? undefined : onPointerEnter}
+      onPointerMove={onIntent === undefined || intended === undefined ? undefined : onPointerMove}
       onPointerLeave={endPointerIntent}
       onPointerDown={endPointerIntent}
       onContextMenu={endPointerIntent}

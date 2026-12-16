@@ -1,10 +1,10 @@
-import { Button, Icon, KindTile, Link, LinkProvider, TabTooltip, type LinkHandler, type LinkTarget } from '@omniviewdev/kit';
+import { Button, Icon, KindTile, Link, LinkProvider, TabTooltip, type LinkHandler, type PageLinkTarget } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import styles from './TabTooltip.examples.module.css';
 
 // The tab's tooltip is the body of the window's one hover card; the parts page has that host already, so each example draws the body on a surface like the card's.
 
-const QUIET: LinkHandler = { hrefOf: (target: LinkTarget) => `#/${target.page}`, onOpen: () => undefined };
+const QUIET: LinkHandler = { hrefOf: (target: PageLinkTarget) => `#/${target.page}`, onOpen: () => undefined };
 
 function Card({ children }: { readonly children: ReactNode }) {
   return <div className={styles.card}>{children}</div>;

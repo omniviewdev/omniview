@@ -7,6 +7,9 @@ export { QueryLeaseObserver } from './resource/v2/query-observer';
 export type { ObserverAction, ObserverSnapshot } from './resource/v2/query-observer';
 // The key of an address, the bytes Go writes for it, and the address a key names: the one key function of a window (`HostRecord.addressKey` and a hub `Resource.addressKey` are the same bytes).
 export { addressKey, addressOfKey } from './resource/v2/addressKey';
+// Opening the page that shows a resource: `openResource` asks the window, and the window says how it opens one with `provideResourceOpener` (the host calls it once, when it has its plugins and its tabs).
+export { openResource, provideResourceOpener } from './ui/openResource';
+export type { OpenedResource, ResourceOpener } from './ui/openResource';
 export * as GraphQueryClient from './resource/v2/graph-query-client';
 export * as GraphHistoryAdminClient from './resource/v2/graph-history-admin-client';
 export { withCurrentAuthority } from './resource/v2/graph-history-authority';

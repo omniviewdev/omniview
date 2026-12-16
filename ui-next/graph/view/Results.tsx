@@ -1,11 +1,12 @@
-import { Badge, DataTable, Link, MissingValue, Text, tip, type ColumnChooserColumn, type DataTableColumn, type DataTableLayout, type DataTableSort } from '@omniviewdev/kit';
+import { Badge, DataTable, MissingValue, ResourceRef, Text, tip, type ColumnChooserColumn, type DataTableColumn, type DataTableLayout, type DataTableSort } from '@omniviewdev/kit';
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useMemo, useState } from 'react';
 import type { Cell, Envelope, Column, EnvelopeEnd } from '../core/envelope';
 import { cellText, isNumeric, linkOf, placeOf, rangeMarkOf, rowsOf, sentenceOf, sortKeyOf, tipOf, type LinkContext, type Reading, type ResultRow } from '../core/results';
 import type { Sent } from '../core/statement';
-import { CELL, STATEMENT } from '../words';
+import { CELL, NO_PAGE, STATEMENT } from '../words';
 
-// The rows of an answer to a statement, as a table whose columns are the answer's. A cell says what it holds in its own way: a resource is a link to it (the Explore view, at the instant the answer is as of), a label recorded by name only is a lock, a value that is not
+// The rows of an answer to a statement, as a table whose columns are the answer's. A cell says what it holds in its own way: a resource is a reference to it (its mark, its kind and its name) and a link to the page that shows it when the answer was read now, or to the Explore view at the instant the answer is as of (`linkOf`), a label recorded by name only is a lock, a value that is not
 // there is the dash that is named for what is missing, and a value this version cannot show is a dotted circle. Each glyph is named, and a tip is a name: the one tip of a cell is the kind token of a resource, the word a statement says it by. Nothing is drawn as empty that is not.
 
 /** A resource at an end of a relationship, as the sentence names it: its kind and its name, and where it is, muted. */
@@ -58,18 +59,18 @@ function CellView({ cell, type, read, link }: CellProps) {
 
   if (cell.tag === 'node') {
     const target = linkOf(cell.node, link);
+    const place = placeOf(cell.node.scope);
     return (
       <Text as="span" {...tip(tipOf(cell))}>
-        {target === undefined ? (
-          cell.node.name
-        ) : (
-          <Link to={target} label={cellText(cell, read)}>
-            {cell.node.name}
-          </Link>
-        )}{' '}
-        <Text as="span" tone="muted">
-          {CELL.kindAt(read.kindName(cell.node.kind), placeOf(cell.node.scope))}
-        </Text>
+        <ResourceRef kind={read.kindName(cell.node.kind)} name={cell.node.name} type={link.provider === '' ? undefined : typeVisualKey(link.provider, cell.node.kind)} target={target} unavailable={NO_PAGE} />
+        {place === '' ? null : (
+          <>
+            {' '}
+            <Text as="span" tone="muted">
+              {CELL.place(place)}
+            </Text>
+          </>
+        )}
         <RangeMark cell={cell} read={read} />
       </Text>
     );

@@ -1,9 +1,9 @@
-import { Icon, IconButton, Link, LinkProvider, ListRows, Status, type LinkTarget } from '@omniviewdev/kit';
+import { Icon, IconButton, Link, LinkProvider, ListRows, Status, type PageLinkTarget } from '@omniviewdev/kit';
 import styles from './ListRows.examples.module.css';
 
 // A link that goes nowhere: the example is about how a row holds it.
 const handler = {
-  hrefOf: (target: LinkTarget) => `#/${target.page}`,
+  hrefOf: (target: PageLinkTarget) => `#/${target.page}`,
   onOpen: () => undefined,
 };
 

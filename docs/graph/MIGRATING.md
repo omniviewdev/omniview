@@ -747,3 +747,28 @@ Nothing is removed. A window reads what it read, and what it reads that is new i
 - **Depth.** `NodeChange.depth` and `EdgeChange.depth`, in the answer of every read that holds them: changes, diffs and the delta of a watch (`testdata/watchDelta.json` holds `"depth": 0` in each entry, a feed having no root). The runtime's
   `GraphHistoryNodeChange`, `GraphHistoryEdgeChange` and `GraphWatchEdgeChange` gain an optional `depth`.
 - **Limits.** `MaxFindLabels`, `MaxPathHops` and `DefaultExplainHops`, in `limits.go`.
+
+## `openResource`, the resource link target and `ResourceRef` (G9 PR 2)
+
+A resource of any plugin opens its page from anywhere: a Relationships row, a Graph inspector row, a statement result row, and code that has no link to put it behind. Additive, with two type changes the Kubernetes plugin sees when it re-vendors.
+
+### Added
+
+| Piece | What it is |
+| --- | --- |
+| kit `LinkTarget` | `PageLinkTarget \| ResourceLinkTarget`. `PageLinkTarget` is the old `{ page, params? }`; `ResourceLinkTarget` is `{ resource: LinkedResource }` |
+| kit `LinkedResource` | `{ plugin, connection, reference: { address, incarnation? }, part? }`: the shape of the SDK's `Subject`. `address` is `provider`, `type`, `scope`, `id` and has **no authority**: the host issues a new one at each start, so a link that kept one would be refused by the next, and nothing a link opens reads with one. The runtime's `ResourceReference` satisfies it |
+| kit `LinkHandler.resources` | `ResourceLinkHandler { hrefOf(resource): string \| undefined, onOpen(resource, activation) }`. Absent, or `hrefOf` answering `undefined`: a link to a resource is its text and no anchor |
+| kit `ResourceRef` | The mark of the plugin's kind of thing (`ResourceGlyph`), the kind in words and the name, as a link when the host has a page for it. States: `stub` (the mark and the kind, no name, no link), `removed` (name struck), `unavailable` (no page: a mark with the caller's words, not a link). The host's answer decides `unavailable` when the caller gives a target |
+| runtime `openResource(resource, activation?)` | In `@omniviewdev/runtime/api` and `ui/v2` (MINOR). Opens the page that shows the resource, in the tab the activation chooses, and answers `opened` or `unavailable`. It reads nothing. The window says how with `provideResourceOpener` (`api` only); a contributor's copy of `ui/v2` has no `openResource` |
+
+The page is the one the plugin's own mapping of an address to its page names (`palette.resourceTarget`), from the contributions the window has admitted (`ui-next/plugins/host/resources.ts`, which the palette's `detailRoute` serves too): one resolver. A plugin that is not loaded, a kind with no page, and a mapping that names a page that shows no resource open nothing.
+
+### Changed
+
+- **`LinkTarget` is a union.** Code that reads `target.page` or `target.params` from a `LinkTarget` narrows first (`'page' in target`), or types the handler's parameter `PageLinkTarget`, which is what `LinkHandler.hrefOf`, `onOpen` and `onIntent` take. Every handler in the kit and the host moved. A link to a resource sends no pointer intent.
+- **`palette.resourceTarget` returns a `PageLinkTarget`** (`pages-v1`). It returned the old `LinkTarget`, which was the same shape: the contract is unchanged, and a mapping that answers a resource target is a type error and is refused at run time.
+- **Relationships rows** are `ResourceRef`s. A row of another plugin opens that plugin's page (it was plain text until now); a row whose kind no page shows says so by a mark. The row's kind is drawn by the reference and so left out of its second line; marks after the name are Tab stops of their own.
+- **Graph inspector relations** were `ResourceChip`s that went nowhere. They are `ResourceRef`s: a live resource opens its page, a removed or replaced one is struck.
+- **Statement rows.** An answer read now names resources that exist now: the node cell links to the page that shows the resource, named by provider, kind, scope and name, with no authority. The history records none, and the opener needs none. An answer as of an earlier instant still opens the Explore view at that instant: its route holds the resource as an address key, which needs an authority, so `RECORDED_AUTHORITY` stays for that route alone (the reads of the page ask the plugin for the current one, as before). The hub supplies nothing new.
+- **The `ref` cell.** `RefCell.to` is a `LinkTarget`, so a typed cell may hold a resource target. `admitCell` still admits a page target only: a cell that a plugin sends is data across a boundary, and the plugins' own link mappers are L7's.

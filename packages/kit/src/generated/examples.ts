@@ -81,6 +81,7 @@ import * as readoutModule from '../components/Readout/Readout.examples';
 import * as resourceCardModule from '../components/ResourceCard/ResourceCard.examples';
 import * as resourceChipModule from '../components/ResourceChip/ResourceChip.examples';
 import * as resourceGlyphModule from '../components/ResourceGlyph/ResourceGlyph.examples';
+import * as resourceRefModule from '../components/ResourceRef/ResourceRef.examples';
 import * as richSelectModule from '../components/RichSelect/RichSelect.examples';
 import * as rovingGroupModule from '../components/RovingGroup/RovingGroup.examples';
 import * as scopePickerModule from '../components/ScopePicker/ScopePicker.examples';
@@ -201,6 +202,7 @@ export const partExamples = {
   ResourceCard: resourceCardModule,
   ResourceChip: resourceChipModule,
   ResourceGlyph: resourceGlyphModule,
+  ResourceRef: resourceRefModule,
   RichSelect: richSelectModule,
   RovingGroup: rovingGroupModule,
   ScopePicker: scopePickerModule,
