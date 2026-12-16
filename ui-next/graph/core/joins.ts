@@ -1,6 +1,6 @@
 import type { GraphStatementResult } from '@omniviewdev/runtime/models';
 import type { Envelope } from './envelope';
-import { answerOf, LIST_ROWS } from './statement';
+import { answerOf, LIST_ROWS, moreRowsOf } from './statement';
 
 // How the kinds of a connection are joined, as the history says it of what it holds: the relationship and the kind at each end, which way the relationship reads, with how many of it there are. The map of the kinds is made of it, and so are the examples of the
 // Query view, because a statement that starts from a kind that has no relationship of the one it asks for reads nothing, and the history reads a statement from at most a hundred resources of the kind it starts from, so it matters which end of a join it starts
@@ -35,14 +35,15 @@ export function joinsOf(envelope: Envelope): readonly Join[] | undefined {
   return joins;
 }
 
-/** What the history answered of how the kinds are joined: the rows, and whether it stopped looking (`scan`) before it knew which way some of the relationships read. */
-export type JoinsRead = { readonly joins: readonly Join[]; readonly cut: boolean };
+/** What the history answered of how the kinds are joined: the rows, whether it stopped looking (`scan`) before it knew which way some of the relationships read, and whether the rows it was asked for are all that cut the list (`rowsCut`): more of them are there. */
+export type JoinsRead = { readonly joins: readonly Join[]; readonly cut: boolean; readonly rowsCut: boolean };
 
-/** What the history answered, or `undefined` when it refused the statement, did not answer it, or answered in a form the page does not read: how the kinds are joined is then not known, which is not the same as none. */
-export function readJoins(result: GraphStatementResult): JoinsRead | undefined {
-  const view = answerOf(result, { text: JOINS_STATEMENT, at: '', rows: LIST_ROWS }, 0);
+/** What the history answered to a read of `asked` rows, or `undefined` when it refused the statement, did not answer it, or answered in a form the page does not read: how the kinds are joined is then not known, which is not the same as none. */
+export function readJoins(result: GraphStatementResult, asked: number = LIST_ROWS): JoinsRead | undefined {
+  const sent = { text: JOINS_STATEMENT, at: '', rows: asked };
+  const view = answerOf(result, sent, 0);
   const joins = view.kind === 'ready' ? joinsOf(view.envelope) : undefined;
-  return view.kind === 'ready' && joins !== undefined ? { joins, cut: view.envelope.meta.cut.includes('scan') } : undefined;
+  return view.kind === 'ready' && joins !== undefined ? { joins, cut: view.envelope.meta.cut.includes('scan'), rowsCut: moreRowsOf(view, sent, undefined) !== undefined } : undefined;
 }
 
 /** A relationship between two kinds, whichever sense its relationships are stored in: the rows of the pair, and how many there are in all, which is a lower bound when the count of any row is. */

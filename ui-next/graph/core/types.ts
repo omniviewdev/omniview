@@ -317,8 +317,10 @@ export type QueryState = {
   readonly markers: readonly CodeEditorMarker[];
   /** The text in the editor is not the text of the last run. */
   readonly changed: boolean;
-  /** How many rows a run is asked for now: the person's page size. The answer shown was asked for the rows in `sent`. */
+  /** The person's page size within the caller's budget. The answer shown was asked for the rows in `sent`. */
   readonly rows: number;
+  /** The row limit the host last answered for this caller, unknown until the first budget arrives. */
+  readonly rowLimit: number | undefined;
   /** The shown answer is being read again with another page size (Load more, or the size chosen): it stays where it is, with its scroll, until the new one comes. */
   readonly again: boolean;
   /** The time a run now reads as of; empty for now. */

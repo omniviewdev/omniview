@@ -60,50 +60,6 @@
           },
           "type": "owns",
           "valid_from": "2023-11-14T22:13:20.000005Z"
-        },
-        {
-          "dst": "n1",
-          "dst_ref": {
-            "connection": "c1",
-            "kind": "nodes",
-            "scope": "",
-            "name": "node-1"
-          },
-          "id": "e2",
-          "inverse": false,
-          "label": "",
-          "sense": "forward",
-          "src": "n3",
-          "src_ref": {
-            "connection": "c1",
-            "kind": "pods",
-            "scope": "namespace=default",
-            "name": "web-1"
-          },
-          "type": "runs_on",
-          "valid_from": "2023-11-14T22:13:20.000005Z"
-        },
-        {
-          "dst": "n2",
-          "dst_ref": {
-            "connection": "c1",
-            "kind": "replicasets",
-            "scope": "namespace=default",
-            "name": "rs-1"
-          },
-          "id": "e3",
-          "inverse": true,
-          "label": "",
-          "sense": "inverse",
-          "src": "n3",
-          "src_ref": {
-            "connection": "c1",
-            "kind": "pods",
-            "scope": "namespace=default",
-            "name": "web-1"
-          },
-          "type": "owns",
-          "valid_from": "2023-11-14T22:13:20.000005Z"
         }
       ],
       "nodes": [
@@ -148,27 +104,13 @@
           },
           "valid_from": "2023-11-14T22:13:20.000003Z",
           "withheld_labels": []
-        },
-        {
-          "id": "n3",
-          "labels": {
-            "rev": "1"
-          },
-          "ref": {
-            "connection": "c1",
-            "kind": "pods",
-            "scope": "namespace=default",
-            "name": "web-1"
-          },
-          "valid_from": "2023-11-14T22:13:20.000005Z",
-          "withheld_labels": []
         }
       ]
     },
     "meta": {
       "as_of": "2023-11-14T22:13:25.000013Z",
       "budgets": {
-        "max_rows": 1000
+        "max_rows": 100
       },
       "complete": true,
       "limit_reached": false,
@@ -201,33 +143,24 @@
         {
           "string": "rs-1"
         }
-      ],
-      [
-        {
-          "string": "web-1"
-        },
-        {
-          "edge": 2
-        },
-        {
-          "string": "node-1"
-        }
-      ],
-      [
-        {
-          "string": "web-1"
-        },
-        {
-          "edge": 3
-        },
-        {
-          "string": "rs-1"
-        }
       ]
     ],
     "version": 2
   },
   "diagnostic": null,
+  "cost": {
+    "rounds": 2,
+    "operations": 2,
+    "anchors": 1,
+    "rows": 100
+  },
+  "budget": {
+    "unbounded": true,
+    "rounds": 0,
+    "operations": 0,
+    "anchors": 0,
+    "rows": 0
+  },
   "settled": "1700000004000011",
   "skipped": []
 }

@@ -97,13 +97,18 @@ func TestEveryReadComputesTheReachBeforeItAsksTheHistory(t *testing.T) {
 
 				err := calls(f)[name]()
 
-				if name == "info" {
+				reaches := 1
+				switch {
+				case name == "info":
 					require.NoError(t, err, "Info answers for a connection that reaches nothing")
-				} else {
+				case name == "statement" && refusesStatements(f.principal):
+					assert.Equal(t, "FORBIDDEN", codeOf(err), "a kind of caller that runs no statement is refused before its reach is read")
+					reaches = 0
+				default:
 					assert.Equal(t, "UNAVAILABLE", codeOf(err))
 				}
 				assert.Zero(t, f.reader.readCount(), "the history is asked nothing of a caller that reaches nothing")
-				assert.Equal(t, 1, f.reaches)
+				assert.Equal(t, reaches, f.reaches)
 			})
 		}
 	}
@@ -334,10 +339,8 @@ func requireNoHandle(t *testing.T, shown map[string]string, handles []string) {
 	}
 }
 
-// The rows of a statement are values the history computed, and a cell of one that is a handle is a handle that a window would be shown: the hub shows none. The language names no
-// environment, so a history that keeps to the seam returns no handle in a row, and one that does has leaked it: the call fails as an answer that cannot be shown, whichever environment
-// of the history the handle is of, and what the window is told holds neither.
-func TestAStatementWhoseRowHoldsTheHandleOfAnEnvironmentFailsTheCall(t *testing.T) {
+// A string that matches a handle outside the call's reach is just text. Refusing it would disclose that environment.
+func TestAStatementRefusesOnlyTheHandlesOfEnvironmentsInReach(t *testing.T) {
 	for name, handleOf := range map[string]func(*fixture) graphhistory.Environment{
 		"the environment of the call":        func(f *fixture) graphhistory.Environment { return f.env },
 		"another environment of the history": func(f *fixture) graphhistory.Environment { return f.other },
@@ -355,7 +358,12 @@ func TestAStatementWhoseRowHoldsTheHandleOfAnEnvironmentFailsTheCall(t *testing.
 
 			result, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
 
-			require.Error(t, err, "a handle in a row is a history that leaked it, and is never answered")
+			if handle == f.other {
+				require.NoError(t, err)
+				assert.Contains(t, string(result.Envelope), string(handle))
+				return
+			}
+			require.Error(t, err, "a handle in reach is never answered")
 			assert.Equal(t, "INTERNAL", codeOf(err))
 			assert.Contains(t, err.Error(), "Graph history returned an answer that cannot be shown.")
 			assert.Nil(t, result.Envelope)

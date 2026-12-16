@@ -49,6 +49,8 @@ import type {
   GraphSense,
   GraphSkipReason,
   GraphSkipped,
+  GraphStatementBudget,
+  GraphStatementCost,
   GraphStatementResult,
   GraphStub,
   GraphTarget,
@@ -185,7 +187,9 @@ describe('what the model says of the hub’s answers', () => {
 
   // A statement answers a result or a diagnostic and never both, and the model says which by a `null` where the class has a member of each: so what is common to both of its forms is what is checked of it, and its diagnostic is checked on its own.
   it('is what the generated class holds of a statement, for what both of its forms have', () => {
-    agrees<Pick<Hub.StatementResult, 'envelopeVersion' | 'settled' | 'skipped'>, Pick<GraphStatementResult, 'envelopeVersion' | 'settled' | 'skipped'>>();
+    agrees<Pick<Hub.StatementResult, 'envelopeVersion' | 'settled' | 'skipped' | 'cost' | 'budget'>, Pick<GraphStatementResult, 'envelopeVersion' | 'settled' | 'skipped' | 'cost' | 'budget'>>();
+    agrees<Hub.StatementCost, GraphStatementCost>();
+    agrees<Hub.StatementBudget, GraphStatementBudget>();
     expectTypeOf<GraphStatementResult['envelopeVersion']>().toExtend<number>();
   });
 

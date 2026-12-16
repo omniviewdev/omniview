@@ -77,7 +77,7 @@ export const STATEMENT_SIZES = [100, 500, 1_000, 5_000, 10_000] as const;
 /** Where a statement starts: 500 rows, which the table draws at once and the history reads in half the work of the 1 000 the page asked for before. */
 export const STATEMENT_PAGE = 500;
 
-/** The most rows the page asks for in the reads of its own that the examples are made from (how the kinds are joined, which carry which label keys): the host's own default. A statement of the person is asked for `STATEMENT_PAGE` rows, and more when they ask. */
+/** The most rows the page asks for in the reads of its own that the examples are made from (how the kinds are joined, which carry which label keys): the host's own default. A statement of the person is asked for `STATEMENT_PAGE` rows, and more when they ask. Until an answer says that its caller has no budget of the hub's, these reads ask for `STATEMENT_PAGE` too, which a guest may be asked for, and a list that this cut is read again for `LIST_ROWS`, once. */
 export const LIST_ROWS = 1_000;
 
 /** What Load more does for the answer that is shown: it asks for the next step (`available`), or cannot (`maximum`: the answer was cut at the most the host returns). None when it has nothing to do: the answer is whole, or what cut it is not the number of rows. */
@@ -88,7 +88,7 @@ export type More = { readonly kind: 'available'; readonly rows: number } | { rea
  * exist, and asking for more shows them. When another bound cut it (the scan, the nodes, the depth), or a step of the statement stopped at its own limit with fewer rows than it was asked for, or the statement's `LIMIT` is what stopped it, more rows are not what
  * the person needs: narrowing the statement is, and nothing here offers more.
  */
-export function moreRowsOf(view: StatementView, sent: Sent | undefined): More | undefined {
+export function moreRowsOf(view: StatementView, sent: Sent | undefined, rowLimit: number | undefined): More | undefined {
   if (view.kind !== 'ready' || sent === undefined) {
     return undefined;
   }
@@ -99,5 +99,9 @@ export function moreRowsOf(view: StatementView, sent: Sent | undefined): More | 
   }
 
   const next = STATEMENT_SIZES.find((size) => size > sent.rows);
+  if (next !== undefined && rowLimit !== undefined && next > rowLimit) {
+    return undefined;
+  }
+
   return next === undefined ? { kind: 'maximum' } : { kind: 'available', rows: next };
 }

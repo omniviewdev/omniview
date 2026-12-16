@@ -123,14 +123,15 @@ func (s answerSources) Observe(_ context.Context, plugin, connection string) (ac
 func newAnswerRig(t testing.TB, result graphhistory.StatementResult, environments ...graphhistory.Environment) *answerRig {
 	t.Helper()
 	rig := &answerRig{broken: &brokenRules{}, history: &scriptedAnswer{Reader: nil, result: result, environments: environments, capped: nil, refused: nil}}
-	rig.hub, _ = New(Config{
-		Reader: rig.history, Policy: access.New(answerSources{rig: rig}), Admit: func(context.Context, string, access.Location) error { return nil },
-		Gate: openGate{}, Depth: func() int { return 2 }, Report: rig.broken,
-	})
-	scope := invocation.NewScope(invocation.KindWindow)
+	// The window is the person's own, which no budget of the hub bounds: what these tests hold an answer to is the bounds of its request.
+	windows, scope, transport := authenticatedWindow(t)
 	rig.principal = scope.Principal()
+	rig.hub, _ = New(Config{
+		Reader: rig.history, Policy: access.New(answerSources{rig: rig}, access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: rig.principal})),
+		Admit: func(context.Context, string, access.Location) error { return nil }, Gate: openGate{}, Depth: func() int { return 2 }, Report: rig.broken,
+	})
 	var err error
-	rig.ctx, err = invocation.NewBoundary(nil).Admit(scope.Context(context.Background()), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+	rig.ctx, err = invocation.NewBoundary(nil).Admit(scope.Context(transport), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
 	require.NoError(t, err)
 	return rig
 }
@@ -148,7 +149,7 @@ func (r *answerRig) statement(maxRows int) (StatementResult, error) {
 // answerOf is an answer of rows of one column of any kind, and no graph.
 func scriptedStatementOf(rows string, cost int) graphhistory.StatementResult {
 	return graphhistory.StatementResult{
-		EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Cost: graphhistory.StatementCost{Rows: cost}, Settled: "1",
+		EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Cost: graphhistory.StatementCost{Rounds: 1, Operations: 1, Rows: cost}, Settled: "1",
 		Envelope: json.RawMessage(`{"version":1,"columns":[{"name":"n.name","type":"any"}],"rows":` + rows + `,"graph":{"nodes":[],"edges":[]},"meta":{"unobserved":[]}}`),
 	}
 }
@@ -160,6 +161,25 @@ func rowsOf(t *testing.T, result StatementResult) []any {
 	}
 	require.NoError(t, json.Unmarshal(result.Envelope, &envelope))
 	return envelope.Rows
+}
+
+// An alias chosen by the caller cannot tell whether a matching environment exists outside the reach.
+func TestStatementAliasDoesNotRevealHiddenHandles(t *testing.T) {
+	const alias = "hidden_handle"
+	out := scriptedStatementOf("[]", 1)
+	out.Envelope = json.RawMessage(`{"version":1,"columns":[{"name":"` + alias + `","type":"string"}],"rows":[[{"string":"web"}]],"graph":{"nodes":[],"edges":[]},"meta":{}}`)
+	answer := func(rig *answerRig) StatementResult {
+		got, err := rig.hub.Statement(rig.ctx, rig.principal, StatementRequest{Target: clusterTarget("c1"), Text: "MATCH (n) RETURN n.name AS " + alias})
+		require.NoError(t, err)
+		assert.Empty(t, rig.broken.rules)
+		return got
+	}
+	absent := answer(newAnswerRig(t, out, answerOwn))
+	assert.Contains(t, string(absent.Envelope), alias)
+	assert.Equal(t, absent, answer(newAnswerRig(t, out, answerOwn, alias)))
+	capped := newAnswerRig(t, out, answerOwn)
+	capped.history.capped = []graphhistory.Environment{alias}
+	assert.Equal(t, absent, answer(capped))
 }
 
 // The name of a column is held to the same guard as a cell: no column of a history that keeps to the seam is named for an environment.
@@ -236,11 +256,8 @@ func TestTheDiagnosticOfARefusalIsWrittenWithItsCodeAndItsEnd(t *testing.T) {
 	assert.JSONEq(t, `{"message":"m","code":"UNKNOWN_VARIABLE","line":1,"column":11,"endLine":1,"endColumn":17}`, string(encoded))
 }
 
-// A cell of a row that is the handle of an environment the hub knows fails the call. The language names no environment and builds none, so no row of a history that keeps to the
-// seam holds one, and a history that returns one has leaked it: the call is answered as an answer that cannot be shown, the host is told that the history broke a rule, and the
-// words of the refusal hold nothing of the answer. The hub knows the environments of its reach, whichever connection of the call observes them, and the ones the history tells of with
-// a horizon or with a usage.
-func TestARowThatHoldsTheHandleOfAnEnvironmentTheHubKnowsFailsTheCall(t *testing.T) {
+// The handle guard covers every environment in reach. Text matching a handle outside it is indistinguishable from other text.
+func TestStatementCellsAreGuardedOnlyAgainstHandlesInReach(t *testing.T) {
 	knowings := map[string]struct {
 		handle graphhistory.Environment
 		know   func(rig *answerRig)
@@ -272,11 +289,20 @@ func TestARowThatHoldsTheHandleOfAnEnvironmentTheHubKnowsFailsTheCall(t *testing
 			t.Run(knowing+", in "+shape, func(t *testing.T) {
 				handle := string(test.handle)
 				written := strings.NewReplacer("HANDLE", handle, "ESCAPED", strings.ReplaceAll(handle, "-", `\u002d`)).Replace(cell)
-				rig := newAnswerRig(t, scriptedStatementOf(`[[`+written+`],[`+written+`]]`, 2), answerOwn)
+				out := scriptedStatementOf(`[[`+written+`],[`+written+`]]`, 2)
+				rig := newAnswerRig(t, out, answerOwn)
 				test.know(rig)
 
 				result, err := rig.statement(0)
 
+				if test.handle != answerOwn && len(rig.reached) == 0 {
+					require.NoError(t, err)
+					absent, absentErr := newAnswerRig(t, out, answerOwn).statement(0)
+					require.NoError(t, absentErr)
+					assert.Equal(t, absent, result)
+					assert.Empty(t, rig.broken.rules)
+					return
+				}
 				require.Error(t, err)
 				assert.Equal(t, "INTERNAL", resourcev2.ErrorCode(err))
 				assert.Contains(t, err.Error(), "Graph history returned an answer that cannot be shown.")
@@ -388,26 +414,50 @@ func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsNoAnswer(t *testi
 	}
 }
 
+// The provider can report the admitted cost and still exceed it in the envelope. Zero planned rows is a real bound.
+func TestStatementRunCannotDeliverMoreRowsThanPlanned(t *testing.T) {
+	for _, planned := range []int{0, 1, GuestStatementRows} {
+		t.Run(strconv.Itoa(planned), func(t *testing.T) {
+			f := newAgentFixture(t, false)
+			f.hub.reader = &liar{Reader: f.reader, statement: func(query graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
+				if query.Explain {
+					return scriptedStatementOf("[]", planned), nil
+				}
+				return scriptedStatementOf("["+strings.Repeat("[1],", planned)+"[1]]", planned), nil
+			}}
+
+			got, err := f.hub.Statement(f.statementCtx(), f.principal, StatementRequest{Target: f.connection(), Text: podStatement()})
+
+			require.Error(t, err)
+			assert.Equal(t, internalFault, codeOf(err))
+			assert.Equal(t, "Graph history ran a statement for more than its plan said.", messageOf(t, err))
+			assert.Equal(t, StatementResult{}, got)
+			assert.Len(t, f.reporter.broke, 1)
+		})
+	}
+}
+
 func TestTheRowsOfAnAnswerAreHeldToTheBoundOfTheRequestAtTheSmallestInputThatCrossesIt(t *testing.T) {
 	rows := func(n int) string { return "[" + strings.Repeat("[1],", n-1) + "[1]]" }
 	t.Run("one row is the most a request of one row allows", func(t *testing.T) {
 		_, err := newAnswerRig(t, scriptedStatementOf(rows(1), 1), answerOwn).statement(1)
 		require.NoError(t, err)
 	})
-	t.Run("two rows are one more, whatever the plan said of them", func(t *testing.T) {
+	t.Run("two rows are one more than the admitted plan allows", func(t *testing.T) {
 		rig := newAnswerRig(t, scriptedStatementOf(rows(2), 1), answerOwn)
 
 		_, err := rig.statement(1)
 
 		require.Error(t, err)
 		assert.Equal(t, "INTERNAL", codeOf(err))
-		assert.Contains(t, err.Error(), "more than the request allows")
+		assert.Equal(t, "Graph history ran a statement for more than its plan said.", messageOf(t, err))
 		assert.Len(t, rig.broken.rules, 1, "the host is told that the history broke the bound")
 	})
 	t.Run("a request that leaves the rows to the default has a thousand", func(t *testing.T) {
 		_, err := newAnswerRig(t, scriptedStatementOf(rows(DefaultStatementRows), DefaultStatementRows), answerOwn).statement(0)
 		require.NoError(t, err)
-		_, err = newAnswerRig(t, scriptedStatementOf(rows(DefaultStatementRows+1), DefaultStatementRows), answerOwn).statement(0)
+		rig := newAnswerRig(t, scriptedStatementOf(rows(DefaultStatementRows+1), DefaultStatementRows), answerOwn)
+		_, err = rig.hub.Statement(rig.ctx, rig.principal, StatementRequest{Target: clusterTarget("c1"), Text: podStatement(), Explain: true})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "more than the request allows")
 	})
@@ -552,24 +602,29 @@ func TestAStatementAllocatesALittleMoreThanTheReadOfTheHistory(t *testing.T) {
 	const text = "MATCH (s:replicasets)-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name"
 	info, err := reference.Info(ctx)
 	require.NoError(t, err)
+	windows, scope, transport := authenticatedWindow(t)
 	hub, _ := New(Config{
 		Reader: fixedInfo{Reader: reference, info: info},
-		Policy: access.New(&fixture{env: environment, allow: allow}),
+		Policy: access.New(&fixture{env: environment, allow: allow}, access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: scope.Principal()})),
 		Admit:  func(context.Context, string, access.Location) error { return nil }, Gate: openGate{}, Depth: func() int { return 2 }, Report: &brokenRules{},
 	})
-	scope := invocation.NewScope(invocation.KindWindow)
-	call, err := invocation.NewBoundary(nil).Admit(scope.Context(ctx), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+	call, err := invocation.NewBoundary(nil).Admit(scope.Context(transport), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
 	require.NoError(t, err)
 	request := StatementRequest{Target: Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: nil}, Text: text, Params: nil}
 	query := graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: false, MaxRows: 0, Allow: allow}
+	plan := query
+	plan.Explain = true
 	answered, err := hub.Statement(call, scope.Principal(), request)
 	require.NoError(t, err)
 	require.NotEmpty(t, answered.Envelope)
 	require.Contains(t, string(answered.Envelope), `"connection":"c1"`)
 
+	// The hub asks for the plan of a statement before it runs it, so the read of the history that it is held to is both.
 	seam := testing.AllocsPerRun(10, func() {
-		if _, readErr := reference.Statement(ctx, query); readErr != nil {
-			t.Fatal(readErr)
+		for _, asked := range []graphhistory.StatementQuery{plan, query} {
+			if _, readErr := reference.Statement(ctx, asked); readErr != nil {
+				t.Fatal(readErr)
+			}
 		}
 	})
 	read := testing.AllocsPerRun(10, func() {
@@ -578,5 +633,5 @@ func TestAStatementAllocatesALittleMoreThanTheReadOfTheHistory(t *testing.T) {
 		}
 	})
 
-	assert.Less(t, read, 2.5*seam, "a read through the hub makes %.0f allocations, and the read of the history on its own makes %.0f", read, seam)
+	assert.Less(t, read, 2.5*seam, "a read through the hub makes %.0f allocations, and the reads of the history on their own, of the plan and of the run, make %.0f", read, seam)
 }

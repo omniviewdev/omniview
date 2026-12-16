@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 )
 
 // sharedHistory is a history that every connection to one environment shares: it keeps what the ingest of any of them writes, and
@@ -312,12 +313,21 @@ func (h *sharedHistory) Coverage(_ context.Context, query graphhistory.CoverageQ
 	return result, nil
 }
 
-// Statement answers a statement of any text with the resources the list holds, one row each, as the envelope of the seam has them.
+// Statement plans a page that fits every caller's budget. Only a run reads the resources in reach, one row each.
 func (h *sharedHistory) Statement(_ context.Context, query graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
 	held := h.read("statement", query.Allow)
-	rows := make([][]map[string]string, 0)
-	nodes := make([]map[string]any, 0)
-	for _, ref := range h.refs(held) {
+	limit := graphquery.GuestStatementRows
+	if query.MaxRows > 0 {
+		limit = min(limit, query.MaxRows)
+	}
+	var refs []graphhistory.Ref
+	if !query.Explain {
+		refs = h.refs(held)
+		refs = refs[:min(len(refs), limit)]
+	}
+	rows := make([][]map[string]string, 0, len(refs))
+	nodes := make([]map[string]any, 0, len(refs))
+	for _, ref := range refs {
 		upsert, _ := h.upsertOf(ref)
 		rows = append(rows, []map[string]string{{"string": ref.Type + "/" + ref.Name}})
 		nodes = append(nodes, map[string]any{"ref": map[string]string{"env": string(ref.Environment), "kind": ref.Type, "scope": ref.Scope, "name": ref.Name}, "labels": upsert.Labels})
@@ -326,7 +336,9 @@ func (h *sharedHistory) Statement(_ context.Context, query graphhistory.Statemen
 		"version": graphhistory.StatementEnvelopeVersion, "columns": []map[string]string{{"name": "n", "type": graphhistory.ColumnString}}, "rows": rows,
 		"graph": map[string]any{"nodes": nodes, "edges": []any{}}, "meta": map[string]any{"complete": true},
 	})
-	return graphhistory.StatementResult{EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Envelope: envelope}, err
+	return graphhistory.StatementResult{
+		EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Envelope: envelope, Cost: graphhistory.StatementCost{Rounds: 1, Operations: 1, Anchors: 1, Rows: limit},
+	}, err
 }
 
 func (h *sharedHistory) Catalog(_ context.Context, query graphhistory.CatalogQuery) (graphhistory.CatalogResult, error) {

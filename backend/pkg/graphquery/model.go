@@ -663,9 +663,10 @@ type StatementRequest struct {
 	Params json.RawMessage `json:"params"`
 	// At is the instant the statement reads as of, and now when empty. The host never edits the text of a statement to apply it.
 	At Instant `json:"at"`
-	// Explain asks for the plan of the statement instead of its rows.
+	// Explain asks for the plan of the statement instead of its rows, with what the plan may cost and the budget of the caller to set it against. It reads nothing of the history, and is
+	// answered whatever the plan costs: a statement that is run is refused when its plan costs more than the budget allows.
 	Explain bool `json:"explain"`
-	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows.
+	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows. It is part of what the plan costs: a caller whose budget allows fewer rows asks for no more than that.
 	MaxRows int `json:"maxRows"`
 }
 
@@ -697,6 +698,11 @@ type StatementResult struct {
 	Envelope json.RawMessage `json:"envelope"`
 	// Diagnostic says what is wrong with a statement that was refused, and where. It is null when the statement ran.
 	Diagnostic *Diagnostic `json:"diagnostic"`
+	// Cost is what the plan of the statement may cost at the most, as the history says it before the statement runs: the same for an answer that explains the statement and for one that
+	// runs it, and a run never exceeds it. It is zero when the statement was refused, which has no plan.
+	Cost StatementCost `json:"cost"`
+	// Budget is the caller's limit on Cost. Unless Unbounded is set, a plan over any limit is refused before it runs.
+	Budget StatementBudget `json:"budget"`
 	// Settled is the instant up to which the answer is complete for what the caller may read.
 	Settled Instant `json:"settled,omitempty"`
 	// Skipped lists the connections the statement reached for and did not read, each with why: the ones that read nothing, and the ones the caps of a read left out. A statement

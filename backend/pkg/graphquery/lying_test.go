@@ -399,6 +399,23 @@ func statementCase(name, code string, change func(*fixture, map[string]any)) lie
 	}
 }
 
+// costCase is a statement whose cost the history says another way than its plan has it: the history answers as the reference does, and the test changes the cost of the answer to the request
+// that asked for the plan, or to the one that asked for the run.
+func costCase(name, code string, change func(query graphhistory.StatementQuery, out *graphhistory.StatementResult)) lie {
+	return lie{
+		name: name,
+		answer: func(f *fixture, l *liar) {
+			l.statement = func(query graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
+				out, err := f.ref.Statement(context.Background(), query)
+				change(query, &out)
+				return out, err
+			}
+		},
+		call: askStatement,
+		code: code,
+	}
+}
+
 // repeatedCursor reads the first page, which the history gives a cursor for, and then the page that cursor continues, for which the history gives the cursor it was asked from.
 func repeatedCursor(f *fixture) error {
 	request := ActionRunsRequest{Target: f.pod("web-0"), To: "1700000000000009", Limit: 2}
@@ -573,6 +590,27 @@ func statementLies() []lie {
 		}),
 		statementCase("a statement that says a population of the list was not observed", showsAnswer, func(f *fixture, document map[string]any) {
 			objectOf(document, "meta")["unobserved"] = []any{statementRefOf(f, "replicasets", "", "")}
+		}),
+		costCase("a statement whose plan has a negative round count", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) { out.Cost.Rounds = -1 }),
+		costCase("a statement whose plan has a negative operation count", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) { out.Cost.Operations = -1 }),
+		costCase("a statement whose plan has a number of anchors below zero", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) { out.Cost.Anchors = -1 }),
+		costCase("a statement whose plan may return more rows than were asked for", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) {
+			out.Cost.Rows = DefaultStatementRows + 1
+		}),
+		costCase("a statement whose run costs more rounds than its plan said", internalFault, func(query graphhistory.StatementQuery, out *graphhistory.StatementResult) {
+			if !query.Explain {
+				out.Cost.Rounds++
+			}
+		}),
+		costCase("a statement whose run costs more rows than its plan said", internalFault, func(query graphhistory.StatementQuery, out *graphhistory.StatementResult) {
+			if !query.Explain {
+				out.Cost.Rows++
+			}
+		}),
+		costCase("a statement whose run costs less than its plan said", showsAnswer, func(query graphhistory.StatementQuery, out *graphhistory.StatementResult) {
+			if !query.Explain {
+				out.Cost.Anchors--
+			}
 		}),
 	}
 }

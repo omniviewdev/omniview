@@ -1,5 +1,5 @@
 import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphActionRunsRequest, GraphCatalogRequest, GraphChanges, GraphChangesRequest, GraphHistoryDetails, GraphFindRequest, GraphHistoryInfo, GraphMatches, GraphNeighbourhood, GraphNeighbourhoodRequest, GraphHistoryRequest, GraphResource, GraphStatementRequest, GraphHistoryTypeState, GraphVersion, GraphHistoryResult } from '@omniviewdev/runtime/models';
+import type { GraphActionRunsRequest, GraphCatalogRequest, GraphChanges, GraphChangesRequest, GraphHistoryDetails, GraphFindRequest, GraphHistoryInfo, GraphMatches, GraphNeighbourhood, GraphNeighbourhoodRequest, GraphHistoryRequest, GraphResource, GraphStatementRequest, GraphStatementResult, GraphHistoryTypeState, GraphVersion, GraphHistoryResult } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v2';
 import {
   axisChangesOf,
@@ -503,6 +503,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let statementSent: Sent | undefined;
   let statementView: StatementView = { kind: 'idle' };
   let statementRuns = 0;
+  /** The budget belongs to the caller, not the statement or the connection. Keep the person's saved page size separate. */
+  let statementLimit: number | undefined;
+  const rememberBudget = ({ budget }: GraphStatementResult): void => {
+    if (budget !== undefined) {
+      statementLimit = budget.unbounded ? Number.POSITIVE_INFINITY : budget.rows;
+    }
+  };
+
+  const pageRows = (): number => Math.min(ui.statementRows, statementLimit ?? ui.statementRows);
   /** The shown answer is being read again with another page size: it stays until the new one comes, and nothing else is read meanwhile. */
   let statementAgain = false;
   let catalog: CatalogView = { kind: 'idle' };
@@ -820,7 +829,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       view: statementView,
       markers: statementView.kind === 'refused' && !changed ? statementView.markers : NO_MARKERS,
       changed,
-      rows: ui.statementRows,
+      rows: pageRows(),
+      rowLimit: statementLimit,
       again: statementAgain,
       at: ui.statementAt === 'live' ? '' : (request.at ?? ''),
       catalog,
@@ -1104,6 +1114,53 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    */
   const mapShown = (access: Access): boolean => access.kind === 'ready' && request.view === 'explore' && request.resource === undefined && request.at === undefined;
 
+  /**
+   * Whether a list that was asked for `asked` rows is asked for again: the rows cut it, and the answer says that its caller has no budget of the hub's, which nothing had said when the list was first asked for the rows of a guest (`rememberBudget`). It is
+   * asked for again with the host's own `LIST_ROWS`, and a list that was asked for these is not, so that a list is read once more at the most, and never in a loop.
+   */
+  const listedAgain = (asked: number, rowsCut: boolean): boolean => rowsCut && asked < LIST_ROWS && statementLimit === Number.POSITIVE_INFINITY;
+
+  /** Reads how the kinds are joined for `key`, asking for `rows`: what was read before stays until the answer comes, a read that fails leaves it, and a list that the rows cut is read again when its caller turns out to have no budget (`listedAgain`). */
+  const readJoinsFor = (key: string, target: GraphStatementRequest['target'], rows: number): void => {
+    joinsLane.start(key, { target, text: JOINS_STATEMENT, at: '', explain: false, maxRows: rows }, (outcome) => {
+      const read = outcome.ok ? readJoins(outcome.answer, rows) : undefined;
+      if (outcome.ok) {
+        rememberBudget(outcome.answer);
+        joins = read?.joins ?? [];
+        joinsCut = read?.cut ?? false;
+        joinsRead = read === undefined ? 'failed' : 'ready';
+      } else if (joinsRead !== 'ready') {
+        joinsRead = 'failed';
+      }
+
+      if (read !== undefined && listedAgain(rows, read.rowsCut)) {
+        readJoinsFor(key, target, LIST_ROWS);
+      }
+
+      emit();
+    });
+  };
+
+  /** Reads which kinds carry which label keys for `key`, asking for `rows`, as `readJoinsFor` reads how the kinds are joined. */
+  const readCarriersFor = (key: string, target: GraphStatementRequest['target'], rows: number): void => {
+    carriersLane.start(key, { target, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: rows }, (outcome) => {
+      const read = outcome.ok ? readCarriers(outcome.answer, rows) : undefined;
+      if (outcome.ok) {
+        rememberBudget(outcome.answer);
+        carriers = read?.carriers ?? [];
+        carriersRead = read === undefined ? 'failed' : 'ready';
+      } else if (carriersRead !== 'ready') {
+        carriersRead = 'failed';
+      }
+
+      if (read !== undefined && listedAgain(rows, read.rowsCut)) {
+        readCarriersFor(key, target, LIST_ROWS);
+      }
+
+      emit();
+    });
+  };
+
   const syncCatalog = (access: Access): void => {
     const query = request.view === 'query' && access.kind === 'ready';
     const mapped = mapShown(access);
@@ -1122,6 +1179,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // What is recorded is read again when the host says the history changed, while the page shows now; the last list stays until the next comes. A list that could not be read is asked again for the next signal.
     const key = startable(rereads.catalog, catalogLane, [request.plugin, request.connection, retries.catalog], catalog.kind === 'ready' ? 'shown' : catalog.kind === 'failed' ? 'failed' : 'nothing', told && request.at === undefined);
     const target = { pluginID: request.plugin, route: { connection: request.connection } };
+    // Until an answer tells us the caller's budget, start with the page that fits a guest.
+    const maxRows = Math.min(LIST_ROWS, statementLimit ?? STATEMENT_PAGE);
     if (key !== undefined) {
       // A first answer is waited for; a later one leaves the last list in place until it comes, and a later one that fails leaves it in place and says so.
       if (catalog.kind !== 'ready') {
@@ -1145,18 +1204,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         joinsRead = 'loading';
       }
 
-      joinsLane.start(key, { target, text: JOINS_STATEMENT, at: '', explain: false, maxRows: LIST_ROWS }, (outcome) => {
-        const read = outcome.ok ? readJoins(outcome.answer) : undefined;
-        if (outcome.ok) {
-          joins = read?.joins ?? [];
-          joinsCut = read?.cut ?? false;
-          joinsRead = read === undefined ? 'failed' : 'ready';
-        } else if (joinsRead !== 'ready') {
-          joinsRead = 'failed';
-        }
-
-        emit();
-      });
+      readJoinsFor(key, target, maxRows);
     }
 
     // Which kinds carry which label keys makes the example of a label and the card of a kind: the Query view reads it with the list, and the map once a kind has been chosen on it, and again with the list for as long as the map is shown. A read that fails leaves what was read before, and none at all leaves the examples without it.
@@ -1174,17 +1222,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       carriersRead = 'loading';
     }
 
-    carriersLane.start(current, { target, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: LIST_ROWS }, (outcome) => {
-      const read = outcome.ok ? readCarriers(outcome.answer) : undefined;
-      if (outcome.ok) {
-        carriers = read ?? [];
-        carriersRead = read === undefined ? 'failed' : 'ready';
-      } else if (carriersRead !== 'ready') {
-        carriersRead = 'failed';
-      }
-
-      emit();
-    });
+    readCarriersFor(current, target, maxRows);
   };
 
   const neighbourhoodRequest = (access: Access): GraphNeighbourhoodRequest | undefined =>
@@ -2149,9 +2187,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const started = clock.tick();
     statementLane.start(String(statementRuns), { target: { pluginID: request.plugin, route: { connection: request.connection } }, text: sent.text, at: sent.at, explain: false, maxRows: sent.rows }, (outcome) => {
-      const now = accessOf(setupFor());
       statementAgain = false;
-      statementView = outcome.ok ? answerOf(outcome.answer, sent, Math.max(0, Math.round(clock.tick() - started))) : failureOf(problemOf(outcome.error), sent, now.kind === 'ready' ? now.historyStart : '');
+      if (outcome.ok) {
+        rememberBudget(outcome.answer);
+        statementView = answerOf(outcome.answer, sent, Math.max(0, Math.round(clock.tick() - started)));
+      } else {
+        const now = accessOf(setupFor());
+        statementView = failureOf(problemOf(outcome.error), sent, now.kind === 'ready' ? now.historyStart : '');
+      }
+
       emit();
     });
     emit();
@@ -2163,7 +2207,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return;
     }
 
-    statementSent = { ...statementSent, rows: ui.statementRows };
+    statementSent = { ...statementSent, rows: pageRows() };
     send(statementSent, true);
   };
 
@@ -2432,7 +2476,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         return;
       }
 
-      const sent: Sent = { text, at: ui.statementAt === 'live' ? '' : (request.at ?? ''), rows: ui.statementRows };
+      const sent: Sent = { text, at: ui.statementAt === 'live' ? '' : (request.at ?? ''), rows: pageRows() };
       statementSent = sent;
       rememberNow();
       const bytes = new TextEncoder().encode(text).length;
@@ -2447,7 +2491,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       send(sent, false);
     },
     setStatementRows: (rows) => {
-      if (!STATEMENT_SIZES.some((size) => size === rows) || rows === ui.statementRows) {
+      if ((statementLimit !== undefined && rows > statementLimit) || rows === pageRows() || !STATEMENT_SIZES.some((size) => size === rows)) {
         return;
       }
 
@@ -2455,7 +2499,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       readAgain();
     },
     loadMoreRows: () => {
-      const more = moreRowsOf(statementView, statementSent);
+      const more = moreRowsOf(statementView, statementSent, statementLimit);
       if (more?.kind !== 'available' || statementAgain) {
         return;
       }
