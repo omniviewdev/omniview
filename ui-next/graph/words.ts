@@ -995,4 +995,12 @@ export const CATALOGUE = {
 /** What the statement editor offers at the caret. An offer is a name, a number and a glyph, and nothing else is said: these are the names of the two times that a statement may be read as of and that the page knows. */
 export const LANGUAGE = {
   time: { shown: 'Shown', start: 'History starts' },
+  format: 'Format',
+  testable: 'Testable',
+  membership: 'Testable (IN)',
+  returnOnly: 'Return only',
+  problems: 'Problems',
+  problem: (line: number, column: number, code: string) => line < 1 ? code : `${String(line)}:${String(Math.max(1, column))} ${code}`,
+  addLimit: 'Add LIMIT',
+  useIn: 'Use IN',
 } as const;

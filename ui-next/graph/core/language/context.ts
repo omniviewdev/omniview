@@ -1,5 +1,5 @@
 import { advance, START, top, type FrameKind, type Position, type Role } from './grammar';
-import { lex, nameOf, nextOnLine, type LexToken } from './lexer';
+import { lex, nameOf, nextOf, type LexToken } from './lexer';
 
 // What a statement says that completion needs, read from the whole text with the same lexer and machine that colour it: what each piece is, which variable stands for a node of which kind (or for a relationship), and, for each relationship in a pattern, the
 // kinds at its two ends. Then where the caret is: what is being typed and the kind of name the grammar expects there. All pure, and read from the text only: nothing is asked of anything else.
@@ -34,9 +34,10 @@ export function analyse(text: string): Analysis {
   // The label of the node closed last in the pattern that is being read, and the relationship closed last, which waits for the node on its right.
   let lastLabel: string | undefined;
   let waiting: Site | undefined;
-  for (const piece of lex(text).tokens) {
+  const { tokens: pieces } = lex(text);
+  for (const [index, piece] of pieces.entries()) {
     const before = position;
-    const { role, position: after } = advance(before, { kind: piece.kind, text: text.slice(piece.start, piece.end), next: nextOnLine(text, piece.end) });
+    const { role, position: after } = advance(before, { kind: piece.kind, text: text.slice(piece.start, piece.end), next: nextOf(text, pieces, index) });
     position = after;
     tokens.push({ ...piece, role, before, after });
 
@@ -109,7 +110,7 @@ export type Context =
   | { readonly kind: 'label'; readonly spot: Spot }
   /** The type of a relationship, with the labels of the nodes at its ends that the pattern gives. */
   | { readonly kind: 'type'; readonly spot: Spot; readonly left: string | undefined; readonly right: string | undefined }
-  /** A property of a variable: after `n.`. `where`: it is a condition that is being written, which tests only some. */
+  /** A property of a variable: after `n.`. Only a MATCH condition restricts what may be tested; a YIELD condition reads the returned values. */
   | { readonly kind: 'property'; readonly spot: Spot; readonly variable: string; readonly binding: Binding | undefined; readonly where: boolean }
   /** A label key of a node: after `n.labels.`. */
   | { readonly kind: 'labelKey'; readonly spot: Spot; readonly label: string | undefined }
@@ -145,8 +146,6 @@ function chainBefore(analysis: Analysis, dot: number): readonly string[] {
   return names;
 }
 
-const isWhere = (position: Position): boolean => position.clause === 'where' || position.clause === 'yieldWhere';
-
 /** The context of a caret that is where the grammar is at `position`, with `previous` the index of the piece before the name being typed. */
 function contextAfter(analysis: Analysis, position: Position, previous: number, spot: Spot, offset: number): Context {
   const frame = top(position);
@@ -177,7 +176,7 @@ function contextAfter(analysis: Analysis, position: Position, previous: number, 
 
     const binding = analysis.bindings.get(variable);
     if (path.length === 0) {
-      return { kind: 'property', spot, variable, binding, where: isWhere(position) };
+      return { kind: 'property', spot, variable, binding, where: position.clause === 'where' };
     }
 
     return path.length === 1 && path[0] === 'labels' && binding?.kind !== 'rel' ? { kind: 'labelKey', spot, label: binding?.kind === 'node' ? binding.label : undefined } : { kind: 'none' };

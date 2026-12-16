@@ -1,12 +1,17 @@
 import { Button, Chip, CodeEditor, Disclosure, EmptyState, KeyValue, Notice, runChord, Select, Status, StatusSummary, Text, TextInput, tip, WorkspaceToolbar, type CodeEditorSelection, type DataTableLayout } from '@omniviewdev/kit';
-import { useId, useState } from 'react';
-import { failureRowsOf, isEdited, ownTimeOf, runIsPrimary, statementFooterOf, statementNotesOf, type StatementFooter, type StatementNote } from '../core/query';
+import { useEffect, useId, useState } from 'react';
+import { failureRowsOf, isEdited, runIsPrimary, statementNotesOf, type StatementNote } from '../core/query';
 import { completionOf, limitOf, STATEMENT_LANGUAGE } from '../core/language';
+import { createCheck } from '../core/language/check';
+import { ownTimeOf, statementFooterOf, type StatementFooter } from '../core/language/display';
+import { formatStatement } from '../core/language/format';
+import { hoverOf, signatureOf } from '../core/language/help';
+import { problemFor } from '../core/language/problems';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { draftOf } from '../core/parameters';
 import { connectionName, ignoredBanners, type Say } from '../core/present';
 import type { StatementView } from '../core/statement';
-import { FAILURE, STATEMENT } from '../words';
+import { FAILURE, LANGUAGE, STATEMENT } from '../words';
 import { Answer } from './Answer';
 import { Banners } from './Banners';
 import { PageMenu } from './Legend';
@@ -40,7 +45,14 @@ function Toolbar({ model, state, say }: PanelProps) {
           <Chip tone="neutral" icon="eye">
             {STATEMENT.readOnly}
           </Chip>
-          <PageMenu actions={[{ kind: 'action', id: 'explain', label: STATEMENT.explain, icon: 'list-ordered', shortcut: STATEMENT.explainChord(chord), disabled: empty ? STATEMENT.emptyReason : undefined, onSelect: model.explainStatement }]} />
+          <PageMenu
+            actions={[
+              { kind: 'action', id: 'explain', label: STATEMENT.explain, icon: 'list-ordered', shortcut: STATEMENT.explainChord(chord), disabled: empty ? STATEMENT.emptyReason : undefined, onSelect: model.explainStatement },
+              { kind: 'action', id: 'format', label: LANGUAGE.format, disabled: empty ? STATEMENT.emptyReason : undefined, onSelect: () => {
+                model.setStatement(formatStatement(query.text));
+              } },
+            ]}
+          />
         </>
       }
     >
@@ -245,8 +257,44 @@ function Footer({ model, footer, again, onLimit }: FooterProps) {
   );
 }
 
+function Problems({ model, state, select }: Pick<PanelProps, 'model' | 'state'> & { readonly select: (range: CodeEditorSelection) => void }) {
+  const { text, checked, catalog } = state.query;
+  if (checked === undefined) {
+    return null;
+  }
+
+  const kinds = checked === null && catalog.kind === 'ready' ? catalog.catalog.types.map(({ name }) => ({ token: name, name: state.kindName(name) })) : [];
+  const problem = problemFor(text, checked, kinds);
+  if (problem === undefined) {
+    return null;
+  }
+
+  const { line, column, code, offset, fixes } = problem;
+  const label = LANGUAGE.problem(line, column, code);
+  return (
+    <div className={styles.problems} role="group" aria-label={LANGUAGE.problems}>
+      <Text tone="muted">{LANGUAGE.problems}</Text>
+      {offset === undefined ? <Text>{label}</Text> : (
+        <Button size="row" variant="ghost" onClick={() => {
+          select({ start: offset, end: offset });
+        }}>
+          {label}
+        </Button>
+      )}
+      {fixes.map((fix) => (
+        <Button key={fix.label} size="row" onClick={() => {
+          model.setStatement(fix.apply());
+        }}>
+          {fix.label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 export function QueryPanel({ model, state, say }: PanelProps) {
   const id = useId();
+  useEffect(() => model.attachChecks(createCheck), [model]);
   const { query } = state;
   const notes = statementNotesOf(state);
   const footer = statementFooterOf(state, say);
@@ -276,6 +324,13 @@ export function QueryPanel({ model, state, say }: PanelProps) {
           uri={`statement-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}`}
           language={STATEMENT_LANGUAGE}
           completion={completionOf(state)}
+          hover={(request) => hoverOf({
+            kindName: state.kindName,
+            catalog: query.catalog.kind === 'ready' ? query.catalog.catalog : undefined,
+            recording: state.access.kind === 'ready' ? state.access.recording : undefined,
+            joins: query.joins,
+          }, request)}
+          signature={signatureOf}
           accessibleLabel={STATEMENT.editor}
           value={query.text}
           onChange={model.setStatement}
@@ -285,6 +340,7 @@ export function QueryPanel({ model, state, say }: PanelProps) {
           wrap
         />
       </div>
+      <Problems model={model} state={state} select={setSelected} />
       {query.parameters.length === 0 ? null : (
         <div className={styles.parameters} role="group" aria-label={STATEMENT.parameters.label}>
           {query.parameters.map(({ name }) => {

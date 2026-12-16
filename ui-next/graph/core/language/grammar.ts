@@ -102,7 +102,7 @@ const CLAUSES: Readonly<Record<Clause, Readonly<Record<string, Rule>>>> = {
   limit: {},
 };
 
-/** The piece the machine reads: what the lexer says it is, its text, and the first character that follows it on its line (past spaces), which says whether a name is called and whether a word is a key. */
+/** The piece the machine reads: what the lexer says it is, its text, and the next significant token when it is a name. */
 export type Piece = { readonly kind: LexKind; readonly text: string; readonly next: string };
 
 export type Step = { readonly role: Role; readonly position: Position };
@@ -160,7 +160,8 @@ function wordAt(position: Position, text: string, next: string): Step {
     return expected;
   }
 
-  const upper = text.toUpperCase();
+  // Only ASCII words are keywords. Unicode folding can turn a binding such as `falſe` into a literal.
+  const upper = /^[a-zA-Z]+$/u.test(text) ? text.toUpperCase() : '';
   const frame = top(position);
   const table = CLAUSES[position.clause];
   const clause = frame === undefined && Object.hasOwn(table, upper) ? table[upper] : undefined;
@@ -209,15 +210,18 @@ function wordAt(position: Position, text: string, next: string): Step {
     return keyword('as');
   }
 
-  if ((upper === 'ASC' || upper === 'DESC') && frame === undefined && position.clause === 'order' && position.prev === 'value') {
+  if ((upper === 'ASC' || upper === 'DESC' || upper === 'ASCENDING' || upper === 'DESCENDING') && frame === undefined && position.clause === 'order' && position.prev === 'value') {
     return keyword('value');
   }
 
-  if (upper === 'DISTINCT' && ((frame === undefined && position.clause === 'return' && position.prev === 'clause') || (frame === 'call' && position.prev === 'open'))) {
-    return keyword('clause');
+  if (upper === 'DISTINCT') {
+    const beforeItem = frame === undefined && position.clause === 'return' && position.prev === 'clause' && next !== '' && next !== ',' && next !== ';' && !/^[aA][sS]$/u.test(next);
+    if (beforeItem || (frame === 'call' && position.prev === 'open' && position.clause !== 'call')) {
+      return keyword('clause');
+    }
   }
 
-  if (literal(upper) && wantsValue(position)) {
+  if (literal(upper) && next !== '.' && next !== '(' && wantsValue(position)) {
     return keyword('value');
   }
 

@@ -470,6 +470,19 @@
     border-radius: var(--ov-radius-control);
   }
 
+  .problems {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0 var(--ov-spacing-12) var(--ov-spacing-8);
+    overflow: auto;
+  }
+
+  .problems > * {
+    flex: none;
+  }
+
   /* Values stay below the editor, with their own scroll when a statement names many. */
   .parameters {
     display: flex;

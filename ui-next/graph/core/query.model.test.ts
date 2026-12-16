@@ -3,6 +3,7 @@ import { paramsOf, requestOf } from '../route';
 import { answerRows, catalogOf, CONNECTION, info, joinsAnswer, keyOf, PLUGIN, refusal, REQUEST, settle, wireMeta, wireNode, world, type World } from '../testing';
 import { CARRIERS_STATEMENT } from './carriers';
 import { JOINS_STATEMENT } from './joins';
+import { createCheck } from './language/check';
 import { REMEMBER_MS } from './model';
 import { LIST_ROWS, STATEMENT_PAGE, STATEMENT_SIZES } from './statement';
 
@@ -169,6 +170,90 @@ describe('running a statement', () => {
 
     expect(made.host.calls.statement).toHaveLength(0);
     expect(snapshot(made).view).toMatchObject({ kind: 'failed', problem: { title: 'Over 16 KiB', detail: 'A statement is at most 16 KiB. This one is 18 KiB.' } });
+  });
+});
+
+describe('checking drafts while the last answer stays put', () => {
+  it('checks the latest valid bindings and cancels at a parameter edit, a submission or the end of the page', async () => {
+    const made = await inQuery();
+    made.model.attachChecks(createCheck);
+    made.model.setStatement('MATCH (w)\r\nRETURN w LIMIT $n');
+    made.advance(500);
+    expect(made.host.calls.statement).toHaveLength(0);
+
+    made.model.setStatementParam('n', '3');
+    made.advance(500);
+    const first = made.host.calls.statement[0];
+    expect(first?.request).toMatchObject({ text: 'MATCH (w)\nRETURN w LIMIT $n', explain: true, params: { n: 3 } });
+    made.model.setStatementParam('n', '4');
+    expect(first?.cancelled()).toBe(true);
+    made.advance(500);
+    made.model.runStatement();
+    expect(made.host.calls.statement[1]?.cancelled()).toBe(true);
+    expect(made.host.calls.statement[2]?.request).toMatchObject({ explain: false, params: { n: 4 } });
+    made.model.setStatementParam('n', '5');
+    made.advance(500);
+    expect(made.host.calls.statement[2]?.cancelled()).toBe(false);
+    made.detach();
+    expect(made.host.calls.statement[3]?.cancelled()).toBe(true);
+  });
+
+  it('checks a draft restored after cancellation and invalidates both pending and published diagnostics as the time changes', async () => {
+    const made = await inQuery({ params: { ...QUERY, at: '1500000' } });
+    const detach = made.model.attachChecks(createCheck);
+    const text = 'MATCH (w:widgets) RETURN w.nme';
+    made.model.setStatement(text);
+    made.model.runStatement();
+    made.model.cancelStatement();
+    made.model.setStatement(`${text} `);
+    made.model.setStatement(text);
+    made.advance(500);
+    const shown = made.host.calls.statement[1];
+    expect(shown?.request).toMatchObject({ text, at: '1500000', explain: true });
+
+    made.model.setStatementAt('live');
+    expect(shown?.cancelled()).toBe(true);
+    shown?.resolve(refusal('Past', 1, 1));
+    await settle();
+    expect(snapshot(made).markers).toEqual([]);
+    made.advance(500);
+    const live = made.host.calls.statement[2];
+    expect(live?.request).toMatchObject({ text, at: '', explain: true });
+    live?.resolve(refusal('Now', 1, 2));
+    await settle();
+    expect(snapshot(made).checked).toMatchObject({ message: 'Now' });
+
+    made.model.setStatementAt('shown');
+    expect(snapshot(made).markers).toEqual([]);
+    made.advance(500);
+    made.model.setRoute({ ...QUERY, at: '2000000' });
+    expect(made.host.calls.statement[3]?.cancelled()).toBe(true);
+    made.advance(500);
+    expect(made.host.calls.statement[4]?.request.at).toBe('2000000');
+    detach();
+    expect(made.host.calls.statement[4]?.cancelled()).toBe(true);
+  });
+
+  it('never publishes a check as a result or changes a budget, and never reads in a hidden editor', async () => {
+    const made = await inQuery();
+    made.model.attachChecks(createCheck);
+    made.model.setStatement('MATCH (w) RETURN w LIMIT 3');
+    made.model.runStatement();
+    made.host.calls.statement[0]?.resolve(NAMES);
+    await settle();
+    const shown = snapshot(made);
+    made.model.setStatement('MATCH (w) RETURN w LIMIT 4');
+    made.advance(500);
+    made.host.calls.statement[1]?.resolve({ ...NAMES, budget: { unbounded: false, rows: 100, anchors: 1, operations: 2, rounds: 3 } });
+    await settle();
+    expect(snapshot(made).checked).toBeNull();
+    expect(snapshot(made).view).toBe(shown.view);
+    expect(snapshot(made).sent).toBe(shown.sent);
+    expect(snapshot(made).rowLimit).toBe(shown.rowLimit);
+    made.model.setStatement('MATCH (w) RETURN w LIMIT 5');
+    made.model.setRoute(CENTRED_EXPLORE);
+    made.advance(500);
+    expect(made.host.calls.statement).toHaveLength(2);
   });
 });
 

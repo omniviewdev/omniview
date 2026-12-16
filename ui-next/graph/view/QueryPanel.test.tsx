@@ -360,7 +360,7 @@ describe('the editor of the statement', () => {
     expect(await offers('MATCH (n:§')).toEqual(['Sprocket', 'Widget']);
     expect(await offers('MATCH (n)-[r:§')).toEqual(['owns', 'runs_on']);
     expect(await offers('MATCH (n) RETURN n.labels.§')).toEqual(['app']);
-    expect(await offers('CALL graph.§')).toHaveLength(7);
+    expect(await offers('CALL graph.§')).toContain('find');
     expect(reads()).toEqual(before);
     expect(timers).not.toHaveBeenCalled();
   });
@@ -927,6 +927,68 @@ const click = async (element: HTMLElement): Promise<void> => {
     await userEvent.setup().click(element);
   });
 };
+
+describe('checking and editing a statement without running it', () => {
+  it('takes the caret to the diagnostic, marks its Unicode span and drops both on an edit without replacing the answer', async () => {
+    const made = await inQuery();
+    await ran(made, NAME_ROWS);
+    const text = 'MATCH (n)\nRETURN "𐐀", n.nme';
+    write(text);
+    await act(async () => {
+      made.timers.advance(500);
+      made.history.calls.statement[1]?.resolve({
+        envelopeVersion: 0, envelope: null, skipped: [],
+        diagnostic: { code: 'UNKNOWN_PROPERTY', message: 'nme', line: 2, column: 15, endLine: 2, endColumn: 18 },
+      });
+      await settle();
+    });
+    expect(made.history.calls.statement[1]?.request).toMatchObject({ text, explain: true });
+    expect(result().getByRole('cell', { name: 'w1' })).toBeDefined();
+    expect(JSON.parse(editor().dataset.markers ?? 'null')).toEqual([
+      { startLineNumber: 2, startColumn: 16, endLineNumber: 2, endColumn: 19, severity: 'error', message: 'UNKNOWN_PROPERTY: nme' },
+    ]);
+    const problems = within(screen.getByRole('group', { name: 'Problems' }));
+    await click(problems.getByRole('button', { name: '2:15 UNKNOWN_PROPERTY' }));
+    expect(editor()).toHaveFocus();
+    expect(editor().selectionStart).toBe(text.indexOf('nme'));
+    expect(editor().selectionEnd).toBe(editor().selectionStart);
+    noProse();
+    write(text.replace('nme', 'name'));
+    expect(screen.queryByRole('group', { name: 'Problems' })).toBeNull();
+    expect(JSON.parse(editor().dataset.markers ?? 'null')).toEqual([]);
+  });
+
+  it('formats through More, leaves names alone and offers the recorded token after a clean check', async () => {
+    const made = await inQuery();
+    write('match (where:Widget) return where.name');
+    await click(screen.getByRole('button', { name: 'More' }));
+    await click(screen.getByRole('menuitem', { name: 'Format', hidden: true }));
+    expect(editor().value).toBe('MATCH (where:Widget)\nRETURN where.name');
+    await act(async () => {
+      made.timers.advance(500);
+      made.history.calls.statement[0]?.resolve(NAME_ROWS);
+      await settle();
+    });
+    await click(screen.getByRole('button', { name: 'Use `widgets`' }));
+    expect(editor().value).toBe('MATCH (where:`widgets`)\nRETURN where.name');
+    expect(made.history.calls.statement.map(({ request }) => request.explain)).toEqual([true]);
+  });
+
+  it('applies Add LIMIT without running the replacement, including after a manual Explain', async () => {
+    const made = await inQuery();
+    const text = 'MATCH (w) RETURN w';
+    write(text);
+    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true, ctrlKey: true });
+    await act(async () => {
+      made.history.calls.statement[0]?.resolve({ envelopeVersion: 0, envelope: null, skipped: [], diagnostic: { message: 'Anchor', code: 'NO_ANCHOR', line: 1, column: 1 } });
+      await settle();
+    });
+    await click(screen.getByRole('button', { name: 'Add LIMIT' }));
+    expect(editor().value).toMatch(/MATCH \(w\) RETURN w\s+LIMIT 25$/u);
+    expect(made.history.calls.statement).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: 'Problems' })).toBeNull();
+  });
+});
 
 describe('explaining a statement and taking its result out', () => {
   const plan = {

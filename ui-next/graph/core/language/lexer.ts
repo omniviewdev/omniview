@@ -175,15 +175,21 @@ export function lex(text: string, mode: LexMode = 'root'): { readonly tokens: re
   return { tokens, mode: 'root' };
 }
 
-/** The first character after `index` on its line, past spaces and tabs; none (an empty string) at the end of the line. */
-export function nextOnLine(text: string, index: number): string {
-  let at = index;
-  while (at < text.length && (text.charAt(at) === ' ' || text.charAt(at) === '\t')) {
-    at += 1;
+/** The token after a name, skipping comments. Formatting has the whole draft;
+ * the line tokenizer can only look as far as the end of its line. */
+export function nextOf(text: string, pieces: readonly LexToken[], index: number): string {
+  const kind = pieces[index]?.kind;
+  if (kind !== 'word' && kind !== 'name') {
+    return '';
   }
 
-  const char = text.charAt(at);
-  return char === '\r' || char === '\n' ? '' : char;
+  let next = index + 1;
+  while (pieces[next]?.kind === 'comment') {
+    next += 1;
+  }
+
+  const piece = pieces[next];
+  return piece === undefined ? '' : text.slice(piece.start, piece.end);
 }
 
 /** The name a word or a name in backticks stands for: a word as written, a name without its backticks and with each pair of them one. */
