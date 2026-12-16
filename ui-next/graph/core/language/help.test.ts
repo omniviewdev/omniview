@@ -42,7 +42,7 @@ describe('hover at the token, not the spelling', () => {
     expect(hoverOf(help, at('CALL graph.neighbours($roots) YIELD node AS edge RETURN edge.na§me'))?.lines).toEqual(['name · Testable']);
   });
 
-  it('uses the vocabulary for functions and procedures, never text inside a comment, a string or another namespace', () => {
+  it('recognizes functions and graph procedures but ignores comments, strings and unrelated procedure prefixes', () => {
     expect(hoverOf(help, at('MATCH (w) RETURN ele§mentId(w)'))?.lines).toEqual(['elementId(n)']);
     expect(hoverOf(help, at('CALL graph.his§tory($n)'))?.lines).toEqual(['graph.history(node, from, to)', 'YIELD version']);
     for (const text of ['MATCH (w) RETURN "ele§mentId(w)"', '// CALL graph.hist§ory(', 'CALL other.hist§ory()', 'MATCH (c§ount) RETURN count']) {
