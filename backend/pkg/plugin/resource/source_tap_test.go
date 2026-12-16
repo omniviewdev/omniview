@@ -30,8 +30,13 @@ func openedBeside(ctx context.Context, t *testing.T, rig *audienceRig, pod, inca
 	arm := rig.ctrl.ViewArm()
 	detail, err := arm.Open(ctx, objectBindingOf(rig.target, pod, incarnation), viewdata.Reader{})
 	require.NoError(t, err)
-	require.NoError(t, arm.Sync(ctx, detail.ViewID))
+	// Let the tap publish its snapshot. Only a view that joined after that
+	// publication needs Sync; otherwise Sync requests a second snapshot.
 	synctest.Wait()
+	if !viewOf(rig.ctrl, detail.ViewID).synced {
+		require.NoError(t, arm.Sync(ctx, detail.ViewID))
+		synctest.Wait()
+	}
 	return list, open, detail
 }
 
@@ -678,45 +683,47 @@ func TestTapReservesLargeDerivedFactsOnSnapshotAndChanges(t *testing.T) {
 	})
 }
 
-func TestTapProjectionDoesNotChangeUncoveredReaders(t *testing.T) {
-	for _, kind := range []string{"resources", "object"} {
-		t.Run(kind, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				rig := newAudienceRig(t, nil)
-				_, ctx := rig.window(t)
-				arm := rig.ctrl.ViewArm()
-				var binding viewdata.Binding = resourcesBindingOf(rig.target)
-				if kind == "object" {
-					binding = objectBindingOf(rig.target, "a", "")
-				}
-				view, err := arm.Open(ctx, binding, viewdata.Reader{Projection: viewdata.Projection{Fields: []string{"/score"}}})
-				require.NoError(t, err)
-				require.NoError(t, arm.Sync(ctx, view.ViewID))
-				open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
-				row := podRow(open.request.Target, "a", "3", true, "1")
-				sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
-				sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-				synctest.Wait()
-				upserted(open, podRow(open.request.Target, "a", "4", true, "2"))
-				synctest.Wait()
-				requirePlainPodRows(t, rig, view)
-			})
-		})
-	}
-}
-
-func requirePlainPodRows(t *testing.T, rig *audienceRig, view viewdata.Opened) {
-	t.Helper()
-	var seen []string
-	for _, emitted := range rig.events.EventsWithKey(view.ViewID) {
-		event := requireSourceViewEvent(t, emitted)
-		for _, record := range append(event.Records, event.Upserts...) {
-			require.Equal(t, "kept", record.Record.Body.Map["outside"].String)
-			require.Equal(t, "complete", record.Record.Coverage.Kind)
-			seen = append(seen, *record.Record.SourceRevision)
+func TestTapRefreshWithEqualRevisionUpdatesProjectedDetail(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := factsRig(t, false)
+		_, ctx := rig.window(t)
+		list := rig.open(ctx, t)
+		send := func(name, tier, score string) {
+			open := nextOpenOf(t, rig.provider.scriptedSourceProvider, visualPodType)
+			row := podRow(open.request.Target, "a", score, true, "1")
+			row.Record.Reference.Incarnation = new("uid")
+			row.DisplayName = &name
+			row.Derived = tiered(open.request.Target, "a", tier, nil).Derived
+			sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+			sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+			synctest.Wait()
 		}
-	}
-	require.Equal(t, []string{"1", "2"}, seen)
+		send("Alpha", "gold", "1")
+		detail := openReader(ctx, t, rig, objectBindingOf(rig.target, "a", "uid"), viewdata.Reader{
+			Projection: viewdata.Projection{Fields: []string{"/score"}, Facts: []string{"tier"}, DisplayName: true},
+		})
+		synctest.Wait()
+		require.Equal(t, []string{"a"}, rig.delivered(t, detail))
+		for _, update := range []struct{ name, tier, score string }{
+			{"Beta", "gold", "1"},
+			{"Beta", "silver", "1"},
+			{"Beta", "silver", "2"},
+		} {
+			require.NoError(t, rig.ctrl.refreshView(ctx, "p1", list.ViewID))
+			send(update.name, update.tier, update.score)
+			row := toldRows(t, rig, detail)["a"]
+			require.Equal(t, update.name, row.DisplayName)
+			tier, ok := row.Facts["tier"]
+			require.True(t, ok)
+			encoded, err := tier.MarshalJSON()
+			require.NoError(t, err)
+			require.JSONEq(t, `"`+update.tier+`"`, string(encoded))
+			require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: update.score}}, row.Record.Body.Map)
+		}
+		require.NoError(t, rig.ctrl.refreshView(ctx, "p1", list.ViewID))
+		send("Beta", "silver", "2")
+		require.Equal(t, []string{"a", "a", "a", "a"}, rig.delivered(t, detail), "only an equal observation is suppressed")
+	})
 }
 
 func TestTapReaderProjectionIsAppliedPerViewAtBothBoundaries(t *testing.T) {

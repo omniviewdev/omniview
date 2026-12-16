@@ -116,6 +116,9 @@ type watch struct {
 	// unread are the flags of the state part that no read has taken yet, and resets the causes of a reset that none has.
 	unread flags
 	resets resets
+	// An environment-only commit is not proof of an agent-visible change.
+	// Keep its origins until a projected read can confirm it.
+	overflow *overflowBatch
 	// Unread marks and unsent nudges have independent lifetimes. Each carries its own immutable origins.
 	links, telling *linkBatch
 	// last is when the watch was last told. lastReach is the reach of its most recent successful read, initially the cursor's.
@@ -222,6 +225,8 @@ type agentWatches struct {
 type registry struct {
 	hub   *Hub
 	clock Clock
+	// Tentative agent wakes must not take a slot from an observable call.
+	probes chan struct{}
 	// nudge tells the window of an owner of a watch. It is called by the goroutine of the owner's outbox alone, so that the nudges of a watch leave in order and the goroutines of the
 	// sink never wait for a window.
 	nudge     func(owner string, nudge Nudge)
@@ -309,7 +314,7 @@ func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge), state StateRe
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &registry{
-		hub: hub, clock: clock, nudge: nudge, readState: state, seed: maphash.MakeSeed(), manual: false,
+		hub: hub, clock: clock, probes: make(chan struct{}, MaxReachWorkers), nudge: nudge, readState: state, seed: maphash.MakeSeed(), manual: false,
 		listening: atomic.Int64{}, stateWatches: atomic.Int64{}, turns: atomic.Uint64{},
 		mu: sync.Mutex{}, closed: false, pumping: false, ctx: ctx, cancel: cancel, wg: sync.WaitGroup{}, workers: sync.WaitGroup{}, wake: make(chan struct{}, 1),
 		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), stateAdmitting: 0, owners: make(map[string]*ownerWatches),
@@ -578,6 +583,26 @@ func (u *Upkeep) RetireOwner(owner string) { u.registry.retireOwner(owner) }
 // to a window: the goroutine that tells it ends when the emitter returns.
 func (u *Upkeep) Close() { u.registry.close() }
 
+// Batches are immutable while a reader is outside the lock. A later notice
+// for the same environment must survive that reader acknowledging its batch.
+type overflowBatch map[graphhistory.Environment]int64
+
+func (w *watch) holdOverflow(environment graphhistory.Environment, at int64) {
+	next := make(overflowBatch)
+	if w.overflow != nil {
+		maps.Copy(next, *w.overflow)
+		if prior, ok := next[environment]; ok {
+			if prior == 0 || at == 0 {
+				at = 0
+			} else {
+				at = max(at, prior)
+			}
+		}
+	}
+	next[environment] = at
+	w.overflow = &next
+}
+
 // committed marks the entries that a notice of the sink concerns.
 func (r *registry) committed(populations []graphhistory.Population, overflow []graphhistory.Environment, at graphhistory.Instant) {
 	if len(populations) > graphhistory.MaxAllow {
@@ -592,7 +617,16 @@ func (r *registry) committed(populations []graphhistory.Population, overflow []g
 		woke = r.reachingLocked(population, instant, 0) || woke
 	}
 	for _, environment := range overflow {
-		woke = r.markEnvironmentLocked(environment, ResetOverflow.bit()) || woke
+		for _, e := range r.envs[environment] {
+			reset := ResetOverflow.bit()
+			if e.principal.Kind() == invocation.KindAgent {
+				for _, w := range e.watches {
+					w.holdOverflow(environment, instant)
+				}
+				reset = 0
+			}
+			woke = r.noticeLocked(e, graphhistory.Population{Environment: environment, Type: "", Scope: ""}, reset) || woke
+		}
 	}
 	r.mu.Unlock()
 	if woke {
@@ -664,6 +698,20 @@ func (r *registry) markLocked(e *entry, reset resets) bool {
 	if reset != 0 {
 		for _, w := range e.watches {
 			w.resets |= reset
+		}
+	}
+	if e.principal.Kind() == invocation.KindAgent {
+		// A tentative wake must not spend the notification interval: doing
+		// so would delay a visible commit immediately following a hidden one.
+		notify := false
+		for _, w := range e.watches {
+			if !w.notify && w.waiters > 0 {
+				r.wakeLocked(w)
+			}
+			notify = notify || w.notify
+		}
+		if !notify {
+			return false
 		}
 	}
 	if e.marked {
@@ -797,8 +845,8 @@ func (r *registry) connectionChangedLocked(key access.Key) bool {
 }
 
 // Do not use the connection-change filter here: the connection that just became forbidden
-// is precisely the one whose old index must stop producing. A lost named target ends a watch.
-// An expanded watch can keep other connections, and can gain new ones. Suspend its index until
+// is precisely the one whose old index must stop producing. A lost root ends a watch.
+// A list or an expanded watch can keep other connections, and gain new ones. Suspend its index until
 // the usual reach worker has intersected provisional commit and maintenance marks with the new reach.
 func (r *registry) agentChangedLocked(ended string) bool {
 	if len(r.agents) == 0 {
@@ -851,24 +899,24 @@ func (r *registry) refreshAgentStateLocked(w *watch) {
 }
 
 func (r *registry) refreshAgentEntryLocked(e *entry) bool {
-	allowed := 0
-	connections := e.reach.Connections()
-	for _, connection := range connections {
+	allowed, lost := false, false
+	for _, connection := range e.reach.Connections() {
 		if r.hub.policy.Permits(e.principal, connection.Key) {
-			allowed++
+			allowed = true
+		} else if connection.Reason == access.Reads {
+			lost = true
 		}
 	}
-	if allowed == 0 || (len(e.targets) > 0 && allowed != len(connections)) {
+	// A neighbourhood is one request, not a list of independent feeds.
+	// Losing one of its routes also invalidates any pending cause on the root.
+	if !allowed || e.changes.Root != nil && (lost || !r.hub.policy.Permits(e.principal, rootKey(e.changes.Root))) {
 		r.endEntryLocked(e, "")
 		return false
 	}
-	if len(e.targets) > 0 {
-		return false
-	}
-	if allowed < len(connections) {
+	if lost {
 		for _, w := range e.watches {
 			w.narrowed++
-			w.resets, w.nudge = 0, w.nudge&^flagData
+			w.resets, w.nudge, w.overflow = 0, w.nudge&^flagData, nil
 			r.forgetLocked(w)
 		}
 	}
@@ -1249,7 +1297,7 @@ func (r *registry) takeLocked(n *newWatchFor, held *ownerWatches) (*watch, bool)
 	r.seq++
 	w := &watch{
 		token: uuid.NewString(), principal: n.principal, owner: owner, load: request.Load, notify: request.Notify, detail: n.detail, entry: nil, state: n.state, start: n.start, base: n.base,
-		live: true, narrowed: 0, order: r.seq, seen: r.seq, nudge: 0, queued: false, unread: 0, resets: 0, links: nil, telling: nil, last: time.Time{}, lastReach: n.base, waiters: 0, wake: nil,
+		live: true, narrowed: 0, order: r.seq, seen: r.seq, nudge: 0, queued: false, unread: 0, resets: 0, overflow: nil, links: nil, telling: nil, last: time.Time{}, lastReach: n.base, waiters: 0, wake: nil,
 		cleared: n.cleared, health: 0,
 	}
 	r.tokens[w.token] = w

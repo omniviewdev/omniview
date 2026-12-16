@@ -107,7 +107,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"Generation":           func(t *ToolInfo) { t.Generation++ },
 		"Group":                func(t *ToolInfo) { t.Group += "x" },
 		"Host":                 func(t *ToolInfo) { t.Host = !t.Host },
-		"nativeOperation":      func(t *ToolInfo) { t.nativeOperation = "graphquery.Neighbourhood" },
+		"nativeOperations":     func(t *ToolInfo) { t.nativeOperations = []string{"graphquery.Neighbourhood"} },
 		"Resource":             func(t *ToolInfo) { t.Resource = nil },
 		"descriptorDigest":     func(t *ToolInfo) { t.descriptorDigest = "different" },
 		"explicitConfirmation": func(t *ToolInfo) { t.explicitConfirmation = !t.explicitConfirmation },

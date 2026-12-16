@@ -104,6 +104,7 @@ describe('the envelope', () => {
   it('keeps a whole number above 2^53-1 as the decimal text it came as', () => {
     expect(cellOf({ int: '9007199254740993' })).toEqual({ tag: 'int', text: '9007199254740993' });
     expect(cellOf({ int: -7 })).toEqual({ tag: 'int', text: '-7' });
+    expect(cellOf({ float: 2 ** 53 })).toEqual({ tag: 'float', text: '9007199254740992' });
   });
 
   it('holds the cell of a label recorded by name only, whether it stands alone or in a list or a map', () => {
@@ -145,6 +146,7 @@ describe('the envelope', () => {
 
     expect(read).toMatchObject({ tag: 'path', hops: 1 });
     expect(read?.tag === 'path' ? read.nodes.map((one) => one.resource.reference.address.id) : []).toEqual(['alpha', 'beta']);
+    expect(cellOf({ path: { nodes: [1, 0, 1], edges: [0, 1] } }, 'path')).toMatchObject({ tag: 'path', hops: 2 });
   });
 
   it('says a cell of a tag this version does not know is one it does not know, and keeps the rest of the answer', () => {
@@ -212,6 +214,10 @@ describe('the meta', () => {
     expect(metaOf({})?.complete).toBe(true);
     expect(metaOf({ complete: false })?.complete).toBe(false);
     expect(metaOf({ truncated: ['rows'] })?.complete).toBe(false);
+    expect(metaOf({ cuts: [{ op: 'a', causes: ['rows'], effect: 'incomplete' }] })?.complete).toBe(false);
+    expect(metaOf({ cuts: [{ op: 'a', causes: [], effect: 'bound' }] })?.complete).toBe(false);
+    expect(metaOf({ unobservedTotal: 1 })?.complete).toBe(false);
+    expect(metaOf({ limitReached: true })?.complete).toBe(true);
     expect(metaOf({ partial: true })?.complete).toBe(false);
     expect(metaOf({ unobserved: [{ connection: 'c1', type: 'widgets', scope: 'bay=east' }], unobservedTotal: 1 })?.complete).toBe(false);
   });

@@ -149,7 +149,7 @@ function metaOf(held: unknown): Meta | undefined {
     asOf,
     live: held.live,
     // Never more than what the other members say: an answer that names a cut or an unobserved population is not complete, whatever `complete` says.
-    complete: held.complete && held.truncated.length === 0 && !partial && populations.length === 0,
+    complete: held.complete && held.truncated.length === 0 && held.cuts.length === 0 && !partial && held.unobservedTotal === 0,
     truncated: held.truncated,
     limitReached: held.limitReached,
     partial,
@@ -349,12 +349,30 @@ function cellOf(held: unknown, nodes: readonly EnvelopeNode[], edges: readonly E
     }
 
     case 'path': {
-      if (!isRecord(value) || !Array.isArray(value.edges) || !value.edges.every((member) => isCount(member) && edges[member] !== undefined)) {
+      if (!isRecord(value) || !Array.isArray(value.edges)) {
         return undefined;
       }
 
       const on = allOf(value.nodes, (member) => (isCount(member) ? nodes[member] : undefined));
-      return on === undefined || on.length !== value.edges.length + 1 ? undefined : { tag, nodes: on, hops: value.edges.length };
+      if (on === undefined || on.length !== value.edges.length + 1) {
+        return undefined;
+      }
+
+      for (let i = 0; i < value.edges.length; i++) {
+        const position: unknown = value.edges[i];
+        const edge = isCount(position) ? edges[position] : undefined;
+        if (edge === undefined) {
+          return undefined;
+        }
+
+        const forward = edge.source === on[i] && edge.target === on[i + 1];
+        const reverse = edge.target === on[i] && edge.source === on[i + 1];
+        if (!forward && !reverse) {
+          return undefined;
+        }
+      }
+
+      return { tag, nodes: on, hops: value.edges.length };
     }
 
     default:

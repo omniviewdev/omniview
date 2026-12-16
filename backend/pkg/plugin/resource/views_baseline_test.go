@@ -369,7 +369,7 @@ func TestViewsBaselineFanout(t *testing.T) {
 }
 
 // Section 12.2: bytes of a snapshot for 5,000 Pods, as the bridge carries it (the JSON of each view event), against the same records reduced to
-// five columns and the key. Nothing reduces a record today, so the bytes the bridge carries are the first number.
+// five columns and the key by this test. Since V3 PR 9 the host cuts a record to the fields a reader names itself: TestViewsBaselineProjectedSnapshotBytes measures that, under the same variable.
 func TestViewsBaselineSnapshotBytes(t *testing.T) {
 	viewsBaselineOnly(t)
 	const pods = 5000
@@ -402,7 +402,7 @@ func TestViewsBaselineSnapshotBytes(t *testing.T) {
 		}
 		full += arrival.bytes
 		reduced := arrival.event
-		reduced.Records = make([]viewdata.HostRecord, len(arrival.event.Records))
+		reduced.Records = make([]viewdata.ViewRecord, len(arrival.event.Records))
 		for i, record := range arrival.event.Records {
 			records++
 			reduced.Records[i] = record

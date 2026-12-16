@@ -21,6 +21,7 @@ func coverageSpec() spec {
 			argFrom: instantSchema("The start of the window to look for gaps in. Omit for the start of the history."),
 			"to":    instantSchema("The end of the window. Omit for now."),
 		}, "connections"),
+		follows: false,
 		prepare: prepareCoverage,
 	}
 }
@@ -52,7 +53,8 @@ func prepareCoverage(arguments json.RawMessage) (prepared, error) {
 	target, options := args.Connections.hub()
 	request := graphquery.CoverageRequest{Target: target, Units: units, Type: "", From: from, To: to}
 	return prepared{
-		targets: args.Connections.admissions(),
+		targets:   args.Connections.admissions(),
+		following: false,
 		read: func(r *reading) (result, error) {
 			out, readErr := r.hub.Coverage(r.ctx, r.principal, request, options...)
 			if readErr != nil {

@@ -35,21 +35,78 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return Changes{}, err
 	}
-	if !request.Runs {
-		return w.page(ctx)
-	}
-	guard, err := w.c.beginRunRead()
-	if err != nil {
-		return Changes{}, err
+	var guard runGuard
+	if request.Runs {
+		if guard, err = w.c.beginRunRead(); err != nil {
+			return Changes{}, err
+		}
 	}
 	page, err := w.page(ctx)
 	if err != nil {
 		return Changes{}, err
 	}
-	if err = guard.finish(ctx); err != nil {
+	if request.Runs {
+		if err = guard.finish(ctx); err != nil {
+			return Changes{}, err
+		}
+	}
+	if err = w.c.confirmChanges(ctx, nil); err != nil {
 		return Changes{}, err
 	}
 	return page, nil
+}
+
+// A second feed can outlive admission of the first. Recheck the sources, not
+// just the session or the union of populations: another connection can still
+// observe the same data after the route or authority we are naming went away.
+func (c *call) confirmChanges(ctx context.Context, watched *WatchChanges) error {
+	if c.principal.Kind() != invocation.KindAgent {
+		return nil
+	}
+	var current access.Reach
+	var err error
+	if watched == nil {
+		current, err = c.readsOf(ctx)
+	} else {
+		current, err = c.hub.watchReach(ctx, c.principal, watched, c.extra, nil)
+		if err != nil {
+			return c.words(ctx, err)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if !c.stillReadable(current) {
+		return historyForbidden()
+	}
+	for ref, named := range c.located {
+		if now, why := current.Ref(named.PluginID, named.Route, *named.Reference); why != access.Reads || now != ref {
+			return historyForbidden()
+		}
+	}
+	return ctx.Err()
+}
+
+func (c *call) stillReadable(current access.Reach) bool {
+	if !slices.Equal(c.reach.Allow(), current.Allow()) {
+		allowed := graphhistory.NewAllowSet(current.Allow())
+		for _, p := range c.reach.Allow() {
+			if !allowed.Within(p.Environment, graphhistory.Unit{Type: p.Type, Scope: p.Scope}) {
+				return false
+			}
+		}
+	}
+	for _, old := range c.reach.Connections() {
+		if old.Reason != access.Reads {
+			continue
+		}
+		if !c.hub.policy.Permits(c.principal, old.Key) || !slices.ContainsFunc(current.Connections(), func(now access.Connection) bool {
+			return now.Key == old.Key && now.Reason == access.Reads
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 func changeCount(page *graphhistory.ChangesResult) int {

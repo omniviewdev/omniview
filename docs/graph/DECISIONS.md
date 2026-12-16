@@ -133,7 +133,8 @@ connection that the call names, so a window selects an environment by the connec
   not before the beginning (`Diagnostic.PlaceIn`).
 - **Whole populations.** A statement may project a resource as a scalar or count it without naming it in the result. The hub refuses to plan or run a statement if the grant reads
   only some members of any population in its reach. This decision depends on the grant, not on which members exist.
-- **The guard.** The hub rejects text in a reserved environment handle form (`INTERNAL`), including aliases, cells, labels, attributes and relationship text.
+- **The guard.** The hub rejects a whole text in a reserved environment handle form (`INTERNAL`), including aliases, cells, labels, attributes and relationship text.
+  The reference reserves `env-ref-` followed by decimal digits. The history provider reserves canonical lowercase UUIDv7. Other UUID versions are ordinary data, including resource IDs.
   Checking issued handles, even only visible ones, would let a caller detect a hidden environment that changed the numbering.
 
 **Why.** The rule that stood here let a statement read `env` as an opaque value, and held the cells of a row to that by masking: the handle of the reach became the connection, every other became the empty text. A string
@@ -351,7 +352,7 @@ Tested by `TestAStatementIsExplainedFirstAndRunsOnlyWhatItsPlanSaid`, `TestAStat
 
 **Rule.** The hub reads the envelope of the history (version 1) into the typed model and writes its own, version 3 (`graphquery.StatementEnvelopeVersion`): each node is a resource that the host names and admits once (`resourceOf`: located, admitted, `AddressKey`), a relationship reads from its `source` to its `target` with the `sense` it was stored in, an instant is the hub's, and a population names its connection. The notices, the words of a cut, `ops`, `keys` and every member the hub does not read are not passed on. A relationship that says what joined its ends (`via`) is refused (`INTERNAL`), as statements ask for no links (`Links: false`): they stay off until `via` is typed in the runtime's reader (`statement-envelope.ts`) and the joiner's rule for sensitive kinds (`viaOf` in `links_join.go`) is applied to what a statement tells.
 
-**Accepted exception to the hub's overhead budget.** The row of the budget is 2 ms at p95 (`docs/graph/budgets.md`). Naming each node once costs about 0.4 ms at p95 on the `Statement/relationships` leaf: 2.59 ms against 2.25 before, so that leaf does not meet the row. The orchestrator accepted it for the typed envelope; a later change may batch the naming.
+**Hub overhead.** The original typed envelope needed an exception for `Statement/relationships` (2.59 ms overhead at p95 against a 2 ms target). With the whole-population check and the revised writer, that leaf now meets the time target at ordinary reach (1.115 ms), but `Wide/Statement/relationships` does not (3.087 ms). Neither relationship leaf meets the 10% share target. See `docs/graph/budgets.md` for the measurements and the separate costs of discovery, permission checks and translation.
 
 Tested by `TestTheStatementEnvelopeIsVersionThreeAndNamesEveryNodeAsAResource`, `TestTheEnvelopeOfAnAnswerNamesTheConnectionOfEveryResourceOfIt`, `FuzzTheReaderOfAnEnvelope` and `FuzzTheEnvelopeIsWrittenAsTheOracleReadsIt`.
 

@@ -19,6 +19,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -93,24 +94,49 @@ func (r *countingReader) reached() int {
 	return r.infos
 }
 
-// pool is the pool of the graph services, which runs a read and keeps the owners it was told to let go of.
+// pool is the pool of the graph services, which runs a read and keeps the owners it was told to let go of. It holds limit reads at once when it has one, and refuses the one over it as the host's
+// pool does, and lets go of what the hub holds for an owner through retire, as the host's does.
 type pool struct {
 	mu      sync.Mutex
 	runs    int
+	inside  int
+	limit   int
 	retired []string
+	retire  func(owner string)
 }
 
 func (p *pool) Run(ctx context.Context, run func(context.Context) error) error {
 	p.mu.Lock()
+	if p.limit > 0 && p.inside >= p.limit {
+		p.mu.Unlock()
+		return apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running."), "")
+	}
 	p.runs++
+	p.inside++
 	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		p.inside--
+		p.mu.Unlock()
+	}()
 	return run(ctx)
 }
 
 func (p *pool) Retire(owner string) {
 	p.mu.Lock()
 	p.retired = append(p.retired, owner)
+	retire := p.retire
 	p.mu.Unlock()
+	if retire != nil {
+		retire(owner)
+	}
+}
+
+// held is how many reads run in the pool now.
+func (p *pool) held() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.inside
 }
 
 // sources are the connections that the host has open: c1 observes the types of a cluster, and c2 another environment's pods.
@@ -145,6 +171,7 @@ type world struct {
 	other  graphhistory.Environment
 	reader *countingReader
 	pool   *pool
+	clock  *stepClock
 	hub    *graphquery.Hub
 	upkeep *graphquery.Upkeep
 	family *Family
@@ -197,6 +224,13 @@ func newWorld(t testing.TB, withOutside bool) *world {
 
 func newWorldWithAdmission(t testing.TB, withOutside bool, admit func(context.Context, string, access.Location) error) *world {
 	t.Helper()
+	agents := accesstest.NewAgents(session, access.Key{Plugin: "kubernetes", Connection: readable}, access.Key{Plugin: "kubernetes", Connection: absent})
+	return newWorldWith(t, withOutside, admit, agents)
+}
+
+// newWorldWith is a world whose relay lets the sessions of agents read what the policy says.
+func newWorldWith(t testing.TB, withOutside bool, admit func(context.Context, string, access.Location) error, agents access.AgentPolicy) *world {
+	t.Helper()
 	ctx := context.Background()
 	ref := graphhistorytest.NewReference()
 	t.Cleanup(func() { require.NoError(t, ref.Close(ctx)) })
@@ -241,12 +275,15 @@ func newWorldWithAdmission(t testing.TB, withOutside bool, admit func(context.Co
 	ref.Advance(time.Second)
 	listing(t, ref, population(other, "pods"), upsertOf(scope, "db-0", "1", "uid-db-0"))
 
-	w := &world{t: t, ref: ref, env: env, other: other, reader: &countingReader{Reader: ref, mu: sync.Mutex{}, infos: 0}, pool: &pool{}, failed: &failures{}, began: began}
-	policy := access.New(sources{env: env, other: other}, access.WithAgents(accesstest.NewAgents(session,
-		access.Key{Plugin: "kubernetes", Connection: readable}, access.Key{Plugin: "kubernetes", Connection: absent})))
+	w := &world{t: t, ref: ref, env: env, other: other, reader: &countingReader{Reader: ref, mu: sync.Mutex{}, infos: 0}, pool: &pool{}, clock: newStepClock(), failed: &failures{}, began: began}
+	policy := access.New(sources{env: env, other: other}, access.WithAgents(agents))
 	w.hub, w.upkeep = graphquery.New(graphquery.Config{
-		Reader: w.reader, Policy: policy, Admit: admit, Gate: openGate{}, Depth: func() int { return 2 }, Report: w.failed,
+		Reader: w.reader, Policy: policy, Admit: admit, Gate: openGate{}, Depth: func() int { return 2 }, Report: w.failed, Clock: w.clock,
 	})
+	// What the history commits from here on is told to the hub, as the host's sink tells it, and the hub lets go of what it holds when the test ends.
+	ref.SetEventHandler(w.upkeep.Committed)
+	w.pool.retire = w.upkeep.RetireOwner
+	t.Cleanup(w.upkeep.Close)
 	// The relay allows unknown IDs by default. Only c2 is explicitly blocked.
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
 		if target.Connection == hidden {
@@ -316,7 +353,7 @@ func (w *world) call(verb string, arguments any) actions.MCPHostResult {
 func quoted(reply actions.MCPHostResult) string { return reply.Content[0].Text }
 
 // structured is the structured content of a reply, as JSON.
-func structured(t *testing.T, reply actions.MCPHostResult) string {
+func structured(t testing.TB, reply actions.MCPHostResult) string {
 	t.Helper()
 	raw, err := json.Marshal(reply.StructuredContent)
 	require.NoError(t, err)
@@ -324,7 +361,7 @@ func structured(t *testing.T, reply actions.MCPHostResult) string {
 }
 
 // answer is the structured content of a reply that succeeded, read as JSON.
-func answer(t *testing.T, reply actions.MCPHostResult) map[string]any {
+func answer(t testing.TB, reply actions.MCPHostResult) map[string]any {
 	t.Helper()
 	require.False(t, reply.IsError, quoted(reply))
 	var read map[string]any
@@ -394,5 +431,5 @@ func requireGolden(t *testing.T, name, got string) {
 // masked hides the members of an answer that differ from a run to the next, which a test compares around: the cursors are sealed with a key of the hub's own, the names of runs are keyed by the
 // host, and the instant an answer settled at is the history's clock.
 func masked(text string) string {
-	return regexp.MustCompile(`"(cursor|run_id|of_run|settled)":"[^"]*"`).ReplaceAllString(text, `"$1":"MASKED"`)
+	return regexp.MustCompile(`"(cursor|follow|run_id|of_run|settled)":"[^"]*"`).ReplaceAllString(text, `"$1":"MASKED"`)
 }

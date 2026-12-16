@@ -27,6 +27,7 @@ func diffSpec() spec {
 			"depth":          integer("How many steps to follow relationships in each direction, at most " + depth + ". " + strconv.Itoa(diffDepth) + " when omitted, 0 for the resource alone."),
 			argRelationships: relationshipsSchema(),
 		}, "target", "from"),
+		follows: false,
 		prepare: prepareDiff,
 	}
 }
@@ -55,7 +56,8 @@ func prepareDiff(arguments json.RawMessage) (prepared, error) {
 	depth := orDefault(args.Depth, diffDepth)
 	request := graphquery.DiffRequest{Target: args.Target.hub(), Up: depth, Down: depth, Relationships: args.Relationships, From: from, To: to, Runs: false, TrimRuns: true}
 	return prepared{
-		targets: []invocation.Target{args.Target.admission()},
+		targets:   []invocation.Target{args.Target.admission()},
+		following: false,
 		read: func(r *reading) (result, error) {
 			out, readErr := r.hub.Diff(r.ctx, r.principal, request)
 			if readErr != nil {

@@ -1022,7 +1022,7 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	s := interest.session
 	id := uuid.NewString()
 	v := newSourceView(s, id, interest.owner, request.TargetID)
-	v.projection = request.projection
+	v.projection, v.fields = request.projection, sourceFields(request.projection.Fields)
 	cursor := rand.Text()
 	v.cursors.Current = cursor
 	sc.views[id] = v
@@ -1034,7 +1034,7 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	s.views[id] = v
 	s.addViewLocked(interest)
 	s.visualViewsLocked()
-	return v, viewdata.Opened{ViewID: id, Mode: mode, PullCursor: cursor, Target: request.Target}
+	return v, viewdata.Opened{ViewID: id, Mode: mode, PullCursor: cursor, Target: request.Target, TargetID: request.TargetID}
 }
 
 // Native interests read the target alone. Two view bindings can resolve to

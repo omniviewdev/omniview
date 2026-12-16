@@ -78,7 +78,12 @@ func TestTheCursorOfAnAgentIsItsSessionsAndNotTheCallsItWasGivenIn(t *testing.T)
 			}
 			assert.Len(t, words, 1, "whoever asks, and whatever for, the words of the refusal are the same")
 			assert.Equal(t, calls, f.reader.callCount(), "a cursor that does not open costs no call of the history of any kind")
-			assert.Equal(t, computed, f.reaches, "and no computation of what the caller may read")
+			switch read.name {
+			case "changes", "changesOfPopulations":
+				assert.Greater(t, f.reaches, computed, "agent changes check reach before opening a cursor")
+			default:
+				assert.Equal(t, computed, f.reaches, "and no computation of what the caller may read")
+			}
 
 			f.hub.policy = access.New(f, access.WithAgents(accesstest.NewAgents("session-2", fixtureKey())))
 			_, err = read.read(f, nextCtx, next, first.next, false)

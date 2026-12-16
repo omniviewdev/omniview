@@ -109,7 +109,7 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 			}
 			info := toolInfo(family.ID(), family.Name(), tool.Descriptor, hostTool)
 			info.Host = true
-			info.nativeOperation = tool.NativeOperation
+			info.nativeOperations = slices.Clone(tool.NativeOperations)
 			if info.Status == StatusOK {
 				if call, ok := compileHostCall(tool, info.descriptorDigest); ok {
 					calls[info.MCPName] = call

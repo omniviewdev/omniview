@@ -7,8 +7,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
-// A provider may write rows before columns or before the graph. Keep only the kinds seen in each
-// column and the two largest positions, not a second copy of the rows or a list of references.
+// A provider may write rows before columns or before the graph. Keep the kinds seen in each
+// column, the two largest positions, and the ends required by paths, not a second copy of the rows.
 type cellKinds uint16
 
 const (
@@ -60,6 +60,11 @@ func columnKinds(name []byte) cellKinds {
 func (t *translation) rowsFit() bool {
 	if t.lastNode >= t.listedNodes || t.lastEdge >= t.edgeCount || t.rows > 0 && len(t.kinds) != len(t.allowed) {
 		return false
+	}
+	for edge, ends := range t.paths.hops {
+		if t.edgePairs[edge] != ends {
+			return false
+		}
 	}
 	for i, kinds := range t.kinds {
 		if kinds&^t.allowed[i] != 0 {
@@ -139,9 +144,9 @@ func (t *translation) payload(tag CellTag) (cellKinds, error) {
 	case CellString, CellTime:
 		return t.cellText(tag)
 	case CellInt:
-		return kindInt, t.cellNumber(true)
+		return kindInt, t.cellNumber(tag)
 	case CellFloat:
-		return kindFloat, t.cellNumber(false)
+		return kindFloat, t.cellNumber(tag)
 	case CellBool:
 		if t.at() == 'f' {
 			return kindBool, t.copyLiteral("false")
@@ -150,15 +155,15 @@ func (t *translation) payload(tag CellTag) (cellKinds, error) {
 	case CellWithheld:
 		return kindWithheld, t.copyLiteral("true")
 	case CellJSON:
-		return kindJSON, t.copyValue()
+		return kindJSON, t.copyValue(true)
 	case CellList:
 		return kindList, t.writeList(t.nestedCell)
 	case CellMap:
 		return kindMap, t.copyObject(t.nestedCell)
 	case CellNode:
-		return kindNode, t.position(&t.lastNode)
+		return kindNode, t.position(&t.lastNode, nil)
 	case CellEdge:
-		return kindEdge, t.position(&t.lastEdge)
+		return kindEdge, t.position(&t.lastEdge, nil)
 	case CellPath:
 		return kindPath, t.path()
 	}
@@ -196,16 +201,16 @@ func (t *translation) cellText(tag CellTag) (cellKinds, error) {
 // range applies to integer literals in JSON projections, which a window also parses as numbers.
 const maxSafeInteger = 1<<53 - 1
 
-func (t *translation) cellNumber(integer bool) error {
+func (t *translation) cellNumber(tag CellTag) error {
 	if t.at() != '"' {
-		return t.copyNumber(integer)
+		return t.copyNumber(tag)
 	}
 	q, err := t.str()
 	if err != nil {
 		return err
 	}
 	text, err := t.decoded(q)
-	if err != nil || !numberText(text, integer) {
+	if err != nil || !numberText(text, tag == CellInt) {
 		return envelopeBroken()
 	}
 	if t.emit {
@@ -227,16 +232,13 @@ func numberText(text []byte, integer bool) bool {
 	return err == nil
 }
 
-func (t *translation) copyNumber(integer bool) error {
+func (t *translation) copyNumber(tag CellTag) error {
 	start := t.pos
 	if err := t.number(); err != nil {
 		return err
 	}
 	text := t.src[start:t.pos]
-	if bytes.ContainsAny(text, ".eE") {
-		if integer {
-			return envelopeBroken()
-		}
+	if tag == CellFloat || tag == CellJSON && bytes.ContainsAny(text, ".eE") {
 		if _, err := strconv.ParseFloat(string(text), 64); err != nil {
 			return envelopeBroken()
 		}
@@ -249,7 +251,7 @@ func (t *translation) copyNumber(integer bool) error {
 	return nil
 }
 
-func (t *translation) position(last *int) error {
+func (t *translation) position(last *int, path *[]int) error {
 	if t.at() == 'n' {
 		return envelopeBroken()
 	}
@@ -259,44 +261,73 @@ func (t *translation) position(last *int) error {
 		return err
 	}
 	*last = max(*last, position)
+	if path != nil {
+		*path = append(*path, position)
+	}
 	if t.emit {
 		t.out = append(t.out, t.src[start:t.pos]...)
 	}
 	return nil
 }
 
+// A path may cross an edge in either direction. Reuse the two lists for each path and
+// remember only one unordered pair per referenced edge, including paths inside lists and maps.
+type pathEnds [2]int
+
+func pathPair(a, b int) pathEnds { return pathEnds{min(a, b), max(a, b)} }
+
+type pathChecks struct {
+	nodes, edges []int
+	hops         map[int]pathEnds
+}
+
+func (p *pathChecks) record() error {
+	if len(p.nodes) != len(p.edges)+1 {
+		return envelopeBroken()
+	}
+	for i, edge := range p.edges {
+		ends := pathPair(p.nodes[i], p.nodes[i+1])
+		if previous, ok := p.hops[edge]; ok && previous != ends {
+			return envelopeBroken()
+		}
+		if p.hops == nil {
+			p.hops = make(map[int]pathEnds)
+		}
+		p.hops[edge] = ends
+	}
+	return nil
+}
+
 func (t *translation) path() error {
-	nodes, edges := -1, -1
+	p := &t.paths
+	p.nodes, p.edges = p.nodes[:0], p.edges[:0]
+	var hasNodes, hasEdges bool
 	if t.emit {
 		t.out = append(t.out, '{')
 	}
 	err := t.members(graphhistory.EnvelopeRoot, false, func(name []byte) error {
-		var last, count *int
-		switch string(name) {
-		case memberNodes:
-			last, count = &t.lastNode, &nodes
-		case memberEdges:
-			last, count = &t.lastEdge, &edges
-		default:
-			return envelopeBroken()
-		}
 		if t.emit {
-			if nodes >= 0 || edges >= 0 {
+			if hasNodes || hasEdges {
 				t.out = append(t.out, ',')
 			}
 			t.out = append(appendQuoted(t.out, name), ':')
 		}
-		*count = 0
-		return t.writeList(func() error {
-			*count++
-			return t.position(last)
-		})
+		switch string(name) {
+		case memberNodes:
+			hasNodes = true
+			return t.writeList(func() error { return t.position(&t.lastNode, &p.nodes) })
+		case memberEdges:
+			hasEdges = true
+			return t.writeList(func() error { return t.position(&t.lastEdge, &p.edges) })
+		default:
+			return envelopeBroken()
+		}
 	})
-	if err != nil || edges < 0 || nodes != edges+1 {
+	if err != nil || !hasNodes || !hasEdges {
 		return envelopeBroken()
 	}
 	if t.emit {
 		t.out = append(t.out, '}')
 	}
-	return nil
+	return p.record()
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -52,7 +53,11 @@ func (f *Family) call(ctx context.Context, s spec, arguments json.RawMessage) (a
 	if err != nil {
 		return none, 0, false, err
 	}
-	admitted, err := f.admit(ctx, s.operation, plan.targets)
+	operation := s.operation
+	if plan.following {
+		operation = graphquery.OperationWatch
+	}
+	admitted, err := f.admit(ctx, operation, plan.targets)
 	if err != nil {
 		return none, 0, false, err
 	}
@@ -62,11 +67,18 @@ func (f *Family) call(ctx context.Context, s spec, arguments json.RawMessage) (a
 		return none, 0, false, refused("FORBIDDEN", "These tools are for agent sessions.")
 	}
 	var answer result
-	err = f.reads.Run(admitted, func(readCtx context.Context) error {
-		var readErr error
-		answer, readErr = plan.read(&reading{ctx: readCtx, hub: f.hub, principal: principal, m: newMapper()})
-		return readErr
-	})
+	read := &reading{ctx: admitted, hub: f.hub, principal: principal, m: newMapper(), pool: f.reads.Run, follows: f.follows}
+	if plan.following {
+		// A call that waits for a change holds no place of the pool while it waits: it takes one for each read it makes.
+		answer, err = plan.read(read)
+	} else {
+		err = f.reads.Run(admitted, func(readCtx context.Context) error {
+			var readErr error
+			read.ctx = readCtx
+			answer, readErr = plan.read(read)
+			return readErr
+		})
+	}
 	if err != nil {
 		return none, 0, false, err
 	}
