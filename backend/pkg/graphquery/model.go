@@ -416,8 +416,7 @@ type Node struct {
 	// holds the plugin alone. It is left out of every other node.
 	Stub *Stub `json:"stub,omitempty"`
 	// Attributes is the JSON object of the recorded facts that the request named, as they were recorded in the state that was read: a fact that the resource does not hold is absent, never a null, and a
-	// resource that holds none of them, or an unresolved one, holds an empty object. It is left out when the request named none, and from the answer of a connection that the history holds nothing of, which
-	// is walked live and holds no facts.
+	// resource that holds none of them, or an unresolved one, holds an empty object. It is left out when the request named none. A live walk projects the same names from current facts.
 	Attributes json.RawMessage `json:"attributes,omitempty"`
 }
 
@@ -439,7 +438,7 @@ type Edge struct {
 	Conflict bool `json:"conflict,omitempty"`
 	// Attributes are the facts of the edge, as they were recorded with it: a JSON object of at most [graphhistory.MaxEdgeAttributeFacts] facts in at most [graphhistory.MaxEdgeAttributesBytes] bytes, such as the
 	// path a resource is mounted at. Two edges between the same resources that differ in them alone are two edges, and a change of them is an edge that ended and one that began. They are left out of an edge that
-	// was recorded with none, of an edge that keys made, of an edge that a walk of a connection that the history holds nothing of read live, and of every edge that a read of changes tells: those are slim.
+	// was recorded with none, of an edge that keys made and of every edge that a read of changes tells: those are slim. A live walk uses the same declaration as the ingest.
 	Attributes json.RawMessage `json:"attributes,omitempty"`
 	// From is the instant the edge began, and To the instant it ended, empty while it is current.
 	From Instant `json:"from"`
@@ -479,8 +478,7 @@ type Neighbourhood struct {
 	// LinkCuts counts, by rule, the resources the caller may read that a reference could have been linked to and was not, because one reference joins at most
 	// [graphhistory.MaxLinksPerReference] holders. It is left out when none was.
 	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
-	// Counts is the first hop around the resource, counted, when the request asked for it and the resource has a state at the instant read. A count that a bound stopped is named in Truncation. The answer
-	// of a connection that the history holds nothing of, which is walked live, holds none.
+	// Counts is the first hop around the resource, counted, when the request asked for it and the resource has a state at the instant read. A count that a bound stopped is named in Truncation.
 	Counts *Counts `json:"counts,omitempty"`
 }
 
@@ -545,6 +543,8 @@ type Matches struct {
 	Matches []Match `json:"matches"`
 	// Counts is one row for each connection and type that a find that counts was asked for. It is left out of every other answer.
 	Counts []CountRow `json:"counts,omitempty"`
+	// Live says the hub used the live route for this page rather than history. Neither a match's state nor the absence of a settled instant identifies that route.
+	Live bool `json:"-"`
 }
 
 // ChangesRequest asks what changed in a window: among one resource and its neighbours, when its Target names a resource, and otherwise in the populations that the caller may read of

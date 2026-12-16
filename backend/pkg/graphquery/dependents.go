@@ -75,9 +75,13 @@ func (h *Hub) Dependents(ctx context.Context, principal invocation.Principal, re
 	if err != nil {
 		return Dependents{}, err
 	}
-	c, err := h.open(ctx, OperationDependents, principal, request.Target, opts)
+	c, err := h.openFor(ctx, OperationDependents, principal, request.Target, opts)
+	live, err := c.useLive(request.At, err)
 	if err != nil {
 		return Dependents{}, err
+	}
+	if live {
+		return c.liveDependents(ctx, &request, depth)
 	}
 	if _, err = c.nameOf(ctx, c.root); err != nil {
 		if ctx.Err() != nil {

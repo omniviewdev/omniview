@@ -86,6 +86,17 @@ func (s *sourceSession) canCoverWindowLocked(window string) bool {
 // coverUsableLocked says that the session can serve the reader now: it holds a snapshot, has not failed, reads under the reader's binding, and follows its source or has read it
 // once, as the reader asks. The caller holds the session's lock and the coordinator's.
 func (sc *sourceCoordinator) coverUsableLocked(s *sourceSession, want sourceCover) bool {
+	// A finite query must be able to scan a cover of its own scope. Cardinality
+	// reads use its length directly and charge wider listings to their own budget.
+	if want.exact && len(s.members)+len(s.stale) > maxFiniteScanRows && scopeSame(s.target.Scope, want.target.Scope) {
+		return false
+	}
+	return sc.coverCurrentLocked(s, want)
+}
+
+// coverCurrentLocked checks ownership, continuity and the admitted binding under
+// the session and coordinator locks. The reader is responsible for its scan limit.
+func (sc *sourceCoordinator) coverCurrentLocked(s *sourceSession, want sourceCover) bool {
 	if s.lingering != nil || !s.canCoverWindowLocked(want.window) {
 		return false
 	}
@@ -107,8 +118,7 @@ func (sc *sourceCoordinator) coverUsableLocked(s *sourceSession, want sourceCove
 	if want.exact {
 		coverage := s.provenance
 		if !exactSourceState(state, s.status.Continuity) || coverage == nil ||
-			coverage.coverage.Enumeration != resourcev2.EnumerationExhausted || coverage.coverage.Consistency != resourcev2.ConsistencyPointInTime ||
-			len(s.members)+len(s.stale) > maxFiniteScanRows && scopeSame(s.target.Scope, want.target.Scope) {
+			coverage.coverage.Enumeration != resourcev2.EnumerationExhausted || coverage.coverage.Consistency != resourcev2.ConsistencyPointInTime {
 			return false
 		}
 	}

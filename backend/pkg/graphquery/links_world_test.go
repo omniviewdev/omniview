@@ -106,7 +106,10 @@ func (s *worldSource) asked() []access.Key {
 }
 
 // worldLive walks a connection that the history holds nothing of: the resource alone, with its keys, as a live walk reads them.
-type worldLive struct{ w *hubWorld }
+type worldLive struct {
+	Live
+	w *hubWorld
+}
 
 func (l worldLive) Neighbourhood(_ context.Context, request LiveRequest) (LiveNeighbourhood, error) {
 	r := l.w.byName(request.Target.Reference.Address.Type, request.Target.Reference.Address.ID)

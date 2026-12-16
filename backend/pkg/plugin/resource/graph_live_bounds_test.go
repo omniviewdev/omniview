@@ -50,6 +50,43 @@ func walkOver(t *testing.T, ctrl *controller, provider *refusingMemberProvider, 
 	}
 }
 
+func TestGraphLivePathCannotRuleOutAChainThroughAnUnreadHolder(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: "native::Pod"}
+	provider.GetRelationshipsFunc = ownedByName
+	registerMockPlugin(ctrl, "p1", provider)
+	peer := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
+	from := sourceTestRecord(peer.Target, "a", "").Reference
+	to := sourceTestRecord(peer.Target, "c", "").Reference
+	request := graphquery.LiveRequest{
+		Operation: graphquery.OperationPath, Target: graphquery.Target{PluginID: "p1", Route: peer.Target.Route, Reference: &from},
+		Up: 2, Down: 2, Admit: func(context.Context, resourcev2.ResourceReference) error { return nil },
+	}
+	done := make(chan struct{})
+	var path graphquery.Path
+	var err error
+	go func() {
+		defer close(done)
+		path, err = NewGraphLive(ctrl, ctrl.boundary).Path(testInvocationContext(), request, to)
+	}()
+	open := sourceNextOpen(t, provider.scriptedSourceProvider)
+	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
+		{Record: resourcev2.CompactSourceRecord(demandRecord(t, open.request.Target, "a", ""))},
+		{Record: resourcev2.CompactSourceRecord(demandRecord(t, open.request.Target, "c", ""))},
+	}}})
+	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	select {
+	case <-done:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the path search did not finish")
+	}
+	assert.False(t, path.Found)
+	assert.Equal(t, []graphquery.Unread{{Connection: "conn-1", Type: "native::Pod", Reason: graphquery.UnreadRefused}}, path.Coverage.Unread)
+	assert.True(t, path.Truncation.Truncated)
+	assert.Contains(t, path.Truncation.Causes, graphquery.CauseScan)
+}
+
 // revokingProvider is a plugin that refuses to list one type, and whose refusal is the moment that the caller loses the permission to read it.
 type revokingProvider struct {
 	*refusingMemberProvider

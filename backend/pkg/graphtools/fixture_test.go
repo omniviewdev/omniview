@@ -229,7 +229,7 @@ func newWorldWithAdmission(t testing.TB, withOutside bool, admit func(context.Co
 }
 
 // newWorldWith is a world whose relay lets the sessions of agents read what the policy says.
-func newWorldWith(t testing.TB, withOutside bool, admit func(context.Context, string, access.Location) error, agents access.AgentPolicy) *world {
+func newWorldWith(t testing.TB, withOutside bool, admit func(context.Context, string, access.Location) error, agents access.AgentPolicy, configure ...func(*graphquery.Config)) *world {
 	t.Helper()
 	ctx := context.Background()
 	ref := graphhistorytest.NewReference()
@@ -277,9 +277,13 @@ func newWorldWith(t testing.TB, withOutside bool, admit func(context.Context, st
 
 	w := &world{t: t, ref: ref, env: env, other: other, reader: &countingReader{Reader: ref, mu: sync.Mutex{}, infos: 0}, pool: &pool{}, clock: newStepClock(), failed: &failures{}, began: began}
 	policy := access.New(sources{env: env, other: other}, access.WithAgents(agents))
-	w.hub, w.upkeep = graphquery.New(graphquery.Config{
+	config := graphquery.Config{
 		Reader: w.reader, Policy: policy, Admit: admit, Gate: openGate{}, Depth: func() int { return 2 }, Report: w.failed, Clock: w.clock,
-	})
+	}
+	for _, apply := range configure {
+		apply(&config)
+	}
+	w.hub, w.upkeep = graphquery.New(config)
 	// What the history commits from here on is told to the hub, as the host's sink tells it, and the hub lets go of what it holds when the test ends.
 	ref.SetEventHandler(w.upkeep.Committed)
 	w.pool.retire = w.upkeep.RetireOwner

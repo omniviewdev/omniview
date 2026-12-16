@@ -41,10 +41,9 @@ func (w *liveWalk) traverse(ctx context.Context, root liveNode, incarnation *str
 	} else if w.own[root.key] != 0 {
 		return liveWalked{}, resourcev2.NewError("NOT_FOUND", "Graph declaring root is not observed in the complete population.")
 	}
-	if !w.resultHeld && !w.live.ctrl.graphResults.reserveLimit(maxGraphResultBytes, maxGraphAggregateResultBytes) {
-		return liveWalked{}, resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph result delivery is saturated.")
+	if err := w.reserveResult(); err != nil {
+		return liveWalked{}, err
 	}
-	w.resultHeld = true
 	capNodes := w.request.MaxNodes
 	if capNodes <= 0 || capNodes > graphquery.MaxNeighbourhoodNodes {
 		capNodes = graphquery.MaxNeighbourhoodNodes
@@ -58,6 +57,11 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 	if err != nil {
 		return graphquery.LiveNeighbourhood{}, err
 	}
+	if w.request.Counts || len(w.request.Attributes) > 0 {
+		if err = w.loadFacts(ctx, root.ref, walked.refs); err != nil {
+			return graphquery.LiveNeighbourhood{}, err
+		}
+	}
 	index := make(map[graphhistory.Ref]int, len(walked.refs))
 	nodes := make([]graphquery.Node, 0, len(walked.refs))
 	for _, ref := range walked.refs {
@@ -70,22 +74,28 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 	}
 	edges := make([]graphquery.Edge, 0, len(walked.edges))
 	for _, held := range walked.edges {
-		sense := senseAnswer(held.sense)
-		source, target := index[held.holder], index[held.target]
-		if sense == graphquery.SenseInverse {
-			source, target = target, source
-		}
-		edges = append(edges, graphquery.Edge{Source: source, Target: target, Type: held.relationship, Label: held.label, Sense: sense, Origin: "", Via: nil, Conflict: false, From: "", To: ""})
+		edges = append(edges, held.answer(index[held.holder], index[held.target]))
 	}
 	causes := walked.causes
 	if w.cut {
 		causes |= liveCutFanOut
 	}
-	unread := make([]graphquery.Unread, 0, len(w.unread))
-	for _, typ := range slices.Sorted(maps.Keys(w.unread)) {
-		unread = append(unread, graphquery.Unread{Connection: w.route.Connection, Type: typ, Reason: w.unread[typ]})
+	var counts *graphquery.Counts
+	if w.request.Counts {
+		counts, err = w.firstHop(ctx, root.ref)
+		if err != nil {
+			return graphquery.LiveNeighbourhood{}, err
+		}
+		if counts.Total.AtLeast {
+			causes |= liveCutScan
+		}
 	}
-	if err := w.current(ctx); err != nil {
+	// The hub admits the named root itself. A projected walk also relies on
+	// that member's current listing rather than just the caller's reference.
+	if w.request.Counts || len(w.request.Attributes) > 0 {
+		w.contributes(root.ref)
+	}
+	if err = w.finish(ctx); err != nil {
 		return graphquery.LiveNeighbourhood{}, err
 	}
 	// The walk read the keys of the resources it read the edges of: the hub joins what it found with what the live index holds, and says the value of a key from them.
@@ -95,34 +105,112 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 			keys = append(keys, graphquery.LiveKeys{Node: position, Keys: slices.Clone(held)})
 		}
 	}
-	return graphquery.LiveNeighbourhood{Nodes: nodes, Edges: edges, Truncation: causes.truncation(), Unread: unread, Keys: keys, ProviderOnly: w.providerOnly, Computed: w.computed}, nil
+	return liveDelivery(graphquery.LiveNeighbourhood{Nodes: nodes, Edges: edges, Truncation: causes.truncation(), Unread: w.gaps(), Keys: keys, Counts: counts, ProviderOnly: w.providerOnly, Computed: w.computed}, nil)
 }
 
-// visible says whether the caller may be shown a resource the walk reached, by the admission that came with the call, asked once of each. A resource it refuses is not part of the
-// graph the caller reads: it is followed to nothing, and counts toward no bound, so that neither the nodes of the answer nor the cause that cuts it say that it is there.
+func (w *liveWalk) gaps() []graphquery.Unread {
+	unread := make([]graphquery.Unread, 0, len(w.unread))
+	for _, typ := range slices.Sorted(maps.Keys(w.unread)) {
+		unread = append(unread, graphquery.Unread{Connection: w.route.Connection, Type: typ, Reason: w.unread[typ]})
+	}
+	return unread
+}
+
+func (w *liveWalk) reserveResult() error {
+	if !w.resultHeld && !w.live.ctrl.graphResults.reserveLimit(maxGraphResultBytes, maxGraphAggregateResultBytes) {
+		return resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph result delivery is saturated.")
+	}
+	w.resultHeld = true
+	return nil
+}
+
+func (e *liveEdge) answer(holder, target int) graphquery.Edge {
+	sense := senseAnswer(e.sense)
+	if sense == graphquery.SenseInverse {
+		holder, target = target, holder
+	}
+	return graphquery.Edge{Source: holder, Target: target, Type: e.relationship, Label: e.label, Sense: sense, Origin: graphquery.OriginLive, Via: nil, Conflict: false, Attributes: e.attributes, From: "", To: ""}
+}
+
+// between names a step in reading order, whether the walk crossed it forward or back.
+func (e *liveEdge) between(from graphhistory.Ref, i, j int) graphquery.Edge {
+	if e.holder != from {
+		i, j = j, i
+	}
+	return e.answer(i, j)
+}
+
+func liveGrantChanged() error {
+	return resourcev2.NewError("FORBIDDEN", "Access to a resource in the graph changed.")
+}
+
+// A result can depend on a name the page does not show: a neighbour beyond its list
+// limit, the proof of a cut, an intermediate step or a counted resource. Charge the
+// distinct names to the walk's existing metadata ledger before keeping them.
+func (w *liveWalk) contributes(ref graphhistory.Ref) {
+	if w.request.Admit == nil || w.contributors[ref] || w.contributionErr != nil {
+		return
+	}
+	const entryBytes = 128
+	if len(w.contributors) >= graphhistory.MaxCountScan+maxGraphResultItems ||
+		!w.reserveMetadata(entryBytes+len(ref.Type)+len(ref.Scope)+len(ref.Name)) {
+		w.contributionErr = resourcev2.NewError("RESOURCE_LIMIT", "Graph admission limit reached.")
+		return
+	}
+	if w.contributors == nil {
+		w.contributors = make(map[graphhistory.Ref]bool)
+	}
+	w.contributors[ref] = true
+}
+
+// Admission of the populations alone cannot authorize an aggregate. Ask again
+// after loading facts and checking all source watermarks, including for names
+// known only by reference. Discard the whole page if any grant has narrowed.
+func (w *liveWalk) finish(ctx context.Context) error {
+	if err := w.current(ctx); err != nil {
+		return err
+	}
+	for ref := range w.contributors {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if member := w.observed[ref]; member != nil {
+			if w.request.Admit(ctx, member.reference) != nil {
+				return liveGrantChanged()
+			}
+		} else {
+			node, named := w.nodeOf(ref)
+			if !named || w.request.Admit(ctx, resourcev2.ResourceReference{Address: node.address, Incarnation: nil}) != nil {
+				return liveGrantChanged()
+			}
+		}
+	}
+	return ctx.Err()
+}
+
 func (w *liveWalk) visible(ctx context.Context, ref graphhistory.Ref) bool {
+	if !w.admittedName(ctx, ref) {
+		return false
+	}
+	w.contributes(ref)
+	return true
+}
+
+// Test a name before charging a graph limit. Never retain unlisted names from a member's
+// document here: a field can mention arbitrarily many names before the first admitted edge.
+func (w *liveWalk) admittedName(ctx context.Context, ref graphhistory.Ref) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	if w.request.Admit == nil {
 		return true
 	}
-	if allowed, asked := w.admitted[ref]; asked {
-		return allowed
+	// A listed member passed admitHeader before it entered the projection.
+	if w.observed[ref] != nil || w.operation != graphquery.OperationLinked && ref == refOf(w.root.Address) {
+		return true
 	}
-	allowed := ref == refOf(w.root.Address)
-	if !allowed {
-		var reference resourcev2.ResourceReference
-		named := false
-		if observed := w.observed[ref]; observed != nil {
-			reference, named = observed.reference, true
-		} else if node, found := w.nodeOf(ref); found {
-			reference, named = resourcev2.ResourceReference{Address: node.address, Incarnation: nil}, true
-		}
-		allowed = named && w.request.Admit(ctx, reference) == nil
-	}
-	if w.admitted == nil {
-		w.admitted = make(map[graphhistory.Ref]bool)
-	}
-	w.admitted[ref] = allowed
-	return allowed
+	node, named := w.nodeOf(ref)
+	return named && w.request.Admit(ctx, resourcev2.ResourceReference{Address: node.address, Incarnation: nil}) == nil
 }
 
 // nodeAnswer names a resource of the answer. A resource that a source listed stands live, as the member it listed. The root is the resource the call named, as it was listed when
@@ -145,8 +233,17 @@ func (w *liveWalk) nodeAnswer(ref graphhistory.Ref, root liveNode, depth int) (g
 	if unresolved {
 		state = graphquery.NodeRemoved
 	}
+	// As in the ingest, an opaque source token that cannot be recorded is not a graph
+	// incarnation. In particular a single native token may exceed the graph's result limit.
+	if reference.Incarnation != nil && !graphhistory.ValidText(*reference.Incarnation) {
+		reference.Incarnation = nil
+	}
 	resource := graphquery.Resource{PluginID: w.pluginID, Subject: resourcev2.Subject{Route: w.route, Reference: &reference, Part: nil}, AddressKey: key}
-	return graphquery.Node{Resource: resource, Depth: depth, State: state, Unresolved: unresolved, Stub: nil}, nil
+	attributes, err := w.projectFacts(ref, w.request.Attributes)
+	if err != nil {
+		return graphquery.Node{}, err
+	}
+	return graphquery.Node{Resource: resource, Depth: depth, State: state, Unresolved: unresolved, Stub: nil, Attributes: attributes}, nil
 }
 
 func senseAnswer(sense graphhistory.Sense) graphquery.Sense {
@@ -180,7 +277,7 @@ func (w *liveWalk) cutAt(typ, reason string, err error) {
 func (l *GraphLive) ownership(proof, read context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, limit int) (*liveWalk, error) {
 	walk, err := l.prepareWalk(read, graphquery.LiveRequest{
 		Operation: "resource.Get", Target: graphquery.Target{PluginID: pluginID, Route: route, Reference: &reference}, Up: 0, Down: graphquery.MaxNeighbourhoodDepth,
-		Relationships: []string{string(resourcev2.RelOwns)}, MaxNodes: limit + 1, Admit: nil,
+		Relationships: []string{string(resourcev2.RelOwns)}, MaxNodes: limit + 1, Admit: nil, Attributes: nil, Counts: false, CountBy: "",
 	}, true)
 	if err != nil {
 		return nil, err

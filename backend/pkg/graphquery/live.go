@@ -12,7 +12,7 @@ import (
 )
 
 // Live is what the hub reads a connection through when the history holds nothing of it: the person has recording off for it, nothing of it was ever recorded, or this build
-// has no history at all. It walks the graph around one resource of one connection as the connection shows it now, in the model of the hub, and keeps no history: it answers
+// has no history at all. It reads one connection as the connection shows it now, in the model of the hub, and keeps no history: it answers
 // the current instant and no other. The host implements it over the sources of the connection, and the hub, which imports no plugin and no controller, only asks it.
 //
 // The hub has already decided that the caller may read the connection, and the walk takes that one connection: it names no resource of another. The hub admits again
@@ -20,19 +20,31 @@ import (
 type Live interface {
 	// Neighbourhood walks the graph around the resource of the request. The first node of the answer is the resource itself.
 	Neighbourhood(ctx context.Context, request LiveRequest) (LiveNeighbourhood, error)
+	// Find receives the unsealed position of the last match, or a list of types admitted for whole-population counts.
+	Find(ctx context.Context, request LiveRequest, query FindRequest) (Matches, error)
+	// Linked lists one hop for each admitted root. MaxNodes bounds each list, not its count.
+	Linked(ctx context.Context, request LiveRequest, roots []resourcev2.ResourceReference, types []string) (Linked, error)
+	// Path crosses at most Down relationships, in either direction when Up is also set.
+	Path(ctx context.Context, request LiveRequest, to resourcev2.ResourceReference) (Path, error)
+	// Dependents counts separate sweeps over the hub's two sets of relationships.
+	Dependents(ctx context.Context, request LiveRequest, up, down []string) (Dependents, error)
 }
 
-// LiveRequest is what a live walk is asked: the neighbourhood the call named, for the connection it named.
+// LiveRequest is the demand of one current read. The hub sets the limits and chooses the relationships.
 type LiveRequest struct {
 	// Operation is the operation the call was admitted for. Every population the walk reads is admitted again for it.
 	Operation string
-	// Target names the connection and the resource the walk starts from.
+	// Target names the connection and, for a walk, its root (the first for a batch).
 	Target Target
-	// Up and Down say how far to follow the edges, each from zero to [MaxNeighbourhoodDepth]; Relationships limits the edges followed, none follows every one.
+	// Up and Down say how far to follow the edges. Relationships limits the edges followed; none follows every one.
 	Up, Down      int
 	Relationships []string
-	// MaxNodes is the most nodes the answer holds, the resource included: the hub has set it between one and [MaxNeighbourhoodNodes].
+	// MaxNodes limits a neighbourhood (including its root) or each linked list (excluding its root).
 	MaxNodes int
+	// Attributes selects node facts. Counts asks for both directions of the first hop, independent of the list.
+	Attributes []string
+	Counts     bool
+	CountBy    string
 	// Admit says whether the caller may be shown a resource of the answer, as the hub admits every resource of it again: nil when it may, an error when not. The walk asks it of every
 	// resource it would count toward MaxNodes and its other bounds, and leaves out what it refuses, so that what bounds the walk, and what its truncation says, is only what the caller
 	// may see. The resource the call names is not asked. A nil Admit admits every resource.
@@ -52,6 +64,8 @@ type LiveNeighbourhood struct {
 	// Keys are the keys, with their values, of the nodes of the answer that the walk read them of: it holds them for the resources it read the edges of. A link of such a node that the hub
 	// joins from the live key index says the value of the key that made it, which the index does not hold. A node of the answer that is not among them is one the walk read no keys of.
 	Keys []LiveKeys
+	// Counts partitions the first hop before any limit on listed nodes.
+	Counts *Counts
 	// ProviderOnly says that a declaration that only the plugin resolves, one with no extractor and none on the type it points back from, says a relationship that the walk was asked
 	// for, between types that the caller may read: what such a declaration holds is not in the answer, which the host cannot compute. Computed says that a declaration that the host
 	// reads, one with an extractor, said one as well, so that the answer holds the edges of that one. The hub does not read either.
@@ -74,8 +88,7 @@ type Holders interface {
 	Holders(plugin, connection, resourceType string, relationships []string) []string
 }
 
-// noRecordError is what a read that needs the history is answered inside the hub when the history holds nothing of the connection of the call. A neighbourhood is read live
-// when the host has a way to; every other read is told, in the words it carries, that nothing is recorded.
+// noRecordError lets a current read use the live port. A read that needs time returns the words it carries.
 type noRecordError struct{ words error }
 
 func (e noRecordError) Error() string { return e.words.Error() }
@@ -138,12 +151,10 @@ func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request Neighbourh
 	if maxNodes == 0 {
 		maxNodes = MaxNeighbourhoodNodes
 	}
-	out, err := h.live.Neighbourhood(ctx, LiveRequest{
-		Operation: c.operation, Target: request.Target, Up: request.Up, Down: request.Down, Relationships: request.Relationships, MaxNodes: maxNodes,
-		Admit: func(ctx context.Context, reference resourcev2.ResourceReference) error {
-			return c.hub.admit(ctx, c.operation, access.Location{PluginID: request.Target.PluginID, Route: request.Target.Route, Reference: reference})
-		},
-	})
+	demand := c.liveRequest(request.Target, request.Relationships)
+	demand.Up, demand.Down, demand.MaxNodes = request.Up, request.Down, maxNodes
+	demand.Attributes, demand.Counts, demand.CountBy = request.Attributes, request.Counts, request.CountBy
+	out, err := h.live.Neighbourhood(ctx, demand)
 	if err != nil {
 		return Neighbourhood{}, c.liveWords(ctx, err)
 	}
@@ -229,12 +240,9 @@ func liveSentence(code string) (string, bool) {
 // liveOf checks what a live walk returned against what it was asked and admits every resource of it again, then marks each edge as one the walk made. The walk is not trusted
 // to have kept to the connection of the call, to the depth it was given or to the bound on its nodes: what breaks them fails the call and is never shown.
 func (c *call) liveOf(ctx context.Context, request NeighbourhoodRequest, maxNodes int, out LiveNeighbourhood) (Neighbourhood, error) {
-	broken := func() error {
-		return resourcev2.NewError("INTERNAL", "The live graph returned an answer that breaks what was asked.")
-	}
 	target := request.Target
-	if len(out.Nodes) == 0 || len(out.Nodes) > maxNodes || len(out.Unread) > MaxUnobserved {
-		return Neighbourhood{}, broken()
+	if len(out.Nodes) == 0 || len(out.Nodes) > maxNodes || len(out.Edges) > 4*MaxNeighbourhoodNodes {
+		return Neighbourhood{}, brokenLive()
 	}
 	for i := range out.Nodes {
 		if err := c.checkLive(ctx, target, request, &out.Nodes[i], i == 0); err != nil {
@@ -246,55 +254,31 @@ func (c *call) liveOf(ctx context.Context, request NeighbourhoodRequest, maxNode
 		}
 		out.Nodes[i].Resource = resource
 	}
-	if !validLiveKeys(&out) {
-		return Neighbourhood{}, broken()
+	if !validLiveKeys(&out) || !validLiveCounts(&request, &out) {
+		return Neighbourhood{}, brokenLive()
 	}
 	edges := out.Edges
 	if edges == nil {
 		edges = []Edge{}
 	}
 	for i := range edges {
-		edge := &edges[i]
-		if edge.Source < 0 || edge.Source >= len(out.Nodes) || edge.Target < 0 || edge.Target >= len(out.Nodes) || edge.Type == "" {
-			return Neighbourhood{}, broken()
-		}
-		if edge.Sense != SenseForward && edge.Sense != SenseInverse && edge.Sense != SenseSymmetric {
-			return Neighbourhood{}, broken()
-		}
-		edge.Origin, edge.Via, edge.From, edge.To = OriginLive, nil, "", ""
-	}
-	for _, unread := range out.Unread {
-		if unread.Connection != target.Route.Connection || unread.Type == "" || (unread.Reason != UnreadPending && unread.Reason != UnreadRefused) {
-			return Neighbourhood{}, broken()
+		if !liveEdgeOf(&edges[i], len(out.Nodes), request.Relationships) {
+			return Neighbourhood{}, brokenLive()
 		}
 	}
-	causes := out.Truncation.Causes
-	if causes == nil {
-		causes = []Cause{}
+	page, err := c.livePage(out.Unread, out.Truncation)
+	if err != nil {
+		return Neighbourhood{}, err
 	}
-	coverage := Coverage{
-		Partial: len(out.Unread) > 0, Unobserved: []Population{}, UnobservedTotal: 0, HistoryStart: "", BeforeHistoryStart: false, Skipped: []Skipped{}, Unread: slices.Clone(out.Unread),
-		Indexing: nil, IndexingTotal: 0, KeysLeft: nil, Dangling: nil, Left: nil,
-	}
-	page := Page{Next: "", Coverage: coverage, Truncation: Truncation{Truncated: out.Truncation.Truncated, Causes: causes}, Settled: ""}
-	return Neighbourhood{Page: page, Nodes: out.Nodes, Edges: edges, LinkCuts: nil, Counts: nil}, nil
+	return Neighbourhood{Page: page, Nodes: out.Nodes, Edges: edges, LinkCuts: nil, Counts: out.Counts}, nil
 }
 
 // checkLive holds one node of a live answer to the connection and the depths of the call, and admits its resource again.
 func (c *call) checkLive(ctx context.Context, target Target, request NeighbourhoodRequest, node *Node, first bool) error {
-	broken := resourcev2.NewError("INTERNAL", "The live graph returned an answer that breaks what was asked.")
-	resource := &node.Resource
-	if resource.Reference == nil || resource.PluginID != target.PluginID || resource.Route.Connection != target.Route.Connection {
-		return broken
+	if node.Depth < -request.Up || node.Depth > request.Down || first != (node.Depth == 0) || first && !liveEnd(node, target.Reference) {
+		return brokenLive()
 	}
-	key, err := resourcev2.AddressKey(resource.Reference.Address)
-	if err != nil || key != resource.AddressKey || node.Depth < -request.Up || node.Depth > request.Down {
-		return broken
-	}
-	if first != (node.Depth == 0) || (first && key != mustKey(target.Reference)) || (node.State != NodeLive && node.State != NodeRemoved) {
-		return broken
-	}
-	return c.hub.admit(ctx, c.operation, access.Location{PluginID: resource.PluginID, Route: resource.Route, Reference: *resource.Reference})
+	return c.checkLiveNode(ctx, node, request.Attributes)
 }
 
 // mustKey is the key of the address of a reference the call named, which the host admitted before the hub was asked: it is empty for one that has none, which no node has.

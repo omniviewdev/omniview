@@ -70,8 +70,12 @@ func (h *Hub) Path(ctx context.Context, principal invocation.Principal, request 
 		return Path{}, err
 	}
 	c, ends, err := h.openEnds(ctx, OperationPath, principal, &request.From, &request.To, opts)
+	live, err := c.useLive(request.At, err)
 	if err != nil {
 		return Path{}, err
+	}
+	if live {
+		return c.livePath(ctx, request)
 	}
 	for _, end := range ends {
 		if end.why == access.NeverRecorded {
@@ -96,9 +100,9 @@ func (h *Hub) Path(ctx context.Context, principal invocation.Principal, request 
 // read of it is computed before the history is asked anything. It then names each of the two in the history's terms, or says why it cannot: that is for the read to answer, because what
 // the caller is told of a resource it may not read is the one thing that a read about two resources must keep the same for a resource that does not exist.
 func (h *Hub) openEnds(ctx context.Context, operation string, principal invocation.Principal, from, to *Target, opts []Option) (*call, [2]pathEnd, error) {
-	c, err := h.open(ctx, operation, principal, Target{PluginID: from.PluginID, Route: from.Route, Reference: nil, page: nil}, opts)
+	c, err := h.openFor(ctx, operation, principal, Target{PluginID: from.PluginID, Route: from.Route, Reference: nil, page: nil}, opts)
 	if err != nil {
-		return nil, [2]pathEnd{}, err
+		return c, [2]pathEnd{}, err
 	}
 	var ends [2]pathEnd
 	for i, end := range [...]*Target{from, to} {

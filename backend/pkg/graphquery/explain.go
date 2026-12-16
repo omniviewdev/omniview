@@ -64,8 +64,12 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 		return Explanation{}, historyForbidden()
 	}
 	c, ends, err := h.openEnds(ctx, OperationExplain, principal, &request.From, &request.To, anchoring(OperationExplain, principal, &request.From, opts))
+	live, err := c.useLive(request.At, err)
 	if err != nil {
 		return Explanation{}, err
+	}
+	if live {
+		return c.liveExplain(ctx, &request)
 	}
 	if c.anchored != nil && cmp.Or(request.Hops, DefaultExplainHops) > anchoredHops {
 		return Explanation{}, Invalid("A chain from the resource of a page that is another plugin's crosses one relationship: it is explained against what it is linked to directly.")

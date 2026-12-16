@@ -23,9 +23,13 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 	if err := validateLinked(&request); err != nil {
 		return Linked{}, err
 	}
-	c, err := h.open(ctx, OperationLinked, principal, request.Target, anchoring(OperationLinked, principal, &request.Target, opts))
+	c, err := h.openFor(ctx, OperationLinked, principal, request.Target, anchoring(OperationLinked, principal, &request.Target, opts))
+	live, err := c.useLive(request.At, err)
 	if err != nil {
 		return Linked{}, err
+	}
+	if live {
+		return c.liveLinked(ctx, &request)
 	}
 	kinds, err := c.linkedKinds(request.Types)
 	if err != nil {

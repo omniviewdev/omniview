@@ -8,7 +8,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -112,11 +111,7 @@ func (c *call) environmentsOf(unit graphhistory.Unit) []graphhistory.Environment
 // a page goes on where the one before it ended and its cursor is the history's own, sealed for the caller and the request. What the caller may not read is not found, and not said
 // to exist: the history is asked for the reach and is held to it, and a type or a scope that the caller may read none of is answered as one that was never recorded. The answer is held to what
 // was asked: a resource of another type or scope, or that does not have the name, or whose name does not begin with the prefix, or a removal that does not fit the request, fails the whole call.
-func (h *Hub) findBy(ctx context.Context, principal invocation.Principal, request FindRequest, unit graphhistory.Unit, opts []Option) (Matches, error) {
-	c, cursor, err := h.openPage(ctx, OperationFind, principal, request.Target, request.Cursor, request.bindBy, opts)
-	if err != nil {
-		return Matches{}, err
-	}
+func (c *call) findBy(ctx context.Context, request FindRequest, unit graphhistory.Unit, cursor string) (Matches, error) {
 	if request.Type != "" && len(c.environmentsOf(unit)) == 0 {
 		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
 	}
@@ -128,7 +123,7 @@ func (h *Hub) findBy(ctx context.Context, principal invocation.Principal, reques
 		Environment: "", Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: request.Name, Labels: request.Labels, Key: key, At: graphhistory.Instant(request.At),
 		Attributes: request.Attributes, Limit: cmp.Or(request.Limit, graphhistory.DefaultFindResults), Cursor: cursor, Allow: c.reach.Allow(), IncludeRemoved: request.IncludeRemoved,
 	}
-	out, err := h.reader.Find(ctx, asked)
+	out, err := c.hub.reader.Find(ctx, asked)
 	if err != nil {
 		return Matches{}, c.words(ctx, err)
 	}

@@ -82,6 +82,10 @@ type Member struct {
 	// Keep says whether the edges to the resources of a type, in the scope that a key names, are made: nil makes every edge. An edge it refuses is not made and counts toward no limit, so
 	// that what a reader may not be shown neither fills the limit of a member nor is told by the edges that were cut.
 	Keep func(typ, scope string) bool
+	// Admit checks individual names from fields and derived links before a member's edge limit
+	// applies. A caller with member-level admission also puts only admitted candidates in the
+	// selector index, so its ordered selection and its count have the same boundary.
+	Admit func(target graphhistory.Ref) bool
 }
 
 // Result is what a member holds.
@@ -124,7 +128,7 @@ func (r Reader) ReadDoc(environment graphhistory.Environment, member Member, doc
 			if rule.Selecting() {
 				edges = rule.selected(environment, member, doc, index, limit, edges, &result)
 			} else {
-				edges = rule.referenced(environment, doc, member.Keep, edges)
+				edges = rule.referenced(environment, doc, &member, edges)
 			}
 		}
 	}
@@ -170,7 +174,7 @@ func (r *Rule) edge(target graphhistory.Ref) graphhistory.Edge {
 }
 
 // referenced reads the edges of a field path: the resources of the environment that the body names.
-func (r *Rule) referenced(environment graphhistory.Environment, doc *Doc, keep func(typ, scope string) bool, into []graphhistory.Edge) []graphhistory.Edge {
+func (r *Rule) referenced(environment graphhistory.Environment, doc *Doc, member *Member, into []graphhistory.Edge) []graphhistory.Edge {
 	reading := ReadDoc(r.Descriptor, doc)
 	if len(reading.Names) == 0 {
 		return into
@@ -180,12 +184,12 @@ func (r *Rule) referenced(environment graphhistory.Environment, doc *Doc, keep f
 		return into
 	}
 	key := graphhistory.ScopeKey(scope)
-	if keep != nil && !keep(r.Target, key) {
+	if member.Keep != nil && !member.Keep(r.Target, key) {
 		return into
 	}
 	for _, name := range reading.Names {
 		target := graphhistory.Ref{Environment: environment, Type: r.Target, Scope: key, Name: name}
-		if target.Validate() != nil {
+		if target.Validate() != nil || member.Admit != nil && !member.Admit(target) {
 			continue
 		}
 		into = append(into, r.edge(target))
@@ -251,7 +255,7 @@ func (l *Links) edges(environment graphhistory.Environment, member Member, into 
 			Relationship: link.Relation, Sense: SenseOf(link.Direction), Label: "",
 			Target: graphhistory.Ref{Environment: environment, Type: link.Target.Type, Scope: key, Name: link.Target.ID}, Origin: LinkOrigin(link.Relation), Attributes: nil,
 		}
-		if edge.Target.Validate() != nil {
+		if edge.Target.Validate() != nil || member.Admit != nil && !member.Admit(edge.Target) {
 			continue
 		}
 		if !target.Sensitive && len(l.Facts) != 0 {
