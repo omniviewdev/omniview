@@ -4557,7 +4557,7 @@ export class StatementResult {
     "envelopeVersion": number;
 
     /**
-     * Envelope is the JSON document of the result, null when the statement was refused.
+     * Envelope is the JSON document of the result, null when the statement was refused: an [Envelope], which [ReadEnvelope] reads.
      */
     "envelope": json$0.RawMessage;
 

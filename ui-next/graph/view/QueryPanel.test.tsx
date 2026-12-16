@@ -16,7 +16,7 @@ import { createResourceLinks } from '../../plugins/host/resources';
 import { acme } from '../../plugins/testing';
 import type { DetailPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { GRAPH_PAGE, RECORDED_AUTHORITY, requestOf, subjectKey } from '../route';
-import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
+import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, recording, refusal, settle, TIP_NAMES, wireEdge, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, watchTips, type TipWatch } from '@omniviewdev/runtime/ui/testing';
@@ -558,7 +558,7 @@ describe('what came of a statement', () => {
 
   it('says what an answer leaves out, under the table: the count says it was cut (`1+`, with what cut it for a tip, and no glyph beside it), what was not observed, and the statement’s own LIMIT as a token beside the count', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
+    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ connection: 'e1', type: 'widgets', scope: '' }], unobservedTotal: 1, limitReached: true } }));
 
     const line = within(screen.getByRole('group', { name: 'Statement result' }));
     const count = line.getByText('1+').closest('[data-ov-part="item"]');
@@ -636,18 +636,19 @@ describe('what came of a statement', () => {
 
   it('says the answer cannot be shown, and draws none of it, when it is not what the history says an answer is', async () => {
     const made = await inQuery();
-    await ran(made, { envelopeVersion: 2, envelope: { version: 2, columns: [], rows: [[{ node: 9 }]], graph: { nodes: [], edges: [] }, meta: {} }, diagnostic: null, skipped: [] });
+    await ran(made, { envelopeVersion: 3, envelope: { version: 3, columns: [], rows: [[{ node: 9 }]], graph: { nodes: [], edges: [] }, meta: {} }, diagnostic: null, skipped: [] });
 
     expect(result().getByText('Answer unreadable')).toBeDefined();
     expect(result().queryByRole('table')).toBeNull();
   });
 
-  it('says the answer is of a form this version does not know, with the form', async () => {
+  it('refuses an unknown version without repeating it', async () => {
     const made = await inQuery();
     await ran(made, { envelopeVersion: 7, envelope: { version: 7 }, diagnostic: null, skipped: [] });
 
     expect(result().getByText('Unknown answer form')).toBeDefined();
-    expect(result().getByText(/form 7/u)).toBeDefined();
+    expect(result().getByText('This version of Omniview can’t read the statement answer.')).toBeDefined();
+    expect(result().queryByText(/form 7/u)).toBeNull();
   });
 
   it('says there is no history for a time before it starts, and offers to read now, which runs the statement as of now', async () => {
@@ -748,7 +749,7 @@ describe('the cells of an answer', () => {
 
   it('open the Explore view of the Graph page on a resource, at the instant of an answer that was read as of one', async () => {
     const made = await inQuery();
-    await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1')], edges: [] }, meta: { live: false, as_of: '2026-11-16T00:00:00.000000Z' } }));
+    await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1')], edges: [] }, meta: { live: false, asOf: '1794787200000000' } }));
     const link = result().getByRole('link', { name: 'Widget w1' });
     const { request, ignored } = requestOf(Object.fromEntries(new URLSearchParams(link.getAttribute('href')?.split('?')[1] ?? '')));
 
@@ -777,8 +778,8 @@ describe('the cells of an answer', () => {
 
   it('say a relationship as a sentence in the sense it reads, and a value this version cannot show as that', async () => {
     const made = await inQuery();
-    const owns = { src: 'a', dst: 'b', src_ref: wireNode('widgets', 'w1').ref, dst_ref: wireNode('sprockets', 's1').ref, type: 'runs_on', label: '', inverse: true };
-    await ran(made, cells([['r', 'edge'], ['x', 'any']], [{ edge: 0 }, { interval: 'P1D' }], { graph: { nodes: [], edges: [owns] } }));
+    const owns = wireEdge(1, 0, { type: 'runs_on', sense: 'inverse' });
+    await ran(made, cells([['r', 'edge'], ['x', 'any']], [{ edge: 0 }, { interval: 'P1D' }], { graph: { nodes: [wireNode('widgets', 'w1'), wireNode('sprockets', 's1')], edges: [owns] } }));
     const table = within(result().getByRole('table'));
 
     expect(table.getByText('Sprocket s1 runs on Widget w1', { exact: false })).toBeDefined();
@@ -788,9 +789,9 @@ describe('the cells of an answer', () => {
 
   it('say a relationship that has words in those words, once, from the resource that holds it, and one that has none by the word of its type', async () => {
     const made = await inQuery();
-    const declared = { src: 'a', dst: 'b', src_ref: wireNode('sprockets', 's1').ref, dst_ref: wireNode('widgets', 'w1').ref, type: 'owns', label: 'owned by', inverse: true };
+    const declared = wireEdge(1, 0, { type: 'owns', label: 'owned by', sense: 'inverse' });
     const plain = { ...declared, label: '' };
-    await ran(made, cells([['declared', 'edge'], ['plain', 'edge']], [{ edge: 0 }, { edge: 1 }], { graph: { nodes: [], edges: [declared, plain] } }));
+    await ran(made, cells([['declared', 'edge'], ['plain', 'edge']], [{ edge: 0 }, { edge: 1 }], { graph: { nodes: [wireNode('sprockets', 's1'), wireNode('widgets', 'w1')], edges: [declared, plain] } }));
     const table = within(result().getByRole('table'));
 
     expect(table.getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Sprocket s1 (checkout) owned by Widget w1 (checkout)', 'Widget w1 (checkout) owns Sprocket s1 (checkout)']);
@@ -820,8 +821,8 @@ describe('the cells of an answer', () => {
 
   it('say where each end of a relationship is, and draw no tip on its cell', async () => {
     const made = await inQuery();
-    const declared = { src: 'a', dst: 'b', src_ref: wireNode('sprockets', 's1', 'region=north').ref, dst_ref: wireNode('widgets', 'w1', 'region=south').ref, type: 'owns', label: 'owned by', inverse: true };
-    await ran(made, cells([['r', 'edge']], [{ edge: 0 }], { graph: { nodes: [], edges: [declared] } }));
+    const declared = wireEdge(1, 0, { type: 'owns', label: 'owned by', sense: 'inverse' });
+    await ran(made, cells([['r', 'edge']], [{ edge: 0 }], { graph: { nodes: [wireNode('sprockets', 's1', 'region=north'), wireNode('widgets', 'w1', 'region=south')], edges: [declared] } }));
     const cell = within(result().getByRole('table')).getAllByRole('cell')[0];
 
     expect(cell?.textContent).toBe('Sprocket s1 (north) owned by Widget w1 (south)');
@@ -830,8 +831,8 @@ describe('the cells of an answer', () => {
 });
 
 describe('the times of an answer that are only bounds', () => {
-  const GAP = '2026-11-17T02:00:00.000000Z';
-  const gapped = (name: string, over: Record<string, unknown> = {}) => ({ ...wireNode('widgets', name), valid_from_gap: GAP, ...over });
+  const GAP = '1794880800000000';
+  const gapped = (name: string, over: Record<string, unknown> = {}) => ({ ...wireNode('widgets', name), fromGap: GAP, ...over });
   /** The sentence the history used to add to the notices of an answer, and the page never drew. */
   const GENERAL = 'valid_from or valid_to of some versions in this answer is the time of the first complete listing after a period in which the history did not observe their type.';
 
@@ -850,8 +851,8 @@ describe('the times of an answer that are only bounds', () => {
 
   it('say both ends of a relationship whose beginning and end were both found after a gap', async () => {
     const made = await inQuery();
-    const owns = { src: 'a', dst: 'b', src_ref: wireNode('widgets', 'w1').ref, dst_ref: wireNode('widgets', 'w2').ref, type: 'owns', label: '', inverse: false, valid_from: '2026-11-17T02:14:00.000000Z', valid_from_gap: GAP, valid_to: '2026-11-17T02:40:00.000000Z', valid_to_gap: '2026-11-17T02:30:00.000000Z' };
-    await ran(made, answerRows([['r', 'edge']], [[{ edge: 0 }]], { graph: { nodes: [], edges: [owns] } }));
+    const owns = wireEdge(0, 1, { type: 'owns', from: '1794881640000000', fromGap: GAP, to: '1794883200000000', toGap: '1794882600000000' });
+    await ran(made, answerRows([['r', 'edge']], [[{ edge: 0 }]], { graph: { nodes: [wireNode('widgets', 'w1'), wireNode('widgets', 'w2')], edges: [owns] } }));
 
     const mark = within(within(result().getByRole('table')).getAllByRole('cell')[0] ?? document.body).getByRole('img');
     expect(mark.getAttribute('aria-label')).toMatch(/^Began ~ .+ – .+, Ended ~ .+ – .+$/u);
@@ -881,7 +882,7 @@ describe('the times of an answer that are only bounds', () => {
 
   it('say under the result, with no number, that a time of a cell that is a bare instant is a bound when the answer says so, and nothing when it does not', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n.valid_from', 'timestamp']], [[{ time: '2026-11-17T02:14:00.000000Z' }]], { meta: { bounded_instants: true } }));
+    await ran(made, answerRows([['n.valid_from', 'timestamp']], [[{ time: '2026-11-17T02:14:00.000000Z' }]], { meta: { boundedInstants: true } }));
     const line = within(screen.getByRole('group', { name: 'Statement result' }));
 
     const mark = line.getByRole('img', { name: 'Times are ranges' });
@@ -895,7 +896,7 @@ describe('the times of an answer that are only bounds', () => {
 
   it('say both sentences in the description of the one mark when rows are counted and a bare instant is a bound too', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n', 'node'], ['n.valid_from', 'timestamp']], [[{ node: 0 }, { time: '2026-11-17T02:14:00.000000Z' }]], { graph: { nodes: [gapped('w1')], edges: [] }, meta: { bounded_instants: true } }));
+    await ran(made, answerRows([['n', 'node'], ['n.valid_from', 'timestamp']], [[{ node: 0 }, { time: '2026-11-17T02:14:00.000000Z' }]], { graph: { nodes: [gapped('w1')], edges: [] }, meta: { boundedInstants: true } }));
 
     const mark = within(screen.getByRole('group', { name: 'Statement result' })).getByRole('img', { name: 'Times are ranges: 1' });
     expect(mark).toHaveAccessibleDescription(expect.stringContaining('so its time is known only to lie between two moments'));
@@ -904,7 +905,7 @@ describe('the times of an answer that are only bounds', () => {
 
   it('are not read from an answer whose mark is not what the seam says: the whole answer is unreadable, and none of it is drawn', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [gapped('w1', { valid_from_gap: '2026-11-17T03:30:00.000000Z' })], edges: [] } }));
+    await ran(made, answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [gapped('w1', { fromGap: '1794886200000000' })], edges: [] } }));
 
     expect(result().getByText('Answer unreadable')).toBeDefined();
     expect(result().queryByRole('table')).toBeNull();
@@ -915,7 +916,7 @@ describe('the times of an answer that are only bounds', () => {
 const named = (count: number) => Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }]);
 
 /** An answer of `count` rows that the page size cut: the history says the rows are what cut it, at `budget`. */
-const cutBy = (budget: number, count = budget) => answerRows([['n.name', 'string']], named(count), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: budget } } });
+const cutBy = (budget: number, count = budget) => answerRows([['n.name', 'string']], named(count), { meta: { complete: false, truncated: ['rows'], maxRows: budget } });
 
 const click = async (element: HTMLElement): Promise<void> => {
   await act(async () => {
@@ -958,7 +959,7 @@ describe('the footer of the result', () => {
 
   it('says 50+ rows with no tone and no tip when the statement’s own LIMIT held the answer, shows the clause as a token that selects it in the editor each time it is pressed, and offers no Load more', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n.name', 'string']], named(50), { meta: { complete: false, limit_reached: true } }), 'MATCH (n) RETURN n.name\nLIMIT 50');
+    await ran(made, answerRows([['n.name', 'string']], named(50), { meta: { complete: false, limitReached: true } }), 'MATCH (n) RETURN n.name\nLIMIT 50');
 
     expect(count('50+')?.getAttribute('data-ov-tone')).toBeNull();
     expect(count('50+')?.getAttribute('data-ov-tip')).toBeNull();
@@ -1044,7 +1045,7 @@ describe('the footer of the result', () => {
 
   it('keeps the order the person chose across Load more, which reads the same statement, and drops it for another statement', async () => {
     const made = await inQuery();
-    const cut = (names: readonly string[]) => answerRows([['n.name', 'string']], names.map((name) => [{ string: name }]), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: names.length } } });
+    const cut = (names: readonly string[]) => answerRows([['n.name', 'string']], names.map((name) => [{ string: name }]), { meta: { complete: false, truncated: ['rows'], maxRows: names.length } });
     await ran(made, cut(['w1', 'w3', 'w2']), WHOLE);
     const rows = () => within(table()).getAllByRole('row').slice(1).map((row) => row.textContent);
     await click(within(table()).getByRole('button', { name: 'n.name' }));
@@ -1238,7 +1239,7 @@ describe('the Query view: no sentence on a main surface', () => {
   it('says no sentence under an answer that leaves things out, or in the pane that lists what is recorded and was cut', async () => {
     const made = await inQuery(undefined, catalogOf({ truncation: { truncated: true, causes: ['rows'] }, coverage: { ...COMPLETE, partial: true } }));
     noProse();
-    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
+    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ connection: 'e1', type: 'widgets', scope: '' }], unobservedTotal: 1, limitReached: true } }));
     noProse();
   });
 });

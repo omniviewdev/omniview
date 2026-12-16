@@ -617,10 +617,12 @@ func statementLies() []lie {
 			itemOf(document, "edges", 0)["dst_ref"] = statementRefOf(f, "secrets", namespaceDefault, "token")
 		}),
 		statementCase("a statement that says a population outside the list was not observed", internalFault, func(f *fixture, document map[string]any) {
-			objectOf(document, "meta")["unobserved"] = []any{statementRefOf(f, "secrets", "", "")}
+			meta := objectOf(document, "meta")
+			meta["unobserved"], meta["unobserved_total"] = []any{statementRefOf(f, "secrets", "", "")}, 1
 		}),
 		statementCase("a statement that says a population of the list was not observed", showsAnswer, func(f *fixture, document map[string]any) {
-			objectOf(document, "meta")["unobserved"] = []any{statementRefOf(f, "replicasets", "", "")}
+			meta := objectOf(document, "meta")
+			meta["unobserved"], meta["unobserved_total"] = []any{statementRefOf(f, "replicasets", "", "")}, 1
 		}),
 		costCase("a statement whose plan has a negative round count", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) { out.Cost.Rounds = -1 }),
 		costCase("a statement whose plan has a negative operation count", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) { out.Cost.Operations = -1 }),

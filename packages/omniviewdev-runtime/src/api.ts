@@ -22,6 +22,9 @@ export type { GraphReads } from './resource/v2/graph-reads';
 export { useGraphBinding } from './viewdata/useGraphBinding';
 export type { GraphData } from './viewdata/useGraphBinding';
 export type { GraphAnswers, GraphBinding, GraphFeed, GraphFeedRead, GraphRead, GraphRequests } from './viewdata/binding';
+// The envelope of the answer to a statement, version 3, read into what a window draws: the one parser of it (`@omniviewdev/runtime/api`, for the host's own pages), which reads the files that the hub's own tests pin.
+export { boundsIn, ENVELOPE_VERSION, instantOfWire, readEnvelope } from './resource/v2/statement-envelope';
+export type { Bound, Cell, Column, Envelope, EnvelopeEdge, EnvelopeNode, EnvelopePopulation, Meta as EnvelopeMeta } from './resource/v2/statement-envelope';
 export { createGraphHistoryFollower, graphHistoryFollower, GRAPH_WATCH_CHANGED, GRAPH_WATCH_MAX_TARGETS } from './resource/v2/graph-history-changes';
 export type {
   GraphHistoryFollowed,

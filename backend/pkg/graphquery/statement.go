@@ -9,11 +9,12 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the envelope of the history, which the hub holds to the bounds
-// of the request and to the rules of the seam, and checks against the allow list for every resource and population it names, and then names in the caller's terms:
-// every reference to a resource or a population says its connection, and no environment handle is passed on: the language names none, so a cell of a row that is one fails the
-// call. It is for the host's own Graph page: a plugin's views use the typed reads. The statement reads the environments of the connection that the request names, and of
-// every connection the caller may read when it names none: it never selects one itself.
+// Statement runs one bounded, read-only statement over what the caller may read, and returns its result as an [Envelope] of version 3, which the hub reads from the envelope of the history,
+// after it has held it to the bounds of the request and to the rules of the seam, and checked it against the allow list for every resource and population it names (see [call.envelopeOf]):
+// every node is a resource that the host names and admits, every population names its connection, and no environment handle is passed on: the language names none, so a cell of a row that is
+// one fails the call. It is for the host's own Graph page and for the agents: a plugin's views use the typed reads. The statement reads the environments of the connection that the request names,
+// and of every connection the caller may read when it names none: it never selects one itself. Before planning, the host must certify that the caller may read every member of
+// every population passed to the history, including those that may contribute only a scalar to the answer.
 //
 // A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, with its code and its place, so that an editor can show what is wrong beside
 // the text, whether the statement was to run or to be explained. Any other failure is told by its class and nothing else.
@@ -41,12 +42,13 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 	if diagnostic != nil {
 		return StatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: diagnostic, Cost: StatementCost{Rounds: 0, Operations: 0, Anchors: 0, Rows: 0}, Budget: budget, Settled: "", Skipped: c.skipped()}, nil
 	}
-	if err = out.ValidateWithin(c.reach.Allow()); err != nil {
-		// The text of the error says which rule of the seam was broken in fixed words, and holds nothing of the answer.
-		h.report.Broke(ctx, c.operation, err)
-		return StatementResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an answer that cannot be shown.")
+	// The translation enforces the seam's document rules and allow list as it reads. Decoding
+	// the document into the seam's model first would allocate unbounded labels before the check.
+	if out.EnvelopeVersion != graphhistory.StatementEnvelopeVersion {
+		h.report.Broke(ctx, c.operation, graphhistory.ErrStatementAnswer)
+		return StatementResult{}, envelopeBroken()
 	}
-	envelope, err := c.envelopeOf(out.Envelope)
+	envelope, err := c.envelopeOf(ctx, out.Envelope)
 	if err != nil {
 		// An envelope that cannot be named for the caller, or that holds more rows than were asked for, is the history's fault. A reference that cannot be located is not.
 		if resourcev2.ErrorCode(err) == "INTERNAL" {
@@ -94,7 +96,7 @@ func (c *call) explainedThenRun(ctx context.Context, request *StatementRequest, 
 func (c *call) askStatement(ctx context.Context, query graphhistory.StatementQuery, text string) (graphhistory.StatementResult, *Diagnostic, error) {
 	var none graphhistory.StatementResult
 	out, err := c.hub.reader.Statement(ctx, query)
-	if diagnostic, refused := diagnosticOf(text, err); refused {
+	if diagnostic, refused := c.diagnosticOf(text, err); refused {
 		return none, &diagnostic, nil
 	}
 	if err != nil {
@@ -135,13 +137,14 @@ func (c *call) boundStatement(out graphhistory.StatementResult) error {
 // diagnosticOf returns the diagnostic an error carries when it may be shown, and false when it carries none or none that may. What the history says of a
 // statement reaches a window only through here: its message must be text the host admits to a person, its code must be a token, and its place must lie in the statement
 // that was sent, from its beginning to its end. It is not a proof that the message holds no data: that is the rule of [graphhistory.Diagnostic].
-func diagnosticOf(text string, err error) (Diagnostic, bool) {
+func (c *call) diagnosticOf(text string, err error) (Diagnostic, bool) {
 	diagnostic, carried := graphhistory.DiagnosticOf(err)
 	if !carried {
 		return Diagnostic{Message: "", Code: "", Line: 0, Column: 0, EndLine: 0, EndColumn: 0}, false
 	}
 	message, admitted := apperror.PublicText(diagnostic.Message, graphhistory.MaxDiagnosticRunes)
-	if !admitted || !graphhistory.ValidDiagnosticCode(diagnostic.Code) || !diagnostic.PlaceIn(text) {
+	handles := c.statementHandles()
+	if !admitted || handles.rejects(message) || handles.rejects(diagnostic.Code) || !graphhistory.ValidDiagnosticCode(diagnostic.Code) || !diagnostic.PlaceIn(text) {
 		return Diagnostic{Message: "", Code: "", Line: 0, Column: 0, EndLine: 0, EndColumn: 0}, false
 	}
 	return Diagnostic{Message: message, Code: diagnostic.Code, Line: diagnostic.Line, Column: diagnostic.Column, EndLine: diagnostic.EndLine, EndColumn: diagnostic.EndColumn}, true

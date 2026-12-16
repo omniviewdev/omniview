@@ -426,6 +426,7 @@ func (e *estate) widened(tb testing.TB, width int) *estate {
 	f := &fixture{env: e.env, allow: wide.allow, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
 	wide.hub, _ = New(Config{
 		Reader: fixedInfo{Reader: e.ref, info: info}, Policy: e.policyOf(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
+		WholePopulation: everyMember,
 	})
 	return &wide
 }

@@ -129,7 +129,7 @@ const answer = (count: number, cut = false) =>
   answerRows(
     [['n.name', 'string'], ['n', 'node'], ['n.note', 'string']],
     Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }, { node: index }, { string: `note ${String(index)}` }]),
-    { graph: { nodes: Array.from({ length: count }, (_, index) => wireNode('widgets', `w${String(index)}`)), edges: [] }, ...(cut ? { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: count } } } : {}) },
+    { graph: { nodes: Array.from({ length: count }, (_, index) => wireNode('widgets', `w${String(index)}`)), edges: [] }, ...(cut ? { meta: { complete: false, truncated: ['rows'], maxRows: count } } : {}) },
   );
 
 const click = async (element: HTMLElement): Promise<void> => {

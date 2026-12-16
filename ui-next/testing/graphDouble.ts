@@ -21,8 +21,7 @@ import type {
   GraphWatchDelta,
   GraphWatchRequest,
 } from '@omniviewdev/runtime/models';
-import { CARRIERS_STATEMENT } from '../graph/core/carriers';
-import { JOINS_STATEMENT } from '../graph/core/joins';
+import { CARRIERS_STATEMENT, JOINS_STATEMENT } from '../graph/core/catalogStatements';
 
 // The one stand-in for the host's graph history, for every test of a page or a section that reads it or follows it: what `createGraphReads()` gives a window (`reads`), and what the window's follower of the host's signal tells (`changes`). It holds nothing of a host. Every
 // read waits for the test to answer it and is kept, in order, with what it asked; a test says when something changed and whether the page is told, and asks how many pages follow, which is none once every page has gone. A test that asks what a page makes the host

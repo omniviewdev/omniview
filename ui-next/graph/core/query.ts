@@ -1,8 +1,8 @@
 import type { BadgeProps, StatusSummaryItem } from '@omniviewdev/kit';
+import { instantOfWire } from '@omniviewdev/runtime/api';
 import type { GraphCatalogResult, GraphCatalogEntry } from '@omniviewdev/runtime/models';
 import { BANNER, CATALOGUE, causeName, FAILURE, limitsName, relationshipTitle, relationshipWord, STATEMENT } from '../words';
 import type { Carrier } from './carriers';
-import { instantOfWire } from './envelope';
 import { pairsOf, type Join, type Pair } from './joins';
 import { asOfOf, limitOf } from './language/clauses';
 import type { GraphSnapshot } from './model';
@@ -197,13 +197,13 @@ export function statementNotesOf(state: GraphSnapshot): readonly StatementNote[]
 
   const { meta } = view.envelope;
   const notes: StatementNote[] = [...kindNotesOf(state)];
-  if (meta.cut.length > 0) {
+  if (meta.truncated.length > 0) {
     const answer = { rows: view.envelope.rows.length, limit: meta.maxRows ?? sent?.rows ?? STATEMENT_PAGE };
-    notes.push({ id: 'cut', tone: 'warning', title: limitsName(unique(meta.cut.map(causeName))), message: unique(meta.cut.map((cause) => STATEMENT.cut(cause, answer))).join(' ') });
+    notes.push({ id: 'cut', tone: 'warning', title: limitsName(unique(meta.truncated.map(causeName))), message: unique(meta.truncated.map((cause) => STATEMENT.cut(cause, answer))).join(' ') });
   }
 
   if (meta.partial || meta.unobserved.length > 0) {
-    const kinds = unique(meta.unobserved.map((population) => state.kindName(population.kind)));
+    const kinds = unique(meta.unobserved.map((population) => state.kindName(population.type)));
     const listed = kinds.slice(0, MOST_KINDS);
     const others = kinds.length > listed.length || meta.unobservedTotal > meta.unobserved.length;
     notes.push({
@@ -267,7 +267,7 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): StatementFoot
   }
 
   // A bound's cut is the count itself, `500+` in the warning tone, with the name of the bound for a tip: a glyph beside it would say the same again.
-  const count = STATEMENT.footerRows(rows.length, meta.cut.length > 0 || meta.limitReached);
+  const count = STATEMENT.footerRows(rows.length, meta.truncated.length > 0 || meta.limitReached);
   const total: StatusSummaryItem = { ...count, ...(cut === undefined ? {} : { tone: 'warning' as const, detail: cut.title }) };
   const asOf = meta.asOf === '' ? undefined : say.moment(meta.asOf);
   const end: StatusSummaryItem[] = [];

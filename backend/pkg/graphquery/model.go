@@ -718,17 +718,17 @@ type Diagnostic struct {
 	EndColumn int `json:"endColumn"`
 }
 
-// StatementEnvelopeVersion is the version of the envelope a window reads. It is the history's own version, 1, with one change of name: every reference to a
-// resource or a population names the connection of the caller that observes it, "connection", where the history names an environment, "env", which a window
-// is never told.
-const StatementEnvelopeVersion = 2
+// StatementEnvelopeVersion is the version of the envelope a window reads: version 3, which the hub writes in its own terms and not in the history's (see [Envelope]). The history's
+// own version is 1 and is read by the hub alone: what the hub reads of it, it names for the caller (every node of the graph is a resource that the host has admitted, every relationship
+// reads in the sense of its type, every population names its connection, every instant is the hub's), and what it does not read it does not pass on.
+const StatementEnvelopeVersion = 3
 
 // StatementResult is the answer to a statement: the envelope of its result, or the diagnostic of its refusal, and never both.
 type StatementResult struct {
 	// EnvelopeVersion is the version of the envelope, StatementEnvelopeVersion. A window rejects a version it does not know. It is zero when the statement was
 	// refused.
 	EnvelopeVersion int `json:"envelopeVersion"`
-	// Envelope is the JSON document of the result, null when the statement was refused.
+	// Envelope is the JSON document of the result, null when the statement was refused: an [Envelope], which [ReadEnvelope] reads.
 	Envelope json.RawMessage `json:"envelope"`
 	// Diagnostic says what is wrong with a statement that was refused, and where. It is null when the statement ran.
 	Diagnostic *Diagnostic `json:"diagnostic"`

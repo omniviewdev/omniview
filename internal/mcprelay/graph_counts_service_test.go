@@ -38,7 +38,9 @@ func (recordedEverywhere) Promptness() graphhistory.Promptness { return graphhis
 
 // countedEstate is a cluster of one connection of the plugin kubernetes: a node, a replica set that owns two pods, and the pods, which run on the node.
 type countedEstate struct {
-	service *resource.GraphQueryService
+	service  *resource.GraphQueryService
+	hub      *graphquery.Hub
+	boundary *invocation.Boundary
 	// window is the context of a call of a window that the realm of the host created.
 	window context.Context
 }
@@ -116,11 +118,29 @@ func newCountedEstate(t *testing.T, authority invocation.Authorizer) countedEsta
 
 	windows := invocation.NewAuthenticatedWindows(realm)
 	validate := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
-	admission := resource.NewGraphHistoryAdmission(validate, realm, invocation.NewBoundary(authority), recordedEverywhere{}, nil, logging.NewNop())
+	boundary := invocation.NewBoundary(authority)
+	admission := resource.NewGraphHistoryAdmission(validate, realm, boundary, recordedEverywhere{}, nil, logging.NewNop())
 	policy := access.New(accesstest.NewSources(accesstest.Observing("kubernetes", "c1", env, "nodes", "pods", "replicasets")),
 		access.WithWindows(windows), access.WithHostWindows(windows))
 	hub := resource.NewGraphHub(history, admission, policy, nil)
-	return countedEstate{service: resource.NewGraphQueryService(admission, hub, policy), window: caller}
+	return countedEstate{service: resource.NewGraphQueryService(admission, hub, policy), hub: hub, boundary: boundary, window: caller}
+}
+
+func TestGraphStatementWholePopulationUnderTheRealAuthority(t *testing.T) {
+	estate := newCountedEstate(t, NewAuthority())
+	host := invocation.NewScope(invocation.KindHost)
+	ctx, admitErr := estate.boundary.Admit(host.Context(t.Context()), graphquery.OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+	require.NoError(t, admitErr)
+	for _, text := range []string{"MATCH (p:pods) RETURN p ORDER BY p.name", "MATCH (p:pods) RETURN p.name ORDER BY p.name"} {
+		request := graphquery.StatementRequest{Target: countedConnection(), Text: text}
+		window, err := estate.service.Statement(estate.window, request)
+		require.NoError(t, err)
+		require.Nil(t, window.Diagnostic)
+		require.Contains(t, string(window.Envelope), "web-1")
+		answer, err := estate.hub.Statement(ctx, host.Principal(), request)
+		require.NoError(t, err)
+		assert.Equal(t, window, answer)
+	}
 }
 
 // The reads that count, each as a window asks it, and what the history holds: two pods, one node and one replica set.

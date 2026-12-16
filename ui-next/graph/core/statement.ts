@@ -1,7 +1,7 @@
 import { parseInstant, type CodeEditorMarker } from '@omniviewdev/kit';
 import type { GraphStatementResult } from '@omniviewdev/runtime/models';
 import { markersOf } from './diagnostic';
-import { ENVELOPE_VERSION, readEnvelope, type Envelope } from './envelope';
+import { ENVELOPE_VERSION, readEnvelope, type Envelope } from '@omniviewdev/runtime/api';
 import type { Problem } from './problem';
 import { isRecord } from './wire';
 
@@ -22,7 +22,7 @@ export type StatementView =
   /** The history answered, and the page cannot read it: the envelope is not what the seam says. None of it is drawn. */
   | { readonly kind: 'unreadable' }
   /** The answer is of an envelope version this page does not know. */
-  | { readonly kind: 'version'; readonly version: number }
+  | { readonly kind: 'version' }
   /** The time the statement was asked to read as of is before the history starts, so there is nothing of it to read. */
   | { readonly kind: 'before-start'; readonly start: string }
   /** The statement was refused: what is wrong with it, and where, as the host says it. `markers` are that place in the text that was sent. */
@@ -36,14 +36,9 @@ export function answerOf(result: GraphStatementResult, sent: Sent, took: number)
     return { kind: 'refused', message, line, column, markers: markersOf(result.diagnostic, sent.text) };
   }
 
-  if (result.envelopeVersion !== ENVELOPE_VERSION) {
-    return { kind: 'version', version: result.envelopeVersion };
-  }
-
-  // The envelope says its own version too: an answer whose two versions differ is not one the page reads.
   const own = isRecord(result.envelope) ? result.envelope.version : undefined;
-  if (own !== ENVELOPE_VERSION) {
-    return typeof own === 'number' ? { kind: 'version', version: own } : { kind: 'unreadable' };
+  if (result.envelopeVersion !== ENVELOPE_VERSION || (typeof own === 'number' && own !== ENVELOPE_VERSION)) {
+    return { kind: 'version' };
   }
 
   const envelope = readEnvelope(result.envelope);
@@ -94,7 +89,7 @@ export function moreRowsOf(view: StatementView, sent: Sent | undefined, rowLimit
   }
 
   const { meta, rows } = view.envelope;
-  if (meta.cut.length === 0 || meta.cut.some((cause) => cause !== 'rows') || meta.limitReached || rows.length < (meta.maxRows ?? sent.rows)) {
+  if (meta.truncated.length === 0 || meta.truncated.some((cause) => cause !== 'rows') || meta.limitReached || rows.length < (meta.maxRows ?? sent.rows)) {
     return undefined;
   }
 

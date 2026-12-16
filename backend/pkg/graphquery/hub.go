@@ -136,7 +136,7 @@ type Config struct {
 	// of a call does not hold.
 	Policy *access.Policy
 	Admit  AdmitFunc
-	// WholePopulation is independent of the resources present. Without it no aggregate over a population is safe.
+	// WholePopulation is independent of the resources present. Without it neither aggregates nor statements are safe.
 	WholePopulation PopulationAdmission
 	Gate            Gate
 	// Depth is how many steps around a resource a graph view shows to begin with: the person's setting.
@@ -241,8 +241,8 @@ type call struct {
 	// maxRows is the requested bound (zero asks for the default), then the admitted plan's bound for a run (zero allows no rows).
 	maxRows int
 	running bool
-	// connections are the connections of the caller that observe what the history returned, named once for each type of each environment of an answer.
-	connections []connectionEntry
+	// Two connections observing the same type and environment may cover disjoint scopes.
+	connections map[graphhistory.Population]string
 	// laid is the allow list of the reach laid out to be asked about every resource of an answer, made when the first is asked.
 	laid graphhistory.AllowSet
 	// isLaid says that laid was made.
@@ -518,6 +518,11 @@ func (c *call) admitReach(ctx context.Context) (access.Reason, error) {
 
 func (c *call) serveReach(ctx context.Context, why access.Reason) error {
 	reach := c.reach
+	// A statement can project a member into a scalar without returning its reference. The provider
+	// filters only by population, so require the entire grant before checking history availability.
+	if c.operation == OperationStatement && why == access.Reads && !c.wholeReach(ctx) {
+		return resourcev2.NewError("FORBIDDEN", "Statements require permission to read every resource in the requested populations.")
+	}
 	info, err := c.hub.available(ctx, c.target)
 	if err != nil {
 		if c.recordsNothing(err) {
@@ -766,48 +771,20 @@ func namedResource(location access.Location) (Resource, error) {
 	return Resource{PluginID: location.PluginID, Subject: resourcev2.Subject{Route: location.Route, Reference: &reference, Part: nil}, AddressKey: key, Handle: ""}, nil
 }
 
-// connectionEntry is the connection of the caller that observes the resources of one type of one environment, as the reach names it once for a call.
-type connectionEntry struct {
-	environment, kind, connection string
-	// quoted is the connection as a JSON string, for an envelope.
-	quoted []byte
-}
-
-// lookupConnection finds the connection that was named for a type of an environment, and is nil when none was. It allocates nothing: an envelope asks it of every reference.
-func (c *call) lookupConnection(environment, kind []byte) *connectionEntry {
-	for i := range c.connections {
-		if entry := &c.connections[i]; string(environment) == entry.environment && string(kind) == entry.kind {
-			return entry
-		}
+// connectionOf names the connection that observes this exact population, once per call.
+func (c *call) connectionOf(pop graphhistory.Population) (string, error) {
+	if connection, ok := c.connections[pop]; ok {
+		return connection, nil
 	}
-	return nil
-}
-
-// connectionFor names the connection of the caller that observes what a reference names, which the reach is asked once for each type of each environment of a call: what the
-// history returns of a type of an environment is observed through one connection, so that an answer of thousands of references asks the reach for a handful of them.
-func (c *call) connectionFor(ref graphhistory.Ref) (*connectionEntry, error) {
-	if entry := c.lookupConnection([]byte(ref.Environment), []byte(ref.Type)); entry != nil {
-		return entry, nil
-	}
-	location, err := c.locate(ref)
-	if err != nil {
-		return nil, err
-	}
-	quoted, err := encodeString([]byte(location.Route.Connection))
-	if err != nil {
-		return nil, err
-	}
-	c.connections = append(c.connections, connectionEntry{environment: string(ref.Environment), kind: ref.Type, connection: location.Route.Connection, quoted: quoted})
-	return &c.connections[len(c.connections)-1], nil
-}
-
-// connectionOf names the connection of the caller that observes a population of the history.
-func (c *call) connectionOf(ref graphhistory.Ref) (string, error) {
-	entry, err := c.connectionFor(ref)
+	location, err := c.locate(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""})
 	if err != nil {
 		return "", err
 	}
-	return entry.connection, nil
+	if c.connections == nil {
+		c.connections = make(map[graphhistory.Population]string)
+	}
+	c.connections[pop] = location.Route.Connection
+	return location.Route.Connection, nil
 }
 
 // settledOf is the instant a history says its answer is complete up to, when it is one: an instant that is not in the form of an instant is the history's fault

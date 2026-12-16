@@ -133,7 +133,7 @@ function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps
         </Screen>
       );
     case 'version': {
-      const words = STATEMENT.version(view.version);
+      const words = STATEMENT.version;
       return (
         <Screen description={words.description}>
           <EmptyState icon={words.icon} title={words.title} />
@@ -201,7 +201,7 @@ function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps
       const { meta } = envelope;
       // The rows are the answer to the statement that ran, at the time it read: another read of the same statement (Load more, another page size) is the same table, so its order and its scroll stay.
       const of = resultOf(state.query.sent);
-      return <Results of={of} envelope={envelope} read={{ kindName: state.kindName, say }} link={{ plugin: state.request.plugin, connection: state.request.connection, provider: state.query.provider, asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }} layout={layout} onLayoutChange={onLayoutChange} />;
+      return <Results of={of} envelope={envelope} read={{ kindName: state.kindName, say }} link={{ asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }} layout={layout} onLayoutChange={onLayoutChange} />;
     }
   }
 }
