@@ -170,9 +170,10 @@ func (f Fingerprint) validAmong(before []Fingerprint) error {
 
 var errEdgeAttributes = fmt.Errorf("%w: the attributes of an edge are one JSON object of from one to %d facts, each named once by the name of a fact, within %d bytes", ErrInvalid, MaxEdgeAttributeFacts, MaxEdgeAttributesBytes)
 
-// ValidateEdgeAttributes accepts no attributes, or the attributes of an edge: one JSON object of valid UTF-8 of at most MaxEdgeAttributesBytes bytes that holds from one to MaxEdgeAttributeFacts facts,
-// each named once, by a name that a recorded fact has (see [ValidateAttributeNames]). An object of no fact is not accepted: none is empty, so that one state is one text. The host holds what it sends to it, and
-// what a history returns to it.
+// ValidateEdgeAttributes accepts no attributes, or the attributes of an edge: one JSON object of valid UTF-8 of at most MaxEdgeAttributesBytes bytes that holds from one to MaxEdgeAttributeFacts facts, each named
+// once, by a name that a recorded fact has (see [ValidateAttributeNames]), and each a string, a number, a boolean, a list of strings or a map of strings to strings. Null, an object or a list that holds another, a text
+// that holds a control character or a character that sets the direction of text (see [ValidEdgeFactText]), a list or a map of more than MaxEdgeFactItems and a map that names a key twice are not accepted, nor is an object
+// of no fact: none is empty, so that one state is one text. The host holds what it sends to it, and what a history returns to it.
 func ValidateEdgeAttributes(attributes json.RawMessage) error {
 	if len(attributes) == 0 {
 		return nil
@@ -181,6 +182,7 @@ func ValidateEdgeAttributes(attributes json.RawMessage) error {
 		return errEdgeAttributes
 	}
 	decoder := json.NewDecoder(bytes.NewReader(attributes))
+	decoder.UseNumber()
 	if _, err := decoder.Token(); err != nil { // the brace that opens the object
 		return errEdgeAttributes
 	}
@@ -189,15 +191,11 @@ func ValidateEdgeAttributes(attributes json.RawMessage) error {
 	for decoder.More() {
 		token, err := decoder.Token()
 		name, isName := token.(string)
-		if err != nil || !isName || held == MaxEdgeAttributeFacts || !validAttributeName(name) || slices.Contains(names[:held], name) {
+		if err != nil || !isName || held == MaxEdgeAttributeFacts || !validAttributeName(name) || slices.Contains(names[:held], name) || !readEdgeFact(decoder) {
 			return errEdgeAttributes
 		}
 		names[held] = name
 		held++
-		var value json.RawMessage
-		if err = decoder.Decode(&value); err != nil {
-			return errEdgeAttributes
-		}
 	}
 	if held == 0 {
 		return errEdgeAttributes

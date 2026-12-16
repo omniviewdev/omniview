@@ -397,10 +397,11 @@ func liveLinksOf(descriptor resourcev2.ResourceType, kept map[string]bool, byTyp
 	}
 	relations := slices.Clone(descriptor.Links)
 	slices.Sort(relations)
-	targets := make(map[string][]string, len(kept))
+	targets := make(map[string]graphextract.LinkTarget, len(kept))
 	for typ := range kept {
-		if ingestSameEnvironment(descriptor, byType[typ]) {
-			targets[typ] = ingestDimensionNames(byType[typ].IdentityDimensions)
+		target := byType[typ]
+		if ingestSameEnvironment(descriptor, target) {
+			targets[typ] = graphextract.LinkTarget{Identity: ingestDimensionNames(target.IdentityDimensions), Sensitive: ingestDetailsOf(target) == GraphHistoryDetailsSensitive}
 		}
 	}
 	return graphextract.Links{Relations: slices.Compact(relations), Targets: targets, Facts: nil}

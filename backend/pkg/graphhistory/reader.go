@@ -494,6 +494,8 @@ type Link struct {
 	// Attributes are the facts of the edge as it was sent with [Edge.Attributes], returned as they were sent, in the one edge that was current over the interval of this link: an edge whose attributes
 	// changed is two links. A neighbourhood, a linked read and a path return them. They are empty for a link that keys made and for an edge that was sent none, and in every link that changes, diffs and feeds
 	// tell, which are slim: the two links of a change of attributes look alike there, and the neighbourhood of the instant says which held which.
+	// Parallel edges of the same relationship, label and sense are ordered by From, then by the exact bytes of Attributes, then by To (empty first).
+	// [LinkedRoot] and a path return the first of them. This remains deterministic when [Maintenance.Redact] removes the distinguishing facts.
 	Attributes json.RawMessage `json:"attributes,omitempty"`
 	// From is the inclusive start and To the exclusive end, empty while current. For a link that keys made these bound one piece of
 	// the overlap, split on changes of agreement keys or pair evidence as [KeyLinkRule] describes.

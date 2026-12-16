@@ -216,7 +216,7 @@ func linkTo(relation string, direction resourcev2.EdgeDirection, typ, zone, id s
 }
 
 func linkReader(relations ...string) Reader {
-	return Reader{Rules: nil, Links: Links{Relations: relations, Targets: map[string][]string{"gizmos": {"zone"}, "parts": {"zone"}}}}
+	return Reader{Rules: nil, Links: Links{Relations: relations, Targets: map[string]LinkTarget{"gizmos": {Identity: []string{"zone"}}, "parts": {Identity: []string{"zone"}}}}}
 }
 
 func TestReadMakesEdgesOfTheLinksAMemberCarriesAsTheyAreStated(t *testing.T) {

@@ -81,13 +81,18 @@ func TestAnEdgeHoldsFromOneToEightFactsInFiveHundredAndTwelveBytesAndNoOtherAttr
 		}
 		return "{" + strings.Join(parts, ",") + "}"
 	}
-	oneString := func(length int) string { return `{"f":"` + strings.Repeat("x", length-len(`{"f":""}`)) + `"}` }
+	// ofLength is the attributes of two facts whose texts make them the given number of bytes long, each text within the bound of a text.
+	ofLength := func(length int) string {
+		rest := length - len(`{"f":"","g":""}`)
+		first := min(rest, graphhistory.MaxEdgeFactTextBytes)
+		return `{"f":"` + strings.Repeat("x", first) + `","g":"` + strings.Repeat("y", rest-first) + `"}`
+	}
 	for name, attributes := range map[string]string{
 		"none":                  "",
 		"one fact":              `{"mountPath":"/etc/a"}`,
 		"the most facts":        facts(graphhistory.MaxEdgeAttributeFacts),
-		"the most bytes":        oneString(graphhistory.MaxEdgeAttributesBytes),
-		"facts of every kind":   `{"a":"s","b":["x"],"c":{"k":"v"},"d":true,"e":1.5,"f":null}`,
+		"the most bytes":        ofLength(graphhistory.MaxEdgeAttributesBytes),
+		"facts of every kind":   `{"a":"s","b":["x"],"c":{"k":"v"},"d":true,"e":1.5}`,
 		"dots and capitals":     `{"state.rank":1,"a1B2":2}`,
 		"a name of the longest": `{"` + strings.Repeat("a", graphhistory.MaxAttributeNameBytes) + `":1}`,
 	} {
@@ -98,7 +103,7 @@ func TestAnEdgeHoldsFromOneToEightFactsInFiveHundredAndTwelveBytesAndNoOtherAttr
 	}
 	for name, attributes := range map[string]string{
 		"one fact more":              facts(graphhistory.MaxEdgeAttributeFacts + 1),
-		"one byte more":              oneString(graphhistory.MaxEdgeAttributesBytes + 1),
+		"one byte more":              ofLength(graphhistory.MaxEdgeAttributesBytes + 1),
 		"an object of no fact":       `{}`,
 		"text after the object":      `{"a":1} x`,
 		"a list":                     `[{"a":1}]`,
@@ -119,6 +124,43 @@ func TestAnEdgeHoldsFromOneToEightFactsInFiveHundredAndTwelveBytesAndNoOtherAttr
 		edge.Attributes = []byte(attributes)
 		require.ErrorIs(t, edge.Validate(), graphhistory.ErrInvalid, name)
 		require.ErrorIs(t, graphhistory.ValidateEdgeAttributes([]byte(attributes)), graphhistory.ErrInvalid, name)
+	}
+
+	entries := make([]string, graphhistory.MaxEdgeFactItems+1)
+	for i := range entries {
+		entries[i] = fmt.Sprintf(`"k%d":"v"`, i)
+	}
+	for _, good := range []struct{ name, attributes string }{
+		{"a list of the most items", `{"a":[` + strings.Repeat(`"x",`, graphhistory.MaxEdgeFactItems-1) + `"x"]}`},
+		{"a map of the most entries", `{"a":{` + strings.Join(entries[:graphhistory.MaxEdgeFactItems], ",") + `}}`},
+		{"a list that holds no item", `{"a":[]}`},
+		{"a map that holds no entry", `{"a":{}}`},
+		{"a text of the longest", `{"a":"` + strings.Repeat("x", graphhistory.MaxEdgeFactTextBytes) + `"}`},
+		{"a text with an accent and a symbol", "{\"a\":\"é→\"}"},
+		{"a number in an exponent", `{"a":1e3,"b":-0.5}`},
+	} {
+		require.NoError(t, graphhistory.ValidateEdgeAttributes([]byte(good.attributes)), good.name)
+	}
+	for _, bad := range []struct{ name, attributes string }{
+		{"a fact that is null", `{"a":null}`},
+		{"a fact that is an object that holds an object", `{"a":{"k":{"x":"y"}}}`},
+		{"a fact that is a list of numbers", `{"a":[1,2]}`},
+		{"a fact that is a list that holds a list", `{"a":[["x"]]}`},
+		{"a fact that is a list that holds null", `{"a":[null]}`},
+		{"a fact that is a map of numbers", `{"a":{"k":1}}`},
+		{"a fact that is a map that names a key twice", `{"a":{"k":"v","k":"w"}}`},
+		{"a fact that is a list of more items than a fact holds", `{"a":[` + strings.Repeat(`"x",`, graphhistory.MaxEdgeFactItems) + `"x"]}`},
+		{"a fact that is a map of more entries than a fact holds", `{"a":{` + strings.Join(entries, ",") + `}}`},
+		{"a text with a control character", `{"a":"\u0007"}`},
+		{"a text with a delete", `{"a":"\u007f"}`},
+		{"a text with a line feed", `{"a":"x\ny"}`},
+		{"a text with a bidirectional override", `{"a":"\u202e"}`},
+		{"a text with a bidirectional isolate", `{"a":"\u2066"}`},
+		{"a text with a mark that sets the direction", `{"a":"\u200f"}`},
+		{"a text over its bound", `{"a":"` + strings.Repeat("x", graphhistory.MaxEdgeFactTextBytes+1) + `"}`},
+		{"a key of a map that holds a control character", `{"a":{"\u0007":"v"}}`},
+	} {
+		require.ErrorIs(t, graphhistory.ValidateEdgeAttributes([]byte(bad.attributes)), graphhistory.ErrInvalid, bad.name)
 	}
 }
 

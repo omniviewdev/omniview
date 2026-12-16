@@ -263,6 +263,24 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 	var refusedLinks []resourcev2.RelationshipType
 	catalog.Types, refusedLinks = graphextract.AdmitLinks(pluginID, catalog.Types)
 	plan := planIngest(catalog, declared, maxGraphIngestTypes)
+	// Ask once per plan, and only when it could record link facts. A provider
+	// that does not distinguish attributed edges must see the bare links
+	// before deduplication and before the member digest is computed.
+	for i := range plan.types {
+		if len(plan.types[i].reader.Links.Facts) == 0 {
+			continue
+		}
+		info, infoErr := g.sink.Info(ctx)
+		if infoErr != nil {
+			return none, infoErr
+		}
+		if !info.Available || !info.EdgeAttributes {
+			for j := range plan.types {
+				plan.types[j].reader.Links.Facts = nil
+			}
+		}
+		break
+	}
 	plan.refuse(refused)
 	plan.refuse(refusedLinks)
 	// A connection whose declarations the SDK refuses has no key: it is recorded with the host's connections all the same, and what it reaches is not told.

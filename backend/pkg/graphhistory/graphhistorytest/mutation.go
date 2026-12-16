@@ -384,6 +384,13 @@ const (
 	mutEdgeAttributesInChanges
 	mutDiffIgnoresEdgeAttributes
 	mutEdgeAttributesUnbounded
+	mutEdgeAttributesAnyValue
+	mutEdgeAttributesNotSaid
+	mutEdgeAttributesTieIgnored
+	mutEdgeAttributesUnordered
+	mutEdgeAttributesInStatement
+	mutEdgeAttributesNotCounted
+	mutRedactKeepsEdgeAttributes
 
 	// mutCount is the number of mutations, which the test that holds the table to them reads: a mutation is added above it.
 	mutCount

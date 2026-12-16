@@ -255,6 +255,12 @@ func Sentences() []Sentence {
 		{sentenceEdgeIdentity, sentenceEdgeAttributesAreIdentity},
 		{sentenceEdgeSlim, sentenceEdgeAttributesAreSlim},
 		{sentenceEdgeBounds, sentenceEdgeAttributeBounds},
+		{sentenceEdgeSaid, sentenceEdgeAttributesAreSaid},
+		{sentenceEdgeTie, sentenceEdgeAttributesTie},
+		{sentenceEdgeOrder, sentenceEdgeAttributesAreInOrder},
+		{sentenceEdgeDetails, sentenceEdgeAttributesAreDetails},
+		{sentenceEdgeStatement, sentenceEdgeAttributesAreNotInStatements},
+		{sentenceEdgeCap, sentenceEdgeAttributesCount},
 	}
 }
 

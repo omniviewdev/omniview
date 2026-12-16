@@ -100,6 +100,34 @@ func TestReadCutsTheFactsOfAnEdgeAtTheBoundsOfItsAttributesAndSaysSo(t *testing.
 	assert.Equal(t, 2, sized.FactsCut)
 }
 
+func TestReadWithholdsUnsafeTextsInEveryLinkFactShape(t *testing.T) {
+	const private = "Bearer private-value"
+	member := Member{Provider: "acme", Links: linksOf(t, usesGizmo("g1", map[string]resourcev2.FactValue{
+		"label":     resourcev2.StringFact(private),
+		"list":      resourcev2.StringsFact([]string{"a", private}),
+		"mapKey":    resourcev2.StringMapFact(map[string]string{private: "visible"}),
+		"mapValue":  resourcev2.StringMapFact(map[string]string{"key": private}),
+		"mapSecret": resourcev2.StringMapFact(map[string]string{"password": "opaque"}),
+		"token":     resourcev2.StringFact("opaque"),
+		"plain":     resourcev2.StringMapFact(map[string]string{"name": "visible"}),
+	}))}
+	result := factReader("label", "list", "mapKey", "mapSecret", "mapValue", "plain", "token").Read(environment, member, nil, edgeLimit)
+	require.Len(t, result.Edges, 1)
+	assert.JSONEq(t, `{"plain":{"name":"visible"}}`, string(result.Edges[0].Attributes))
+	assert.Equal(t, 6, result.FactsCut)
+}
+
+func TestReadAnInvalidProjectionDropsTheAttributesAndKeepsTheRelationship(t *testing.T) {
+	// The extractor's plan normally guarantees distinct names. A broken plan
+	// must not cause a refused frame and a loop of failed listings.
+	member := Member{Provider: "acme", Links: linksOf(t, usesGizmo("g1", map[string]resourcev2.FactValue{"path": resourcev2.StringFact("/a")}))}
+	result := factReader("path", "path").Read(environment, member, nil, edgeLimit)
+	require.Len(t, result.Edges, 1)
+	require.NoError(t, result.Edges[0].Validate())
+	assert.Empty(t, result.Edges[0].Attributes)
+	assert.Equal(t, 2, result.FactsCut)
+}
+
 func TestReadMakesTwoEdgesOfTwoLinksThatDifferInTheirFactsAloneAndOneOfTwoThatAreTheSame(t *testing.T) {
 	mount := func(path string) map[string]resourcev2.FactValue {
 		return map[string]resourcev2.FactValue{"mountPath": resourcev2.StringFact(path)}
@@ -146,6 +174,19 @@ func BenchmarkReadLinkFacts(b *testing.B) {
 	}
 }
 
+func TestARepeatedNameInADeclarationDoesNotLeaveABareCopyOfTheAttributedEdge(t *testing.T) {
+	uses := inZone(declared(resourcev2.RelUses, "gizmos", resourcev2.EdgeOutgoing, resourcev2.MethodFieldPath, "spec.uses"))
+	reader := Reader{Rules: []Rule{NewRule(uses, []string{"zone"})}, Links: factReader("mountPath").Links}
+	link := usesGizmo("g1", map[string]resourcev2.FactValue{"mountPath": resourcev2.StringFact("/etc/a")})
+	result := reader.Read(environment, Member{
+		Provider: "acme", Body: []byte(`{"meta":{"zone":"a"},"spec":{"uses":["g1","g2","g1"]}}`), Links: linksOf(t, link),
+	}, nil, edgeLimit)
+	require.Len(t, result.Edges, 2)
+	require.Equal(t, "g1", result.Edges[0].Target.Name)
+	require.JSONEq(t, `{"mountPath":"/etc/a"}`, string(result.Edges[0].Attributes))
+	require.Equal(t, "g2", result.Edges[1].Target.Name)
+	require.Empty(t, result.Edges[1].Attributes)
+}
 func TestReadGivesTheFactsOfALinkToTheEdgeOfADeclarationItRepeats(t *testing.T) {
 	uses := inZone(declared(resourcev2.RelUses, "gizmos", resourcev2.EdgeOutgoing, resourcev2.MethodFieldPath, "spec.uses"))
 	reader := Reader{Rules: []Rule{NewRule(uses, []string{"zone"})}, Links: factReader("mountPath").Links}

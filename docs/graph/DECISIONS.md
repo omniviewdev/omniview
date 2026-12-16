@@ -376,29 +376,21 @@ Chosen here, where the brief leaves the shape open:
 
 ## Edge attributes: decided (G4)
 
-An edge carries the facts of the derived link it came from, such as the path a resource is mounted at. This is the shape a history provider implements (its layout 12: recorded history restarts once, and the
-journal of action runs is kept).
+A recorded relationship can carry facts of the derived link it came from, such as where a resource is mounted. The provider opts in with `Info.EdgeAttributes`. Without that capability the host neither writes nor shows edge facts. Layout 13 sets aside **both recorded history and the action-run journal** once. A new graph assigns new environment handles, so the old journal cannot safely identify resources in it.
 
-**Shape.** `Edge.Attributes` (written by the host's ingest) is one JSON object of from one to `MaxEdgeAttributeFacts` (8) facts, each named once by a name of the form of a recorded fact (`[a-z][a-zA-Z0-9.]{0,63}`), in at most
-`MaxEdgeAttributesBytes` (512) bytes, or empty for none: never `{}`, never `null`. `graphhistory.ValidateEdgeAttributes` is the one statement of it and `Edge.Validate` calls it, so a frame that breaks it is `ErrInvalid` and records
-nothing. The host writes the facts in the order of their names with no white space, so that the same facts are the same bytes.
+**Shape.** `Edge.Attributes` is absent or one JSON object of 1–8 distinct fact names (`[a-z][a-zA-Z0-9.]{0,63}`) in at most 512 bytes. Each value is a string, number, boolean, list of strings or map of strings to strings. Lists and maps hold at most 16 entries; map keys are unique. Each string, including a map key, is at most 256 UTF-8 bytes without controls or bidirectional control characters. A malformed frame records nothing (`ErrInvalid`). `null` and `{}` never stand for absent attributes.
 
-**Identity.** An edge is told by its relationship, label, target, sense and attributes, compared as they were sent, byte for byte. The origin is no part of it. A resource that sends other attributes for an edge ends the edge it
-held and begins another; the same attributes sent again change nothing; two edges of one resource that differ in their attributes alone are two edges (a neighbourhood returns two links; which of them a read that lists one link
-for each neighbour lists is not decided here).
+**Writing.** Only facts declared by the holder and tracked as `changes` are eligible. Plugins should declare stable link facts: **each change ends an interval and opens another**, so a frequently changing value causes history churn. No facts are recorded for a sensitive holder or target. The ingest omits a whole fact if its name or a nested key names a credential, or any text, including a list item, map key or map value, fails the host's plain-text or credential policy. It keeps facts by name that fit, allowing a later smaller fact to fit, and logs a count of omissions once per pass, never the values. A bad projection leaves the relationship bare rather than losing the listing.
 
-**Reads.** `Link.Attributes` carries them, as sent, in `Neighbourhood`, `Linked` and `Path`, for the edge that was current over the interval of the link. It is absent for an edge sent with none (never an empty object), for a link
-that keys made, and in every link that `Changes`, `Diff` and the feeds tell, and in the graph of a statement: those are slim, and tell a change of attributes as an edge that ended and one that began. The hub refuses an answer
-whose link holds attributes that break the bounds, or a link that keys made that holds any (`INTERNAL`); the attributes go with their edge, so an edge to a resource the caller may not read tells none.
+**Identity.** Relationship, label, target, sense and the exact attribute bytes identify a held edge; origin does not. The host writes compact JSON in name order and includes it in the member digest. A link with no facts folds into a matching declaration; the first distinct nonempty attributes in byte order go on that declaration, independent of input order. A repeat keeps the interval. Two edges differing only in attributes are two relationships. The catalog counts both; a tally of resources counts the neighbour once.
 
-**What the ingest writes.** The facts of a derived link that its holder's type declares and tracks as `changes`, in the order of their names: a fact tracked as last known (`latest`, the default) has no state of an edge to be written
-over and is not recorded, because an edge that held a fact that moves would end and begin again with every move; a fact tracked `none`, one that is not declared, and every fact of a sensitive type are never read. An edge holds at most
-8 facts in 512 bytes: the first by name that fit are kept, a smaller one after a fact that did not fit is kept too, and the ingest says how many it left out, once for a pass (as it says the edges it cut). A link that repeats an
-edge of a declaration is that edge and gives it the facts it carries; two links to one resource that carry other facts are two edges. A change of recorded facts makes the member be sent again (they are part of its digest).
+**Reads.** `Neighbourhood` lists parallel edges by start, attribute bytes, then end (open first). `Path` and `Linked` choose the first under that order. All three return the recorded bytes in `Link.Attributes`. Links made from keys and live walks carry none. Changes, diffs, population feeds and statement graphs omit edge facts. Changes and feeds keep a private tie to page through simultaneous starts and ends even after details have been removed. A change of facts appears as an end and a start, not a changed resource.
 
-Tested by `graphhistorytest`'s four `edge attributes:` sentences (`a relationship holds the facts it was sent with…`, `they are part of what an edge is…`, `changes, diffs and feeds are slim…`, `an edge holds from one to eight facts…`)
-and the mutations for each; by `TestAnEdgeHoldsFromOneToEightFactsInFiveHundredAndTwelveBytesAndNoOtherAttributes`; by the tests of `graphextract` and of the ingest that read the edges back from the reference; and by the lies of
-`edgeAttributeLies` and `testdata/neighbourhoodEdgeAttributes.json` and `pathEdgeAttributes.json` in the hub.
+**Visibility.** The hub rejects malformed facts or facts on a key link (`INTERNAL`) only after excluding details the caller cannot see. In a plugin's anchored walk, the stored holder owns the facts, even for an inverse edge. The foreign anchor contributes none, including on self-links. The plugin's connection history handle follows no key links and passes no edge facts. Agent tools never include them.
+
+**Removing details.** `Maintenance.Redact` clears facts of every edge held by the population whose interval began before the cutoff, including closed and still-live edges. Each cleared edge consumes one unit of the step's limit. `Edges` counts those intervals separately from `Removed`, the version count. Either refreshes observers. No interval is moved, deleted or merged. A repeated bare declaration keeps all matching live intervals; withdrawing it ends them all. Diffs retain changes in multiplicity. Stored attribute bytes count against the environment cap until removed.
+
+`graphhistorytest` checks these provider obligations in its `edge attributes:` sentences. The ingest tests read projected edges back from the reference; the hub tests check malformed answers and the runtime reads the neighbourhood and path fixtures.
 
 ## Shapes chosen where the plan names only the concept
 

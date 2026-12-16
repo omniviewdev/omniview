@@ -325,6 +325,40 @@ func TestGraphWatchAWindowFollowsAConnectionAndIsToldOnceOfACommitAndReadsTheCha
 	assert.Empty(t, rig.b.window.nudges(), "a window that took no watch is told nothing")
 }
 
+func TestGraphWatchResetsWhenOnlyEdgeFactsWereRemovedInTheFinalStep(t *testing.T) {
+	rig := newWatchHostRig(t)
+	removal := newRemovalRigOf(t)
+	for _, mode := range []GraphHistoryDetails{GraphHistoryDetailsRecorded, GraphHistoryDetailsSensitive} {
+		removal.details.observe("acme", "east", []detailsSeen{{typ: "pods", name: "pods", environment: rig.busy, mode: mode}}, removal.clock.Now())
+		removal.clock.advance(time.Minute)
+	}
+	removal.choose(detailsRemove, "pods")
+	removal.history.push(
+		removalStep{result: graphhistory.RedactResult{Removed: 1, More: true}},
+		removalStep{result: graphhistory.RedactResult{Edges: 1}},
+	)
+	pass, found := removal.details.nextRemoval(nil)
+	require.True(t, found)
+	outcome, _ := removal.service.removalStep(t.Context(), removal.details, pass)
+	require.Equal(t, removalMore, outcome)
+
+	// Between steps a connection starts observing this population. Its read
+	// may still have the old facts, even though the versions are now bare.
+	removal.service.ingest = rig.ingest
+	watched, err := rig.a.service.Watch(rig.a.ctx, watchOf("busy", "load-a"))
+	require.NoError(t, err)
+	pass, found = removal.details.nextRemoval(nil)
+	require.True(t, found)
+	outcome, _ = removal.service.removalStep(t.Context(), removal.details, pass)
+	require.Equal(t, removalDone, outcome)
+	require.Equal(t, 1, removal.older("pods").Removed, "the UI reports versions, not intervals")
+	require.Len(t, rig.a.told(t, 1), 1)
+	delta, err := rig.a.service.WatchNext(rig.a.ctx, watched.Token, watched.Cursor)
+	require.NoError(t, err)
+	require.NotNil(t, delta.Reset)
+	assert.Equal(t, graphquery.ResetExpired, delta.Reset.Cause)
+}
+
 func TestGraphWatchWhatTheIngestSaysOfMaintenanceAndOfAConnectionReachesTheWatchAsAReset(t *testing.T) {
 	rig := newWatchHostRig(t)
 	watched, err := rig.a.service.Watch(rig.a.ctx, watchOf("busy", "load-a"))

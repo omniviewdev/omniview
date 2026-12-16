@@ -15,7 +15,7 @@ const (
 	sentenceEdgeFacts    = "edge attributes: a relationship holds the facts it was sent with, and a neighbourhood, a path and a linked read return them as sent, and none for one that was sent none"
 	sentenceEdgeIdentity = "edge attributes: they are part of what an edge is: a change of them ends the edge and begins another, the same facts sent again change nothing, and two edges that differ in them alone are two"
 	sentenceEdgeSlim     = "edge attributes: changes, diffs and feeds are slim: a change of attributes is told as an edge that ended and one that began, with none of them"
-	sentenceEdgeBounds   = "edge attributes: an edge holds from one to eight facts of at most five hundred and twelve bytes, and any other attributes are not valid and record nothing"
+	sentenceEdgeBounds   = "edge attributes: an edge holds from one to eight facts of at most five hundred and twelve bytes, each a string, a number, a boolean, a list of strings or a map of strings, and any other attributes are not valid and record nothing"
 	// The facts that the sentences give the relationship from w-0 to w-1, as the host writes them: in the order of their names, with no space.
 	mountReadOnly  = `{"mountPath":"/etc/a","readOnly":true}`
 	mountWritable  = `{"mountPath":"/etc/a","readOnly":false}`
@@ -23,8 +23,7 @@ const (
 	// edgeFactsBytes is the length of the longest attributes an edge holds, and edgeFactsFacts the most facts they hold.
 	edgeFactsBytes = 512
 	edgeFactsFacts = 8
-	// edgeFactsFrame is the length of the attributes of one fact whose text is empty: {"f":""}.
-	edgeFactsFrame = 8
+	edgeFactsItems = 16
 	// The entries of the changes of the relationship from w-0 to w-1 that the sentences expect, as linkEntries writes them.
 	entryUsesAdded   = "added w-0 -uses-> w-1"
 	entryUsesRemoved = "removed w-0 -uses-> w-1"
@@ -214,9 +213,12 @@ func edgeFactsOf(facts int) string {
 	return text.String()
 }
 
-// edgeFactsLong is the attributes of one fact that are the given number of bytes long.
+// edgeFactsLong is the attributes of two facts whose texts make them the given number of bytes long, each text within the bound of a text.
 func edgeFactsLong(length int) string {
-	return `{"f":"` + strings.Repeat("x", length-edgeFactsFrame) + `"}`
+	const frame = len(`{"f":"","g":""}`)
+	rest := length - frame
+	first := min(rest, graphhistory.MaxEdgeFactTextBytes)
+	return `{"f":"` + strings.Repeat("x", first) + `","g":"` + strings.Repeat("y", rest-first) + `"}`
 }
 
 func sentenceEdgeAttributeBounds(t T, harness Harness) {
@@ -258,6 +260,27 @@ func sentenceEdgeAttributeBounds(t T, harness Harness) {
 		err := send(facts)
 		if !errors.Is(err, graphhistory.ErrInvalid) {
 			t.Errorf("%s were answered with %v, and not as attributes that are not valid", what, err)
+		}
+	}
+	tooManyEntries := make([]string, edgeFactsItems+1)
+	for i := range tooManyEntries {
+		tooManyEntries[i] = fmt.Sprintf(`"k%d":"v"`, i)
+	}
+	for _, bad := range []struct{ what, facts string }{
+		{"a fact that is null", `{"a":null}`},
+		{"a fact that is an object that holds an object", `{"a":{"k":{"x":"y"}}}`},
+		{"a fact that is a list of numbers", `{"a":[1,2]}`},
+		{"a fact that is a list that holds a list", `{"a":[["x"]]}`},
+		{"a fact that is a map of numbers", `{"a":{"k":1}}`},
+		{"a fact that is a map that names a key twice", `{"a":{"k":"v","k":"w"}}`},
+		{"a fact that is a list of more items than a fact holds", `{"a":[` + strings.Repeat(`"x",`, edgeFactsItems) + `"x"]}`},
+		{"a fact that is a map of more entries than a fact holds", `{"a":{` + strings.Join(tooManyEntries, ",") + `}}`},
+		{"a fact that is a text with a control character", `{"a":"\u0007"}`},
+		{"a fact that is a text with a character that sets the direction of text", `{"a":"\u202e"}`},
+		{"a fact that is a map whose key holds a control character", `{"a":{"\u0007":"v"}}`},
+	} {
+		if err := send(bad.facts); !errors.Is(err, graphhistory.ErrInvalid) {
+			t.Errorf("attributes with %s were answered with %v, and not as attributes that are not valid", bad.what, err)
 		}
 	}
 	k.settle()

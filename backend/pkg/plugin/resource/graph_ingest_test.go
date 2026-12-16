@@ -61,18 +61,19 @@ func (f ingestFrame) breaks() []string {
 
 // ingestSink is a sink that records every frame, and answers errors it was told to.
 type ingestSink struct {
-	mu      sync.Mutex
-	frames  []ingestFrame
-	ensured []graphhistory.EnvironmentSpec
-	handler func(graphhistory.Event)
-	failing map[string][]error
-	broken  []string
-	stamp   graphhistory.Instant
-	levels  []graphhistory.Promptness
-	caps    []graphhistory.CapRequest
-	capped  map[graphhistory.Environment]int64
-	capErr  error
-	paceErr error
+	mu             sync.Mutex
+	frames         []ingestFrame
+	ensured        []graphhistory.EnvironmentSpec
+	handler        func(graphhistory.Event)
+	failing        map[string][]error
+	broken         []string
+	stamp          graphhistory.Instant
+	levels         []graphhistory.Promptness
+	caps           []graphhistory.CapRequest
+	capped         map[graphhistory.Environment]int64
+	capErr         error
+	paceErr        error
+	edgeAttributes bool
 
 	actionRows   []graphhistory.ActionRun
 	actionWrites int
@@ -89,7 +90,7 @@ type ingestSink struct {
 }
 
 func newIngestSink() *ingestSink {
-	return &ingestSink{failing: make(map[string][]error), live: make(map[string]string), opened: make(map[string]int)}
+	return &ingestSink{failing: make(map[string][]error), live: make(map[string]string), opened: make(map[string]int), edgeAttributes: true}
 }
 
 func (s *ingestSink) record(frame ingestFrame) error {
@@ -138,6 +139,10 @@ func (s *ingestSink) emit(event graphhistory.Event) {
 	handler := s.handler
 	s.mu.Unlock()
 	handler(event)
+}
+
+func (s *ingestSink) Info(context.Context) (graphhistory.Info, error) {
+	return graphhistory.Info{Available: true, EdgeAttributes: s.edgeAttributes}, nil
 }
 
 // Find reads nothing: what a run of the host left in the host environment is not what the tests of the ingest are about.

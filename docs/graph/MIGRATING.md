@@ -1051,17 +1051,12 @@ A read of changes can opt in to the runs of actions that touched the resources i
 
 ## Edge attributes (G4 PR 12)
 
-An edge can hold the facts of the derived link it came from. Nothing is removed; a window reads what it read, and the new member is optional and absent from an edge that holds none.
+A graph edge can hold facts of its derived link. The field is optional and absent from an edge with no facts.
 
-- **Added: the seam.** `graphhistory.Edge.Attributes` (written), `graphhistory.Link.Attributes` (read), `MaxEdgeAttributeFacts` (8), `MaxEdgeAttributesBytes` (512) and `ValidateEdgeAttributes`, which `Edge.Validate` calls. Attributes are part of the identity of an edge: a change of them ends the edge and
-  begins another. `Neighbourhood`, `Linked` and `Path` return them; changes, diffs and feeds are slim. No method of `Reader` or `Sink` changes. `graphhistory.Edge` and `graphhistory.Link` hold a slice now, so a value of either is no longer comparable with `==` or usable as a map key.
-- **Added: what an implementation of the seam must do.** A history that does not store `Edge.Attributes` records edges without them, and fails the four `edge attributes:` sentences of `graphhistorytest`. A provider that implements them starts a new layout: **recorded history restarts once more**
-  (the older history is set aside, as for a layout it cannot read, and the journal of action runs is kept). Until then nothing the host reads of an edge changes.
-- **Added: the ingest.** The facts of a derived link that its holder's type tracks as `changes` are written as the attributes of its edge (`graphextract.Links.Facts`, `Result.FactsCut`; the ingest's digest covers them), at most 8 facts in 512 bytes, and the facts that do not fit are counted and logged once for a pass
-  ("graph history cut the facts of edges that hold more than it records"). Nothing is written for a type that is sensitive, and none of a fact kept as last known.
-- **Added: the hub and the runtime.** `graphquery.Edge.Attributes` (`json.RawMessage`), checked against the bounds of an edge on every answer that returns links; the runtime's `GraphEdge.attributes` and the plugin-facing `GraphHistoryEdge.attributes` (optional, `Readonly<Record<string, unknown>>`; a changeset).
-  The hub's answers for a connection that has no recorded history (read live) carry none until the live arm reads link facts.
-- **For a test.** `testdata/neighbourhoodEdgeAttributes.json` and `pathEdgeAttributes.json` hold an edge that carries facts; the runtime reads them beside the other files.
+- **Storage upgrade.** Layout 13 sets aside the previous recorded history **and action-run journal** once. Both start empty. New environment handles cannot safely identify the resources in the previous journal. A provider without `Info.EdgeAttributes` keeps the old behaviour: the host sends and shows no edge facts.
+- **Provider contract.** `graphhistory.Edge.Attributes` and `Link.Attributes` are raw JSON, so those structs are no longer comparable. Opt in only when all `edge attributes:` sentences in `graphhistorytest` pass. Preserve distinct intervals by attribute bytes and use a private tie when paging. Count the bytes against the environment cap. Removing a holder's details clears the facts, not the edges. Report cleared intervals in `RedactResult.Edges` so observers refresh even when `Removed` (versions) is zero. Continue while `More` is true. See [the decisions](DECISIONS.md#edge-attributes-decided-g4) for ordering and redaction.
+- **Plugin authors.** Declare only stable link facts as `changes`. A change of a recorded value ends the old edge and starts a new one. `latest` and `none` facts, facts of a sensitive holder or target, and credential-like content are omitted. The host keeps up to eight facts in 512 bytes. A value may be a string, number, boolean, string list or string map. Lists and maps hold at most 16 entries. Text is limited to 256 UTF-8 bytes without control or bidirectional control characters.
+- **Readers.** `GraphEdge.attributes` appears on stored edges in neighbourhoods, linked lists, paths and explanation chains. Live edges, key joins, changes, diffs, feeds and statement graphs carry none. The plugin page's `ctx.history` handle never returns edge facts or follows cross-connection key links. Agent tools never return edge facts.
 
 ## G7 PR 9: the relay's tool list follows changes; its 30-second timer is gone
 

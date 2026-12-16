@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -150,6 +152,88 @@ func TestIngestRecordsNoFactOfALinkOfASensitiveType(t *testing.T) {
 	assert.Equal(t, map[string][]string{"owns": {""}, "runs_on": {""}}, attributesOfEdges(listed), "the relationships of a sensitive type are recorded, and none of their facts")
 }
 
+func TestIngestOmitsLinkFactsBeforeFoldingEdgesForSensitiveTargetsAndHistoriesWithoutSupport(t *testing.T) {
+	for _, reason := range []string{"sensitive target", "history without support"} {
+		t.Run(reason, func(t *testing.T) {
+			rig := ingestEdgeAttributesRig(t, nil, ingestEdgeFactFields())
+			if reason == "sensitive target" {
+				rig.provider.declare("nodes", nil, &resourcev2.HistoryPolicy{Sensitive: true})
+			} else {
+				rig.sink.edgeAttributes = false
+			}
+			ingestStartPods(t, rig, func(open scriptedSourceOpen) []resourcev2.SourceObservation {
+				return []resourcev2.SourceObservation{ingestPodWithLinks(open, "pod-1",
+					ingestMount(open, "node-1", map[string]resourcev2.FactValue{testMountPath: resourcev2.StringFact("/a")}),
+					ingestMount(open, "node-1", map[string]resourcev2.FactValue{testMountPath: resourcev2.StringFact("/b")}))}
+			})
+			listed := rig.sink.of("part", "pods")[0].upserts[0]
+			assert.Equal(t, map[string][]string{"owns": {""}, "runs_on": {""}}, attributesOfEdges(listed))
+		})
+	}
+}
+
+func TestIngestDropsCredentialShapedLinkFactsWithoutLoggingTheirValues(t *testing.T) {
+	sink, logger := recordingLogger()
+	rig := ingestEdgeAttributesRig(t, nil, ingestEdgeFactFields())
+	rig.ingest.log = logger
+	ingestStartPods(t, rig, func(open scriptedSourceOpen) []resourcev2.SourceObservation {
+		return []resourcev2.SourceObservation{ingestPodWithLinks(open, "pod-1", ingestMount(open, "node-1", map[string]resourcev2.FactValue{
+			testMountPath: resourcev2.StringFact("https://user:private@example.test/a"), testReadOnly: resourcev2.BoolFact(true),
+		}))}
+	})
+	listed := rig.sink.of("part", "pods")[0].upserts[0]
+	assert.Equal(t, []string{`{"readOnly":true}`}, attributesOfEdges(listed)["owns"])
+	logs := loggedLines(sink)
+	require.Len(t, logs, 1)
+	assert.Contains(t, logs[0], "count=1 ")
+	assert.NotContains(t, logs[0], "private")
+}
+
+func TestIngestTheOrderOfLinksChangesNeitherTheClaimedEdgeNorTheDigest(t *testing.T) {
+	holder := ingestTestType("widgets")
+	holder.Links, holder.Facts = []string{"uses"}, ingestEdgeFactFields()
+	target := ingestTestType("gadgets")
+	plan := planIngest(resourcev2.Catalog{Revision: "r1", Types: []resourcev2.ResourceType{holder, target}}, map[string][]resourcev2.RelationshipDescriptor{
+		holder.Type: {ingestDeclared(resourcev2.RelUses, target.Type, resourcev2.EdgeOutgoing, ingestFieldPath("spec.target"))},
+	}, maxGraphIngestTypes)
+	index := slices.IndexFunc(plan.types, func(typ ingestType) bool { return typ.typ == holder.Type })
+	require.GreaterOrEqual(t, index, 0)
+	typ := &plan.types[index]
+	link := func(path string) resourcev2.DerivedLink {
+		held := resourcev2.DerivedLink{
+			Relation: "uses", Direction: resourcev2.EdgeOutgoing,
+			Target: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "acme", Authority: "one", Type: target.Type, ID: "g1"}},
+		}
+		if path != "" {
+			held.Facts = map[string]resourcev2.FactValue{testMountPath: resourcev2.StringFact(path)}
+		}
+		return held
+	}
+	links := []resourcev2.DerivedLink{link(""), link("/a"), link("/b")}
+	var first graphhistory.Upsert
+	for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+		facts, err := derived.NewFactSet(&resourcev2.DerivedFacts{Links: []resourcev2.DerivedLink{links[order[0]], links[order[1]], links[order[2]]}}, nil)
+		require.NoError(t, err)
+		upsert := graphhistory.Upsert{Name: "w1"}
+		typ.attach(&upsert, "env-1", graphextract.Member{Provider: "acme", Body: []byte(`{"spec":{"target":"g1"}}`), Links: facts.Links()}, nil, typ.origins())
+		require.NoError(t, upsert.Validate())
+		require.Len(t, upsert.Edges, 2)
+		for _, edge := range upsert.Edges {
+			if edge.Origin == typ.reader.Rules[0].Origin {
+				assert.JSONEq(t, `{"mountPath":"/a"}`, string(edge.Attributes))
+			} else {
+				assert.JSONEq(t, `{"mountPath":"/b"}`, string(edge.Attributes))
+			}
+		}
+		if first.Name == "" {
+			first = upsert
+		} else {
+			assert.Equal(t, first.Edges, upsert.Edges, order)
+			assert.Equal(t, digestOf(&first, nil), digestOf(&upsert, nil), order)
+		}
+	}
+}
+
 func TestIngestCutsTheFactsOfAnEdgeAtTheBoundsOfItsAttributesAndSaysSo(t *testing.T) {
 	sink, logger := recordingLogger()
 	const declared = graphhistory.MaxEdgeAttributeFacts + 2
@@ -174,7 +258,7 @@ func TestIngestCutsTheFactsOfAnEdgeAtTheBoundsOfItsAttributesAndSaysSo(t *testin
 	require.Len(t, attributes, 1)
 	assert.JSONEq(t, `{"f00":0,"f01":1,"f02":2,"f03":3,"f04":4,"f05":5,"f06":6,"f07":7}`, attributes[0], "the first eight facts by the order of their names are kept")
 	assert.Equal(t, []string{
-		fmt.Sprintf("graph history cut the facts of edges that hold more than it records pluginID=p1 connectionID=conn-1 type=pods count=%d limit=%d bytes=%d",
+		fmt.Sprintf("graph history left out edge facts outside the recording policy pluginID=p1 connectionID=conn-1 type=pods count=%d limit=%d bytes=%d",
 			declared-graphhistory.MaxEdgeAttributeFacts+1, graphhistory.MaxEdgeAttributeFacts, graphhistory.MaxEdgeAttributesBytes),
 	}, loggedLines(sink), "the cut is said once for the pass, with how many facts it left out: the two past the eighth, and the text after them")
 }

@@ -193,7 +193,8 @@ func (c *call) keepVisible(out *graphhistory.NeighbourhoodResult, request *Neigh
 	}
 	out.Nodes = kept
 	out.Links = slices.DeleteFunc(out.Links, walk.excluded)
-	slices.SortFunc(out.Links, walk.compareLinks)
+	// Keep the provider's final tie order without reading withheld facts.
+	slices.SortStableFunc(out.Links, walk.compareLinks)
 	visible := make([]graphhistory.Population, 0, len(kept))
 	for i := range kept {
 		ref := kept[i].Ref

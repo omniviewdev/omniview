@@ -652,7 +652,7 @@ func (r *Reference) edgeLocked(cache *linkCache, made *joined) *edge {
 		sense = graphhistory.SenseForward
 	}
 	built := &edge{
-		holder: made.source, target: made.target, relationship: made.rule.Relationship, label: "", origin: linkOrigin, sense: sense, attributes: nil,
+		holder: made.source, target: made.target, relationship: made.rule.Relationship, label: "", origin: linkOrigin, sense: sense, attributes: nil, serial: 0,
 		from: made.from, to: made.to, via: r.viaOf(&made.rule, made.value, made.with), join: made.rule.Join, conflict: made.conflict,
 	}
 	cache.edges[id] = built

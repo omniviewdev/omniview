@@ -1,6 +1,7 @@
 package graphhistorytest
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -91,6 +92,8 @@ type hood struct {
 	// beyond are the resources that a sweep did not reach for its depth: the depth cut the answer when one of them is not among the nodes that the sweeps
 	// reached together.
 	beyond []graphhistory.Ref
+	// reverse is set for a reference that is broken to list edges that differ in their attributes alone in the reverse of the order of their bytes.
+	reverse bool
 }
 
 // step is a relationship that a sweep follows from a resource: the edge, and the resource at the far end of it.
@@ -111,7 +114,7 @@ type sweep struct {
 // walkLocked reads the resources around the root, up and down, as of an instant. The two directions are separate sweeps from the root, and
 // a walk never goes up and then down.
 func (r *Reference) walkLocked(spec *walkSpec) *hood {
-	found := &hood{nodes: map[graphhistory.Ref]int{spec.root: 0}, links: make(map[*edge]struct{}), causes: 0, beyond: nil}
+	found := &hood{nodes: map[graphhistory.Ref]int{spec.root: 0}, links: make(map[*edge]struct{}), causes: 0, beyond: nil, reverse: r.is(mutEdgeAttributesUnordered)}
 	for _, s := range [...]*sweep{
 		{sign: 1, depth: spec.down, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}, links: 0},
 		{sign: -1, depth: spec.up, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}, links: 0},
@@ -293,6 +296,15 @@ func (r *Reference) stepsLocked(spec *walkSpec, here graphhistory.Ref, sign int)
 	return steps
 }
 
+// attributeOrder reverses the final tie only for the ordering mutation.
+func attributeOrder(a, b *edge, reverse bool) int {
+	order := bytes.Compare(a.attributes, b.attributes)
+	if reverse {
+		return -order
+	}
+	return order
+}
+
 func compareSteps(a, b step) int {
 	if order := compareRefs(a.far, b.far); order != 0 {
 		return order
@@ -300,6 +312,7 @@ func compareSteps(a, b step) int {
 	return cmp.Or(
 		strings.Compare(a.edge.relationship, b.edge.relationship), strings.Compare(a.edge.label, b.edge.label),
 		cmp.Compare(a.edge.from, b.edge.from), cmp.Compare(a.edge.sense, b.edge.sense), compareRefs(a.edge.holder, b.edge.holder),
+		bytes.Compare(a.edge.attributes, b.edge.attributes), cmp.Compare(a.edge.to, b.edge.to),
 	)
 }
 
@@ -356,7 +369,7 @@ func (h *hood) finish(root graphhistory.Ref, capNodes int) ([]graphhistory.Ref, 
 		return cmp.Or(
 			cmp.Compare(min(kept[a.holder], kept[a.target]), min(kept[b.holder], kept[b.target])), compareRefs(a.holder, b.holder),
 			compareRefs(a.target, b.target), strings.Compare(a.relationship, b.relationship), strings.Compare(a.label, b.label),
-			cmp.Compare(a.from, b.from),
+			cmp.Compare(a.from, b.from), cmp.Compare(a.sense, b.sense), attributeOrder(a, b, h.reverse), cmp.Compare(a.to, b.to),
 		)
 	})
 	if len(links) > maxLinks {
@@ -554,17 +567,20 @@ func (r *Reference) populationOfLocked(ref graphhistory.Ref) graphhistory.Popula
 	return populationOfRef(ref)
 }
 
-// linkOf returns an edge as the seam names it, in the orientation it was stored, with the facts it was sent with: a read that returns links returns them, and one that tells changes
-// takes them off again (see [Reference.linkEntryLocked]).
-func (r *Reference) linkOf(e *edge) graphhistory.Link {
-	link := graphhistory.Link{
-		Source: e.holder, Target: e.target, Relationship: e.relationship, Sense: e.sense, Label: e.label, Attributes: slices.Clone(e.attributes), From: instant(e.from), To: instant(e.to),
+// slimLink is the link of a change, diff or feed. These reads never copy edge facts.
+func slimLink(e *edge) graphhistory.Link {
+	return graphhistory.Link{
+		Source: e.holder, Target: e.target, Relationship: e.relationship, Sense: e.sense, Label: e.label, Attributes: nil, From: instant(e.from), To: instant(e.to),
 		Via: e.via, Conflict: e.conflict,
 	}
-	switch {
-	case r.is(mutEdgeAttributesDropped):
-		link.Attributes = nil
-	case r.is(mutEdgeAttributesInvented) && len(link.Attributes) == 0:
+}
+
+func (r *Reference) linkOf(e *edge) graphhistory.Link {
+	link := slimLink(e)
+	if !r.is(mutEdgeAttributesDropped) {
+		link.Attributes = slices.Clone(e.attributes)
+	}
+	if r.is(mutEdgeAttributesInvented) && len(link.Attributes) == 0 {
 		link.Attributes = json.RawMessage(`{}`)
 	}
 	return link

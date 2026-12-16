@@ -196,17 +196,39 @@ func (r *Reference) linkDiffLocked(entries []changeEntry, ref graphhistory.Ref, 
 		if !r.is(mutLeakDiff) && (!admits(request.allow, e.holder) || !admits(request.allow, e.target)) {
 			continue
 		}
+		if e.current(request.from) == e.current(request.to) {
+			continue // The same interval at both instants, or absent at both.
+		}
 		identity := r.identityOf(e)
 		byIdentity[identity] = append(byIdentity[identity], e)
 	}
 	for _, held := range byIdentity {
-		before := slices.IndexFunc(held, func(e *edge) bool { return e.current(request.from) })
-		after := slices.IndexFunc(held, func(e *edge) bool { return e.current(request.to) })
-		switch {
-		case before < 0 && after >= 0:
-			entries = append(entries, r.linkEntryLocked(held[after], held[after].from, graphhistory.ChangeAdded, request))
-		case before >= 0 && after < 0:
-			entries = append(entries, r.linkEntryLocked(held[before], held[before].to, graphhistory.ChangeRemoved, request))
+		entries = r.netLinks(entries, held, request)
+	}
+	return entries
+}
+
+// Redaction can leave several bare intervals with one identity. Each interval
+// here is current at exactly one end. Pair oldest first and report the surplus.
+func (r *Reference) netLinks(entries []changeEntry, held []*edge, request *changesRequest) []changeEntry {
+	delta := 0
+	for _, e := range held {
+		if e.current(request.to) {
+			delta++
+		} else {
+			delta--
+		}
+	}
+	for _, e := range slices.Backward(held) {
+		if delta == 0 {
+			break
+		}
+		if delta > 0 && e.current(request.to) {
+			entries = append(entries, r.linkEntryLocked(e, e.from, graphhistory.ChangeAdded, request))
+			delta--
+		} else if delta < 0 && e.current(request.from) {
+			entries = append(entries, r.linkEntryLocked(e, e.to, graphhistory.ChangeRemoved, request))
+			delta++
 		}
 	}
 	return entries

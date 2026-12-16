@@ -368,7 +368,7 @@ func (p *ingestPlan) read(declared map[string][]resourcev2.RelationshipDescripto
 	for i := range p.types {
 		t := &p.types[i]
 		t.candidate = selected[t.typ] && !t.polled
-		t.reader.Links = ingestLinksOf(byType[t.typ], p.types, byType)
+		t.reader.Links = ingestLinksOf(byType[t.typ], t.facts, p.types, byType)
 		t.reader.Compile(byType[t.typ].Keys)
 	}
 }
@@ -569,9 +569,9 @@ func ingestRulesOf(typ string, declared map[string][]resourcev2.RelationshipDesc
 // ingestEdgeFactsOf lists, sorted, the facts of a type that the edges of its links hold as attributes: the facts its plugin declares and tracks as changes, because an edge that holds a fact
 // that moves would end and begin again with every move, and a fact kept as last known has no state of an edge to overwrite. A sensitive type declares none that is recorded, and a name the history
 // does not take of a fact is left out.
-func ingestEdgeFactsOf(descriptor resourcev2.ResourceType) []string {
+func ingestEdgeFactsOf(facts []ingestFact) []string {
 	var names []string
-	for _, fact := range ingestFactsOf(descriptor) {
+	for _, fact := range facts {
 		if fact.changes && graphhistory.ValidateAttributeNames([]string{fact.name}) == nil {
 			names = append(names, fact.name)
 		}
@@ -582,18 +582,19 @@ func ingestEdgeFactsOf(descriptor resourcev2.ResourceType) []string {
 // ingestLinksOf says which derived links the members of a type are recorded for: the relations the type declares for its links,
 // and the types they may point at, which are the types of the plan in the environment of the type, and the facts of a link that its edge holds. A type that declares no
 // relation records none.
-func ingestLinksOf(descriptor resourcev2.ResourceType, kept []ingestType, byType map[string]resourcev2.ResourceType) graphextract.Links {
+func ingestLinksOf(descriptor resourcev2.ResourceType, facts []ingestFact, kept []ingestType, byType map[string]resourcev2.ResourceType) graphextract.Links {
 	none := graphextract.Links{Relations: nil, Targets: nil, Facts: nil}
 	if len(descriptor.Links) == 0 {
 		return none
 	}
 	relations := slices.Clone(descriptor.Links)
 	slices.Sort(relations)
-	targets := make(map[string][]string, len(kept))
+	targets := make(map[string]graphextract.LinkTarget, len(kept))
 	for i := range kept {
-		if ingestSameEnvironment(descriptor, byType[kept[i].typ]) {
-			targets[kept[i].typ] = kept[i].identity
+		target := &kept[i]
+		if ingestSameEnvironment(descriptor, byType[target.typ]) {
+			targets[target.typ] = graphextract.LinkTarget{Identity: target.identity, Sensitive: target.details == GraphHistoryDetailsSensitive}
 		}
 	}
-	return graphextract.Links{Relations: slices.Compact(relations), Targets: targets, Facts: ingestEdgeFactsOf(descriptor)}
+	return graphextract.Links{Relations: slices.Compact(relations), Targets: targets, Facts: ingestEdgeFactsOf(facts)}
 }

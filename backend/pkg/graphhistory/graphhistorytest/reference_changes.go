@@ -473,10 +473,9 @@ func (r *Reference) linkChangesLocked(entries []changeEntry, set *edgeSet, reque
 }
 
 func (r *Reference) linkEntryLocked(e *edge, at int64, kind graphhistory.ChangeKind, request *changesRequest) changeEntry {
-	link := r.linkOf(e)
-	if !r.is(mutEdgeAttributesInChanges) {
-		// Changes, diffs and feeds are slim: they tell that an edge began or ended, and the facts it was sent with are for the reads that return the edge.
-		link.Attributes = nil
+	link := slimLink(e)
+	if r.is(mutEdgeAttributesInChanges) {
+		link.Attributes = slices.Clone(e.attributes)
 	}
 	if r.is(mutChangesDropSense) {
 		link.Sense = graphhistory.SenseForward
@@ -490,6 +489,11 @@ func (r *Reference) linkEntryLocked(e *edge, at int64, kind graphhistory.ChangeK
 	}
 	if e.sense != graphhistory.SenseForward {
 		parts = append(parts, string(e.sense))
+	}
+	if e.serial != 0 && !r.is(mutEdgeAttributesTieIgnored) {
+		// A private interval number keeps both changes pageable, even across
+		// redaction, without retaining the facts or including them in a cursor.
+		parts = append(parts, strconv.FormatUint(e.serial, 10))
 	}
 	if link.Source.Environment != link.Target.Environment {
 		parts = append(parts, string(link.Source.Environment), string(link.Target.Environment))

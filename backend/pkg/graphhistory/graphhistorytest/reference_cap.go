@@ -57,6 +57,10 @@ func (g *graph) usedBytes(environment graphhistory.Environment) int64 {
 		if holder.Environment == environment {
 			for _, held := range set.all {
 				used += edgeBytes(held)
+				if g.is(mutEdgeAttributesNotCounted) {
+					// A reference that is broken to count the attributes of an edge against no cap holds them for nothing.
+					used -= int64(len(held.attributes))
+				}
 			}
 		}
 	}

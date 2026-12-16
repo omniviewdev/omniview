@@ -973,7 +973,7 @@ func (s *ingestSource) reportLeftOut() {
 		s.cut.edges = 0
 	}
 	if s.cut.facts > 0 {
-		s.conn.ingest.log.Warnw(s.ctx, "graph history cut the facts of edges that hold more than it records", "pluginID", s.conn.key.pluginID,
+		s.conn.ingest.log.Warnw(s.ctx, "graph history left out edge facts outside the recording policy", "pluginID", s.conn.key.pluginID,
 			"connectionID", s.conn.key.connection, "type", s.typ.typ, "count", s.cut.facts, "limit", graphhistory.MaxEdgeAttributeFacts, "bytes", graphhistory.MaxEdgeAttributesBytes)
 		s.cut.facts = 0
 	}

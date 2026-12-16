@@ -77,6 +77,11 @@ type Maintenance interface {
 	// them, until [Maintenance.Compact] rewrites the files: a removal is final to a reader at once, and in the files only after a
 	// compaction.
 	//
+	// The attributes of an edge are details of the resource that holds it, as the attributes of a version are: a pass clears the attributes of every edge that the resources of its population held from before Before,
+	// an edge that is still current included, and the edge and its interval stay (see [Edge.Attributes]). It is a declared exception to what makes an edge one: after a pass, edges that differed in their attributes
+	// alone are edges that are the same but for their intervals, and are not merged however they overlap, so that a read lists each as it listed it, with none of the attributes. A later frame that sends the edge
+	// without attributes opens no edge, as a later frame of a version without details opens no version; when edges that were current together read as one after a pass, a frame that stops sending it ends them all.
+	//
 	// A step is one write that the writers of the history wait for, so recording waits for at most one step and never for a
 	// pass, and a step does at most MaxVersions of work. A version that a writer begins before Before while a pass runs may
 	// or may not lose its details, as the pass has or has not reached it, so a host that cannot accept that stops sending
@@ -215,8 +220,9 @@ type RedactRequest struct {
 	// so far (see [Maintenance.Redact]); otherwise it is never later than the clock of the history: a pass vouches for
 	// instants that have passed. The calls of one pass carry the same Before.
 	Before Instant `json:"before"`
-	// MaxVersions bounds the work of the step: the versions it removes details from. Zero takes DefaultRedactVersions and a
-	// value over MaxRedactVersions is lowered to it. The calls of one pass may differ in it.
+	// MaxVersions bounds the work of the step. Each version or edge that loses details costs one unit; only versions
+	// contribute to [RedactResult.Removed]. Zero takes DefaultRedactVersions and a value over MaxRedactVersions is
+	// lowered to it. The calls of one pass may differ in it.
 	MaxVersions int `json:"maxVersions"`
 }
 
@@ -245,10 +251,14 @@ func (r RedactRequest) Validate() error {
 // RedactResult says what one step did.
 type RedactResult struct {
 	// Removed is the number of versions the step removed details from. A version that held none is no work and is not
-	// counted, so the sum over a pass is the number of versions that lost their details, and the sum over a pass that is repeated
-	// is zero.
+	// counted, so the sum over a pass is the number of versions that lost their details. A step that clears only
+	// edge attributes, or one that repeats a completed pass, reports zero.
 	Removed int `json:"removed"`
-	// More is true when the pass is unfinished: the step stopped at its bound before it had dealt with every version that the
+	// Edges counts edge intervals whose attributes this step removed. The host
+	// refreshes observers even when no resource version changed. Removed + Edges
+	// is at most the step's effective MaxVersions.
+	Edges int `json:"edges,omitempty"`
+	// More is true when the pass is unfinished: the step stopped at its bound before it had dealt with every version or edge the
 	// request reaches, and another call with the same request goes on. A step may say More after it removed fewer than
 	// MaxVersions, none included, when it stopped at a bound of its own, so a host never takes a Removed of zero for the end
 	// of a pass: it calls again until More is false.

@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -166,7 +167,7 @@ func (c *call) neighbourhoodOf(ctx context.Context, request *NeighbourhoodReques
 	if err != nil {
 		return Neighbourhood{}, nil, err
 	}
-	edges, err := edgesOf(out.Links, position, join)
+	edges, err := c.edgesOf(out.Links, position, join)
 	if err != nil {
 		return Neighbourhood{}, nil, err
 	}
@@ -318,7 +319,7 @@ func (c *call) showNodes(nodes []Node, in []graphhistory.Node) error {
 }
 
 // edgesOf points each link of an answer at its nodes. A link that keys made is an edge only for a call that follows links, and the joiner holds it to the rules.
-func edgesOf(in []graphhistory.Link, position map[graphhistory.Ref]int, join *joiner) ([]Edge, error) {
+func (c *call) edgesOf(in []graphhistory.Link, position map[graphhistory.Ref]int, join *joiner) ([]Edge, error) {
 	edges := make([]Edge, 0, len(in))
 	for i := range in {
 		link := &in[i]
@@ -327,7 +328,8 @@ func edgesOf(in []graphhistory.Link, position map[graphhistory.Ref]int, join *jo
 		if !hasHeld || !hasTarget {
 			return nil, resourcev2.NewError("INTERNAL", "Graph history returned an edge between resources it did not return.")
 		}
-		if err := checkEdgeAttributes(link); err != nil {
+		attributes, err := c.factsOfEdge(link)
+		if err != nil {
 			return nil, err
 		}
 		if join != nil && link.Via != nil {
@@ -345,17 +347,21 @@ func edgesOf(in []graphhistory.Link, position map[graphhistory.Ref]int, join *jo
 		source, end := edgeEnds(sense, held, target)
 		edges = append(edges, Edge{
 			Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginStored, Via: nil, Conflict: false,
-			Attributes: link.Attributes, From: Instant(link.From), To: Instant(link.To),
+			Attributes: attributes, From: Instant(link.From), To: Instant(link.To),
 		})
 	}
 	return edges, nil
 }
 
-// checkEdgeAttributes refuses the attributes of a link that the history may not hold: more than an edge holds, or text that is not the facts of an edge, or any on a link that keys made, which is no edge that
-// was recorded and has nothing to say of facts. What the history returns that breaks what it holds is its fault, and nothing of the answer is shown.
-func checkEdgeAttributes(link *graphhistory.Link) error {
-	if graphhistory.ValidateEdgeAttributes(link.Attributes) != nil || (link.Via != nil && len(link.Attributes) > 0) {
-		return resourcev2.NewError("INTERNAL", "Graph history returned attributes of an edge that it does not hold.")
+// The only foreign resource admitted in a plugin's walk is its page anchor.
+// Check the stored holder before reversing an edge, even for a self-link.
+// Neither a fact nor a failure to validate it may reveal details of that holder.
+func (c *call) factsOfEdge(link *graphhistory.Link) (json.RawMessage, error) {
+	if len(link.Attributes) == 0 || !c.edgeAttributes || (c.anchored != nil && link.Source == c.anchored.Root) {
+		return nil, nil
 	}
-	return nil
+	if link.Via != nil || graphhistory.ValidateEdgeAttributes(link.Attributes) != nil {
+		return nil, resourcev2.NewError("INTERNAL", "Graph history returned attributes of an edge that it does not hold.")
+	}
+	return link.Attributes, nil
 }
