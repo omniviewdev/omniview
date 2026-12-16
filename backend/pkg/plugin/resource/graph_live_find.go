@@ -30,13 +30,29 @@ func (l *GraphLive) Find(ctx context.Context, request graphquery.LiveRequest, qu
 	return w.find(ctx, &query)
 }
 
-func (w *liveWalk) descriptor(typ string) *resourcev2.ResourceType {
-	for i := range w.catalog.Types {
-		if w.catalog.Types[i].Type == typ {
-			return &w.catalog.Types[i]
+// routeCatalog validated the complete catalog, including uniqueness and all
+// key declarations, before this walk. SDK operation admission validates its
+// catalog again. Give it the requested type and all catalog-wide declarations
+// rather than revalidating every unrelated type for every row of a sidebar.
+// Keep the full catalog for the observation digest and delivery checks.
+func (w *liveWalk) typeCatalog(typ string) resourcev2.Catalog {
+	catalog := w.catalog
+	for i := range catalog.Types {
+		if catalog.Types[i].Type == typ {
+			catalog.Types = catalog.Types[i : i+1 : i+1]
+			return catalog
 		}
 	}
-	return nil
+	catalog.Types = nil
+	return catalog
+}
+
+func (w *liveWalk) descriptor(typ string) *resourcev2.ResourceType {
+	catalog := w.typeCatalog(typ)
+	if len(catalog.Types) == 0 {
+		return nil
+	}
+	return &catalog.Types[0]
 }
 
 func liveIdentity(descriptor *resourcev2.ResourceType, scope []resourcev2.ScopeEntry) bool {
@@ -70,10 +86,11 @@ func (w *liveWalk) listable(target resourcev2.ReadTarget) bool {
 	if target.Representation == "" {
 		return false
 	}
-	if _, err := resourcev2.AdmitCatalogOperation(w.catalog, target); err == nil {
+	catalog := w.typeCatalog(target.Type)
+	if _, err := resourcev2.AdmitCatalogOperation(catalog, target); err == nil {
 		return true
 	}
-	_, err := resourcev2.AdmitCatalogOperation(w.catalog, resourcev2.EnumerateRequest{Target: target, PageSize: 1, Cursor: nil})
+	_, err := resourcev2.AdmitCatalogOperation(catalog, resourcev2.EnumerateRequest{Target: target, PageSize: 1, Cursor: nil})
 	return err == nil
 }
 
@@ -419,7 +436,7 @@ func (w *liveWalk) metadataCount(ctx context.Context, target resourcev2.ReadTarg
 	if err := resourcev2.ValidateEnumerateRequest(request); err != nil {
 		return 0, false, err
 	}
-	descriptor, err := resourcev2.AdmitCatalogOperation(w.catalog, request)
+	descriptor, err := resourcev2.AdmitCatalogOperation(w.typeCatalog(target.Type), request)
 	if err != nil {
 		return 0, false, err
 	}

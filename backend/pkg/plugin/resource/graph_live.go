@@ -563,13 +563,7 @@ func (w *liveWalk) nodeOf(ref graphhistory.Ref) (liveNode, bool) {
 }
 
 func (w *liveWalk) typeTarget(typ string, scope []resourcev2.ScopeEntry) (resourcev2.ReadTarget, error) {
-	var descriptor *resourcev2.ResourceType
-	for i := range w.catalog.Types {
-		if w.catalog.Types[i].Type == typ {
-			descriptor = &w.catalog.Types[i]
-			break
-		}
-	}
+	descriptor := w.descriptor(typ)
 	if descriptor == nil || descriptor.DefaultRepresentation == "" && w.operation != graphquery.OperationFind {
 		return resourcev2.ReadTarget{}, resourcev2.NewError("UNSUPPORTED", "Graph population requires an explicit representation.")
 	}
