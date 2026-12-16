@@ -10,8 +10,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Detail is how much of an action run a caller is shown. The host decides it from who the caller is and the hub applies it: what a run says of the session that
-// made it and of its parameters is for a person at a window of the host.
+// Detail is the most a caller is to be shown of an action run. Only an authenticated host window
+// can see the session and the parameters, even when a caller requests the full run.
 type Detail int
 
 // The details of an action run.
@@ -23,6 +23,13 @@ const (
 	// DetailFull lists the runs as they were recorded: with their identifier, their session label and their parameter hash.
 	DetailFull
 )
+
+func (h *Hub) actionDetail(ctx context.Context, principal invocation.Principal, requested Detail) Detail {
+	if requested == DetailFull && h.ownWindow(ctx, principal) {
+		return DetailFull
+	}
+	return DetailTrimmed
+}
 
 // ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first. The caller may read the resource, and the incarnation is
 // required. A run that was recorded against another name of the resource is never mixed in. A clearing of the history, started or finished while the read
@@ -57,7 +64,7 @@ func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, re
 	if request.TrimRuns {
 		detail = DetailTrimmed
 	}
-	result, err := c.projectRuns(out, query, detail)
+	result, err := c.projectRuns(out, query, h.actionDetail(ctx, principal, detail))
 	if err != nil {
 		return ActionRunsResult{}, err
 	}

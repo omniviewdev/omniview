@@ -969,10 +969,10 @@ func TestHostEnvironmentClosesTheNodesOfAPluginThatIsUninstalledAndKeepsThoseOfO
 	assert.Equal(t, []string{"p1/a", "p2/c"}, rig.nodes(t))
 }
 
-// allowEveryConnection is the policy of a relay that lets an agent read every connection.
+// allowEveryConnection is the policy of a relay that lets every session read every connection, the host's own source included.
 type allowEveryConnection struct{}
 
-func (allowEveryConnection) Reads(string, string) bool { return true }
+func (allowEveryConnection) Reads(string, string, string) bool { return true }
 
 // A window finds what the host records of itself through the service it reads the graph with, named as it names every resource: the history is asked for what the reach
 // holds, every resource of the answer is admitted again, and nothing of a plugin's catalog is asked for one that no plugin serves. A page of a browser is refused.

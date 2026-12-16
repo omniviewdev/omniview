@@ -121,6 +121,77 @@ func TestAnAutomationWhoseConnectionIsNotOpenReadsNothing(t *testing.T) {
 func TestAnAutomationAndAnAgentAreAdmittedByTheirOwnRules(t *testing.T) {
 	require.NoError(t, access.New(estate()).Admits(automation("p1", "a")), "an automation needs no policy for agents")
 	require.ErrorIs(t, access.New(estate()).Admits(agent()), access.ErrDenied)
+	require.NoError(t, withAgents(estate()).Admits(agent()), "an agent is admitted once the host gave the policy a policy for agents")
+	require.NoError(t, withAgents(estate()).Admits(agentOf("session-2")), "whichever session it is: what a session reads is the reach's to say, and admission asks the policy nothing")
+	require.ErrorIs(t, withAgents(estate()).Admits(agentOf("")), access.ErrDenied, "but not an agent that has no session")
+}
+
+// An agent reads through its session. The policy for agents says what each session reads, so the call of another session lists as not permitted what a call of the first session reads, and a call
+// of a session the policy does not know reads nothing: a call that names connections lists each as not permitted, and one that names none lists none.
+func TestAnAgentReadsWhatThePolicyAllowsItsSessionAndAnotherSessionReadsNone(t *testing.T) {
+	allowed := accesstest.NewAgents("session-1", key("p1", "a"), key("p2", "c")).Also("session-2", key("p1", "b"))
+	policy := access.New(estate(), access.WithAgents(allowed))
+	named := targets(key("p1", "a"), key("p1", "b"), key("p2", "c"))
+	for _, tc := range []struct {
+		name    string
+		session string
+		reads   []access.Key
+		reasons []access.Reason
+	}{
+		{"the session that may read two connections", "session-1", []access.Key{key("p1", "a"), key("p2", "c")}, []access.Reason{access.Reads, access.NotPermitted, access.Reads}},
+		{"a call of the same session reads the same", "session-1", []access.Key{key("p1", "a"), key("p2", "c")}, []access.Reason{access.Reads, access.NotPermitted, access.Reads}},
+		{"a second session that may read another connection", "session-2", []access.Key{key("p1", "b")}, []access.Reason{access.NotPermitted, access.Reads, access.NotPermitted}},
+		{"a session that the policy does not know", "session-3", nil, []access.Reason{access.NotPermitted, access.NotPermitted, access.NotPermitted}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			naming, err := policy.Reach(t.Context(), agentOf(tc.session), named)
+			require.NoError(t, err)
+			var got []access.Reason
+			for _, connection := range naming.Connections() {
+				got = append(got, connection.Reason)
+			}
+			require.Equal(t, tc.reasons, got, "each connection the call names is listed, as read or as not permitted")
+
+			expanded, err := policy.Reach(t.Context(), agentOf(tc.session), nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.reads, append([]access.Key(nil), keysOf(expanded)...), "a call that names none lists only what the session reads")
+		})
+	}
+	_, err := policy.Reach(t.Context(), agentOf(""), named)
+	require.ErrorIs(t, err, access.ErrDenied, "a call that names no session is refused as a kind that has no rule is")
+}
+
+// What an agent is told must not depend on what its session may not read: the answer is the same whether or not a connection the session may not read exists. The two worlds hold the
+// connection the session reads, and one holds besides the connections that it may not read, which are open, observe types or are not open. The answers are compared for a call that names
+// none, one that names each of them and one that names them with the connection it reads; the host is asked of the connection it reads and of no other.
+func TestAnAgentIsAnsweredTheSameWhetherOrNotAConnectionItsSessionMayNotReadExists(t *testing.T) {
+	allowed := accesstest.NewAgents(agentSession, key("p1", "a"))
+	counted := &counting{Sources: accesstest.NewSources(accesstest.Observing("p1", "a", "env-1", "pods", "nodes")), observed: 0}
+	without := access.New(counted, access.WithAgents(allowed))
+	hidden := &counting{Sources: estate(), observed: 0}
+	with := access.New(hidden, access.WithAgents(allowed))
+	for name, asked := range map[string][]invocation.Target{
+		"naming none": nil,
+		"naming the connection the session reads":     targets(key("p1", "a")),
+		"naming one it may not read that is open":     targets(key("p1", "b")),
+		"naming one it may not read that is not open": targets(key("p1", "not-open")),
+		"naming one that observes nothing":            targets(key("p1", "idle")),
+		"naming one of another plugin":                targets(key("p2", "c")),
+		"naming them all with the one it reads":       targets(key("p1", "b"), key("p2", "c"), key("p1", "idle"), key("p1", "a"), key("p1", "not-open")),
+		"naming one type of one it may not read":      {narrowed("p1", "b", "pods")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hidden.observed, counted.observed = 0, 0
+			absent, err := without.Reach(t.Context(), agent(), asked)
+			require.NoError(t, err)
+			present, err := with.Reach(t.Context(), agent(), asked)
+			require.NoError(t, err)
+
+			require.Equal(t, absent.Connections(), present.Connections())
+			require.Equal(t, absent.Allow(), present.Allow())
+			require.Equal(t, counted.observed, hidden.observed, "the host is asked about the same connections in both worlds: the ones the session reads")
+		})
+	}
 }
 
 func TestANamedTargetThatTheRulesRefuseIsNotPermittedWhetherOrNotItExists(t *testing.T) {

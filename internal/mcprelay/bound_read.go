@@ -110,7 +110,7 @@ func (BoundRead) Budget() agentout.Budget {
 	return agentout.Budget{ResponseBytes: agentout.DefaultResponseBytes, ItemLimit: 0}
 }
 
-// Reach says which connections of the graph the agent may read, as the access policy says it. It answers
+// Reach says which connections of the graph the agent's session may read, as the access policy says it, in the relay's settings as they stand when it is asked. It answers
 // [access.ErrDenied] for an agent while the host gave the policy no policy for agents.
 func (b BoundRead) Reach(ctx context.Context, targets ...invocation.Target) (access.Reach, error) {
 	if b.reach == nil {

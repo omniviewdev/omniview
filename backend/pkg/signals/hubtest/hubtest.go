@@ -207,14 +207,23 @@ func (p Providers) Provider(plugin string) (signals.Provider, bool) {
 	return provider, found
 }
 
-// Policy returns the policy over a fake host that has the connections open, and lets an agent read the connections named by agentReads. It is the policy of package access,
+// Policy returns the policy over a fake host that has the connections open, and lets an agent of any session read the connections named by agentReads. It is the policy of package access,
 // whose rules the tests are to hold the hub to, and is built from the fake of [accesstest].
 func Policy(open []access.Key, agentReads ...access.Key) *access.Policy {
 	connections := make([]accesstest.Connection, len(open))
 	for i, key := range open {
 		connections[i] = accesstest.Observing(key.Plugin, key.Connection, graphhistory.Environment("env-"+key.Connection))
 	}
-	return access.New(accesstest.NewSources(connections...), access.WithAgents(accesstest.NewAgents(agentReads...)))
+	return access.New(accesstest.NewSources(connections...), access.WithAgents(everySession(agentReads)))
+}
+
+// everySession is the policy of a fake relay that lets every session that has a name read the connections it holds: the tests of the hub call as many sessions as they need, and none of them
+// is about which session reads what, which is the access package's to hold.
+type everySession []access.Key
+
+// Reads says whether the connection is one the policy holds, for a session that has a name.
+func (e everySession) Reads(session, plugin, connection string) bool {
+	return session != "" && slices.Contains(e, access.Key{Plugin: plugin, Connection: connection})
 }
 
 // Subject returns the subject of a query that is the resource of a plugin, of one type, named by id, reached through a connection.

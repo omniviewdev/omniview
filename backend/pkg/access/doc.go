@@ -15,13 +15,22 @@
 //	host                 every connection the host has open
 //	window               the same: a person at a window of the host reads any recorded connection
 //	plugin-ui, plugin    the connections of the caller's own plugin
-//	agent                the connections the policy for agents allows ([AgentPolicy], [WithAgents]), and nothing while the host gave none: [ErrDenied]
+//	agent                the connections the policy for agents allows the agent's session ([AgentPolicy], [WithAgents]), and nothing while the host gave none or when the agent has no session: [ErrDenied]
 //	automation           the one connection the grant of the automation names ([invocation.GrantHandle]), and no other
 //	other                nothing: [Policy.Reach] answers [ErrDenied]
 //
 // A connection that a named target points to and the rules refuse is listed as [NotPermitted], and the host is not asked
 // about it. A list of connections that the call did not name holds only connections the rules allow, so a caller never
 // learns of a connection it did not name and may not read.
+//
+// # Agents
+//
+// An agent makes each call as a principal of its own, so the unit of an agent is its session ([invocation.Principal.Session]). The policy for agents says which connections a session may
+// read, at the moment of each call, and it says it for the connection alone: whether it is open, whether it is recorded, what it observes and every other rule of this package are asked after
+// it and are the same as for any other caller. So an agent reads no more than a window reads of the same connection and no more than its session may, and what the policy says of a
+// connection that exists and of one that does not is one answer. An agent never reads the host's own source, whatever the policy says of it. A read of an agent is the plain read of its reach: the
+// hub follows links, tells stubs and asks a connection to list again for the host and for windows, and for no other kind. An agent that has no session reads nothing. A call that names a connection its
+// session may not read lists it as [NotPermitted], and a call that names none never lists it.
 //
 // A connection the person does not record ([WithRecording]) is listed as [NotObserved] and the host is not asked about it, whether the call names it or expands to it.
 //
@@ -72,6 +81,6 @@
 //
 // The package imports the standard library, [invocation], [graphhistory] and the plugin SDK's resource package, and
 // nothing of the host's services. The host implements the ports: [Sources] over what the history records of its
-// connections, [AgentPolicy] over the relay's policy, [Windows] over the transport that authenticates a window and
+// connections, [AgentPolicy] over the relay's policy of a session, [Windows] over the transport that authenticates a window and
 // [Approver] over the consent window. The accesstest package holds a fake of each of the first three.
 package access

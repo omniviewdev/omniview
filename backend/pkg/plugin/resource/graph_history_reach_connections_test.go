@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -42,7 +41,7 @@ type reachRig struct {
 
 func newReachRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...string) *reachRig {
 	t.Helper()
-	return newReachRigAs(t, invocation.NewScope(invocation.KindWindow), func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }, scope, dimensions...)
+	return newReachRigAs(t, newHostWindowRealm(), func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }, scope, dimensions...)
 }
 
 // newReachRigAs is newReachRig for the calls of a kind of caller, which are made in realm, over a route whose binding the host looks up with validate.
@@ -59,7 +58,7 @@ func newReachRigAs(
 		assert.Empty(t, history.sink.violations(), "every frame the ingest sent is within the bounds of the history")
 	})
 	admission := NewGraphHistoryAdmission(validate, realm, ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
-	policy := access.New(rig.ingest)
+	policy := historyWindowPolicy(admission)
 	return &reachRig{
 		ingestRig: rig, history: history, service: NewGraphQueryService(admission, NewGraphHub(history, admission, policy, nil), policy), admin: adminOver(admission, history, nil),
 		sessions: make(map[string]scriptedSourceOpen),

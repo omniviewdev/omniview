@@ -35,7 +35,7 @@ func (w windows) HostWindow(principal invocation.Principal) bool {
 // test names.
 func hosted(w windows, options ...access.Option) *access.Policy {
 	options = append([]access.Option{
-		access.WithAgents(accesstest.NewAgents(key("p1", "a"), key("p2", "c"))),
+		access.WithAgents(accesstest.NewAgents(agentSession, key("p1", "a"), key("p2", "c"))),
 		access.WithHost(accesstest.Hosted(hostedEnvironment, hostedType)),
 		access.WithHostWindows(w),
 	}, options...)
@@ -85,7 +85,7 @@ func TestHostEnvironmentIsReadByNoPluginNoAgentNoAutomationAndNoOtherWindow(t *t
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := &askedOf{HostSource: accesstest.Hosted(hostedEnvironment, hostedType)}
-			policy := access.New(estate(), access.WithAgents(accesstest.NewAgents(key("p1", "a"))), access.WithHost(source), access.WithHostWindows(w))
+			policy := access.New(estate(), access.WithAgents(accesstest.NewAgents(agentSession, key("p1", "a"))), access.WithHost(source), access.WithHostWindows(w))
 
 			named, err := policy.Reach(t.Context(), tc.caller, targets(access.HostKey()))
 			require.NoError(t, err)
@@ -119,11 +119,30 @@ func TestHostEnvironmentIsReadByNoPluginNoAgentNoAutomationAndNoOtherWindow(t *t
 	})
 }
 
+// The policy for agents decides the connections of a session and not the host's own source: a policy that lets the session read the host's own key, as one that lets it read every connection
+// would, gives the agent none of what the host records of itself, named or not, and the host is not asked.
+func TestAnAgentWhosePolicyAllowsTheHostsOwnKeyStillReadsNoneOfTheHost(t *testing.T) {
+	w := newWindows()
+	source := &askedOf{HostSource: accesstest.Hosted(hostedEnvironment, hostedType)}
+	policy := access.New(estate(), access.WithAgents(accesstest.NewAgents(agentSession, key("p1", "a"), access.HostKey())), access.WithHost(source), access.WithHostWindows(w))
+
+	named, err := policy.Reach(t.Context(), agent(), targets(access.HostKey()))
+	require.NoError(t, err)
+	require.Equal(t, []access.Connection{{Key: access.HostKey(), Reason: access.NotPermitted}}, named.Connections())
+	require.Empty(t, named.Allow())
+	require.False(t, policy.Permits(agent(), access.HostKey()))
+
+	expanded, err := policy.Reach(t.Context(), agent(), nil)
+	require.NoError(t, err)
+	require.Equal(t, []access.Key{key("p1", "a")}, keysOf(expanded), "a call that names none is not told of the host's own source")
+	require.Zero(t, source.asked, "the host is not asked what it records of itself for an agent")
+}
+
 // What the host records of itself says what its connections are called and what they reach, so a caller that may not read it must not be told of it: the answer of such a
 // caller is the same whether the host records a connection node, records nothing, or has no source of its own at all.
 func TestHostEnvironmentTellsACallerThatMayNotReadItNothingWhateverTheHostRecords(t *testing.T) {
 	w := newWindows()
-	without := access.New(estate(), access.WithAgents(accesstest.NewAgents(key("p1", "a"), key("p2", "c"))), access.WithHostWindows(w))
+	without := access.New(estate(), access.WithAgents(accesstest.NewAgents(agentSession, key("p1", "a"), key("p2", "c"))), access.WithHostWindows(w))
 	for name, source := range map[string]access.HostSource{
 		"the host records a node":   accesstest.Hosted(hostedEnvironment, hostedType),
 		"the host records nothing":  accesstest.HostFailing(access.ErrNotConnected),

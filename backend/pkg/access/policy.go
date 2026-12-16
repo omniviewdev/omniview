@@ -102,11 +102,36 @@ type Observed struct {
 	Scopes []string
 }
 
-// AgentPolicy is the policy for the connections an agent may read. The host gives the policy none yet, so an agent reads nothing: the checks the relay makes of an agent's
-// call (the session, the bound call, the tool and the preset gates) are not what a port that names a plugin and a connection can say.
+// AgentPolicy is the policy for the connections an agent may read, which the relay says of the session of the agent: the unit of an agent is its session, since each of its calls is a
+// principal of its own. A session may read a connection when the relay is on, the session is the current one and has not ended, the plugin is switched on and the connection is allowed. It says
+// nothing else: which of the connections a session may read are read, how much of each, and what of the host, links and stubs a read of an agent is given, are the rules of this package, and no
+// answer of the port widens them.
 type AgentPolicy interface {
-	// Reads says whether an agent may read the connection: the plugin is allowed and so is the connection.
-	Reads(plugin, connection string) bool
+	// Reads says whether the session of an agent may read the connection. It answers false for a session it does not know, one that ended and one of an earlier epoch of the relay. It
+	// is asked for each connection of each call, at the moment of the call, and nothing of it is kept, so that a change of the relay's settings or the end of the session takes effect at
+	// the next read. It is a leaf: this package holds no lock of its own when it asks, and the port must call nothing of this package.
+	Reads(session, plugin, connection string) bool
+}
+
+// AgentObserver receives invalidations after the relay has released its lock. A nonempty session
+// has ended; an empty session asks the observer to check the current connection rules again.
+type AgentObserver interface {
+	AgentReachChanged(session string)
+}
+
+// AgentChanges is the notification port of a mutable [AgentPolicy]. The returned function detaches
+// the observer. A change can race a read, so observers must still check Reads on each read.
+type AgentChanges interface {
+	ObserveAgents(observer AgentObserver) func()
+}
+
+// ObserveAgents connects a watch registry to the relay. A policy with no relay or a fixed set of
+// permissions has no changes to observe and returns nil.
+func (p *Policy) ObserveAgents(observer AgentObserver) func() {
+	if changes, ok := p.agents.(AgentChanges); ok {
+		return changes.ObserveAgents(observer)
+	}
+	return nil
 }
 
 // Windows is the transport that authenticates the windows of the host. [invocation.AuthenticatedWindows] implements it.
@@ -134,7 +159,8 @@ type Policy struct {
 // Option sets a port of a [Policy] that it can do without.
 type Option func(*Policy)
 
-// WithAgents sets the policy for agents. Without it an agent reads nothing, and [Policy.Admits] and [Policy.Reach] answer [ErrDenied] for one.
+// WithAgents sets the policy for agents. Without it an agent reads nothing, and [Policy.Admits] and [Policy.Reach] answer [ErrDenied] for one. An agent that has no session reads nothing either,
+// whatever the policy says.
 func WithAgents(agents AgentPolicy) Option {
 	return func(p *Policy) { p.agents = agents }
 }
@@ -171,8 +197,9 @@ func New(sources Sources, options ...Option) *Policy {
 	return policy
 }
 
-// Admits says whether the kind of a caller reads any graph, and answers [ErrDenied] for one that reads none: a kind that has no rule, and an agent while the host gave the
-// policy no policy for agents. It asks the host nothing and names no connection, so a call is refused for its kind before anything is done for it.
+// Admits says whether the kind of a caller reads any graph, and answers [ErrDenied] for one that reads none: a kind that has no rule, an agent while the host gave the
+// policy no policy for agents, and an agent that has no session. It asks the host and the policy for agents nothing and names no connection, so a call is refused for its kind before
+// anything is done for it; which connections an agent's session reads is the reach's to say.
 func (p *Policy) Admits(caller invocation.Principal) error {
 	_, err := ruleOf(caller, p.agents)
 	return err
@@ -181,8 +208,9 @@ func (p *Policy) Admits(caller invocation.Principal) error {
 // Permits says, from the rules alone, whether a caller may read a connection. It asks the host nothing: it does not ask what the connection observes, whether it is open or whether
 // the person records it, so it costs no catalog of a plugin and answers the same for a connection that exists and one that does not. It is [Policy.Reach] turned around for one
 // connection: a caller that Permits says no to is listed as [NotPermitted] by a Reach that names the connection, and one it says yes to never is, whatever else the host says of the
-// connection. A kind that reads nothing, and an agent while the host gave the policy no policy for agents, may read no connection, and an automation reads the one connection of its
-// grant. It says nothing of how much of a connection is read, which is the reach's: a caller that is permitted a connection may still read nothing of it.
+// connection. A kind that reads nothing, and an agent while the host gave the policy no policy for agents or one that has no session, may read no connection; an agent's session reads what the
+// policy for agents says of it, which is asked for the connection and not whether it is open; and an automation reads the one connection of its grant. It says nothing of how much of a connection is
+// read, which is the reach's: a caller that is permitted a connection may still read nothing of it.
 func (p *Policy) Permits(caller invocation.Principal, key Key) bool {
 	rule, err := p.ruleOf(caller)
 	return err == nil && rule.permits(key)

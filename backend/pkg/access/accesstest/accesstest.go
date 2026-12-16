@@ -104,24 +104,32 @@ func (h *HostSource) ObserveHost(context.Context) (access.Observation, error) {
 	return h.observation, h.err
 }
 
-// Agents is the policy of a fake relay: it lets an agent read the connections it was made with, and no other. It
-// implements [access.AgentPolicy].
+// Agents is the policy of a fake relay: it lets each session it was made with read the connections it was given, and no other, and it lets a session it was not made with read nothing, as the relay does for
+// a session that it does not know. It implements [access.AgentPolicy].
 type Agents struct {
-	allowed map[access.Key]struct{}
+	allowed map[string]map[access.Key]struct{}
 }
 
-// NewAgents returns the policy that allows the connections.
-func NewAgents(allowed ...access.Key) *Agents {
-	agents := &Agents{allowed: make(map[access.Key]struct{}, len(allowed))}
-	for _, key := range allowed {
-		agents.allowed[key] = struct{}{}
+// NewAgents returns the policy that lets the session read the connections.
+func NewAgents(session string, allowed ...access.Key) *Agents {
+	agents := &Agents{allowed: make(map[string]map[access.Key]struct{})}
+	return agents.Also(session, allowed...)
+}
+
+// Also lets another session read the connections, and returns the policy. A session that is named again keeps what it was given and is given these besides.
+func (a *Agents) Also(session string, allowed ...access.Key) *Agents {
+	if a.allowed[session] == nil {
+		a.allowed[session] = make(map[access.Key]struct{}, len(allowed))
 	}
-	return agents
+	for _, key := range allowed {
+		a.allowed[session][key] = struct{}{}
+	}
+	return a
 }
 
-// Reads says whether the policy allows the connection.
-func (a *Agents) Reads(plugin, connection string) bool {
-	_, allowed := a.allowed[access.Key{Plugin: plugin, Connection: connection}]
+// Reads says whether the policy lets the session read the connection.
+func (a *Agents) Reads(session, plugin, connection string) bool {
+	_, allowed := a.allowed[session][access.Key{Plugin: plugin, Connection: connection}]
 	return allowed
 }
 

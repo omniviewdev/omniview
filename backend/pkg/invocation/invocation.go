@@ -67,6 +67,16 @@ func (p Principal) Plugin() string { return p.plugin }
 // Session is the session of an agent principal, and empty for every other kind.
 func (p Principal) Session() string { return p.session }
 
+// Holder is who keeps what a caller holds from one of its calls to the next, such as the places it takes in a pool of calls. It is the session for an agent, whose every call is a principal of its own, so
+// that what the calls hold is held by the session and not by the call; and it is the owner for every other kind, whose principal does not change from one call to the next. An agent that has no
+// session has no holder but its own owner, so it shares with no other principal. It is a fact of the principal: it grants and refuses nothing.
+func (p Principal) Holder() string {
+	if p.kind == KindAgent && p.session != "" {
+		return p.session
+	}
+	return p.owner
+}
+
 type Scope struct{ principal Principal }
 
 // NewScope issues the scope of a kind that has no fact beyond the kind. A kind that has facts is issued by its own

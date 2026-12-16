@@ -760,9 +760,10 @@ func main() {
 	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary,
 		graphHistorySettings, graphIngest, log.Named("graph-history"))
 	// One policy says what a caller may read of the recorded graph: the ingest says what each connection observes and what the host records of itself, the person's switches
-	// which connections are recorded, and the transport which windows it authenticated. An agent reads nothing of it: its policy is built with the agent's output.
+	// which connections are recorded, and the transport which windows it authenticated. An agent reads the connections that the relay's settings allow its session, which the relay's
+	// authority says for each call, and every other rule of the policy holds for it as it holds for any caller: no agent tool reads the graph yet, so nothing asks.
 	graphAccess := access.New(graphIngest, access.WithRecording(graphHistorySettings.Enabled), access.WithWindows(authenticatedWindows), access.WithHost(graphIngest),
-		access.WithHostWindows(authenticatedWindows))
+		access.WithHostWindows(authenticatedWindows), access.WithAgents(mcpAuthority))
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
 	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
 	graphLive.SetKeyPolicy(graphKeyPolicy)
@@ -1053,7 +1054,7 @@ func main() {
 	}
 	agentRecorder := actions.NewAgentRecorder(activityService, actionHistory)
 	agentRecorder.SetTraceStageFilter(actionTraceFilter)
-	// The agent's related tool reads the live graph, under the operation its call is bound to, and not through the hub: the hub answers an agent nothing until the access policy has a rule for one.
+	// The agent's related tool reads the live graph, under the operation its call is bound to, and not through the hub.
 	mcpRelay := mcprelay.New(mcprelay.Options{
 		Log:                 log,
 		Store:               mcpRelayStore,

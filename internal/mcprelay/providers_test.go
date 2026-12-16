@@ -594,17 +594,25 @@ func TestProvidersReachIsTheAccessPolicys(t *testing.T) {
 	key := access.Key{Plugin: fixturePlugin, Connection: "c1"}
 	sources := accesstest.NewSources(accesstest.Observing(fixturePlugin, "c1", "env-1", "widgets"))
 	target := invocation.Target{Provider: fixturePlugin, Connection: "c1"}
+	authority := NewAuthority()
 	for _, c := range []struct {
 		name   string
 		policy *access.Policy
-		denied bool
+		// authority is the relay's authority when the policy asks it, as the host's does.
+		authority *Authority
+		denied    bool
 	}{
-		{name: "the production state: the policy has no policy for agents", policy: access.New(sources), denied: true},
+		{name: "a policy that has no policy for agents", policy: access.New(sources), denied: true},
 		{name: "no policy at all", policy: nil, denied: true},
-		{name: "an agent port that allows the connection", policy: access.New(sources, access.WithAgents(accesstest.NewAgents(key)))},
+		{name: "the policy of the host, which asks the relay's authority for the session of the read", policy: access.New(sources, access.WithAgents(authority)), authority: authority},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := newProvidersFixture(t, func(o *Options) { o.Access = c.policy })
+			f := newProvidersFixture(t, func(o *Options) {
+				o.Access = c.policy
+				if c.authority != nil {
+					o.Authority = c.authority
+				}
+			})
 			session := f.connect(t, nil)
 			var mu sync.Mutex
 			type outcome struct {

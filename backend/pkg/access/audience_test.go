@@ -74,7 +74,7 @@ func TestAudiencesAreSharedBetweenTheCallersTheRulesTreatAsOne(t *testing.T) {
 // that reads less would be handed what the other read. The universe holds every kind with facts that make rules differ, and the rules are asked of each pair
 // that the audience puts together.
 func TestAnAudienceNeverHoldsTwoCallersWhoseRulesDiffer(t *testing.T) {
-	policies := []AgentPolicy{nil, allowOnly{{"p1", "a"}: true, {"p2", "c"}: true}}
+	policies := []AgentPolicy{nil, allowOnly{"s1": {{"p1", "a"}: true, {"p2", "c"}: true}, "s2": {{"p1", "b"}: true}}}
 	universe := []invocation.Principal{
 		audienceHost(), audienceHost(), audienceWindow(), audienceWindow(),
 		audiencePluginUI("p1"), audiencePluginUI("p1"), audiencePluginUI("p2"), audiencePlugin("p1"), audiencePlugin("p2"), audiencePlugin("p3"),

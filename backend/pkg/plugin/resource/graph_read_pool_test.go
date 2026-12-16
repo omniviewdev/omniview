@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -81,6 +82,49 @@ func TestGraphReadPoolRefusesTheReadThatFindsTheGuestsShareTaken(t *testing.T) {
 	close(release)
 	running.Wait()
 	assert.Empty(t, fixture.admission.slots, "every slot is given back")
+}
+
+// The third read is refused before asking what it would read or starting a timer. A different session
+// can still read, and each place a call gives back is available to a new principal of the same session.
+func TestGraphReadPoolRefusesAFullSessionImmediately(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixture := newHistoryFixture(t, fixtureOptions{})
+		pool := NewGraphReadPool(fixture.admission)
+		hold := make(chan struct{})
+		var running sync.WaitGroup
+		for range access.CallLimit(invocation.KindAgent) {
+			ctx := agentRead(t, "session-1")
+			running.Go(func() {
+				assert.NoError(t, pool.Run(ctx, func(context.Context) error {
+					<-hold
+					return nil
+				}))
+			})
+		}
+		synctest.Wait()
+		start := time.Now()
+		for _, connection := range []string{"allowed", "hidden"} {
+			err := pool.Run(agentRead(t, "session-1"), func(context.Context) error {
+				t.Errorf("a read of %s ran despite a full session", connection)
+				return nil
+			})
+			assert.Equal(t, "RESOURCE_LIMIT", codeOf(t, err))
+			require.EqualError(t, err, graphHistoryBusy().Error())
+		}
+		assert.Equal(t, start, time.Now(), "no slot wait for a full session")
+		run := func(context.Context) error {
+			assert.Len(t, fixture.admission.slots, access.CallLimit(invocation.KindAgent)+1)
+			return nil
+		}
+		require.NoError(t, pool.Run(agentRead(t, "session-2"), run))
+		close(hold)
+		running.Wait()
+		assert.Empty(t, fixture.admission.slots)
+		require.NoError(t, pool.Run(agentRead(t, "session-1"), func(context.Context) error {
+			assert.Len(t, fixture.admission.slots, 1)
+			return nil
+		}))
+	})
 }
 
 // The services of the graph embed the admission they share, so that an exported method of it is a method a window could call. The admission has none: what draws on its pool for a caller that is

@@ -79,8 +79,10 @@ type caller struct {
 }
 
 func callers() []caller {
-	acmeOnly := access.WithAgents(accesstest.NewAgents(access.Key{Plugin: "acme", Connection: "c-" + acmeEnv}))
-	bothPlugins := access.WithAgents(accesstest.NewAgents(access.Key{Plugin: "acme", Connection: "c-" + acmeEnv}, access.Key{Plugin: "globex", Connection: "c-" + globexEnv}))
+	acmeOnly := access.WithAgents(accesstest.NewAgents("session-1", access.Key{Plugin: "acme", Connection: "c-" + acmeEnv}))
+	bothPlugins := access.WithAgents(accesstest.NewAgents("session-1", access.Key{Plugin: "acme", Connection: "c-" + acmeEnv}, access.Key{Plugin: "globex", Connection: "c-" + globexEnv}))
+	// A policy that lets another session read both: the agent of the table is not that session, so it reads nothing and is refused.
+	anotherSession := access.WithAgents(accesstest.NewAgents("session-2", access.Key{Plugin: "acme", Connection: "c-" + acmeEnv}, access.Key{Plugin: "globex", Connection: "c-" + globexEnv}))
 	person := []Option{WithPerson(), WithStubs()}
 	return []caller{
 		{"a person's own window", func() *invocation.Scope { return invocation.NewScope(invocation.KindWindow) }, nil, person, seenNamed, seenStub, seenStub},
@@ -91,6 +93,8 @@ func callers() []caller {
 		{"an agent that may read the connection of the gadget", func() *invocation.Scope { return invocation.ForAgent("session-1") }, []access.Option{acmeOnly}, person, seenNothing, seenNothing, seenNothing},
 		{"an agent that may read both", func() *invocation.Scope { return invocation.ForAgent("session-1") }, []access.Option{bothPlugins}, person, seenNothing, seenNothing, seenNothing},
 		{"an agent when the host gave no policy for agents", func() *invocation.Scope { return invocation.ForAgent("session-1") }, nil, person, seenRefused, seenRefused, seenRefused},
+		{"an agent whose session the policy for agents does not allow", func() *invocation.Scope { return invocation.ForAgent("session-1") }, []access.Option{anotherSession}, person, seenRefused, seenRefused, seenRefused},
+		{"an agent that has no session", func() *invocation.Scope { return invocation.ForAgent("") }, []access.Option{bothPlugins}, person, seenRefused, seenRefused, seenRefused},
 		{"an automation whose grant is the connection of the gadget", func() *invocation.Scope {
 			return invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "acme", "c-"+acmeEnv))
 		}, nil, person, seenNothing, seenNothing, seenNothing},
@@ -292,7 +296,7 @@ func TestALinkModeThatIsNotOneIsRefusedAndOffFollowsNone(t *testing.T) {
 
 // A read of another instant than now has no live end: the live index holds what is now. It says which types it left out, for the connections the caller may read, and names no resource.
 func TestAReadOfAnotherInstantSaysWhichLiveEndsItLeftOut(t *testing.T) {
-	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, true, false)}, 1, access.WithAgents(accesstest.NewAgents(
+	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, true, false)}, 1, access.WithAgents(accesstest.NewAgents("session-1",
 		access.Key{Plugin: "acme", Connection: "c-" + acmeEnv}, access.Key{Plugin: "globex", Connection: "c-" + globexEnv})))
 	at := Instant(w.ref.Clock())
 
@@ -340,17 +344,21 @@ func TestACallSaysWhatTheIndexDoesNotKnowYet(t *testing.T) {
 // The host environment is the host's own record of itself: a link into it is shown to the host and to nothing else, and no stub of it is made for a window that may not read it.
 func TestALinkIntoTheHostEnvironmentIsShownToTheHostAlone(t *testing.T) {
 	record := linktest.Resource{ID: "record", Plugin: access.HostPlugin, Environment: "host-env", Type: "connections", Name: "c-1", Keys: []linktest.Key{keyOf(serialKind, sharedKey, "")}}
+	// A policy for agents that lets the session read the connection of the gadget and the host's own key, as a relay that allowed every connection would.
+	everyConnection := access.WithAgents(accesstest.NewAgents("session-1", access.Key{Plugin: "acme", Connection: "c-" + acmeEnv}, access.HostKey()))
 	for _, test := range []struct {
-		name  string
-		scope func() *invocation.Scope
-		want  seen
+		name   string
+		scope  func() *invocation.Scope
+		policy []access.Option
+		want   seen
 	}{
-		{"the host", func() *invocation.Scope { return invocation.NewScope(invocation.KindHost) }, seenNamed},
-		{"a window that is not one the host made", func() *invocation.Scope { return invocation.NewScope(invocation.KindWindow) }, seenNothing},
-		{"a plugin", func() *invocation.Scope { return invocation.ForPlugin("acme") }, seenNothing},
+		{"the host", func() *invocation.Scope { return invocation.NewScope(invocation.KindHost) }, nil, seenNamed},
+		{"a window that is not one the host made", func() *invocation.Scope { return invocation.NewScope(invocation.KindWindow) }, nil, seenNothing},
+		{"a plugin", func() *invocation.Scope { return invocation.ForPlugin("acme") }, nil, seenNothing},
+		{"an agent whose policy allows the host's own key", func() *invocation.Scope { return invocation.ForAgent("session-1") }, []access.Option{everyConnection}, seenNothing},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), record}, 1)
+			w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), record}, 1, test.policy...)
 
 			hood, err := w.read(test.scope(), "gadget", NeighbourhoodRequest{Up: 1, Down: 1}, WithPerson(), WithStubs())
 
@@ -363,6 +371,37 @@ func TestALinkIntoTheHostEnvironmentIsShownToTheHostAlone(t *testing.T) {
 			assert.NotContains(t, answerJSON(t, hood), "connections")
 		})
 	}
+}
+
+// An agent that may read both connections is given the plain neighbourhood, whatever the host asks for it: no link is followed, no connection is asked to list again for it, and nothing of the index
+// (what it does not know yet, what was left out of the keys, what is dangling) is told. A person's window asked for the same read is told all of it.
+func TestAnAgentThatMayReadBothConnectionsAsksNoConnectionToListAgainAndIsToldNothingOfTheIndex(t *testing.T) {
+	bothConnections := access.WithAgents(accesstest.NewAgents("session-1", access.Key{Plugin: "acme", Connection: "c-" + acmeEnv}, access.Key{Plugin: "globex", Connection: "c-" + globexEnv}))
+	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, true, false)}, 1, bothConnections)
+	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "gadgets", Session: 2, Polled: true})
+	w.src.left[access.Key{Plugin: "globex", Connection: "c-" + globexEnv}] = []KeyLeft{{Kind: serialKind, Reason: "unresolved", Count: 2}}
+
+	person, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Links: LinksAll}, WithPerson(), WithStubs())
+	require.NoError(t, err)
+	require.NotEmpty(t, person.Coverage.Indexing, "a person's window is told what the index does not know")
+	require.NotEmpty(t, w.src.asked(), "and asks the host to list again")
+	asked := len(w.src.asked())
+
+	for _, links := range []LinkMode{"", LinksStrong, LinksAll} {
+		agent, agentErr := w.read(invocation.ForAgent("session-1"), "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Links: links}, WithPerson(), WithStubs())
+		require.NoError(t, agentErr)
+		plain, plainErr := w.read(invocation.ForAgent("session-1"), "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Links: LinksOff})
+		require.NoError(t, plainErr)
+		assert.Equal(t, plain, agent, "links %q: nothing is added to the plain neighbourhood", links)
+		assert.Len(t, agent.Nodes, 1, "no far end, named or as a stub")
+		assert.Empty(t, agent.Coverage.Indexing)
+		assert.Empty(t, agent.Coverage.KeysLeft)
+		assert.Empty(t, agent.Coverage.Dangling)
+		assert.Empty(t, agent.Coverage.Left)
+		assert.Empty(t, agent.LinkCuts)
+		assert.NotContains(t, answerJSON(t, agent), "globex", "the plugin of the far end is not named")
+	}
+	assert.Len(t, w.src.asked(), asked, "no read of an agent asked a connection to list again")
 }
 
 func TestLinkedConnectionAdmissionPrecedesTheWalkAndCoverage(t *testing.T) {

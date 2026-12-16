@@ -24,6 +24,7 @@ func TestPermitsAgreesWithTheReachOfEveryKindOfCallerAndAsksTheHostNothing(t *te
 	var absent invocation.Principal
 	callers := map[string]invocation.Principal{
 		"host": host(), "window": window(), "plugin-ui of p1": pluginUI("p1"), "plugin of p2": plugin("p2"), "plugin with no name": plugin(""), "agent": agent(), "no caller": absent,
+		"another call of the agent session": agent(), "agent of another session": agentOf("session-2"), "agent with no session": agentOf(""),
 		"plugin of p1":       plugin("p1"),
 		"automation of p1 a": automation("p1", "a"),
 		"automation of p3 d": invocation.ForAutomation(invocation.NewGrantHandle("grant-0002", "p3", "d")).Principal(),
@@ -49,7 +50,7 @@ func TestPermitsAgreesWithTheReachOfEveryKindOfCallerAndAsksTheHostNothing(t *te
 
 func TestPermitsReadsTheRuleOfTheKindAndNothingTheCallerSays(t *testing.T) {
 	// Neither Connected nor Observe is available: the rules alone must answer every probe.
-	policy := access.New(nil, access.WithAgents(accesstest.NewAgents(key("p1", "a"))))
+	policy := access.New(nil, access.WithAgents(accesstest.NewAgents(agentSession, key("p1", "a"))))
 	assert.True(t, policy.Permits(host(), key("p9", "never-opened")), "the host and a window read any connection, open or not")
 	assert.True(t, policy.Permits(window(), key("p2", "c")))
 	assert.True(t, policy.Permits(plugin("p1"), key("p1", "b")), "a plugin reads the connections of its own plugin")
@@ -59,8 +60,11 @@ func TestPermitsReadsTheRuleOfTheKindAndNothingTheCallerSays(t *testing.T) {
 	assert.True(t, policy.Permits(pluginUI("p1"), key("p1", "a")))
 	assert.False(t, policy.Permits(pluginUI("p1"), key("p2", "c")))
 	assert.False(t, policy.Permits(plugin(""), key("", "")), "a plugin that names none reads none, not those of the plugin that has no name")
-	assert.True(t, policy.Permits(agent(), key("p1", "a")), "an agent reads what the policy for agents allows")
+	assert.True(t, policy.Permits(agent(), key("p1", "a")), "an agent reads what the policy for agents allows its session")
+	assert.True(t, policy.Permits(agent(), key("p1", "a")), "and so does every other call of the session, each a principal of its own")
 	assert.False(t, policy.Permits(agent(), key("p1", "b")))
+	assert.False(t, policy.Permits(agentOf("session-2"), key("p1", "a")), "another session reads none of what the first reads")
+	assert.False(t, policy.Permits(agentOf(""), key("p1", "a")), "and a call that names no session reads none")
 	withoutAgents := access.New(nil)
 	assert.False(t, withoutAgents.Permits(agent(), key("p1", "a")), "and nothing while the host gave it no policy")
 	assert.True(t, withoutAgents.Permits(host(), key("p1", "a")))
@@ -74,7 +78,14 @@ func TestPermitsReadsTheRuleOfTheKindAndNothingTheCallerSays(t *testing.T) {
 
 func TestPermitsSaysTheSameOfAConnectionThatExistsAndOneThatDoesNot(t *testing.T) {
 	policy := withAgents(estate())
-	caller := pluginUI("p2")
-	require.False(t, policy.Permits(caller, key("p1", "a")))
-	require.False(t, policy.Permits(caller, key("p1", "not-open")))
+	for name, caller := range map[string]invocation.Principal{
+		"a plugin's UI": pluginUI("p2"), "an agent": agent(), "an agent of another session": agentOf("session-2"), "an automation": automation("p9", "z"),
+	} {
+		require.Equal(t, policy.Permits(caller, key("p1", "idle")), policy.Permits(caller, key("p1", "not-open")), "%s: a connection that is open and one that is not", name)
+		require.Equal(t, policy.Permits(caller, key("p1", "b")), policy.Permits(caller, key("p1", "not-open")), "%s: a connection that observes types and one that is not open", name)
+	}
+	require.False(t, policy.Permits(pluginUI("p2"), key("p1", "a")))
+	require.False(t, policy.Permits(pluginUI("p2"), key("p1", "not-open")))
+	require.False(t, policy.Permits(agent(), key("p1", "b")), "an open connection the session may not read")
+	require.False(t, policy.Permits(agent(), key("p1", "not-open")), "and one that is not open, the same")
 }

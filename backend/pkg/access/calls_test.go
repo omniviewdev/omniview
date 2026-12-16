@@ -2,6 +2,7 @@ package access_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -50,8 +51,8 @@ func TestAPrincipalThatLoopsKeepsThePoolFromNoOtherPrincipal(t *testing.T) {
 		synctest.Wait()
 		_, err := calls.Take(t.Context(), person, nil)
 		require.NoError(t, err, "a window still gets its place while the agent holds all of its own")
-		_, err = calls.Take(t.Context(), agent(), nil)
-		require.NoError(t, err, "and so does another agent")
+		_, err = calls.Take(t.Context(), agentOf("session-2"), nil)
+		require.NoError(t, err, "and so does the agent of another session")
 
 		time.Sleep(250 * time.Millisecond)
 		synctest.Wait()
@@ -104,6 +105,88 @@ func TestACallThatWaitsEndsWithItsContext(t *testing.T) {
 
 		require.ErrorIs(t, <-ended, context.Canceled)
 	})
+}
+
+// The calls of one agent session take their places together: each call is a principal of its own, and the places are the session's. Three calls of one session in parallel run two at a time,
+// and a second session has two places that the first does not touch. Nothing here waits on a clock: the test runs in a bubble that knows when every goroutine is blocked.
+func TestThreeParallelCallsOfOneAgentSessionRunTwoAtATimeAndAnotherSessionHasItsOwnTwo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := access.NewCalls(hostWindows{})
+		hold := make(chan struct{})
+		var mu sync.Mutex
+		var running, most, finished int
+		refusals := make(chan error, 5)
+		var calling sync.WaitGroup
+		call := func(session string) {
+			calling.Go(func() {
+				release, err := calls.Take(t.Context(), agentOf(session), nil)
+				refusals <- err
+				if err != nil {
+					return
+				}
+				defer release()
+				mu.Lock()
+				running++
+				most = max(most, running)
+				mu.Unlock()
+				<-hold
+				mu.Lock()
+				running--
+				finished++
+				mu.Unlock()
+			})
+		}
+		tally := func() (int, int, int) {
+			mu.Lock()
+			defer mu.Unlock()
+			return running, most, finished
+		}
+
+		for range 3 {
+			call("session-1")
+		}
+		synctest.Wait()
+		runningNow, _, _ := tally()
+		require.Equal(t, 2, runningNow, "two of the three calls of the session run and the third waits for a place of the session's own")
+
+		call("session-2")
+		call("session-2")
+		synctest.Wait()
+		runningNow, _, _ = tally()
+		require.Equal(t, 4, runningNow, "the second session runs its two besides, held behind none of the first's")
+
+		close(hold)
+		calling.Wait()
+		_, mostAtOnce, done := tally()
+		require.Equal(t, 5, done, "the call that waited ran when a place of its session was given back")
+		require.Equal(t, 4, mostAtOnce, "and never more than two of one session at once, so four of two sessions")
+		close(refusals)
+		for err := range refusals {
+			require.NoError(t, err, "no call was refused: each waited for its session's place")
+		}
+	})
+}
+
+func TestACallOfAnAgentSessionIsRefusedWhileItsSessionHoldsItsPlacesWhateverPrincipalHoldsThem(t *testing.T) {
+	calls := access.NewCalls(hostWindows{})
+	first, second, third := agentOf("session-1"), agentOf("session-1"), agentOf("session-1")
+	require.NotEqual(t, first, second, "each call of a session is a principal of its own")
+	releaseFirst, err := calls.Take(t.Context(), first, expired())
+	require.NoError(t, err)
+	_, err = calls.Take(t.Context(), second, expired())
+	require.NoError(t, err)
+
+	_, err = calls.Take(t.Context(), third, expired())
+	require.ErrorIs(t, err, access.ErrBusy, "the session holds its two places, though the third call is a principal that holds none")
+	_, err = calls.Take(t.Context(), agentOf("session-2"), expired())
+	require.NoError(t, err, "another session is not held behind it")
+
+	releaseFirst()
+	releaseFirst()
+	_, err = calls.Take(t.Context(), third, expired())
+	require.NoError(t, err, "a place that a call of the session gave back is the session's again, whichever call asks for it")
+	_, err = calls.Take(t.Context(), agentOf("session-1"), expired())
+	require.ErrorIs(t, err, access.ErrBusy, "and a place given back twice is still one place")
 }
 
 func TestAPlaceIsGivenBackOnce(t *testing.T) {
