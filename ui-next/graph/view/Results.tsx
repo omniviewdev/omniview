@@ -1,10 +1,12 @@
 import { Badge, DataTable, MissingValue, ResourceRef, Text, tip, type ColumnChooserColumn, type DataTableColumn, type DataTableLayout, type DataTableSort } from '@omniviewdev/kit';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import type { ResultGraph } from '../core/resultGraph';
+import type { Selection } from '../core/types';
 import type { Cell, Envelope, Column, EnvelopeNode } from '@omniviewdev/runtime/api';
 import { addressOf, cellText, isNumeric, linkOf, placeOf, rangeMarkOf, rowsOf, sentenceOf, sortKeyOf, tipOf, type LinkContext, type Reading, type ResultRow } from '../core/results';
 import type { Sent } from '../core/statement';
-import { CELL, NO_PAGE, STATEMENT } from '../words';
+import { CELL, NO_PAGE, RESULT_GRAPH, STATEMENT } from '../words';
 
 // The rows of an answer to a statement, as a table whose columns are the answer's. A cell says what it holds in its own way: a resource is a reference to it (its mark, its kind and its name) and a link to the page that shows it when the answer was read now, or to the Explore view at the instant the answer is as of (`linkOf`), a label recorded by name only is a lock, a value that is not
 // there is the dash that is named for what is missing, and a value this version cannot show is a dotted circle. Each glyph is named, and a tip is a name: the one tip of a cell is the kind token of a resource, the word a statement says it by. Nothing is drawn as empty that is not.
@@ -108,15 +110,28 @@ export const chooserColumnsOf = (columns: readonly Column[]): readonly ColumnCho
 
 type Kept = { readonly of: string; readonly layout?: DataTableLayout; readonly sorted?: { readonly id: number; readonly sort: DataTableSort } };
 
-export type ResultLayout = {
+type Grid = {
   readonly layout: DataTableLayout | undefined;
   readonly onLayoutChange: (next: DataTableLayout) => void;
   readonly sort: DataTableSort | undefined;
   readonly onSortChange: (next: DataTableSort) => void;
 };
 
+/** The selected row can be one of several naming the same resource. Like a walk, it belongs to the exact answer, including while its plan is loading. */
+type Picked = { readonly of: Envelope; readonly row: string | undefined; readonly target: Selection };
+type Walk = { readonly of: Envelope; readonly graph: ResultGraph };
+
+export type ResultLayout = Grid & {
+  readonly picked: Picked | undefined;
+  readonly setPicked: Dispatch<SetStateAction<Picked | undefined>>;
+  readonly walk: Walk | undefined;
+  readonly setWalk: (walk: Walk | undefined) => void;
+};
+
 /** Hold the two grids separately, including while Raw is shown. Layout belongs to a statement; sorting belongs to one run, across all of its pages. */
 export function useResultLayout(sent: Sent | undefined, resultId: number): ResultLayout {
+  const [picked, setPicked] = useState<Picked>();
+  const [walk, setWalk] = useState<Walk>();
   const [table, setTable] = useState<Kept>();
   const [plan, setPlan] = useState<Kept>();
   const held = sent?.explain ? plan : table;
@@ -128,16 +143,19 @@ export function useResultLayout(sent: Sent | undefined, resultId: number): Resul
   const onSortChange = useCallback((sort: DataTableSort) => {
     update((last) => ({ of, layout: last?.of === of ? last.layout : undefined, sorted: { id: resultId, sort } }));
   }, [update, of, resultId]);
-  return { layout: held?.of === of ? held.layout : undefined, sort: held?.sorted?.id === resultId ? held.sorted.sort : undefined, onLayoutChange, onSortChange };
+  return { layout: held?.of === of ? held.layout : undefined, sort: held?.sorted?.id === resultId ? held.sorted.sort : undefined, onLayoutChange, onSortChange, picked, setPicked, walk, setWalk };
 }
 
-type ResultsProps = ResultLayout & {
+type ResultsProps = Grid & {
   readonly envelope: Envelope;
   readonly read: Reading;
   readonly link: LinkContext;
+  /** Only a run that can be drawn shares a selection with the canvas. */
+  readonly selectedRow?: string | undefined;
+  readonly onSelectRow?: ((row: ResultRow | undefined) => void) | undefined;
 };
 
-export function Results({ envelope, read, link, layout, onLayoutChange, sort, onSortChange }: ResultsProps) {
+export function Results({ envelope, read, link, layout, onLayoutChange, sort, onSortChange, selectedRow, onSelectRow }: ResultsProps) {
   // The page hands its context over as new objects at each render, and the columns are made again only for what they read: a width, a move or a hidden column is a change of the layout alone, and no row is drawn again for it.
   const { kindName, say } = read;
   const { asOf } = link;
@@ -165,6 +183,14 @@ export function Results({ envelope, read, link, layout, onLayoutChange, sort, on
       label={STATEMENT.table}
       rows={rows}
       getRowKey={rowKey}
+      selection={onSelectRow === undefined ? undefined : {
+        selected: new Set(selectedRow === undefined ? [] : [selectedRow]),
+        label: (row) => RESULT_GRAPH.select(Number(row.key) + 1),
+        onToggle: (row) => {
+          onSelectRow(row.key === selectedRow ? undefined : row);
+        },
+      }}
+      onRowActivate={onSelectRow}
       columns={columns}
       sort={sort}
       onSortChange={onSortChange}

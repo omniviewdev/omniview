@@ -35,7 +35,7 @@ import type { Join } from './joins';
 import type { Cancellable } from './lane';
 import type { Drafts, Parameter } from './parameters';
 import type { Problem } from './problem';
-import type { Sent, StatementView } from './statement';
+import type { Sent, StatementAnswer, StatementView } from './statement';
 import type { ZoneMode } from './time';
 
 // The vocabulary of the Graph page's model: what it asks of the host (ports), and what it tells the view (the snapshot). Everything here is plain data or a function; the model that makes the snapshots is `model.ts`.
@@ -298,6 +298,8 @@ export type UiState = {
   readonly statementAt: 'shown' | 'live';
   /** How many rows a statement is asked for: the size of the page of its result, one of the steps of `STATEMENT_SIZES`. Load more climbs them, and the person chooses among them. */
   readonly statementRows: number;
+  /** No preference until the person chooses a result view. A scalar answer never clears that choice. */
+  readonly resultView: 'auto' | 'table' | 'graph';
 };
 
 /** What the Query view reads of the history besides the statement: what it holds, with how many of each. */
@@ -320,7 +322,7 @@ export type QueryState = {
   /** The last attempt's inputs have been run, not merely checked or explained. */
   readonly ran: boolean;
   /** The other answer to these inputs is held, including the table behind a failed explanation. */
-  readonly paired: boolean;
+  readonly paired: StatementAnswer | undefined;
   /** A new run or plan resets its sort; reading another page of it does not. */
   readonly resultId: number;
   readonly view: StatementView;

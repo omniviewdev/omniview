@@ -60,7 +60,7 @@ export type Cell =
   | { readonly tag: 'map'; readonly entries: ReadonlyArray<readonly [string, Cell]> }
   | { readonly tag: 'node'; readonly node: EnvelopeNode }
   | { readonly tag: 'edge'; readonly edge: EnvelopeEdge }
-  | { readonly tag: 'path'; readonly nodes: readonly EnvelopeNode[]; readonly hops: number }
+  | { readonly tag: 'path'; readonly nodes: readonly EnvelopeNode[]; readonly edges: readonly EnvelopeEdge[]; readonly hops: number }
   /** A cell of a tag this version does not know: it is said so, not drawn as empty. */
   | { readonly tag: 'unknown' };
 
@@ -358,6 +358,7 @@ function cellOf(held: unknown, nodes: readonly EnvelopeNode[], edges: readonly E
         return undefined;
       }
 
+      const across: EnvelopeEdge[] = [];
       for (let i = 0; i < value.edges.length; i++) {
         const position: unknown = value.edges[i];
         const edge = isCount(position) ? edges[position] : undefined;
@@ -370,9 +371,11 @@ function cellOf(held: unknown, nodes: readonly EnvelopeNode[], edges: readonly E
         if (!forward && !reverse) {
           return undefined;
         }
+
+        across.push(edge);
       }
 
-      return { tag, nodes: on, hops: value.edges.length };
+      return { tag, nodes: on, edges: across, hops: across.length };
     }
 
     default:
@@ -380,7 +383,7 @@ function cellOf(held: unknown, nodes: readonly EnvelopeNode[], edges: readonly E
   }
 }
 
-/** How many of the resources and relationships a cell holds (itself, the members of a list or a map, the resources of a path) have a time that is only a bound. */
+/** How many of the resources and relationships a cell holds (itself or in a list, map or path) have a time that is only a bound. */
 export function boundsIn(cell: Cell): number {
   switch (cell.tag) {
     case 'node':
@@ -388,7 +391,7 @@ export function boundsIn(cell: Cell): number {
     case 'edge':
       return cell.edge.bounds.length > 0 ? 1 : 0;
     case 'path':
-      return cell.nodes.filter((node) => node.bounds.length > 0).length;
+      return cell.nodes.reduce((sum, node) => sum + Number(node.bounds.length > 0), 0) + cell.edges.reduce((sum, edge) => sum + Number(edge.bounds.length > 0), 0);
     case 'list':
       return cell.items.reduce((sum, item) => sum + boundsIn(item), 0);
     case 'map':

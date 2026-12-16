@@ -7,6 +7,7 @@ import type { Carrier } from './carriers';
 import { pairsOf, type Join } from './joins';
 import { problemLine, recordedKinds, type Banner } from './present';
 import type { Problem } from './problem';
+import { ringsOf } from './rings';
 import type { Recent } from './windowMemory';
 
 // The first open of Explore, as data the views draw: the map of the kinds of a connection (a node for each kind the history holds or the host is about to record, a line for each way two kinds are joined) and what the pane beside it says of the connection and of
@@ -170,33 +171,7 @@ export function schemaOf(input: SchemaInput): SchemaMap {
 
   // The ring of a kind: how many joins away from the centre it is. What is not joined to the centre is on the ring after the last.
   const centre = drawn[0];
-  const neighbours = new Map<string, string[]>();
-  for (const join of joined) {
-    neighbours.set(join.from, [...(neighbours.get(join.from) ?? []), join.to]);
-    neighbours.set(join.to, [...(neighbours.get(join.to) ?? []), join.from]);
-  }
-
-  const rings = new Map<string, number>();
-  let further = false;
-  if (centre !== undefined) {
-    rings.set(centre.token, 0);
-    const queue = [centre.token];
-    for (const token of queue) {
-      const next = (rings.get(token) ?? 0) + 1;
-      for (const neighbour of neighbours.get(token) ?? []) {
-        if (!rings.has(neighbour)) {
-          further ||= next > RINGS_MOST;
-          rings.set(neighbour, Math.min(RINGS_MOST, next));
-          queue.push(neighbour);
-        }
-      }
-    }
-  }
-
-  const reached = Math.max(0, ...rings.values());
-  const unjoined = drawn.some((kind) => !rings.has(kind.token)) || left > 0;
-  const outer = unjoined ? Math.max(1, reached + 1) : 0;
-  const steps = Math.max(1, reached, outer);
+  const { rings, further, outer, steps } = ringsOf(centre?.token, joined, drawn.length + Number(left > 0), RINGS_MOST);
 
   const nodes: CanvasNode[] = drawn.map((kind) => {
     const starting = kind.state === 'starting';
