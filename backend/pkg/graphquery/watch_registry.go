@@ -98,6 +98,8 @@ type watch struct {
 
 	// Everything below is guarded by the lock of the registry.
 	live bool
+	// narrowed fences a read that was already in flight when the relay removed part of this watch's reach.
+	narrowed uint64
 	// order and seen count the calls of the page load that took it, so that the load heard from longest ago is the likeliest to be gone: order is when the watch was taken, and
 	// seen is when its load was last heard from, by a call of the page that carried the load's identifier.
 	order, seen uint64
@@ -193,6 +195,13 @@ type ownerWatches struct {
 	retired        bool
 }
 
+// An agent gets a new owner on each call. Keep token ownership and nudge delivery per owner,
+// but charge reservations, watches and outstanding waits to the session that issued those owners.
+type agentWatches struct {
+	held, stateAdmitting, waits int
+	generation                  uint64
+}
+
 // registry is the registry of watches of a hub.
 type registry struct {
 	hub   *Hub
@@ -230,6 +239,8 @@ type registry struct {
 	held           map[invocation.Kind]int
 	stateAdmitting int
 	owners         map[string]*ownerWatches
+	agents         map[string]*agentWatches
+	stopAgents     func()
 	retired        []string
 	entries        map[string]*entry
 	seq            uint64
@@ -279,7 +290,8 @@ func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge), state StateRe
 		hub: hub, clock: clock, nudge: nudge, readState: state, seed: maphash.MakeSeed(), manual: false,
 		listening: atomic.Int64{}, stateWatches: atomic.Int64{}, turns: atomic.Uint64{},
 		mu: sync.Mutex{}, closed: false, pumping: false, ctx: ctx, cancel: cancel, wg: sync.WaitGroup{}, workers: sync.WaitGroup{}, wake: make(chan struct{}, 1),
-		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), stateAdmitting: 0, owners: make(map[string]*ownerWatches), retired: nil, entries: make(map[string]*entry), seq: 0,
+		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), stateAdmitting: 0, owners: make(map[string]*ownerWatches),
+		agents: make(map[string]*agentWatches), stopAgents: nil, retired: nil, entries: make(map[string]*entry), seq: 0,
 		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil, joining: nil,
 		marked: nil, dirty: nil, pending: nil, stateMarks: nil, reaching: 0, reached: nil, reachGen: atomic.Uint64{}, outboxes: make(map[string]*outbox), senders: sync.WaitGroup{},
 		timer: nil, armed: false, armedAt: time.Time{},
@@ -324,7 +336,15 @@ func (u *Upkeep) ReachChanged(plugin, connection string) {
 	if u.registry.listening.Load() == 0 {
 		return
 	}
-	u.registry.reachChanged(access.Key{Plugin: plugin, Connection: connection})
+	u.registry.reachChanged(&access.Key{Plugin: plugin, Connection: connection}, "")
+}
+
+// AgentReachChanged retires a closed session's watches without notifying it. A change to the relay
+// settings names no session: the registry rechecks the connection rules for every agent.
+func (u *Upkeep) AgentReachChanged(session string) {
+	if u.registry.listening.Load() != 0 {
+		u.registry.reachChanged(nil, session)
+	}
 }
 
 // Maintained tells the registry that maintenance changed what a read returns with no write: history was expired, redacted or compacted, an environment was cleared, or the rules
@@ -436,12 +456,18 @@ func (r *registry) compareFollowers(followers []*watch, interest StateInterest, 
 	snapshot := r.readState(interest, deferred)
 	wake := false
 	for _, w := range followers {
+		var narrowed uint64
+		if w.state.global && w.principal.Kind() == invocation.KindAgent {
+			r.mu.Lock()
+			narrowed = w.narrowed
+			r.mu.Unlock()
+		}
 		bits := r.compareState(r.ctx, w.state, snapshot, interest.All, deferred)
 		if bits == 0 {
 			continue
 		}
 		r.mu.Lock()
-		if w.live {
+		if w.live && w.narrowed == narrowed {
 			r.stateLocked(w, bits)
 			wake = true
 		}
@@ -602,8 +628,22 @@ func (r *registry) markLocked(e *entry, reset resets) bool {
 	return true
 }
 
-func (r *registry) reachChanged(key access.Key) {
+// A nil connection is a change of the relay's policy, not a change in what a source observes.
+func (r *registry) reachChanged(key *access.Key, session string) {
 	r.mu.Lock()
+	var woke bool
+	if key == nil {
+		woke = r.agentChangedLocked(session)
+	} else {
+		woke = r.connectionChangedLocked(*key)
+	}
+	r.mu.Unlock()
+	if woke {
+		r.signal()
+	}
+}
+
+func (r *registry) connectionChangedLocked(key access.Key) bool {
 	woke := false
 	if index := r.conns[key]; index != nil {
 		for _, e := range index.entries {
@@ -618,10 +658,89 @@ func (r *registry) reachChanged(key access.Key) {
 		}
 		woke = r.dirtyLocked(e) || woke
 	}
-	r.mu.Unlock()
-	if woke {
-		r.signal()
+	return woke
+}
+
+// Do not use the connection-change filter here: the connection that just became forbidden
+// is precisely the one whose old index must stop producing. A lost named target ends a watch.
+// An expanded watch can keep other connections, and can gain new ones. Suspend its index until
+// the usual reach worker has intersected provisional commit and maintenance marks with the new reach.
+func (r *registry) agentChangedLocked(ended string) bool {
+	if len(r.agents) == 0 {
+		return false
 	}
+	if ended != "" {
+		r.endSessionLocked(ended)
+		return false
+	}
+	for _, session := range r.agents {
+		session.generation++
+	}
+	for _, w := range r.tokens {
+		if w.state != nil && w.principal.Kind() == invocation.KindAgent {
+			r.refreshAgentStateLocked(w)
+		}
+	}
+	woke := false
+	for _, e := range r.entries {
+		if e.principal.Kind() == invocation.KindAgent {
+			woke = r.refreshAgentEntryLocked(e) || woke
+		}
+	}
+	return woke
+}
+
+func (r *registry) endSessionLocked(ended string) {
+	session := r.agents[ended]
+	if session == nil {
+		return
+	}
+	session.generation++
+	for _, w := range r.tokens {
+		if w.principal.Kind() == invocation.KindAgent && w.principal.Holder() == ended {
+			r.endLocked(w, "")
+		}
+	}
+}
+
+func (r *registry) refreshAgentStateLocked(w *watch) {
+	if !w.state.global {
+		if !r.hub.policy.Permits(w.principal, w.state.key) {
+			r.endLocked(w, "")
+		}
+		return
+	}
+	// An aggregate flag has no origin with which to check a narrower policy.
+	w.narrowed++
+	w.unread, w.nudge = 0, w.nudge&^flagsState
+	r.forgetLocked(w)
+}
+
+func (r *registry) refreshAgentEntryLocked(e *entry) bool {
+	allowed := 0
+	connections := e.reach.Connections()
+	for _, connection := range connections {
+		if r.hub.policy.Permits(e.principal, connection.Key) {
+			allowed++
+		}
+	}
+	if allowed == 0 || (len(e.targets) > 0 && allowed != len(connections)) {
+		for len(e.watches) > 0 {
+			r.endLocked(e.watches[len(e.watches)-1], "")
+		}
+		return false
+	}
+	if len(e.targets) > 0 {
+		return false
+	}
+	if allowed < len(connections) {
+		for _, w := range e.watches {
+			w.narrowed++
+			w.resets, w.nudge = 0, w.nudge&^flagData
+			r.forgetLocked(w)
+		}
+	}
+	return r.dirtyLocked(e)
 }
 
 // dirtyLocked supersedes even an answer awaiting application. A change may refresh a partial reach
@@ -830,6 +949,8 @@ type newWatchFor struct {
 	// connection changed meanwhile, the reach may be from before the change, and no input of the host reaches an entry that was not held then.
 	base uint64
 	gen  uint64
+	// agentGen fences a reservation whose session or permissions changed while a source was being asked.
+	agentGen uint64
 	// start is where a watch that continues a cursor begins, and cleared what the history said of its clearing at the time of the call.
 	start   graphhistory.Instant
 	cleared graphhistory.Instant
@@ -860,6 +981,23 @@ func (r *registry) reserveLocked(n *newWatchFor) error {
 	held := r.owners[owner]
 	if n.request.Changes == nil && (r.stateAdmitting >= MaxStateAdmissions || (held != nil && held.stateAdmitting >= MaxStateAdmissionsOwner)) {
 		return watchLimit()
+	}
+	if kind == invocation.KindAgent {
+		holder := n.principal.Holder()
+		session := r.agents[holder]
+		if r.held[kind] >= WatchBudget(kind) || (session != nil && (session.held >= WatchLimit(kind) ||
+			(n.request.Changes == nil && session.stateAdmitting >= MaxStateAdmissionsOwner))) {
+			return watchLimit()
+		}
+		if session == nil {
+			session = new(agentWatches)
+			r.agents[holder] = session
+		}
+		n.agentGen = session.generation
+		session.held++
+		if n.request.Changes == nil {
+			session.stateAdmitting++
+		}
 	}
 	n.swap = r.ownedLocked(owner) >= WatchLimit(kind) || r.held[kind] >= WatchBudget(kind)
 	if n.swap {
@@ -900,6 +1038,15 @@ func (r *registry) finishAdmission(n *newWatchFor, err error) (*watch, error) {
 	owner := n.principal.Owner()
 	r.mu.Lock()
 	held := r.owners[owner]
+	if n.principal.Kind() == invocation.KindAgent {
+		session := r.agents[n.principal.Holder()]
+		if n.request.Changes == nil {
+			session.stateAdmitting--
+		}
+		if session.generation != n.agentGen {
+			err = historyForbidden()
+		}
+	}
 	if err == nil {
 		err = r.admissionErrorLocked(owner)
 	}
@@ -918,7 +1065,7 @@ func (r *registry) finishAdmission(n *newWatchFor, err error) (*watch, error) {
 	}
 	if err != nil {
 		if !n.swap {
-			r.held[n.principal.Kind()]--
+			r.releasePlaceLocked(n.principal)
 		}
 		r.listening.Add(-1)
 		if len(held.watches) == 0 && held.admitting == 0 {
@@ -940,14 +1087,19 @@ func (r *registry) finishAdmission(n *newWatchFor, err error) (*watch, error) {
 
 // started records where a watch that gave no cursor begins, which the call that took it asked the history after the watch was held: a call that the registry refuses costs the
 // history no read, and a commit that comes while the history is asked is told to the watch. The entry that the watch made reads after that instant, when it has read nothing yet.
-func (r *registry) started(w *watch, start graphhistory.Instant) {
+func (r *registry) started(w *watch, start graphhistory.Instant) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if w.principal.Kind() == invocation.KindAgent && (!w.live || w.narrowed != 0) {
+		r.endLocked(w, "")
+		return false
+	}
 	w.start = start
 	if e := w.entry; e != nil && e.live && e.signature == w.base && e.peeked == "" {
 		e.peeked = start
 		e.peekedAt, _ = start.Micros()
 	}
+	return true
 }
 
 // abandon lets go of a watch whose call failed after the watch was held: its caller was never given the token.
@@ -962,7 +1114,7 @@ func (r *registry) takeLocked(n *newWatchFor, held *ownerWatches) (*watch, bool)
 	r.seq++
 	w := &watch{
 		token: uuid.NewString(), principal: n.principal, owner: owner, load: request.Load, notify: request.Notify, detail: n.detail, entry: nil, state: n.state, start: n.start, base: n.base,
-		live: true, order: r.seq, seen: r.seq, nudge: 0, queued: false, unread: 0, resets: 0, last: time.Time{}, lastReach: n.base, waiters: 0, wake: nil,
+		live: true, narrowed: 0, order: r.seq, seen: r.seq, nudge: 0, queued: false, unread: 0, resets: 0, last: time.Time{}, lastReach: n.base, waiters: 0, wake: nil,
 		cleared: n.cleared, health: 0,
 	}
 	r.tokens[w.token] = w
@@ -1225,10 +1377,27 @@ func (r *registry) removeLocked(w *watch) {
 	if w.state != nil {
 		r.removeStateLocked(w)
 	}
-	r.held[w.principal.Kind()]--
+	r.releasePlaceLocked(w.principal)
 	r.listening.Add(-1)
 	r.wakeLocked(w)
 	r.forgetLocked(w)
+}
+
+func (r *registry) releasePlaceLocked(principal invocation.Principal) {
+	r.held[principal.Kind()]--
+	if principal.Kind() == invocation.KindAgent {
+		holder := principal.Holder()
+		session := r.agents[holder]
+		session.held--
+		r.releaseAgentLocked(holder, session)
+	}
+}
+
+// A waiter can outlive its watch until Next observes the wake and returns.
+func (r *registry) releaseAgentLocked(holder string, session *agentWatches) {
+	if session.held == 0 && session.waits == 0 {
+		delete(r.agents, holder)
+	}
 }
 
 // forgetLocked takes the nudge that waits for a watch out of the queue of its owner: a watch that is gone is told nothing but its end, so that what an owner has waiting is bounded by
@@ -1366,6 +1535,9 @@ func (r *registry) close() {
 	r.marked, r.dirty, r.pending, r.stateMarks, r.reached = nil, nil, nil, nil, nil
 	r.outboxes = nil
 	r.mu.Unlock()
+	if r.stopAgents != nil {
+		r.stopAgents()
+	}
 	r.cancel()
 	r.wg.Wait()
 	r.workers.Wait()

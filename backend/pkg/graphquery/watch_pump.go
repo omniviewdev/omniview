@@ -70,8 +70,9 @@ type peekDone struct {
 
 // stateChange holds only the flags this watch may receive from a batch.
 type stateChange struct {
-	w    *watch
-	bits flags
+	w        *watch
+	narrowed uint64
+	bits     flags
 }
 
 // step does what is due.
@@ -99,7 +100,7 @@ func (r *registry) step(ctx context.Context) {
 
 	r.mu.Lock()
 	for _, change := range recipients {
-		if change.bits != 0 && change.w.live {
+		if change.bits != 0 && change.w.live && change.w.narrowed == change.narrowed {
 			r.stateLocked(change.w, change.bits)
 		}
 	}
@@ -214,7 +215,7 @@ func (r *registry) takeStateLocked() (map[access.Key]stateMark, []stateChange) {
 	recipients := make([]stateChange, 0, len(r.stateAll))
 	take := func(watches []*watch) {
 		for _, w := range watches {
-			recipients = append(recipients, stateChange{w: w, bits: 0})
+			recipients = append(recipients, stateChange{w: w, narrowed: w.narrowed, bits: 0})
 		}
 	}
 	take(r.stateAll)

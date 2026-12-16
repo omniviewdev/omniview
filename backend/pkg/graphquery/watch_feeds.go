@@ -41,7 +41,10 @@ func (h *Hub) Watch(ctx context.Context, principal invocation.Principal, request
 	if err := request.validate(); err != nil {
 		return Watch{}, err
 	}
-	n := newWatchFor{principal: principal, request: &request, state: nil, detail: detail, reach: access.Reach{}, admission: nil, base: 0, gen: 0, start: "", cleared: "", resumed: false, swap: false}
+	n := newWatchFor{
+		principal: principal, request: &request, state: nil, detail: h.actionDetail(ctx, principal, detail), reach: access.Reach{}, admission: nil,
+		base: 0, gen: 0, agentGen: 0, start: "", cleared: "", resumed: false, swap: false,
+	}
 	if err := h.watches.reserve(&n); err != nil {
 		return Watch{}, err
 	}
@@ -82,7 +85,9 @@ func (h *Hub) startOf(ctx context.Context, c *call, w *watch, n *newWatchFor) (s
 		h.watches.abandon(w)
 		return "", c.words(ctx, err)
 	}
-	h.watches.started(w, start)
+	if !h.watches.started(w, start) {
+		return "", historyForbidden()
+	}
 	if start == "" {
 		return "", nil
 	}
@@ -97,7 +102,7 @@ func (h *Hub) beginState(ctx context.Context, state *WatchState) (*stateTarget, 
 	target.key = access.Key{Plugin: state.PluginID, Connection: state.Connection}
 	target.global = state.Connection == ""
 	if !target.global && !h.watches.permitsState(ctx, target, target.key) {
-		return nil, resourcev2.NewError("FORBIDDEN", "The caller may not read the history of this connection.")
+		return nil, historyForbidden()
 	}
 	if h.watches.readState != nil {
 		interest := StateInterest{All: target.global, Connections: nil}
@@ -113,7 +118,7 @@ func (h *Hub) beginState(ctx context.Context, state *WatchState) (*stateTarget, 
 
 // watchCall starts a call for the delta of a watch of changes, bound to the caller and to the changes it follows.
 func (h *Hub) watchCall(principal invocation.Principal, changes *WatchChanges, targets []invocation.Target) *call {
-	c := h.begin(OperationWatch, principal, Target{PluginID: "", Route: connectionRoute(""), Reference: nil}, []Option{WithTargets(targets...)})
+	c := h.begin(OperationWatch, principal, Target{PluginID: "", Route: connectionRoute(""), Reference: nil}, options{targets: targets, size: false, person: false, stubs: false})
 	c.bindWatch(changes)
 	return c
 }
@@ -138,7 +143,7 @@ func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, ch
 	if err != nil {
 		return nil, c.words(ctx, err)
 	}
-	if n.admission == nil && slices.ContainsFunc(reach.Connections(), func(connection access.Connection) bool { return connection.Reason == access.NotPermitted }) {
+	if n.admission == nil && (deniedWatch(reach) || (principal.Kind() == invocation.KindAgent && len(reach.Connections()) == 0)) {
 		// A watch is held for what its caller may read and for nothing else, so that nothing that happens to a connection that it may not is ever told to it: it is refused as a
 		// read of the connection is.
 		return nil, c.refusal(ctx, access.NotPermitted)
@@ -151,6 +156,10 @@ func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, ch
 		n.cleared = h.gate.ClearedIn(environmentsWhere(allow, everyPopulation))
 	}
 	return c, nil
+}
+
+func deniedWatch(reach access.Reach) bool {
+	return slices.ContainsFunc(reach.Connections(), func(connection access.Connection) bool { return connection.Reason == access.NotPermitted })
 }
 
 // watchReach applies the same boundary on registration, on every refresh and on each read.
@@ -198,7 +207,7 @@ func (h *Hub) Next(ctx context.Context, principal invocation.Principal, token, c
 	if err != nil {
 		return Delta{}, err
 	}
-	detail = min(w.detail, detail)
+	detail = h.actionDetail(ctx, principal, min(w.detail, detail))
 	if wait == 0 {
 		delta, _, readErr := h.read(ctx, w, cursor, detail)
 		return delta, readErr
@@ -217,6 +226,13 @@ func (r *registry) join(w *watch) error {
 	case w.waiters >= MaxWatchWaiters:
 		return watchLimit()
 	}
+	if w.principal.Kind() == invocation.KindAgent {
+		session := r.agents[w.principal.Holder()]
+		if session.waits >= access.SessionWaits {
+			return watchLimit()
+		}
+		session.waits++
+	}
 	w.waiters++
 	return nil
 }
@@ -225,6 +241,12 @@ func (r *registry) join(w *watch) error {
 func (r *registry) leave(w *watch) {
 	r.mu.Lock()
 	w.waiters--
+	if w.principal.Kind() == invocation.KindAgent {
+		holder := w.principal.Holder()
+		session := r.agents[holder]
+		session.waits--
+		r.releaseAgentLocked(holder, session)
+	}
 	r.mu.Unlock()
 }
 
@@ -318,6 +340,7 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail) 
 		r.mu.Unlock()
 		return Delta{}, false, unknownWatch()
 	}
+	narrowed := w.narrowed
 	held := watchRead{state: w.unread, events: w.resets, cleared: w.cleared, health: w.health, detail: detail, signature: w.lastReach, applied: 0}
 	if w.entry != nil {
 		held.applied = w.entry.applied
@@ -332,6 +355,14 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail) 
 		}
 	}
 	r.mu.Lock()
+	if !w.live {
+		r.mu.Unlock()
+		return Delta{}, false, unknownWatch()
+	}
+	if w.narrowed != narrowed {
+		r.mu.Unlock()
+		return Delta{}, false, historyForbidden()
+	}
 	w.unread &^= held.state
 	w.resets &^= held.events
 	w.cleared, w.health, w.lastReach = next.cleared, next.health, next.signature
@@ -357,6 +388,9 @@ func (h *Hub) deltaOf(ctx context.Context, w *watch, cursor string, held watchRe
 	}
 	if c.reach, err = h.watchReach(ctx, w.principal, entry.targets, entry.admission); err != nil {
 		return held, c.words(ctx, err)
+	}
+	if w.principal.Kind() == invocation.KindAgent && (len(c.reach.Connections()) == 0 || deniedWatch(c.reach)) {
+		return held, c.refusal(ctx, access.NotPermitted)
 	}
 	allow := c.reach.Allow()
 	environments := environmentsWhere(allow, everyPopulation)

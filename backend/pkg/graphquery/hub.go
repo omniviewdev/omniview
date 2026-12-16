@@ -145,7 +145,11 @@ func New(config Config) (*Hub, *Upkeep) {
 		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links,
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
-	return h, &Upkeep{registry: h.watches}
+	upkeep := &Upkeep{registry: h.watches}
+	if h.policy != nil {
+		h.watches.stopAgents = h.policy.ObserveAgents(upkeep)
+	}
+	return h, upkeep
 }
 
 // call is the state of one read.
@@ -156,8 +160,6 @@ type call struct {
 	target    Target
 	// extra are the connections the read names besides the one of its request.
 	extra []invocation.Target
-	// size says that the call is to be told the size of the environments its reach holds (see [WithSize]).
-	size bool
 	// person says that a person's own window asked for the call (see [WithPerson]).
 	person bool
 	// stubs says that the host asked for the links beyond the reach to be told (see [WithStubs]).
@@ -205,22 +207,36 @@ func (h *Hub) admits(ctx context.Context, principal invocation.Principal) error 
 	return nil
 }
 
+// ownWindow requires both the host realm's marker and the transport stamp for this very call.
+// A browser page can be authenticated, and a native window can call without a stamp.
+func (h *Hub) ownWindow(ctx context.Context, principal invocation.Principal) bool {
+	if principal.Kind() != invocation.KindWindow || !h.policy.Permits(principal, access.HostKey()) {
+		return false
+	}
+	window, authenticated := h.policy.AuthenticatedWindow(ctx)
+	return authenticated && window == principal
+}
+
 // connectionChanged is the answer to a page that continues in a connection, or an environment, that the reach of the call no longer holds.
 func connectionChanged() error {
 	return resourcev2.NewError("RESET_REQUIRED", "The connection changed while the history was read.")
 }
 
-func (h *Hub) begin(operation string, principal invocation.Principal, target Target, opts []Option) *call {
+func optionsOf(opts []Option) options {
 	var chosen options
 	for _, option := range opts {
 		option(&chosen)
 	}
+	return chosen
+}
+
+func (h *Hub) begin(operation string, principal invocation.Principal, target Target, chosen options) *call {
 	// A grant or agent policy can authorize the original read, never a cross-connection key join.
 	if !linksFor(principal.Kind()) {
 		chosen.person, chosen.stubs = false, false
 	}
 	return &call{
-		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, size: chosen.size, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, located: nil, bound: binding{},
+		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, located: nil, bound: binding{},
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
 		horizons: nil, usage: nil, maxRows: 0, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}
@@ -290,7 +306,7 @@ func (h *Hub) openFor(ctx context.Context, operation string, principal invocatio
 	if err := h.admits(ctx, principal); err != nil {
 		return nil, err
 	}
-	c := h.begin(operation, principal, target, opts)
+	c := h.begin(operation, principal, target, optionsOf(opts))
 	if err := c.reachable(ctx); err != nil {
 		var none noRecordError
 		if errors.As(err, &none) {
@@ -321,7 +337,7 @@ func (h *Hub) openPageAt(
 	if err := h.admits(ctx, principal); err != nil {
 		return nil, "", "", err
 	}
-	c := h.begin(operation, principal, target, opts)
+	c := h.begin(operation, principal, target, optionsOf(opts))
 	tag, cursor, err := c.continuesAt(sealed, bind, spans)
 	if err != nil {
 		return nil, "", "", err
@@ -428,6 +444,10 @@ func firstReason(reach access.Reach) access.Reason {
 	return access.NotConnected
 }
 
+func historyForbidden() error {
+	return resourcev2.NewError("FORBIDDEN", "The caller may not read the history of this connection.")
+}
+
 // refusal says in the host's words why a resource or a connection is not read: a connection the host does not have open, a kind it does not read just now, which a page may
 // ask again, something that was never recorded, a connection the caller may not read, a call that reaches more than one read covers, and a resource of a scope the
 // connection did not list.
@@ -440,7 +460,7 @@ func (c *call) refusal(ctx context.Context, why access.Reason) error {
 	case access.NeverRecorded:
 		return resourcev2.NewError("NOT_FOUND", "No history is recorded for this connection.")
 	case access.NotPermitted:
-		return resourcev2.NewError("FORBIDDEN", "The caller may not read the history of this connection.")
+		return historyForbidden()
 	case access.Capped:
 		return resourcev2.NewError("RESOURCE_LIMIT", "The caller can reach more populations than one read covers.")
 	case access.Unlisted, access.Reads:

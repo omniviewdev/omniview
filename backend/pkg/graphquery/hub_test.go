@@ -181,7 +181,10 @@ func TestAResourceOutsideTheAllowListIsAnsweredAsOneThatWasNeverRecorded(t *test
 func TestAnswersWithAndWithoutAPopulationOutsideTheAllowListAreIdentical(t *testing.T) {
 	for name, build := range map[string]func(*testing.T, bool) *fixture{"a window": newFixture, "an agent whose session reads the connection": newAgentFixture} {
 		t.Run(name, func(t *testing.T) {
-			without, with := build(t, false).answers(), build(t, true).answers()
+			left, right := build(t, false), build(t, true)
+			// Compare the same process-local names for the runs the caller is allowed to read.
+			right.hub.rows = left.hub.rows
+			without, with := left.answers(), right.answers()
 
 			require.Len(t, with, len(without))
 			for read, answer := range without {

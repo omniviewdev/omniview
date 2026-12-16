@@ -71,6 +71,7 @@ type Authority struct {
 	// sessionIDs holds the same sessions by the id the host issued them, which is what an agent's principal names as its session ([access.AgentPolicy]). A session is in it from the first
 	// call it makes until the SDK says that it ended, as it is in sessions.
 	sessionIDs map[string]*authoritySession
+	observers  map[access.AgentObserver]struct{}
 }
 
 func NewAuthority() *Authority {
@@ -100,25 +101,34 @@ func (a *Authority) forget(c *authorityCall) {
 	a.mu.Unlock()
 }
 
-func (a *Authority) retireLocked() {
+func (a *Authority) retireLocked() []string {
 	a.epoch++
 	a.credential = uuid.NewString()
 	for _, c := range a.calls {
 		c.cancel()
 	}
+	var ended []string
 	for _, session := range a.sessions {
+		if len(a.observers) != 0 && session.ctx.Err() == nil {
+			ended = append(ended, session.id)
+		}
 		session.cancel()
 	}
 	a.calls = map[string]*authorityCall{}
+	return ended
 }
 
 // Retire revokes listener, credential and all outstanding consent ownership.
-func (a *Authority) Retire() { a.mu.Lock(); a.retireLocked(); a.mu.Unlock() }
+func (a *Authority) Retire() {
+	a.mu.Lock()
+	ended := a.retireLocked()
+	a.unlockAndNotify(ended)
+}
 
 func (a *Authority) UpdatePolicy(cfg Config) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if reflect.DeepEqual(a.cfg, cfg) {
+		a.mu.Unlock()
 		return
 	}
 	a.policy++
@@ -127,10 +137,14 @@ func (a *Authority) UpdatePolicy(cfg Config) {
 			c.cancel()
 		}
 	}
+	var changed []string
 	if a.cfg.Token != cfg.Token || a.cfg.Port != cfg.Port || a.cfg.Enabled != cfg.Enabled {
-		a.retireLocked()
+		changed = a.retireLocked()
+	} else if len(a.observers) != 0 && !sameGraphAccess(a.cfg, cfg) {
+		changed = []string{""}
 	}
 	a.cfg = cfg.clone()
+	a.unlockAndNotify(changed)
 }
 
 func (a *Authority) UpdateCatalog(tools []ToolInfo) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -11,7 +12,11 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // reachFixture is an authority whose relay is on, with the settings that it holds: every plugin and every connection is open to an agent until a test says otherwise.
@@ -237,6 +242,149 @@ func TestAnAgentIsAnsweredTheSameWhetherOrNotAConnectionTheRelayKeepsFromItExist
 			require.Equal(t, absent.Connections(), present.Connections())
 			require.Equal(t, absent.Allow(), present.Allow())
 		})
+	}
+}
+
+type relayRecording bool
+
+func (on relayRecording) Active() bool                                           { return bool(on) }
+func (on relayRecording) Enabled(string, string) bool                            { return bool(on) }
+func (relayRecording) ClearedIn([]graphhistory.Environment) graphhistory.Instant { return "" }
+func (relayRecording) ClearingIn(graphhistory.Environment) bool                  { return false }
+
+// Exercise each switch with a real relay session, separately. Neither the history, the recording
+// switch nor the existence of its only connection can change any part of a refused answer.
+func TestAnAgentIsAnsweredTheSameWithEachRelaySwitchOff(t *testing.T) {
+	for _, cause := range []string{"relay", "plugin", "connection", "default"} {
+		t.Run(cause, func(t *testing.T) {
+			authority, config := reachFixture(t)
+			session := openSession(t, authority)
+			require.True(t, authority.Reads(session.id, "p1", "a"))
+			switch cause {
+			case "relay":
+				config.Enabled = false
+			case "plugin":
+				config.PluginEnabled["p1"] = false
+			case "connection":
+				config.Connections["p1"] = map[string]ConnectionPolicy{"a": {Access: actions.AccessBlocked}}
+			case "default":
+				config.BlockConnectionsByDefault = true
+			}
+			authority.UpdatePolicy(config)
+			scope := invocation.ForAgent(session.id)
+			for _, present := range []bool{false, true} {
+				checkRefusedGraph(t, authority, scope, present)
+			}
+		})
+	}
+}
+
+func checkRefusedGraph(t *testing.T, authority *Authority, scope *invocation.Scope, present bool) {
+	t.Helper()
+	history := graphhistorytest.NewReference()
+	defer func() { require.NoError(t, history.Close(t.Context())) }()
+	var connections []accesstest.Connection
+	if present {
+		env, err := history.EnsureEnvironment(t.Context(), graphhistory.EnvironmentSpec{
+			Fingerprints: []graphhistory.Fingerprint{{Scheme: "test.target", Value: "private", Strong: true}}, DisplayName: "private",
+		})
+		require.NoError(t, err)
+		pods := graphhistory.Population{Environment: env, Type: "pods"}
+		require.NoError(t, history.BeginSnapshot(pods))
+		require.NoError(t, history.EndSnapshot(pods, true))
+		require.NoError(t, history.Flush(t.Context()))
+		connections = append(connections, accesstest.Observing("p1", "a", env, "pods"))
+	}
+	hub, upkeep := graphquery.New(graphquery.Config{
+		Reader: history, Policy: access.New(accesstest.NewSources(connections...), access.WithAgents(authority)),
+		Gate: relayRecording(present), Depth: func() int { return 1 },
+		Admit: func(context.Context, string, access.Location) error { return nil },
+	})
+	defer upkeep.Close()
+	allow := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+	ctx, admitErr := invocation.NewBoundary(allow).Admit(scope.Context(t.Context()), graphquery.OperationWatch, invocation.Target{})
+	require.NoError(t, admitErr)
+	refusal := resourcev2.NewError("FORBIDDEN", "The caller may not read the history of this connection.").Error()
+	route := resourcev2.AccessRoute{Connection: "a"}
+	for _, request := range []graphquery.InfoRequest{{}, {PluginID: "p1", Route: route}} {
+		info, err := hub.Info(ctx, scope.Principal(), request, graphquery.WithSize())
+		require.EqualError(t, err, refusal)
+		require.Empty(t, info)
+	}
+	for _, changes := range []graphquery.WatchChanges{{}, {Connections: []graphquery.WatchConnection{{PluginID: "p1", Connection: "a"}}}} {
+		watch, err := hub.Watch(ctx, scope.Principal(), graphquery.WatchRequest{Changes: &changes}, graphquery.DetailFull)
+		require.EqualError(t, err, refusal)
+		require.Empty(t, watch)
+	}
+	uid := "uid-web-0"
+	reference := resourcev2.ResourceReference{
+		Address: resourcev2.ResourceAddress{Provider: "p1", Authority: "authority-of-a", Type: "pods", ID: "web-0"}, Incarnation: &uid,
+	}
+	runs, readErr := hub.ActionRuns(ctx, scope.Principal(), graphquery.HistoryRequest{
+		Target: graphquery.Target{PluginID: "p1", Route: route, Reference: &reference},
+	}, graphquery.DetailFull)
+	require.EqualError(t, readErr, refusal)
+	require.Empty(t, runs)
+}
+
+func TestAgentReachChangesRevokeGraphWatchesBeforeAnotherRead(t *testing.T) {
+	for _, cause := range []string{"close", "disconnect", "retire", "relay", "plugin", "connection", "default"} {
+		check := func(t *testing.T) {
+			authority, config := reachFixture(t)
+			session := openSession(t, authority)
+			sources := accesstest.NewSources(accesstest.Observing("p1", "a", "env-1", "pods"))
+			policy := access.New(sources, access.WithAgents(authority))
+			// A stopped history can still be watched. No commit is needed to retire its tokens.
+			hub, upkeep := graphquery.New(graphquery.Config{Policy: policy, Gate: relayRecording(false)})
+			t.Cleanup(upkeep.Close)
+			scope := invocation.ForAgent(session.id)
+			allow := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+			ctx, err := invocation.NewBoundary(allow).Admit(scope.Context(t.Context()), graphquery.OperationWatch, invocation.Target{})
+			require.NoError(t, err)
+			var held []graphquery.Watch
+			for _, request := range []graphquery.WatchRequest{
+				{Changes: &graphquery.WatchChanges{Connections: []graphquery.WatchConnection{{PluginID: "p1", Connection: "a"}}}},
+				{Changes: &graphquery.WatchChanges{}},
+				{State: &graphquery.WatchState{PluginID: "p1", Connection: "a"}},
+			} {
+				w, watchErr := hub.Watch(ctx, scope.Principal(), request, graphquery.DetailFull)
+				require.NoError(t, watchErr)
+				held = append(held, w)
+			}
+			switch cause {
+			case "close":
+				require.NoError(t, authority.CloseSession(authority.Authenticate(t.Context()), session.native))
+			case "disconnect":
+				require.NoError(t, session.client.Close())
+				<-session.ended
+				synctest.Wait() // Native drain notifies the registry after canceling the session.
+			case "retire":
+				authority.Retire()
+			case "relay":
+				config.Enabled = false
+				authority.UpdatePolicy(config)
+			case "plugin":
+				config.PluginEnabled["p1"] = false
+				authority.UpdatePolicy(config)
+			case "connection":
+				config.Connections["p1"] = map[string]ConnectionPolicy{"a": {Access: actions.AccessBlocked}}
+				authority.UpdatePolicy(config)
+			case "default":
+				config.BlockConnectionsByDefault = true
+				authority.UpdatePolicy(config)
+			}
+			require.False(t, upkeep.StateWatched(), "revocation removes the watch without waiting for a read or commit")
+			_, unknown := hub.Next(ctx, scope.Principal(), "unknown", "", 0, graphquery.DetailFull)
+			require.Error(t, unknown)
+			for _, w := range held {
+				delta, readErr := hub.Next(ctx, scope.Principal(), w.Token, w.Cursor, 0, graphquery.DetailFull)
+				require.EqualError(t, readErr, unknown.Error())
+				require.Zero(t, delta)
+			}
+			_, err = hub.Info(ctx, scope.Principal(), graphquery.InfoRequest{})
+			require.ErrorContains(t, err, "may not read the history")
+		}
+		t.Run(cause, func(t *testing.T) { synctest.Test(t, check) })
 	}
 }
 

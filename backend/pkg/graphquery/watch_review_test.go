@@ -710,10 +710,10 @@ func testStateAdmissions(t *testing.T, owners int) {
 	}
 	var ask func()
 	for i := range owners {
-		ask = agent(i)
 		for range MaxStateAdmissionsOwner {
-			go ask()
+			go agent(i)()
 		}
+		ask = agent(i) // A fresh principal of this session shares its admission bound.
 	}
 	synctest.Wait()
 	if owners > 1 {

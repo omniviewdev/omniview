@@ -220,6 +220,15 @@ func listing(t *testing.T, ref *graphhistorytest.Reference, population graphhist
 	require.NoError(t, ref.EndSnapshot(population, true))
 }
 
+func authenticatedWindow(t testing.TB) (*accesstest.Windows, *invocation.Scope, context.Context) {
+	t.Helper()
+	windows := accesstest.NewWindows()
+	ctx := windows.Authenticate(t.Context())
+	_, scope, err := windows.AdmitCaller(ctx)
+	require.NoError(t, err)
+	return windows, scope, ctx
+}
+
 // newFixture records the cluster and, when outside is set, a type of the same environment that the caller may not read, which the pods hold a relationship to and
 // which has history, changes and runs of its own, recorded after everything the caller may read.
 func newFixture(t *testing.T, withOutside bool) *fixture {
@@ -232,9 +241,9 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 	other, err := ref.EnsureEnvironment(ctx, graphhistory.EnvironmentSpec{Fingerprints: []graphhistory.Fingerprint{{Scheme: "test.target", Value: handleOther, Strong: true, Exclusive: false}}, DisplayName: "other"})
 	require.NoError(t, err)
 	f := &fixture{t: t, ref: ref, env: env, other: other, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
-	scope := invocation.NewScope(invocation.KindWindow)
+	windows, scope, transport := authenticatedWindow(t)
 	f.principal = scope.Principal()
-	f.ctx, err = invocation.NewBoundary(nil).Admit(scope.Context(ctx), OperationActionRuns, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+	f.ctx, err = invocation.NewBoundary(nil).Admit(scope.Context(transport), OperationActionRuns, invocation.Target{Provider: "kubernetes", Connection: "c1"})
 	require.NoError(t, err)
 	population := func(typ string) graphhistory.Population {
 		return graphhistory.Population{Environment: env, Type: typ, Scope: ""}
@@ -267,7 +276,8 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 	ref.Advance(time.Second)
 	listing(t, ref, graphhistory.Population{Environment: other, Type: "nodes", Scope: ""}, upsertOf("", "node-9", "1", ""))
 	f.reader = &countingReader{Reader: ref}
-	f.hub, _ = New(Config{Reader: f.reader, Policy: access.New(f), Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
+	policy := access.New(f, access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: f.principal}))
+	f.hub, _ = New(Config{Reader: f.reader, Policy: policy, Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
 	return f
 }
 

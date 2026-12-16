@@ -53,8 +53,6 @@ type GraphHistoryAdmission struct {
 	// that loops, nor many pages of a browser that each loop, hold the pool: the person's own windows always have the other half.
 	slots chan struct{}
 	calls *access.Calls
-	// noWait is a wait that is over, kept so that a call allocates none.
-	noWait <-chan time.Time
 }
 
 // NewGraphHistoryAdmission returns what the services of the graph history stand on. The validate function checks a
@@ -74,7 +72,7 @@ func NewGraphHistoryAdmission(
 		realm: realm, boundary: boundary, validateReference: validateReference,
 		settings: settings, ingest: ingest, clock: graphHistorySystemClock{}, log: log,
 		readTimeout: graphHistoryReadTimeout, statementTimeout: graphHistoryStatementTimeout,
-		slots: make(chan struct{}, access.CallPool), calls: access.NewCalls(hostWindowsOf(realm)), noWait: expiredWait(),
+		slots: make(chan struct{}, access.CallPool), calls: access.NewCalls(hostWindowsOf(realm)),
 	}
 }
 
@@ -102,13 +100,6 @@ func (w *graphHistoryWait) expired() <-chan time.Time {
 		w.timer = w.clock.After(w.delay)
 	}
 	return w.timer
-}
-
-// expiredWait returns a wait that is over: a place that is not free is refused at once with it.
-func expiredWait() <-chan time.Time {
-	expired := make(chan time.Time)
-	close(expired)
-	return expired
 }
 
 // graphHistoryCall is the state of one call that a person's choice about the history makes.
@@ -219,15 +210,11 @@ func (p *GraphReadPool) Run(ctx context.Context, run func(context.Context) error
 }
 
 // takeSlot takes a place of the principal, which holds it to the calls its kind may run at once, and one of the slots of the calls that run at once, and answers what
-// gives both back. A call over either limit waits for a call to end for at most graphHistorySlotWait, the same time for both, never past the deadline it is to run
-// under, and ends with its own context; it is refused when none ended in that time.
+// gives both back. A full agent session is refused immediately. Other callers and calls waiting for
+// shared capacity have at most graphHistorySlotWait for the place and slot together, never past their deadline.
 func (s *GraphHistoryAdmission) takeSlot(ctx context.Context, principal invocation.Principal, timeout time.Duration) (func(), error) {
 	wait := &graphHistoryWait{clock: s.clock, delay: min(graphHistorySlotWait, timeout), timer: nil}
-	// The timer of the wait is started only for a call that has to wait: a place that is free is taken without it.
-	place, err := s.calls.Take(ctx, principal, s.noWait)
-	if errors.Is(err, access.ErrBusy) {
-		place, err = s.calls.Take(ctx, principal, wait.expired())
-	}
+	place, err := s.calls.TakeRead(ctx, principal, wait.expired)
 	if errors.Is(err, access.ErrBusy) {
 		return nil, graphHistoryBusy()
 	}

@@ -113,6 +113,27 @@ type AgentPolicy interface {
 	Reads(session, plugin, connection string) bool
 }
 
+// AgentObserver receives invalidations after the relay has released its lock. A nonempty session
+// has ended; an empty session asks the observer to check the current connection rules again.
+type AgentObserver interface {
+	AgentReachChanged(session string)
+}
+
+// AgentChanges is the notification port of a mutable [AgentPolicy]. The returned function detaches
+// the observer. A change can race a read, so observers must still check Reads on each read.
+type AgentChanges interface {
+	ObserveAgents(observer AgentObserver) func()
+}
+
+// ObserveAgents connects a watch registry to the relay. A policy with no relay or a fixed set of
+// permissions has no changes to observe and returns nil.
+func (p *Policy) ObserveAgents(observer AgentObserver) func() {
+	if changes, ok := p.agents.(AgentChanges); ok {
+		return changes.ObserveAgents(observer)
+	}
+	return nil
+}
+
 // Windows is the transport that authenticates the windows of the host. [invocation.AuthenticatedWindows] implements it.
 type Windows interface {
 	// AdmitCaller returns the scope of the window a call comes from, or an error for a call that no authenticated

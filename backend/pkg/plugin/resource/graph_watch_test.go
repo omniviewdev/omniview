@@ -166,7 +166,7 @@ type watchHostRig struct {
 
 // newWatchHostRig records the connections busy and quiet, one pod each, and builds the hub over the history. The second window may not read the connection busy: the boundary refuses
 // it, as a policy of the host may refuse a window a connection.
-func newWatchHostRig(t *testing.T) *watchHostRig {
+func newWatchHostRig(t *testing.T, options ...access.Option) *watchHostRig {
 	t.Helper()
 	history := graphhistorytest.NewReference()
 	t.Cleanup(func() {
@@ -209,7 +209,7 @@ func newWatchHostRig(t *testing.T) *watchHostRig {
 		return nil
 	}))
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
-	policy := access.New(rig.ingest)
+	policy := access.New(rig.ingest, options...)
 	rig.hub = newGraphHub(history, NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindHost), boundary, rig.settings, rig.ingest, logging.NewNop()), policy, rig.clock, nil)
 	t.Cleanup(func() { rig.ingest.closeWatches() })
 	rig.boundary, rig.policy = boundary, policy
@@ -415,12 +415,12 @@ func TestGraphWatchBoundsBeforeTargetAdmission(t *testing.T) {
 }
 
 func TestGraphWatchNextUsesCurrentDetail(t *testing.T) {
-	rig := newWatchHostRig(t)
 	windows, open := newActionTestWindows(t.Context(), t, nil)
+	rig := newWatchHostRig(t, access.WithWindows(windows), access.WithHostWindows(windows))
 	ctx := open(1)
 	fixture := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
-	full := NewGraphQueryService(fixture.admission, rig.hub, fixture.service.policy)
-	trimmed := NewGraphQueryService(fixture.admission, rig.hub, rig.policy)
+	full := NewGraphQueryService(fixture.admission, rig.hub, rig.policy)
+	trimmed := NewGraphQueryService(fixture.admission, rig.hub, access.New(rig.ingest))
 	watched, err := full.Watch(ctx, watchOf("busy", "load"))
 	require.NoError(t, err)
 	limited, err := trimmed.Watch(ctx, watchOf("busy", "load"))
@@ -498,7 +498,7 @@ func TestGraphWatchChargesCallPlaces(t *testing.T) {
 			held, err := service.Watch(ctx, request)
 			require.NoError(t, err)
 			for range limit {
-				release, takeErr := service.calls.Take(ctx, occupied, service.noWait)
+				release, takeErr := service.calls.Take(ctx, occupied, nil)
 				require.NoError(t, takeErr)
 				defer release()
 			}

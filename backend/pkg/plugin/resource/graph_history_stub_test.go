@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -26,7 +25,7 @@ func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
 		newHostWindowRealm(), invocation.NewBoundary(nil), settings, nil, logging.Default(),
 	)
-	policy := access.New(admission.ingest)
+	policy := historyWindowPolicy(admission)
 	hub := NewGraphHub(backend, admission, policy, nil)
 	service := NewGraphQueryService(admission, hub, policy)
 	ctx := context.Background()

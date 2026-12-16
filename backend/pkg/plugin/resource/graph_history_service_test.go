@@ -257,7 +257,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 		realm = options.realm
 	}
 	admission := NewGraphHistoryAdmission(validate, realm, boundary, settings, nil, logging.Default())
-	var policyOptions []access.Option
+	policyOptions := []access.Option{access.WithHostWindows(hostWindowsOf(realm))}
 	if options.windows != nil {
 		policyOptions = append(policyOptions, access.WithWindows(options.windows))
 	}

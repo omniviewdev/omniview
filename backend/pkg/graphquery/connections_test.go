@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -129,6 +130,12 @@ func alsoTarget(connection string, typ string) invocation.Target {
 // opens the connections e1 and e2 to the east cluster and w1 to the west one, as the host would. It reads as a window unless a test says another caller.
 func newClusters(t *testing.T) *clusters {
 	t.Helper()
+	return clusterWorld(t, true)
+}
+
+// Without the west cluster there is no connection, environment, history or edge into it.
+func clusterWorld(t *testing.T, west bool) *clusters {
+	t.Helper()
 	ctx := context.Background()
 	ref := graphhistorytest.NewReference()
 	t.Cleanup(func() { require.NoError(t, ref.Close(ctx)) })
@@ -139,23 +146,29 @@ func newClusters(t *testing.T) *clusters {
 		require.NoError(t, err)
 		return env
 	}
-	c := &clusters{t: t, ref: ref, east: environment("east"), west: environment("west"), off: map[string]bool{}}
+	c := &clusters{t: t, ref: ref, east: environment("east"), off: map[string]bool{}}
 	population := func(env graphhistory.Environment, typ string) graphhistory.Population {
 		return graphhistory.Population{Environment: env, Type: typ, Scope: ""}
 	}
 	node := graphhistory.Ref{Environment: c.east, Type: "nodes", Scope: "", Name: "node-1"}
-	database := graphhistory.Ref{Environment: c.west, Type: "pods", Scope: namespaceDefault, Name: "db-0"}
-	listing(t, ref, population(c.east, "nodes"), upsertOf("", "node-1", "1", ""))
-	ref.Advance(time.Second)
-	listing(t, ref, population(c.east, "pods"), upsertOf(namespaceDefault, "web-0", "1", "uid-web-0", edgeOf(node, "runs_on", graphhistory.SenseForward), edgeOf(database, "uses", graphhistory.SenseForward)))
-	ref.Advance(time.Second)
-	listing(t, ref, population(c.west, "pods"), upsertOf(namespaceDefault, "db-0", "1", "uid-db-0"), upsertOf(namespaceDefault, "other-1", "1", "uid-other-1"))
-	ref.Advance(time.Second)
+	edges := []graphhistory.Edge{edgeOf(node, "runs_on", graphhistory.SenseForward)}
 	c.sources = []accesstest.Connection{
 		accesstest.Observing("kubernetes", "e1", c.east, "nodes", "pods"),
 		accesstest.Observing("kubernetes", "e2", c.east, "nodes", "pods"),
-		accesstest.Observing("kubernetes", "w1", c.west, "pods"),
 	}
+	if west {
+		c.west = environment("west")
+		edges = append(edges, edgeOf(podRef(c.west, "db-0"), "uses", graphhistory.SenseForward))
+		c.sources = append(c.sources, accesstest.Observing("kubernetes", "w1", c.west, "pods"))
+	}
+	listing(t, ref, population(c.east, "nodes"), upsertOf("", "node-1", "1", ""))
+	ref.Advance(time.Second)
+	listing(t, ref, population(c.east, "pods"), upsertOf(namespaceDefault, "web-0", "1", "uid-web-0", edges...))
+	ref.Advance(time.Second)
+	if west {
+		listing(t, ref, population(c.west, "pods"), upsertOf(namespaceDefault, "db-0", "1", "uid-db-0"), upsertOf(namespaceDefault, "other-1", "1", "uid-other-1"))
+	}
+	ref.Advance(time.Second)
 	scope := invocation.NewScope(invocation.KindWindow)
 	c.callerIn, c.caller = scope, scope.Principal()
 	return c
@@ -170,10 +183,12 @@ func (c *clusters) open() *clusters {
 	}
 	c.seam = &seamAllows{Reader: c.ref, t: c.t}
 	c.gate = &scriptedGate{}
-	c.hub, _ = New(Config{
+	var upkeep *Upkeep
+	c.hub, upkeep = New(Config{
 		Reader: c.seam, Policy: access.New(accesstest.NewSources(c.sources...), options...), Admit: func(context.Context, string, access.Location) error { return nil },
 		Gate: c.gate, Depth: func() int { return 2 }, Report: &recordedFailures{},
 	})
+	c.t.Cleanup(upkeep.Close)
 	var err error
 	admitAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
 	c.ctx, err = invocation.NewBoundary(admitAll).Admit(c.callerIn.Context(context.Background()), OperationFind, invocation.Target{Provider: "kubernetes", Connection: "e1"})
@@ -291,32 +306,123 @@ func TestAConnectionTheCallerMayNotReadIsRefusedBeforeItsRecordingIsConsulted(t 
 
 	_, err = c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, WithTargets(alsoTarget("w1", "")))
 	assert.Equal(t, "FORBIDDEN", codeOf(err), "nor does a read of a resource of it")
+	for _, disabled := range []bool{true, false} {
+		c.gate.set(func(g *scriptedGate) { g.disabled = disabled })
+		info, infoErr := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: "kubernetes", Route: connectionRoute("e1")}, WithTargets(alsoTarget("w1", "")))
+		require.EqualError(t, infoErr, err.Error(), "the extra must not reveal the primary's recording switch")
+		assert.Empty(t, info)
+	}
+	assert.Zero(t, c.seam.calls)
 }
 
-// answersOf is what the hub tells the caller of the east cluster, through every read that names a connection or a pod of it, and through the two that name none, with the connections named
-// besides: the JSON the caller is sent, or the words of its refusal, by read, so that two worlds can be compared byte for byte.
+func TestInfoOfNoConnectionRequiresReachUnlessTheHostWindowIsAuthenticated(t *testing.T) {
+	windows, native, _ := authenticatedWindow(t)
+	for _, tc := range []struct {
+		name  string
+		scope *invocation.Scope
+		stamp bool
+	}{
+		{"unknown session", invocation.ForAgent("unknown"), false},
+		{"ended session", invocation.ForAgent("ended"), false},
+		{"plugin", invocation.ForPlugin("kubernetes"), false},
+		{"plugin UI", invocation.ForPluginUI("kubernetes", invocation.ForWindow(nil, "", nil).Principal()), false},
+		{"automation", invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "kubernetes", "e1")), false},
+		{"unstamped window", native, false},
+		{"another window", invocation.NewScope(invocation.KindWindow), true},
+		{"authenticated host window", native, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newClusters(t)
+			c.callerIn, c.caller = tc.scope, tc.scope.Principal()
+			c.open()
+			c.hub.policy = access.New(accesstest.NewSources(), access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: native.Principal()}), access.WithAgents(accesstest.NewAgents("active")))
+			if tc.stamp {
+				c.ctx = windows.Authenticate(c.ctx)
+			}
+			for _, off := range []bool{false, true} {
+				c.gate.set(func(g *scriptedGate) { g.off = off })
+				info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{}, WithSize())
+				if tc.scope == native && tc.stamp {
+					require.NoError(t, err)
+					assert.Equal(t, !off, info.Available)
+					continue
+				}
+				require.Error(t, err)
+				assert.Equal(t, "FORBIDDEN", codeOf(err))
+				assert.Empty(t, info)
+				assert.Zero(t, c.seam.calls)
+			}
+		})
+	}
+}
+
+// answersOf compares the wire answers and the words of refusals, including watches. A watch token
+// is random, so exercise each token and compare the entire positions inside the sealed cursors.
 func (c *clusters) answersOf(named ...invocation.Target) map[string]string {
 	c.t.Helper()
 	answers := make(map[string]string)
 	put := func(read string, value any, err error) {
 		c.t.Helper()
 		if err != nil {
-			value = map[string]string{"refused": err.Error()}
+			value = map[string]string{"code": codeOf(err), "refused": err.Error()}
 		}
 		answers[read] = string(mustJSON(c.t, value))
 	}
-	opts := []Option{WithTargets(named...)}
+	opts := []Option{WithTargets(named...), WithSize()}
 	east, pod := clusterTarget("e1"), clusterPod("e1", "web-0")
+	changes := &WatchChanges{Connections: []WatchConnection{{PluginID: east.PluginID, Connection: east.Route.Connection}}}
+	for _, target := range named {
+		connection := WatchConnection{PluginID: target.Provider, Connection: target.Connection}
+		if target.ResourceType != "" {
+			connection.Types = []string{target.ResourceType}
+		}
+		changes.Connections = append(changes.Connections, connection)
+	}
+	watches := map[string]*WatchChanges{"watch": changes, "watch every connection": {}}
+	names := []string{"watch", "watch every connection"}
+	started := make(map[string]Watch)
+	for _, name := range names {
+		request := watches[name]
+		w, err := c.hub.Watch(c.ctx, c.caller, WatchRequest{Changes: request}, DetailFull)
+		if err != nil {
+			put(name, w, err)
+			continue
+		}
+		require.NotEmpty(c.t, w.Token)
+		started[name] = w
+		put(name, c.watchPosition(request, w.Cursor), nil)
+	}
+	c.ref.Advance(time.Second)
+	stamp := c.ref.Clock()
+	digest := strings.Repeat("b", 64)
+	require.NoError(c.t, c.ref.RecordActionRun(c.ctx, graphhistory.ActionRun{
+		Environment: c.east, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+		Outcome: "succeeded", Started: stamp, Finished: stamp,
+		Links: []graphhistory.ActionLink{{Node: podRef(c.east, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget}},
+	}))
+	for _, name := range names {
+		if w, ok := started[name]; ok {
+			delta, err := c.hub.Next(c.ctx, c.caller, w.Token, w.Cursor, 0, DetailFull)
+			require.NoError(c.t, err)
+			delta.Cursor = c.watchPosition(watches[name], delta.Cursor)
+			put(name+" next", delta, nil)
+			require.NoError(c.t, c.hub.Unwatch(c.ctx, c.caller, w.Token))
+		}
+	}
 	info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: east.PluginID, Route: east.Route}, opts...)
 	put("info", info, err)
+	allInfo, err := c.hub.Info(c.ctx, c.caller, InfoRequest{}, WithSize())
+	put("info of every connection", allInfo, err)
+	runs, err := c.hub.ActionRuns(c.ctx, c.caller, HistoryRequest{Target: withIncarnation(pod, "uid-web-0")}, DetailFull, opts...)
+	put("action runs", runs, err)
 	history, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: pod}, opts...)
 	put("history", history, err)
 	hood, err := c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: pod, Up: 1, Down: 1}, opts...)
 	put("neighbourhood", hood, err)
 	found, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: east, Type: "pods"}, opts...)
 	put("find", found, err)
-	changes, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: pod, Up: 1, Down: 1}, opts...)
-	put("changes", changes, err)
+	page, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: pod, Up: 1, Down: 1}, opts...)
+	put("changes", page, err)
 	coverage, err := c.hub.Coverage(c.ctx, c.caller, CoverageRequest{Target: east}, opts...)
 	put("coverage", coverage, err)
 	statement, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: east, Text: "MATCH (n) RETURN n"}, opts...)
@@ -330,38 +436,57 @@ func (c *clusters) answersOf(named ...invocation.Target) map[string]string {
 	return answers
 }
 
-// An agent is told the same whether or not a connection that its session may not read exists: the session reads the connections of the east cluster, and the west cluster is observed by a
-// connection in one world and by none in the other. Every read answers alike in both, for a call that names the connection it may not read and for one that does not, down to the words of a
-// refusal, and what the agent reads of the east cluster is there to be told: the pod that uses a pod of the west cluster is read, and the pod it uses is not.
-func TestAnAgentIsAnsweredTheSameWhetherOrNotAConnectionItsSessionMayNotReadExists(t *testing.T) {
-	world := func(open ...string) *clusters {
-		c := newClusters(t)
-		c.sources = slices.DeleteFunc(c.sources, func(source accesstest.Connection) bool { return !slices.Contains(open, source.Key.Connection) })
-		c.agents = accesstest.NewAgents("session-1", access.Key{Plugin: "kubernetes", Connection: "e1"}, access.Key{Plugin: "kubernetes", Connection: "e2"})
-		agent := invocation.ForAgent("session-1")
-		c.callerIn, c.caller = agent, agent.Principal()
-		return c.open()
-	}
-	with, without := world("e1", "e2", "w1"), world("e1", "e2")
-	for name, named := range map[string][]invocation.Target{
-		"naming no connection besides the one of the call": nil,
-		"also naming the connection it may not read":       {alsoTarget("w1", "")},
-		"also naming one that it may read":                 {alsoTarget("e2", "")},
-		"also naming both":                                 {alsoTarget("e2", ""), alsoTarget("w1", "")},
-		"also naming one of a type of it":                  {alsoTarget("w1", "pods")},
-		"also naming one that does not exist":              {alsoTarget("gone", "")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			present, absent := with.answersOf(named...), without.answersOf(named...)
+func (c *clusters) watchPosition(request *WatchChanges, cursor string) string {
+	c.t.Helper()
+	position, err := c.hub.watchCall(c.caller, request, request.targets()).openPosition(cursor)
+	require.NoError(c.t, err)
+	return position.text()
+}
 
-			require.Len(t, present, 10)
-			for read, answer := range present {
-				assert.JSONEq(t, withoutSettled(t, absent[read]), withoutSettled(t, answer), read)
-			}
-			assert.Contains(t, present["find"], `"web-0"`, "the agent reads the east cluster")
-			assert.NotContains(t, present["neighbourhood"], "db-0", "and nothing of the west cluster, which the pod it reads uses")
-			assert.NotContains(t, present["statement of every connection"], "db-0")
-		})
+func TestAnAgentIsAnsweredTheSameWhetherOrNotAConnectionItsSessionMayNotReadExists(t *testing.T) {
+	for _, scenario := range []struct {
+		name    string
+		allowed []access.Key
+	}{
+		{"connection blocked", []access.Key{{Plugin: "kubernetes", Connection: "e1"}, {Plugin: "kubernetes", Connection: "e2"}}},
+		{"plugin switched off", nil},
+	} {
+		for name, named := range map[string][]invocation.Target{
+			"naming no connection besides the one of the call": nil,
+			"also naming the connection it may not read":       {alsoTarget("w1", "")},
+			"also naming another east connection":              {alsoTarget("e2", "")},
+			"also naming both":                                 {alsoTarget("e2", ""), alsoTarget("w1", "")},
+			"also naming one of a type of it":                  {alsoTarget("w1", "pods")},
+			"also naming one that does not exist":              {alsoTarget("gone", "")},
+		} {
+			t.Run(scenario.name+"/"+name, func(t *testing.T) {
+				world := func(west bool) *clusters {
+					c := clusterWorld(t, west)
+					c.agents = accesstest.NewAgents("session-1", scenario.allowed...)
+					agent := invocation.ForAgent("session-1")
+					c.callerIn, c.caller = agent, agent.Principal()
+					return c.open()
+				}
+				with, without := world(true), world(false)
+				// The same clock, row key and reach signature seed make even settled times and opaque names comparable.
+				presentAt, _ := with.ref.Clock().Micros()
+				absentAt, _ := without.ref.Clock().Micros()
+				without.ref.Advance(time.Duration(presentAt-absentAt) * time.Microsecond)
+				without.hub.rows, without.hub.watches.seed = with.hub.rows, with.hub.watches.seed
+				present, absent := with.answersOf(named...), without.answersOf(named...)
+				assert.Equal(t, absent, present)
+				if len(scenario.allowed) == 0 {
+					assert.Zero(t, with.seam.calls)
+					assert.Zero(t, without.seam.calls)
+					return
+				}
+				assert.Contains(t, present["find"], `"web-0"`)
+				assert.Contains(t, present["action runs"], `"restart"`)
+				assert.Contains(t, present["watch every connection next"], `"restart"`)
+				assert.NotContains(t, present["neighbourhood"], "db-0")
+				assert.NotContains(t, present["statement of every connection"], "db-0")
+			})
+		}
 	}
 }
 

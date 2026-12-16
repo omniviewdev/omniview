@@ -119,16 +119,34 @@ func (c *Calls) guest(principal invocation.Principal) bool {
 // waits until one of the calls ends, until expired is closed or sent on, or until ctx ends, and is then refused with
 // [ErrBusy] or the error of ctx. A kind that may run no call is refused at once. A nil expired never expires.
 func (c *Calls) Take(ctx context.Context, principal invocation.Principal, expired <-chan time.Time) (func(), error) {
+	return c.take(ctx, principal, func() <-chan time.Time { return expired }, false)
+}
+
+// TakeRead takes a pooled read's place. A full agent session is refused immediately, even
+// when the guests are also at their limit. Other contention uses the read's shared timer,
+// which is started only if the read has to wait.
+func (c *Calls) TakeRead(ctx context.Context, principal invocation.Principal, wait func() <-chan time.Time) (func(), error) {
+	return c.take(ctx, principal, wait, principal.Kind() == invocation.KindAgent)
+}
+
+func (c *Calls) take(ctx context.Context, principal invocation.Principal, wait func() <-chan time.Time, refuseFull bool) (func(), error) {
 	limit := CallLimit(principal.Kind())
 	if limit == 0 {
 		return nil, ErrBusy
 	}
 	guest := c.guest(principal)
 	held := holdingOf(principal)
+	var expired <-chan time.Time
 	for {
-		freed := c.enter(held, limit, guest)
+		freed, accepted := c.enter(held, limit, guest, refuseFull)
+		if !accepted {
+			return nil, ErrBusy
+		}
 		if freed == nil {
 			return (&place{calls: c, held: held, guest: guest, done: atomic.Bool{}}).release, nil
+		}
+		if expired == nil && wait != nil {
+			expired = wait()
 		}
 		err := await(ctx, freed, expired)
 		c.mu.Lock()
@@ -140,20 +158,24 @@ func (c *Calls) Take(ctx context.Context, principal invocation.Principal, expire
 	}
 }
 
-// enter takes a place of the holder when it has one, and answers nil. Otherwise it counts the caller among those that
-// wait, and answers the channel that is closed when a call ends.
-func (c *Calls) enter(held holding, limit int, guest bool) <-chan struct{} {
+// enter answers false for a full session that may not queue. Otherwise it either takes the
+// place (nil) or joins the waiters and returns the channel closed when a call ends.
+func (c *Calls) enter(held holding, limit int, guest, refuseFull bool) (<-chan struct{}, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.running[held] < limit && (!guest || c.guests < GuestPool) {
+	if c.running[held] >= limit {
+		if refuseFull {
+			return nil, false
+		}
+	} else if !guest || c.guests < GuestPool {
 		c.running[held]++
 		if guest {
 			c.guests++
 		}
-		return nil
+		return nil, true
 	}
 	c.waiting++
-	return c.freed
+	return c.freed, true
 }
 
 func await(ctx context.Context, freed <-chan struct{}, expired <-chan time.Time) error {

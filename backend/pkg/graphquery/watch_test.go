@@ -1081,7 +1081,10 @@ func TestWatchRunsAreToldInTheProjectionTheWatchWasTakenWith(t *testing.T) {
 	rig := newWatchRig(t, true)
 	rig.listPods("web-0")
 	rig.settle()
-	window, ctx := rig.window()
+	windows, scope, _ := authenticatedWindow(t)
+	rig.hub.policy = access.New(rig.sources, access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: scope.Principal()}))
+	window, ctx := rig.admitted(scope)
+	ctx = windows.Authenticate(ctx)
 	trimmed := rig.watchConnection(window, ctx, "a")
 	full, err := rig.hub.Watch(ctx, window, WatchRequest{
 		Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: nil}}, Root: nil}, State: nil,
@@ -1118,6 +1121,305 @@ func TestWatchRunsAreToldInTheProjectionTheWatchWasTakenWith(t *testing.T) {
 	assert.Equal(t, "a1b2c3d4", whole.Runs[0].SessionLabel)
 	assert.Equal(t, digest, whole.Runs[0].ParamsHash)
 	assert.True(t, rig.next(window, ctx, trimmed, short.Cursor).quiet(), "a run is told once")
+}
+
+func TestGraphPrivateHistoryRequiresAnAuthenticatedHostWindow(t *testing.T) {
+	windows, native, _ := authenticatedWindow(t)
+	grant := invocation.NewGrantHandle("grant-0001", rigPlugin, rigConnection)
+	for _, tc := range []struct {
+		name       string
+		scope      *invocation.Scope
+		stamped    bool
+		hostWindow bool
+		full       bool
+	}{
+		{"host", invocation.NewScope(invocation.KindHost), false, false, false},
+		{"host window", native, true, true, true},
+		{"unstamped host window", native, false, true, false},
+		{"another window's stamp", invocation.NewScope(invocation.KindWindow), true, true, false},
+		{"authenticated browser", native, true, false, false},
+		{"plugin", invocation.ForPlugin(rigPlugin), true, false, false},
+		{"plugin UI", invocation.ForPluginUI(rigPlugin, invocation.ForWindow(nil, "", nil).Principal()), true, false, false},
+		{"agent", invocation.ForAgent("session"), true, false, false},
+		{"automation", invocation.ForAutomation(grant), true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newWatchRig(t, true)
+			p, ctx := rig.admitted(tc.scope)
+			plain := ctx
+			if tc.stamped {
+				ctx = windows.Authenticate(ctx)
+			}
+			options := []access.Option{access.WithWindows(windows), access.WithAgents(accesstest.NewAgents("session", access.Key{Plugin: rigPlugin, Connection: rigConnection}))}
+			if tc.hostWindow {
+				options = append(options, access.WithHostWindows(stateHostWindow{native: p}))
+			}
+			rig.hub.policy = access.New(rig.sources, options...)
+			rig.listPods("web-0")
+			rig.settle()
+			watched, err := rig.hub.Watch(ctx, p, WatchRequest{Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection}}}}, DetailFull)
+			require.NoError(t, err)
+			rig.ref.Advance(time.Second)
+			stamp := rig.ref.Clock()
+			digest := strings.Repeat("b", 64)
+			require.NoError(t, rig.ref.RecordActionRun(ctx, graphhistory.ActionRun{
+				Environment: rig.env, RunID: "run-1", PluginID: rigPlugin, ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+				Outcome: "succeeded", Started: stamp, Finished: stamp,
+				Links: []graphhistory.ActionLink{{Node: podRef(rig.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget}},
+			}))
+			rig.settle()
+			info, err := rig.hub.Info(ctx, p, infoOfConnection(), WithSize())
+			require.NoError(t, err)
+			assert.Equal(t, tc.full, info.Size.UsedBytes > 0)
+			assert.Equal(t, tc.full, info.Usage != (Usage{}))
+			runs, err := rig.hub.ActionRuns(ctx, p, HistoryRequest{Target: withIncarnation(clusterPod(rigConnection, "web-0"), "uid-web-0")}, DetailFull)
+			require.NoError(t, err)
+			require.Len(t, runs.Runs, 1)
+			assert.Equal(t, !tc.full, runs.Trimmed)
+			delta, err := rig.hub.Next(ctx, p, watched.Token, watched.Cursor, 0, DetailFull)
+			require.NoError(t, err)
+			require.Len(t, delta.Runs, 1)
+			run, change := runs.Runs[0], delta.Runs[0]
+			assert.Equal(t, run.RunID, change.RunID)
+			assert.Equal(t, run.SessionLabel, change.SessionLabel)
+			assert.Equal(t, run.ParamsHash, change.ParamsHash)
+			assert.Equal(t, tc.full, run.RunID == "run-1")
+			assert.Equal(t, tc.full, run.SessionLabel != "")
+			assert.Equal(t, tc.full, run.ParamsHash != "")
+			if tc.full {
+				less, readErr := rig.hub.Next(plain, p, watched.Token, watched.Cursor, 0, DetailFull)
+				require.NoError(t, readErr)
+				require.Len(t, less.Runs, 1)
+				assert.Empty(t, less.Runs[0].SessionLabel, "registration cannot authenticate a later read")
+			}
+		})
+	}
+}
+
+func agentWatchRig(t *testing.T) *watchRig {
+	t.Helper()
+	rig := newWatchRig(t, true)
+	key := access.Key{Plugin: rigPlugin, Connection: rigConnection}
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("first", key).Also("second", key)))
+	rig.listPods("web-0")
+	rig.settle()
+	return rig
+}
+
+func TestWatchAgentSessionCountsReservationsAndLiveWatchesAcrossOwners(t *testing.T) {
+	rig := agentWatchRig(t)
+	request := WatchRequest{Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection}}}}
+	for range MaxWatchesGuest - 1 {
+		p, ctx := rig.principal(invocation.KindAgent, "first")
+		rig.watchConnection(p, ctx, "")
+	}
+	taken, resume := rig.holdObservation()
+	last, lastCtx := rig.principal(invocation.KindAgent, "first")
+	result := make(chan Watch, 1)
+	go func() {
+		w, err := rig.hub.Watch(lastCtx, last, request, DetailTrimmed)
+		assert.NoError(t, err)
+		result <- w
+	}()
+	<-taken
+	another, ctx := rig.principal(invocation.KindAgent, "first")
+	before := rig.reader.calls("PopulationChanges")
+	_, err := rig.hub.Watch(ctx, another, request, DetailTrimmed)
+	require.Error(t, err, "the last place is already reserved")
+	assert.Equal(t, "RESOURCE_LIMIT", codeOf(err))
+	assert.Equal(t, before, rig.reader.calls("PopulationChanges"))
+	free, freeCtx := rig.principal(invocation.KindAgent, "second")
+	rig.watchConnection(free, freeCtx, "")
+	resume()
+	watched := <-result
+	_, err = rig.hub.Watch(ctx, another, request, DetailTrimmed)
+	require.Error(t, err, "the reservation became a live watch")
+	assert.Equal(t, "RESOURCE_LIMIT", codeOf(err))
+	require.NoError(t, rig.hub.Unwatch(lastCtx, last, watched.Token))
+	rig.watchConnection(another, ctx, "")
+	require.NoError(t, rig.hub.watches.invariants())
+}
+
+func TestWatchAgentWaitsAreLimitedBeforeReadingAcrossOwners(t *testing.T) {
+	rig := agentWatchRig(t)
+	waiting, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	results := make(chan error, access.SessionWaits+1)
+	start := func(session string) {
+		p, ctx := rig.principal(invocation.KindAgent, session)
+		w := rig.watchConnection(p, ctx, "")
+		go func() {
+			call, stop := context.WithCancel(ctx)
+			defer stop()
+			release := context.AfterFunc(waiting, stop)
+			defer release()
+			_, err := rig.hub.Next(call, p, w.Token, w.Cursor, MaxWatchWait, DetailTrimmed)
+			results <- err
+		}()
+	}
+	for range access.SessionWaits {
+		start("first")
+	}
+	rig.clock.waitArmed(access.SessionWaits)
+	start("second")
+	rig.clock.waitArmed(access.SessionWaits + 1)
+	p, ctx := rig.principal(invocation.KindAgent, "first")
+	w := rig.watchConnection(p, ctx, "")
+	rig.updatePod("web-0", "2")
+	rig.settle()
+	before := rig.reader.calls("PopulationChanges")
+	_, err := rig.hub.Next(ctx, p, w.Token, w.Cursor, MaxWatchWait, DetailTrimmed)
+	require.Error(t, err, "even a read that could answer at once needs a wait place")
+	assert.Equal(t, "RESOURCE_LIMIT", codeOf(err))
+	assert.Equal(t, before, rig.reader.calls("PopulationChanges"))
+	assert.Equal(t, []string{"modified web-0"}, changedNames(rig.next(p, ctx, w, w.Cursor)), "reads without a wait need no place")
+	cancel()
+	for range access.SessionWaits + 1 {
+		require.ErrorIs(t, <-results, context.Canceled)
+	}
+	delta, err := rig.hub.Next(ctx, p, w.Token, w.Cursor, MaxWatchWait, DetailTrimmed)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"modified web-0"}, changedNames(delta), "cancellation gave the places back")
+}
+
+func TestWatchAgentLosingReachGetsNoNudgeOrReset(t *testing.T) {
+	rig := agentWatchRig(t)
+	p, ctx := rig.principal(invocation.KindAgent, "first")
+	other, otherCtx := rig.principal(invocation.KindAgent, "second")
+	live := rig.watchConnection(other, otherCtx, "")
+	named := rig.watchConnection(p, ctx, "")
+	all, err := rig.hub.Watch(ctx, p, WatchRequest{Changes: &WatchChanges{}, Notify: true}, DetailTrimmed)
+	require.NoError(t, err)
+	state, err := rig.hub.Watch(ctx, p, WatchRequest{State: &WatchState{PluginID: rigPlugin, Connection: rigConnection}, Notify: true}, DetailTrimmed)
+	require.NoError(t, err)
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Recording: true})
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("second", access.Key{Plugin: rigPlugin, Connection: rigConnection})))
+	rig.hub.AgentReachChanged("")
+	rig.updatePod("web-0", "2")
+	rig.settle()
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired, Populations: []graphhistory.Population{rig.pods()}})
+	rig.step()
+	rig.advance(WatchInterval)
+	for _, w := range []Watch{named, all, state} {
+		assert.Empty(t, rig.log.of(w.Token))
+		delta, readErr := rig.hub.Next(ctx, p, w.Token, w.Cursor, 0, DetailFull)
+		require.EqualError(t, readErr, unknownWatch().Error())
+		assert.Empty(t, delta)
+	}
+	assert.Equal(t, []Nudge{{Token: live.Token, Data: true}}, rig.log.of(live.Token))
+	require.NoError(t, rig.hub.watches.invariants())
+}
+
+func TestWatchAgentExpandedReachDropsOnlyRevokedPopulations(t *testing.T) {
+	rig := agentWatchRig(t)
+	keep := access.Key{Plugin: rigOther, Connection: rigOtherConn}
+	both := accesstest.NewAgents("first", keep, access.Key{Plugin: rigPlugin, Connection: rigConnection})
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(both))
+	p, ctx := rig.principal(invocation.KindAgent, "first")
+	w, err := rig.hub.Watch(ctx, p, WatchRequest{Changes: &WatchChanges{}, Notify: true}, DetailTrimmed)
+	require.NoError(t, err)
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("first", keep)))
+	rig.hub.AgentReachChanged("")
+	reduced := rig.next(p, ctx, w, w.Cursor)
+	require.NotNil(t, reduced.Reset)
+	require.Equal(t, []WatchedConnection{{Plugin: keep.Plugin, Connection: keep.Connection}}, reduced.Reset.Connections)
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired, Populations: []graphhistory.Population{rig.pods()}})
+	rig.updatePod("web-0", "2")
+	rig.settle()
+	rig.step()
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired, Environments: []graphhistory.Environment{rig.env}})
+	rig.advance(WatchInterval)
+	assert.Empty(t, rig.log.of(w.Token), "a revoked population never produces a nudge")
+	assert.Nil(t, rig.next(p, ctx, w, reduced.Cursor).Reset, "no maintenance reset from a revoked population")
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired, Populations: []graphhistory.Population{rig.foreignNodes()}})
+	rig.advance(WatchInterval)
+	assert.Equal(t, []Nudge{{Token: w.Token, Data: true}}, rig.log.of(w.Token), "the remaining population is still followed")
+}
+
+type revokingAgent struct {
+	revoke func()
+}
+
+func (a *revokingAgent) Reads(_, _, _ string) bool {
+	revoke := a.revoke
+	if revoke == nil {
+		return false
+	}
+	a.revoke = nil
+	revoke()
+	return true // The answer in flight was made under the old policy.
+}
+
+func TestWatchAgentRevocationDuringStateDeliverySuppressesTheNudge(t *testing.T) {
+	rig := agentWatchRig(t)
+	caller, ctx := rig.principal(invocation.KindAgent, "first")
+	state, err := rig.hub.Watch(ctx, caller, WatchRequest{State: &WatchState{}, Notify: true}, DetailTrimmed)
+	require.NoError(t, err)
+	agent := &revokingAgent{revoke: func() { rig.hub.AgentReachChanged("") }}
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(agent))
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Recording: true})
+	rig.step()
+	require.Nil(t, agent.revoke)
+	assert.Empty(t, rig.log.of(state.Token))
+	delta, err := rig.hub.Next(ctx, caller, state.Token, "", 0, DetailTrimmed)
+	require.NoError(t, err)
+	assert.Empty(t, delta.State)
+}
+
+func TestWatchAgentRevocationDuringReadSuppressesTheAnswer(t *testing.T) {
+	for _, registering := range []bool{true, false} {
+		t.Run(fmt.Sprintf("registration=%t", registering), func(t *testing.T) {
+			rig := agentWatchRig(t)
+			keep := access.Key{Plugin: rigOther, Connection: rigOtherConn}
+			agents := accesstest.NewAgents("first", keep, access.Key{Plugin: rigPlugin, Connection: rigConnection})
+			rig.hub.policy = access.New(rig.sources, access.WithAgents(agents))
+			p, ctx := rig.principal(invocation.KindAgent, "first")
+			request := WatchRequest{Changes: &WatchChanges{}}
+			var w Watch
+			if !registering {
+				var err error
+				w, err = rig.hub.Watch(ctx, p, request, DetailTrimmed)
+				require.NoError(t, err)
+				rig.updatePod("web-0", "2")
+				rig.settle()
+			}
+			rig.reader.settled = func(at graphhistory.Instant) graphhistory.Instant {
+				rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("first", keep)))
+				rig.hub.AgentReachChanged("")
+				return at
+			}
+			if registering {
+				got, err := rig.hub.Watch(ctx, p, request, DetailTrimmed)
+				require.Error(t, err, "no cursor may escape a revoked registration")
+				assert.Empty(t, got)
+				assert.Zero(t, rig.hub.watches.listening.Load())
+				return
+			}
+			got, err := rig.hub.Next(ctx, p, w.Token, w.Cursor, 0, DetailTrimmed)
+			require.Error(t, err, "a page read before the revocation must not escape afterwards")
+			assert.Empty(t, got)
+		})
+	}
+}
+
+func TestWatchAgentRevocationFencesPendingAdmission(t *testing.T) {
+	rig := agentWatchRig(t)
+	p, ctx := rig.principal(invocation.KindAgent, "first")
+	taken, resume := rig.holdObservation()
+	result := make(chan error, 1)
+	go func() {
+		_, err := rig.hub.Watch(ctx, p, WatchRequest{Changes: &WatchChanges{}, Notify: true}, DetailTrimmed)
+		result <- err
+	}()
+	<-taken
+	rig.hub.AgentReachChanged("first")
+	resume()
+	err := <-result
+	require.Error(t, err)
+	assert.Equal(t, "FORBIDDEN", codeOf(err))
+	assert.Zero(t, rig.reader.calls("PopulationChanges"))
+	assert.Empty(t, rig.log.all())
+	require.NoError(t, rig.hub.watches.invariants())
 }
 
 func TestWatchTheRegistryHoldsOneGoroutineAndBoundedStateUnderLoad(t *testing.T) {

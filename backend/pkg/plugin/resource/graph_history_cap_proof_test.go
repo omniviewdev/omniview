@@ -270,15 +270,18 @@ func proveTheCapPath(t *testing.T, open func(t *testing.T) capPathHistory) {
 	assert.Equal(t, quietBefore.UsedBytes, quietAfter.UsedBytes, "and loses nothing: a cap touches the environment that it is for, and no other")
 	assert.Equal(t, quietStart, quietStartAfter)
 
-	// The hub tells a window of a connection what the history holds of the environments that the connection reads, and the cap it keeps for them.
+	// The hub tells an authenticated host window what the history holds of the environments the connection reads.
+	windows, openWindow := newActionTestWindows(ctx, t, nil)
+	transport := openWindow(1)
+	_, scope, windowErr := windows.AdmitCaller(transport)
+	require.NoError(t, windowErr)
 	admission := NewGraphHistoryAdmission(
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), rig.settings, rig.ingest, logging.NewNop(),
+		windows.WindowRealm, invocation.NewBoundary(nil), rig.settings, rig.ingest, logging.NewNop(),
 	)
-	hub := NewGraphHub(history, admission, access.New(rig.ingest), nil)
-	scope := invocation.NewScope(invocation.KindWindow)
+	hub := NewGraphHub(history, admission, access.New(rig.ingest, access.WithWindows(windows), access.WithHostWindows(windows)), nil)
 	for connection, want := range map[string]graphhistory.EnvironmentUsage{"busy": busyAfter, "quiet": quietAfter} {
-		admitted, err := invocation.NewBoundary(nil).Admit(scope.Context(ctx), graphquery.OperationInfo, invocation.Target{Provider: "p1", Connection: connection})
+		admitted, err := invocation.NewBoundary(nil).Admit(scope.Context(transport), graphquery.OperationInfo, invocation.Target{Provider: "p1", Connection: connection})
 		require.NoError(t, err)
 		info, err := hub.Info(admitted, scope.Principal(), graphquery.InfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: connection}}, graphquery.WithSize())
 		require.NoError(t, err)

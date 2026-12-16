@@ -9,16 +9,11 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
-// Info says whether the history can be read, and why not when it cannot. A history that is turned off says so without being asked anything, so that its files
-// are left alone. A request that names a connection also asks whether recording is on for it; one that names none asks about the history as a whole. An
-// unavailable history is an answer and never an error, so a window can ask before it shows anything. What it says of a connection is what that connection
-// observes: the start of the history and the size of what it holds are told only to a connection that reaches something of it, and a connection that reaches nothing is told
-// nothing of the environment it shares. The usage and the settings are those of the whole history; the size is that of the environments the connection reads, as the history
-// measures each against the cap it keeps for it, and only to a call that asks for it ([WithSize]): a size counts what is recorded of every population of an environment, those
-// the caller may not read included.
-//
-// What the history says of itself is told only to a caller that may read it: a kind of caller that reads no graph, and a caller that may not read the connection the
-// request names, are refused before the history is asked anything, and learn nothing of whether it is on, how large it is or what it is set to.
+// Info says whether the history can be read and, for a named connection, whether recording is on.
+// A caller refused the primary connection learns nothing of its switches, regardless of other targets.
+// Only an authenticated host window can ask about the history without a reach or see global usage
+// and environment sizes. Other callers learn the start only for the environments they read.
+// An unavailable history is an answer, not an error. A history that is off is never opened.
 func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request InfoRequest, opts ...Option) (Info, error) {
 	if err := h.admits(ctx, principal); err != nil {
 		return Info{}, err
@@ -27,14 +22,17 @@ func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request 
 	if err := ValidateTarget(target, TargetOptional); err != nil {
 		return Info{}, err
 	}
-	c := h.begin(OperationInfo, principal, target, opts)
-	named := len(c.targets()) > 0
-	if named {
+	own := h.ownWindow(ctx, principal)
+	chosen := optionsOf(opts)
+	chosen.size = own && chosen.size
+	c := h.begin(OperationInfo, principal, target, chosen)
+	named := target.Route.Connection != "" || len(c.extra) != 0
+	if named || !own {
 		reach, err := c.readsOf(ctx)
 		if err != nil {
 			return Info{}, err
 		}
-		if len(reach.Allow()) == 0 && firstReason(reach) == access.NotPermitted {
+		if c.primaryNotPermitted(reach) || (len(reach.Allow()) == 0 && (target.Route.Connection == "" || firstReason(reach) == access.NotPermitted)) {
 			return Info{}, c.refusal(ctx, access.NotPermitted)
 		}
 		c.reach = reach
@@ -52,14 +50,18 @@ func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request 
 	if target.Route.Connection != "" && !h.gate.Enabled(target.PluginID, target.Route.Connection) {
 		return unavailableInfo(ReasonOff), nil
 	}
+	var usage Usage
+	if own {
+		usage = usageOf(info.Usage)
+	}
 	result := Info{
-		Available: true, Reason: "", Version: info.Version, Usage: usageOf(info.Usage), Size: Size{UsedBytes: 0, CapBytes: 0, OverCap: false}, HistoryStart: "",
+		Available: true, Reason: "", Version: info.Version, Usage: usage, Size: Size{UsedBytes: 0, CapBytes: 0, OverCap: false}, HistoryStart: "",
 		Settings: settingsOf(info.Settings), Promptness: string(info.Promptness), NeighbourhoodDepth: h.depth(), Skipped: []Skipped{},
 	}
 	if named {
 		if len(c.reach.Allow()) > 0 {
 			result.HistoryStart = historyStartOf(info.Horizons, c.reach.Allow())
-			if c.size {
+			if chosen.size {
 				result.Size = sizeOf(info.Environments, c.reach.Allow())
 			}
 		} else {
