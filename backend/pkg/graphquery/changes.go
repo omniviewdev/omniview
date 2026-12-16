@@ -198,7 +198,8 @@ func (s *changeScope) expand(ctx context.Context, q *graphhistory.ChangesQuery, 
 			continue
 		}
 		hood, err := s.c.hub.reader.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
-			Root: q.Root, At: at, Up: q.Up, Down: q.Down, Relationships: q.Relationships, Links: true, Weak: q.Weak, Beyond: false, MaxNodes: 0, Allow: q.Allow,
+			Root: q.Root, At: at, Up: q.Up, Down: q.Down, Relationships: q.Relationships,
+			Links: true, Weak: q.Weak, Beyond: false, MaxNodes: 0, Allow: q.Allow, Attributes: nil,
 		})
 		if err != nil {
 			return s.c.changeError(ctx, err)
