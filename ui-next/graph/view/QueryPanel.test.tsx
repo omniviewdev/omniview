@@ -1015,6 +1015,19 @@ describe('explaining a statement and taking its result out', () => {
     return screen.findByRole('group', { name: 'Plan cost' });
   };
 
+  it('keeps a long, valid draft across reload even when a sibling value is missing', async () => {
+    const made = await inQuery();
+    write('MATCH (n) RETURN $x, $y');
+    const list = `[${'1, '.repeat(5500)}1]`;
+    fireEvent.change(screen.getByRole('textbox', { name: '$x' }), { target: { value: list } });
+    await click(screen.getByRole('button', { name: 'Run' }));
+    expect(screen.getByRole('textbox', { name: '$y' })).toHaveAttribute('aria-invalid', 'true');
+    await made.reload();
+    fireEvent.change(screen.getByRole('textbox', { name: '$y' }), { target: { value: 'null' } });
+    await click(screen.getByRole('button', { name: 'Run' }));
+    expect(made.history.calls.statement[0]?.request.params).toEqual({ x: Array.from({ length: 5501 }, () => 1), y: null });
+  });
+
   it('restores a full 16 KiB object through the tab’s real page-state limit and keeps saving after the parameter goes away', async () => {
     const made = await inQuery();
     const text = 'MATCH (n) RETURN $p';
