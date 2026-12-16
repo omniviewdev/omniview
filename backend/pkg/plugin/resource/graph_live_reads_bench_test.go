@@ -284,12 +284,16 @@ func BenchmarkGraphLiveSidebar10k(b *testing.B) {
 // metadata, even while the owner is reading. One op is one read per window;
 // the percentiles are individual read latencies, not aggregate throughput.
 func BenchmarkGraphLiveSidebarWindows10k(b *testing.B) {
-	set := newCurrentDataset(b, true)
+	set := liveTestSources(b, true)
 	const windows = 3
 	var callers [windows]liveReadPair
 	callers[0] = set.liveReadPair
 	for i := 1; i < windows; i++ {
 		callers[i] = liveReadPair{scope: invocation.NewScope(invocation.KindWindow), boundary: set.boundary, connection: set.connection}
+	}
+	listsByWindow := set.trackSidebarLists(callers[:])
+	for _, typ := range set.types {
+		set.list(b, typ, liveSidebarMembers)
 	}
 	var ready, done sync.WaitGroup
 	start := make(chan struct{})
@@ -322,13 +326,32 @@ func BenchmarkGraphLiveSidebarWindows10k(b *testing.B) {
 	done.Wait()
 	b.StopTimer()
 	lists := int(set.coldReads.Load() - before)
-	if lists != b.N*(windows-1)*liveSidebarTypes {
-		b.Fatalf("unexpected metadata calls: %d for %d rounds", lists, b.N)
+	require.Equal(b, b.N*(windows-1)*liveSidebarTypes, lists)
+	require.Zero(b, listsByWindow[0].Load())
+	for i := 1; i < windows; i++ {
+		require.EqualValues(b, b.N*liveSidebarTypes, listsByWindow[i].Load())
 	}
 	b.ReportMetric(float64(lists)/float64(b.N), "lists/op")
 	slices.Sort(samples)
 	b.ReportMetric(float64(graphBenchPercentile(samples, 0.95)), "p95-ns/read")
 	b.ReportMetric(float64(graphBenchPercentile(samples, 0.99)), "p99-ns/read")
+}
+
+// A total alone could hide an owner fetching metadata while another window
+// borrowed its open source. Attribute each list to its caller.
+func (s *currentDataset) trackSidebarLists(callers []liveReadPair) []atomic.Int64 {
+	lists := make([]atomic.Int64, len(callers))
+	s.provider.EnumerateFunc = func(ctx context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		call, _ := invocation.FromContext(ctx)
+		for i := range callers {
+			if callers[i].scope.Principal().Owner() == call.Principal().Owner() {
+				lists[i].Add(1)
+				break
+			}
+		}
+		return s.metadata(ctx, request)
+	}
+	return lists
 }
 
 func (s *currentDataset) sidebarCountsMatch(rows []graphquery.CountRow, want int) bool {

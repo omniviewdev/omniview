@@ -567,6 +567,11 @@ func (w *liveWalk) typeTarget(typ string, scope []resourcev2.ScopeEntry) (resour
 	if descriptor == nil || descriptor.DefaultRepresentation == "" && w.operation != graphquery.OperationFind {
 		return resourcev2.ReadTarget{}, resourcev2.NewError("UNSUPPORTED", "Graph population requires an explicit representation.")
 	}
+	return w.descriptorTarget(descriptor, scope)
+}
+
+func (w *liveWalk) descriptorTarget(descriptor *resourcev2.ResourceType, scope []resourcev2.ScopeEntry) (resourcev2.ReadTarget, error) {
+	typ := descriptor.Type
 	authority, bound := w.authorities[typ]
 	if !bound {
 		return resourcev2.ReadTarget{}, resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")

@@ -280,20 +280,21 @@ func (w *liveWalk) countTypes(ctx context.Context, types []string, scope []resou
 		}
 		row := &out.Counts[i]
 		row.Plugin, row.Connection, row.Type = w.pluginID, w.route.Connection, typ
-		descriptor := w.descriptor(typ)
-		if descriptor == nil {
+		catalog := w.typeCatalog(typ)
+		if len(catalog.Types) == 0 {
 			row.Reason = graphquery.CountNeverRecorded
 			continue
 		}
+		descriptor := &catalog.Types[0]
 		if descriptor.DefaultRepresentation == "" || !liveIdentity(descriptor, scope) {
 			row.Reason = graphquery.CountPending
 			continue
 		}
-		target, err := w.typeTarget(typ, scope)
+		target, err := w.descriptorTarget(descriptor, scope)
 		if err != nil {
 			return graphquery.Matches{}, err
 		}
-		if err = w.countType(ctx, descriptor, target, scope, row, &read[n], &remaining); err != nil {
+		if err = w.countType(ctx, &catalog, target, scope, row, &read[n], &remaining); err != nil {
 			return graphquery.Matches{}, err
 		}
 		n++
@@ -337,7 +338,8 @@ func (r *liveCountRead) usableLocked(sc *sourceCoordinator, s *sourceSession) bo
 	return sc.sessions[s.key] == s && r.cover.fits(s.target) && sc.coverCurrentLocked(s, r.cover)
 }
 
-func (w *liveWalk) countType(ctx context.Context, descriptor *resourcev2.ResourceType, target resourcev2.ReadTarget, scope []resourcev2.ScopeEntry, row *graphquery.CountRow, read *liveCountRead, remaining *int) error {
+func (w *liveWalk) countType(ctx context.Context, catalog *resourcev2.Catalog, target resourcev2.ReadTarget, scope []resourcev2.ScopeEntry, row *graphquery.CountRow, read *liveCountRead, remaining *int) error {
+	descriptor := &catalog.Types[0]
 	admitted, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, target))
 	if err != nil {
 		return err
@@ -370,7 +372,7 @@ func (w *liveWalk) countType(ctx context.Context, descriptor *resourcev2.Resourc
 		row.Reason = graphquery.CountPending
 		return ctx.Err()
 	}
-	count, ok, err := w.metadataCount(admitted, target)
+	count, ok, err := w.metadataCount(admitted, catalog, target)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -431,12 +433,12 @@ func (r *liveCountRead) countLocked(ctx context.Context, localScope string, rema
 
 // A cold sidebar asks for cardinality, not enumeration. Request the smallest native page once;
 // neither follow a cursor nor confuse the length of a partial page or an estimate with an exact count.
-func (w *liveWalk) metadataCount(ctx context.Context, target resourcev2.ReadTarget) (uint64, bool, error) {
+func (w *liveWalk) metadataCount(ctx context.Context, catalog *resourcev2.Catalog, target resourcev2.ReadTarget) (uint64, bool, error) {
 	request := resourcev2.EnumerateRequest{Target: target, PageSize: 1, Cursor: nil}
 	if err := resourcev2.ValidateEnumerateRequest(request); err != nil {
 		return 0, false, err
 	}
-	descriptor, err := resourcev2.AdmitCatalogOperation(w.typeCatalog(target.Type), request)
+	descriptor, err := resourcev2.AdmitCatalogOperation(*catalog, request)
 	if err != nil {
 		return 0, false, err
 	}
