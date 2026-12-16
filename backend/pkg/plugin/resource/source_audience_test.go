@@ -215,8 +215,8 @@ func TestTwentyPanelsOnEightBindingsOpenEightUpstreams(t *testing.T) {
 		opens, _ := rig.provider.drain()
 		require.Len(t, opens, 8, "twenty panels on eight distinct bindings are eight plugin watches")
 		require.Equal(t, 8, rig.sessions())
-		for _, view := range views {
-			require.NoError(t, rig.ctrl.closeView(windows[slices.Index(views, view)%4], "p1", view.ViewID))
+		for panel, view := range views {
+			require.NoError(t, rig.ctrl.closeView(windows[panel%4], "p1", view.ViewID))
 		}
 		synctest.Wait()
 		require.Zero(t, rig.sessions(), "the last reader of each binding closes it")

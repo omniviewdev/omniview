@@ -43,6 +43,9 @@ type sourceSession struct {
 	key, pluginID string
 	// audience is whom the session is shared with: the key of the session holds it, and every owner that reads the session is of it.
 	audience access.Audience
+	// viewKey fixes the binding across acquisition and recovery. Object bindings also select one exact reference within the admitted collection.
+	viewKey viewdata.Key
+	object  *sourceObject
 	// principal is the principal the session runs under: its own, issued when the first reader opened the session, with no window. ctx carries it, so that no call
 	// of the session runs as a reader, whose principal ends when its window does. A reader's principal is checked at its own attach and nowhere else.
 	principal invocation.Principal
@@ -168,6 +171,7 @@ func (s *sourceSession) retireMembersLocked() {
 	s.memberBytes = 0
 	s.hasSnapshot = false
 	s.warm.Store(false)
+	s.confirmed.Store(0)
 	s.admission = nil
 	s.admissionContext = nil
 	s.status.Coverage = nil
@@ -257,6 +261,7 @@ func (s *sourceSession) startLocked() {
 }
 
 func (s *sourceSession) retireAttemptLocked() {
+	s.readAt = time.Time{}
 	if s.generationCancel != nil {
 		s.generationCancel()
 	}
@@ -751,7 +756,6 @@ func (s *sourceSession) refreshBoundLocked(ctx context.Context) error {
 
 func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) error {
 	c := s.coordinator.ctrl
-	s.readAt = s.coordinator.now()
 	s.attempts = nil
 	s.autoReopening = false
 	s.retireAttemptLocked()
@@ -775,6 +779,7 @@ func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) error {
 	if _, err := c.catalogStateLocked(s.ctx, s.pluginID, admission, expected); err != nil {
 		return err
 	}
+	s.readAt = s.coordinator.now()
 	s.openAttemptLocked(refresh)
 	return nil
 }
@@ -978,6 +983,9 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 		provenance.release()
 		return err
 	}
+	if s.object != nil {
+		exhausted = s.selectObjectSnapshotLocked(exhausted)
+	}
 	previous := s.provenance
 	defer previous.release()
 	s.advanceReadLocked()
@@ -1143,6 +1151,9 @@ func (s *sourceSession) sourceRemovalApplies(touched map[string]*sourceMember, k
 		}
 	}
 	if prior == nil {
+		if !seen && s.object != nil && s.object.replacement != nil {
+			return sameIncarnation(incarnation, s.object.replacement), nil
+		}
 		return true, nil
 	}
 	if prior.header == nil {
@@ -1216,6 +1227,12 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		defer func() { s.memberLedger.releaseMembers(unassigned, unassignedItems) }()
 		stagingLimit := s.memberLedger.populationItemLimit()
 		for i, o := range frame.Snapshot.Observations {
+			if err = s.validateFrameObservation(frameContext, o); err != nil {
+				return true, err
+			}
+			if s.object != nil && o.Record.Reference.Address.ID != s.object.id {
+				continue
+			}
 			member, key, err := makeSourceMember(o, costs[i])
 			if err != nil {
 				return true, err
@@ -1225,8 +1242,8 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			if !exists && len(s.staging) >= stagingLimit {
 				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source snapshot exceeds host limits.")
 			}
-			if err := s.validateFrameObservation(frameContext, o); err != nil {
-				return true, err
+			if s.object != nil && key != s.object.key {
+				continue
 			}
 			member.admission = s.memberAdmission()
 			member.header.memberRevision = receipt
@@ -1291,6 +1308,9 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			var key string
 			var next *sourceMember
 			if change.Observation != nil {
+				if s.object != nil && change.Observation.Record.Reference.Address.ID != s.object.id {
+					continue
+				}
 				member, k, err := makeSourceMember(*change.Observation, costs[i])
 				if err != nil {
 					return true, err
@@ -1306,6 +1326,9 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				}
 				key = k
 			} else {
+				continue
+			}
+			if s.object != nil && key != s.object.key {
 				continue
 			}
 			if change.Reference != nil && change.Reference.Incarnation != nil {
@@ -1416,6 +1439,9 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 			return true, err
 		}
+		if s.object != nil {
+			nextBytes -= s.object.selectChanges(touched)
+		}
 		readPublishing := provenance != previous
 		if readPublishing {
 			s.advanceReadLocked()
@@ -1476,7 +1502,9 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			s.notifyReadLocked()
 		}
 		s.emitStateLocked()
-		s.deliverChangesLocked(upserts, removes)
+		if s.object == nil || len(touched) != 0 || provenance != previous {
+			s.deliverChangesLocked(upserts, removes)
+		}
 	case frame.Reset != nil:
 		s.resetLocked("Source continuity lost.")
 		return true, nil

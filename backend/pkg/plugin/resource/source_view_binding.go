@@ -28,8 +28,7 @@ func (*ViewArm) Sources() []viewdata.Source {
 	return []viewdata.Source{viewdata.SourceResources, viewdata.SourceObject}
 }
 
-// Open opens a view of a resources or an object binding. The binding names a plugin, a connection and a type, and no provider or authority: the arm resolves the target the
-// way ResolveTarget does for a page, so a binding is never stale against the catalog of its route, and opens the view the coordinator keeps for that target.
+// Open resolves a resources or object binding and checks the reader's expected target before opening a view.
 func (a *ViewArm) Open(ctx context.Context, binding viewdata.Binding, reader viewdata.Reader) (viewdata.Opened, error) {
 	switch b := binding.(type) {
 	case viewdata.ResourcesBinding:
@@ -57,10 +56,7 @@ func (a *ViewArm) openResources(ctx context.Context, b viewdata.ResourcesBinding
 	return a.open(ctx, b.Plugin, b, resolved, string(b.Updates), reader)
 }
 
-// openObject opens the view of one object: the source session of the collection that holds that one object, read with the object's identity as its scope. The scope is what the
-// catalog lets the arm say of one object and no more: every query dimension that is also an identity dimension of the type is the value the reference has for it, and the one query
-// dimension that no identity dimension names (a name, in a catalog that selects by name) is the reference's id. A type that declares no such dimension is read through the
-// collection its identity dimensions give, and the reader takes the object from it. The reference's incarnation, if it names one, is the reader's to check against the record.
+// openObject admits the entire collection needed to find the reference. A selection-only dimension is unrestricted: an opaque id never implies a selection.
 func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, reader viewdata.Reader) (viewdata.Opened, error) {
 	if b.Subject.Part != nil {
 		return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "Binding field \"subject.part\" names a part of a resource, which the host does not read yet.")
@@ -78,54 +74,92 @@ func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, read
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
-	if address.Provider != resolved.Target.Provider {
-		return viewdata.Opened{}, resourcev2.NewError("INVALID_REQUEST", "Reference provider is not bound to this route.")
-	}
-	if address.Authority != resolved.Target.Authority {
-		return viewdata.Opened{}, resourcev2.NewError("RESET_REQUIRED", "Reference authority is not current for this route.")
-	}
 	return a.open(ctx, b.Plugin, b, resolved, string(viewdata.UpdatesIfSupported), reader)
 }
 
 // objectScope is the query scope of the collection that holds the object that address names, as the type's declared dimensions say it.
 func objectScope(catalog resourcev2.Catalog, address resourcev2.ResourceAddress) (resourcev2.QueryScope, error) {
 	for i := range catalog.Types {
-		descriptor := &catalog.Types[i]
-		if descriptor.Type != address.Type {
-			continue
+		if catalog.Types[i].Type == address.Type {
+			return resourcev2.ScopeForAddress(address, catalog.Types[i])
 		}
-		if err := resourcev2.ValidateAddress(address, descriptor.IdentityDimensions); err != nil {
-			return nil, err
-		}
-		identity := make(map[string]string, len(address.Scope))
-		for _, entry := range address.Scope {
-			identity[entry.Dimension] = entry.Value
-		}
-		scope := make(resourcev2.QueryScope, 0, len(descriptor.QueryDimensions))
-		var selecting []string
-		for _, dimension := range descriptor.QueryDimensions {
-			value, named := identity[dimension.Name]
-			if !named {
-				selecting = append(selecting, dimension.Name)
-				continue
-			}
-			scope = append(scope, oneOf(dimension.Name, value))
-		}
-		if len(selecting) == 1 {
-			scope = append(scope, oneOf(selecting[0], address.ID))
-		}
-		return scope, nil
 	}
 	return nil, resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
 }
 
-func oneOf(dimension, value string) resourcev2.ScopeConstraint {
-	values := []string{value}
-	return resourcev2.ScopeConstraint{Dimension: dimension, Match: resourcev2.ScopeOneOf, Values: &values}
+// An object session admits the collection but retains only the requested
+// address and incarnation. Its phase is committed with its membership under
+// the session lock, never inferred later from the number of delivered rows.
+type sourceObject struct {
+	key, id     string
+	incarnation *string
+	replacement *string
+	phase       viewdata.Phase
+}
+
+func (o *sourceObject) observe(header *sourceMemberHeader, exhausted bool) bool {
+	o.replacement = nil
+	switch {
+	case header == nil && exhausted:
+		o.phase = viewdata.PhaseNotFound
+	case header == nil || o.incarnation != nil && header.reference.Incarnation == nil:
+		o.phase = viewdata.PhaseUnavailable
+	case o.incarnation != nil && !sameIncarnation(o.incarnation, header.reference.Incarnation):
+		o.phase = viewdata.PhaseReplaced
+		// Keep only the token so a delayed deletion of the old incarnation
+		// cannot invalidate proof that a different object is present.
+		o.replacement = header.reference.Incarnation
+	default:
+		o.phase = viewdata.PhaseReady
+		return true
+	}
+	return false
+}
+
+// Filter after validating the transaction, before publishing any member,
+// observation, count or receipt. A replacement also removes a former match.
+func (s *sourceSession) selectObjectSnapshotLocked(exhausted bool) bool {
+	o := s.object
+	member := s.staging[o.key]
+	if !o.observe(member.header, exhausted) && member.header != nil {
+		delete(s.staging, o.key)
+		s.stagingBytes -= member.size
+		member.release()
+	}
+	// Seeing the address retires its stale evidence even when the provider
+	// did not exhaust the entire collection.
+	return exhausted || member.header != nil
+}
+
+func (o *sourceObject) selectChanges(touched map[string]*sourceMember) int {
+	next, changed := touched[o.key]
+	if !changed {
+		return 0
+	}
+	if next == nil {
+		o.observe(nil, true)
+	} else if !o.observe(next.header, true) {
+		touched[o.key] = nil
+		return next.size
+	}
+	return 0
 }
 
 // open opens the coordinator's view of the resolved target. The label of the records is the reader's own when it gave one, and the one the resolution made otherwise.
 func (a *ViewArm) open(ctx context.Context, pluginID string, binding viewdata.Binding, resolved ResolvedTarget, updates string, reader viewdata.Reader) (viewdata.Opened, error) {
+	if reader.ExpectedProvider != nil && *reader.ExpectedProvider != resolved.Target.Provider ||
+		reader.ExpectedAuthority != nil && *reader.ExpectedAuthority != resolved.Target.Authority {
+		return viewdata.Opened{}, resourcev2.NewError("RESET_REQUIRED", "The resolved target is no longer current for this route.")
+	}
+	if object, ok := binding.(viewdata.ObjectBinding); ok {
+		address := object.Subject.Reference.Address
+		if address.Provider != resolved.Target.Provider {
+			return viewdata.Opened{}, resourcev2.NewError("INVALID_REQUEST", "Reference provider is not bound to this route.")
+		}
+		if address.Authority != resolved.Target.Authority {
+			return viewdata.Opened{}, resourcev2.NewError("RESET_REQUIRED", "Reference authority is not current for this route.")
+		}
+	}
 	label := reader.TargetID
 	if label == "" {
 		label = resolved.TargetID

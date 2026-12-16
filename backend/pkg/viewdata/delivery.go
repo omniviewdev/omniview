@@ -195,9 +195,9 @@ func (d *Delivery) Stats() Stats {
 func (d *Delivery) Add(given Item) {
 	item := pendingViewEvent{
 		view: given.View, upstream: nil, revision: given.Revision, event: given.Event, bytes: given.Bytes,
-		retained: given.retainedControl(), immediate: given.Immediate, offered: 0, done: given.Done,
+		data: given.Event.carriesData(), retained: given.retainedControl(), immediate: given.Immediate, offered: 0, done: given.Done,
 	}
-	if item.hasRows() {
+	if item.data {
 		item.upstream = item.view.Admitter()
 	}
 	if item.done == nil {
@@ -365,7 +365,7 @@ func (d *Delivery) Pull(owner string, viewIDs []string, since map[string]string)
 }
 
 func (item *pendingViewEvent) needsAdmission(requested map[string]string) bool {
-	if !item.hasRows() {
+	if !item.data {
 		return false
 	}
 	v := item.view
@@ -416,7 +416,7 @@ func (q *windowQueue) readmitLocked(batch []pendingViewEvent, requested map[stri
 	return q.discardLocked(batch, func(item *pendingViewEvent) bool {
 		allowed, checked := answers[item.upstream]
 		// Only an unrequested page item can wait for a later admission.
-		return !item.deliveryCurrent(page) || item.hasRows() && !allowed && (!page || checked)
+		return !item.deliveryCurrent(page) || item.data && !allowed && (!page || checked)
 	})
 }
 
@@ -577,7 +577,8 @@ func (d *Delivery) Timers() int {
 // pendingViewEvent keeps the ticket's recipient and the delivery it admitted.
 type pendingViewEvent struct {
 	view     View
-	upstream Admitter // The admission key and authority for these rows, pinned at Add.
+	upstream Admitter // The admission key and authority for the data, pinned at Add.
+	data     bool     // Includes counts and coverage in a status without rows.
 	revision uint64
 	event    Event
 	bytes    int
@@ -585,10 +586,6 @@ type pendingViewEvent struct {
 	retained, immediate bool
 	offered             uint64 // A page reply awaiting acknowledgment; zero until first offered.
 	done                func() // Releases member handles and ledger charges, never calls back into delivery.
-}
-
-func (item *pendingViewEvent) hasRows() bool {
-	return item.event.HasRows()
 }
 
 // wanted says that the view of the event is open and the event is of its current delivery: the view still wants the window told it. A control that outlives its view (the reset that

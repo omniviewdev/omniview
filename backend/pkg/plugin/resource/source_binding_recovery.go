@@ -70,6 +70,9 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	if err == nil {
 		var authority AuthorityResolution
 		authority, err = sc.ctrl.resolveAuthority(ctx, s.pluginID, target.Route, catalog, admission, target.Type)
+		if err == nil && s.object != nil && (target.Provider != catalog.Provider || target.Authority != authority.Authority) {
+			err = resourcev2.NewError("RESET_REQUIRED", "The object reference no longer belongs to this route.")
+		}
 		if err == nil {
 			target.Provider = catalog.Provider
 			target.Authority = authority.Authority
@@ -145,7 +148,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	}
 	if err == nil {
 		nextBinding, _ := nextCtx.Value(sourceBindingKey{}).(sourceBinding)
-		key := boundSourceKey(s.pluginID, s.audience, target, nextMode, nextBinding)
+		key := boundSourceKey(s.pluginID, s.audience, target, nextMode, nextBinding, s.viewKey)
 		if existing := sc.sessions[key]; existing != nil && existing != s {
 			err = resourcev2.NewError("RESET_REQUIRED", "A source session already exists for the new binding.")
 		} else {

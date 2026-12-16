@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -227,12 +228,12 @@ func oneOfScope(dimension string, values ...string) resourcev2.ScopeConstraint {
 }
 
 func TestTheObjectArmReadsTheCollectionThatHoldsTheOneObject(t *testing.T) {
-	t.Run("a catalog that selects by name reads the object by it", func(t *testing.T) {
+	t.Run("a selection-only name dimension cannot be inferred from an opaque id", func(t *testing.T) {
 		ctrl, provider, target := widgetsFixture(t, "team", "name")
 		_, ctx := windowScope(t, ctrl)
 		_, err := ctrl.ViewArm().Open(ctx, widgetBinding(target), viewdata.Reader{})
 		require.NoError(t, err)
-		require.Equal(t, resourcev2.QueryScope{oneOfScope("team", "blue"), oneOfScope("name", "w1")}, sourceNextOpen(t, provider).request.Target.Scope)
+		require.Equal(t, resourcev2.QueryScope{oneOfScope("team", "blue"), {Dimension: "name", Match: resourcev2.ScopeAny}}, sourceNextOpen(t, provider).request.Target.Scope)
 	})
 	t.Run("a catalog that does not is read through the collection its identity gives", func(t *testing.T) {
 		ctrl, provider, target := widgetsFixture(t, "team")
@@ -240,6 +241,201 @@ func TestTheObjectArmReadsTheCollectionThatHoldsTheOneObject(t *testing.T) {
 		_, err := ctrl.ViewArm().Open(ctx, widgetBinding(target), viewdata.Reader{})
 		require.NoError(t, err)
 		require.Equal(t, resourcev2.QueryScope{oneOfScope("team", "blue")}, sourceNextOpen(t, provider).request.Target.Scope)
+	})
+}
+
+func TestObjectBindingAdmitsWholeSelectionOnlyScope(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider, target := widgetsFixture(t, "region")
+		reader, ctx := windowScope(t, ctrl)
+		_, other := windowScope(t, ctrl)
+		want := resourcev2.QueryScope{{Dimension: "region", Match: resourcev2.ScopeAny}}
+		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, at invocation.Target) error {
+			if p.Owner() == reader.Principal().Owner() && operation == viewdata.OperationOpen && at.Scope["query-scope"] == encodeInvocationQueryScope(want) {
+				return errReaderRefused
+			}
+			return nil
+		}))
+		arm, binding := ctrl.ViewArm(), widgetBinding(target)
+		_, err := arm.Open(other, binding, viewdata.Reader{})
+		require.NoError(t, err)
+		require.Equal(t, want, sourceNextOpen(t, provider).request.Target.Scope)
+		_, err = arm.Open(ctx, binding, viewdata.Reader{})
+		requireCode(t, "FORBIDDEN", err)
+	})
+}
+
+func objectBindingOf(target ResolvedTarget, id, incarnation string) viewdata.ObjectBinding {
+	ref := sourceTestRecord(target.Target, id, incarnation).Reference
+	return viewdata.ObjectBinding{
+		Plugin: "p1", Representation: target.Target.Representation,
+		Subject: resourcev2.Subject{Route: target.Target.Route, Reference: &ref},
+	}
+}
+
+func TestObjectBindingKeysSurviveSourceRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		_, ctx := rig.window(t)
+		arm := rig.ctrl.ViewArm()
+		bindings := []viewdata.Binding{
+			objectBindingOf(rig.target, "a", "first"), objectBindingOf(rig.target, "b", "first"),
+			objectBindingOf(rig.target, "a", "second"), resourcesBindingOf(rig.target),
+		}
+		var sessions []*sourceSession
+		for _, binding := range bindings {
+			view, err := arm.Open(ctx, binding, viewdata.Reader{})
+			require.NoError(t, err)
+			sessions = append(sessions, rig.sessionOf(view))
+		}
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, len(bindings), "different object ids, incarnations and the collection are different bindings even with the same target")
+
+		// Move just the route epoch. The same bindings remain valid and must rekey independently.
+		connection := rig.target.Target.Route.Connection
+		rig.ctrl.pluginsMu.Lock()
+		generation := rig.ctrl.plugins["p1"]
+		if generation.sourceEpoch == nil {
+			generation.sourceEpoch = make(map[string]uint64)
+		}
+		generation.sourceEpoch[connection]++
+		epoch := generation.sourceEpoch[connection]
+		rig.ctrl.pluginsMu.Unlock()
+		rig.ctrl.sources.recoverBinding("p1", connection, generation, epoch)
+		synctest.Wait()
+		opens, _ = rig.provider.drain()
+		require.Len(t, opens, len(bindings))
+		_, other := rig.window(t)
+		for i, binding := range bindings {
+			view, err := arm.Open(other, binding, viewdata.Reader{})
+			require.NoError(t, err)
+			require.Same(t, sessions[i], rig.sessionOf(view))
+		}
+		synctest.Wait()
+		opens, _ = rig.provider.drain()
+		require.Empty(t, opens)
+	})
+}
+
+func lastBindingEvent(t *testing.T, rig *audienceRig, view viewdata.Opened) viewdata.Event {
+	t.Helper()
+	synctest.Wait()
+	events := rig.events.EventsWithKey(view.ViewID)
+	require.NotEmpty(t, events)
+	event := requireSourceViewEvent(t, events[len(events)-1])
+	require.NotNil(t, event.State)
+	return event
+}
+
+func TestObjectBindingFollowsOnlyItsReferenceThroughDeleteAndRecreate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		_, ctx := rig.window(t)
+		arm := rig.ctrl.ViewArm()
+		opened, err := arm.Open(ctx, objectBindingOf(rig.target, "a", "first"), viewdata.Reader{})
+		require.NoError(t, err)
+		require.NoError(t, arm.Sync(ctx, opened.ViewID))
+		open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		first := coverageObservation(open.request.Target, "a", "first", "1")
+		other := coverageObservation(open.request.Target, "b", "first", "1")
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{first, other}}})
+		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		end := lastBindingEvent(t, rig, opened)
+		require.Equal(t, viewdata.PhaseReady, end.State.Phase)
+		requireCoverageRows(t, rig.events, opened, end, "a")
+
+		upserted(open, other)
+		upserted(open, coverageObservation(open.request.Target, "a", "first", "2"))
+		change := lastBindingEvent(t, rig, opened)
+		require.Len(t, change.Upserts, 1)
+		require.Equal(t, first.Record.Reference, change.Upserts[0].Record.Reference)
+		sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{
+			{Kind: resourcev2.SourceChangeRemove, Reference: &first.Record.Reference},
+		}}})
+		gone := lastBindingEvent(t, rig, opened)
+		require.Equal(t, viewdata.PhaseNotFound, gone.State.Phase)
+		require.Empty(t, rig.rows(t, opened))
+
+		upserted(open, coverageObservation(open.request.Target, "a", "second", "3"))
+		require.Equal(t, viewdata.PhaseReplaced, lastBindingEvent(t, rig, opened).State.Phase)
+		require.NoError(t, arm.Sync(ctx, opened.ViewID))
+		replaced := lastBindingEvent(t, rig, opened)
+		require.Equal(t, viewdata.PhaseReplaced, replaced.State.Phase)
+		requireCoverageRows(t, rig.events, opened, replaced)
+		require.Equal(t, []string{"a", "a"}, rig.delivered(t, opened), "neither a sibling nor the new incarnation reached the reader")
+
+		// A delayed removal of the old incarnation must not erase the proof
+		// that a replacement currently owns this address.
+		sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{
+			{Kind: resourcev2.SourceChangeRemove, Reference: &first.Record.Reference},
+		}}})
+		require.Equal(t, viewdata.PhaseReplaced, lastBindingEvent(t, rig, opened).State.Phase)
+		current := coverageObservation(open.request.Target, "a", "second", "3")
+		sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{
+			{Kind: resourcev2.SourceChangeRemove, Reference: &current.Record.Reference},
+		}}})
+		require.Equal(t, viewdata.PhaseNotFound, lastBindingEvent(t, rig, opened).State.Phase)
+	})
+}
+
+func TestObjectBindingSnapshotDistinguishesReplacementFromUnprovenAbsence(t *testing.T) {
+	for _, tc := range []struct {
+		name, enumeration, requested, observed string
+		want                                   viewdata.Phase
+	}{
+		{"wrong incarnation", resourcev2.EnumerationExhausted, "old", "new", viewdata.PhaseReplaced},
+		{"partial with a replacement", resourcev2.EnumerationPartial, "old", "new", viewdata.PhaseReplaced},
+		{"unconfirmed incarnation", resourcev2.EnumerationExhausted, "old", "", viewdata.PhaseUnavailable},
+		{"unpinned identity", resourcev2.EnumerationExhausted, "", "new", viewdata.PhaseReady},
+		{"missing", resourcev2.EnumerationExhausted, "old", "absent", viewdata.PhaseNotFound},
+		{"incomplete", resourcev2.EnumerationPartial, "old", "absent", viewdata.PhaseUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newAudienceRig(t, nil)
+				_, ctx := rig.window(t)
+				arm := rig.ctrl.ViewArm()
+				opened, err := arm.Open(ctx, objectBindingOf(rig.target, "a", tc.requested), viewdata.Reader{})
+				require.NoError(t, err)
+				require.NoError(t, arm.Sync(ctx, opened.ViewID))
+				open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+				if tc.observed != "absent" {
+					record := coverageObservation(open.request.Target, "a", tc.observed, "1")
+					sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{record}}})
+				}
+				sourceSend(open.stream, sourceBoundary(tc.enumeration))
+				end := lastBindingEvent(t, rig, opened)
+				require.Equal(t, tc.want, end.State.Phase)
+				if tc.want == viewdata.PhaseReady {
+					requireCoverageRows(t, rig.events, opened, end, "a")
+				} else {
+					require.Empty(t, rig.delivered(t, opened))
+				}
+			})
+		})
+	}
+}
+
+func TestViewFailedReplacementDoesNotReportRetiredConfirmation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		catalog := newBumpableCatalog(t)
+		rig := newAudienceRig(t, catalog.get)
+		_, ctx := rig.window(t)
+		arm := rig.ctrl.ViewArm()
+		opened, err := arm.Open(ctx, resourcesBindingOf(rig.target), viewdata.Reader{})
+		require.NoError(t, err)
+		require.NoError(t, arm.Sync(ctx, opened.ViewID))
+		snapshot(sourceNextOpen(t, rig.provider.scriptedSourceProvider), "old")
+		require.False(t, lastBindingEvent(t, rig, opened).State.AsOf.IsZero())
+		catalog.rebind(t, rig)
+		replacement := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		require.NotEqual(t, rig.target.Target.Authority, replacement.request.Target.Authority)
+		sourceSend(replacement.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "UNAVAILABLE", Message: "unreachable"}})
+		failed := lastBindingEvent(t, rig, opened)
+		require.Equal(t, viewdata.PhaseUnavailable, failed.State.Phase)
+		require.True(t, failed.State.AsOf.IsZero())
+		require.Empty(t, rig.rows(t, opened))
 	})
 }
 
@@ -260,6 +456,13 @@ func TestTheArmRefusesWhatItCannotReadAsTheFormatSaysAndAStaleAddress(t *testing
 	stale.Subject.Reference = &resourcev2.ResourceReference{Address: address}
 	_, err = arm.Open(ctx, stale, viewdata.Reader{})
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
+
+	previous := widgetBinding(target)
+	previous.Subject.Reference.Address.Provider = "prior-provider"
+	_, err = arm.Open(ctx, previous, viewdata.Reader{ExpectedProvider: &previous.Subject.Reference.Address.Provider})
+	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
+	_, err = arm.Open(ctx, previous, viewdata.Reader{})
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 
 	early := resourcesBindingOf(target)
 	early.First = viewdata.FirstPage

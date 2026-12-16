@@ -2,6 +2,7 @@ package viewdata
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -36,6 +37,8 @@ type Opened struct {
 	Mode string `json:"mode"`
 	// PullCursor is private to the opener. It is the right to read the view's events from a page of a browser, which the host cannot address, and it is never part of an event.
 	PullCursor string `json:"pullCursor"`
+	// Target is the resource target resolved by the host for this view.
+	Target resourcev2.ReadTarget `json:"target"`
 }
 
 // OpenRequest is what a window asks to open.
@@ -47,6 +50,9 @@ type OpenRequest struct {
 	// TargetID is the label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with the one of its target:
 	// the runtime's useResources does. Empty lets the host make one. The label moves from each record to the view with the record's envelope, and this member goes with it.
 	TargetID string `json:"targetId,omitempty"`
+	// ExpectedProvider and ExpectedAuthority pin a previously resolved target. A mismatch requires the page to resolve it again.
+	ExpectedProvider  *string `json:"expectedProvider,omitempty"`
+	ExpectedAuthority *string `json:"expectedAuthority,omitempty"`
 }
 
 // Reader is what one reader of a binding chooses for itself and the key of the binding leaves out. The arm that opens the view keeps it with the view.
@@ -55,6 +61,9 @@ type Reader struct {
 	Projection Projection
 	// TargetID is the label the records of the view carry. Empty lets the arm make one.
 	TargetID string
+	// The optional preconditions of a reader that already resolved its target.
+	ExpectedProvider  *string
+	ExpectedAuthority *string
 }
 
 // Arm is one arm of the data plane: the owner that answers the bindings of the sources it serves, and keeps the views of its readers. The service decodes a binding, finds the arm
@@ -86,23 +95,30 @@ type Puller interface {
 // The window is the one the call came from: the realm issues the principal that every arm admits, and a view belongs to the window that opened it and to no other. A page of a
 // browser (server mode) reads its own events by pulling, as an authenticated window only.
 type ViewDataService struct {
-	realm   invocation.ContextScope
 	windows invocation.AuthenticatedWindows
 	puller  Puller
 	arms    []Arm
 }
 
-// NewViewDataService makes the service over the arms of the data plane. realm issues the principal of each call, windows says which pages are authenticated windows, and puller is
-// where a page's pull is answered.
-func NewViewDataService(realm invocation.ContextScope, windows invocation.AuthenticatedWindows, puller Puller, arms ...Arm) *ViewDataService {
-	return &ViewDataService{realm: realm, windows: windows, puller: puller, arms: slices.Clone(arms)}
+// NewViewDataService makes the service over the arms of the data plane. Every call must come from an authenticated window.
+func NewViewDataService(windows invocation.AuthenticatedWindows, puller Puller, arms ...Arm) *ViewDataService {
+	return &ViewDataService{windows: windows, puller: puller, arms: slices.Clone(arms)}
 }
 
-func (s *ViewDataService) realmContext(ctx context.Context) context.Context {
-	if s.realm == nil {
-		return ctx
+// Authenticate before decoding a request or looking up a view, even when no arm holds it.
+func (s *ViewDataService) windowContext(ctx context.Context) (context.Context, error) {
+	if s.windows.WindowRealm != nil {
+		_, scope, err := s.windows.AdmitCaller(ctx)
+		switch {
+		case err == nil:
+			return scope.Context(ctx), nil
+		case errors.Is(err, invocation.ErrWindowLimit):
+			return nil, err
+		case errors.Is(err, invocation.ErrBrowserWindowPending):
+			return nil, apperror.ForResource(resourcev2.NewError("UNAVAILABLE", "The browser window is reconnecting."), "")
+		}
 	}
-	return s.realm.Context(ctx)
+	return nil, apperror.ForResource(resourcev2.NewError(codeForbidden, "Source views require an authenticated window."), "")
 }
 
 // armOf is the arm that serves the source, or nil when none does.
@@ -119,6 +135,10 @@ func (s *ViewDataService) armOf(source Source) Arm {
 // INVALID_REQUEST naming the field, and a source that no arm serves (or that the format only reserves) is refused as UNSUPPORTED. A projection that names fields for a source that
 // delivers no records is refused too.
 func (s *ViewDataService) Open(ctx context.Context, request OpenRequest) (Opened, error) {
+	ctx, err := s.windowContext(ctx)
+	if err != nil {
+		return Opened{}, err
+	}
 	binding, err := Decode([]byte(request.Binding))
 	if err != nil {
 		return Opened{}, err
@@ -136,29 +156,35 @@ func (s *ViewDataService) Open(ctx context.Context, request OpenRequest) (Opened
 	if arm == nil {
 		return Opened{}, refuseUnsupported(memberSource, "has no arm that reads it yet")
 	}
-	return arm.Open(s.realmContext(ctx), binding, Reader{Projection: projection, TargetID: request.TargetID})
+	return arm.Open(ctx, binding, Reader{
+		Projection: projection, TargetID: request.TargetID,
+		ExpectedProvider: request.ExpectedProvider, ExpectedAuthority: request.ExpectedAuthority,
+	})
 }
 
 // Sync tells the window the snapshot of one of its views again. It is how a view that is new, that lost the sequence of its events or that was reset is made whole.
 func (s *ViewDataService) Sync(ctx context.Context, id string) error {
-	return s.ownerOf(s.realmContext(ctx), func(ctx context.Context, arm Arm) error { return arm.Sync(ctx, id) })
+	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Sync(ctx, id) })
 }
 
 // Refresh reads the upstream of one of the window's views again. Every reader of the upstream is told the new snapshot: one read serves them all.
 func (s *ViewDataService) Refresh(ctx context.Context, id string) error {
-	return s.ownerOf(s.realmContext(ctx), func(ctx context.Context, arm Arm) error { return arm.Refresh(ctx, id) })
+	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Refresh(ctx, id) })
 }
 
 // Visible tells the host that the panel of one of the window's views is shown or hidden.
 func (s *ViewDataService) Visible(ctx context.Context, id string, visible bool) error {
-	return s.ownerOf(s.realmContext(ctx), func(ctx context.Context, arm Arm) error { return arm.Visible(ctx, id, visible) })
+	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Visible(ctx, id, visible) })
 }
 
 // Close closes one of the window's views. An id that is none, or another window's, is no error and no effect.
 func (s *ViewDataService) Close(ctx context.Context, id string) error {
-	ctx = s.realmContext(ctx)
+	ctx, err := s.windowContext(ctx)
+	if err != nil {
+		return err
+	}
 	for _, arm := range s.arms {
-		if err := arm.Close(ctx, id); err != nil {
+		if err = arm.Close(ctx, id); err != nil {
 			return err
 		}
 	}
@@ -168,16 +194,21 @@ func (s *ViewDataService) Close(ctx context.Context, id string) error {
 // Pull is how a page of a browser, which the host cannot address, reads the events of its own views: it names its views and the private cursor of each, and is answered with its own
 // events and no other's ([Delivery.Pull] says how the cursors work). Only an authenticated window may pull.
 func (s *ViewDataService) Pull(ctx context.Context, ids []string, since map[string]string) (Batch, error) {
-	if s.windows.WindowRealm == nil {
-		return Batch{}, apperror.ForResource(resourcev2.NewError(codeForbidden, "Source view events require an authenticated window."), "")
+	ctx, err := s.windowContext(ctx)
+	if err != nil {
+		return Batch{}, err
 	}
-	return s.puller.Pull(s.windows.Context(ctx), ids, since)
+	return s.puller.Pull(ctx, ids, since)
 }
 
 // ownerOf asks each arm in turn to do what it is asked for a view, until one does not say that the view is not its own. A view that no arm holds is not found.
 func (s *ViewDataService) ownerOf(ctx context.Context, call func(context.Context, Arm) error) error {
+	ctx, err := s.windowContext(ctx)
+	if err != nil {
+		return err
+	}
 	for _, arm := range s.arms {
-		if err := call(ctx, arm); resourcev2.ErrorCode(err) != codeNotFound {
+		if err = call(ctx, arm); resourcev2.ErrorCode(err) != codeNotFound {
 			return err
 		}
 	}

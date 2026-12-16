@@ -77,9 +77,16 @@ type readerTicket struct {
 
 func (t readerTicket) admits(owner string) bool { return t.admitted.has(owner) }
 
+// A delivery asks only about its recipient. Publication also asks about the
+// opening interest, which does not hold a view yet. A frame needs neither.
+type readerSelection struct {
+	recipient string
+	pending   *sourceInterest
+}
+
 // askReaders asks the host about the owners that read the session, each by its own principal, for the operation of opening the source on the target. A frame that gives
 // no rows asks nothing. It holds no lock.
-func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, recipient string) readerTicket {
+func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, selection readerSelection) readerTicket {
 	owners := s.owners.Load()
 	ticket := readerTicket{stamp: stamp, owners: owners, admitted: nil, search: nil, refused: nil}
 	if owners == nil || !rows {
@@ -89,24 +96,17 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, rec
 	at := readTarget(s.pluginID, stamp.target)
 	ask := func(owner string, held sourceOwner) {
 		given := held.views > 0 || held.demands > 0
+		if pending := selection.pending; pending != nil && owner == pending.owner {
+			given, held.ctx = true, pending.ctx
+		}
 		observes := searchable && held.window
 		if !given && !observes {
 			return
 		}
 		_, err := c.boundary.Admit(context.WithoutCancel(held.ctx), observedWatchOperation, at)
-		switch {
-		case err != nil && given:
-			ticket.refused = append(ticket.refused, owner)
-		case err == nil:
-			if given {
-				ticket.admitted.add(owner)
-			}
-			if observes {
-				ticket.search.add(owner)
-			}
-		}
+		ticket.record(owner, given, observes, err)
 	}
-	if recipient != "" {
+	if recipient := selection.recipient; recipient != "" {
 		ask(recipient, (*owners)[recipient])
 	} else {
 		for owner, held := range *owners {
@@ -116,11 +116,26 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, rec
 	return ticket
 }
 
+func (t *readerTicket) record(owner string, given, observes bool, err error) {
+	if err != nil {
+		if given {
+			t.refused = append(t.refused, owner)
+		}
+		return
+	}
+	if given {
+		t.admitted.add(owner)
+	}
+	if observes {
+		t.search.add(owner)
+	}
+}
+
 // lockAdmitted takes the session's lock with every owner that the host refuses retired, and the answers in the session's ticket. The answers are used, and the refusals
 // applied, only if the session is still what it was when the host was asked: the same owners, target, stream and binding. If it is not, the host is asked again, under no
 // lock. It returns false, holding no lock, when the host refused every owner there was: the session is closed. The caller lets the lock go with unlockAdmitted.
 func (s *sourceSession) lockAdmitted(rows, searchable bool) bool {
-	ticket, ok := s.lockReaderTicket(rows, searchable, "")
+	ticket, ok := s.lockReaderTicket(rows, searchable, readerSelection{recipient: "", pending: nil})
 	if ok {
 		s.ticket = ticket
 	}
@@ -131,7 +146,7 @@ func (s *sourceSession) lockAdmitted(rows, searchable bool) bool {
 // path as publication, but a batch belongs to only one window. It is the session's answer
 // to the delivery of a view (viewdata.Admitter).
 func (s *sourceSession) AdmitDelivery(owner string) bool {
-	ticket, ok := s.lockReaderTicket(true, false, owner)
+	ticket, ok := s.lockReaderTicket(true, false, readerSelection{recipient: owner, pending: nil})
 	if !ok {
 		return false
 	}
@@ -139,7 +154,7 @@ func (s *sourceSession) AdmitDelivery(owner string) bool {
 	return !s.closed && ticket.admits(owner)
 }
 
-func (s *sourceSession) lockReaderTicket(rows, searchable bool, recipient string) (readerTicket, bool) {
+func (s *sourceSession) lockReaderTicket(rows, searchable bool, selection readerSelection) (readerTicket, bool) {
 	s.mu.Lock()
 	if !rows {
 		return readerTicket{stamp: s.stampLocked(), owners: s.owners.Load(), admitted: nil, search: nil, refused: nil}, true
@@ -148,7 +163,7 @@ func (s *sourceSession) lockReaderTicket(rows, searchable bool, recipient string
 	for {
 		stamp := s.stampLocked()
 		s.mu.Unlock()
-		ticket = s.askReaders(stamp, rows, searchable, recipient)
+		ticket = s.askReaders(stamp, rows, searchable, selection)
 		s.mu.Lock()
 		if s.owners.Load() == ticket.owners && s.stampLocked().same(stamp) {
 			break

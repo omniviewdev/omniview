@@ -213,6 +213,56 @@ func (b *bumpableCatalog) rebind(t *testing.T, rig *audienceRig) {
 	require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err))
 }
 
+func TestPendingReaderDeniedAtPublicationCannotJoinAView(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		gate := rig.gate()
+		_, actx := rig.window(t)
+		b, bctx := rig.window(t)
+		arm, binding := rig.ctrl.ViewArm(), resourcesBindingOf(rig.target)
+		first, err := arm.Open(actx, binding, viewdata.Reader{})
+		require.NoError(t, err)
+		synctest.Wait()
+
+		// Admit B's Open, then deny just the check after it acquired an interest.
+		park := gate.parkAt(b, viewdata.OperationOpen, 2, errReaderRefused)
+		close(park.release)
+		opened, err := arm.Open(bctx, binding, viewdata.Reader{})
+		requireCode(t, "FORBIDDEN", err)
+		require.Zero(t, opened)
+		require.False(t, hasViewOwnedBy(rig, b))
+		require.False(t, rig.sessionOf(first).hasOwner(b.Principal().Owner()))
+		require.NoError(t, arm.Sync(actx, first.ViewID))
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "still-visible")
+		synctest.Wait()
+		require.Equal(t, []string{"still-visible"}, rig.rows(t, first))
+	})
+}
+
+func TestDeniedReaderCannotDistinguishForeignViewFromMissing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		gate := rig.gate()
+		_, actx := rig.window(t)
+		b, bctx := rig.window(t)
+		view := rig.open(actx, t)
+		gate.refuse(b)
+		arm := rig.ctrl.ViewArm()
+		for _, id := range []string{"absent", view.ViewID} {
+			requireCode(t, "NOT_FOUND", arm.Sync(bctx, id))
+			requireCode(t, "NOT_FOUND", arm.Refresh(bctx, id))
+			requireCode(t, "NOT_FOUND", arm.Visible(bctx, id, false))
+			require.NoError(t, arm.Close(bctx, id))
+		}
+		for _, op := range []string{viewdata.OperationSync, viewdata.OperationRefresh, viewdata.OperationVisible, viewdata.OperationClose} {
+			require.Empty(t, gate.authoritiesAsked(b, op))
+		}
+		require.True(t, rig.hasView(view))
+	})
+}
+
 // A and B finish snapshot-only views of one list. B is refused by its own principal: its refresh is refused. A refreshes. The rows that the refresh read are a new read
 // of the plugin that B could not have caused, and B does not receive them: the replacement snapshot is given to each reader that its own principal still admits, and
 // the reader it refuses leaves, with its view, without closing the session for A.

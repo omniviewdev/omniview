@@ -165,7 +165,12 @@ func testSourceRefreshDuringRetirement(t *testing.T, whileClosing bool) {
 
 		var refreshed chan error
 		var resumeClose func()
+		var retry func() error
 		if whileClosing {
+			_, other := windowScope(t, ctrl)
+			second, err := ctrl.openView(other, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+			require.NoError(t, err)
+			retry = func() error { return ctrl.ViewArm().Refresh(other, second.ViewID) }
 			s := retryTestSession(ctrl, view.ViewID)
 			closeGate := refreshCloseGate{SourceStream: original.stream, entered: make(chan struct{}), release: make(chan struct{})}
 			resumeClose = sync.OnceFunc(func() { close(closeGate.release) })
@@ -198,6 +203,7 @@ func testSourceRefreshDuringRetirement(t *testing.T, whileClosing bool) {
 			resumeClose()
 			require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(<-refreshed))
 			synctest.Wait()
+			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(retry()), "the failed start cannot serve a second reader's refresh")
 		} else {
 			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(ctrl.refreshView(ctx, "p1", view.ViewID)))
 			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(ctrl.RetryConnectionSources(ctx, "p1", route)))

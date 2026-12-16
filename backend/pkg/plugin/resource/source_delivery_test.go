@@ -464,15 +464,29 @@ func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 			return nil
 		}, time.Second))
 		arm := ctrl.ViewArm()
-		service := viewdata.NewViewDataService(realm, invocation.NewAuthenticatedWindows(realm), arm, arm)
+		service := viewdata.NewViewDataService(invocation.NewAuthenticatedWindows(realm), arm, arm)
 		ctrl.sources.delivery = viewdata.NewDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner)
 		ctrl.SetViewWindows(realm)
 		direct := context.WithValue(t.Context(), application.WindowKey, page)
 		ctx := invocation.WithPage(direct, page.ClientID())
 		binding, err := json.Marshal(viewdata.ResourcesBinding{Plugin: "p1", Connection: target.Target.Route.Connection, Type: target.Target.Type, Scope: target.Target.Scope, Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported, First: viewdata.FirstNone})
 		require.NoError(t, err)
-		view, err := service.Open(ctx, viewdata.OpenRequest{Binding: string(binding)})
+		request := viewdata.OpenRequest{Binding: string(binding), TargetID: target.TargetID}
+		stale := "old"
+		for _, outdated := range []viewdata.OpenRequest{
+			{Binding: request.Binding, TargetID: request.TargetID, ExpectedProvider: &stale},
+			{Binding: request.Binding, TargetID: request.TargetID, ExpectedAuthority: &stale},
+		} {
+			got, openErr := service.Open(ctx, outdated)
+			requireCode(t, "RESET_REQUIRED", openErr)
+			require.Zero(t, got)
+		}
+		synctest.Wait()
+		require.Empty(t, provider.opens)
+		request.ExpectedProvider, request.ExpectedAuthority = &target.Target.Provider, &target.Target.Authority
+		view, err := service.Open(ctx, request)
 		require.NoError(t, err)
+		require.Equal(t, target.Target, view.Target)
 		defer ctrl.RetireSourceOwner(realm.ScopeForWindow(page).Principal().Owner())
 		require.NoError(t, service.Sync(ctx, view.ViewID))
 		snapshot(sourceNextOpen(t, provider), "private")

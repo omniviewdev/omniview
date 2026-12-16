@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // What the delivery asks of the view and of its upstream at hand-off, which an arm that is not a source session answers as a source session does (view.go), and the events that an arm
@@ -151,6 +153,43 @@ func TestDeliveryNativeCannotBypassFreshAdmitterDenial(t *testing.T) {
 	require.Empty(t, window.told())
 	require.Equal(t, 1, upstream.count())
 	require.Zero(t, d.stats().Held)
+}
+
+func TestDeliveryReadmitsStandaloneSnapshotEndAtBothSinks(t *testing.T) {
+	count := "0"
+	for name, event := range map[string]Event{
+		"count":           {Status: &HostSourceStatus{Count: resourcev2.Count{Kind: "exact", Value: &count}}},
+		"source coverage": {Status: &HostSourceStatus{Coverage: &resourcev2.SourceCoverage{Enumeration: resourcev2.EnumerationExhausted}}},
+		"state coverage":  {State: &DataState{Coverage: CoveragePartial}},
+		"truncation":      {State: &DataState{Coverage: CoverageUnknown, Truncated: TruncationLimit}},
+		"as of":           {State: &DataState{Coverage: CoverageUnknown, AsOf: time.Unix(1, 0)}},
+	} {
+		event.ViewID, event.Kind, event.Sequence = "view", "snapshotEnd", "2"
+		t.Run(name+"/native", func(t *testing.T) {
+			d, window := newDeliveryUnderTest(), newDeliveredWindow()
+			d.windows.reach("window", window)
+			upstream := &fakeAdmitter{d: d, allow: true}
+			v := &fakeView{id: event.ViewID, owner: "window", admitter: upstream}
+			d.addFor(v, viewEventOf(v.id, "status", "1"), ControlBytes, noCharge)
+			d.addFor(v, event, ControlBytes, noCharge)
+			upstream.allow = false
+			d.clock.advance(d.interval)
+			require.Equal(t, [][]string{{"view/status/1"}}, window.told())
+			require.Equal(t, 1, upstream.count())
+			require.Zero(t, d.stats().Held)
+		})
+		t.Run(name+"/page", func(t *testing.T) {
+			d := newDeliveryUnderTest()
+			d.windows.reach("page", &deliveredPage{deliveredWindow: newDeliveredWindow()})
+			upstream := &fakeAdmitter{d: d, allow: true}
+			v := &fakeView{id: event.ViewID, owner: "page", admitter: upstream, cursors: Cursors{Current: "initial"}}
+			d.addFor(v, event, ControlBytes, noCharge)
+			upstream.allow = false
+			require.Empty(t, d.pageBatch(v.owner, v.id, "initial"))
+			require.Equal(t, 1, upstream.count())
+			require.Zero(t, d.stats().Held)
+		})
+	}
 }
 
 func TestDeliveryPageReadmitsPinnedUpstreamOnReplay(t *testing.T) {

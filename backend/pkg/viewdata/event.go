@@ -66,8 +66,7 @@ type ReadPayload struct{}
 // SchemaPayload is what the schema arm tells a window.
 type SchemaPayload struct{}
 
-// HasRows says that the event carries what a reader must be admitted for: the rows of a snapshot or of changes, the receipts that stand for them, or the payload of an arm. An event
-// that carries none (a status, a reset) is told whatever the host says of the reader, so that a reader that is refused can still be told that it was.
+// HasRows reports rows, their receipts, or an arm's payload. A status without rows can still carry data.
 func (e *Event) HasRows() bool {
 	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil
 }

@@ -25,6 +25,8 @@ const (
 	PhaseUnavailable Phase = "unavailable"
 	// PhaseNotFound means the object or the graph subject that the binding names is gone, or never was.
 	PhaseNotFound Phase = "not-found"
+	// PhaseReplaced means the address exists, but it belongs to a different incarnation than the one the binding names.
+	PhaseReplaced Phase = "replaced"
 )
 
 // Freshness says how the rows a reader holds stand to their owner: kept current, the last that the owner confirmed, or not kept while the panel is hidden.

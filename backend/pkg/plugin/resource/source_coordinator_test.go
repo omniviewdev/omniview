@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"sync"
 	"testing"
@@ -77,26 +78,12 @@ func sourceTestFixture(t *testing.T, configure ...func(*scriptedSourceProvider))
 	return ctrl, events, provider, admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 }
 
-// windowViews calls the views of a controller as the page of a window does: the realm issues the principal of each call, from the window that makes it.
-type windowViews struct {
-	ctrl  *controller
-	realm invocation.ContextScope
-}
-
-func (w windowViews) openView(ctx context.Context, pluginID string, request HostSourceViewRequest) (viewdata.Opened, error) {
-	return w.ctrl.openView(w.realm.Context(ctx), pluginID, request)
-}
-
-func (w windowViews) syncView(ctx context.Context, pluginID, id string) error {
-	return w.ctrl.syncView(w.realm.Context(ctx), pluginID, id)
-}
-
-func (w windowViews) refreshView(ctx context.Context, pluginID, id string) error {
-	return w.ctrl.refreshView(w.realm.Context(ctx), pluginID, id)
-}
-
-func (w windowViews) closeView(ctx context.Context, pluginID, id string) error {
-	return w.ctrl.closeView(w.realm.Context(ctx), pluginID, id)
+func pageViews(t *testing.T, ctrl *controller, realm *invocation.WindowRealm, target ResolvedTarget) (*viewdata.ViewDataService, viewdata.OpenRequest) {
+	t.Helper()
+	arm := ctrl.ViewArm()
+	binding, err := json.Marshal(resourcesBindingOf(target))
+	require.NoError(t, err)
+	return viewdata.NewViewDataService(invocation.NewAuthenticatedWindows(realm), arm, arm), viewdata.OpenRequest{Binding: string(binding), TargetID: target.TargetID}
 }
 
 func sourceTestOpen(t *testing.T, ctrl *controller, target ResolvedTarget) viewdata.Opened {
@@ -152,7 +139,7 @@ func TestSourceViewReopensOnlyUnderTheCurrentBrowserSocket(t *testing.T) {
 			ctrl.RetireSourceOwner(owner)
 			retired <- owner
 		}, invocation.WithPageSweep(pages.window, time.Millisecond))
-		wrapper := windowViews{ctrl: ctrl, realm: realm}
+		service, request := pageViews(t, ctrl, realm, target)
 		old := &graphPageWindow{id: 1, client: "original"}
 		current := &graphPageWindow{id: 2, client: old.client}
 		foreign := &graphPageWindow{id: 3, client: "another-document"}
@@ -161,12 +148,11 @@ func TestSourceViewReopensOnlyUnderTheCurrentBrowserSocket(t *testing.T) {
 		call := func(window *graphPageWindow, client string) context.Context {
 			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), client)
 		}
-		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
 		oldCtx, newCtx := call(old, old.client), call(current, current.client)
-		opened, err := wrapper.openView(oldCtx, "p1", request)
+		opened, err := service.Open(oldCtx, request)
 		require.NoError(t, err)
 		first := sourceNextOpen(t, provider)
-		require.NoError(t, wrapper.syncView(oldCtx, "p1", opened.ViewID))
+		require.NoError(t, service.Sync(oldCtx, opened.ViewID))
 		owner := realm.ScopeForWindow(old).Principal().Owner()
 		defer ctrl.RetireSourceOwner(owner)
 		requireClass := func(err error, code string, detail string) {
@@ -176,11 +162,11 @@ func TestSourceViewReopensOnlyUnderTheCurrentBrowserSocket(t *testing.T) {
 		}
 
 		pages.set(current.client, current)
-		err = wrapper.syncView(oldCtx, "p1", opened.ViewID)
+		err = service.Sync(oldCtx, opened.ViewID)
 		requireClass(err, "UNAVAILABLE", "an old socket cannot use its own view after replacement")
-		err = wrapper.syncView(call(foreign, old.client), "p1", opened.ViewID)
+		err = service.Sync(call(foreign, old.client), opened.ViewID)
 		requireClass(err, "FORBIDDEN", "a different socket cannot claim the document")
-		err = wrapper.refreshView(newCtx, "p1", opened.ViewID)
+		err = service.Refresh(newCtx, opened.ViewID)
 		requireClass(err, "NOT_FOUND", "the fresh scope does not adopt an old view")
 		select {
 		case closedOwner := <-retired:
@@ -194,12 +180,12 @@ func TestSourceViewReopensOnlyUnderTheCurrentBrowserSocket(t *testing.T) {
 			t.Fatal("the retired owner's stream is still open")
 		}
 
-		reopened, err := wrapper.openView(newCtx, "p1", request)
+		reopened, err := service.Open(newCtx, request)
 		require.NoError(t, err)
-		defer func() { _ = wrapper.closeView(newCtx, "p1", reopened.ViewID) }()
+		defer func() { _ = service.Close(newCtx, reopened.ViewID) }()
 		require.NotEqual(t, opened.ViewID, reopened.ViewID)
-		require.NoError(t, wrapper.syncView(newCtx, "p1", reopened.ViewID))
-		require.NoError(t, wrapper.closeView(newCtx, "p1", reopened.ViewID))
+		require.NoError(t, service.Sync(newCtx, reopened.ViewID))
+		require.NoError(t, service.Close(newCtx, reopened.ViewID))
 		pages.set(current.client, nil)
 		<-retired
 	})
@@ -216,18 +202,17 @@ func TestSourceViewOfAPageAbsentPastTheSweepIsRetiredAndReopensOnReturn(t *testi
 			ctrl.RetireSourceOwner(owner)
 			retired <- owner
 		}, invocation.WithPageSweep(pages.window, time.Millisecond))
-		wrapper := windowViews{ctrl: ctrl, realm: realm}
+		service, request := pageViews(t, ctrl, realm, target)
 		old := &graphPageWindow{id: 1, client: "original"}
 		returned := &graphPageWindow{id: 2, client: old.client}
 		pages.set(old.client, old)
 		call := func(window *graphPageWindow) context.Context {
 			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), window.client)
 		}
-		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
-		opened, err := wrapper.openView(call(old), "p1", request)
+		opened, err := service.Open(call(old), request)
 		require.NoError(t, err)
 		first := sourceNextOpen(t, provider)
-		require.NoError(t, wrapper.syncView(call(old), "p1", opened.ViewID))
+		require.NoError(t, service.Sync(call(old), opened.ViewID))
 		owner := realm.ScopeForWindow(old).Principal().Owner()
 
 		pages.set(old.client, nil)
@@ -237,22 +222,22 @@ func TestSourceViewOfAPageAbsentPastTheSweepIsRetiredAndReopensOnReturn(t *testi
 		default:
 			t.Fatal("the retired owner's stream is still open")
 		}
-		err = wrapper.syncView(call(returned), "p1", opened.ViewID)
+		err = service.Sync(call(returned), opened.ViewID)
 		require.Error(t, err)
-		require.Equal(t, "NOT_FOUND", apperror.ForResource(err, "").Code, "the old handle left with its owner")
-		_, err = wrapper.openView(call(returned), "p1", request)
+		require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code, "the caller must authenticate before a handle lookup")
+		_, err = service.Open(call(returned), request)
 		require.Error(t, err)
 		require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code, "no socket is registered for the page yet")
 
 		pages.set(returned.client, returned)
-		err = wrapper.syncView(call(returned), "p1", opened.ViewID)
+		err = service.Sync(call(returned), opened.ViewID)
 		require.Error(t, err)
 		require.Equal(t, "NOT_FOUND", apperror.ForResource(err, "").Code, "the old handle stays gone after the socket returns")
-		reopened, err := wrapper.openView(call(returned), "p1", request)
+		reopened, err := service.Open(call(returned), request)
 		require.NoError(t, err)
 		require.NotEqual(t, opened.ViewID, reopened.ViewID)
-		require.NoError(t, wrapper.syncView(call(returned), "p1", reopened.ViewID))
-		require.NoError(t, wrapper.closeView(call(returned), "p1", reopened.ViewID))
+		require.NoError(t, service.Sync(call(returned), reopened.ViewID))
+		require.NoError(t, service.Close(call(returned), reopened.ViewID))
 		pages.set(returned.client, nil)
 		<-retired
 	})
@@ -270,23 +255,22 @@ func TestAPageAbsentPastTheSweepLeavesTheOwnersOfItsSessionAndReopensOnReturn(t 
 			ctrl.RetireSourceOwner(owner)
 			retired <- owner
 		}, invocation.WithPageSweep(pages.window, time.Millisecond))
-		wrapper := windowViews{ctrl: ctrl, realm: realm}
+		service, request := pageViews(t, ctrl, realm, target)
 		old := &graphPageWindow{id: 1, client: "original"}
 		returned := &graphPageWindow{id: 2, client: old.client}
 		pages.set(old.client, old)
 		call := func(window *graphPageWindow) context.Context {
 			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), window.client)
 		}
-		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
 		native := invocation.NewScope(invocation.KindWindow)
 		nativeCtx := native.Context(t.Context())
-		nativeView, err := ctrl.openView(nativeCtx, "p1", request)
+		nativeView, err := ctrl.ViewArm().Open(nativeCtx, resourcesBindingOf(target), viewdata.Reader{})
 		require.NoError(t, err)
 		defer func() { _ = ctrl.closeView(nativeCtx, "p1", nativeView.ViewID) }()
-		opened, err := wrapper.openView(call(old), "p1", request)
+		opened, err := service.Open(call(old), request)
 		require.NoError(t, err)
 		first := sourceNextOpen(t, provider)
-		require.NoError(t, wrapper.syncView(call(old), "p1", opened.ViewID))
+		require.NoError(t, service.Sync(call(old), opened.ViewID))
 		owner := realm.ScopeForWindow(old).Principal().Owner()
 
 		pages.set(old.client, nil)
@@ -304,28 +288,28 @@ func TestAPageAbsentPastTheSweepLeavesTheOwnersOfItsSessionAndReopensOnReturn(t 
 			require.True(t, session.hasOwner(native.Principal().Owner()))
 		}
 		ctrl.sources.mu.Unlock()
-		err = wrapper.syncView(call(returned), "p1", opened.ViewID)
+		err = service.Sync(call(returned), opened.ViewID)
 		require.Error(t, err)
-		require.Equal(t, "NOT_FOUND", apperror.ForResource(err, "").Code, "the old handle left with its owner")
-		_, err = wrapper.openView(call(returned), "p1", request)
+		require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code, "the caller must authenticate before a handle lookup")
+		_, err = service.Open(call(returned), request)
 		require.Error(t, err)
 		require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code, "no socket is registered for the page yet")
 
 		pages.set(returned.client, returned)
-		err = wrapper.syncView(call(returned), "p1", opened.ViewID)
+		err = service.Sync(call(returned), opened.ViewID)
 		require.Error(t, err)
 		require.Equal(t, "NOT_FOUND", apperror.ForResource(err, "").Code, "the old handle stays gone after the socket returns")
-		reopened, err := wrapper.openView(call(returned), "p1", request)
+		reopened, err := service.Open(call(returned), request)
 		require.NoError(t, err)
 		require.NotEqual(t, opened.ViewID, reopened.ViewID)
-		require.NoError(t, wrapper.syncView(call(returned), "p1", reopened.ViewID))
+		require.NoError(t, service.Sync(call(returned), reopened.ViewID))
 		synctest.Wait()
 		select {
 		case <-provider.opens:
 			t.Fatal("the page that returned reads the session of the window: no second upstream opens")
 		default:
 		}
-		require.NoError(t, wrapper.closeView(call(returned), "p1", reopened.ViewID))
+		require.NoError(t, service.Close(call(returned), reopened.ViewID))
 		pages.set(returned.client, nil)
 		<-retired
 	})

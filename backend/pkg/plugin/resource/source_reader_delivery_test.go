@@ -100,7 +100,7 @@ func TestAnOwnerThatLeftIsGivenNothingWhileItsViewsAreStillBeingTakenOut(t *test
 		return left.generation
 	}
 	before := generationOf()
-	session.ticket = session.askReaders(session.stampLocked(), true, false, "")
+	session.ticket = session.askReaders(session.stampLocked(), true, false, readerSelection{})
 	session.deliverSnapshotLocked("resync")
 	session.ticket = readerTicket{owners: nil, admitted: nil, search: nil, refused: nil}
 	after := generationOf()
@@ -394,7 +394,7 @@ func TestAWarmWindowThatWasRefusedWhileItsOpenWaitedIsNotGivenTheRowsTheSessionH
 
 		close(park.release)
 		synctest.Wait()
-		require.NoError(t, <-opened)
+		requireCode(t, "FORBIDDEN", <-opened)
 		gate.restore(b)
 		require.Empty(t, searched(t, searchB, "web"), "the window that was refused was not fed")
 	})
@@ -423,7 +423,7 @@ func TestAViewIsNotBuiltFromTheRowsTheSessionHoldsWithoutTheAnswersOfTheHost(t *
 		before := generationOf()
 		held.syncLocked("resync")
 		require.Equal(t, before, generationOf(), "with no answers of the host the view is not built again")
-		session.ticket = session.askReaders(session.stampLocked(), true, false, "")
+		session.ticket = session.askReaders(session.stampLocked(), true, false, readerSelection{})
 		held.syncLocked("resync")
 		require.NotEqual(t, before, generationOf(), "with them it is")
 		session.ticket = readerTicket{}

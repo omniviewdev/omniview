@@ -500,6 +500,12 @@ export class OpenRequest {
      */
     "targetId"?: string;
 
+    /**
+     * ExpectedProvider and ExpectedAuthority pin a previously resolved target. A mismatch requires the page to resolve it again.
+     */
+    "expectedProvider"?: string | null;
+    "expectedAuthority"?: string | null;
+
     /** Creates a new OpenRequest instance. */
     constructor($$source: Partial<OpenRequest> = {}) {
         if (!("binding" in $$source)) {
@@ -537,6 +543,11 @@ export class Opened {
      */
     "pullCursor": string;
 
+    /**
+     * Target is the resource target resolved by the host for this view.
+     */
+    "target": resourcev2$0.ReadTarget;
+
     /** Creates a new Opened instance. */
     constructor($$source: Partial<Opened> = {}) {
         if (!("viewId" in $$source)) {
@@ -548,6 +559,9 @@ export class Opened {
         if (!("pullCursor" in $$source)) {
             this["pullCursor"] = "";
         }
+        if (!("target" in $$source)) {
+            this["target"] = (new resourcev2$0.ReadTarget());
+        }
 
         Object.assign(this, $$source);
     }
@@ -556,7 +570,11 @@ export class Opened {
      * Creates a new Opened instance from a string or object.
      */
     static createFrom($$source: any = {}): Opened {
+        const $$createField3_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
+        }
         return new Opened($$parsedSource as Partial<Opened>);
     }
 }
@@ -606,6 +624,11 @@ export enum Phase {
      * PhaseNotFound means the object or the graph subject that the binding names is gone, or never was.
      */
     PhaseNotFound = "not-found",
+
+    /**
+     * PhaseReplaced means the address exists, but it belongs to a different incarnation than the one the binding names.
+     */
+    PhaseReplaced = "replaced",
 };
 
 /**
@@ -776,3 +799,4 @@ const $$createType28 = $Create.Nullable($$createType27);
 const $$createType29 = resourcev2$0.Count.createFrom;
 const $$createType30 = resourcev2$0.ResourceOperationError.createFrom;
 const $$createType31 = $Create.Nullable($$createType30);
+const $$createType32 = resourcev2$0.ReadTarget.createFrom;
