@@ -38,7 +38,7 @@ func prepareActionRuns(arguments json.RawMessage) (prepared, error) {
 	if err != nil {
 		return prepared{}, err
 	}
-	request := graphquery.HistoryRequest{Target: args.Target.hub(), From: from, To: to, Limit: args.Limit, Cursor: args.Cursor, TrimRuns: true}
+	request := graphquery.ActionRunsRequest{Target: args.Target.hub(), Units: nil, From: from, To: to, Limit: args.Limit, Cursor: args.Cursor, TrimRuns: true}
 	return prepared{
 		targets: []invocation.Target{args.Target.admission()},
 		read: func(r *reading) (result, error) {
@@ -50,7 +50,11 @@ func prepareActionRuns(arguments json.RawMessage) (prepared, error) {
 			if !out.Trimmed {
 				return nil, refused("INTERNAL", "Graph history could not complete the request.")
 			}
-			return &runsResult{Runs: runsOf(r.m, out.Runs), Cursor: out.Next, Skipped: r.m.skipped(out.Skipped), Omitted: nil}, nil
+			answer := &runsResult{Runs: runsOf(r.m, out.Runs), Cursor: out.Next, Skipped: r.m.skipped(out.Skipped), Omitted: nil, Note: ""}
+			if r.m.withheld {
+				answer.Note = withheldNote
+			}
+			return answer, nil
 		},
 	}, nil
 }
@@ -104,6 +108,7 @@ type runsResult struct {
 	Cursor  string    `json:"cursor,omitempty"`
 	Skipped []skipped `json:"skipped,omitempty"`
 	Omitted omitted   `json:"omitted,omitempty"`
+	Note    string    `json:"note,omitempty"`
 }
 
 // cut keeps the first runs that fit. The cursor of the page is withheld: it would skip the runs that were left out.

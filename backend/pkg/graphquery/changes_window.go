@@ -111,7 +111,7 @@ type changesWindow struct {
 // is computed and checked, widened to the connections that bear keys when the read follows links, and a window that goes on under another reach than the one it began under is told
 // that the connection changed.
 func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, request *ChangesRequest, opts []Option) (*changesWindow, error) {
-	if err := h.admits(ctx, principal); err != nil {
+	if err := h.admits(ctx, principal, OperationChanges); err != nil {
 		return nil, err
 	}
 	chosen := optionsOf(opts)

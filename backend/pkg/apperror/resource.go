@@ -162,6 +162,13 @@ func classifyResource(code string) (string, resourceClass) {
 	return code, c
 }
 
+// ResourceSentence returns only the host's fixed sentence for a resource error
+// class, without diagnostics that a provider may supply for a human reader.
+func ResourceSentence(code string) string {
+	_, class := classifyResource(code)
+	return class.detail
+}
+
 func codeFromType(e *AppError) string {
 	if e.Code != "" {
 		return e.Code

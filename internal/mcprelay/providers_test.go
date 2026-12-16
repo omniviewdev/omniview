@@ -613,6 +613,7 @@ func TestProvidersReachIsTheAccessPolicys(t *testing.T) {
 					o.Authority = c.authority
 				}
 			})
+			require.NoError(t, f.service.SetGraphReads(f.settingsCtx, true))
 			session := f.connect(t, nil)
 			var mu sync.Mutex
 			type outcome struct {

@@ -21,6 +21,8 @@ var (
 	errResultRetired = errors.New("external invocation result was retired")
 )
 
+const toolCallOperation = "tools.call"
+
 type authorityContextKey struct{}
 type authorityCall struct {
 	principal               invocation.Principal
@@ -43,6 +45,8 @@ type authorityCall struct {
 	generationLifetime      context.Context
 	// read is set for a bound read of a provider's content (bound_read.go), which has no tool.
 	read *readBinding
+	// native holds only the distinct routes the native boundary admitted.
+	native []access.Key
 }
 
 // Authority owns the relay's credential epoch and immutable call observations.
@@ -222,7 +226,10 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 		return ctx, errAuthority
 	}
 	target := invocation.Target{Provider: tool.PluginID, Connection: connection, Action: tool.Name}
-	operation := "tools.call"
+	operation := toolCallOperation
+	if tool.nativeOperation != "" {
+		operation = tool.nativeOperation
+	}
 	if tool.BuiltIn {
 		operation = "resource.ListConnections"
 		target = invocation.Target{Provider: tool.PluginID}
@@ -231,17 +238,20 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	if tool.Resource != nil {
 		decoded, readTarget, err := tool.Resource.arguments(args)
 		if err != nil {
+			a.refuseTool(ctx, tool)
 			return ctx, err
 		}
 		target = tool.Resource.invocationTarget(decoded, readTarget)
 		incarnation = decoded.incarnation()
 		operation = tool.Resource.Operation
 		if connection != "" && connection != target.Connection {
+			a.refuseTool(ctx, tool)
 			return ctx, errAuthority
 		}
 		connection = target.Connection
 	}
 	if tool.Resource == nil && tool.Scope == ScopeConnection && connection == "" {
+		a.refuseTool(ctx, tool)
 		return ctx, errAuthority
 	}
 	a.mu.Lock()
@@ -393,7 +403,7 @@ func (a *Authority) RegisterDelegation(ctx context.Context, grant invocation.Del
 	}
 	request, ok := invocation.FromContext(ctx)
 	if !ok || !request.OwnedBy(ctx) || request.Principal() != c.principal ||
-		request.Operation() != "tools.call" || !reflect.DeepEqual(request.Target(), c.target) {
+		request.Operation() != toolCallOperation || !reflect.DeepEqual(request.Target(), c.target) {
 		return nil, errAuthority
 	}
 	a.mu.Lock()
@@ -492,13 +502,21 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 	if c.dispatched && actions.DelegatedResourceAllowed(c.delegation, operation, target) {
 		return nil
 	}
-	// A tool of a family that reads through a service of the host asks the boundary to admit the operations its family names: for no connection, which the service expands to the ones its
-	// session may read, or for a connection the settings let the session read. The service computes the reach of each call and admits each resource it returns again.
-	if c.dispatched && slices.Contains(c.tool.nativeOperations, operation) {
-		if (target.Provider == "" && target.Connection == "") || (target.Provider != "" && target.Connection != "" && a.connectionReadableLocked(target.Provider, target.Connection)) {
-			return nil
+	if c.tool.nativeOperation != "" {
+		if !c.dispatched || operation != c.tool.nativeOperation {
+			return errAuthority
 		}
-		return errAuthority
+		if target.Provider == "" && target.Connection == "" {
+			return nil // The service expands this through the session's reach.
+		}
+		if target.Provider == "" || target.Connection == "" || !a.connectionReadableLocked(target.Provider, target.Connection) {
+			return errAuthority
+		}
+		key := access.Key{Plugin: target.Provider, Connection: target.Connection}
+		if !slices.Contains(c.native, key) {
+			c.native = append(c.native, key)
+		}
+		return nil
 	}
 	// Health reads the bound object before assessing it; the Get stays exact.
 	if !c.dispatched || (operation != c.operation && (c.operation != opGetHealth || operation != opGet)) {

@@ -92,6 +92,11 @@ func (p settingsToolPolicy) specialNames(into map[string]struct{}) {
 // Evaluate both classes and every named exception. Comparing only catalog
 // rows would miss absent tools and the future authority of a saved name.
 func presetWidens(before, after *Config, scope Scope) bool {
+	// Leaving "none" can open graph reach even when a resource-read exception
+	// already enabled the same tools in the old preset.
+	if after.GraphReads && before.effectivePreset(scope) == PresetNone && after.effectivePreset(scope) != PresetNone {
+		return true
+	}
 	old, next := toolPolicyForSettings(before, scope), toolPolicyForSettings(after, scope)
 	if nameWidens(old, next, "", true) {
 		return true

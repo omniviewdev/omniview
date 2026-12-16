@@ -37,7 +37,7 @@ func connectionRoute(connection string) resourcev2.AccessRoute {
 // is told what changed after it, and at once. How a caller is told that something changed is Notify: the host sends its window a nudge, and a caller that reads with Next and a
 // wait needs none.
 func (h *Hub) Watch(ctx context.Context, principal invocation.Principal, request WatchRequest, detail Detail) (Watch, error) {
-	if err := h.admits(ctx, principal); err != nil {
+	if err := h.admits(ctx, principal, OperationWatch); err != nil {
 		return Watch{}, err
 	}
 	// Window retirement and nudge delivery currently address the window owner, not its plugin UI holders.
@@ -245,7 +245,7 @@ func (h *Hub) settledFor(ctx context.Context, allow []graphhistory.Population) (
 // the watch, which it is told, and the end of its wait, when it reads once more. At most MaxWatchWaiters calls wait for one watch; one more is refused. A token that names no watch,
 // and one that another holder has, are refused alike: a watch is read by any call of the holder that took it (for an agent, its session), and by no other caller. A run is shown in full only if both the watch and this read allow it.
 func (h *Hub) Next(ctx context.Context, principal invocation.Principal, token, cursor string, wait time.Duration, detail Detail) (Delta, error) {
-	if err := h.admits(ctx, principal); err != nil {
+	if err := h.admits(ctx, principal, OperationWatch); err != nil {
 		return Delta{}, err
 	}
 	if wait < 0 || wait > MaxWatchWait {
@@ -738,14 +738,14 @@ func (h *Hub) takeRuns(ctx context.Context, win *windowRead) (bool, error) {
 	}
 	allow := win.c.reach.Allow()
 	query := graphhistory.PopulationActionRunsQuery{Populations: allow, From: position.after, To: position.end, Limit: 0, Cursor: cursor, Allow: allow}
-	page, err := h.reader.PopulationActionRuns(ctx, query)
+	scope := win.c.changeScope(nil)
+	scope.members = make(map[graphhistory.Ref]bool)
+	feed, err := scope.runPage(ctx, query, 0)
 	if err != nil {
 		return true, h.failedWindow(ctx, win, err)
 	}
-	if err = page.Validate(query); err != nil {
-		return false, resourcev2.NewError("INTERNAL", "Graph history returned an invalid action run page.")
-	}
-	runs, err := win.c.runChangesOf(ctx, &page, win.next.detail, &out.Truncation)
+	page := &feed.out
+	runs, err := win.c.runChangesOf(ctx, page, win.next.detail, &out.Truncation)
 	if err != nil {
 		return false, err
 	}

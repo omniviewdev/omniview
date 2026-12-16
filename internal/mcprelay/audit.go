@@ -24,6 +24,7 @@ type AuditEvent struct {
 	CredentialID    string    `json:"CredentialID"`
 	SessionID       string    `json:"SessionID"`
 	PluginID        string    `json:"PluginID"`
+	ConnectionID    string    `json:"ConnectionID,omitempty"`
 	Tool            string    `json:"Tool"`
 	Operation       string    `json:"Operation"`
 	PolicyRevision  uint64    `json:"PolicyRevision"`
@@ -47,19 +48,43 @@ func (a *Authority) Record(ctx context.Context, outcome string) {
 	a.record(c, outcome)
 }
 
+// refuseTool records an authenticated attempt rejected before binding. Only
+// the registered tool and host-issued identity are known, never a requested route.
+func (a *Authority) refuseTool(ctx context.Context, tool ToolInfo) {
+	call, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
+	a.mu.Lock()
+	sink := a.audit
+	event := AuditEvent{At: time.Now(), InvocationID: call.id, CredentialID: call.credential,
+		SessionID: call.session, PluginID: tool.PluginID, ConnectionID: "", Tool: tool.MCPName,
+		Operation: toolCallOperation, PolicyRevision: a.policy, CatalogRevision: a.catalog, Outcome: auditRefused}
+	a.mu.Unlock()
+	if sink != nil {
+		sink(event)
+	}
+}
+
 // record audits an outcome of the call. A bound read has no tool: its event names the plugin and the registered subject
 // of the read instead, and the operation is the read's.
 func (a *Authority) record(c *authorityCall, outcome string) {
 	a.mu.Lock()
 	sink := a.audit
 	event := AuditEvent{At: time.Now(), InvocationID: c.id, CredentialID: c.credential,
-		SessionID: c.session, PluginID: c.tool.PluginID, Tool: c.tool.MCPName,
+		SessionID: c.session, PluginID: c.tool.PluginID, ConnectionID: c.connection, Tool: c.tool.MCPName,
 		Operation: c.operation, PolicyRevision: c.policy, CatalogRevision: c.catalog, Outcome: outcome}
 	if c.read != nil {
 		event.PluginID, event.Tool = c.read.plugin, c.read.subject
 	}
+	native := c.native // Append-only; already admitted rows never change.
 	a.mu.Unlock()
-	if sink != nil {
+	if sink == nil {
+		return
+	}
+	if len(native) == 0 {
+		sink(event)
+		return
+	}
+	for _, route := range native {
+		event.PluginID, event.ConnectionID = route.Plugin, route.Connection
 		sink(event)
 	}
 }

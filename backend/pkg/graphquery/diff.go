@@ -61,6 +61,11 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 	if err = checkDiff(&query, &out); err != nil {
 		return Changes{}, err
 	}
+	for _, at := range [...]graphhistory.Instant{query.From, query.To} {
+		if err = h.checkRoot(ctx, query.Root, request.Target.Reference, query.Allow, at, out.Settled); err != nil {
+			return Changes{}, c.words(ctx, err)
+		}
+	}
 	end := cmp.Or(query.To, graphhistory.Instant(settledOf(out.Settled)))
 	withRuns := request.Runs && !emptyWindow(query.From, end)
 	scope := c.changeScope(nil)

@@ -62,9 +62,9 @@ func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, re
 	if h.gate.ClearingIn(query.Node.Environment) {
 		return ActionRunsResult{}, resourcev2.NewError("UNAVAILABLE", "This graph history is being cleared.")
 	}
-	out, err := h.reader.ActionRuns(ctx, query)
+	out, err := c.readExactRuns(ctx, query)
 	if err != nil {
-		return ActionRunsResult{}, c.words(ctx, err)
+		return ActionRunsResult{}, err
 	}
 	if request.TrimRuns {
 		detail = DetailTrimmed
@@ -122,13 +122,108 @@ func (c *call) stillReachable(ctx context.Context, root graphhistory.Ref, enviro
 	return invocation.Recheck(ctx)
 }
 
-// projectRuns checks a page of runs against the query and names each run in relation to the incarnation that was asked about: the link of the run that matches
-// it, and the explicit receipt of an affected resource in preference to the requested target when both match. What a caller that is not shown the whole of a run is
-// told of it is decided here, for the page, and nowhere else.
-func (c *call) projectRuns(ctx context.Context, out graphhistory.ActionRunsResult, query graphhistory.ActionRunsQuery, detail Detail) (ActionRunsResult, error) {
-	if err := out.Validate(query); err != nil {
-		return ActionRunsResult{}, invalidRunPage()
+// The host records one intended resource per attempt. A projected receipt alone
+// proves nothing about that target. Require a target link and, for populations,
+// admission of every target before any run or link cut. An exact query already
+// checked each link against the one admitted resource and incarnation.
+func targetsAdmitted(run *graphhistory.ActionRun, members map[graphhistory.Ref]bool) bool {
+	found := false
+	for i := range run.Links {
+		link := &run.Links[i]
+		if link.Role != graphhistory.ActionRoleTarget {
+			continue
+		}
+		if members != nil && !members[link.Node] {
+			return false
+		}
+		found = true
 	}
+	return found
+}
+
+type agentRunPage struct {
+	graphhistory.ActionRunsResult
+	bytes int
+}
+
+// Add only full batches: a seam cursor cannot resume in the middle of one.
+func (p *agentRunPage) add(out *graphhistory.ActionRunsResult, limit int) bool {
+	start := len(p.Runs)
+	for i := range out.Runs {
+		run := &out.Runs[i]
+		if !targetsAdmitted(run, nil) {
+			continue
+		}
+		p.bytes += run.EncodedBytes()
+		if start == limit || (start > 0 && graphhistory.ActionRunsPageBytes(len(p.Runs)+1, p.bytes, out.Next) > graphhistory.MaxActionRunsPageBytes) {
+			p.Runs = p.Runs[:start]
+			return false
+		}
+		p.Runs = append(p.Runs, *run)
+	}
+	if len(p.Runs) != start {
+		p.Next = out.Next
+	}
+	return true
+}
+
+func allTargeted(runs []graphhistory.ActionRun) bool {
+	for i := range runs {
+		if !targetsAdmitted(&runs[i], nil) {
+			return false
+		}
+	}
+	return true
+}
+
+// readExactRuns validates each batch before filtering. Look past a full page
+// too: a hidden tail must not create a continuation. Keep the cursor of the
+// last batch used, never one from the hidden tail.
+func (c *call) readExactRuns(ctx context.Context, query graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error) {
+	limit := query.Limit
+	if limit == 0 {
+		limit = graphhistory.DefaultActionRuns
+	}
+	var result agentRunPage
+	var previous *graphhistory.ActionRun
+	for {
+		out, err := c.hub.reader.ActionRuns(ctx, query)
+		if err != nil {
+			return graphhistory.ActionRunsResult{}, c.words(ctx, err)
+		}
+		if out.Validate(query) != nil || !orderedBatch(previous, out.Runs) {
+			return graphhistory.ActionRunsResult{}, invalidRunPage()
+		}
+		if c.principal.Kind() != invocation.KindAgent || (len(result.Runs) == 0 && out.Next == "" && allTargeted(out.Runs)) {
+			return out, nil
+		}
+		if !result.add(&out, limit) {
+			return result.ActionRunsResult, nil
+		}
+		if out.Next == "" {
+			result.Next = ""
+			return result.ActionRunsResult, nil
+		}
+		previous = &out.Runs[len(out.Runs)-1]
+		query.Cursor, query.Limit = out.Next, limit-len(result.Runs)
+	}
+}
+
+// The seam checks order inside each batch. Check the seam between batches
+// too, including when every row is hidden, so a repeated page cannot loop.
+func orderedBatch(before *graphhistory.ActionRun, runs []graphhistory.ActionRun) bool {
+	if before == nil || len(runs) == 0 {
+		return true
+	}
+	after := &runs[0]
+	left, _ := before.Finished.Micros()
+	right, _ := after.Finished.Micros()
+	return left > right || left == right && before.RunID > after.RunID
+}
+
+// projectRuns names independently admitted rollback targets and prefers the
+// explicit receipt of an affected resource when both roles match.
+func (c *call) projectRuns(ctx context.Context, out graphhistory.ActionRunsResult, query graphhistory.ActionRunsQuery, detail Detail) (ActionRunsResult, error) {
 	scope := c.changeScope(nil)
 	origins, err := scope.rollbackTargets(ctx, out.Runs, &query, nil)
 	if err != nil {
@@ -223,6 +318,9 @@ func (s *changeScope) matchOrigins(ctx context.Context, targets rollbackTargets,
 		run := &batch[i]
 		id := runIdentity{run.Environment, run.RunID}
 		if admitted, needed := targets[id]; !needed || admitted || run.PluginID != s.c.target.PluginID {
+			continue
+		}
+		if !checkLinks && s.c.principal.Kind() == invocation.KindAgent && !targetsAdmitted(run, nil) {
 			continue
 		}
 		if checkLinks {

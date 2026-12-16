@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -36,15 +37,6 @@ type LiveRequest struct {
 	// resource it would count toward MaxNodes and its other bounds, and leaves out what it refuses, so that what bounds the walk, and what its truncation says, is only what the caller
 	// may see. The resource the call names is not asked. A nil Admit admits every resource.
 	Admit func(ctx context.Context, reference resourcev2.ResourceReference) error
-	// Reads says whether the caller may read the members of a type, in a scope: the answer that its get tool of the type would get. The walk reads no population of a type that it refuses, in
-	// the scope it refuses, makes no edge to a resource of it and counts nothing of it toward a bound, so that what the caller may not read neither moves what the walk cuts nor is listed
-	// from the plugin for it, and a type it refuses is never reported unread. A nil Reads reads every type, as the hub does.
-	Reads func(typ string, scope resourcev2.QueryScope) bool
-	// ReadScopes lists the scopes in which the caller may read the members of a type, each as a scope of the query dimensions of the type: the walk lists the members that can hold an edge to a
-	// resource in exactly these, which is every scope for a type that the caller may read in all of them, and none for a type that it may read in none. A scope that allows several values of a
-	// dimension is listed in each, in at most the populations a walk reads. A population that it lists in a scope the caller may read is one it tried, so that the types it reports unread name only
-	// what the caller may see. A nil ReadScopes lists every type in every scope, as the hub does.
-	ReadScopes func(typ string) []resourcev2.QueryScope
 }
 
 // LiveNeighbourhood is what a live walk found. Its nodes and its edges are the model of the hub, and its edges carry no origin: the hub marks them as live.
@@ -99,7 +91,11 @@ func notRecorded(connection string) error {
 // primaryNotPermitted says whether the connection a call names is one that the caller may not read: the first connection of the call, which the reach lists with the reason.
 func (c *call) primaryNotPermitted(reach access.Reach) bool {
 	connections := reach.Connections()
-	return c.target.Route.Connection != "" && len(connections) > 0 && connections[0].Reason == access.NotPermitted
+	if c.target.Route.Connection == "" || len(connections) == 0 {
+		return false
+	}
+	reason := connections[0].Reason
+	return reason == access.NotPermitted || (reason == access.NotConnected && c.principal.Kind() == invocation.KindAgent)
 }
 
 // recordsNothing says whether the history cannot serve the connection a call names because it records nothing of it: the person has recording off for it, or this build has no
@@ -147,7 +143,6 @@ func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request Neighbourh
 		Admit: func(ctx context.Context, reference resourcev2.ResourceReference) error {
 			return c.hub.admit(ctx, c.operation, access.Location{PluginID: request.Target.PluginID, Route: request.Target.Route, Reference: reference})
 		},
-		Reads: nil, ReadScopes: nil,
 	})
 	if err != nil {
 		return Neighbourhood{}, c.liveWords(ctx, err)

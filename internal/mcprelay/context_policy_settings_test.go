@@ -34,7 +34,7 @@ func enableRelay(ctx context.Context, s *ServiceWrapper) error { return s.SetEna
 // person is asked when they switch the relay on says what the two global keys let a client be shown of what they have open, in its
 // message and in its details. Enabling the relay is an approval of that, made knowing it.
 func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *testing.T) {
-	const base = "Clients with the relay credential can use the tools and connections permitted by your policy, including reads of the recorded graph of your resources: how they relate and how they changed."
+	const base = "Clients with the relay credential can use the tools and connections permitted by your policy."
 	const (
 		off       = base + " Context sharing is off: they are shown nothing of what you have open."
 		page      = base + " Context sharing is set to page: they may be shown the page you have open"

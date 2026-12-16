@@ -3,6 +3,7 @@ package graphquery
 import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -43,11 +44,15 @@ func (c *call) skipped() []Skipped {
 		if c.anchor != nil && connection.Plugin != c.principal.Plugin() {
 			continue
 		}
-		if connection.Reason == access.NotPermitted && len(c.extra) == 0 && c.target.Route.Connection == "" {
+		reason := connection.Reason
+		if reason == access.NotConnected && c.principal.Kind() == invocation.KindAgent {
+			reason = access.NotPermitted
+		}
+		if reason == access.NotPermitted && len(c.extra) == 0 && c.target.Route.Connection == "" {
 			continue // An expansion must not name a connection that the caller cannot read.
 		}
-		if connection.Reason != access.Reads && !c.link.linkedOnly(connection.Key) {
-			skipped = append(skipped, Skipped{Plugin: connection.Plugin, Connection: connection.Connection, Reason: SkipReason(connection.Reason)})
+		if reason != access.Reads && !c.link.linkedOnly(connection.Key) {
+			skipped = append(skipped, Skipped{Plugin: connection.Plugin, Connection: connection.Connection, Reason: SkipReason(reason)})
 		}
 	}
 	return skipped

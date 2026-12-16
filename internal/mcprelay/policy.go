@@ -7,6 +7,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 )
@@ -59,6 +60,7 @@ type UserPreset struct {
 // Config is the persisted relay document.
 type Config struct {
 	Enabled                   bool                                   `json:"enabled"`
+	GraphReads                bool                                   `json:"graphReads"`
 	Port                      int                                    `json:"port"`
 	Token                     string                                 `json:"token"`
 	BlockConnectionsByDefault bool                                   `json:"blockConnectionsByDefault"`
@@ -74,6 +76,7 @@ type Config struct {
 func DefaultConfig(token string) Config {
 	return Config{
 		Enabled:       false,
+		GraphReads:    false,
 		Port:          DefaultPort,
 		Token:         token,
 		Global:        Policy{Preset: PresetReadOnly, ToolOverrides: map[string]ToolOverride{}},
@@ -108,6 +111,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	}
 	var keys struct {
 		Context      json.RawMessage `json:"context"`
+		GraphReads   json.RawMessage `json:"graphReads"`
 		AgentContent json.RawMessage `json:"agentContent"`
 	}
 	if err := json.Unmarshal(data, &keys); err != nil {
@@ -127,6 +131,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 		value json.RawMessage
 	}{
 		{"context", keys.Context}, {"context.sharing", policy.Sharing}, {"context.searchText", policy.SearchText}, {"agentContent", keys.AgentContent},
+		{"graphReads", keys.GraphReads},
 	} {
 		if string(key.value) == jsonNull {
 			return fmt.Errorf("%s is null: a key has a value or is not there", key.name)
@@ -299,10 +304,27 @@ func (c *Config) PluginOn(pluginID string) bool {
 	return actions.AgentPluginAllowed(c.PluginEnabled, pluginID)
 }
 
+func (t ToolInfo) graphTool() bool {
+	return t.Host && strings.HasPrefix(t.Name, "omniview/graph.")
+}
+
+func (c *Config) toolAllowed(t ToolInfo) bool {
+	return c.PluginOn(t.PluginID) && (!t.graphTool() || c.GraphReads)
+}
+
 // GlobalEnabled is the effective global state of a tool.
 func (c *Config) GlobalEnabled(t ToolInfo) bool {
 	var connection actions.AgentPolicyScope
-	return c.PluginOn(t.PluginID) && t.agentPolicy().Enabled(c.Global.toolScope(t.MCPName), connection, c.presetTools)
+	return c.toolAllowed(t) && t.agentPolicy().Enabled(c.Global.toolScope(t.MCPName), connection, c.presetTools)
+}
+
+func (c *Config) effectivePreset(scope Scope) string {
+	if !scope.global() {
+		if preset := c.connectionPolicy(scope.PluginID, scope.ConnectionID).Preset; preset != "" {
+			return preset
+		}
+	}
+	return c.Global.Preset
 }
 
 func (c *Config) connectionPolicy(pluginID, connectionID string) ConnectionPolicy {
@@ -317,7 +339,7 @@ func (c *Config) ConnectionAccess(pluginID, connectionID string) bool {
 
 // ConnectionEnabled is the effective state of a tool on one connection.
 func (c *Config) ConnectionEnabled(pluginID, connectionID string, t ToolInfo) bool {
-	if !c.PluginOn(t.PluginID) {
+	if !c.toolAllowed(t) {
 		return false
 	}
 	connection := c.connectionPolicy(pluginID, connectionID)
@@ -420,6 +442,11 @@ func (c *Config) ApplyPreset(scope Scope, name string) error {
 	}
 	if name != "" && !c.presetExists(name) {
 		return fmt.Errorf("unknown preset %q", name)
+	}
+	// No built-in preset carries permission to read the graph. A connection
+	// preset changes only that connection's resource access, not the host switch.
+	if scope.global() && isBuiltInPreset(name) {
+		c.GraphReads = false
 	}
 	return c.withPolicy(scope, func(p *Policy) {
 		p.Preset = name

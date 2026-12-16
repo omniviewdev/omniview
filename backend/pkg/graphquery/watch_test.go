@@ -1123,6 +1123,37 @@ func TestWatchRunsAreToldInTheProjectionTheWatchWasTakenWith(t *testing.T) {
 	assert.True(t, rig.next(window, ctx, trimmed, short.Cursor).quiet(), "a run is told once")
 }
 
+func TestAgentWatchDoesNotRevealRunsOnHiddenTargets(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.sources.set(accesstest.Observing(rigPlugin, rigConnection, rig.env, "pods"))
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("session", fixtureKey())))
+	caller, ctx := rig.admitted(invocation.ForAgent("session"))
+	rig.listPods("web-0")
+	rig.settle()
+	watched := rig.watchConnection(caller, ctx, "")
+	pod := graphhistory.ActionLink{Node: podRef(rig.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget}
+	receipt := pod
+	receipt.Role, receipt.Disposition = graphhistory.ActionRoleAffected, graphhistory.ActionDispositionAccepted
+	node := graphhistory.ActionLink{Node: graphhistory.Ref{Environment: rig.env, Type: "nodes", Name: "node-1"}, Incarnation: "uid-node", Role: graphhistory.ActionRoleTarget}
+	digest := strings.Repeat("a", 64)
+	for n := range graphhistory.DefaultActionRuns + 1 {
+		rig.ref.Advance(time.Second)
+		stamp := rig.ref.Clock()
+		action, links := "drain", []graphhistory.ActionLink{node, receipt}
+		if n == graphhistory.DefaultActionRuns {
+			action, links = "restart", []graphhistory.ActionLink{pod}
+		}
+		require.NoError(t, rig.ref.RecordActionRun(ctx, graphhistory.ActionRun{
+			Environment: rig.env, RunID: "run-" + string(stamp), PluginID: rigPlugin, ActionID: action, DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+			Outcome: "succeeded", Started: stamp, Finished: stamp, Links: links,
+		}))
+	}
+	rig.settle()
+	delta := rig.next(caller, ctx, watched, watched.Cursor)
+	require.Len(t, delta.Runs, 1)
+	require.Equal(t, "restart", delta.Runs[0].ActionID)
+}
+
 func TestGraphPrivateHistoryRequiresAnAuthenticatedHostWindow(t *testing.T) {
 	windows, native, _ := authenticatedWindow(t)
 	grant := invocation.NewGrantHandle("grant-0001", rigPlugin, rigConnection)
@@ -1174,11 +1205,11 @@ func TestGraphPrivateHistoryRequiresAnAuthenticatedHostWindow(t *testing.T) {
 				Links: []graphhistory.ActionLink{{Node: podRef(rig.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget}},
 			}))
 			rig.settle()
-			info, err := rig.hub.Info(ctx, p, infoOfConnection(), WithSize())
+			info, err := rig.hub.Info(agentRead(ctx, t, OperationInfo), p, infoOfConnection(), WithSize())
 			require.NoError(t, err)
 			assert.Equal(t, tc.full, info.Size.UsedBytes > 0)
 			assert.Equal(t, tc.full, info.Usage != (Usage{}))
-			runs, err := rig.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: withIncarnation(clusterPod(rigConnection, "web-0"), "uid-web-0")}, DetailFull)
+			runs, err := rig.hub.ActionRuns(agentRead(ctx, t, OperationActionRuns), p, ActionRunsRequest{Target: withIncarnation(clusterPod(rigConnection, "web-0"), "uid-web-0")}, DetailFull)
 			require.NoError(t, err)
 			require.Len(t, runs.Runs, 1)
 			assert.Equal(t, !tc.full, runs.Trimmed)

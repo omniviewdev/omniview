@@ -79,7 +79,7 @@ var pagedReads = []pagedRead{
 			if other {
 				request.Prefix = "web-1"
 			}
-			page, err := f.hub.Find(ctx, principal, request)
+			page, err := f.hub.Find(agentRead(ctx, f.t, OperationFind), principal, request)
 			return answerOf(f.t, page.Next, page, err)
 		},
 		seam: func(f *fixture) string {
@@ -95,7 +95,7 @@ var pagedReads = []pagedRead{
 			if other {
 				request.Labels = map[string]string{"rev": "2"}
 			}
-			page, err := f.hub.Find(ctx, principal, request)
+			page, err := f.hub.Find(agentRead(ctx, f.t, OperationFind), principal, request)
 			return answerOf(f.t, page.Next, page, err)
 		},
 		seam: func(f *fixture) string {
@@ -107,7 +107,7 @@ var pagedReads = []pagedRead{
 	{
 		name: "history",
 		read: func(f *fixture, ctx context.Context, principal invocation.Principal, cursor string, other bool) (answer, error) {
-			page, err := f.hub.History(ctx, principal, HistoryRequest{Target: f.podNamed(other), Limit: 1, Cursor: cursor})
+			page, err := f.hub.History(agentRead(ctx, f.t, OperationHistory), principal, HistoryRequest{Target: f.podNamed(other), Limit: 1, Cursor: cursor})
 			return answerOf(f.t, page.Next, page, err)
 		},
 		seam: func(f *fixture) string {
@@ -119,7 +119,7 @@ var pagedReads = []pagedRead{
 	{
 		name: "changes",
 		read: func(f *fixture, ctx context.Context, principal invocation.Principal, cursor string, other bool) (answer, error) {
-			page, err := f.hub.Changes(ctx, principal, ChangesRequest{Target: f.podNamed(other), Limit: 1, Cursor: cursor})
+			page, err := f.hub.Changes(agentRead(ctx, f.t, OperationChanges), principal, ChangesRequest{Target: f.podNamed(other), Limit: 1, Cursor: cursor})
 			return answerOf(f.t, page.Next, page, err)
 		},
 		seam: func(f *fixture) string {
@@ -135,7 +135,7 @@ var pagedReads = []pagedRead{
 			if other {
 				request.Connections[0].Types = []string{"pods"}
 			}
-			page, err := f.hub.Changes(ctx, principal, request)
+			page, err := f.hub.Changes(agentRead(ctx, f.t, OperationChanges), principal, request)
 			return answerOf(f.t, page.Next, page, err)
 		},
 		seam: func(f *fixture) string {
@@ -151,7 +151,7 @@ var pagedReads = []pagedRead{
 			if other {
 				request.Units = []Unit{{Type: "pods", Scope: nil}}
 			}
-			page, err := f.hub.ActionRuns(ctx, principal, request, DetailFull)
+			page, err := f.hub.ActionRuns(agentRead(ctx, f.t, OperationActionRuns), principal, request, DetailFull)
 			return answerOf(f.t, page.Next, page, err)
 		},
 		seam: func(f *fixture) string {
@@ -163,7 +163,7 @@ var pagedReads = []pagedRead{
 	{
 		name: "actionRuns",
 		read: func(f *fixture, ctx context.Context, principal invocation.Principal, cursor string, other bool) (answer, error) {
-			page, err := f.hub.ActionRuns(ctx, principal, ActionRunsRequest{Target: f.podNamed(other), Limit: 1, Cursor: cursor}, DetailFull)
+			page, err := f.hub.ActionRuns(agentRead(ctx, f.t, OperationActionRuns), principal, ActionRunsRequest{Target: f.podNamed(other), Limit: 1, Cursor: cursor}, DetailFull)
 			return answerOf(f.t, page.Next, page, err)
 		},
 		seam: func(f *fixture) string {

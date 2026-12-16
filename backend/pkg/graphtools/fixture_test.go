@@ -139,7 +139,7 @@ func (s sources) Observe(_ context.Context, plugin, connection string) (access.O
 
 // world is the family over the hub over the reference history: a cluster that the session of an agent may read, and what it may not.
 type world struct {
-	t      *testing.T
+	t      testing.TB
 	ref    *graphhistorytest.Reference
 	env    graphhistory.Environment
 	other  graphhistory.Environment
@@ -172,14 +172,14 @@ func edgeOf(target graphhistory.Ref, relationship string, sense graphhistory.Sen
 	return graphhistory.Edge{Relationship: relationship, Sense: sense, Label: "", Target: target, Origin: "test"}
 }
 
-func listing(t *testing.T, ref *graphhistorytest.Reference, pop graphhistory.Population, upserts ...graphhistory.Upsert) {
+func listing(t testing.TB, ref *graphhistorytest.Reference, pop graphhistory.Population, upserts ...graphhistory.Upsert) {
 	t.Helper()
 	require.NoError(t, ref.BeginSnapshot(pop))
 	require.NoError(t, ref.SnapshotPart(pop, upserts))
 	require.NoError(t, ref.EndSnapshot(pop, true))
 }
 
-func environment(t *testing.T, ref *graphhistorytest.Reference, handle, display string) graphhistory.Environment {
+func environment(t testing.TB, ref *graphhistorytest.Reference, handle, display string) graphhistory.Environment {
 	t.Helper()
 	env, err := ref.EnsureEnvironment(context.Background(), graphhistory.EnvironmentSpec{
 		Fingerprints: []graphhistory.Fingerprint{{Scheme: "test.target", Value: handle, Strong: true, Exclusive: false}}, DisplayName: display,
@@ -190,7 +190,12 @@ func environment(t *testing.T, ref *graphhistorytest.Reference, handle, display 
 
 // newWorld records a cluster of one node, one replica set and four pods in an environment, and a pod that carries hostile labels. With outside, the pods also hold a relationship to a secret of a type that
 // the session may not read, recorded after everything it may.
-func newWorld(t *testing.T, withOutside bool) *world {
+func newWorld(t testing.TB, withOutside bool) *world {
+	t.Helper()
+	return newWorldWithAdmission(t, withOutside, func(context.Context, string, access.Location) error { return nil })
+}
+
+func newWorldWithAdmission(t testing.TB, withOutside bool, admit func(context.Context, string, access.Location) error) *world {
 	t.Helper()
 	ctx := context.Background()
 	ref := graphhistorytest.NewReference()
@@ -237,13 +242,14 @@ func newWorld(t *testing.T, withOutside bool) *world {
 	listing(t, ref, population(other, "pods"), upsertOf(scope, "db-0", "1", "uid-db-0"))
 
 	w := &world{t: t, ref: ref, env: env, other: other, reader: &countingReader{Reader: ref, mu: sync.Mutex{}, infos: 0}, pool: &pool{}, failed: &failures{}, began: began}
-	policy := access.New(sources{env: env, other: other}, access.WithAgents(accesstest.NewAgents(session, access.Key{Plugin: "kubernetes", Connection: readable})))
+	policy := access.New(sources{env: env, other: other}, access.WithAgents(accesstest.NewAgents(session,
+		access.Key{Plugin: "kubernetes", Connection: readable}, access.Key{Plugin: "kubernetes", Connection: absent})))
 	w.hub, w.upkeep = graphquery.New(graphquery.Config{
-		Reader: w.reader, Policy: policy, Admit: func(context.Context, string, access.Location) error { return nil }, Gate: openGate{}, Depth: func() int { return 2 }, Report: w.failed,
+		Reader: w.reader, Policy: policy, Admit: admit, Gate: openGate{}, Depth: func() int { return 2 }, Report: w.failed,
 	})
-	// The boundary says what the relay's authority says: the session reads the connection c1.
+	// The relay allows unknown IDs by default. Only c2 is explicitly blocked.
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
-		if target.Connection == hidden || target.Connection == absent {
+		if target.Connection == hidden {
 			return errors.New("the settings of the session do not allow this connection")
 		}
 		return nil

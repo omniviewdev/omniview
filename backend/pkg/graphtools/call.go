@@ -86,12 +86,17 @@ func (f *Family) admit(ctx context.Context, operation string, targets []invocati
 	}
 	var first context.Context
 	for _, target := range targets {
+		// Both ends of a chain must use one route. Reject a different
+		// route without revealing whether that connection is blocked.
+		if target.Provider != targets[0].Provider || target.Connection != targets[0].Connection {
+			return nil, refused("FORBIDDEN", apperror.ResourceSentence("FORBIDDEN"))
+		}
 		admitted, err := f.boundary.Admit(ctx, operation, target)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
 			}
-			return nil, refused("FORBIDDEN", "This session may not read the connection you named.")
+			return nil, refused("FORBIDDEN", apperror.ResourceSentence("FORBIDDEN"))
 		}
 		if first == nil {
 			first = admitted
@@ -132,19 +137,15 @@ func invalid(sentence string) error { return refused("INVALID_REQUEST", sentence
 // notFound is the answer to a read about a resource that cannot be shown, in the words of the hub's for one that was never recorded.
 func notFound() error { return refused("NOT_FOUND", "No history was found for this request.") }
 
-// words is the code and the sentence that an agent is told of an error. The hub, the pool and the boundary speak in the host's words: a code from the host's closed set and a sentence the host
-// wrote. What is not in them is told as the host tells it to a window, and the text of any other error never reaches the agent.
+// words takes only the class of a boundary, pool or hub error. Provider text
+// approved for a window is not approved for an agent.
 func words(err error) (string, string) {
 	var own refusalError
 	if errors.As(err, &own) {
 		return own.code, own.sentence
 	}
-	problem := apperror.ForResource(err, "")
-	sentence := problem.Detail
-	if sentence == "" {
-		sentence = problem.Title
-	}
-	return problem.Code, sentence
+	code := apperror.ForResource(err, "").Code
+	return code, apperror.ResourceSentence(code)
 }
 
 // outcomeOf is what the relay's audit records of a call that read nothing.

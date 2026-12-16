@@ -68,10 +68,11 @@ func preparePath(arguments json.RawMessage) (prepared, error) {
 				return nil, readErr
 			}
 			nodes, edges, ok := r.m.graph(out.Nodes, out.Edges)
-			if !ok {
-				return nil, notFound()
+			answer := &pathResult{Found: out.Found, Nodes: nodes, Edges: edges, page: r.m.page(out.Page)}
+			if !ok || len(nodes) != len(out.Nodes) || len(edges) != len(out.Edges) {
+				answer.cut(0)
 			}
-			return &pathResult{Found: out.Found, Nodes: nodes, Edges: edges, page: r.m.page(out.Page)}, nil
+			return answer, nil
 		},
 	}, nil
 }
@@ -85,4 +86,7 @@ type pathResult struct {
 }
 
 // cut leaves the chain out when it cannot fit: a chain cut in the middle would say something that is not true. A chain holds at most one node for each hop and the first.
-func (r *pathResult) cut(int) { r.Nodes, r.Edges = []node{}, []edge{} }
+func (r *pathResult) cut(int) {
+	r.Found, r.Nodes, r.Edges = false, []node{}, []edge{}
+	r.withholdChain()
+}

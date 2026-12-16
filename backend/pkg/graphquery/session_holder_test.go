@@ -90,6 +90,7 @@ func TestTheCursorOfAnAgentIsItsSessionsAndNotTheCallsItWasGivenIn(t *testing.T)
 
 func TestAgentPageCursorDoesNotSurviveRegrantWithoutWatches(t *testing.T) {
 	f := sessionsFixture(t)
+	f.ctx = agentRead(f.ctx, t, OperationHistory)
 	upkeep := &Upkeep{registry: f.hub.watches}
 	request := HistoryRequest{Target: f.pod("web-0"), Limit: 1}
 	page, err := f.hub.History(f.ctx, f.principal, request)
@@ -122,17 +123,18 @@ func TestAgentRunWindowCursorBelongsToTheSessionAndGrant(t *testing.T) {
 			f := sessionsFixture(t)
 			request := build(f)
 			request.Limit = 1
-			page, err := f.hub.Changes(f.ctx, f.principal, request)
+			page, err := f.hub.Changes(agentRead(f.ctx, t, OperationChanges), f.principal, request)
 			require.NoError(t, err)
 			require.NotEmpty(t, page.Next)
 			request.Cursor = page.Next
 			ctx, next := f.callAs(invocation.ForAgent("session-1"))
+			ctx = agentRead(ctx, t, OperationChanges)
 			_, err = f.hub.Changes(ctx, next, request)
 			require.NoError(t, err, "another call in the same session continues the window")
 
 			before := f.reader.callCount()
 			otherCtx, other := f.callAs(invocation.ForAgent("session-2"))
-			_, err = f.hub.Changes(otherCtx, other, request)
+			_, err = f.hub.Changes(agentRead(otherCtx, t, OperationChanges), other, request)
 			require.EqualError(t, err, refusedCursor().Error())
 			upkeep := &Upkeep{registry: f.hub.watches}
 			upkeep.AgentReachChanged("")

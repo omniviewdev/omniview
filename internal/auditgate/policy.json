@@ -382,6 +382,7 @@
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetContextSearchText", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetContextSharing", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetEnabled", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
+    {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetGraphReads", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetPluginEnabled", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetPort", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetToolOverride", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},

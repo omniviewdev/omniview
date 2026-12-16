@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -42,13 +43,16 @@ func (a *Authority) unlockAndNotify(changed []string) {
 	}
 }
 
-// A change of a tool preset or confirmation rule alone does not change graph reach.
+// Presets and overrides can revoke a read even when connection access stays the same.
 func sameGraphAccess(before, after Config) bool {
+	if !before.GraphReads || !after.GraphReads {
+		return before.GraphReads == after.GraphReads
+	}
 	return before.BlockConnectionsByDefault == after.BlockConnectionsByDefault &&
 		maps.Equal(before.PluginEnabled, after.PluginEnabled) &&
-		maps.EqualFunc(before.Connections, after.Connections, func(a, b map[string]ConnectionPolicy) bool {
-			return maps.EqualFunc(a, b, func(x, y ConnectionPolicy) bool { return x.Access == y.Access })
-		})
+		reflect.DeepEqual(before.Global, after.Global) &&
+		reflect.DeepEqual(before.UserPresets, after.UserPresets) &&
+		reflect.DeepEqual(before.Connections, after.Connections)
 }
 
 // SessionCurrent reports whether the relay still holds this session, including for operations that name no connection.
@@ -64,7 +68,7 @@ func (a *Authority) sessionCurrentLocked(session string) bool {
 }
 
 // Reads says whether the session of an agent may read a connection. It may when the relay is on, the session is one that this authority knows, of the current epoch and not ended, the
-// plugin's switch is on and the connection's access is allowed: the facts the relay already uses to say which connections it names to an agent, answered on the settings as they stand now.
+// graph switch is on and the connection allows resource reads under the current policy.
 // A session that the authority does not know reads nothing: that holds for the receipt of a credential that opened no session, for a session that was closed, and for one that a change of the
 // relay's token, port or switch, or the end of its credential, retired.
 //
@@ -77,8 +81,15 @@ func (a *Authority) Reads(session, plugin, connection string) bool {
 	return a.sessionCurrentLocked(session) && a.connectionReadableLocked(plugin, connection)
 }
 
-// connectionReadableLocked says whether the settings let an agent read a connection: the plugin's switch is on and the connection's access is allowed. It is the one place the two facts are
-// read together, for the session's reach ([Authority.Reads]) and for what the boundary admits of a host tool that reads through a service of the host.
+// Reach and native admission use the same effective resource-read policy, including
+// saved presets and overrides. A "none" preset opts out even with a group exception.
 func (a *Authority) connectionReadableLocked(plugin, connection string) bool {
-	return a.cfg.PluginOn(plugin) && a.cfg.ConnectionAccess(plugin, connection)
+	if !a.cfg.GraphReads {
+		return false
+	}
+	preset := a.cfg.effectivePreset(Scope{PluginID: plugin, ConnectionID: connection})
+	var read ToolInfo
+	read.PluginID, read.MCPName = plugin, plugin+"_resource_"+resourceReadGroup
+	read.Group, read.ReadOnly = resourceReadGroup, true
+	return preset != PresetNone && a.cfg.ConnectionEnabled(plugin, connection, read)
 }

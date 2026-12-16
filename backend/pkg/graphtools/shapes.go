@@ -1,6 +1,7 @@
 package graphtools
 
 import (
+	"net/url"
 	"strconv"
 	"time"
 
@@ -85,6 +86,7 @@ type unread struct {
 // coverage tells how far to trust an answer: an answer that lacks what an agent expects can be empty because nothing was there, or because nobody was looking.
 type coverage struct {
 	Partial            bool         `json:"partial"`
+	Note               string       `json:"note,omitempty"`
 	Unobserved         []unobserved `json:"unobserved,omitempty"`
 	UnobservedTotal    int          `json:"unobserved_total,omitempty"`
 	HistoryStart       string       `json:"history_start,omitempty"`
@@ -105,6 +107,14 @@ type page struct {
 	Truncation truncation `json:"truncation"`
 	Settled    string     `json:"settled,omitempty"`
 	Cursor     string     `json:"cursor,omitempty"`
+}
+
+const withheldNote = "Some entries were withheld."
+
+func (p *page) withholdChain() {
+	p.Coverage.Partial, p.Coverage.Note = true, withheldNote
+	p.Truncation.Truncated = true
+	p.Truncation.Causes = append(p.Truncation.Causes, "withheld")
 }
 
 // The lists of an answer that can be cut, by the name an answer gives them when it says what it left out.
@@ -152,18 +162,24 @@ func omission(note string, counts map[string]int) omitted {
 // mapper makes what the hub answers safe for an agent to read. It is one for a call: it remembers which strings it has already checked, which are most of them, since a plugin, a connection, a
 // type and the dimensions of a scope repeat in every resource of an answer.
 type mapper struct {
-	plain map[string]bool
+	plain    map[string]bool
+	withheld bool
 }
 
-func newMapper() *mapper { return &mapper{plain: make(map[string]bool)} }
+func newMapper() *mapper { return &mapper{plain: make(map[string]bool), withheld: false} }
 
-// text makes a string of the graph safe to read: its credentials are removed and what would be taken for an instruction or for a tag of the envelope of data is defused. It is for what is shown and
-// not acted on.
+// text removes controls and defuses envelope tags before redacting: removing
+// invisible characters can join two fragments into a credential.
 func (m *mapper) text(s string) string {
 	if s == "" {
 		return ""
 	}
-	return agentout.Plain(agentout.Redact(s))
+	plain := agentout.Plain(s)
+	text := agentout.Redact(plain)
+	if text != plain {
+		m.withheld = true
+	}
+	return text
 }
 
 // reads says whether a string is one that is shown as it is: nothing in it would be removed or defused. What names a resource is shown so or not at all, since an altered one names another.
@@ -174,9 +190,36 @@ func (m *mapper) reads(s string) bool {
 	if known, checked := m.plain[s]; checked {
 		return known
 	}
-	known := agentout.Redact(s) == s && agentout.Plain(s) == s
+	known := agentout.Plain(s) == s && agentout.Redact(s) == s
 	m.plain[s] = known
+	if !known {
+		m.withheld = true
+	}
 	return known
+}
+
+// Scope keys are URL query strings. Check the identity, not just the escaped
+// spelling: a space in a bearer token, for example, is written as "+".
+func (m *mapper) readsScope(scope string) bool {
+	if scope == "" {
+		return true
+	}
+	values, err := url.ParseQuery(scope)
+	if err != nil {
+		m.withheld = true
+		return false
+	}
+	for dimension, entries := range values {
+		if !m.reads(dimension) {
+			return false
+		}
+		for _, value := range entries {
+			if !m.reads(value) || !m.reads(dimension+"="+value) {
+				return false
+			}
+		}
+	}
+	return m.reads(scope)
 }
 
 // resource names a resource as the resource tools do, and says false for one that is not shown: a stub, which has no reference, and a resource whose plugin, connection, type, scope, identifier or
@@ -184,6 +227,7 @@ func (m *mapper) reads(s string) bool {
 func (m *mapper) resource(r graphquery.Resource) (resource, bool) {
 	var none resource
 	if r.Reference == nil || !m.reads(r.PluginID) || !m.reads(r.Route.Connection) {
+		m.withheld = true
 		return none, false
 	}
 	a := r.Reference.Address
@@ -244,13 +288,21 @@ func (m *mapper) graph(nodes []graphquery.Node, edges []graphquery.Edge) ([]node
 func (m *mapper) page(p graphquery.Page) page {
 	c := p.Coverage
 	covered := coverage{
-		Partial: c.Partial, Unobserved: nil, UnobservedTotal: c.UnobservedTotal, HistoryStart: rfc3339(c.HistoryStart), BeforeHistoryStart: c.BeforeHistoryStart, Skipped: m.skipped(c.Skipped), Unread: nil,
+		Partial: c.Partial, Note: "", Unobserved: nil, UnobservedTotal: c.UnobservedTotal, HistoryStart: rfc3339(c.HistoryStart),
+		BeforeHistoryStart: c.BeforeHistoryStart, Skipped: m.skipped(c.Skipped), Unread: nil,
 	}
 	for _, left := range c.Unobserved {
-		covered.Unobserved = append(covered.Unobserved, unobserved{ConnectionID: m.text(left.Connection), Type: m.text(left.Type), Scope: m.text(left.Scope)})
+		if !m.readsScope(left.Scope) {
+			covered.UnobservedTotal = 0
+			continue
+		}
+		covered.Unobserved = append(covered.Unobserved, unobserved{ConnectionID: m.text(left.Connection), Type: m.text(left.Type), Scope: left.Scope})
 	}
 	for _, u := range c.Unread {
 		covered.Unread = append(covered.Unread, unread{ConnectionID: m.text(u.Connection), Type: m.text(u.Type), Reason: string(u.Reason)})
+	}
+	if m.withheld {
+		covered.Partial, covered.Note = true, withheldNote
 	}
 	causes := make([]string, len(p.Truncation.Causes))
 	for i, cause := range p.Truncation.Causes {

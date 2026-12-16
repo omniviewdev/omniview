@@ -89,7 +89,7 @@ func (h *Hub) Path(ctx context.Context, principal invocation.Principal, request 
 	if err != nil {
 		return Path{}, c.words(ctx, err)
 	}
-	return c.pathOf(ctx, &query, out)
+	return c.pathOf(ctx, &query, out, &request.From, &request.To)
 }
 
 // openEnds opens a read about two resources: the call is the caller's, each connection is one the caller may read and the history can serve, and what the caller may
@@ -102,9 +102,9 @@ func (h *Hub) openEnds(ctx context.Context, operation string, principal invocati
 	}
 	var ends [2]pathEnd
 	for i, end := range [...]*Target{from, to} {
-		ends[i].ref, ends[i].why = c.reach.Ref(end.PluginID, end.Route, *end.Reference)
-		if ends[i].why == access.Unlisted && handlesFor(principal.Kind()) {
-			return nil, [2]pathEnd{}, notFound()
+		ends[i].ref, ends[i].why, err = c.resolveRef(c.reach, end)
+		if err != nil {
+			return nil, [2]pathEnd{}, err
 		}
 	}
 	return c, ends, nil
@@ -145,9 +145,22 @@ func validatePath(request *PathRequest) error {
 func answeredWrongly(sentence string) error { return resourcev2.NewError("INTERNAL", sentence) }
 
 // pathOf checks the answer of the history to what was asked, and names every resource of the chain in the caller's terms, admitting each of them again.
-func (c *call) pathOf(ctx context.Context, asked *graphhistory.PathQuery, out graphhistory.PathResult) (Path, error) {
+func (c *call) pathOf(ctx context.Context, asked *graphhistory.PathQuery, out graphhistory.PathResult, from, to *Target) (Path, error) {
 	if err := checkPath(asked, &out); err != nil {
 		return Path{}, err
+	}
+	if out.Found {
+		if staleIncarnation(from.Reference, out.Nodes[0].Incarnation) || staleIncarnation(to.Reference, out.Nodes[len(out.Nodes)-1].Incarnation) {
+			return Path{}, c.words(ctx, graphhistory.ErrNotFound)
+		}
+	} else {
+		// An empty chain cannot vouch for either endpoint. Check at the same snapshot.
+		if err := c.hub.checkRoot(ctx, asked.From, from.Reference, asked.Allow, asked.At, out.Settled); err != nil {
+			return Path{}, c.words(ctx, err)
+		}
+		if err := c.hub.checkRoot(ctx, asked.To, to.Reference, asked.Allow, asked.At, out.Settled); err != nil {
+			return Path{}, c.words(ctx, err)
+		}
 	}
 	nodes, position, err := c.nodesOf(ctx, out.Nodes, nil)
 	if err != nil {

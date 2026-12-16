@@ -59,10 +59,11 @@ func prepareExplain(arguments json.RawMessage) (prepared, error) {
 				return nil, readErr
 			}
 			nodes, edges, ok := r.m.graph(out.Nodes, out.Edges)
-			if !ok {
-				return nil, notFound()
+			answer := &explainResult{Related: out.Related, Reason: string(out.Reason), Nodes: nodes, Edges: edges, page: r.m.page(out.Page)}
+			if !ok || len(nodes) != len(out.Nodes) || len(edges) != len(out.Edges) {
+				answer.cut(0)
 			}
-			return &explainResult{Related: out.Related, Reason: string(out.Reason), Nodes: nodes, Edges: edges, page: r.m.page(out.Page)}, nil
+			return answer, nil
 		},
 	}, nil
 }
@@ -71,7 +72,7 @@ func prepareExplain(arguments json.RawMessage) (prepared, error) {
 type explainResult struct {
 	Related bool `json:"related"`
 	// Reason says why the two are not shown to be related: outOfReach (one is not read, or nothing of it was recorded), notRecorded (the history cannot say) or unrelated (both were observed and
-	// nothing joins them in the hops asked).
+	// nothing joins them in the hops asked), or withheld (the chain could not be shown intact).
 	Reason string `json:"reason,omitempty"`
 	Nodes  []node `json:"nodes"`
 	Edges  []edge `json:"edges"`
@@ -79,4 +80,7 @@ type explainResult struct {
 }
 
 // cut leaves the chain out when it cannot fit: a chain cut in the middle would say something that is not true.
-func (r *explainResult) cut(int) { r.Nodes, r.Edges = []node{}, []edge{} }
+func (r *explainResult) cut(int) {
+	r.Related, r.Reason, r.Nodes, r.Edges = false, "withheld", []node{}, []edge{}
+	r.withholdChain()
+}

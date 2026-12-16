@@ -45,6 +45,7 @@ const (
 )
 
 const groupOperationArg = "operation"
+const resourceReadGroup = "read"
 
 // resourceGroupOperation identifies a catalog operation without trusting a
 // caller to supply provider bindings, target authority, or capability metadata.
@@ -61,9 +62,9 @@ type resourceGroupOperation struct {
 func resourceGroupOperations() []resourceGroupOperation {
 	return []resourceGroupOperation{
 		{name: "catalog", group: "discover", operation: "resource.Catalog", readOnly: true, routeLane: true},
-		{name: "get", group: "read", operation: "resource.Get", readOnly: true},
-		{name: "enumerate", group: "read", operation: "resource.Enumerate", readOnly: true},
-		{name: "native_query", group: "read", operation: "resource.NativeQuery", readOnly: true, selector: "language"},
+		{name: "get", group: resourceReadGroup, operation: "resource.Get", readOnly: true},
+		{name: "enumerate", group: resourceReadGroup, operation: "resource.Enumerate", readOnly: true},
+		{name: "native_query", group: resourceReadGroup, operation: "resource.NativeQuery", readOnly: true, selector: "language"},
 		{name: "create", group: "write", operation: opResourceMutate, verb: "create"},
 		{name: "update", group: "write", operation: opResourceMutate, verb: "update"},
 		{name: "delete", group: "write", operation: opResourceMutate, verb: "delete"},
@@ -78,7 +79,7 @@ func resourceGroupOperations() []resourceGroupOperation {
 
 // resourceGroups are the groups, in the order their tools are listed.
 func resourceGroups() []string {
-	return []string{"discover", "read", "write", resourceActionGroup, "telemetry"}
+	return []string{"discover", resourceReadGroup, "write", resourceActionGroup, "telemetry"}
 }
 
 // resourceGroupTools are the grouped resource tools of one plugin.

@@ -343,11 +343,58 @@ func TestTheRunsOfAWindowAreShownAsTheRunsOfOneResourceAre(t *testing.T) {
 	assert.Equal(t, "a1b2c3d4", full.Runs[0].SessionLabel)
 
 	agent := newAgentFixture(t, false)
-	told, err := agent.hub.Changes(agent.ctx, agent.principal, request, WithDetail(DetailFull))
+	told, err := agent.hub.Changes(agentRead(agent.ctx, t, OperationChanges), agent.principal, request, WithDetail(DetailFull))
 	require.NoError(t, err)
 	require.Len(t, told.Runs, 1)
 	assert.Empty(t, told.Runs[0].SessionLabel, "a caller that is not a person's own window is shown the trimmed run, whatever the host asks")
 	assert.NotEqual(t, "run-1", told.Runs[0].RunID)
+}
+
+func TestAgentChangesTellOnlyTrimmedRunsWithProvenTargets(t *testing.T) {
+	f := newAgentFixture(t, true)
+	f.denied["web-1"] = true
+	pod := f.pod("web-0")
+	one, err := f.hub.ActionRuns(f.ctx, f.principal, ActionRunsRequest{Target: pod}, DetailFull)
+	require.NoError(t, err)
+	require.Len(t, one.Runs, 1)
+	require.True(t, one.Trimmed)
+	want := one.Runs[0].RunID
+	for _, target := range []graphhistory.Ref{
+		{Environment: f.env, Type: "secrets", Scope: namespaceDefault, Name: "token"}, // projected away by the reader
+		podRef(f.env, "web-1"), // retained by the reader but denied by the host
+	} {
+		f.ref.Advance(time.Second)
+		stamp, digest := f.ref.Clock(), strings.Repeat("b", 64)
+		require.NoError(t, f.ref.RecordActionRun(f.ctx, graphhistory.ActionRun{
+			Environment: f.env, RunID: "hidden-" + target.Name, PluginID: "kubernetes", ActionID: "drain", DescriptorDigest: digest, ParamsHash: digest,
+			ActorKind: "person", Started: stamp, Finished: stamp, Outcome: "succeeded",
+			Links: []graphhistory.ActionLink{
+				{Node: target, Incarnation: "uid-" + target.Name, Role: graphhistory.ActionRoleTarget},
+				{Node: podRef(f.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted},
+			},
+		}))
+	}
+	populations, err := f.hub.ActionRuns(f.ctx, f.principal, ActionRunsRequest{Target: f.connection(), Limit: 1}, DetailFull)
+	require.NoError(t, err)
+	require.Len(t, populations.Runs, 1)
+	require.Equal(t, want, populations.Runs[0].RunID)
+	require.Empty(t, populations.Next, "no page for the two hidden originals")
+	check := func(page Changes) {
+		t.Helper()
+		require.Len(t, page.Runs, 1)
+		require.Equal(t, want, page.Runs[0].RunID)
+		require.Empty(t, page.Runs[0].SessionLabel)
+		require.Empty(t, page.Runs[0].ParamsHash)
+		require.Nil(t, page.RunTruncation)
+	}
+	for name, form := range windowForms() {
+		page, readErr := f.hub.Changes(agentRead(f.ctx, t, OperationChanges), f.principal, form(f), WithDetail(DetailFull))
+		require.NoError(t, readErr, name)
+		check(page)
+	}
+	diff, err := f.hub.Diff(agentRead(f.ctx, t, OperationDiff), f.principal, DiffRequest{Target: pod, From: Instant(f.began), Runs: true}, WithDetail(DetailFull))
+	require.NoError(t, err)
+	check(diff)
 }
 
 func TestARunThatTouchedAResourceOutsideTheReachTellsNothingOfIt(t *testing.T) {
@@ -455,12 +502,11 @@ func TestAnUnchangedWindowDoesNotReadRuns(t *testing.T) {
 	first, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: target, Runs: true})
 	require.NoError(t, err)
 	require.NotEmpty(t, first.Settled)
-	before := f.reader.readCount()
+	f.hub.reader = noRunReads(t, f.reader)
 	page, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: target, Runs: true, From: first.Settled})
 	require.NoError(t, err)
 	diff, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: target, Runs: true, From: first.Settled})
 	require.NoError(t, err)
-	assert.Equal(t, before+3, f.reader.readCount(), "changes, the root incarnation and the diff, but no runs")
 	for _, empty := range []Changes{page, diff} {
 		assert.Empty(t, empty.Runs)
 		assert.Empty(t, empty.Next)

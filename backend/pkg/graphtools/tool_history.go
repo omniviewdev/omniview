@@ -61,7 +61,7 @@ func prepareHistory(arguments json.RawMessage) (prepared, error) {
 		return prepared{}, err
 	}
 	// Runs are never part of the versions, and the hub trims them for any caller but a window of the host.
-	request := graphquery.HistoryRequest{Target: args.Target.hub(), From: from, To: to, Limit: args.Limit, Cursor: args.Cursor, TrimRuns: true}
+	request := graphquery.HistoryRequest{Target: args.Target.hub(), From: from, To: to, Limit: args.Limit, Cursor: args.Cursor}
 	return prepared{
 		targets: []invocation.Target{args.Target.admission()},
 		read: func(r *reading) (result, error) {

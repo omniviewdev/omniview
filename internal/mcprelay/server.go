@@ -962,14 +962,17 @@ func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 		}
 		args, err := parseToolArguments(tool, req.Params.Arguments)
 		if err != nil {
+			r.authority.refuseTool(ctx, tool)
 			return nil, err
 		}
 		id, connection, refusal := r.selectToolConnection(ctx, tool, args)
 		if refusal != "" {
+			r.authority.refuseTool(ctx, tool)
 			return errorResult(refusal), nil
 		}
 		argsJSON, err := json.Marshal(args)
 		if err != nil {
+			r.authority.refuseTool(ctx, tool)
 			return nil, err
 		}
 		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)

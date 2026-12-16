@@ -83,17 +83,20 @@ type observed struct {
 }
 
 func populationsOf(m *mapper, covered []graphquery.PopulationCoverage) []observed {
-	shown := make([]observed, len(covered))
+	shown := make([]observed, 0, len(covered))
 	for i := range covered {
 		c := &covered[i]
+		if !m.readsScope(c.Population.Scope) {
+			continue
+		}
 		gaps := make([]gap, len(c.Gaps))
 		for j, g := range c.Gaps {
 			gaps[j] = gap{From: rfc3339(g.From), To: rfc3339(g.To)}
 		}
-		shown[i] = observed{
-			ConnectionID: m.text(c.Population.Connection), Type: m.text(c.Population.Type), Scope: m.text(c.Population.Scope),
+		shown = append(shown, observed{
+			ConnectionID: m.text(c.Population.Connection), Type: m.text(c.Population.Type), Scope: c.Population.Scope,
 			FirstObserved: rfc3339(c.FirstObserved), ObservedSince: rfc3339(c.ObservedSince), Gaps: gaps,
-		}
+		})
 	}
 	return shown
 }

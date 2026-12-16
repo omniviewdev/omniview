@@ -1,9 +1,6 @@
 package mcprelay
 
-import (
-	"reflect"
-	"slices"
-)
+import "reflect"
 
 // sameTool and sameCatalog are the relay's one definition of "the catalog did
 // not change". They replace reflect.DeepEqual, which on a ToolInfo walked into
@@ -46,7 +43,7 @@ func sameTool(a, b ToolInfo) bool {
 		a.Generation == b.Generation &&
 		a.Group == b.Group &&
 		a.Host == b.Host &&
-		slices.Equal(a.nativeOperations, b.nativeOperations) &&
+		a.nativeOperation == b.nativeOperation &&
 		a.descriptorDigest == b.descriptorDigest &&
 		a.explicitConfirmation == b.explicitConfirmation &&
 		reflect.DeepEqual(a.confirmation, b.confirmation) &&

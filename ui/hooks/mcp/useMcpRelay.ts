@@ -91,6 +91,11 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
     ...mutationOptions('Failed to change the MCP server state'),
   });
 
+  const setGraphReads = useMutation({
+    mutationFn: async (enabled: boolean) => McpRelayClient.SetGraphReads(enabled),
+    ...mutationOptions('Failed to change graph reads'),
+  });
+
   const setPort = useMutation({
     mutationFn: async (port: number) => McpRelayClient.SetPort(port),
     ...mutationOptions('Failed to change the MCP server port'),
@@ -149,6 +154,7 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
     presets,
     connections,
     setEnabled,
+    setGraphReads,
     setPort,
     rotateToken,
     setBlockConnectionsByDefault,

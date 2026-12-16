@@ -15,7 +15,7 @@ import (
 
 const settingsConfirmationPrefix = "relay.settings."
 
-// keyChangedMessage is the log line that records a change of one of the three keys of context_policy.go (see [ServiceWrapper.updateKey]).
+// keyChangedMessage records changes to the agent sharing controls (see [ServiceWrapper.updateKey]).
 const keyChangedMessage = "mcp relay: a key of what agents are shown changed"
 
 var (
@@ -145,11 +145,11 @@ func (s *ServiceWrapper) updateSettings(ctx context.Context, change settingsChan
 	return nil
 }
 
-// keyChange describes a change of one of the three keys of context_policy.go to [ServiceWrapper.updateKey].
+// keyChange describes a change of an agent sharing control to [ServiceWrapper.updateKey].
 type keyChange struct {
 	// operation names the change in the question to the person, in the admission and in the record.
 	operation string
-	// plugin is the plugin that the change is for, and empty for one of the two global keys.
+	// plugin is empty for a global control.
 	plugin string
 	// value says what a document holds of the key, as the record says it.
 	value func(*Config) string
@@ -164,7 +164,7 @@ type keyApplied struct {
 	before, after string
 }
 
-// updateKey is updateSettings for a change of one of the three keys of context_policy.go, which differs in two ways. Every change is
+// updateKey is updateSettings for an agent sharing control, which differs in two ways. Every change is
 // admitted from the native window of the person, a narrowing as well as one that asks: a narrowing asks no one, but a caller that is no
 // such window may lower a key as little as it may raise one. And a change that applies is recorded. The relay keeps no record of its
 // settings but its log, so the record is one Info line there ([keyChangedMessage]), which is not a durable one: the operation, the plugin
@@ -224,6 +224,11 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 		return false, err
 	}
 	if request.MCPName != "" {
+		// One disclosure for every grant, including future tools, saved presets
+		// and connections that inherit the default and are not yet discovered.
+		if next.GraphReads {
+			request.Message += " Graph reads include resources, relationships, changes and trimmed action runs of connections the agent may read."
+		}
 		if err = s.approveSettingsLocked(ctx, request); err != nil {
 			return false, err
 		}

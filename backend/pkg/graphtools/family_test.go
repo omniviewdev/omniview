@@ -6,17 +6,22 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // requireClosed holds every object of a schema to be closed: a member that the schema does not name is refused, so that an agent can not send what the tool does not read.
@@ -48,10 +53,6 @@ func TestTheFamilyOffersItsReadTools(t *testing.T) {
 	w := newWorld(t, false)
 	require.Len(t, w.family.Tools(), len(specs()))
 	require.Equal(t, ident.HostPlugin, w.family.ID())
-	require.ElementsMatch(t, []string{
-		graphquery.OperationNeighbourhood, graphquery.OperationHistory, graphquery.OperationActionRuns, graphquery.OperationFind, graphquery.OperationPath,
-		graphquery.OperationExplain, graphquery.OperationDiff, graphquery.OperationCoverage, graphquery.OperationCatalog,
-	}, w.family.Operations())
 	type listed struct {
 		ID          string          `json:"id"`
 		MCPName     string          `json:"mcp_name"`
@@ -63,6 +64,7 @@ func TestTheFamilyOffersItsReadTools(t *testing.T) {
 	ids := make(map[string]bool)
 	for i, s := range specs() {
 		d := w.family.tools[i].Descriptor
+		require.Equal(t, s.operation, w.family.tools[i].NativeOperation)
 		hostID := ident.HostActionID{Area: area, Verb: s.verb, Major: major}
 		require.Equal(t, hostID.String(), d.ID)
 		require.False(t, ids[d.ID], "%s is twice in the family", d.ID)
@@ -104,6 +106,111 @@ func (w *world) probes() []probe {
 		{"catalog", map[string]any{"connections": connectionsArg(readable)}},
 		{"coverage", map[string]any{"connections": connectionsArg(readable), "types": []string{"pods"}}},
 		{"action_runs", map[string]any{"target": podArg("web-0")}},
+	}
+}
+
+// BenchmarkGraphTools compares each native handler to the same request made
+// directly to the hub with its operation already admitted. Inputs are encoded
+// before the timer, just as they are when the relay dispatches a host tool.
+func BenchmarkGraphTools(b *testing.B) {
+	w := newWorld(b, false)
+	b.Cleanup(w.upkeep.Close)
+	for _, p := range w.probes() {
+		b.Run(p.verb, func(b *testing.B) { w.benchPair(b, p, false) })
+	}
+	w.addCrowd(graphquery.MaxNeighbourhoodNodes, graphquery.MaxHistoryVersions+5)
+	for _, p := range []probe{
+		{"neighbourhood", map[string]any{"target": resourceArg("replicasets", "rs-big", ""), "down": 1}},
+		{"history", map[string]any{"target": podArg("web-0"), "limit": graphquery.MaxHistoryVersions}},
+		{"find", map[string]any{"connections": connectionsArg(readable), "type": "pods", "limit": graphquery.MaxFindResults}},
+	} {
+		b.Run("large/"+p.verb, func(b *testing.B) { w.benchPair(b, p, true) })
+	}
+}
+
+func (w *world) benchPair(b *testing.B, p probe, large bool) {
+	b.Helper()
+	tool := w.tool(p.verb)
+	args, err := json.Marshal(p.arguments)
+	require.NoError(b, err)
+	caller := agent()
+	ctx, err := w.family.boundary.Admit(caller, tool.NativeOperation, invocation.Target{Provider: "kubernetes", Connection: readable})
+	require.NoError(b, err)
+	read := w.benchHub(ctx, p.verb, large)
+	b.Run("hub", func(b *testing.B) { timeGraphRead(b, read) })
+	b.Run("tool", func(b *testing.B) {
+		size := 0
+		timeGraphRead(b, func() error {
+			reply, callErr := tool.Handler(caller, args)
+			if callErr != nil {
+				return callErr
+			}
+			if reply.IsError {
+				b.Fatal(quoted(reply))
+			}
+			size = len(quoted(reply))
+			return nil
+		})
+		require.LessOrEqual(b, size, agentout.DefaultResponseBytes)
+		b.ReportMetric(float64(size), "reply-B")
+	})
+}
+
+func timeGraphRead(b *testing.B, read func() error) {
+	b.Helper()
+	require.NoError(b, read())
+	took := make([]int64, b.N)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range took {
+		start := time.Now()
+		if err := read(); err != nil {
+			b.Fatal(err)
+		}
+		took[i] = time.Since(start).Nanoseconds()
+	}
+	b.StopTimer()
+	slices.Sort(took)
+	b.ReportMetric(float64(took[len(took)*95/100]), "p95-ns/op")
+}
+
+func (w *world) benchHub(ctx context.Context, verb string, large bool) func() error {
+	admission, _ := invocation.FromContext(ctx)
+	principal := admission.Principal()
+	pod, other := podArg("web-0").hub(), podArg("web-1").hub()
+	connection, _ := connections(connectionsArg(readable)).hub()
+	set, versions, matches := "rs-1", 0, 0
+	if large {
+		set, versions, matches = "rs-big", graphquery.MaxHistoryVersions, graphquery.MaxFindResults
+	}
+	root := resourceArg("replicasets", set, "").hub()
+	history := graphquery.HistoryRequest{Target: pod, Limit: versions}
+	coverage := graphquery.CoverageRequest{Target: connection, Units: []graphquery.Unit{{Type: "pods"}}}
+	return func() error {
+		var err error
+		switch verb {
+		case "neighbourhood":
+			_, err = w.hub.Neighbourhood(ctx, principal, graphquery.NeighbourhoodRequest{Target: root, Up: 1, Down: 1, Links: graphquery.LinksOff})
+		case "path":
+			_, err = w.hub.Path(ctx, principal, graphquery.PathRequest{From: pod, To: other, Direction: graphquery.PathAny, Hops: 2})
+		case "explain":
+			_, err = w.hub.Explain(ctx, principal, graphquery.ExplainRequest{From: pod, To: other, Hops: 2})
+		case "diff":
+			_, err = w.hub.Diff(ctx, principal, graphquery.DiffRequest{Target: pod, From: graphquery.Instant(w.began), Up: diffDepth, Down: diffDepth})
+		case "history":
+			_, err = w.hub.History(ctx, principal, history)
+		case "find":
+			_, err = w.hub.Find(ctx, principal, graphquery.FindRequest{Target: connection, Type: "pods", Limit: matches})
+		case "catalog":
+			_, err = w.hub.Catalog(ctx, principal, graphquery.CatalogRequest{Target: connection})
+		case "coverage":
+			_, err = w.hub.Coverage(ctx, principal, coverage)
+		case "action_runs":
+			_, err = w.hub.ActionRuns(ctx, principal, graphquery.ActionRunsRequest{Target: pod, TrimRuns: true}, graphquery.DetailTrimmed)
+		default:
+			w.t.Fatal("missing baseline for " + verb)
+		}
+		return err
 	}
 }
 
@@ -166,6 +273,12 @@ func TestAHiddenConnectionIsRefusedAsAnAbsentOne(t *testing.T) {
 		reply := w.call(verb, ends)
 		require.True(t, reply.IsError, verb)
 		require.Equal(t, sdkaction.OutcomeDenied, reply.Outcome, verb)
+		if verb == "explain" {
+			ends["b"] = ghost
+		} else {
+			ends["to"] = ghost
+		}
+		require.Equal(t, quoted(reply), quoted(w.call(verb, ends)), verb)
 	}
 	require.Zero(t, w.reader.reached(), "a call the session may not make read nothing")
 }
@@ -203,6 +316,32 @@ func TestWhatTheSessionMayNotReadChangesNothing(t *testing.T) {
 	}
 }
 
+func TestAgentGraphRejectsStaleRouteAndIncarnationClaims(t *testing.T) {
+	w := newWorld(t, false)
+	for _, field := range []string{"provider", "authority", "incarnation"} {
+		target := podArg("web-0")
+		switch field {
+		case "provider":
+			target.Reference.Address.Provider = "former-provider"
+		case "authority":
+			target.Reference.Address.Authority = "former-authority"
+		case "incarnation":
+			target.Reference.Incarnation = new("former-incarnation")
+		}
+		for _, p := range []probe{
+			{"history", map[string]any{"target": target}},
+			{"path", map[string]any{"from": podArg("web-1"), "to": target, "hops": 2}},
+			{"path", map[string]any{"from": target, "to": podArg("web-1"), "hops": 2}},
+			{"explain", map[string]any{"a": podArg("web-1"), "b": target, "hops": 2}},
+			{"diff", map[string]any{"target": target, "from": rfc3339(graphquery.Instant(w.began))}},
+		} {
+			reply := w.call(p.verb, p.arguments)
+			require.True(t, reply.IsError, "%s: %s returned %s", field, p.verb, quoted(reply))
+			require.Equal(t, "NOT_FOUND", reply.ErrorCode)
+		}
+	}
+}
+
 // The runs an agent reads are the trimmed ones: what ran and how it ended, and not who ran it or with what.
 func TestRunsAreTrimmed(t *testing.T) {
 	w := newWorld(t, false)
@@ -217,6 +356,48 @@ func TestRunsAreTrimmed(t *testing.T) {
 		require.NotContains(t, quoted(reply), left)
 	}
 	require.NotContains(t, answer(t, w.call("history", map[string]any{"target": podArg("web-0")})), "runs")
+	diff := map[string]any{"target": podArg("web-0"), "from": rfc3339(graphquery.Instant(w.began))}
+	require.NotContains(t, answer(t, w.call("diff", diff)), "runs")
+	diff["runs"] = true
+	require.True(t, w.call("diff", diff).IsError, "only action_runs offers run history to the relay")
+}
+
+func TestAgentReadmissionHidesProviderDiagnostics(t *testing.T) {
+	w := newWorldWithAdmission(t, false, func(context.Context, string, access.Location) error {
+		return resourcev2.NewError("UNAVAILABLE", "Private cluster x-298 cannot load /srv/platform/credentials.")
+	})
+	reply := w.call("find", map[string]any{"connections": connectionsArg(readable), "type": "pods"})
+	require.True(t, reply.IsError)
+	require.Equal(t, "UNAVAILABLE: The source is unavailable.", quoted(reply))
+}
+
+func TestAgentCoverageWithholdsEncodedCredentialScopes(t *testing.T) {
+	for _, entry := range []graphhistory.ScopeEntry{
+		{Dimension: "namespace", Value: "Bearer abc123secret"},
+		{Dimension: "password=abc123secret", Value: "default"},
+		{Dimension: "namespace", Value: "https://user:abc123secret@example.net/"},
+	} {
+		scope := graphhistory.ScopeKey([]graphhistory.ScopeEntry{entry})
+		population := graphquery.Population{Connection: readable, Type: "pods", Scope: scope}
+		m := newMapper()
+		covered := populationsOf(m, []graphquery.PopulationCoverage{{Population: population}})
+		require.Empty(t, covered, scope)
+		p := newMapper().page(graphquery.Page{Coverage: graphquery.Coverage{Unobserved: []graphquery.Population{population}, UnobservedTotal: 1}})
+		require.Empty(t, p.Coverage.Unobserved, scope)
+		require.Zero(t, p.Coverage.UnobservedTotal)
+		require.True(t, p.Coverage.Partial)
+	}
+}
+
+func TestAgentEdgeLabelsCannotReassembleCredentials(t *testing.T) {
+	split := credentialName[:7] + "\u202e" + credentialName[7:]
+	_, links, ok := newMapper().graph([]graphquery.Node{{Resource: graphquery.Resource{
+		PluginID: "kubernetes", Subject: resourcev2.Subject{Reference: new(podArg("web-0").Reference)},
+	}}}, []graphquery.Edge{{Label: "owner: " + split}})
+	require.True(t, ok)
+	require.Len(t, links, 1)
+	require.NotContains(t, links[0].Label, credentialName)
+	require.Contains(t, links[0].Label, "owner:")
 }
 
 // What a resource says of itself is data: a credential in a label is removed, a tag that would end the envelope of data does not, and a resource whose name is a credential is left out, with the
@@ -239,7 +420,50 @@ func TestWhatTheGraphSaysOfItselfIsData(t *testing.T) {
 		require.Less(t, asNumber(t, link["to"]), len(nodes))
 	}
 	require.NotContains(t, quoted(w.call("neighbourhood", map[string]any{"target": resourceArg("replicasets", "rs-1", ""), "down": 1})), credentialName)
-	require.Len(t, answer(t, w.call("find", map[string]any{"connections": connectionsArg(readable), "type": "pods"}))["matches"], 3)
+	found := answer(t, w.call("find", map[string]any{"connections": connectionsArg(readable), "type": "pods"}))
+	require.Len(t, found["matches"], 3)
+	for _, result := range []map[string]any{hood, found, answer(t, history)} {
+		covered := asObject(t, result["coverage"])
+		require.Equal(t, true, covered["partial"])
+		require.Equal(t, "Some entries were withheld.", covered["note"])
+		require.NotContains(t, result, "omitted", "no count of credential-filtered entries")
+	}
+}
+
+func TestAgentGraphWithholdsBrokenAndOversizedChains(t *testing.T) {
+	w := newWorld(t, false)
+	key := resourceArg("pods", credentialName, "uid-key")
+	set := resourceArg("replicasets", "rs-1", "")
+	for _, p := range []probe{
+		{"path", map[string]any{"from": set, "to": key, "hops": 1}},
+		{"explain", map[string]any{"a": key, "b": set, "hops": 1}},
+	} {
+		check := func(result map[string]any) {
+			t.Helper()
+			require.Empty(t, result["nodes"])
+			require.Empty(t, result["edges"])
+			require.Equal(t, true, asObject(t, result["truncation"])["truncated"])
+			require.Equal(t, "Some entries were withheld.", asObject(t, result["coverage"])["note"], "%s: %v", p.verb, result)
+			if p.verb == "path" {
+				require.Equal(t, false, result["found"])
+			} else {
+				require.Equal(t, false, result["related"])
+				require.Equal(t, "withheld", result["reason"])
+			}
+		}
+		check(answer(t, w.call(p.verb, p.arguments)))
+		nodes := []node{{resource: resource{Name: strings.Repeat("x", agentout.DefaultResponseBytes)}}}
+		var chain result = &pathResult{Found: true, Nodes: nodes}
+		if p.verb == "explain" {
+			chain = &explainResult{Related: true, Nodes: nodes}
+		}
+		text, cut, err := fitted(agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + p.verb}, chain)
+		require.NoError(t, err)
+		require.True(t, cut)
+		var got map[string]any
+		require.NoError(t, json.Unmarshal([]byte(text), &got))
+		check(got)
+	}
 }
 
 // An answer that is more than a reply holds is cut by whole entries, says what it left out, and is still the same JSON as its structured content. A page that is cut gives no cursor: it would

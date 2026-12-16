@@ -53,7 +53,7 @@ func prepareDiff(arguments json.RawMessage) (prepared, error) {
 		return prepared{}, err
 	}
 	depth := orDefault(args.Depth, diffDepth)
-	request := graphquery.DiffRequest{Target: args.Target.hub(), Up: depth, Down: depth, Relationships: args.Relationships, From: from, To: to}
+	request := graphquery.DiffRequest{Target: args.Target.hub(), Up: depth, Down: depth, Relationships: args.Relationships, From: from, To: to, Runs: false, TrimRuns: true}
 	return prepared{
 		targets: []invocation.Target{args.Target.admission()},
 		read: func(r *reading) (result, error) {

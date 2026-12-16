@@ -228,7 +228,7 @@ func TestTwoConnectionsThatAreBothTargetsAreReadTogether(t *testing.T) {
 	assert.Empty(t, found.Coverage.Skipped)
 	assert.Empty(t, found.Next)
 
-	hood, err := c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, both)
+	hood, err := c.hub.Neighbourhood(agentRead(c.ctx, c.t, OperationNeighbourhood), c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, both)
 	require.NoError(t, err)
 	var names []string
 	for _, node := range hood.Nodes {
@@ -238,7 +238,7 @@ func TestTwoConnectionsThatAreBothTargetsAreReadTogether(t *testing.T) {
 	assert.Len(t, hood.Edges, 2)
 	assert.Equal(t, "web-0", hood.Nodes[0].Resource.Reference.Address.ID, "the root is the first node")
 
-	changes, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, both)
+	changes, err := c.hub.Changes(agentRead(c.ctx, c.t, OperationChanges), c.caller, ChangesRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, both)
 	require.NoError(t, err)
 	changed := map[string]string{}
 	for _, change := range changes.Nodes {
@@ -251,7 +251,7 @@ func TestTwoConnectionsThatAreBothTargetsAreReadTogether(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{"runs_on", "uses"}, relationships, "and the edge of each, the one between the clusters included")
 
-	alone, err := c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1})
+	alone, err := c.hub.Neighbourhood(agentRead(c.ctx, c.t, OperationNeighbourhood), c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1})
 	require.NoError(t, err)
 	assert.Len(t, alone.Nodes, 2, "the connection of the east cluster alone does not reach the pod of the west cluster that web-0 uses")
 	for _, allow := range c.seam.allows {
@@ -293,14 +293,14 @@ func TestAConnectionTheCallerMayNotReadOrThatIsNotConnectedIsSkippedAndSaid(t *t
 	assert.Equal(t, map[string]string{"web-0": "e1"}, connectionsOf(found.Matches), "only what the agent may read is read")
 	assert.Equal(t, []Skipped{
 		{Plugin: "kubernetes", Connection: "w1", Reason: SkipNotPermitted},
-		{Plugin: "kubernetes", Connection: "gone", Reason: SkipNotConnected},
+		{Plugin: "kubernetes", Connection: "gone", Reason: SkipNotPermitted},
 	}, found.Coverage.Skipped)
 	assert.NotContains(t, string(mustJSON(t, found)), `"db-0"`, "nothing of the connection the agent may not read")
 
 	_, err = c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("w1"), Type: "pods"})
 	assert.Equal(t, "FORBIDDEN", codeOf(err), "a request that names only a connection that the caller may not read is refused")
 	_, err = c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("gone"), Type: "pods"})
-	assert.Equal(t, "UNAVAILABLE", codeOf(err), "and one that names only a connection that is not connected is told so")
+	assert.Equal(t, "FORBIDDEN", codeOf(err), "an agent cannot distinguish a disconnected connection from a blocked one")
 }
 
 // A caller that may not read the connection a call names is refused, whatever else the call reaches and whatever the history says of the recording of that connection: what the
@@ -316,11 +316,11 @@ func TestAConnectionTheCallerMayNotReadIsRefusedBeforeItsRecordingIsConsulted(t 
 	_, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("e1"), Type: "pods"}, WithTargets(alsoTarget("w1", "")))
 	assert.Equal(t, "FORBIDDEN", codeOf(err), "the connection the call names is not the caller's, and the one it also reaches does not change that")
 
-	_, err = c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, WithTargets(alsoTarget("w1", "")))
+	_, err = c.hub.Neighbourhood(agentRead(c.ctx, c.t, OperationNeighbourhood), c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, WithTargets(alsoTarget("w1", "")))
 	assert.Equal(t, "FORBIDDEN", codeOf(err), "nor does a read of a resource of it")
 	for _, disabled := range []bool{true, false} {
 		c.gate.set(func(g *scriptedGate) { g.disabled = disabled })
-		info, infoErr := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: "kubernetes", Route: connectionRoute("e1")}, WithTargets(alsoTarget("w1", "")))
+		info, infoErr := c.hub.Info(agentRead(c.ctx, c.t, OperationInfo), c.caller, InfoRequest{PluginID: "kubernetes", Route: connectionRoute("e1")}, WithTargets(alsoTarget("w1", "")))
 		require.EqualError(t, infoErr, err.Error(), "the extra must not reveal the primary's recording switch")
 		assert.Empty(t, info)
 	}
@@ -383,13 +383,13 @@ func TestInfoOfNoConnectionRequiresReachUnlessTheHostWindowIsAuthenticated(t *te
 				c.ctx = windows.Authenticate(c.ctx)
 			}
 			c.gate.set(func(g *scriptedGate) { g.off = true })
-			info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{}, WithSize())
+			info, err := c.hub.Info(agentRead(c.ctx, c.t, OperationInfo), c.caller, InfoRequest{}, WithSize())
 			require.NoError(t, err)
 			assert.Equal(t, unavailableInfo(ReasonOff), info)
 			assert.Zero(t, c.seam.calls)
 
 			c.gate.set(func(g *scriptedGate) { g.off = false })
-			info, err = c.hub.Info(c.ctx, c.caller, InfoRequest{}, WithSize())
+			info, err = c.hub.Info(agentRead(c.ctx, c.t, OperationInfo), c.caller, InfoRequest{}, WithSize())
 			if tc.scope == native && tc.stamp {
 				require.NoError(t, err)
 				assert.True(t, info.Available)
@@ -431,7 +431,7 @@ func (c *clusters) answersOf(named ...invocation.Target) map[string]string {
 	started := make(map[string]Watch)
 	for _, name := range names {
 		request := watches[name]
-		w, err := c.hub.Watch(c.ctx, c.caller, WatchRequest{Changes: request}, DetailFull)
+		w, err := c.hub.Watch(agentRead(c.ctx, c.t, OperationWatch), c.caller, WatchRequest{Changes: request}, DetailFull)
 		if err != nil {
 			put(name, w, err)
 			continue
@@ -450,46 +450,46 @@ func (c *clusters) answersOf(named ...invocation.Target) map[string]string {
 	}))
 	for _, name := range names {
 		if w, ok := started[name]; ok {
-			delta, err := c.hub.Next(c.ctx, c.caller, w.Token, w.Cursor, 0, DetailFull)
+			delta, err := c.hub.Next(agentRead(c.ctx, c.t, OperationWatch), c.caller, w.Token, w.Cursor, 0, DetailFull)
 			require.NoError(c.t, err)
 			delta.Cursor = c.watchPosition(watches[name], delta.Cursor)
 			put(name+" next", delta, nil)
-			require.NoError(c.t, c.hub.Unwatch(c.ctx, c.caller, w.Token))
+			require.NoError(c.t, c.hub.Unwatch(agentRead(c.ctx, c.t, OperationWatch), c.caller, w.Token))
 		}
 	}
-	info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: east.PluginID, Route: east.Route}, opts...)
+	info, err := c.hub.Info(agentRead(c.ctx, c.t, OperationInfo), c.caller, InfoRequest{PluginID: east.PluginID, Route: east.Route}, opts...)
 	put("info", info, err)
-	allInfo, err := c.hub.Info(c.ctx, c.caller, InfoRequest{}, WithSize())
+	allInfo, err := c.hub.Info(agentRead(c.ctx, c.t, OperationInfo), c.caller, InfoRequest{}, WithSize())
 	put("info of every connection", allInfo, err)
-	runs, err := c.hub.ActionRuns(c.ctx, c.caller, ActionRunsRequest{Target: withIncarnation(pod, "uid-web-0")}, DetailFull, opts...)
+	runs, err := c.hub.ActionRuns(agentRead(c.ctx, c.t, OperationActionRuns), c.caller, ActionRunsRequest{Target: withIncarnation(pod, "uid-web-0")}, DetailFull, opts...)
 	put("action runs", runs, err)
-	history, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: pod}, opts...)
+	history, err := c.hub.History(agentRead(c.ctx, c.t, OperationHistory), c.caller, HistoryRequest{Target: pod}, opts...)
 	put("history", history, err)
-	hood, err := c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: pod, Up: 1, Down: 1}, opts...)
+	hood, err := c.hub.Neighbourhood(agentRead(c.ctx, c.t, OperationNeighbourhood), c.caller, NeighbourhoodRequest{Target: pod, Up: 1, Down: 1}, opts...)
 	put("neighbourhood", hood, err)
 	node := clusterPod("e1", "node-1")
 	node.Reference.Address.Type, node.Reference.Address.Scope = "nodes", nil
-	path, err := c.hub.Path(c.ctx, c.caller, PathRequest{From: pod, To: node, Direction: PathAny}, opts...)
+	path, err := c.hub.Path(agentRead(c.ctx, c.t, OperationPath), c.caller, PathRequest{From: pod, To: node, Direction: PathAny}, opts...)
 	put("path", path, err)
-	explanation, err := c.hub.Explain(c.ctx, c.caller, ExplainRequest{From: pod, To: node}, opts...)
+	explanation, err := c.hub.Explain(agentRead(c.ctx, c.t, OperationExplain), c.caller, ExplainRequest{From: pod, To: node}, opts...)
 	put("explain", explanation, err)
-	diff, err := c.hub.Diff(c.ctx, c.caller, DiffRequest{Target: pod, From: "1", Down: 1}, opts...)
+	diff, err := c.hub.Diff(agentRead(c.ctx, c.t, OperationDiff), c.caller, DiffRequest{Target: pod, From: "1", Down: 1}, opts...)
 	put("diff", diff, err)
 	filtered, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: east, Labels: map[string]string{"rev": "1"}}, opts...)
 	put("find filtered", filtered, err)
 	found, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: east, Type: "pods"}, opts...)
 	put("find", found, err)
-	page, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: pod, Up: 1, Down: 1}, opts...)
+	page, err := c.hub.Changes(agentRead(c.ctx, c.t, OperationChanges), c.caller, ChangesRequest{Target: pod, Up: 1, Down: 1}, opts...)
 	put("changes", page, err)
-	coverage, err := c.hub.Coverage(c.ctx, c.caller, CoverageRequest{Target: east}, opts...)
+	coverage, err := c.hub.Coverage(agentRead(c.ctx, c.t, OperationCoverage), c.caller, CoverageRequest{Target: east}, opts...)
 	put("coverage", coverage, err)
-	statement, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: east, Text: "MATCH (n) RETURN n"}, opts...)
+	statement, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: east, Text: "MATCH (n) RETURN n"}, opts...)
 	put("statement", statement, err)
-	catalog, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: east}, opts...)
+	catalog, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: east}, opts...)
 	put("catalog", catalog, err)
-	everyStatement, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
+	everyStatement, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
 	put("statement of every connection", everyStatement, err)
-	everyCatalog, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: Target{}})
+	everyCatalog, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: Target{}})
 	put("catalog of every connection", everyCatalog, err)
 	return answers
 }
@@ -562,6 +562,7 @@ func TestAnAgentIsAnsweredTheSameWhetherOrNotAConnectionItsSessionMayNotReadExis
 
 func TestAgentRevocationFencesPathsExplanationsDiffsAndFilteredFinds(t *testing.T) {
 	f := newAgentFixture(t, true)
+	f.ctx = agentRead(f.ctx, t, OperationFind)
 	request := FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}, Limit: 1}
 	page, err := f.hub.Find(f.ctx, f.principal, request)
 	require.NoError(t, err)
@@ -688,7 +689,7 @@ func TestAFindPagesFromOneEnvironmentToTheNextAndABoundCursorCannotBeMoved(t *te
 		require.Error(t, err, name)
 		assert.Equal(t, "INVALID_REQUEST", codeOf(err), name)
 	}
-	_, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: clusterPod("e1", "web-0"), Cursor: last}, both)
+	_, err := c.hub.History(agentRead(c.ctx, c.t, OperationHistory), c.caller, HistoryRequest{Target: clusterPod("e1", "web-0"), Cursor: last}, both)
 	assert.Equal(t, "INVALID_REQUEST", codeOf(err), "a read that does not span environments does not open a cursor that names one")
 }
 
@@ -744,7 +745,7 @@ func TestTheCursorsOfTwoRequestsDoNotTellThatTheyGoOnInOneEnvironment(t *testing
 func TestInfoSaysEveryConnectionItAskedAboutThatWasNotReadTheNamedOneIncluded(t *testing.T) {
 	c := newClusters(t).open()
 
-	info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: "kubernetes", Route: clusterTarget("gone").Route}, WithTargets(alsoTarget("w1", "")))
+	info, err := c.hub.Info(agentRead(c.ctx, c.t, OperationInfo), c.caller, InfoRequest{PluginID: "kubernetes", Route: clusterTarget("gone").Route}, WithTargets(alsoTarget("w1", "")))
 
 	require.NoError(t, err)
 	assert.Equal(t, []Skipped{{Plugin: "kubernetes", Connection: "gone", Reason: SkipNotConnected}}, info.Skipped, "the one it names was not read, and the one it also asks about was")
@@ -763,17 +764,20 @@ func (c *clusters) everyRead(connection, pod Target, opts ...Option) map[string]
 	info := InfoRequest{PluginID: connection.PluginID, Route: connection.Route}
 	statement := "MATCH (n) RETURN n"
 	return map[string]func() error{
-		"Info": func() error { _, err := c.hub.Info(c.ctx, c.caller, info, opts...); return err },
+		"Info": func() error {
+			_, err := c.hub.Info(agentRead(c.ctx, c.t, OperationInfo), c.caller, info, opts...)
+			return err
+		},
 		"History": func() error {
-			_, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: pod}, opts...)
+			_, err := c.hub.History(agentRead(c.ctx, c.t, OperationHistory), c.caller, HistoryRequest{Target: pod}, opts...)
 			return err
 		},
 		"ActionRuns": func() error {
-			_, err := c.hub.ActionRuns(c.ctx, c.caller, ActionRunsRequest{Target: withIncarnation(pod, "uid-web-0")}, DetailTrimmed, opts...)
+			_, err := c.hub.ActionRuns(agentRead(c.ctx, c.t, OperationActionRuns), c.caller, ActionRunsRequest{Target: withIncarnation(pod, "uid-web-0")}, DetailTrimmed, opts...)
 			return err
 		},
 		"Neighbourhood": func() error {
-			_, err := c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: pod, Up: 1, Down: 1}, opts...)
+			_, err := c.hub.Neighbourhood(agentRead(c.ctx, c.t, OperationNeighbourhood), c.caller, NeighbourhoodRequest{Target: pod, Up: 1, Down: 1}, opts...)
 			return err
 		},
 		"Find": func() error {
@@ -781,7 +785,7 @@ func (c *clusters) everyRead(connection, pod Target, opts ...Option) map[string]
 			return err
 		},
 		"Changes": func() error {
-			_, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: pod, Up: 1, Down: 1}, opts...)
+			_, err := c.hub.Changes(agentRead(c.ctx, c.t, OperationChanges), c.caller, ChangesRequest{Target: pod, Up: 1, Down: 1}, opts...)
 			return err
 		},
 		"Find by labels": func() error {
@@ -789,35 +793,35 @@ func (c *clusters) everyRead(connection, pod Target, opts ...Option) map[string]
 			return err
 		},
 		"Path": func() error {
-			_, err := c.hub.Path(c.ctx, c.caller, PathRequest{From: pod, To: sibling(pod, "web-1"), Direction: PathAny}, opts...)
+			_, err := c.hub.Path(agentRead(c.ctx, c.t, OperationPath), c.caller, PathRequest{From: pod, To: sibling(pod, "web-1"), Direction: PathAny}, opts...)
 			return err
 		},
 		"Explain": func() error {
-			_, err := c.hub.Explain(c.ctx, c.caller, ExplainRequest{From: pod, To: sibling(pod, "web-1")}, opts...)
+			_, err := c.hub.Explain(agentRead(c.ctx, c.t, OperationExplain), c.caller, ExplainRequest{From: pod, To: sibling(pod, "web-1")}, opts...)
 			return err
 		},
 		"Diff": func() error {
-			_, err := c.hub.Diff(c.ctx, c.caller, DiffRequest{Target: pod, Up: 1, Down: 1, From: "1"}, opts...)
+			_, err := c.hub.Diff(agentRead(c.ctx, c.t, OperationDiff), c.caller, DiffRequest{Target: pod, Up: 1, Down: 1, From: "1"}, opts...)
 			return err
 		},
 		"Coverage": func() error {
-			_, err := c.hub.Coverage(c.ctx, c.caller, CoverageRequest{Target: connection}, opts...)
+			_, err := c.hub.Coverage(agentRead(c.ctx, c.t, OperationCoverage), c.caller, CoverageRequest{Target: connection}, opts...)
 			return err
 		},
 		"Statement": func() error {
-			_, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: connection, Text: statement}, opts...)
+			_, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: connection, Text: statement}, opts...)
 			return err
 		},
 		"Catalog": func() error {
-			_, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: connection}, opts...)
+			_, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: connection}, opts...)
 			return err
 		},
 		"Statement of every connection": func() error {
-			_, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: statement}, opts...)
+			_, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: statement}, opts...)
 			return err
 		},
 		"Catalog of every connection": func() error {
-			_, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: Target{}}, opts...)
+			_, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: Target{}}, opts...)
 			return err
 		},
 	}
@@ -858,7 +862,7 @@ func TestACallerThatMayNotReadAConnectionIsRefusedBeforeItIsToldWhetherTheHistor
 	}
 	assert.Zero(t, c.seam.calls)
 
-	info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: "kubernetes", Route: clusterTarget("e1").Route})
+	info, err := c.hub.Info(agentRead(c.ctx, c.t, OperationInfo), c.caller, InfoRequest{PluginID: "kubernetes", Route: clusterTarget("e1").Route})
 	require.NoError(t, err)
 	assert.False(t, info.Available, "a caller that may read the connection is told the history is off")
 }
@@ -876,19 +880,19 @@ func TestAConnectionThatIsNotRecordedIsLeftOutOfEveryReadAndSaid(t *testing.T) {
 	assert.Equal(t, map[string]string{"web-0": "e1"}, connectionsOf(found.Matches), "nothing of the west cluster is read")
 	assert.Equal(t, left, found.Coverage.Skipped)
 
-	statement, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
+	statement, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
 	require.NoError(t, err)
 	assert.Equal(t, left, statement.Skipped, "a statement that names no connection says which it did not read")
 
-	catalog, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: Target{}})
+	catalog, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: Target{}})
 	require.NoError(t, err)
 	assert.Equal(t, left, catalog.Coverage.Skipped)
 
-	runs, err := c.hub.ActionRuns(c.ctx, c.caller, ActionRunsRequest{Target: withIncarnation(web, "uid-web-0")}, DetailTrimmed, named)
+	runs, err := c.hub.ActionRuns(agentRead(c.ctx, c.t, OperationActionRuns), c.caller, ActionRunsRequest{Target: withIncarnation(web, "uid-web-0")}, DetailTrimmed, named)
 	require.NoError(t, err)
 	assert.Equal(t, left, runs.Skipped)
 
-	info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: "kubernetes", Route: clusterTarget("e1").Route}, named)
+	info, err := c.hub.Info(agentRead(c.ctx, c.t, OperationInfo), c.caller, InfoRequest{PluginID: "kubernetes", Route: clusterTarget("e1").Route}, named)
 	require.NoError(t, err)
 	assert.Equal(t, left, info.Skipped)
 
@@ -910,14 +914,14 @@ func TestAStatementAndACatalogThatNameNoConnectionReadTheUnionAndRespectTheCaps(
 		}
 		c.open()
 
-		catalog, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: Target{}})
+		catalog, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: Target{}})
 
 		require.NoError(t, err)
 		require.Len(t, catalog.Coverage.Skipped, 3, "the connections over the most one read covers are told")
 		for i, skipped := range catalog.Coverage.Skipped {
 			assert.Equal(t, Skipped{Plugin: "kubernetes", Connection: fmt.Sprintf("c%02d", access.MaxConnections+i), Reason: SkipCapped}, skipped)
 		}
-		_, err = c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
+		_, err = c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
 		require.NoError(t, err)
 		for _, allow := range c.seam.allows {
 			assert.Equal(t, []graphhistory.Population{{Environment: c.east, Type: "nodes", Scope: ""}}, allow, "the connections to one cluster read one environment: a population once")
@@ -937,7 +941,7 @@ func TestAStatementAndACatalogThatNameNoConnectionReadTheUnionAndRespectTheCaps(
 		}
 		c.open()
 
-		catalog, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: Target{}})
+		catalog, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: Target{}})
 
 		require.NoError(t, err)
 		assert.Equal(t, []Skipped{{Plugin: "kubernetes", Connection: "c1", Reason: SkipCapped}, {Plugin: "kubernetes", Connection: "c2", Reason: SkipCapped}}, catalog.Coverage.Skipped,
@@ -950,7 +954,7 @@ func TestAStatementAndACatalogThatNameNoConnectionReadTheUnionAndRespectTheCaps(
 		c.sources = nil
 		c.open()
 
-		_, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
+		_, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
 
 		assert.Equal(t, "UNAVAILABLE", codeOf(err), "a call that reaches no connection is told that none is connected")
 		assert.Empty(t, c.seam.allows, "and the history is asked nothing")
@@ -988,27 +992,27 @@ func TestAnswersOfTwoConnectionsAreTheSameWithAndWithoutWhatTheyMayNotRead(t *te
 		}
 		found, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("e1"), Type: "pods"}, both)
 		put("find", found, err)
-		hood, err := c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, both)
+		hood, err := c.hub.Neighbourhood(agentRead(c.ctx, c.t, OperationNeighbourhood), c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, both)
 		put("neighbourhood", hood, err)
-		changes, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, both)
+		changes, err := c.hub.Changes(agentRead(c.ctx, c.t, OperationChanges), c.caller, ChangesRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, both)
 		put("changes", changes, err)
-		diff, err := c.hub.Diff(c.ctx, c.caller, DiffRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1, From: "1"}, both)
+		diff, err := c.hub.Diff(agentRead(c.ctx, c.t, OperationDiff), c.caller, DiffRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1, From: "1"}, both)
 		put("diff", diff, err)
 		nodeTarget := clusterPod("e1", "web-0")
 		nodeTarget.Reference.Address.Type, nodeTarget.Reference.Address.Scope, nodeTarget.Reference.Address.ID = "nodes", nil, "node-1"
-		path, err := c.hub.Path(c.ctx, c.caller, PathRequest{From: clusterPod("e1", "web-0"), To: nodeTarget, Direction: PathAny}, both)
+		path, err := c.hub.Path(agentRead(c.ctx, c.t, OperationPath), c.caller, PathRequest{From: clusterPod("e1", "web-0"), To: nodeTarget, Direction: PathAny}, both)
 		put("path", path, err)
-		explained, err := c.hub.Explain(c.ctx, c.caller, ExplainRequest{From: clusterPod("e1", "web-0"), To: nodeTarget}, both)
+		explained, err := c.hub.Explain(agentRead(c.ctx, c.t, OperationExplain), c.caller, ExplainRequest{From: clusterPod("e1", "web-0"), To: nodeTarget}, both)
 		put("explain", explained, err)
 		labelled, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("e1"), Labels: map[string]string{"rev": "1"}}, both)
 		put("find by labels", labelled, err)
-		history, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: clusterPod("e1", "web-0")}, both)
+		history, err := c.hub.History(agentRead(c.ctx, c.t, OperationHistory), c.caller, HistoryRequest{Target: clusterPod("e1", "web-0")}, both)
 		put("history", history, err)
-		coverage, err := c.hub.Coverage(c.ctx, c.caller, CoverageRequest{Target: clusterTarget("e1")}, both)
+		coverage, err := c.hub.Coverage(agentRead(c.ctx, c.t, OperationCoverage), c.caller, CoverageRequest{Target: clusterTarget("e1")}, both)
 		put("coverage", coverage, err)
-		catalog, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: Target{}})
+		catalog, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: Target{}})
 		put("catalog", catalog, err)
-		statement, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
+		statement, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
 		put("statement", statement, err)
 		return read
 	}
@@ -1029,7 +1033,7 @@ func TestAStatementThatNamesAResourceTwoClustersHoldIsAmbiguousUntilTheCallNames
 	c.open()
 	named := "MATCH (p:pods {scope: '" + namespaceDefault + "', name: 'web-0'}) RETURN p.name"
 
-	ambiguous, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: named})
+	ambiguous, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: named})
 
 	require.NoError(t, err)
 	require.NotNil(t, ambiguous.Diagnostic, "a node that two clusters hold does not say which one it means")
@@ -1038,13 +1042,13 @@ func TestAStatementThatNamesAResourceTwoClustersHoldIsAmbiguousUntilTheCallNames
 	assert.Positive(t, ambiguous.Diagnostic.EndColumn)
 	assert.Nil(t, ambiguous.Envelope)
 	for _, connection := range []string{"e1", "w1"} {
-		one, oneErr := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: clusterTarget(connection), Text: named})
+		one, oneErr := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: clusterTarget(connection), Text: named})
 
 		require.NoError(t, oneErr, connection)
 		require.Nil(t, one.Diagnostic, connection)
 		assert.Len(t, rowsOf(t, one), 1, "the pod of the cluster that the connection %s observes", connection)
 	}
-	partly, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: "MATCH (p:pods {name: 'web-0'}) RETURN p.name"})
+	partly, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: "MATCH (p:pods {name: 'web-0'}) RETURN p.name"})
 	require.NoError(t, err)
 	require.Nil(t, partly.Diagnostic)
 	assert.Len(t, rowsOf(t, partly), 2, "a node that is named in part matches it in both clusters")

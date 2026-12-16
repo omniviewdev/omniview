@@ -68,15 +68,6 @@ func (f *Family) Tools() []actions.MCPHostTool { return slices.Clone(f.tools) }
 // Subscribe is called by the relay for a family whose tools change. The tools of this one are fixed, so nothing ever calls changed.
 func (f *Family) Subscribe(func()) func() { return func() {} }
 
-// Operations are the operations of the hub that the tools of the family ask the boundary to admit. The relay's authority admits these, and no other, for a call of one of them.
-func (f *Family) Operations() []string {
-	operations := make([]string, 0, len(f.tools))
-	for _, s := range specs() {
-		operations = append(operations, s.operation)
-	}
-	return operations
-}
-
 // SessionEnded lets go of what the hub holds for a session that ended, and keeps the session from taking more: the holder of the watches of an agent is its session. The family keeps nothing
 // of its own for a session, and its tools take no watch yet; the hub's registry has the same word through the access policy, and this one cannot be outrun by a call still running.
 func (f *Family) SessionEnded(session string) { f.reads.Retire(session) }
@@ -128,7 +119,8 @@ func specs() []spec {
 	}
 }
 
-// tool makes the host tool of a spec: effect read, so that the relay's read-only preset enables it, and no confirmation, which a person may still turn on for a tool.
+// tool binds the handler and its one native operation. The relay gates every
+// tool behind the graph switch before applying individual tool policy.
 func (f *Family) tool(s spec) actions.MCPHostTool {
 	return actions.MCPHostTool{
 		Descriptor: sdkaction.Descriptor{
@@ -137,6 +129,7 @@ func (f *Family) tool(s spec) actions.MCPHostTool {
 			DeadlineSeconds: 0, ProgressSchema: nil, Idempotent: true, OpenWorld: false, Keybinding: "", Presentation: nil, Bulk: false, Preview: "",
 			Follows: nil, MinIntervalMs: 0, ConnectionOwner: "",
 		},
-		Handler: f.handler(s),
+		Handler:         f.handler(s),
+		NativeOperation: s.operation,
 	}
 }

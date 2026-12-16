@@ -113,13 +113,15 @@ or start with `omniview_`. These names stay reserved even when no host tools are
 The recorded graph of your resources is read with nine tools: `omniview_graph_neighbourhood`,
 `omniview_graph_path`, `omniview_graph_explain`, `omniview_graph_diff`, `omniview_graph_history`,
 `omniview_graph_find`, `omniview_graph_catalog`, `omniview_graph_coverage` and
-`omniview_graph_action_runs`. They are read tools: the read-only preset and any policy that allows
-reads include them, and the confirmation that enables the relay says so. A session reads only the
-connections its settings allow. A call that names a connection it may not read is refused as if the
+`omniview_graph_action_runs`. Turn on **Graph reads** in AI Tools to allow these tools. The switch
+is off by default, including for existing relays and every built-in preset. A connection must
+also allow agent access, have a preset other than `none` and allow its resource read group.
+A call that names a connection it may not read is refused as if the
 connection did not exist, and a later connection it may not read is left out and named as such,
 with nothing of what it holds. Answers are trimmed for agents: no relationship that is made by a
-key, and action runs without who ran them or with what. An answer fits one reply of 32 KiB,
-and says what it left out. Each call is audited with the session that made it. A resource whose
+key, and only action runs with proven readable targets, without who ran them or with what.
+An answer fits one reply of 32 KiB and says when entries were withheld. The audit records the
+session, tool and admitted connections, never arguments or answers. A resource whose
 name looks like a credential is left out of an answer with its relationships. The tools declare no
 output schema, because the schema check of the relay cannot hold a graph answer to one: the text
 and the structured content of an answer are the same JSON. The relay no longer has a `related`

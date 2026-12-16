@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -19,7 +20,6 @@ import (
 // The graph family is a host family that reads through the hub, names the operations it asks the boundary to admit, and lets go of what it holds when a session ends.
 var (
 	_ HostTools    = (*graphtools.Family)(nil)
-	_ NativeReader = (*graphtools.Family)(nil)
 	_ SessionEnder = (*graphtools.Family)(nil)
 )
 
@@ -30,16 +30,15 @@ const (
 
 // nativeFamily is a host family with one read, which asks the boundary to admit the operation and the connection that it is told to, and says whether the boundary did.
 type nativeFamily struct {
-	operations []string
-	boundary   *invocation.Boundary
+	boundary *invocation.Boundary
 }
 
 func (f *nativeFamily) ID() string              { return ident.HostPlugin }
 func (f *nativeFamily) Name() string            { return "Omniview" }
 func (f *nativeFamily) Subscribe(func()) func() { return func() {} }
-func (f *nativeFamily) Operations() []string    { return f.operations }
 func (f *nativeFamily) Tools() []actions.MCPHostTool {
 	return []actions.MCPHostTool{{
+		NativeOperation: "graphquery.Neighbourhood",
 		Descriptor: sdkaction.Descriptor{
 			ID: nativeReadID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
 			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{
@@ -69,9 +68,10 @@ func (f *nativeFamily) Tools() []actions.MCPHostTool {
 // The operations a family declares are admitted for a call of its own tool, against the connection settings of the session, and no others are: not an operation it did not declare, and not a
 // connection that the settings block. The call is audited with the session that made it.
 func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *testing.T) {
-	family := &nativeFamily{operations: []string{"graphquery.Neighbourhood"}}
+	family := &nativeFamily{}
 	h := hostHarness(t, family, nil)
 	family.boundary = invocation.NewBoundary(h.relay.authority)
+	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
 	session := h.connect(t, nil)
 	events := captureRelayAudit(h.relay)
@@ -91,6 +91,9 @@ func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *
 		case event := <-events:
 			if event.Tool == nativeReadName && event.Outcome == string(sdkaction.OutcomeSucceeded) {
 				require.NotEmpty(t, event.SessionID, "a read is audited with the session that made it")
+				require.Equal(t, "kubernetes", event.PluginID)
+				require.Equal(t, "staging", event.ConnectionID)
+				require.Equal(t, "graphquery.Neighbourhood", event.Operation)
 				return
 			}
 		case <-time.After(10 * time.Second):
@@ -99,17 +102,82 @@ func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *
 	}
 }
 
+func TestGraphAuditRecordsMalformedAndDisabledAttemptsWithoutArguments(t *testing.T) {
+	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
+	h := hostHarness(t, family, nil)
+	catalog, _ := hostCatalog([]HostTools{family})
+	var find ToolInfo
+	for _, tool := range catalog {
+		if tool.MCPName == "omniview_graph_find" {
+			find = tool
+		}
+	}
+	require.NotEmpty(t, find.MCPName)
+	session := openSession(t, h.relay.authority)
+	events := auditedBy(h.relay.authority)
+	handler := h.relay.handler(find)
+	for _, args := range []string{`["never-audit"]`, `{"query":"never-audit"}`} {
+		request := &mcp.CallToolRequest{Session: session.native, Params: &mcp.CallToolParamsRaw{Name: find.MCPName, Arguments: []byte(args)}}
+		reply, err := handler(h.relay.authority.Authenticate(t.Context()), request)
+		require.True(t, err != nil || reply.IsError)
+	}
+	got := events()
+	require.Equal(t, []string{auditRefused, auditRefused}, outcomesOf(got))
+	for _, event := range got {
+		require.Equal(t, session.id, event.SessionID)
+		require.Equal(t, find.MCPName, event.Tool)
+		require.NotEmpty(t, event.InvocationID)
+		wire, err := json.Marshal(event)
+		require.NoError(t, err)
+		require.NotContains(t, string(wire), "never-audit")
+	}
+}
+
+func TestGraphFindCannotAdmitActionRuns(t *testing.T) {
+	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
+	catalog, _ := hostCatalog([]HostTools{family})
+	a, _ := reachFixture(t)
+	a.UpdateCatalog(catalog)
+	session := openSession(t, a)
+	for _, tool := range catalog {
+		if tool.MCPName != "omniview_graph_find" {
+			continue
+		}
+		ctx, err := a.Bind(session.ctx, tool, "", nil)
+		require.NoError(t, err)
+		require.NoError(t, a.Dispatch(ctx, func(ctx context.Context) error {
+			boundary := invocation.NewBoundary(a)
+			_, admitErr := boundary.Admit(ctx, "graphquery.ActionRuns", invocation.Target{})
+			require.Error(t, admitErr)
+			_, admitErr = boundary.Admit(ctx, "graphquery.Find", invocation.Target{})
+			return admitErr
+		}))
+		return
+	}
+	t.Fatal("no graph find tool")
+}
+
 // idleReads is a pool of the graph services that runs what it is given and holds nothing.
 type idleReads struct{}
 
 func (idleReads) Run(ctx context.Context, run func(context.Context) error) error { return run(ctx) }
 func (idleReads) Retire(string)                                                  {}
 
-// The relay offers the graph family's tools to a session that reads, takes their descriptors, and refuses arguments that their schemas do not hold, before the family is asked anything.
-func TestTheRelayOffersTheGraphToolsToAReadOnlySession(t *testing.T) {
+func TestGraphToolsRequireAnExplicitSwitchOutsideEveryBuiltInPreset(t *testing.T) {
 	h := hostHarness(t, graphtools.New(graphtools.Config{Hub: nil, Reads: idleReads{}, Boundary: nil}), nil)
 	h.relay.resync()
 	session := h.connect(t, nil)
+	const find = "omniview_graph_find"
+	require.NotContains(t, toolNames(t, session), find)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, find, ToolOverride{Enabled: new(true)}))
+	require.NotContains(t, toolNames(t, session), find, "a dormant override cannot bypass the switch")
+	for _, preset := range []string{PresetAll, PresetNone, PresetReadOnly} {
+		require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
+		require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, preset))
+		require.False(t, h.service.GetConfig().GraphReads)
+		require.NotContains(t, toolNames(t, session), find, preset)
+	}
+	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 	names := toolNames(t, session)
 	for _, verb := range []string{"neighbourhood", "path", "explain", "diff", "history", "find", "catalog", "coverage", "action_runs"} {
 		require.Contains(t, names, "omniview_graph_"+verb)
