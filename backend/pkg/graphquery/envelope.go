@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -21,7 +22,7 @@ func envelopeBroken() error {
 // [StatementEnvelopeVersion]): the one tokenising of the answer that the hub makes.
 //
 // What the hub reads of it, it reads exactly, and writes in its own terms. Every node of the graph, and every end of a relationship that the graph does not list, is a resource, named for the
-// caller through the reach and admitted again, once (see [call.resourceOf]), so that a statement's node is what an action, a link or an open takes, as a neighbourhood's is. Every relationship
+// caller through the reach and admitted again, once (see [translation.nameNode]), so that a statement's node is what an action, a link or an open takes, as a neighbourhood's is. Every relationship
 // is the hub's own: its two ends are positions among the nodes, in the order its type reads, and an end that the history did not list is a node that is only referred to (see
 // [EnvelopeNode.Unresolved]). Every population that was not observed names its connection, and no handle of an environment is passed on: the language names none, so a column or a cell of a row
 // that is one fails the call (see [reservedHandle]). The instants are the hub's. Whatever the hub does not read is not passed on: not the members of a node that it does not name, not the ids, not the
@@ -36,8 +37,8 @@ func (c *call) envelopeOf(ctx context.Context, raw json.RawMessage) (json.RawMes
 		call: c, ctx: ctx, src: raw, pos: 0, depth: 0, depthLimit: maxEnvelopeDepth, rows: 0, out: nil, emit: true,
 		allowed: nil, kinds: nil, listed: nil, versions: nil, pending: nil, edgeCount: 0, lastNode: -1, lastEdge: -1,
 		paths: pathChecks{nodes: nil, edges: nil, hops: nil}, edgePairs: nil, handles: c.statementHandles(),
-		columns: nil, rowList: nil, nodes: nil, edges: nil, meta: nil, metaWritten: false, nodeCount: 0, index: make(map[string]int), key: nil, types: nil,
-		labels: nil, withheld: nil, attrs: nil, pairs: nil, labelKeys: make(map[string]struct{}),
+		columns: nil, rowList: nil, nodes: nil, edges: nil, meta: nil, metaWritten: false, prefixed: false, nodeCount: 0, index: nil, key: nil, locate: nil, populations: nil,
+		labels: nil, withheld: nil, attrs: nil, pairs: nil, labelKeys: memberSet{small: [smallMembers][]byte{}, count: 0, large: nil},
 		truncated: nil, cuts: nil, unobserved: nil, causes: nil,
 	}
 	t.space()
@@ -69,10 +70,9 @@ const (
 	assembleSlack = 256
 	// maxToken is the longest name of a bound, or of an operation of the history, that the hub tells: the history names them by a short token.
 	maxToken = 32
+	// A complete edge, including its IDs, references and gap instants, fits here.
+	smallMembers = 14
 )
-
-// envelopeRole is what an object of the envelope is to the pass: one of the objects of which the host reads members by their names.
-type envelopeRole = graphhistory.EnvelopeObject
 
 // These list names are shared by the two versions of the envelope and by path cells.
 const (
@@ -119,27 +119,24 @@ type translation struct {
 	listed   []listedVersion
 	versions map[int]*versionIndex
 	pending  []edgeFacts
-	// columns, rowList, nodes, edges and meta are the parts of the answer that the pass has written, which it puts in the order a window reads them when it ends. The columns, the
-	// nodes and the edges are the members of lists, each followed by a comma but the last.
+	// When the columns and rows precede the graph, nodes starts with the final
+	// document prefix. Otherwise the parts are assembled in order at the end.
 	columns, rowList, nodes, edges, meta []byte
-	metaWritten                          bool
+	metaWritten, prefixed                bool
 	// nodeCount is how many nodes the answer holds so far: the ones the history listed, and then the ones that a relationship refers to and the history did not list.
 	nodeCount int
 	// index is the position of the first node that names each reference (see [translation.partsOf]).
-	index map[string]int
-	key   []byte
-	// types are the environments and the types that the pass has named, so that a thousand references to one are made of the same two strings.
-	types []typeName
+	index       map[string]int
+	key         []byte
+	locate      func(graphhistory.Ref) (access.Location, bool)
+	populations []graphhistory.Population
 	// labels, withheld and attrs are the parts of the node that is being read, and pairs its labels.
 	labels, withheld, attrs []byte
 	pairs                   []labelPair
-	labelKeys               map[string]struct{}
+	labelKeys               memberSet
 	// truncated, cuts and unobserved are the lists of the meta that is being read, and causes the list of one cut.
 	truncated, cuts, unobserved, causes []byte
 }
-
-// typeName is a type of an environment as the pass names them.
-type typeName struct{ environment, kind string }
 
 // labelPair holds the decoded key and value of a recorded label.
 type labelPair struct{ key, value []byte }
@@ -277,8 +274,11 @@ func (t *translation) boundedText(q quoted, limit int) ([]byte, error) {
 
 // refText reads a name of the seam. Only the environment slot itself may hold a handle.
 func (t *translation) refText(fields *refSlots, slot int) ([]byte, error) {
-	text, err := t.boundedText(fields[slot], graphhistory.MaxNameBytes)
-	if err != nil || !graphhistory.ValidText(string(text)) || slot != refEnv && t.handles.rejects(string(text)) {
+	q := fields[slot]
+	text, err := t.boundedText(q, graphhistory.MaxNameBytes)
+	// str already checked UTF-8 and rejected control bytes. Only an escape
+	// can introduce a NUL into a decoded name.
+	if err != nil || q.escaped && !graphhistory.ValidText(string(text)) || slot != refEnv && t.handles.rejects(string(text)) {
 		return nil, envelopeBroken()
 	}
 	return text, nil
@@ -518,21 +518,19 @@ func (t *translation) optionalString() (quoted, error) {
 	return t.str()
 }
 
-// members reads the object at the position member by member: read is told the name of each, with its escapes undone, and reads the value that follows it. When the object is one that the
-// host reads members of (see [graphhistory.EnvelopeObject]), a member that is spelt as one of them in another case than the seam writes it fails the call.
-func (t *translation) members(role envelopeRole, tabled bool, read func(name []byte) error) error {
-	return t.object(0, func(name []byte) error {
-		if tabled && role.MisspellsMember(name) {
-			return envelopeBroken()
-		}
-		return read(name)
-	})
+// Exact names were dispatched by the object reader. Before skipping an
+// unknown member, reject case variants that the seam would interpret.
+func (t *translation) skipMember(role graphhistory.EnvelopeObject, name []byte) error {
+	if role.MisspellsMember(name) {
+		return envelopeBroken()
+	}
+	return t.skip()
 }
 
 // memberSet borrows the decoded names of a small object. Large maps switch to a set, so even
 // hostile keys take linear work, without making a map and a string per key for every reference.
 type memberSet struct {
-	small [14][]byte // A complete edge, including its IDs, references and gap instants, fits here.
+	small [smallMembers][]byte
 	count int
 	large map[string]struct{}
 }
@@ -558,6 +556,7 @@ func (s *memberSet) duplicate(key []byte) bool {
 		return true
 	}
 	s.large[string(key)] = struct{}{}
+	s.count++
 	return false
 }
 
@@ -663,7 +662,7 @@ func (t *translation) list(element func() error) error {
 // root reads the envelope itself. The outer answer and this document must both name the seam version.
 func (t *translation) root() error {
 	var version int
-	err := t.members(graphhistory.EnvelopeRoot, true, func(name []byte) error {
+	err := t.object(0, func(name []byte) error {
 		switch string(name) {
 		case "version":
 			var readErr error
@@ -678,7 +677,7 @@ func (t *translation) root() error {
 		case "meta":
 			return t.metaObject()
 		default:
-			return t.skip()
+			return t.skipMember(graphhistory.EnvelopeRoot, name)
 		}
 	})
 	if err == nil && version != graphhistory.StatementEnvelopeVersion {
@@ -687,9 +686,8 @@ func (t *translation) root() error {
 	return err
 }
 
-// assemble puts the parts of the answer in the order a window reads them.
-func (t *translation) assemble() []byte {
-	out := make([]byte, 0, len(t.columns)+len(t.rowList)+len(t.nodes)+len(t.edges)+len(t.meta)+assembleSlack)
+// prefix writes everything before the first node.
+func (t *translation) prefix(out []byte) []byte {
 	out = append(out, `{"version":`...)
 	out = strconv.AppendInt(out, StatementEnvelopeVersion, decimal)
 	out = append(append(append(out, `,"columns":[`...), t.columns...), ']')
@@ -699,7 +697,16 @@ func (t *translation) assemble() []byte {
 	} else {
 		out = append(out, t.rowList...)
 	}
-	out = append(append(out, `,"graph":{"nodes":[`...), t.nodes...)
+	return append(out, `,"graph":{"nodes":[`...)
+}
+
+// assemble puts the parts of the answer in the order a window reads them.
+func (t *translation) assemble() []byte {
+	out := t.nodes
+	if !t.prefixed {
+		out = make([]byte, 0, len(t.columns)+len(t.rowList)+len(t.nodes)+len(t.edges)+len(t.meta)+assembleSlack)
+		out = append(t.prefix(out), t.nodes...)
+	}
 	out = append(append(out, `],"edges":[`...), t.edges...)
 	out = append(append(out, `]},"meta":`...), t.meta...)
 	return append(out, '}')
@@ -715,7 +722,7 @@ func (t *translation) columnList() error {
 
 func (t *translation) column() error {
 	var name, kind quoted
-	err := t.members(graphhistory.EnvelopeColumn, true, func(member []byte) error {
+	err := t.object(0, func(member []byte) error {
 		var readErr error
 		switch string(member) {
 		case "name":
@@ -723,7 +730,7 @@ func (t *translation) column() error {
 		case "type":
 			kind, readErr = t.str()
 		default:
-			return t.skip()
+			return t.skipMember(graphhistory.EnvelopeColumn, member)
 		}
 		return readErr
 	})
@@ -798,6 +805,9 @@ func (c *call) statementHandles() handleGuard {
 }
 
 func (g handleGuard) rejects(text string) bool {
+	if g.opaque == nil && len(text) < len("env-ref-1") {
+		return false
+	}
 	if reservedHandle(text) || g.legacyUUID && providerID(text, '7') {
 		return true
 	}
@@ -857,10 +867,10 @@ func (t *translation) refObject(fields *refSlots) error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
-	return t.members(graphhistory.EnvelopeRef, true, func(name []byte) error {
+	return t.object(0, func(name []byte) error {
 		slot := refSlot(name)
 		if slot < 0 {
-			return t.skip()
+			return t.skipMember(graphhistory.EnvelopeRef, name)
 		}
 		q, err := t.optionalString()
 		fields[slot] = q
@@ -883,46 +893,33 @@ func refSlot(name []byte) int {
 	return -1
 }
 
-// refParts is the four members of a reference, with their escapes undone.
-type refParts struct{ environment, kind, scope, name []byte }
+// refParts holds the end of each decoded field in the index key. refText rejects
+// NUL in every field, so a NUL separator preserves even empty scope boundaries.
+type refParts [refFields]int
 
-// partsOf reads the slots of a reference, and puts in t.key the key that finds it again among the nodes: its four members, each with its length before it, which no other four members make.
 func (t *translation) partsOf(fields *refSlots) (refParts, error) {
-	var parts refParts
-	var err error
-	for _, one := range [...]struct {
-		part *[]byte
-		slot int
-	}{{&parts.environment, refEnv}, {&parts.kind, refKind}, {&parts.scope, refScope}, {&parts.name, refName}} {
-		if *one.part, err = t.refText(fields, one.slot); err != nil {
-			return refParts{environment: nil, kind: nil, scope: nil, name: nil}, err
-		}
-	}
+	var ends refParts
 	t.key = t.key[:0]
-	for _, part := range [...][]byte{parts.environment, parts.kind, parts.scope, parts.name} {
-		t.key = append(strconv.AppendInt(t.key, int64(len(part)), decimal), ':')
-		t.key = append(t.key, part...)
-	}
-	return parts, nil
-}
-
-// typeOf names the environment and the type of a reference, with strings that the pass has made for them already when it has.
-func (t *translation) typeOf(environment, kind []byte) (string, string) {
-	for _, known := range t.types {
-		if string(environment) == known.environment && string(kind) == known.kind {
-			return known.environment, known.kind
+	for slot := range refFields {
+		part, err := t.refText(fields, slot)
+		if err != nil || slot != refScope && len(part) == 0 {
+			return refParts{}, envelopeBroken()
 		}
+		if slot != 0 {
+			t.key = append(t.key, 0)
+		}
+		t.key = append(t.key, part...)
+		ends[slot] = len(t.key)
 	}
-	made := typeName{environment: string(environment), kind: string(kind)}
-	t.types = append(t.types, made)
-	return made.environment, made.kind
+	return ends, nil
 }
 
-// resourceRef is the reference to a resource that the history names, for the reach: it names an environment, a type and a name, as the seam holds every reference of the graph to.
-func (t *translation) resourceRef(parts *refParts) (graphhistory.Ref, error) {
-	if len(parts.environment) == 0 || len(parts.kind) == 0 || len(parts.name) == 0 {
-		return graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, envelopeBroken()
+// Only a new node needs an owned string. Its reference uses the same copy as its index entry.
+func (ends refParts) resourceRef(key string) graphhistory.Ref {
+	return graphhistory.Ref{
+		Environment: graphhistory.Environment(key[:ends[refEnv]]),
+		Type:        key[ends[refEnv]+1 : ends[refKind]],
+		Scope:       key[ends[refKind]+1 : ends[refScope]],
+		Name:        key[ends[refScope]+1:],
 	}
-	environment, kind := t.typeOf(parts.environment, parts.kind)
-	return graphhistory.Ref{Environment: graphhistory.Environment(environment), Type: kind, Scope: string(parts.scope), Name: string(parts.name)}, nil
 }

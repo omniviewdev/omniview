@@ -741,13 +741,19 @@ func (c *call) nameOf(ctx context.Context, ref graphhistory.Ref) (Resource, erro
 	if err != nil {
 		return Resource{}, err
 	}
-	if err = c.hub.admit(ctx, c.operation, location); err != nil {
-		if c.anchored != nil && ref == c.anchored.Root {
-			return Resource{}, notFound()
-		}
+	if err = c.admitAt(ctx, ref, location); err != nil {
 		return Resource{}, err
 	}
 	return c.admittedResource(ref, location, c.namesTwice())
+}
+
+// admitAt checks a resource whose population and location are in this reach.
+func (c *call) admitAt(ctx context.Context, ref graphhistory.Ref, location access.Location) error {
+	err := c.hub.admit(ctx, c.operation, location)
+	if err != nil && c.anchored != nil && ref == c.anchored.Root {
+		return notFound()
+	}
+	return err
 }
 
 // admittedResource caches only the admitted address for this call's principal. Early admission
@@ -766,12 +772,18 @@ func (c *call) admittedResource(ref graphhistory.Ref, location access.Location, 
 }
 
 func namedResource(location access.Location) (Resource, error) {
-	key, keyErr := resourcev2.AddressKey(location.Reference.Address)
-	if keyErr != nil {
-		return Resource{}, keyErr
-	}
 	reference := location.Reference
-	return Resource{PluginID: location.PluginID, Subject: resourcev2.Subject{Route: location.Route, Reference: &reference, Part: nil}, AddressKey: key, Handle: ""}, nil
+	return resourceAt(location.PluginID, location.Route, &reference)
+}
+
+// A statement writes each resource immediately and can borrow the reference.
+// Reads returning the resource itself keep a copy through namedResource.
+func resourceAt(plugin string, route resourcev2.AccessRoute, reference *resourcev2.ResourceReference) (Resource, error) {
+	key, err := resourcev2.AddressKey(reference.Address)
+	if err != nil {
+		return Resource{}, err
+	}
+	return Resource{PluginID: plugin, Subject: resourcev2.Subject{Route: route, Reference: reference, Part: nil}, AddressKey: key, Handle: ""}, nil
 }
 
 // connectionOf names the connection that observes this exact population, once per call.

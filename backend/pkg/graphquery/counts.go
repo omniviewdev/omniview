@@ -20,8 +20,9 @@ func (c *call) wholeReach(ctx context.Context) bool {
 	if c.hub.wholePopulation == nil {
 		return false
 	}
+	locate := c.reach.Locator()
 	for _, pop := range c.reach.Allow() {
-		location, ok := c.reach.Locate(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""})
+		location, ok := locate(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""})
 		if !ok || !c.hub.wholePopulation(ctx, c.operation, location) {
 			return false
 		}

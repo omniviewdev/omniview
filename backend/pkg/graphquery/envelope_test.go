@@ -598,6 +598,61 @@ func TestEachResourceOfAnEnvelopeIsAdmittedOnceHoweverOftenItIsNamed(t *testing.
 	}
 }
 
+func TestStatementAdmitsEachIDInItsExactScope(t *testing.T) {
+	// The two scopes and IDs would collide without a boundary between fields.
+	first := `{"env":"env-ref-1","kind":"pods","scope":"namespace=a","name":"bc"}`
+	second := `{"env":"env-ref-1","kind":"pods","scope":"namespace=ab","name":"c"}`
+	third := `{"env":"env-ref-1","kind":"pods","scope":"namespace=\u0061","name":"c"}`
+	raw := seamEnvelope(`"columns":[{"name":"r","type":"edge"}]`, `"rows":[[{"edge":0}]]`,
+		`"graph":{"nodes":[{"ref":`+first+`},{"ref":`+second+`}],"edges":[{"type":"uses","src_ref":`+second+`,"dst_ref":`+third+`}]}`)
+	c, _ := translationCall(t)
+	var admitted []string
+	refused := resourcev2.NewError("FORBIDDEN", "denied")
+	c.hub.admit = func(_ context.Context, _ string, location access.Location) error {
+		address := location.Reference.Address
+		admitted = append(admitted, address.Scope[0].Value+"/"+address.ID)
+		if address.Scope[0].Value == "a" && address.ID == "c" {
+			return refused
+		}
+		return nil
+	}
+
+	out, err := c.envelopeOf(context.Background(), raw)
+
+	require.ErrorIs(t, err, refused)
+	assert.Nil(t, out)
+	assert.Equal(t, []string{"a/bc", "ab/c", "a/c"}, admitted)
+}
+
+func TestStatementRechecksPopulationsAcrossTheAnswer(t *testing.T) {
+	var nodes []string
+	for _, kind := range []string{"pods", "replicasets", "nodes", "deployments", "k", "po"} {
+		nodes = append(nodes, `{"ref":{"env":"env-ref-1","kind":"`+kind+`","scope":"n=one","name":"item"}}`)
+	}
+	for _, width := range []int{1, len(nodes)} {
+		graph := `"graph":{"nodes":[` + strings.Join(nodes[:width], ",") + `]}`
+		meta := `"meta":{"unobserved":[{"env":"env-ref-1","kind":"pods","scope":"n=two"}]}`
+		other := strings.Replace(meta, "env-ref-1", "env-ref-2", 1)
+		requireBrokenEnvelope(t, seamEnvelope(graph, meta), seamEnvelope(graph, other))
+	}
+}
+
+func TestStatementLabelLimitStartsFreshAfterLargeNode(t *testing.T) {
+	keys := make([]string, graphhistory.MaxLabels)
+	for i := range keys {
+		keys[i] = fmt.Sprintf(`"k%d":"v"`, i)
+	}
+	labels := `"labels":{` + strings.Join(keys, ",") + `}`
+	nodes := `"graph":{"nodes":[{"ref":` + seamPod + `,` + labels + `},{"ref":` + seamSet + `,` + labels
+	out, err := translated(t, seamEnvelope(nodes+`}]}`))
+	require.NoError(t, err)
+	got, err := ReadEnvelope(out)
+	require.NoError(t, err)
+	require.Len(t, got.Graph.Nodes, 2)
+	assert.Len(t, got.Graph.Nodes[1].Labels, graphhistory.MaxLabels)
+	requireBrokenEnvelope(t, seamEnvelope(nodes+`}]}`), seamEnvelope(nodes+`,"withheld_labels":["extra"]}]}`))
+}
+
 // A host that refuses to admit a resource of the answer fails the call, and shows nothing of the answer.
 func TestAResourceTheHostRefusesFailsTheWholeEnvelope(t *testing.T) {
 	c, _ := translationCall(t)
