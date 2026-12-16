@@ -1578,8 +1578,8 @@ export enum ExplainReason {
  */
 export class ExplainRequest {
     /**
-     * From and To name the two resources, each by a target that names a plugin, a connection and the resource. The two are read through one connection: they name the same plugin and
-     * the same connection. Neither is the one that the relationship reads from: a chain is crossed either way.
+     * From and To name two resources of one connection. A plugin UI may also explain its page anchor against a resource of its own plugin.
+     * A chain is crossed either way.
      */
     "from": Target;
     "to": Target;
@@ -1882,6 +1882,11 @@ export class Gap {
         return new Gap($$parsedSource as Partial<Gap>);
     }
 }
+
+/**
+ * Handle is a resource of an answer, sealed for the caller that was told it. It is text that a caller carries and gives back.
+ */
+export type Handle = string;
 
 /**
  * HistoryRequest asks for the versions of one resource, newest first.
@@ -3250,6 +3255,13 @@ export class Resource {
      * this very resource from it and compares resources by it; it never builds one.
      */
     "addressKey": string;
+
+    /**
+     * Handle is the resource sealed for the caller that was told it, which the caller gives back to name the resource again (see [Handle]). A plugin and the UI of a plugin are told one for every resource
+     * of an answer and, for a resource of another plugin than their own, nothing else of it: no route, no reference and no address key. A window, an agent and an automation are told none. It is empty, and
+     * absent from the encoding, for them.
+     */
+    "handle"?: Handle;
 
     /** Creates a new Resource instance. */
     constructor($$source: Partial<Resource> = {}) {

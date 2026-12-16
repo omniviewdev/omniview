@@ -667,9 +667,9 @@ func (c *call) nameOf(ctx context.Context, ref graphhistory.Ref) (Resource, erro
 	return c.admittedResource(ref, location, c.namesTwice())
 }
 
-// admittedResource stores the address, never a particular incarnation. Early admission
-// during a walk or page fill and later projection share this call's cache, even when
-// no key links are enabled. Each row supplies its own incarnation in resourceOf.
+// admittedResource caches only the admitted address for this call's principal. Early admission
+// and projection share it within a read, never across reads, holders or caller kinds.
+// Each row supplies its own incarnation and gets its own handle in resourceOf.
 func (c *call) admittedResource(ref graphhistory.Ref, location access.Location, keep bool) (Resource, error) {
 	resource, err := namedResource(location)
 	if err != nil || !keep {

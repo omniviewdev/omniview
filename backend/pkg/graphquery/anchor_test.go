@@ -282,6 +282,49 @@ func TestWithTargetsCannotAddAnAnchorToARead(t *testing.T) {
 	}
 }
 
+func TestAnAnchoredReadDoesNotReuseAnotherCallersAdmission(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	ctx, plugin := admittedAs(t, invocation.ForPlugin("kubernetes"), OperationChanges)
+	stamp, digest := w.ref.Clock(), strings.Repeat("a", 64)
+	require.NoError(t, w.ref.RecordActionRun(ctx, graphhistory.ActionRun{
+		Environment: w.env, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest,
+		ActorKind: "person", Outcome: "succeeded", Started: stamp, Finished: stamp,
+		Links: []graphhistory.ActionLink{{Node: podRef(w.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget}},
+	}))
+	w.ref.Advance(time.Second)
+	changes, err := w.hub.Changes(ctx, plugin, ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "k1"}}, Runs: true})
+	require.NoError(t, err)
+	require.NotEmpty(t, changes.Nodes)
+	require.Len(t, changes.Runs, 1)
+	require.Len(t, changes.Runs[0].Links, 1)
+	assert.Equal(t, []string{"web-0"}, w.admissions(), "the change and the run share an admission within this read")
+	for _, resource := range []Resource{changes.Nodes[0].Resource, changes.Runs[0].Links[0].Resource} {
+		target, openErr := w.hub.OpenHandle(ctx, plugin, resource.Handle)
+		require.NoError(t, openErr)
+		assert.Equal(t, w.pod("web-0"), target)
+	}
+
+	// Another kind of caller now reads that same resource as a page anchor, twice in different windows.
+	allowed := w.ui("acme")
+	other := invocation.ForPluginUI("acme", invocation.ForWindow(nil, "", nil).Principal())
+	w.hub.admit = func(ctx context.Context, operation string, location access.Location) error {
+		caller, _ := invocation.FromContext(ctx)
+		if caller.Principal().Holder() == allowed.Principal().Holder() {
+			return w.admit(ctx, operation, location)
+		}
+		return historyForbidden()
+	}
+	request := NeighbourhoodRequest{Target: w.pod("web-0")}
+	hood, err := w.neighbourhood(allowed, request)
+	require.NoError(t, err)
+	require.Len(t, hood.Nodes, 1)
+	assert.Nil(t, hood.Nodes[0].Resource.Reference)
+	assert.Equal(t, []string{"web-0", "web-0"}, w.admissions(), "the plugin's admission does not carry over to a UI")
+	second, err := w.neighbourhood(other, request)
+	require.EqualError(t, err, notFound().Error(), "another UI holder needs its own admission")
+	assert.Empty(t, second.Nodes)
+}
+
 func TestAnOpenedHandleCannotFollowAReboundConnection(t *testing.T) {
 	for _, change := range []string{"provider", "authority"} {
 		for _, foreign := range []bool{false, true} {
@@ -593,7 +636,12 @@ func TestEveryReadButTheOnesThatTakeAnAnchorRefusesAResourceOfAnotherPluginsConn
 				},
 				"actionRuns": func() error {
 					ctx, p := operation(OperationActionRuns)
-					_, err := w.hub.ActionRuns(ctx, p, HistoryRequest{Target: target}, DetailFull)
+					_, err := w.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: target}, DetailFull)
+					return err
+				},
+				"actionRunsOfPopulations": func() error {
+					ctx, p := operation(OperationActionRuns)
+					_, err := w.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: connection}, DetailFull)
 					return err
 				},
 				"changes": func() error {
