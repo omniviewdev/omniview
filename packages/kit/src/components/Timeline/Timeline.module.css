@@ -1,10 +1,12 @@
 @layer ov.components {
-  /* One grid for the whole timeline, so that every row shares its columns: the label (a width of the closed set), a chip (a width of the closed set), the lane (the rest) and the value (72 px). No width
+  /* One grid for the whole timeline: the label and chip (widths of a closed set), the lane (the rest), the value (72 px plus an optional status) and elapsed time (56 px). No width
      follows the rows, so timelines stacked with the same widths have lanes of the same length. A column that no row uses is not there. The axis is an item of the same grid, in the lane's column; the lines
      under the rows and the moment over them are laid over the lane's column, out of the placement, from the first row to the last. */
   .root {
     --_label: 130px;
     --_meta: 160px;
+    --_value: initial;
+    --_elapsed: 56px;
     --_plot: 2;
     --_direction: to right;
 
@@ -32,13 +34,34 @@
   }
 
   .root[data-ov-value='true'] {
-    grid-template-columns: var(--_label) minmax(0, 1fr) 72px;
+    grid-template-columns: var(--_label) minmax(0, 1fr) var(--_value, 72px);
   }
 
   .root[data-ov-meta='true'][data-ov-value='true'] {
     --_plot: 3;
 
-    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) 72px;
+    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) var(--_value, 72px);
+  }
+
+  .root[data-ov-duration='true'] {
+    grid-template-columns: var(--_label) minmax(0, 1fr) var(--_elapsed);
+  }
+
+  .root[data-ov-meta='true'][data-ov-duration='true'] {
+    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) var(--_elapsed);
+  }
+
+  .root[data-ov-value='true'][data-ov-duration='true'] {
+    grid-template-columns: var(--_label) minmax(0, 1fr) var(--_value, 72px) var(--_elapsed);
+  }
+
+  .root[data-ov-meta='true'][data-ov-value='true'][data-ov-duration='true'] {
+    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) var(--_value, 72px) var(--_elapsed);
+  }
+
+  /* A fixed 20 px state tile, a gap and an end inset of 4 px each leave the original 72 px for the figure. */
+  .root[data-ov-status='true'] {
+    --_value: 100px;
   }
 
   .root:dir(rtl) {
@@ -63,6 +86,10 @@
 
   .root[data-ov-label-width='160'] {
     --_label: 160px;
+  }
+
+  .root[data-ov-label-width='200'] {
+    --_label: 200px;
   }
 
   /* The lane is the plot's box with 8 px of air at each end, so that a mark or a label at an end of the axis stays whole. Everything that is placed by its place on the axis is placed in a lane. */
@@ -145,13 +172,65 @@
     background-color: var(--ov-chart-grid);
   }
 
-  /* A row is one image over the columns of the whole timeline (a subgrid), as high as a row of a list. */
+  /* Each image or button occupies the same subgrid. The bookends can give way, never the alignment of the lanes. */
   .row {
     display: grid;
     grid-template-columns: subgrid;
     grid-column: 1 / -1;
     align-items: center;
     min-block-size: var(--ov-row-height);
+  }
+
+  button.row {
+    box-sizing: border-box;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    appearance: none;
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    font-feature-settings: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  button.row > :first-child {
+    margin-inline-start: var(--ov-spacing-6);
+  }
+
+  button.row:not([data-ov-selected]):hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .row[data-ov-selected='true'] {
+    background-color: var(--ov-selection-active);
+  }
+
+  .row[data-ov-selected='true'] .label {
+    font-weight: 600;
+  }
+
+  button.row:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .row[data-ov-depth='1'] > :first-child {
+    padding-inline-start: var(--ov-spacing-12);
+  }
+
+  .row[data-ov-depth='2'] > :first-child {
+    padding-inline-start: var(--ov-spacing-24);
+  }
+
+  .identity {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    min-inline-size: 0;
   }
 
   .label {
@@ -174,10 +253,36 @@
 
   .valueCell {
     display: flex;
+    align-items: center;
     justify-content: flex-end;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
   }
 
-  .value {
+  .root[data-ov-status='true'] .valueCell {
+    padding-inline-end: var(--ov-spacing-4);
+  }
+
+  .root[data-ov-status='true'] .value {
+    color: var(--ov-fg);
+  }
+
+  .root[data-ov-status='true'] .value:only-child {
+    margin-inline-end: var(--ov-spacing-24);
+  }
+
+  .status {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: 20px;
+    block-size: 18px;
+    border-radius: var(--ov-radius-control);
+  }
+
+  .value,
+  .duration {
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--ov-fg-muted);
@@ -185,6 +290,13 @@
     font-variant-numeric: tabular-nums;
     line-height: var(--ov-lh-16);
     white-space: nowrap;
+  }
+
+  .duration {
+    min-inline-size: 0;
+    padding-inline-end: var(--ov-spacing-6);
+    color: var(--ov-fg);
+    text-align: end;
   }
 
   /* A stretch of work: a bar 8 px high on the middle of the row. Its colour is a private property that the tone sets. */
@@ -401,6 +513,28 @@
     position: absolute;
     inset-block: 0;
     inset-inline: -3px;
+  }
+
+  /* The axis still owns the playhead tip. Over a button the line lets the click reach the row underneath. */
+  .root[data-ov-interactive='true'] .now {
+    pointer-events: none;
+  }
+
+  .root[data-ov-interactive='true'] .now::before {
+    inset-block-end: auto;
+    block-size: var(--ov-row-height);
+    pointer-events: auto;
+  }
+
+  .root[data-ov-live='true'] .now::after {
+    content: '';
+    position: absolute;
+    inset-block-start: calc(var(--ov-row-height) - 3px);
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background-color: var(--_tone);
+    pointer-events: none;
   }
 
   .now > svg {

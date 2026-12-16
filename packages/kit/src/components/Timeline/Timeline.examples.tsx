@@ -1,5 +1,6 @@
 import { Timeline, type TimelineRow } from '@omniviewdev/kit';
 import styles from './Timeline.examples.module.css';
+import { useState } from 'react';
 
 const number = (value: number) => String(value);
 
@@ -38,6 +39,44 @@ export const NowAndOpen = () => (
         { id: 'serve', label: 'serve', spans: [{ from: 70, to: 120, label: 'serve, running', tone: 'cyan', open: true }] },
       ]}
     />
+  </div>
+);
+
+const EXPORT: readonly TimelineRow[] = [
+  { id: 'report', label: 'Monthly report', visual: { fallback: 'layers' }, spans: [{ from: 0, to: 42, label: 'Export under way', open: true, tone: 'blue' }], value: '63 / 112', status: 'running', duration: '0:42' },
+  { id: 'read', label: 'Read archive', depth: 1, visual: { fallback: 'database' }, spans: [{ from: 0, to: 12, label: 'Archive read', tone: 'success' }], value: '112 items', status: 'healthy', duration: '0:12' },
+  { id: 'render', label: 'Render pages', depth: 1, visual: { fallback: 'server' }, spans: [{ from: 12, to: 42, label: 'Rendering', open: true, tone: 'cyan' }], value: '63 pages', status: 'progress', duration: '0:30' },
+  { id: 'cover', label: 'Cover', depth: 2, visual: { fallback: 'box' }, spans: [{ from: 12, to: 15, label: 'Cover ready', tone: 'success' }], value: '1 page', status: 'healthy', duration: '0:03' },
+  { id: 'index', label: 'Index', depth: 2, visual: { fallback: 'list' }, spans: [{ from: 15, to: 42, label: 'Indexing', open: true, tone: 'cyan' }], value: '62 pages', status: 'progress', duration: '0:27' },
+  { id: 'publish', label: 'Publish', depth: 1, visual: { fallback: 'rocket' }, value: 'Queued', status: 'progress', queued: true },
+];
+
+/** Select a task anywhere along its row. A single live loader and the playhead show work under way; a clock marks work still waiting. */
+export function LiveTasks() {
+  const [selectedId, setSelectedId] = useState('render');
+  return (
+    <div className={styles.frame}>
+      <Timeline
+        label="Export tasks"
+        caption="Export tasks"
+        labelWidth={200}
+        domain={[0, 60]}
+        format={number}
+        unit="s"
+        rows={EXPORT}
+        now={{ at: 42, label: 'Now', tone: 'info' }}
+        live
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+      />
+    </div>
+  );
+}
+
+/** A read-only snapshot of the same work. Its open bars and states remain visible, but the loader is still. */
+export const Snapshot = () => (
+  <div className={styles.frame}>
+    <Timeline label="Export at 42 s" caption="Export at 42 s" labelWidth={200} domain={[0, 60]} format={number} unit="s" rows={EXPORT} now={{ at: 42, label: 'Paused at 42 s' }} />
   </div>
 );
 

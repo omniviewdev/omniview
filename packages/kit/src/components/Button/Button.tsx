@@ -66,7 +66,7 @@ export function Button({ children, variant = 'secondary', tone = 'neutral', size
       onKeyDown={command.reason === undefined ? onKeyDown : undefined}
       onPointerDown={command.reason === undefined ? onPointerDown : undefined}
     >
-      {icon === undefined ? null : <Icon name={command.loader ? 'loader' : icon} data-ov-busy={command.loader ? 'true' : undefined} />}
+      {icon === undefined ? null : <Icon name={command.loader ? 'loader' : icon} motion={command.loader ? 'spin' : undefined} data-ov-busy={command.loader ? 'true' : undefined} />}
       {children}
       {chevron === true ? <Icon name="chevron-down" size={12} data-ov-chevron="" /> : null}
       {detail === undefined ? null : (

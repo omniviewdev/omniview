@@ -71,6 +71,8 @@ export * from './components/PageHeader';
 export * from './components/PagedPicker';
 export * from './components/PathTree';
 export * from './components/Pending';
+export * from './components/Pipeline';
+export * from './components/PipelineTree';
 export * from './components/PluginIcon';
 export * from './components/Popover';
 export * from './components/ProblemList';

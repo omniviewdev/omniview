@@ -198,7 +198,7 @@ export function InspectorPanel({ title, onClose, icon, visual, lead, meta, statu
           <div className={styles.meta} data-ov-part="meta">
             {hasMark ? stateMark : null}
             {status === undefined ? null : status.role === 'progress' ? (
-              <Status role="progress" queued={status.queued} refinement={status.refinement}>
+              <Status role="progress" queued={status.queued} refinement={status.refinement} motion={status.motion}>
                 {status.label}
               </Status>
             ) : (

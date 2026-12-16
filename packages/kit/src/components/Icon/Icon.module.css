@@ -11,6 +11,33 @@
     pointer-events: none;
   }
 
+  /* One owner of the transform, even inside a badge or a command. The window can override the OS in either direction. */
+  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-icon-motion='spin'] {
+    animation: spin 1.2s linear infinite;
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-icon-motion='pulse'] {
+    animation: pulse 480ms var(--ov-easing-standard);
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes pulse {
+    35% {
+      opacity: 0.55;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion] {
+      animation: none;
+    }
+  }
+
   .root[data-ov-size='12'] {
     width: 12px;
     height: 12px;

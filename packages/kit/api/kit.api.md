@@ -242,6 +242,7 @@ export type CanvasNode = {
     readonly step: number;
     readonly state: GraphNodeState;
     readonly stateLabel?: string | undefined;
+    readonly activity?: 'progress' | 'healthy' | 'attention' | 'error' | undefined;
     readonly mark?: GraphMark | undefined;
     readonly dimmed?: boolean | undefined;
     readonly hiddenConnections?: number | undefined;
@@ -1659,6 +1660,7 @@ export type GraphLegend = {
 export type GraphLegendEntry = {
     readonly kind: 'node';
     readonly state: GraphNodeState;
+    readonly activity?: CanvasNode['activity'];
     readonly mark?: GraphMark | undefined;
     readonly label: string;
 } | {
@@ -1682,6 +1684,7 @@ export function GraphList(input: GraphListProps): JSX.Element;
 // @public (undocumented)
 export type GraphListProps = {
     readonly label: string;
+    readonly time?: GraphTime | undefined;
     readonly rows: readonly GraphRow[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
     readonly nouns: GraphNouns;
@@ -1712,6 +1715,7 @@ export type GraphNodeShapeProps = {
     readonly bare?: boolean | undefined;
     readonly showGlyph?: boolean | undefined;
     readonly inGap?: boolean | undefined;
+    readonly motion?: 'auto' | 'still' | undefined;
     readonly hatchId: string;
     readonly maskId?: string | undefined;
     readonly onImageError?: ((src: string) => void) | undefined;
@@ -1868,6 +1872,7 @@ export type GraphSceneNode = {
     readonly labelled: boolean;
     readonly hue: DataColor;
     readonly state: GraphNodeState;
+    readonly activity?: CanvasNode['activity'];
     readonly mark: GraphMark | undefined;
     readonly dimmed: boolean;
     readonly hiddenConnections: number;
@@ -2234,6 +2239,7 @@ export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-li
 export type IconProps = {
     readonly name: IconName;
     readonly size?: IconSize | undefined;
+    readonly motion?: 'spin' | 'pulse' | undefined;
 } & DataAttributes;
 
 // @public
@@ -3495,6 +3501,50 @@ export type PendingSource = {
 export type PendingVisibleOptions = {
     readonly delayMs?: number | undefined;
     readonly minVisibleMs?: number | undefined;
+};
+
+// @public
+export function Pipeline(input: PipelineProps): JSX.Element | null;
+
+// @public (undocumented)
+export type PipelineProps = {
+    readonly label: string;
+    readonly columns: ReadonlyArray<readonly PipelineStage[]>;
+    readonly selectedId?: string | undefined;
+    readonly onSelect: (id: string) => void;
+    readonly live?: boolean | undefined;
+} & DataAttributes;
+
+// @public (undocumented)
+export type PipelineStage = {
+    readonly id: string;
+    readonly label: string;
+    readonly status: string;
+    readonly role: StatusRole;
+    readonly queued?: boolean | undefined;
+    readonly elapsed?: string | undefined;
+    readonly from?: readonly string[] | undefined;
+};
+
+// @public
+export function PipelineTree(input: PipelineTreeProps): ReactElement;
+
+// @public (undocumented)
+export type PipelineTreeProps = {
+    readonly label: string;
+    readonly rows: readonly PipelineTreeRow[];
+    readonly selectedId: string;
+    readonly onSelect: (id: string) => void;
+    readonly collapsedIds: readonly string[];
+    readonly onCollapsedIdsChange: (ids: readonly string[]) => void;
+    readonly live?: boolean | undefined;
+} & DataAttributes;
+
+// @public
+export type PipelineTreeRow = Omit<PipelineStage, 'from'> & {
+    readonly visual?: VisualRef | undefined;
+    readonly issue?: boolean | undefined;
+    readonly children?: readonly PipelineTreeRow[] | undefined;
 };
 
 // @public (undocumented)
@@ -5008,7 +5058,10 @@ export type TimelineProps = {
     readonly unit?: string | undefined;
     readonly rows: readonly TimelineRow[];
     readonly now?: TimelineMark | undefined;
-    readonly labelWidth?: 96 | 130 | 160 | undefined;
+    readonly live?: boolean | undefined;
+    readonly selectedId?: string | undefined;
+    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
     readonly metaWidth?: 160 | 240 | undefined;
 } & DataAttributes;
 
@@ -5016,11 +5069,16 @@ export type TimelineProps = {
 export type TimelineRow = {
     readonly id: string;
     readonly label: string;
+    readonly visual?: VisualRef | undefined;
+    readonly depth?: number | undefined;
     readonly meta?: string | undefined;
     readonly spans?: readonly TimelineSpan[] | undefined;
     readonly cadence?: TimelineCadence | undefined;
     readonly marks?: readonly TimelineMark[] | undefined;
     readonly value?: string | undefined;
+    readonly status?: StatusRole | undefined;
+    readonly queued?: boolean | undefined;
+    readonly duration?: string | undefined;
 };
 
 // @public (undocumented)

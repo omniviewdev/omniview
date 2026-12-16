@@ -147,6 +147,7 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
       labelled: placed.labelled,
       hue: kind.hue,
       state: node.state,
+      activity: node.activity,
       mark: node.mark,
       dimmed: node.dimmed === true,
       hiddenConnections: placed.hidden,

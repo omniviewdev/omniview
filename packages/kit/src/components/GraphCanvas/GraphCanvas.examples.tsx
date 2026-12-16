@@ -312,6 +312,76 @@ function OnRequest({ what, children }: { readonly what: string; readonly childre
   );
 }
 
+const ACTIVITY_KEY: GraphLegend = {
+  title: 'Key',
+  entries: [
+    { kind: 'node', state: 'present', activity: 'progress', label: 'Work under way' },
+    { kind: 'node', state: 'present', activity: 'healthy', label: 'Healthy' },
+    { kind: 'node', state: 'present', activity: 'attention', label: 'Needs attention' },
+    { kind: 'node', state: 'present', activity: 'error', label: 'Failed' },
+    { kind: 'node', state: 'present', mark: 'changed', label: 'Changed' },
+  ],
+};
+
+const ACTIVITY_BRANCHES: SampleGraph = {
+  nodes: [
+    { id: 'east', kind: 'instance', label: 'checkout-east', step: 1, state: 'present', activity: 'healthy', stateLabel: 'Ready', sublabel: 'Ready' },
+    { id: 'west', kind: 'instance', label: 'checkout-west', step: 1, state: 'present', activity: 'attention', stateLabel: 'Low capacity', sublabel: 'Low capacity', mark: 'changed' },
+    { id: 'old', kind: 'instance', label: 'checkout-old', step: 1, state: 'present', activity: 'error', stateLabel: 'Failed to start', sublabel: 'Failed to start' },
+  ],
+  edges: [
+    { id: 'a', from: 'app', to: 'east', state: 'present' },
+    { id: 'b', from: 'app', to: 'west', state: 'present' },
+    { id: 'c', from: 'app', to: 'old', state: 'present' },
+  ],
+};
+
+/** Finish the update without moving the nodes. The snapshot shows the same work in progress, without motion. The key and list give the signs in words. */
+export const Activity = () => {
+  const [finished, setFinished] = useState(false);
+  const [past, setPast] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const [view, setView] = useState<GraphView>('graph');
+  const updating = past || !finished;
+  const stateLabel = updating ? 'Updating' : 'Up to date';
+  const app: CanvasNode = { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present', activity: updating ? 'progress' : 'healthy', stateLabel, sublabel: stateLabel };
+  return (
+    <OnRequest what="node activity">
+      <div className={styles.column}>
+        <div className={styles.row}>
+          <GraphViewToggle label="View" view={view} onViewChange={setView} />
+          <Button disabledReason={past ? 'Return to live to change the update.' : undefined} onClick={() => {
+            setFinished(!finished); 
+          }}>
+            {finished ? 'Start update' : 'Finish update'}
+          </Button>
+          <Button onClick={() => {
+            setPast(!past); 
+          }}>{past ? 'Return to live' : 'Show snapshot'}</Button>
+        </div>
+        <div className={styles.stage}>
+          <GraphCanvas
+            state="ready"
+            label={past ? 'Activity around checkout-api at 14:10.' : 'Activity around checkout-api now.'}
+            time={past ? 'past' : 'live'}
+            nodes={[app, ...ACTIVITY_BRANCHES.nodes]}
+            edges={ACTIVITY_BRANCHES.edges}
+            kinds={SAMPLE_KINDS}
+            nouns={SAMPLE_NOUNS}
+            legend={ACTIVITY_KEY}
+            steps={1}
+            centreId="app"
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            view={view}
+            onViewChange={setView}
+          />
+        </div>
+      </div>
+    </OnRequest>
+  );
+};
+
 const NETWORK = networkGraph();
 
 /** A flow from the internet down, in frames: the network, its zones as columns through the tiers of subnets, and the subnets with what runs in them. The ranks are given; the frames nest by `parentId`. */

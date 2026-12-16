@@ -27,6 +27,7 @@ function nodeSample(entry: Extract<GraphLegendEntry, { readonly kind: 'node' }>)
     labelled: false,
     hue: 'blue',
     state: entry.state,
+    activity: entry.activity,
     mark: entry.mark,
     dimmed: false,
     hiddenConnections: 0,

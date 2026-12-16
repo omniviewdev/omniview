@@ -1,8 +1,12 @@
 import { Fragment } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { DataColor } from '../../theme/dataColor';
 import { Chip, type ChipTone } from '../Chip';
 import { Icon, type IconName } from '../Icon';
+import { ResourceGlyph } from '../ResourceGlyph';
+import type { StatusRole } from '../Status/roles';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
 import styles from './Timeline.module.css';
 import { niceTicks } from './ticks';
@@ -47,14 +51,24 @@ export type TimelineRow = {
   readonly id: string;
   /** The row in a few words, on one line, in the label column. */
   readonly label: string;
+  /** The object's glyph from the window's visual store, before the label. */
+  readonly visual?: VisualRef | undefined;
+  /** Indent the label and its glyph by this many levels, limited to two. The lane stays on the shared axis. */
+  readonly depth?: number | undefined;
   /** One code chip after the label: what the row does (`GET :8080 /ready`). The column is drawn only when some row has one. */
   readonly meta?: string | undefined;
   readonly spans?: readonly TimelineSpan[] | undefined;
   /** Ticks at a fixed distance: one box that repeats a tick, never a node for each tick, so a caller never builds a long list of them. */
   readonly cadence?: TimelineCadence | undefined;
   readonly marks?: readonly TimelineMark[] | undefined;
-  /** The value at the end of the row, in the caller's words and unit. The column is drawn only when some row has one. */
+  /** The value at the end of the row, in the caller's words and unit. The column is drawn only when some row has a value or a status. */
   readonly value?: string | undefined;
+  /** A named, tinted state glyph at the end of the row, after the value if present. */
+  readonly status?: StatusRole | undefined;
+  /** Progress waiting to start: a clock instead of a loader. */
+  readonly queued?: boolean | undefined;
+  /** Elapsed time in the caller's format ("1:11"), in a separate, right-aligned column when any row has one. */
+  readonly duration?: string | undefined;
 };
 
 export type TimelineProps = {
@@ -71,8 +85,14 @@ export type TimelineProps = {
   readonly rows: readonly TimelineRow[];
   /** A line over every row at one moment, named by its label. */
   readonly now?: TimelineMark | undefined;
+  /** A live view: accent the playhead and let one open, non-queued progress glyph turn. Leave off for snapshots and paused views. */
+  readonly live?: boolean | undefined;
+  /** The highlighted row, controlled by the caller. */
+  readonly selectedId?: string | undefined;
+  /** Makes every row one button. Called with the activated row's id. */
+  readonly onSelect?: ((id: string) => void) | undefined;
   /** The width of the label column, in px. Default 130. */
-  readonly labelWidth?: 96 | 130 | 160 | undefined;
+  readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
   /** The width of the chip column, in px, when some row has a chip. It does not follow the chips, so that timelines stacked with the same widths have lanes of the same length. Default 160. */
   readonly metaWidth?: 160 | 240 | undefined;
 } & DataAttributes;
@@ -149,26 +169,49 @@ function endsOf(row: TimelineRow, scale: Scale): Ends {
   return { caps, edges };
 }
 
-/** What a screen reader says for a row: its label and chip, then each thing it draws, then its value. */
-function nameOf(row: TimelineRow): string {
+const STATUS_WORDS: Readonly<Record<StatusRole, string>> = {
+  healthy: 'Healthy',
+  running: 'Running',
+  progress: 'In progress',
+  attention: 'Needs attention',
+  error: 'Error',
+  stopped: 'Stopped',
+  info: 'Information',
+};
+
+/** What a screen reader says for a row: its label and chip, then each thing it draws, then its value, state and duration. */
+function nameOf(row: TimelineRow, status: string | undefined): string {
   const head = row.meta === undefined ? row.label : `${row.label}, ${row.meta}`;
   const words = [...(row.spans ?? []).map((span) => span.label), ...(row.cadence === undefined ? [] : [row.cadence.label]), ...(row.marks ?? []).map((mark) => mark.label), ...(row.value === undefined ? [] : [row.value])];
+  if (status !== undefined && !words.includes(status)) {
+    words.push(status);
+  }
+
+  if (row.duration !== undefined) {
+    words.push(row.duration);
+  }
+
   return words.length === 0 ? head : `${head}: ${words.join('; ')}`;
 }
 
 /**
  * Rows of spans, ticks at a cadence and marks on one axis: a duration drawn as a bar, a wait as stripes, a window as a line with a wall at each end, a repeating check as a line of ticks. The axis is the domain's, with three to five ticks on 1, 2 and 5 times a power of ten,
- * the caller's number for each and the unit once, after the last; every row shares it, and the columns of the labels, the chips and the values. A row is an image named by its label and everything it draws, so the numbers are read once, by words. Nothing outside the domain is
+ * the caller's number for each and the unit once, after the last; every row shares it, and the columns of the labels, the chips and the values. A row is an image, or one button with `onSelect`, named by its label and everything it draws. Nothing outside the domain is
  * drawn outside the lane. A `now` line crosses every row. A window is on the line of the ticks and the marks of its row, and a mark that stands at its end caps it: the line ends in the glyph. A `caption` is the name of the group, in the empty cell of the axis row. Props are
  * closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
  * @icon calendar-clock
  */
-export function Timeline({ label, caption, domain, format, unit, rows, now, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
+export function Timeline({ label, caption, domain, format, unit, rows, now, live = false, selectedId, onSelect, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
   const scale = scaleOf(domain);
   const ticks = niceTicks(domain[0], domain[1]);
   const hasMeta = rows.some((row) => row.meta !== undefined);
-  const hasValue = rows.some((row) => row.value !== undefined);
+  const hasStatus = rows.some((row) => row.status !== undefined);
+  const hasValue = hasStatus || rows.some((row) => row.value !== undefined);
+  const hasDuration = rows.some((row) => row.duration !== undefined);
+  // One moving cue for the whole timeline. Changing selection must not move it to another row.
+  const movingId = live && hasStatus ? rows.find((row) => row.status === 'progress' && !row.queued && row.spans?.some((span) => span.open))?.id : undefined;
+  const Row = onSelect === undefined ? 'div' : 'button';
 
   return (
     <div
@@ -181,6 +224,10 @@ export function Timeline({ label, caption, domain, format, unit, rows, now, labe
       data-ov-meta-width={hasMeta ? metaWidth : undefined}
       data-ov-meta={hasMeta ? 'true' : undefined}
       data-ov-value={hasValue ? 'true' : undefined}
+      data-ov-status={hasStatus ? 'true' : undefined}
+      data-ov-duration={hasDuration ? 'true' : undefined}
+      data-ov-interactive={onSelect === undefined ? undefined : 'true'}
+      data-ov-live={live ? 'true' : undefined}
     >
       <div className={styles.grid} data-ov-part="grid" aria-hidden="true">
         <span className={styles.lane}>
@@ -209,11 +256,33 @@ export function Timeline({ label, caption, domain, format, unit, rows, now, labe
       {rows.map((row) => {
         const cadence = row.cadence === undefined ? undefined : cadenceOf(row.cadence, domain, scale);
         const { caps, edges } = endsOf(row, scale);
+        const selected = row.id === selectedId;
+        const status = row.status === undefined ? undefined : row.status === 'progress' && row.queued ? 'Queued' : STATUS_WORDS[row.status];
+        const text = <span className={styles.label} data-ov-part="label" data-ov-clip="">{row.label}</span>;
         return (
-          <div key={row.id} className={styles.row} role="img" aria-label={nameOf(row)} data-ov-part="row" data-ov-row={row.id}>
-            <span className={styles.label} data-ov-part="label" data-ov-clip="">
-              {row.label}
-            </span>
+          <Row
+            key={row.id}
+            className={styles.row}
+            role={onSelect === undefined ? 'img' : undefined}
+            type={onSelect === undefined ? undefined : 'button'}
+            tabIndex={onSelect === undefined ? undefined : 0}
+            aria-label={nameOf(row, status)}
+            aria-current={onSelect === undefined && selected ? 'true' : undefined}
+            aria-pressed={onSelect === undefined ? undefined : selected}
+            data-ov-part="row"
+            data-ov-row={row.id}
+            data-ov-selected={selected ? 'true' : undefined}
+            data-ov-depth={row.depth !== undefined && row.depth >= 1 ? (row.depth >= 2 ? 2 : 1) : undefined}
+            onClick={onSelect === undefined ? undefined : () => {
+              onSelect(row.id); 
+            }}
+          >
+            {row.visual === undefined ? text : (
+              <span className={styles.identity}>
+                <ResourceGlyph data-ov-part="visual" visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} size={16} label={row.label} />
+                {text}
+              </span>
+            )}
             {hasMeta ? (
               <span className={styles.meta}>
                 {row.meta === undefined ? null : (
@@ -265,13 +334,23 @@ export function Timeline({ label, caption, domain, format, unit, rows, now, labe
             {hasValue ? (
               <span className={styles.valueCell}>
                 {row.value === undefined ? null : (
-                  <span className={styles.value} data-ov-part="value">
+                  <span className={styles.value} data-ov-part="value" data-ov-clip="">
                     {row.value}
+                  </span>
+                )}
+                {row.status === undefined ? null : (
+                  <span {...dataAttributes(tip(status))} className={statusPaintClass(styles.status, row.status, true)} data-ov-part="status" data-ov-role={row.status}>
+                    <StatusGlyph role={row.status} queued={row.queued} motion={row.id === movingId ? 'auto' : 'still'} />
                   </span>
                 )}
               </span>
             ) : null}
-          </div>
+            {row.duration === undefined ? null : (
+              <span className={styles.duration} data-ov-part="duration" data-ov-clip="">
+                {row.duration}
+              </span>
+            )}
+          </Row>
         );
       })}
       {now === undefined ? null : (

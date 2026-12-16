@@ -1,0 +1,6 @@
+@layer ov.plugin {
+  /* A dependency diagram takes the row, not a single tool-sized example cell. */
+  [data-example^='Pipeline/'] {
+    grid-column: 1 / -1;
+  }
+}

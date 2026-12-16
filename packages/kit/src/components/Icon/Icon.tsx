@@ -9,6 +9,8 @@ export type IconProps = {
   /** The glyph, from the registry. There is no other way to draw an icon. */
   readonly name: IconName;
   readonly size?: IconSize | undefined;
+  /** Spin during active work, or pulse once when a new observation appears. Static by default. Both respect the window and system preferences. */
+  readonly motion?: 'spin' | 'pulse' | undefined;
 } & DataAttributes;
 
 /** The paint a presentation attribute carries: ink is the text colour of the context, a literal is part of the artwork; a role is the stylesheet's. Kit-internal (not exported from the package): a part that draws a glyph as a node does, as `Icon` does. */
@@ -32,13 +34,14 @@ export function rolePaint(paint: GlyphPaint | undefined): string | undefined {
  * @category Icons & identity
  * @icon star
  */
-export function Icon({ name, size = 16, ...rest }: IconProps) {
+export function Icon({ name, size = 16, motion, ...rest }: IconProps) {
   const glyph = GLYPHS[name];
   return (
     <svg
       {...dataAttributes(rest)}
       className={styles.root}
       data-ov-glyph={name}
+      data-ov-icon-motion={motion}
       data-ov-size={size}
       viewBox={`0 0 ${glyph.box} ${glyph.box}`}
       aria-hidden="true"

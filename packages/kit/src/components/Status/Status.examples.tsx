@@ -10,6 +10,9 @@ export const Running = () => <Status role="running">Running</Status>;
 /** Work under way: the loader. */
 export const InProgress = () => <Status role="progress">Shutting down</Status>;
 
+/** Last known progress, not an assertion that the operation is still running. */
+export const Snapshot = () => <Status role="progress" motion="still">Copying at disconnect</Status>;
+
 /** Work that waits to start: the clock, still the progress role. */
 export const Queued = () => (
   <Status role="progress" queued>

@@ -60,7 +60,7 @@ export type PageHeaderCrumb = {
   readonly onSelect?: (() => void) | undefined;
 };
 
-type PageHeaderProgressState = { readonly role: 'progress'; readonly queued?: boolean | undefined };
+type PageHeaderProgressState = { readonly role: 'progress'; readonly queued?: boolean | undefined; readonly motion?: 'auto' | 'still' | undefined };
 type PageHeaderStaticState = { readonly role: Exclude<StatusRole, 'progress'> };
 
 /** The lifecycle state, first in the identity line: the platform's own word and the role that chooses its glyph (design 13 SR1). */
@@ -329,7 +329,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
             {state === undefined ? null : (
               <span className={styles.state} data-ov-state-chip="">
                 {state.role === 'progress' ? (
-                  <Status role="progress" queued={state.queued} refinement={state.refinement}>
+                  <Status role="progress" queued={state.queued} refinement={state.refinement} motion={state.motion}>
                     {state.label}
                   </Status>
                 ) : (

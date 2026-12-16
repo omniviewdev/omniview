@@ -51,7 +51,7 @@ export function IconButton({ icon, label, variant = 'secondary', tone = 'neutral
       aria-describedby={command.reason === undefined ? undefined : command.reasonId}
       onClick={command.onClick}
     >
-      <Icon name={command.loader ? 'loader' : icon} data-ov-busy={command.loader ? 'true' : undefined} />
+      <Icon name={command.loader ? 'loader' : icon} motion={command.loader ? 'spin' : undefined} data-ov-busy={command.loader ? 'true' : undefined} />
       {command.reason === undefined ? null : (
         <span id={command.reasonId} hidden>
           {command.reason}

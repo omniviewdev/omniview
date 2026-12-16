@@ -140,21 +140,4 @@
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }
-
-  /* Busy: the loader takes the icon's slot after a second (the part swaps the glyph), and turns. */
-  :where(:root:not([data-ov-motion='reduced'])) .root > svg[data-ov-busy='true'] {
-    animation: spin 1.2s linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .root > svg[data-ov-busy='true'] {
-      animation: none;
-    }
-  }
 }

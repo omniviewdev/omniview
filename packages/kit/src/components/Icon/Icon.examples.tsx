@@ -3,6 +3,14 @@ import { Icon, Stack, type IconName } from '@omniviewdev/kit';
 /** The default: 16 px, in the text colour of its context. */
 export const Default = () => <Icon name="refresh" />;
 
+/** A live operation beside an observation that draws attention just once. The control supplies the words. */
+export const Activity = () => (
+  <Stack direction="row" gap={8}>
+    <Icon name="loader-circle" motion="spin" />
+    <Icon name="bell" motion="pulse" />
+  </Stack>
+);
+
 /** The 12 px size, for a sort arrow, a chevron beside text or a path separator. */
 export const Small = () => <Icon name="chevron-down" size={12} />;
 

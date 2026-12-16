@@ -105,7 +105,7 @@
   }
 
   /* Live: the glyph pulses, slowly, under the same two gates as every motion of the kit: the window's own motion setting and the system's. */
-  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-pulse='true'] > svg {
+  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-pulse='true']:not([data-ov-spin]) > svg {
     animation: pulse 2s ease-in-out infinite;
   }
 
@@ -120,23 +120,8 @@
     }
   }
 
-  /* Work under way: the glyph turns, as the loader of a busy command does, under the same two gates. */
-  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-spin='true'] > svg {
-    animation: spin 1.2s linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-pulse='true'] > svg {
-      animation: none;
-    }
-
-    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-spin='true'] > svg {
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-pulse='true']:not([data-ov-spin]) > svg {
       animation: none;
     }
   }

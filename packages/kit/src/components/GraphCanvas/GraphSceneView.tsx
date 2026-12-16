@@ -28,8 +28,7 @@ export type GraphSceneViewProps = {
   readonly onImageError: (src: string) => void;
 };
 
-type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'time'> & {
-  readonly inGap: boolean;
+type ContentProps = Omit<GraphSceneViewProps, 'viewport'> & {
   readonly hatchId: string;
   readonly masks: ReadonlyMap<string, string>;
 };
@@ -49,7 +48,7 @@ function GraphGroupShape({ group }: { readonly group: GraphSceneGroup }) {
 }
 
 /** The shapes of the scene: rings, lines, the words on them, and the nodes. It does not depend on the viewport, so a pan or a zoom does not render it again. */
-function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, inGap, onImageError, hatchId, masks }: ContentProps) {
+function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError, hatchId, masks }: ContentProps) {
   const touches = (from: string, to: string): boolean => selectedId !== undefined && (from === selectedId || to === selectedId);
   const resting: ReactElement[] = [];
   const raised: ReactElement[] = [];
@@ -65,7 +64,8 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
         showLabel={up || (labels === 'all' && node.labelled)}
         showSublabel={up || sublabels}
         showGlyph={detail}
-        inGap={inGap}
+        inGap={time === 'gap'}
+        motion={time === 'live' ? 'auto' : 'still'}
         hatchId={hatchId}
         maskId={node.icon.src === undefined ? undefined : masks.get(node.icon.src)}
         onImageError={onImageError}
@@ -147,7 +147,7 @@ function View({ scene, viewport, selectedId, selectedEdgeId, focusedId, focusedE
           detail={detail}
           onImageError={onImageError}
           hatchId={hatchId}
-          inGap={time === 'gap'}
+          time={time}
           masks={masks}
         />
       </g>

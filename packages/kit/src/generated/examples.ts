@@ -70,6 +70,8 @@ import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples'
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as pathTreeModule from '../components/PathTree/PathTree.examples';
 import * as pendingModule from '../components/Pending/Pending.examples';
+import * as pipelineModule from '../components/Pipeline/Pipeline.examples';
+import * as pipelineTreeModule from '../components/PipelineTree/PipelineTree.examples';
 import * as pluginIconModule from '../components/PluginIcon/PluginIcon.examples';
 import * as popoverModule from '../components/Popover/Popover.examples';
 import * as problemListModule from '../components/ProblemList/ProblemList.examples';
@@ -191,6 +193,8 @@ export const partExamples = {
   PagedPicker: pagedPickerModule,
   PathTree: pathTreeModule,
   Pending: pendingModule,
+  Pipeline: pipelineModule,
+  PipelineTree: pipelineTreeModule,
   PluginIcon: pluginIconModule,
   Popover: popoverModule,
   ProblemList: problemListModule,

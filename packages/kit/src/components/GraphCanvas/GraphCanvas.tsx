@@ -693,6 +693,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
         >
           <GraphList
             label={label}
+            time={time}
             rows={rows}
             kinds={kinds}
             nouns={nouns}
