@@ -191,6 +191,19 @@ The paired `BenchmarkIngestWithKeysInTurns` and `BenchmarkIngestWithLinkFactsInT
 
 The savings come from the metadata path. With the existing single-window benchmark (50 reads/sample), metadata reads went from 2.779 to 1.349 ms for all scopes and 2.813 to 1.432 ms for one scope. Open-source reads took 1.227 → 1.397 ms and 1.713 → 2.221 ms with unchanged allocation counts. The latter make no enumeration calls and do not use the optimized metadata admission. The workload measures host calls with a scripted provider, not desktop rendering, sustained memory use, network delay or the Large estate.
 
+### Complete wide reads after projection and reach changes
+
+`BenchmarkWideStatementOverhead`, unchanged ordered relationship query, full 200-row Reference answer. The timed region still includes fixture observation and the host checks every population and returned resource. The reader reuses lookup work in observation order. The writer reuses validated address prefixes within one translation, not admission decisions between reads.
+
+Linux arm64 with two CPUs, Go 1.27.4, server tags, alternating build order across five samples of 90 reads. Medians from `3e3681d86` and `46cef666f`:
+
+| Width | Share before → after | p95 overhead (ms) before → after | Bytes/read before → after | Allocations/read before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Types | 12.54% → 8.84% | 0.932 → 0.766 | 2,212,761 → 2,116,850 | 13,092 → 13,026 |
+| Scopes | 11.24% → 8.23% | 0.975 → 0.656 | 1,929,522 → 1,879,944 | 12,461 → 12,202 |
+
+All ten candidate samples met both thresholds. The highest share was 8.992% and the slowest sample p95 was 0.929 ms. Fixture grouping still accounted for 0.101 and 0.023 ms per read at the median. This local approximation measures the host, not a production estate or a rendered window.
+
 ### The reads of G4 PR 9
 
 The leaves `Linked`, `Dependents`, `NeighbourhoodFacts`, `HistoryProjection` and `FindCount` of `BenchmarkGraphRead` (`bench_counts_test.go`) read the same dataset, with facts recorded for some of its pods and for one more config map, and, for `FindCount`, 15 more types of 20 resources each in `ns-00`. **These are host numbers, not a container's:** the lock of the 2-CPU container run (`.rm-bench.lock`) was held by another measurement for the 20 minutes this one waited. Apple M5 Max, darwin/arm64, the in-memory reference history, the binary of this change after its review, in five passes of `-test.short -test.run=^$ -test.count=1 -test.benchtime=500ms -test.benchmem -test.cpu=2`, the median of the five passes, alternating with the binary of the change before its review (which admits what it lists before it counts, and answers `notCounted` for a population it cannot certify). No leaf of the table moved by more than 4% between the two but `FindCount/20-types/scope`, which takes 8% to 10% more (0.035 against 0.032 ms), because a row of a count is made from the first owner of each scope. The host load average was 14.6 at the start of the run and 5.7 at its end, so compare ratios and allocations, not absolute times. Re-record them in the container on the runner class when the lock is free.

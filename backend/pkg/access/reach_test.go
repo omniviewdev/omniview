@@ -45,6 +45,52 @@ func TestWideReachKeepsReaderPriorityAndNeverRestoresNarrowedTypes(t *testing.T)
 	require.Equal(t, "a", original.Route.Connection)
 }
 
+func TestWideLocatorKeepsTheFirstMatchAcrossAnUnorderedTail(t *testing.T) {
+	kinds := typesOf(80)
+	source := accesstest.Observing("p1", "a", "env-1", kinds...)
+	source.Observed[17].Scopes = []string{"n=one", "n=two"}
+	source.Observed[78].Type = "apps"
+	source.Observed[79].Type = kinds[17]
+	reach, err := access.New(accesstest.NewSources(source)).Reach(t.Context(), window(), nil)
+	require.NoError(t, err)
+	locate := reach.Locator()
+	for _, pop := range reach.Allow() {
+		ref := graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope}
+		location, found := locate(ref)
+		if ref.Type == kinds[17] && ref.Scope == "" {
+			require.False(t, found, "a later observation cannot grant every scope of an earlier type")
+			continue
+		}
+		require.True(t, found, "%+v", ref)
+		require.Equal(t, ref.Type, location.Reference.Address.Type)
+	}
+	for _, typ := range []string{"apps", kinds[56], kinds[0], kinds[77]} {
+		ref := graphhistory.Ref{Environment: "env-1", Type: typ, Name: "item"}
+		location, found := locate(ref)
+		require.True(t, found)
+		back, why := reach.Ref(location.PluginID, location.Route, location.Reference)
+		require.Equal(t, access.Reads, why)
+		require.Equal(t, ref, back)
+	}
+}
+
+func TestLocatorRequiresCanonicalScopeKeys(t *testing.T) {
+	reach, err := access.New(estate()).Reach(t.Context(), window(), targets(key("p1", "a")))
+	require.NoError(t, err)
+	locate := reach.Locator()
+	for _, scope := range []string{
+		"n=", "n=one-_.~", "n=two+words", "n=a%26b", "n=a%3Db&x=3", "n%2Bx=v",
+		"=empty", "missing", "n=a=b", "n=a&", "n=a&n=b", "x=a&n=b", "n=%61", "n=unescaped space",
+	} {
+		_, parseErr := graphhistory.ParseScopeKey(scope)
+		location, found := locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: scope, Name: "web"})
+		require.Equal(t, parseErr == nil, found, "scope %q", scope)
+		if found {
+			require.Equal(t, scope, access.ScopeKey(location.Reference.Address.Scope))
+		}
+	}
+}
+
 func TestLocatorPreservesFirstCoveringReaderAcrossScopeOrder(t *testing.T) {
 	first := accesstest.Observing("p1", "a", "env-1", "pods", "sets")
 	first.Observed[0].Scopes = []string{"n=one", "n=two"}

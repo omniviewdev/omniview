@@ -92,17 +92,9 @@ func (r Reach) refOfAnchor(plugin string, route resourcev2.AccessRoute, referenc
 	return a.root, Reads
 }
 
-// locate names the anchor in the host's terms, and the population that holds it, which is all the reach names of its connection.
-func (a *anchored) locate(ref graphhistory.Ref) (Location, bool) {
-	var none Location
-	if !a.reads || ref.Environment != a.root.Environment || ref.Type != a.root.Type || ref.Scope != a.root.Scope || (ref.Name != "" && ref.Name != a.root.Name) {
-		return none, false
-	}
-	entries, err := graphhistory.ParseScopeKey(ref.Scope)
-	if err != nil {
-		return none, false
-	}
-	return a.reader.locate(a.reader.types[0].Authority, ref, entries, nil), true
+// Apart from the exact root, the anchor names only the population holding it.
+func (a *anchored) holdsPopulation(ref *graphhistory.Ref) bool {
+	return a.reads && ref.Name == "" && ref.Environment == a.root.Environment && ref.Type == a.root.Type && ref.Scope == a.root.Scope
 }
 
 // sameObject says whether two targets name one object of one connection: the same plugin, connection, type, identifier, authority and scope.
