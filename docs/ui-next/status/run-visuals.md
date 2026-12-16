@@ -1,6 +1,6 @@
-# Run visuals · local component experiment
+# Run visuals · shared Kit review
 
-Goal: test reusable activity, pipeline, timeline and graph feedback in the desktop design lab. Worktree `/Users/joshuapare/Repos/omniviewdev/worktrees/helm-lab/host`, branch `wip/run-visuals`, based on `main` at `61de38264`. This research is not an accepted tracker row or a public release.
+Goal: reusable activity, pipeline, timeline and graph feedback for the desktop. Worktree `/Users/joshuapare/Repos/omniviewdev/worktrees/helm-lab/host`, branch `wip/kit-live-runs`, based on `main` at `97b50e95a`. The earlier experiment remains on `wip/run-visuals`. This review is not an accepted tracker row or a public release.
 
 ## Progress
 
@@ -45,6 +45,15 @@ Selection remains a measured tradeoff. The real-clock preview retained all stage
 - 2026-12-16 · Kept cursor ownership outside the widgets. An optional selection hook pairs with FollowLive. Selection waits to scroll while keyboard focus stays in another part of the outline. The guides distinguish selection, playback and observation. Next: exercise these contracts through the public entry.
 
 - 2026-12-16 · Added the runnable Follow Selection example and an opt-in Live Playground to the existing development entry. The same data drives Pipeline, PipelineTree, Timeline and GraphCanvas; only the example interprets dependencies and simulates time. Edge labels now use the drawn positions for picking. Next: test the packed entry and the built gallery in both engines.
+
+### Final local evidence · 2026-12-16
+
+- Review `cb5b81825a`. In Kit → Pipeline start with Follow Selection, then open Live Playground. It stays unmounted until requested. The component reference, Storybook and host gallery use the same examples. The public hook has no clock or provider subscription. A plugin supplies current identity, state and time.
+- `pnpm build`, generated entry, distribution, API, TypeScript, scoped ESLint and Stylelint passed. 973 cases in 44 Kit files, 34 vocabulary cases and 486 host and gallery cases passed. Reference build and Storybook passed; 77 focused docs tests, 944 example bundles, 127 routes and 238 thumbnails. Both browsers exercised the reference and gallery at 1440 and 1280, including invalid edits, branches, editor recovery, pin/follow, pause and reduced motion. Both passed the 17-screen consumer tour.
+- Production 80-node graph, five passes, medians through layout, Chromium/WebKit: hub 0.171/0.335 ms before, 0.135/0.255 ms after; leaf 0.124/0.210 to 0.090/0.140 ms. No animation replacements in eight selections per engine. Loads before 10.63/9.46/7.77, after 8.35/7.83/7.24. Production 4× playback at 1440 (load 8.82/7.91/7.26): p95 frame intervals 17.1/18 ms, 112/113 frames, none above 25 ms or running after completion. Browser measurements, not native or GPU timings.
+- The unfiltered delayed-font probe on archived `97b50e95a` and on `992373a7c5` before the icon geometry fix reported 347 failures each (loads 8.63/7.38/6.29 and 7.05/7.11/6.56). Comparing multisets after normalizing server ports, 344 matched, including the lane and pinned columns. The other lines were WebKit busy observations: two timestamp differences and a spin versus reduced-motion failure. Final whole-gallery busy probe missed the 1280 WebKit transition again. The isolated Button passes both engines and all four motion policies. Keep the whole-page timing issue open.
+- `kit-probe-bc.mjs` found a rotating 16 px viewport measuring up to 22.56 px. The artwork now rotates inside it. The busy probe checks that artwork, with unchanged timings. Four angle samples preserve left, top and dimensions while transforms change. Pre-fix full atom run: 546 distinct deviations (load 7.18/8.68/7.60). Post-fix scope `ONLY='^status-progress$|^Status/InProgress$'` across both engines and default sizes: no geometry differences; still red for cursor, alignment, Solarized paints (14 distinct) and example image errors. No baseline or tolerance changes.
+- Admission pending: tracker assignment, baseline parity decision, full CI including Kit verification, remaining seam checks and review. No native qualification or public PR.
 
 ## Dev tools
 
