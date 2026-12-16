@@ -1,5 +1,5 @@
 import { dateFromInstant, parseInstant, type Cell } from '@omniviewdev/kit';
-import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphHistorySkipReason } from '@omniviewdev/runtime/models';
+import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphHistoryResource, GraphHistorySkipReason } from '@omniviewdev/runtime/models';
 import { resourceVisualKey, typeVisualKey, unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { rankOf, relationshipName, type NotReadReason, type Reading, type RowState } from './words';
 
@@ -19,6 +19,13 @@ const READINGS: readonly Reading[] = ['in', 'out', 'symmetric'];
 /** The order the kinds that were not read stand in: the ones that will not be read, then the ones that will be, then the ones that were not observed. */
 const NOT_READ_ORDER: readonly NotReadReason[] = ['refused', 'pending', 'unobserved'];
 
+/** A resource of a row as the window opens one: the plugin that owns it, the connection it is in, and its address. */
+export type Listed = {
+  readonly plugin: string;
+  readonly connection: string;
+  readonly address: GraphHistoryResource['reference']['address'];
+};
+
 /** One resource at the far end of a relationship of the group. */
 export type Row = {
   /** Names the row in its group. */
@@ -27,9 +34,14 @@ export type Row = {
   readonly depth: number;
   /** The keys of the visual the window's store holds for this resource, and for its kind when it holds none of the resource's own. */
   readonly visual: { readonly visual: string; readonly type: string };
-  /** Its name, as the history names it. It leads nowhere: that is another part's. */
+  /** Its name, as the history names it. */
   readonly name: Cell;
-  /** Its kind, where it is, and how it is related, in the words its plugin gave the relationship. */
+  /**
+   * The resource the row opens, for the window to find the page that shows it. Absent for one that is gone, which no page can show: one that was removed, and one whose name holds another object now (opening that name would open the other object). Whether the window has
+   * a page for the rest is the window's to say: it is the plugin's, and the section knows no plugin.
+   */
+  readonly resource: Listed | undefined;
+  /** Its kind, where it is, and how it is related, in the words its plugin gave the relationship, when they say it as the group does (`sameSense`). */
   readonly detail: Cell | undefined;
   /** Since when the history has recorded the relationship (the earliest of them, when there are several). A relationship read live has none. */
   readonly since: Cell | undefined;
@@ -92,6 +104,16 @@ const ELSEWHERE: Relationships = { groups: [], count: 0, cut: [], live: false, n
 export type KindNames = ReadonlyMap<string, string>;
 
 const collator = new Intl.Collator('en', { numeric: true });
+
+/**
+ * Whether the words an edge carries say its relationship as the group it is drawn in does. They are the holder's: the resource that records the relationship says them from itself to the other end (a Gadget that holds an `owns` says "owned by", from the Gadget to its
+ * owner), whichever way the relationship reads, and the sense the history stored it in says which end that is. A group says it from the resource the section is about, so the words read as the group does only when that resource is the holder: the source of an edge that
+ * reads forward, and the target of one that reads inverse. When the other end holds it, they read the other way round (a row under "Owns" that says "owned by"), the group's name already says the relationship from this end, and they are left out. A relationship that
+ * reads both ways reads the same from either end.
+ */
+function sameSense(edge: GraphHistoryEdge, reading: Reading): boolean {
+  return reading === 'symmetric' || (reading === 'out') === (edge.sense !== 'inverse');
+}
 
 /** What one resource at the far end of a group has collected from the edges that reach it. */
 type Far = {
@@ -231,7 +253,8 @@ function collect(edges: readonly GraphHistoryEdge[], nodes: readonly GraphHistor
     }
 
     const ends = endsOf(edge);
-    if (ends === undefined || nodes[ends.far] === undefined) {
+    // A node that stands for a resource the caller may not read (`stub`) has no reference to name, place or order it by, and no page to open: it is no row. Rows for a stub are G5b's.
+    if (ends === undefined || nodes[ends.far] === undefined || nodes[ends.far].stub !== undefined) {
       continue;
     }
 
@@ -248,7 +271,7 @@ function collect(edges: readonly GraphHistoryEdge[], nodes: readonly GraphHistor
       group.far.set(ends.far, held);
     }
 
-    if (edge.label !== '') {
+    if (edge.label !== '' && sameSense(edge, ends.reading)) {
       held.labels.add(edge.label);
     }
 
@@ -293,16 +316,18 @@ export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNa
         const detail = [kindName(address.type), placeOf(node), ...[...held.labels].sort(collator.compare)].filter((part) => part !== '').join(' · ');
         related.add(node.resource.addressKey);
         const unchecked = node.unresolved && !held.recorded;
+        const removed = node.state === 'removed' && !unchecked;
         return {
           key: `${id}\u0000${node.resource.addressKey}\u0000${incarnation ?? ''}`,
           depth: Math.min(depth, MOST_DEPTH),
           visual: { visual: resourceVisualKey(node.resource.addressKey), type: typeVisualKey(address.provider, address.type) },
           name: { kind: 'ref', text: address.id },
+          resource: removed || node.state === 'historical' ? undefined : { plugin: node.resource.pluginID, connection: node.resource.route.connection, address },
           detail: detail === '' ? undefined : { kind: 'text', text: detail },
           since: held.since === undefined ? undefined : { kind: 'age', at: dateFromInstant(held.since.toString()).getTime() },
           live: held.live && !everyLive,
           states: statesOf(node, missing.holds(address), unchecked),
-          removed: node.state === 'removed' && !unchecked,
+          removed,
         };
       });
       return { id, type, reading, label: relationshipName(type, reading), count: rows.length, rows };

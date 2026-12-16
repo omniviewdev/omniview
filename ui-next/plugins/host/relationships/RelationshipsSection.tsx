@@ -1,7 +1,7 @@
-import { Badge, Button, CellView, Count, ErrorBody, Line, ListRows, ResourceGlyph, SectionCard, Text, type ListRow } from '@omniviewdev/kit';
+import { Badge, Button, CellView, Count, ErrorBody, Line, ListRows, ResourceGlyph, SectionCard, Text, type LinkTarget, type ListRow } from '@omniviewdev/kit';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { NotLive } from '../../../shell/core/history/NotLive';
-import type { Group, Relationships, Row } from './model';
+import type { Group, Listed, Relationships, Row } from './model';
 import type { RelationshipsPort } from './port';
 import { createRelationshipsRead, type RelationshipsRequest } from './read';
 import type { Refreshes } from './refreshes';
@@ -10,21 +10,27 @@ import { SECTION_ID, TITLE } from './section';
 import { FAILED, MARKS, MORE, NOT_READ, ROW_MARKS } from './words';
 
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
-// that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. Its rows are plain (they
-// lead nowhere), and it follows the history of the connection by the window's follower, as every page does, and never by the clock. How it reads is `read.ts`; what it says is `model.ts`; the words are `words.ts`.
+// that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. A row opens the page of the resource
+// it names, as any link of a page does, when the window has a page that shows it, and is plain text when it has none (the resource is gone, or no page of its plugin shows it). The section follows the history of the connection by the window's follower, as every page does, and
+// never by the clock. How it reads is `read.ts`; what it says is `model.ts`; the words are `words.ts`.
 
 /** How many rows of a group show before "Show all". */
 const FIRST = 5;
+
+/** The page that shows a resource of a row, as a link to it, or nothing when the window has none: which page that is the plugin's to say (it is the plugin's own mapping of an address to its page), and the section knows no plugin. */
+export type PageOf = (resource: Listed) => LinkTarget | undefined;
 
 type Props = {
   readonly port: RelationshipsPort;
   readonly request: RelationshipsRequest;
   /** The page's Refresh. */
   readonly refreshes: Refreshes;
+  /** Where a row opens. Absent: no row opens. */
+  readonly pageOf?: PageOf | undefined;
 };
 
 /** A section for ONE object: another object is another section (the caller keys it by the object's identity), so each reads once when it is drawn. */
-export function RelationshipsSection({ port, request, refreshes }: Props) {
+export function RelationshipsSection({ port, request, refreshes, pageOf }: Props) {
   const [read] = useState(() => createRelationshipsRead(port, request));
   useEffect(() => read.start(), [read]);
   useEffect(() => refreshes.subscribe(read.refresh), [refreshes, read]);
@@ -43,7 +49,7 @@ export function RelationshipsSection({ port, request, refreshes }: Props) {
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said relationships={state.relationships} port={port} request={request} /> : null;
+      return state.relationships.visible ? <Said relationships={state.relationships} port={port} request={request} pageOf={pageOf} /> : null;
   }
 }
 
@@ -64,14 +70,14 @@ function Marks({ relationships, port, request }: { readonly relationships: Relat
   );
 }
 
-function Said({ relationships, port, request }: { readonly relationships: Relationships } & Pick<Props, 'port' | 'request'>) {
+function Said({ relationships, port, request, pageOf }: { readonly relationships: Relationships } & Pick<Props, 'port' | 'request' | 'pageOf'>) {
   const { groups, count, exact, notRead, notReadAtLeast } = relationships;
   return (
     <SectionCard title={TITLE} count={exact ? count : undefined} actions={<Marks relationships={relationships} port={port} request={request} />} data-detail-section={SECTION_ID}>
       {groups.length === 0 && notRead.length === 0 ? null : (
         <div className={styles.body}>
           {groups.map((group) => (
-            <GroupRows key={group.id} group={group} atLeast={!exact} />
+            <GroupRows key={group.id} group={group} atLeast={!exact} pageOf={pageOf} />
           ))}
           {notRead.length === 0 ? null : (
             <section className={styles.group} aria-label={NOT_READ.title}>
@@ -104,9 +110,14 @@ function Indented({ depth, children }: { readonly depth: number; readonly childr
   );
 }
 
-/** A row of the kit's list: the resource's glyph, its name over where it is and how it is related, and, at the end, what stands of it and since when. Every cell is the kit's `CellView`, which keeps an age current by the page's one age clock. */
-function rowOf(row: Row): ListRow {
-  return {
+/**
+ * A row of the kit's list: the resource's glyph, its name over where it is and how it is related, and, at the end, what stands of it and since when. Every cell is the kit's `CellView`, which keeps an age current by the page's one age clock. A row whose resource has a page is a
+ * link to it: the kit's row is then one control and one Tab stop, so its marks are not Tab stops of their own (the name of the row says them). Any other row is plain text.
+ */
+function rowOf(row: Row, pageOf: PageOf | undefined): ListRow {
+  const to = row.resource === undefined ? undefined : pageOf?.(row.resource);
+  const focusable = to === undefined;
+  const cells = {
     id: row.key,
     icon: <ResourceGlyph visual={row.visual.visual} type={row.visual.type} fallback="box" size={16} />,
     title: (
@@ -123,19 +134,20 @@ function rowOf(row: Row): ListRow {
     meta:
       row.states.length === 0 && !row.live && row.since === undefined ? undefined : (
         <span className={styles.meta}>
-          {row.live ? <Badge {...MARKS.live} /> : null}
+          {row.live ? <Badge {...MARKS.live} focusable={focusable} /> : null}
           {row.states.map((state) => (
-            <Badge key={state} {...ROW_MARKS[state]} />
+            <Badge key={state} {...ROW_MARKS[state]} focusable={focusable} />
           ))}
           {row.since === undefined ? null : <CellView cell={row.since} />}
         </span>
       ),
     removed: row.removed,
   };
+  return to === undefined ? cells : { ...cells, to };
 }
 
 /** One relationship read one way: its words and its count over its first rows, and the button that shows the rest. */
-function GroupRows({ group, atLeast }: { readonly group: Group; readonly atLeast: boolean }) {
+function GroupRows({ group, atLeast, pageOf }: { readonly group: Group; readonly atLeast: boolean } & Pick<Props, 'pageOf'>) {
   const [all, setAll] = useState(false);
   const more = group.rows.length > FIRST;
   return (
@@ -148,7 +160,7 @@ function GroupRows({ group, atLeast }: { readonly group: Group; readonly atLeast
           <Count value={group.count} atLeast={atLeast} />
         </Line>
       </div>
-      <ListRows label={group.label} rows={(all ? group.rows : group.rows.slice(0, FIRST)).map(rowOf)} />
+      <ListRows label={group.label} rows={(all ? group.rows : group.rows.slice(0, FIRST)).map((row) => rowOf(row, pageOf))} />
       {more ? (
         <span className={styles.more}>
           <Button

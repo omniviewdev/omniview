@@ -116,10 +116,11 @@ import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1,
 import { panelHostsOf } from './panelHost';
 import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } from './historyHost';
 import { createRefreshes } from './relationships/refreshes';
+import type { PageOf } from './relationships/RelationshipsSection';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
-import { activeResourceTypeOf, createObservedKindHints, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
+import { activeResourceTypeOf, createObservedKindHints, detailRoute, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
 import { detailAbout, listAbout } from './pageAbout';
 import { contextResolver, type PageAbout } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listDeleteTarget, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
@@ -1425,11 +1426,21 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     refreshes.ask();
     await source.refresh();
   } };
+  // Where a row of the Relationships section opens: a page of this plugin that shows the resource, as a link of the page does (a link names a page of the plugin it is in), so a resource of another plugin has none here. Which page is the plugin's own mapping of the
+  // resource's address, found as the palette finds the page of a resource it lists (`detailRoute`).
+  const pageOf = useCallback<PageOf>(({ plugin, connection: shownIn, address }) => {
+    if (plugin !== entry.id) {
+      return undefined;
+    }
+
+    const found = detailRoute(plugins, entry, { connection: shownIn, address: { provider: address.provider, type: address.type, id: address.id, scope: address.scope } });
+    return found === undefined ? undefined : { page: found.contribution, params: { ...textParamsOf(found), connection: shownIn } };
+  }, [plugins, entry]);
   // The host's own Relationships section, for the object the page displays: every detail page has it, whether or not its plugin contributes to the strip, where the window has a hub to read. It reads the connection the page is read in.
   const graph = historyHosts?.relationships;
   const relationships = graph === undefined || readIn === undefined || resourceReference === undefined
     ? undefined
-    : <RelationshipsSlot source={graph} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} />;
+    : <RelationshipsSlot source={graph} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} pageOf={pageOf} />;
   const list = definition.list;
   const listKind = list === undefined ? undefined : entry.contribution.pages[list.page]?.kind;
   const returnToList = gone && list !== undefined && (listKind === 'list' || listKind === 'filter-list')

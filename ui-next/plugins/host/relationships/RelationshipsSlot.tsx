@@ -5,6 +5,7 @@ import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import type { RelationshipsSource } from './port';
 import type { RelationshipsRequest } from './read';
 import type { Refreshes } from './refreshes';
+import type { PageOf } from './RelationshipsSection';
 import { FAILED_TO_DISPLAY, SECTION_ID, TITLE } from './section';
 
 // What a detail page is given to draw its Relationships section with (`DetailPage`'s `relationships`): the section in a boundary of its own, so that what it does while it draws is its failure and no other part of the page's, and read after the page's first
@@ -18,12 +19,14 @@ type Props = {
   readonly request: RelationshipsRequest;
   /** The page's Refresh: the section reads again when it is asked. */
   readonly refreshes: Refreshes;
+  /** Where a row opens: the page that shows a resource it lists, as a link, or nothing when there is none. Absent: no row opens. */
+  readonly pageOf?: PageOf | undefined;
 };
 
 /** What names the object a section is for: the same text for the same object, whatever order its address was written in. */
 const identityOf = ({ plugin, connection, reference }: RelationshipsRequest): string => JSON.stringify([plugin, connection, resourceKeyOf(reference.address), reference.incarnation ?? '']);
 
-export function RelationshipsSlot({ source, request, refreshes }: Props) {
+export function RelationshipsSlot({ source, request, refreshes, pageOf }: Props) {
   const identity = identityOf(request);
   return (
     <PlacementBoundary
@@ -36,7 +39,7 @@ export function RelationshipsSlot({ source, request, refreshes }: Props) {
       )}
     >
       <Suspense fallback={null}>
-        <ConnectedSection key={identity} source={source} request={request} refreshes={refreshes} />
+        <ConnectedSection key={identity} source={source} request={request} refreshes={refreshes} pageOf={pageOf} />
       </Suspense>
     </PlacementBoundary>
   );

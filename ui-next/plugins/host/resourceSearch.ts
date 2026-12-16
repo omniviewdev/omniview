@@ -281,7 +281,7 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
 }
 
 /** Only the verified owner may map the address; the host binds the page to the verified connection. */
-function detailRoute(plugins: PluginSource, owner: PluginEntry | undefined, { connection, address }: ObservedTarget): Route | undefined {
+export function detailRoute(plugins: PluginSource, owner: PluginEntry | undefined, { connection, address }: Pick<ObservedTarget, 'connection' | 'address'>): Route | undefined {
   if (owner?.phase !== 'ready' ||
       !sameLoad(plugins.getSnapshot().find((entry) => entry.id === owner.id), owner)) {
     return undefined;
