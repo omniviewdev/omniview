@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { PipelineTree, type PipelineTreeRow } from '@omniviewdev/kit';
+import styles from './PipelineTree.examples.module.css';
 
 const rows: readonly PipelineTreeRow[] = [
   { id: 'compile', label: 'Build', role: 'healthy', status: 'Passed', elapsed: '0:12', visual: { fallback: 'package' } },
@@ -14,5 +15,9 @@ const rows: readonly PipelineTreeRow[] = [
 export function Checks() {
   const [selection, select] = useState('linux');
   const [collapsed, collapse] = useState<readonly string[]>([]);
-  return <PipelineTree label="Build steps" rows={rows} selectedId={selection} onSelect={select} collapsedIds={collapsed} onCollapsedIdsChange={collapse} live />;
+  return (
+    <div className={styles.frame}>
+      <PipelineTree label="Build steps" rows={rows} selectedId={selection} onSelect={select} collapsedIds={collapsed} onCollapsedIdsChange={collapse} live />
+    </div>
+  );
 }

@@ -1,4 +1,9 @@
-@layer ov.plugin {
+@layer ov.components {
+  .frame {
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
   /* A dependency diagram takes the row, not a single tool-sized example cell. */
   [data-example^='Pipeline/'] {
     grid-column: 1 / -1;

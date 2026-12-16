@@ -1,6 +1,6 @@
 import { Pipeline, type PipelineProps } from '@omniviewdev/kit';
 import { useState } from 'react';
-import './Pipeline.examples.module.css';
+import styles from './Pipeline.examples.module.css';
 
 const checks: PipelineProps['columns'] = [
   [{ id: 'source', label: 'Checkout', status: 'Complete', role: 'healthy', elapsed: '0:03' }],
@@ -15,7 +15,11 @@ const checks: PipelineProps['columns'] = [
 /** Two checks share an input and join before publication. Only the unfinished check is in motion. */
 export const Default = () => {
   const [selected, setSelected] = useState('integration');
-  return <Pipeline label="Build stages" columns={checks} selectedId={selected} onSelect={setSelected} live />;
+  return (
+    <div className={styles.frame}>
+      <Pipeline label="Build stages" columns={checks} selectedId={selected} onSelect={setSelected} live />
+    </div>
+  );
 };
 
 const snapshot: PipelineProps['columns'] = [
@@ -37,5 +41,9 @@ const snapshot: PipelineProps['columns'] = [
 /** A still snapshot with separate paths. The audit stream starts independently in the second column. */
 export const Snapshot = () => {
   const [selected, setSelected] = useState<string>();
-  return <Pipeline label="Processing stages" columns={snapshot} selectedId={selected} onSelect={setSelected} />;
+  return (
+    <div className={styles.frame}>
+      <Pipeline label="Processing stages" columns={snapshot} selectedId={selected} onSelect={setSelected} />
+    </div>
+  );
 };
