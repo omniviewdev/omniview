@@ -505,7 +505,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let statementRuns = 0;
   /** The budget belongs to the caller, not the statement or the connection. Keep the person's saved page size separate. */
   let statementLimit: number | undefined;
-  const rememberBudget = ({ budget }: GraphHistoryStatementResult): void => {
+  const rememberBudget = ({ budget }: GraphStatementResult): void => {
     if (budget !== undefined) {
       statementLimit = budget.unbounded ? Number.POSITIVE_INFINITY : budget.rows;
     }
@@ -1114,6 +1114,53 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    */
   const mapShown = (access: Access): boolean => access.kind === 'ready' && request.view === 'explore' && request.resource === undefined && request.at === undefined;
 
+  /**
+   * Whether a list that was asked for `asked` rows is asked for again: the rows cut it, and the answer says that its caller has no budget of the hub's, which nothing had said when the list was first asked for the rows of a guest (`rememberBudget`). It is
+   * asked for again with the host's own `LIST_ROWS`, and a list that was asked for these is not, so that a list is read once more at the most, and never in a loop.
+   */
+  const listedAgain = (asked: number, rowsCut: boolean): boolean => rowsCut && asked < LIST_ROWS && statementLimit === Number.POSITIVE_INFINITY;
+
+  /** Reads how the kinds are joined for `key`, asking for `rows`: what was read before stays until the answer comes, a read that fails leaves it, and a list that the rows cut is read again when its caller turns out to have no budget (`listedAgain`). */
+  const readJoinsFor = (key: string, target: GraphStatementRequest['target'], rows: number): void => {
+    joinsLane.start(key, { target, text: JOINS_STATEMENT, at: '', explain: false, maxRows: rows }, (outcome) => {
+      const read = outcome.ok ? readJoins(outcome.answer, rows) : undefined;
+      if (outcome.ok) {
+        rememberBudget(outcome.answer);
+        joins = read?.joins ?? [];
+        joinsCut = read?.cut ?? false;
+        joinsRead = read === undefined ? 'failed' : 'ready';
+      } else if (joinsRead !== 'ready') {
+        joinsRead = 'failed';
+      }
+
+      if (read !== undefined && listedAgain(rows, read.rowsCut)) {
+        readJoinsFor(key, target, LIST_ROWS);
+      }
+
+      emit();
+    });
+  };
+
+  /** Reads which kinds carry which label keys for `key`, asking for `rows`, as `readJoinsFor` reads how the kinds are joined. */
+  const readCarriersFor = (key: string, target: GraphStatementRequest['target'], rows: number): void => {
+    carriersLane.start(key, { target, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: rows }, (outcome) => {
+      const read = outcome.ok ? readCarriers(outcome.answer, rows) : undefined;
+      if (outcome.ok) {
+        rememberBudget(outcome.answer);
+        carriers = read?.carriers ?? [];
+        carriersRead = read === undefined ? 'failed' : 'ready';
+      } else if (carriersRead !== 'ready') {
+        carriersRead = 'failed';
+      }
+
+      if (read !== undefined && listedAgain(rows, read.rowsCut)) {
+        readCarriersFor(key, target, LIST_ROWS);
+      }
+
+      emit();
+    });
+  };
+
   const syncCatalog = (access: Access): void => {
     const query = request.view === 'query' && access.kind === 'ready';
     const mapped = mapShown(access);
@@ -1157,19 +1204,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         joinsRead = 'loading';
       }
 
-      joinsLane.start(key, { target, text: JOINS_STATEMENT, at: '', explain: false, maxRows }, (outcome) => {
-        const read = outcome.ok ? readJoins(outcome.answer) : undefined;
-        if (outcome.ok) {
-          rememberBudget(outcome.answer);
-          joins = read?.joins ?? [];
-          joinsCut = read?.cut ?? false;
-          joinsRead = read === undefined ? 'failed' : 'ready';
-        } else if (joinsRead !== 'ready') {
-          joinsRead = 'failed';
-        }
-
-        emit();
-      });
+      readJoinsFor(key, target, maxRows);
     }
 
     // Which kinds carry which label keys makes the example of a label and the card of a kind: the Query view reads it with the list, and the map once a kind has been chosen on it, and again with the list for as long as the map is shown. A read that fails leaves what was read before, and none at all leaves the examples without it.
@@ -1187,18 +1222,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       carriersRead = 'loading';
     }
 
-    carriersLane.start(current, { target, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows }, (outcome) => {
-      const read = outcome.ok ? readCarriers(outcome.answer) : undefined;
-      if (outcome.ok) {
-        rememberBudget(outcome.answer);
-        carriers = read ?? [];
-        carriersRead = read === undefined ? 'failed' : 'ready';
-      } else if (carriersRead !== 'ready') {
-        carriersRead = 'failed';
-      }
-
-      emit();
-    });
+    readCarriersFor(current, target, maxRows);
   };
 
   const neighbourhoodRequest = (access: Access): GraphNeighbourhoodRequest | undefined =>

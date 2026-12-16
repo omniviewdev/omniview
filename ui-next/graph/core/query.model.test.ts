@@ -237,6 +237,52 @@ describe('the rows a statement is asked for', () => {
     expect(made.host.calls.carriers[1]?.request.maxRows).toBe(LIST_ROWS);
   });
 
+  /** An answer of the list of how the kinds are joined, or of the label keys they carry, of `count` rows that the history says the rows are what cut, at `limit`. */
+  const joinsCutAt = (count: number, limit: number) =>
+    joinsAnswer(Array.from({ length: count }, (_, index) => ['owns', `k${String(index)}`, 'sprockets', false, 3] as const), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: limit } } });
+  const carriersCutAt = (count: number, limit: number) =>
+    answerRows(CARRIER_COLUMNS, Array.from({ length: count }, (_, index) => [{ string: `k${String(index)}` }, { string: 'app' }, { int: 8 }]), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: limit } } });
+  const UNBOUNDED = { unbounded: true, rounds: 0, operations: 0, anchors: 0, rows: 0 };
+  const GUEST = { unbounded: false, rounds: 2, operations: 6, anchors: 50, rows: 500 };
+
+  it('reads a list that the first page size cut once more, for the host’s own, when the answer says the caller is unbounded, and then reads nothing again', async () => {
+    const made = await inQuery();
+    expect(made.host.calls.joins.map((call) => call.request.maxRows)).toEqual([STATEMENT_PAGE]);
+    expect(made.host.calls.carriers.map((call) => call.request.maxRows)).toEqual([STATEMENT_PAGE]);
+
+    made.host.calls.joins[0]?.resolve({ ...joinsCutAt(STATEMENT_PAGE, STATEMENT_PAGE), budget: UNBOUNDED });
+    made.host.calls.carriers[0]?.resolve({ ...carriersCutAt(STATEMENT_PAGE, STATEMENT_PAGE), budget: UNBOUNDED });
+    await settle();
+
+    expect(made.host.calls.joins.map((call) => call.request.maxRows)).toEqual([STATEMENT_PAGE, LIST_ROWS]);
+    expect(made.host.calls.carriers.map((call) => call.request.maxRows)).toEqual([STATEMENT_PAGE, LIST_ROWS]);
+
+    made.host.calls.joins[1]?.resolve({ ...joinsCutAt(LIST_ROWS, LIST_ROWS), budget: UNBOUNDED });
+    made.host.calls.carriers[1]?.resolve({ ...carriersCutAt(LIST_ROWS, LIST_ROWS), budget: UNBOUNDED });
+    await settle();
+
+    expect(made.host.calls.joins).toHaveLength(2);
+    expect(made.host.calls.carriers).toHaveLength(2);
+  });
+
+  it('does not read a list again that the rows did not cut, or that was cut for a caller that has a budget', async () => {
+    const unbounded = await inQuery();
+    unbounded.host.calls.joins[0]?.resolve({ ...JOINED, budget: UNBOUNDED });
+    unbounded.host.calls.carriers[0]?.resolve({ ...carriersCutAt(STATEMENT_PAGE, STATEMENT_PAGE), budget: UNBOUNDED });
+    await settle();
+
+    expect(unbounded.host.calls.joins).toHaveLength(1);
+    expect(unbounded.host.calls.carriers).toHaveLength(2);
+
+    const guest = await inQuery();
+    guest.host.calls.joins[0]?.resolve({ ...joinsCutAt(STATEMENT_PAGE, STATEMENT_PAGE), budget: GUEST });
+    guest.host.calls.carriers[0]?.resolve({ ...carriersCutAt(STATEMENT_PAGE, STATEMENT_PAGE), budget: GUEST });
+    await settle();
+
+    expect(guest.host.calls.joins).toHaveLength(1);
+    expect(guest.host.calls.carriers).toHaveLength(1);
+  });
+
   it('climbs a step for each Load more, over the statement and the time it was read with, up to the most the host returns, and then does nothing', async () => {
     const made = await cut();
     for (const [index, size] of [1_000, 5_000, 10_000].entries()) {

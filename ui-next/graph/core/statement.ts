@@ -77,7 +77,7 @@ export const STATEMENT_SIZES = [100, 500, 1_000, 5_000, 10_000] as const;
 /** Where a statement starts: 500 rows, which the table draws at once and the history reads in half the work of the 1 000 the page asked for before. */
 export const STATEMENT_PAGE = 500;
 
-/** The most rows the page asks for in the reads of its own that the examples are made from (how the kinds are joined, which carry which label keys): the host's own default. A statement of the person is asked for `STATEMENT_PAGE` rows, and more when they ask. */
+/** The most rows the page asks for in the reads of its own that the examples are made from (how the kinds are joined, which carry which label keys): the host's own default. A statement of the person is asked for `STATEMENT_PAGE` rows, and more when they ask. Until an answer says that its caller has no budget of the hub's, these reads ask for `STATEMENT_PAGE` too, which a guest may be asked for, and a list that this cut is read again for `LIST_ROWS`, once. */
 export const LIST_ROWS = 1_000;
 
 /** What Load more does for the answer that is shown: it asks for the next step (`available`), or cannot (`maximum`: the answer was cut at the most the host returns). None when it has nothing to do: the answer is whole, or what cut it is not the number of rows. */
