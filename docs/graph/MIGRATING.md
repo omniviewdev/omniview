@@ -697,6 +697,7 @@ old names: no alias, no second path. Every caller moved.
 | `addressKeyOf(address)` (the Graph page, `ui-next/graph/route.ts`)                                           | `addressKey(address)`, or `subjectKey(request)` for the key of the resource a Graph request names                        |
 | `addressOfKey(text)` (the Graph page, `ui-next/graph/route.ts`)                                              | `addressOfKey(text)`, from `@omniviewdev/runtime/api`                                                                    |
 | `resourceDeleteAddressKey(address)` (runtime, `resource/v2/delete.ts`)                                       | `addressKey(address)`. A delete of an address that has no key is refused, as Go refuses it                               |
+| the id that `sceneOf` gives a node, and the members `membersOf` writes (the runtime's graph helpers, G9 PR 3) | `resource.addressKey`, the key the hub gives each resource                                                               |
 | the key of a record or of a hub resource, computed from its address                                          | `record.addressKey`, `resource.addressKey`: the host's key for the same address, the same bytes. Compute nothing         |
 
 `addressKey` returns `undefined` for an address Go refuses: an empty provider, authority, type or id; an empty dimension, or a dimension named twice; text that has no UTF-8 form (a lone surrogate). It orders the scope by the bytes of
@@ -709,6 +710,8 @@ no longer read.
   `addressKey` is a MINOR addition to `ui/v2`, and the removal of `resourceKeyOf` is a break of that entry: a plugin that imports it fails to build.
 - **Saved Graph routes and links.** `addressKeyOf` wrote the same bytes as `addressKey` for every address but those that hold U+2028 or U+2029 (it left them as they are) or that Go refuses (it wrote a key for them). A tab or a link made before this change
   that holds such a key is a `resource` parameter the page cannot read: the page ignores it and says so, as it does for a stale link. Nothing is migrated.
+- **Saved Graph tabs.** A tab remembers what is selected on its graph by an id made of resource keys: a node's id was a `resourceKeyOf` key (no version tag) and is the hub's `addressKey` now, and a relationship's id holds the ids of its two ends. A tab saved
+  before this change restores with nothing selected. Nothing is migrated.
 - **Statement rows.** The history records no authority, so a link from a row of an answer to a resource named it with an empty one, which Go refuses. It carries the word `recorded` (`RECORDED_AUTHORITY`) in its place. The reads of the page ask the plugin for the
   authority that is current for a kind (`withCurrentAuthority`), so no read sends it.
 
