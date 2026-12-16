@@ -16,7 +16,8 @@ import (
 // What the ingest sends of the keys of a connection's resources is decided here, from the catalog its plugin declares and from nothing else, as the rest of the plan is: the functions of this file take
 // values and return values.
 //
-// A type declares keys with [link.KeyField]: where in the body of a member a value is, the kind of the value and, for a reference, the relationship. The host reads them for the types the ingest follows
+// A type declares keys with [link.KeyField]: where in the body of a member a value is, the kind of the value, for a reference the relationship, and, for a field that is about some members only, the
+// condition that says which: a member that does not meet it gives no key of the field and leaves nothing out. The host reads them for the types the ingest follows
 // (the types it records, and the types that bear keys and are not recorded, which are followed for their keys alone), writes them with each member to the history, and tells them to the feed of the host's
 // live key index. The plain value of a key of a sensitive kind is in none of them: the host stores the keyed hash of it (internal/keyhash), and sends no key of that kind when it has no key to hash with.
 

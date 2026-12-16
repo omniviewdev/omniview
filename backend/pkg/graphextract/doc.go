@@ -49,8 +49,9 @@ const (
 	countItems = -3
 )
 
-// Compile groups the edge, scope and key paths of a type for [Reader.Scan].
-// Call it after setting Rules and before sharing the reader.
+// Compile groups the edge, scope and key paths of a type, and the paths of the
+// conditions of its keys, for [Reader.Scan]. Call it after setting Rules and
+// before sharing the reader.
 func (r *Reader) Compile(fields []link.KeyField) {
 	var paths pathSet
 	for i := range r.Rules {
@@ -64,6 +65,9 @@ func (r *Reader) Compile(fields []link.KeyField) {
 	}
 	for _, field := range fields {
 		paths.add(field.Path)
+		if field.When != nil {
+			paths.add(field.When.Path)
+		}
 	}
 	r.paths = &paths
 }
@@ -139,11 +143,13 @@ func recursiveAt(path string) bool {
 	return deep
 }
 
-// compiledPath admits only non-empty literal steps (with backslash
-// escapes), numeric indexes, # projections/counts and a final |@flatten
-// on a projection ending in a field. In particular, a pipe after a count
-// can bind *inside* the projection. Queries, wildcards, multipaths, static
-// values and other modifiers have context-dependent semantics.
+// compiledPath admits only non-empty literal steps (in which a backslash
+// quotes a dot or a backslash, see pathPart), numeric indexes, # projections/
+// counts and a final |@flatten on a projection ending in a field. In
+// particular, a pipe after a count can bind *inside* the projection.
+// Queries, wildcards, multipaths, static values, other modifiers and every
+// other escape have context-dependent semantics: what is not admitted is
+// read by gjson itself, for keys and conditions as for edges.
 func compiledPath(path string) (string, bool, bool) {
 	base, flatten := strings.CutSuffix(path, "|@flatten")
 	projection := false
@@ -163,12 +169,23 @@ func compiledPath(path string) (string, bool, bool) {
 	}
 }
 
+// pathPart splits the first step off a path. In a step a backslash quotes a
+// dot or a backslash, which is all that the name of a member needs (an
+// annotation is named `example\.test/name`), and nothing else: a path with
+// any other escape is left to gjson. An escaped pipe must be. gjson reads the
+// escapes of a name in the objects it walks, but its reader of an array reads
+// none: it takes the first | of what remains of the path for a pipe, quoted
+// or not, and keeps it when the array does not hold the value. If a later
+// member of the same name then gives the value, gjson reads it through that
+// pipe, and finds nothing, or the text that follows the pipe in what the path
+// names. A matcher that reads a body once cannot know which pipe an earlier
+// member left, so it cannot read such a path as gjson does.
 func pathPart(path string) (string, string, bool) {
 	for i := 0; i < len(path); i++ {
 		switch path[i] {
 		case '\\':
 			i++
-			if i == len(path) {
+			if i == len(path) || path[i] != '.' && path[i] != '\\' {
 				return "", "", false
 			}
 		case '.':
@@ -218,6 +235,10 @@ func (n *pathNode) child(part string, last bool) *pathNode {
 // Doc holds the results for one member. A walk can reuse it across members.
 // It is not safe for concurrent use. Results returned by Get own their text
 // and remain valid after the walk releases or overwrites the body.
+//
+// A body that names a member twice is read as gjson reads it: the first
+// member that holds the whole path gives the value (a null is a value), and a
+// later member of the same name gives what an earlier one lacks.
 type Doc struct {
 	body     []byte
 	paths    *pathSet

@@ -9,12 +9,19 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
-// The shapes the index is measured at. The Large estate has 266,819 live resources (graph budgets); the first shape is the part of it that declares keys the way BenchmarkIngestWithKeys/estate
-// does (a quarter of it: nodes that hold their name, service accounts that refer to a role, Ingresses with five keys and Services with two), and the second every resource of it, pods too,
-// each referring to its node and to the repository of one or two images, which is the heaviest shape the plan allows.
+// The shapes the index is measured at. The Large estate has 266,819 live resources (graph budgets); the first shape is the part of it that declares keys the way BenchmarkIngestWithKeys/estate does,
+// with the conditions of the declarations (a quarter of it: nodes that refer to the instance they run on, service accounts that refer to a role, Ingresses with four keys and Services with two, a security
+// group and a load balancer). A Service holds those keys only when it is of type LoadBalancer, and one of another type holds none, so the Services of the shape are the most that the conditions let the estate hold.
+// The second shape is every resource of it, pods too, each referring to the repository of its images: one key for each distinct repository, and a pod runs few, which is the heaviest shape the plan allows.
 const (
 	largeResources = 266_819
 	estateResource = largeResources / 4
+)
+
+// The relationships of the references that the declarations of a node and of a service account make, beside the one that the other tests use.
+const (
+	relRunsOn        = "runs_on"
+	relAuthenticates = "authenticates_with"
 )
 
 type benchShape struct {
@@ -37,20 +44,19 @@ func benchShapes() []benchShape {
 func benchMembers(shape benchShape, from, to int) []graphextract.KeyMember {
 	members := make([]graphextract.KeyMember, 0, to-from)
 	for i := from; i < to; i++ {
-		node := fmt.Sprintf("ip-10-0-%d-%d.eu-west-1.compute.internal", (i/250)%250, i%250)
 		var keys []graphhistory.Key
 		switch {
 		case shape.pods && i%4 != 0:
-			keys = []graphhistory.Key{refers(kindHost, node, relUses), refers("oci.repository", fmt.Sprintf("registry.example/team/app-%d", i%400), relUses)}
+			keys = []graphhistory.Key{refers("oci.repository", fmt.Sprintf("registry.example/team/app-%d", i%400), relUses)}
 		case i%8 == 0:
-			keys = []graphhistory.Key{holds(kindHost, node)}
+			keys = []graphhistory.Key{refers("aws.ec2.instance", fmt.Sprintf("i-%017x", i), relRunsOn)}
 		case i%8 == 4:
-			keys = []graphhistory.Key{refers(kindSerial, fmt.Sprintf("arn:aws:iam::111122223333:role/service-role-%d", i), relUses)}
+			keys = []graphhistory.Key{refers("aws.arn", fmt.Sprintf("arn:aws:iam::111122223333:role/service-role-%d", i), relAuthenticates)}
 		case i%8 == 2:
 			keys = []graphhistory.Key{
 				refers("aws.vpc.id", fmt.Sprintf("sg-%017x", i), relUses), refers("aws.vpc.id", fmt.Sprintf("sg-%017x", i+1), relUses),
-				refers(kindSerial, fmt.Sprintf("arn:aws:acm:eu-west-1:111122223333:certificate/%032x", i), relUses),
-				refers("aws.elb.dns", fmt.Sprintf("k8s-web-%d-0123456789.eu-west-1.elb.amazonaws.com", i), relUses), holds(kindHost, fmt.Sprintf("web-%d.example.test", i)),
+				refers("aws.arn", fmt.Sprintf("arn:aws:acm:eu-west-1:111122223333:certificate/%032x", i), relUses),
+				refers("aws.elb.dns", fmt.Sprintf("k8s-web-%d-0123456789.eu-west-1.elb.amazonaws.com", i), relUses),
 			}
 		default:
 			keys = []graphhistory.Key{refers("aws.vpc.id", fmt.Sprintf("sg-%017x", i), relUses), refers("aws.elb.dns", fmt.Sprintf("k8s-svc-%d-0123456789.eu-west-1.elb.amazonaws.com", i), relUses)}

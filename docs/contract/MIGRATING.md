@@ -28,6 +28,29 @@ Entries are newest first, keyed by surface id. Surfaces with a persisted format 
 
 ## Entries
 
+### `sdk/link@1` → `sdk/link@2` (host unreleased / SDK v0.47.0)
+
+**What broke.** `KindAWSLogsGroup` (`aws.logs.group`) is removed, and `aws.ec2.instance`, `aws.ebs.volume`, `aws.efs.filesystem`, `aws.efs.accesspoint` and `aws.vpc.id` refuse an identifier that is not in lower case; `KeyField` gains `When`, a `KeyCondition`, and the kinds of AWS read the forms that a body carries.
+
+**Why.** A log group named by its name alone joined the groups of two accounts as one resource, `SG-0123abcd` is a name and joins no group, and a condition lets a field be read for the records it is about: a Service of type `LoadBalancer`, a volume of one driver.
+
+**Before.**
+
+    link.KeyField{Kind: link.KindAWSLogsGroup, Path: "LogGroupName"}
+    link.KeyField{Kind: link.KindAWSVPCID, Path: `metadata.annotations.example\.test/security-groups`, Split: ",", Relationship: "uses"} // read for every Service, of any type
+
+**After.**
+
+    link.KeyField{Kind: link.KindAWSARN, Path: "LogGroupArn"}
+    link.KeyField{
+        Kind: link.KindAWSVPCID, Path: `metadata.annotations.example\.test/security-groups`, Split: ",", Relationship: "uses",
+        When: &link.KeyCondition{Path: "spec.type", Values: []string{"LoadBalancer"}},
+    }
+
+**Plugin changes.** Rebuild on SDK `v0.47.0`. Hold and refer to a log group by its ARN, `arn:<partition>:logs:<region>:<account>:log-group:<name>`. Write AWS identifiers in lower case, or leave the field to count them as values its kind refuses. Declare `When` where a field is about one type of record. The condition travels with the key declarations, under `linkKeys`, and `WireVersion` is unchanged: a host built on an SDK before `v0.47.0` refuses a catalog that declares one, and a host from this change reads it in the scan of the body that reads the keys. A record that does not meet a condition gives no key of the field and counts nothing. See [`docs/links/MIGRATING.md`](../links/MIGRATING.md) and the SDK's [migration table](https://github.com/omniviewdev/plugin-sdk/blob/v0.47.0/docs/plugins/MIGRATING.md).
+
+**First-party plugins.** `omniview-plugin-kubernetes` (links L3, PR 3) and `omniview-plugin-aws` (links L3, PRs 4 and 5) move on `v0.47.0` in the same release train: the first declares conditions, the second holds log groups by ARN.
+
 ### `sdk/resource@4` → `sdk/resource@5` (host unreleased / SDK v0.45.0)
 
 **What broke.** The relationship vocabulary of `DerivedLink.Relation`, `ResourceType.Links` and `RelationshipDescriptor.Type` is closed, `LinkRelationController` and `LinkRelationMember` are removed, `DerivedLink` carries a `Direction`, `RelationshipExtractor.Method` is an `ExtractorMethod`, and the resource wire moves from `4` to `5`.
