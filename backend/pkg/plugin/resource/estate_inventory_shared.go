@@ -3,61 +3,153 @@ package resource
 import (
 	"context"
 	"crypto/sha256"
-	"slices"
+	"reflect"
+	"strings"
 	"sync"
+	"time"
 
+	"google.golang.org/grpc/metadata"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
 
-// Every window keeps a private index of what its connections list, but the provider is read once for all of them. A route (one connection of one plugin) holds one estateInventoryShare: the answers
-// that the provider gave while the route's windows were scanning it. The pages live for one pass, which is from the moment a window of the route has work until none has, and are dropped then, so that
-// the next pass reads the provider again. The catalog and the values of a dimension live for one planning wave, which is while any window of the route is planning: a plan that comes alone, such as
-// the periodic check of the catalog, reads the provider as it is now.
-//
-// A window plans, asks for its own admission and writes its own rows, for every page, whoever read the page from the provider. What it does not do is ask the provider again for a page that another
-// window has read in the pass, and what it does not do either is stop a read that another window waits for: a read of the provider ends when the route has no window left, not when the window
-// that started it leaves. A failure of a read is kept like a page, so that each window takes it as its own failure, and a window that retries reads again. A window that comes to a page after
-// another has read it, as one that attaches while the pass is under way does, is given the page as it was read: what the provider changed since is the change of the next pass.
+// Only equivalent provider requests can share answers. The SDK wire client
+// sends the connection and diagnostic IDs, not the window or its host grants.
+// Extra outgoing metadata or an in-process provider can distinguish owners.
+// In that case require a provider attestation covering the effective grant,
+// including its scope set, or read separately. Host admission is always local.
+func estateInventoryGrant(ctx context.Context, provider any, route resourcev2.AccessRoute) ([sha256.Size]byte, bool) {
+	var digest [sha256.Size]byte
+	switch p := provider.(type) {
+	case *resourceplugin.Client, *extensionread.Client:
+		md, _ := metadata.FromOutgoingContext(ctx)
+		return digest, len(md) == 0
+	case interface {
+		InventoryGrantDigest(context.Context, resourcev2.AccessRoute) ([sha256.Size]byte, bool)
+	}:
+		return p.InventoryGrantDigest(ctx, route)
+	default:
+		return digest, false
+	}
+}
 
-// estateInventorySharedRows bounds the rows that the pages held for one pass may name. A page that would go past it is read again by each window that needs it, which costs the provider and nothing else.
-const estateInventorySharedRows = 1 << 16
+// One budget covers all lanes. Charge every answer, including empty pages
+// and failures, plus the references and variable-length data it keeps.
+const (
+	estateInventorySharedEntries = 1 << 16
+	estateInventorySharedBytes   = 16 << 20
+	estateInventoryEntryBytes    = 768 // Map entry, key, metadata and allocation overhead.
+	estateInventoryRefBytes      = 128 // Reference and incarnation header.
+	estateInventoryScopeBytes    = 32  // Two string headers per identity dimension.
+	estateInventoryValueBytes    = 16  // One string header per discovered value.
+)
+
+type estateInventoryCost struct{ entries, bytes int }
+
+type estateInventoryBudget struct {
+	mu   sync.Mutex
+	used estateInventoryCost
+}
+
+// The lane lock owns the subtotal; the budget lock only protects the total.
+func (b *estateInventoryBudget) reserve(subtotal *estateInventoryCost, cost estateInventoryCost) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if cost.entries > estateInventorySharedEntries-b.used.entries || cost.bytes > estateInventorySharedBytes-b.used.bytes {
+		return false
+	}
+	b.used.entries += cost.entries
+	b.used.bytes += cost.bytes
+	subtotal.entries += cost.entries
+	subtotal.bytes += cost.bytes
+	return true
+}
+
+func (b *estateInventoryBudget) release(subtotal *estateInventoryCost, cost estateInventoryCost) {
+	if cost.entries == 0 {
+		return
+	}
+	b.mu.Lock()
+	b.used.entries -= cost.entries
+	b.used.bytes -= cost.bytes
+	b.mu.Unlock()
+	subtotal.entries -= cost.entries
+	subtotal.bytes -= cost.bytes
+}
 
 // estateInventoryPageKey names a page by everything the provider is asked: the same key is the same request, whichever window makes it. The digest of the catalog plan stands for the shape of the
 // type that the window planned from.
 type estateInventoryPageKey struct {
 	scope          observedSearchScopeKey
 	representation string
+	grant          [sha256.Size]byte
 	proof          [sha256.Size]byte
 	cursor         [sha256.Size]byte
 	pageSize       uint32
 	continued      bool
 }
 
-// estateInventoryPage is what is kept of one answer: the references of its rows, which is all a window indexes, and what a window needs to follow the chain, and no body.
+// The first dispatch, not delivery or a later cursor read, dates a chain.
+type estateInventoryReadPoint struct {
+	run uint64
+	at  time.Time
+}
+
+// Only identity headers and continuation state survive the provider call.
 type estateInventoryPage struct {
-	seq         uint64
-	descriptor  resourcev2.ResourceType
-	refs        []resourcev2.ResourceReference
-	next        *string
-	count       resourcev2.Count
-	coverage    resourcev2.Coverage
-	consistency string
-	revision    *string
-	err         error
-	invalid     bool // The host refused the page; the provider did not fail.
+	seq      uint64
+	point    estateInventoryReadPoint
+	cost     estateInventoryCost
+	refs     []resourcev2.ResourceReference
+	next     *string
+	coverage string
+	failure  string
+	invalid  bool // The host refused the page; the provider did not fail.
 }
 
 func (page *estateInventoryPage) sourcePage() resourcev2.SourcePage {
-	records := make([]resourcev2.Record, len(page.refs))
+	var out resourcev2.SourcePage
+	out.Records = make([]resourcev2.Record, len(page.refs))
 	for i := range page.refs {
-		records[i].Reference = page.refs[i]
+		out.Records[i].Reference = page.refs[i]
 	}
-	return resourcev2.SourcePage{Records: records, NextCursor: page.next, Count: page.count, Coverage: page.coverage, Consistency: page.consistency, SourceRevision: page.revision}
+	out.NextCursor, out.Coverage.Kind = page.next, page.coverage
+	return out
+}
+
+func (key *estateInventoryPageKey) cost(page resourcev2.SourcePage) estateInventoryCost {
+	scope := &key.scope
+	cost := estateInventoryCost{entries: 1 + len(page.Records), bytes: estateInventoryEntryBytes +
+		len(scope.pluginID) + len(scope.connectionID) + len(scope.resourceKey) + len(scope.authority) +
+		len(scope.provider) + len(scope.operation) + len(scope.queryScope) + len(scope.generationID) +
+		len(scope.kindName) + len(scope.catalog.revision) + len(key.representation) + len(page.Coverage.Kind)}
+	if page.NextCursor != nil {
+		cost.bytes += len(*page.NextCursor)
+	}
+	for i := range page.Records {
+		ref := &page.Records[i].Reference
+		addr := &ref.Address
+		cost.bytes += estateInventoryRefBytes + len(addr.Provider) + len(addr.Authority) + len(addr.Type) + len(addr.ID)
+		if ref.Incarnation != nil {
+			cost.bytes += len(*ref.Incarnation)
+		}
+		cost.bytes += estateInventoryScopeBytes * cap(addr.Scope)
+		if cost.bytes > estateInventorySharedBytes {
+			break
+		}
+		for _, entry := range addr.Scope {
+			cost.bytes += len(entry.Dimension) + len(entry.Value)
+		}
+	}
+	return cost
 }
 
 type estateInventoryCatalogKey struct {
 	generation string
 	epoch      uint64
+	grant      [sha256.Size]byte
 }
 
 type estateInventorySharedCatalog struct {
@@ -66,38 +158,53 @@ type estateInventorySharedCatalog struct {
 }
 
 type estateInventoryValuesKey struct {
-	generation, revision, dimension string
-	epoch                           uint64
+	estateInventoryCatalogKey
+	catalog   [sha256.Size]byte
+	dimension string
 }
 
 type estateInventoryShare struct {
-	parent context.Context
+	live   context.Context
+	end    context.CancelFunc
+	budget *estateInventoryBudget
 
 	mu       sync.Mutex
-	live     context.Context
-	end      context.CancelFunc
+	multiple bool
 	pass     uint64
 	wave     uint64
 	serial   uint64
-	rows     int
+	pageCost estateInventoryCost
+	planCost estateInventoryCost
 	pages    map[estateInventoryPageKey]*estateInventoryPage
 	catalogs map[estateInventoryCatalogKey]estateInventorySharedCatalog
 	values   map[estateInventoryValuesKey][]string
 }
 
-func newEstateInventoryShare(parent context.Context) *estateInventoryShare {
+func newEstateInventoryShare(parent context.Context, budget *estateInventoryBudget) *estateInventoryShare {
 	share := new(estateInventoryShare)
-	share.parent = parent
 	share.live, share.end = context.WithCancel(parent)
+	share.budget = budget
 	return share
 }
 
-// reset ends the pass: what it holds is let go, and an answer that is still being read is not kept.
+func (share *estateInventoryShare) setMultiple(multiple bool) {
+	share.mu.Lock()
+	defer share.mu.Unlock()
+	share.multiple = multiple
+	if !multiple {
+		share.resetLocked()
+	}
+}
+
 func (share *estateInventoryShare) reset() {
 	share.mu.Lock()
 	defer share.mu.Unlock()
+	share.resetLocked()
+}
+
+func (share *estateInventoryShare) resetLocked() {
 	share.pass++
-	share.rows = 0
+	share.budget.release(&share.pageCost, share.pageCost)
 	share.pages = nil
 	share.endPlanningLocked()
 }
@@ -111,38 +218,27 @@ func (share *estateInventoryShare) endPlanning() {
 
 func (share *estateInventoryShare) endPlanningLocked() {
 	share.wave++
+	share.budget.release(&share.planCost, share.planCost)
 	share.catalogs, share.values = nil, nil
 }
 
-// rearm is the route's last window leaving: a read of the provider that is under way has nobody to wait for it, and ends.
-func (share *estateInventoryShare) rearm() {
-	share.mu.Lock()
-	share.end()
-	share.live, share.end = context.WithCancel(share.parent)
-	share.mu.Unlock()
-	share.reset()
-}
-
-// close is the route going away.
 func (share *estateInventoryShare) close() {
-	share.mu.Lock()
 	share.end()
-	share.mu.Unlock()
-	share.reset()
+	share.setMultiple(false)
 }
 
 // reach is the context of a read of the provider that the windows of the route share. It carries what ctx carries and ends at ctx's deadline, with the plugin, and when the route has no window
 // left, but not with the window that asked for it: another window may wait for the answer.
 func (share *estateInventoryShare) reach(ctx, plugin context.Context) (context.Context, context.CancelFunc) {
-	share.mu.Lock()
-	live := share.live
-	share.mu.Unlock()
 	base, stopDeadline := context.WithoutCancel(ctx), context.CancelFunc(func() {})
 	if deadline, ok := ctx.Deadline(); ok {
 		base, stopDeadline = context.WithDeadline(base, deadline)
 	}
 	reach, cancel := context.WithCancel(base)
-	stopLive, stopPlugin := context.AfterFunc(live, cancel), context.AfterFunc(plugin, cancel)
+	stopLive, stopPlugin := context.AfterFunc(share.live, cancel), context.AfterFunc(plugin, cancel)
+	if share.live.Err() != nil || plugin.Err() != nil {
+		cancel()
+	}
 	return reach, func() {
 		stopLive()
 		stopPlugin()
@@ -157,6 +253,10 @@ func (share *estateInventoryShare) lookup(key estateInventoryPageKey, floor uint
 	share.mu.Lock()
 	defer share.mu.Unlock()
 	page := share.pages[key]
+	if page != nil && time.Since(page.point.at) >= estateInventoryRefresh {
+		share.dropPageLocked(key, page)
+		page = nil
+	}
 	if page != nil && page.seq <= floor {
 		page = nil
 	}
@@ -170,58 +270,96 @@ func (share *estateInventoryShare) mark() uint64 {
 	return share.serial
 }
 
-// keep holds an answer of the pass the caller looked in, and returns its number, which is zero when it is not held.
-func (share *estateInventoryShare) keep(pass uint64, key estateInventoryPageKey, page *estateInventoryPage) uint64 {
+func (share *estateInventoryShare) dropPageLocked(key estateInventoryPageKey, page *estateInventoryPage) {
+	delete(share.pages, key)
+	share.budget.release(&share.pageCost, page.cost)
+}
+
+// Replace even an answer that no longer fits: the old answer is stale.
+func (share *estateInventoryShare) keep(input estateInventoryShared, point estateInventoryReadPoint, page resourcev2.SourcePage, failure string, invalid bool) uint64 {
 	share.mu.Lock()
 	defer share.mu.Unlock()
-	if share.pass != pass {
+	if !share.multiple || share.pass != input.pass {
 		return 0
 	}
-	if old := share.pages[key]; old != nil {
-		share.rows -= len(old.refs)
-		delete(share.pages, key)
+	if old := share.pages[input.key]; old != nil {
+		share.dropPageLocked(input.key, old)
 	}
-	if share.rows+len(page.refs) > estateInventorySharedRows {
+	if time.Since(point.at) >= estateInventoryRefresh {
 		return 0
+	}
+	cost := input.key.cost(page)
+	cost.bytes += len(failure)
+	if !share.budget.reserve(&share.pageCost, cost) {
+		return 0
+	}
+	kept := new(estateInventoryPage)
+	kept.point, kept.cost = point, cost
+	kept.next, kept.coverage = page.NextCursor, page.Coverage.Kind
+	kept.failure, kept.invalid = strings.Clone(failure), invalid
+	kept.refs = make([]resourcev2.ResourceReference, len(page.Records))
+	for i := range page.Records {
+		kept.refs[i] = page.Records[i].Reference
 	}
 	if share.pages == nil {
 		share.pages = make(map[estateInventoryPageKey]*estateInventoryPage)
 	}
 	share.serial++
-	page.seq = share.serial
-	share.rows += len(page.refs)
-	share.pages[key] = page
-	return page.seq
+	kept.seq = share.serial
+	share.pages[input.key] = kept
+	return kept.seq
 }
 
-func (share *estateInventoryShare) keepPage(pass uint64, key estateInventoryPageKey, descriptor resourcev2.ResourceType, page resourcev2.SourcePage) uint64 {
-	kept := new(estateInventoryPage)
-	kept.descriptor, kept.next, kept.count, kept.coverage = descriptor, page.NextCursor, page.Count, page.Coverage
-	kept.consistency, kept.revision = page.Consistency, page.SourceRevision
-	kept.refs = make([]resourcev2.ResourceReference, len(page.Records))
-	for i := range page.Records {
-		kept.refs[i] = page.Records[i].Reference
+// A catalog contains nested slices and optional descriptors. Charge a
+// conservative slot for each field plus text, including room for slice
+// growth. Skip unbounded backing storage and maps rather than retaining
+// provider data of unknown size. This walk never copies the catalog.
+func (cost *estateInventoryCost) catalogFits(v reflect.Value, depth int) bool {
+	const slot = 64
+	cost.bytes += slot
+	if cost.bytes > estateInventorySharedBytes || depth > inventoryCatalogProofDepth {
+		return false
 	}
-	return share.keep(pass, key, kept)
+	switch {
+	case v.Kind() == reflect.String:
+		cost.bytes += v.Len()
+	case v.Kind() == reflect.Pointer && !v.IsNil():
+		return cost.catalogFits(v.Elem(), depth+1)
+	case v.Kind() == reflect.Struct:
+		for i := range v.NumField() {
+			if !cost.catalogFits(v.Field(i), depth+1) {
+				return false
+			}
+		}
+	case v.Kind() == reflect.Slice:
+		if v.Cap()-v.Len() > v.Len() || v.Len() > (estateInventorySharedBytes-cost.bytes)/slot {
+			return false
+		}
+		for i := range v.Len() {
+			if !cost.catalogFits(v.Index(i), depth+1) {
+				return false
+			}
+		}
+	case v.Kind() == reflect.Map:
+		return v.IsNil()
+	}
+	return cost.bytes <= estateInventorySharedBytes
 }
 
-func (share *estateInventoryShare) keepFailure(pass uint64, key estateInventoryPageKey, descriptor resourcev2.ResourceType, err error, invalid bool) uint64 {
-	kept := new(estateInventoryPage)
-	kept.descriptor, kept.err, kept.invalid = descriptor, err, invalid
-	return share.keep(pass, key, kept)
-}
-
-// readCatalog reads the catalog of the route for a window that planned: the provider is asked once in the pass. A window that asks for the provider to refresh its catalog is not answered by a read
-// that did not.
+// A refresh must never be answered by an ordinary observation.
 func (share *estateInventoryShare) readCatalog(ctx, plugin context.Context, key estateInventoryCatalogKey, refresh bool, read func(context.Context) (resourcev2.Catalog, error)) (resourcev2.Catalog, error) {
 	if share == nil {
 		return read(ctx)
 	}
 	share.mu.Lock()
-	wave := share.wave
 	held, ok := share.catalogs[key]
+	if ok && refresh && !held.refreshed {
+		share.endPlanningLocked()
+		ok = false
+	}
+	wave := share.wave
 	share.mu.Unlock()
-	if ok && (held.refreshed || !refresh) {
+	if ok {
 		return held.catalog, nil
 	}
 	reach, release := share.reach(ctx, plugin)
@@ -231,7 +369,14 @@ func (share *estateInventoryShare) readCatalog(ctx, plugin context.Context, key 
 		return catalog, err
 	}
 	share.mu.Lock()
-	if share.wave == wave {
+	eligible := share.multiple && share.wave == wave
+	share.mu.Unlock()
+	cost := estateInventoryCost{entries: 1, bytes: estateInventoryEntryBytes + len(key.generation)}
+	if !eligible || !cost.catalogFits(reflect.ValueOf(catalog), 0) {
+		return catalog, nil
+	}
+	share.mu.Lock()
+	if share.wave == wave && share.budget.reserve(&share.planCost, cost) {
 		if share.catalogs == nil {
 			share.catalogs = make(map[estateInventoryCatalogKey]estateInventorySharedCatalog)
 		}
@@ -241,18 +386,8 @@ func (share *estateInventoryShare) readCatalog(ctx, plugin context.Context, key 
 	return catalog, nil
 }
 
-// catalogObserved drops a catalog read that is not the one the route now has.
-func (share *estateInventoryShare) catalogObserved(revision string) {
-	share.mu.Lock()
-	defer share.mu.Unlock()
-	for key, held := range share.catalogs {
-		if held.catalog.Revision != revision {
-			delete(share.catalogs, key)
-		}
-	}
-}
-
-// readValues discovers the values of a dimension for a window that planned: the provider is asked once in the pass. A failure is not kept, so that a window that plans again asks again.
+// Discovery results are immutable. Do not copy an unbounded provider reply
+// just to find out that it cannot be shared.
 func (share *estateInventoryShare) readValues(ctx, plugin context.Context, key estateInventoryValuesKey, read func(context.Context) ([]string, error)) ([]string, error) {
 	if share == nil {
 		return read(ctx)
@@ -262,7 +397,7 @@ func (share *estateInventoryShare) readValues(ctx, plugin context.Context, key e
 	held, ok := share.values[key]
 	share.mu.Unlock()
 	if ok {
-		return slices.Clone(held), nil
+		return held, nil
 	}
 	reach, release := share.reach(ctx, plugin)
 	defer release()
@@ -270,12 +405,22 @@ func (share *estateInventoryShare) readValues(ctx, plugin context.Context, key e
 	if err != nil {
 		return values, err
 	}
+	if cap(values) > estateInventoryScopeValuesBudget/estateInventoryValueBytes {
+		return values, nil
+	}
+	cost := estateInventoryCost{entries: 1 + len(values), bytes: estateInventoryEntryBytes + len(key.generation) + len(key.dimension) + cap(values)*estateInventoryValueBytes}
+	for _, value := range values {
+		cost.bytes += len(value)
+		if cost.bytes > estateInventoryScopeValuesBudget {
+			return values, nil
+		}
+	}
 	share.mu.Lock()
-	if share.wave == wave {
+	if share.multiple && share.wave == wave && share.budget.reserve(&share.planCost, cost) {
 		if share.values == nil {
 			share.values = make(map[estateInventoryValuesKey][]string)
 		}
-		share.values[key] = slices.Clone(values)
+		share.values[key] = values
 	}
 	share.mu.Unlock()
 	return values, nil
@@ -289,11 +434,16 @@ type estateInventoryShared struct {
 	ok   bool
 }
 
-func (run *inventorySearchRun) pageKey(request resourcev2.EnumerateRequest) (estateInventoryPageKey, bool) {
+func (run *inventorySearchRun) pageKey(ctx context.Context, provider ResourceProvider, request resourcev2.EnumerateRequest) (estateInventoryPageKey, bool) {
 	var key estateInventoryPageKey
 	if run == nil || run.share == nil || run.proof == nil {
 		return key, false
 	}
+	grant, ok := estateInventoryGrant(ctx, provider, request.Target.Route)
+	if !ok {
+		return key, false
+	}
+	key.grant = grant
 	key.scope, key.representation = run.scope.key, run.scope.representation
 	key.scope.inventoryEpoch = 0
 	key.proof, key.pageSize = run.proof.digest, request.PageSize
@@ -304,30 +454,27 @@ func (run *inventorySearchRun) pageKey(request resourcev2.EnumerateRequest) (est
 }
 
 // reach gives the context in which the scan of this window reads the provider.
-func (run *inventorySearchRun) reach(ctx context.Context, generation *pluginState) (context.Context, context.CancelFunc) {
-	if run == nil || run.share == nil || generation == nil || generation.ctx == nil {
+func (search *enumerationObservation) reach(ctx context.Context, generation *pluginState) (context.Context, context.CancelFunc) {
+	if !search.shared.ok {
 		return ctx, func() {}
 	}
-	return run.share.reach(ctx, generation.ctx)
+	return search.inventory.share.reach(ctx, generation.ctx)
 }
 
 // sharedInventoryPage looks for the page in what the route's windows have read in this pass. It is used where the scan of the window is current for the plan it was made from. Whether this window
 // may have it is decided by the caller, by the admission that every window passes for every page.
-func (c *controller) sharedInventoryPage(ctx context.Context, pluginID string, run *inventorySearchRun, request resourcev2.EnumerateRequest) estateInventoryShared {
+func (c *controller) sharedInventoryPage(ctx context.Context, provider ResourceProvider, generation *pluginState, run *inventorySearchRun, request resourcev2.EnumerateRequest) estateInventoryShared {
 	var shared estateInventoryShared
-	key, ok := run.pageKey(request)
+	key, ok := run.pageKey(ctx, provider, request)
 	if !ok {
 		return shared
 	}
 	shared.key, shared.ok = key, true
 	page, pass := run.share.lookup(key, run.sharedFloor)
 	shared.pass = pass
-	if page == nil {
+	if page == nil || run.mutatedSince(page.point) {
 		return shared
 	}
-	c.pluginsMu.RLock()
-	generation := c.plugins[pluginID]
-	c.pluginsMu.RUnlock()
 	if current, err := c.inventoryCatalogAuthorityCurrent(ctx, generation, run); err == nil && current {
 		shared.page = page
 	}
@@ -335,18 +482,25 @@ func (c *controller) sharedInventoryPage(ctx context.Context, pluginID string, r
 }
 
 // keepPage keeps what this window has read from the provider for the windows that come to the page after it.
-func (search *enumerationObservation) keepPage(descriptor resourcev2.ResourceType, page resourcev2.SourcePage) {
+func (search *enumerationObservation) keepPage(page resourcev2.SourcePage) {
 	if search.shared.ok {
-		search.inventory.share.keepPage(search.shared.pass, search.shared.key, descriptor, page)
+		search.inventory.share.keep(search.shared, search.inventory.point, page, "", false)
 	}
 }
 
-// keepFailure keeps the failure of a read, unless it was cut short: that is not what the provider said.
-func (search *enumerationObservation) keepFailure(cut bool, descriptor resourcev2.ResourceType, err error, invalid bool) {
-	if search.shared.ok && !cut {
-		if seq := search.inventory.share.keepFailure(search.shared.pass, search.shared.key, descriptor, err, invalid); seq != 0 {
-			search.inventory.sharedFloor = seq
-		}
+// Retain only the failure class used by admission and retries, never a
+// provider error graph, response body or canceled read.
+func (search *enumerationObservation) keepFailure(cut bool, err error, invalid bool) {
+	if !search.shared.ok || cut {
+		return
+	}
+	code := estateInventoryErrorCode(err)
+	if !resourcev2.IsErrorCode(code) {
+		return
+	}
+	var empty resourcev2.SourcePage
+	if seq := search.inventory.share.keep(search.shared, search.inventory.point, empty, code, invalid); seq != 0 {
+		search.inventory.sharedFloor = seq
 	}
 }
 
@@ -354,15 +508,20 @@ func (search *enumerationObservation) keepFailure(cut bool, descriptor resourcev
 func (c *controller) handOffPage(ctx context.Context, pluginID string, generation *pluginState, request resourcev2.EnumerateRequest, search *enumerationObservation, admission *inventoryPageAdmission) (HostSourcePage, error) {
 	var empty HostSourcePage
 	shared, run := search.shared.page, search.inventory
-	if shared.err != nil {
+	if shared.failure != "" {
 		run.sharedFloor = shared.seq
+		failure := resourcev2.NewError(shared.failure, "Inventory enumeration failed.")
 		if !shared.invalid {
-			search.failure(ctx, c, pluginID, generation, request.Target, shared.err)
+			search.failure(ctx, c, pluginID, generation, request.Target, failure)
 		}
-		return empty, shared.err
+		return empty, failure
 	}
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return empty, err
+	}
+	// A continuation read by this window still follows the original cursor.
+	if shared.point.run < run.point.run {
+		run.point = shared.point
 	}
 	page := shared.sourcePage()
 	var err error

@@ -318,12 +318,7 @@ func (c *controller) enumerate(ctx context.Context, pluginID string, input HostE
 	request := input.Request
 	var search enumerationObservation
 	search.inventory = inventory
-	// A page that another window of the route has read in this pass is handed to this window and is not read from the provider again: it is not an enumeration of it.
-	search.shared = c.sharedInventoryPage(ctx, pluginID, inventory, request)
-	var op telemetry.Operation
-	if search.shared.page == nil {
-		op = telemetry.BeginOperation(ctx, "resource", "enumerate")
-	}
+	op := telemetry.BeginOperation(ctx, "resource", "enumerate")
 	defer func() { op.End(err) }()
 	target := readTarget(pluginID, request.Target)
 	ctx, err = c.admit(ctx, "resource.Enumerate", target)
@@ -417,17 +412,18 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 		defer func() { c.searchObservations.endRouteRead(search.read) }()
 		search.catalog = c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
 	}
+	search.shared = c.sharedInventoryPage(ctx, provider, generation, search.inventory, request)
 	var descriptor resourcev2.ResourceType
 	var err error
 	if search.shared.page != nil {
-		// The page was read under the catalog this window planned from: its key says so.
-		descriptor = search.shared.page.descriptor
+		// The page key proves the exact catalog and target. No provider
+		// descriptor needs to be retained after validating the original page.
 		ctx = resourcev2.WithCatalogRevision(ctx, search.inventory.scope.key.catalog.revision)
 	} else {
 		ctx, descriptor, err = c.admitEnumerationCatalog(ctx, pluginID, provider, generation, request, search.inventory)
-	}
-	if err == nil && search.inventory != nil && !slices.Equal(descriptor.IdentityDimensions, search.inventory.scope.shape.identities) {
-		err = errInventoryCatalogChanged
+		if err == nil && search.inventory != nil && !slices.Equal(descriptor.IdentityDimensions, search.inventory.scope.shape.identities) {
+			err = errInventoryCatalogChanged
+		}
 	}
 	if err != nil {
 		search.failure(ctx, c, pluginID, generation, request.Target, err)
@@ -439,21 +435,21 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 	if search.shared.page != nil {
 		return c.handOffPage(ctx, pluginID, generation, request, search, admission)
 	}
-	reach, release := search.inventory.reach(ctx, generation)
+	reach, release := search.reach(ctx, generation)
 	page, err := enumerator.Enumerate(reach, request)
 	cut := reach.Err() != nil
 	release()
 	if err != nil {
-		search.keepFailure(cut, descriptor, err, false)
+		search.keepFailure(cut, err, false)
 		search.failure(ctx, c, pluginID, generation, request.Target, err)
 		c.checkConnectionError(pluginID, err)
 		return empty, err
 	}
 	if err = resourcev2.ValidateOperationResult(request, page, descriptor); err != nil {
-		search.keepFailure(cut, descriptor, err, true)
+		search.keepFailure(cut, err, true)
 		return empty, err
 	}
-	search.keepPage(descriptor, page)
+	search.keepPage(page)
 	if err = c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return empty, err
 	}

@@ -53,7 +53,7 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 		if result.err != nil {
 			return result
 		}
-		result.run.share, result.run.sharedFloor = batch.lane.share, batch.floor
+		result.run.share, result.run.sharedFloor = batch.share, batch.floor
 	}
 	input := HostEnumerateRequest{TargetID: resolved.TargetID, Request: resourcev2.EnumerateRequest{
 		Target: resolved.Target, PageSize: uint32(s.options.PageSize), Cursor: job.cursor, //nolint:gosec // Options are normalized to the SDK page-size bound.
@@ -153,7 +153,10 @@ func (s *EstateInventory) dropBatchScopesLocked(batch *estateInventoryBatch, sel
 
 func (s *EstateInventory) finishBatchLocked(batch *estateInventoryBatch, now time.Time) {
 	if batch.refresh.IsZero() && batch.planner.state == estateInventoryIdle && !batch.hasScopeWork() {
-		if (batch.typeTurn.remaining != 0 || batch.cold.pending()) && !s.pressureUntilLocked(batch.window).After(now) {
+		pressured := s.pressureUntilLocked(batch.window).After(now)
+		continuing := batch.typeTurn.remaining != 0 || batch.cold.pending()
+		batch.timedRefresh = !pressured && !continuing
+		if continuing && !pressured {
 			batch.refresh = now
 		} else {
 			batch.refresh = now.Add(estateInventoryRefresh)
@@ -205,7 +208,7 @@ func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result
 	if j.state == estateInventoryPartial {
 		s.ctrl.markEstateInventoryLimited(batch.window.principal, batch.window.epoch)
 	}
-	batch.refresh = now.Add(estateInventoryRefresh)
+	batch.refresh, batch.timedRefresh = now.Add(estateInventoryRefresh), false
 }
 
 func (s *EstateInventory) reconcilePlanLocked(batch *estateInventoryBatch, plan *estateInventoryPlan, now time.Time) {
@@ -228,7 +231,7 @@ func (s *EstateInventory) reconcilePlanLocked(batch *estateInventoryBatch, plan 
 		s.ctrl.markEstateInventoryLimited(batch.window.principal, batch.window.epoch)
 	}
 	if !batch.hasScopeWork() {
-		batch.refresh = now
+		batch.refresh, batch.timedRefresh = now, false
 	}
 }
 

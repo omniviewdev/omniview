@@ -55,6 +55,8 @@ type observedSearchStore struct {
 	inventoryScopeCount, inventoryRetiring             int
 	inventoryAllocating                                int
 	inventorySerial                                    uint64
+	inventoryMutationFloor                             uint64
+	inventoryMutationRuns                              map[[sha256.Size]byte]uint64
 	inventoryProofRevision                             uint64
 	inventoryReportVersion                             uint64
 	inventoryPages, inventoryRecords, inventoryOmitted uint64

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"maps"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -76,6 +77,12 @@ func (c *controller) commitCatalogAuthorities(ctx context.Context, resolver *Aut
 		bindings, byType, err := planAuthorityCatalog(base.bindings, catalog)
 		if err != nil {
 			return catalogAuthoritySet{}, err
+		}
+		if commit.background && bindings != nil {
+			c.estateInventory.Load().preservePeerAuthorities(ctx, route.key.plugin, commit, base.bindings, bindings)
+			if maps.Equal(base.bindings, bindings) {
+				bindings = nil
+			}
 		}
 		snapshot, state, err := c.commitRouteAuthorities(ctx, resolver, route, base, bindings, commit)
 		if !commit.background && errors.Is(err, errAuthorityCatalogConflict) {

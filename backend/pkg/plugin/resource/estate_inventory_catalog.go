@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -80,13 +81,67 @@ func (s *EstateInventory) catalogObserved(pluginID string, admission catalogAdmi
 	if lane == nil || lane.stopped {
 		return
 	}
-	lane.share.catalogObserved(stamp.revision)
+	// A provider reply from before this change must not seed a new plan,
+	// even when the route later returns to the same revision.
+	lane.share.endPlanning()
 	for _, batch := range lane.batches {
 		if batch.admission == admission {
 			batch.catalog.changed = stamp.changes
 		}
 	}
 	signalEstateInventory(s.wake)
+}
+
+// An omission from one window's catalog is not a route-wide withdrawal.
+// Keep bindings still used by a peer at this exact observation, without
+// adding them to the caller's resolutions or overriding a changed hint.
+func (s *EstateInventory) preservePeerAuthorities(ctx context.Context, pluginID string, commit catalogAuthorityCommit, previous, next map[authorityType]authorityBinding) {
+	if s == nil {
+		return
+	}
+	key := observedSearchRouteKey{pluginID, commit.admission.epoch.Connection}
+	caller, ok := invocation.FromContext(ctx)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lane := s.lanes[key]
+	if lane == nil || len(lane.batches) <= 1 {
+		return
+	}
+	keep := func(provider, kind, authority string) {
+		typ := authorityType{provider, kind}
+		if old, exists := previous[typ]; exists && old.Authority == authority && next[typ].Authority == "" {
+			next[typ] = old
+		}
+	}
+	for owner, peer := range lane.batches {
+		if owner == caller.Principal().Owner() || peer.admission != commit.admission || peer.catalog.mark.stamp != commit.stamp {
+			continue
+		}
+		for _, job := range peer.jobs {
+			target := &job.scope.resolved.Target
+			keep(target.Provider, target.Type, target.Authority)
+		}
+		s.ctrl.searchObservations.visitPeerAuthorities(peer, commit.stamp, keep)
+	}
+}
+
+// A rotating plan can have receipts outside its active jobs.
+func (st *observedSearchStore) visitPeerAuthorities(peer *estateInventoryBatch, stamp observedSearchCatalog, keep func(string, string, string)) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	actor := st.actors[peer.window.principal.Owner()]
+	if actor == nil || actor.inventoryEpoch != peer.window.epoch {
+		return
+	}
+	now := time.Now()
+	for k, scope := range actor.inventoryScopes {
+		if k.routeKey() == peer.lane.key && k.catalog == stamp && scope.disk == st.inventory && now.Before(scope.deadline) {
+			keep(k.provider, k.resourceKey, k.authority)
+		}
+	}
 }
 
 func (batch *estateInventoryBatch) catalogCheckPreservesPlan() bool {
@@ -239,7 +294,7 @@ func (s *EstateInventory) considerCatalogLocked(batch *estateInventoryBatch, now
 		batch.refresh = time.Time{}
 		s.enqueuePlanLocked(batch, time.Time{})
 	case !batch.refresh.IsZero() && !batch.refresh.After(now):
-		s.startRefreshLocked(batch)
+		s.startRefreshLocked(batch, now)
 	case batch.planner.state != estateInventoryPending && !catalog.checkAt.IsZero():
 		if catalog.checkAt.After(now) {
 			pick.next = earlierEstateInventory(pick.next, catalog.checkAt)

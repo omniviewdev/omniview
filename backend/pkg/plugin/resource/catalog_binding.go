@@ -33,7 +33,7 @@ func (c *controller) routeCatalog(ctx context.Context, pluginID string, route re
 	return c.routeCatalogExpected(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false}, nil, nil)
 }
 
-// routeCatalogExpected reads the catalog of a route. The windows of a route that plan its inventory together pass its share, so that the provider answers once for all of them.
+// Only inventory plans with equivalent provider grants can share a catalog.
 func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, request resourcev2.CatalogRequest, expected *catalogAdmission, share *estateInventoryShare) (catalogAdmission, resourcev2.Catalog, error) {
 	route := request.Route
 	if route.Connection == "" {
@@ -45,7 +45,15 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 	}
 	defer cleanup()
 	epoch, _ := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
-	catalog, err := share.readCatalog(ctx, generation.ctx, estateInventoryCatalogKey{generation: generation.generationID, epoch: epoch.Epoch}, request.Refresh, func(ctx context.Context) (resourcev2.Catalog, error) {
+	var key estateInventoryCatalogKey
+	if share != nil {
+		grant, ok := estateInventoryGrant(ctx, provider, route)
+		if !ok {
+			share = nil
+		}
+		key = estateInventoryCatalogKey{generation: generation.generationID, epoch: epoch.Epoch, grant: grant}
+	}
+	catalog, err := share.readCatalog(ctx, generation.ctx, key, request.Refresh, func(ctx context.Context) (resourcev2.Catalog, error) {
 		return provider.Catalog(ctx, request)
 	})
 	if err != nil {

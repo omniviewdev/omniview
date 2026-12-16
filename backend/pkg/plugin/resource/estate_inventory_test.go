@@ -145,6 +145,12 @@ func estateTestRecordPeak(peak *atomic.Int32, active int32) {
 func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "started", "idle")
+		planning := make(chan struct{})
+		registerMockPlugin(ctrl, estateTestPlugin, &estateGrantedProvider{mockProvider: provider, onCall: func(call invocation.Request) {
+			if call.Operation() == "resource.Catalog" {
+				<-planning
+			}
+		}})
 		catalog := provider.CatalogFunc
 		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			out, err := catalog(ctx, req)
@@ -189,6 +195,8 @@ func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 		require.NoError(t, err)
 		_, err = inv.Attach(other.Context(t.Context()))
 		require.NoError(t, err)
+		synctest.Wait()
+		close(planning)
 		report := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted+r.Denied == 4 && r.Pending+r.Running == 0 })
 		require.Equal(t, 2, report.Denied)
 		require.Equal(t, 2, report.Retained)

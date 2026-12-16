@@ -158,6 +158,7 @@ func reviewedEstateInventoryRules(pluginID string, candidates []EstateInventoryR
 }
 
 type estateInventoryCatalog struct {
+	share       *estateInventoryShare
 	route       resourcev2.AccessRoute
 	admission   catalogAdmission
 	catalog     resourcev2.Catalog
@@ -192,7 +193,8 @@ func (c *controller) openEstateInventoryCatalog(ctx context.Context, batch *esta
 	epochCtx := context.WithValue(ctx, sourceEpochKey{}, batch.admission.epoch)
 	expected := c.observedSearchCatalogState(epochCtx, pluginID, batch.admission.generation, bound.route)
 	request := resourcev2.CatalogRequest{Route: bound.route, Refresh: c.estateInventory.Load().claimCatalogRefresh(ctx, batch)}
-	bound.admission, bound.catalog, err = c.routeCatalogExpected(ctx, pluginID, request, &batch.admission, batch.lane.share)
+	bound.share = batch.share
+	bound.admission, bound.catalog, err = c.routeCatalogExpected(ctx, pluginID, request, &batch.admission, bound.share)
 	if err != nil {
 		return ctx, bound, err
 	}
@@ -809,9 +811,8 @@ func (c *controller) discoverEstateInventoryValues(ctx context.Context, builder 
 	}
 	scopeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	catalog := builder.catalog
 	var values estateInventoryValues
-	values.list, values.err = c.estateInventoryScopeValues(scopeCtx, builder.batch.lane.share, builder.batch.lane.key.pluginID, catalog.route, dimension, catalog.admission, catalog.catalog)
+	values.list, values.err = c.estateInventoryScopeValues(scopeCtx, builder.batch.lane.key.pluginID, dimension, builder.catalog)
 	if values.err == nil {
 		var charge int
 		values, charge = boundEstateInventoryValues(values.list, builder.valueBytes)
@@ -915,12 +916,13 @@ func (typ *estateInventoryType) bindPolicy(rule *EstateInventoryRule) bool {
 	return used == len(rule.Scope) && (typ.partition < 0) == (rule.PartitionDimension == "")
 }
 
-func (c *controller) estateInventoryScopeValues(ctx context.Context, share *estateInventoryShare, pluginID string, route resourcev2.AccessRoute, dimension string, admission catalogAdmission, catalog resourcev2.Catalog) ([]string, error) {
+func (c *controller) estateInventoryScopeValues(ctx context.Context, pluginID, dimension string, plan *estateInventoryCatalog) ([]string, error) {
+	route := plan.route
 	ctx, err := c.admit(ctx, "resource.ScopeValues", scopeValuesInvocationTarget(pluginID, route, dimension))
 	if err != nil {
 		return nil, err
 	}
-	provider, generation, ctx, cleanup, err := c.operationGenerationExpected(ctx, pluginID, route, &admission)
+	provider, generation, ctx, cleanup, err := c.operationGenerationExpected(ctx, pluginID, route, &plan.admission)
 	if err != nil {
 		return nil, err
 	}
@@ -929,7 +931,7 @@ func (c *controller) estateInventoryScopeValues(ctx context.Context, share *esta
 	if !ok {
 		return nil, resourcev2.NewError("UNSUPPORTED", "Scope value discovery is not supported.")
 	}
-	return c.readScopeValues(ctx, pluginID, route, dimension, browser, generation, catalog, share)
+	return c.readScopeValues(ctx, pluginID, route, dimension, browser, generation, plan.catalog, plan)
 }
 
 type estateInventoryPartitionCursor struct {

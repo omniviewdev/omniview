@@ -45,6 +45,7 @@ type inventorySearchRun struct {
 	// that pass that the scan has taken or has put behind it: a retry, or a scan that starts again, reads the provider again for what is that old.
 	share       *estateInventoryShare
 	sharedFloor uint64
+	point       estateInventoryReadPoint
 
 	// Protected by store.mu.
 	read                        observedSearchRouteRead
@@ -193,7 +194,8 @@ func (c *controller) startInventoryRunLocked(actor *observedSearchActor, scope *
 	if scheduler := c.estateInventory.Load(); scheduler != nil {
 		lifetime = scheduler.scanDuration
 	}
-	run.deadline, run.ttl = time.Now().Add(lifetime), max(observedSearchTTL, lifetime+estateInventoryRefresh+estateInventoryTimeout)
+	run.point = estateInventoryReadPoint{run: run.id, at: time.Now()}
+	run.deadline, run.ttl = run.point.at.Add(lifetime), max(observedSearchTTL, lifetime+estateInventoryRefresh+estateInventoryTimeout)
 	run.partitionRetained = scope.retained
 	scope.latest = run
 	return run
@@ -640,7 +642,7 @@ func (st *observedSearchStore) accountInventoryPageLocked(ctx context.Context, r
 }
 
 func (run *inventorySearchRun) contradictedLocked(row *namesearch.DiskRow) bool {
-	if run.read.inventoryConflictLocked(run.id, row.Identity, &row.Incarnation) {
+	if run.read.inventoryConflictLocked(run.point.run, row.Identity, &row.Incarnation) {
 		return true
 	}
 	address := observedSearchAddress{pluginID: row.Document.Plugin, connectionID: row.Document.Connection, addressKey: row.Identity}
