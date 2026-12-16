@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createEventsReconnect, type EventsLink, type EventsReconnect } from '../../eventsReconnect';
-import { createGraphHistoryFollower, type GraphHistoryFollowed, type GraphHistoryFollower, type GraphHistoryFollowerDeps, type GraphHistoryFollowOptions, type GraphHistorySignal } from './graph-history-changes';
+import { createGraphHistoryFollower, GRAPH_WATCH_MAX_TARGETS, type GraphHistoryFollowed, type GraphHistoryFollower, type GraphHistoryFollowerDeps, type GraphHistoryFollowOptions, type GraphHistorySignal } from './graph-history-changes';
 import type { GraphWatchDelta, GraphWatchRequest } from './graph-history';
 
 // The window's follower of the host's nudge, over a stand-in for the host, the page and the events connection. The host grants a watch for each `watch` until it is let go; the nudges are told by `told`; a turn of the event loop is `turn`, and time is what
@@ -8,6 +8,8 @@ import type { GraphWatchDelta, GraphWatchRequest } from './graph-history';
 
 const NORTH = { pluginID: 'acme', connectionID: 'north' };
 const SOUTH = { pluginID: 'acme', connectionID: 'south' };
+const EAST = { pluginID: 'globex', connectionID: 'east' };
+const WEST = { pluginID: 'globex', connectionID: 'west' };
 
 const settle = async (): Promise<void> => {
   for (let step = 0; step < 16; step++) {
@@ -56,6 +58,7 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
   let readsRefused = false;
   let readsFail: Error | undefined;
   let watchFail: Error | undefined;
+  let deciding: ((request: GraphWatchRequest) => Error | undefined) | undefined;
   let holding: (() => Promise<void>) | undefined;
   let handler: ((payload: unknown) => void) | undefined;
   let listening = 0;
@@ -81,6 +84,11 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
       asked.push(request);
       if (watchFail !== undefined) {
         throw watchFail;
+      }
+
+      const decided = deciding?.(request);
+      if (decided !== undefined) {
+        throw decided;
       }
 
       if (refuse) {
@@ -197,6 +205,10 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
     /** Makes the asks refused with this error, or none again. */
     refuseWatchesAs: (error: Error | undefined): void => {
       watchFail = error;
+    },
+    /** Decides for each ask whether the host refuses it, and with what: an ask it leaves through is granted. None again with `undefined`. */
+    decideAsks: (decide: ((request: GraphWatchRequest) => Error | undefined) | undefined): void => {
+      deciding = decide;
     },
     /** Runs this before each read answers: it may hold the read. */
     holdReads: (hold: () => Promise<void>): void => {
@@ -1205,6 +1217,205 @@ describe('the events connection of a window that is served to a browser', () => 
     const attempt = new scope.WebSocket(eventsUrl);
     attempt.dispatchEvent(new Event('close'));
     expect(lives).toEqual([false, true, false]);
+  });
+});
+
+/** The connections a request names for its data, as `plugin/connection`, in the order it names them. */
+const namedBy = (request: GraphWatchRequest | undefined): string[] => (request?.changes?.connections ?? []).map(({ pluginID, connection }) => `${pluginID}/${connection}`);
+
+describe('the connections that the links of a page reach', () => {
+  it('are named by the watch of the connection after the connection itself, each once, and none that names no connection', async () => {
+    const host = rig();
+    host.follower.onChange(NORTH, () => undefined, { data: true, links: [EAST, NORTH, WEST, EAST, { pluginID: '', connectionID: 'nowhere' }, { pluginID: 'globex', connectionID: '' }] });
+    await settle();
+
+    expect(host.asked).toHaveLength(1);
+    expect(namedBy(host.asked[0])).toEqual(['acme/north', 'globex/east', 'globex/west']);
+    expect(host.asked[0]?.state, 'the state that it follows is the connection\'s alone').toEqual({ pluginID: 'acme', connection: 'north' });
+  });
+
+  it('are named for a page that reads data and no other: not for one that follows the state alone, nor for one that follows every connection', async () => {
+    const host = rig();
+    host.follower.onChange(NORTH, () => undefined, { links: [EAST] });
+    host.follower.onChange(undefined, () => undefined, { data: true, links: [EAST] });
+    await settle();
+
+    expect(host.asked.map((request) => request.changes)).toEqual([undefined, undefined]);
+    expect(host.asked[1]?.state).toEqual({ pluginID: '', connection: '' });
+  });
+
+  it('are the ones that every page of the connection says, in one watch, which is taken again when a page goes', async () => {
+    const host = rig();
+    const first = host.follower.onChange(NORTH, () => undefined, { data: true, links: [EAST] });
+    await settle();
+    const second = host.follower.onChange(NORTH, () => undefined, { data: true, links: [WEST, EAST] });
+    await settle();
+
+    expect(host.asked.map(namedBy), 'a connection that two pages say is named once').toEqual([['acme/north', 'globex/east'], ['acme/north', 'globex/east', 'globex/west']]);
+    expect(host.granted.size, 'one watch for the connection, whatever the number of pages').toBe(1);
+    expect(host.released).toEqual(['watch-1']);
+
+    second();
+    await settle();
+    expect(host.asked.map(namedBy).at(-1), 'what only the page that went said is not named any more').toEqual(['acme/north', 'globex/east']);
+    expect(host.granted.size).toBe(1);
+
+    first();
+    await settle();
+    expect(host.granted.size, 'and the watch goes with the last page').toBe(0);
+  });
+
+  it('take the watch again once when they change, with the page told all the while, and not when they say what they said before', async () => {
+    const host = rig();
+    const { page, stop } = await follow(host, NORTH, { data: true, links: [EAST] });
+    const lives: boolean[] = [];
+    host.follower.onLive(NORTH, (live) => lives.push(live));
+
+    stop.links([EAST, WEST]);
+    expect(host.asked, 'one more ask').toHaveLength(2);
+    expect(namedBy(host.asked[1])).toEqual(['acme/north', 'globex/east', 'globex/west']);
+    expect(host.released, 'the watch it has is let go of when the new one is granted').toEqual([]);
+    host.told(nudge({ data: true }, 'watch-1'));
+    host.turn();
+    expect(page.calls, 'and until then it is told what the old one tells').toEqual([{ data: true, recording: false, record: false }]);
+
+    await settle();
+    expect(host.released).toEqual(['watch-1']);
+    expect([...host.granted.keys()]).toEqual(['watch-2']);
+    expect(lives, 'live the whole time').toEqual([true]);
+
+    stop.links([WEST, EAST]);
+    stop.links([EAST, WEST, EAST, NORTH]);
+    await settle();
+    expect(host.asked, 'the same connections in another order, or twice over, are not another set').toHaveLength(2);
+    expect(host.released).toEqual(['watch-1']);
+  });
+
+  it('tell the pages that read data once when connections are gained, and nothing when they are lost', async () => {
+    const host = rig();
+    const { page, stop } = await follow(host, NORTH, { data: true });
+    const state = heard();
+    host.follower.onChange(NORTH, state.listener);
+    await settle();
+    host.turn();
+    state.calls.length = 0;
+
+    stop.links([EAST]);
+    await settle();
+    host.turn();
+    expect(page.calls, 'what changed in a connection that was not followed, since the page read what it shows of it, is not known').toEqual([{ data: true, recording: false, record: false }]);
+    expect(state.calls, 'a page that reads no data has nothing to read again').toEqual([]);
+
+    page.calls.length = 0;
+    stop.links([]);
+    await settle();
+    host.turn();
+    expect(host.asked.map(namedBy).at(-1)).toEqual(['acme/north']);
+    expect(page.calls, 'a connection that is lost says nothing').toEqual([]);
+
+    stop.links([WEST]);
+    await settle();
+    host.turn();
+    expect(page.calls).toEqual([{ data: true, recording: false, record: false }]);
+  });
+
+  it('are heard of: a nudge of the watch that names them tells the page that the data changed, and a reset that reads again says it too', async () => {
+    const host = rig();
+    const { page } = await follow(host, NORTH, { data: true, links: [EAST] });
+    host.says(() => ({ ...quiet('cursor-after'), reset: { cause: 'links', connections: [] } }) as unknown as GraphWatchDelta);
+
+    host.told(BARE);
+    await settle();
+    host.turn();
+    expect(host.reads, 'one read of the one watch').toEqual([{ token: 'watch-1', cursor: 'cursor-1' }]);
+    expect(page.calls).toEqual([{ data: true, recording: false, record: false }]);
+  });
+
+  it('are named by at most as many connections as the host takes in all, the one followed first, and the page is told that it is not complete while some are left out', async () => {
+    const host = rig();
+    const many = Array.from({ length: GRAPH_WATCH_MAX_TARGETS + 8 }, (_, index) => ({ pluginID: 'globex', connectionID: `c${String(index).padStart(2, '0')}` }));
+    const states: Array<readonly [live: boolean, complete: boolean]> = [];
+    host.follower.onLive(NORTH, (live, complete) => states.push([live, complete]));
+    const stop = host.follower.onChange(NORTH, () => undefined, { data: true, links: many });
+    await settle();
+
+    expect(host.asked).toHaveLength(1);
+    const named = namedBy(host.asked[0]);
+    expect(named).toHaveLength(GRAPH_WATCH_MAX_TARGETS);
+    expect(named.slice(0, 2), 'the connection it follows is first, and then the ones in the order they were said').toEqual(['acme/north', 'globex/c00']);
+    expect(named.at(-1)).toBe(`globex/c${String(GRAPH_WATCH_MAX_TARGETS - 2).padStart(2, '0')}`);
+    expect(host.granted.size).toBe(1);
+    expect(states.at(-1), 'told of what the watch follows, and of less than the links reach: the page says that it may be out of date').toEqual([true, false]);
+
+    stop.links(many.slice(0, GRAPH_WATCH_MAX_TARGETS - 1));
+    await settle();
+    expect(namedBy(host.asked.at(-1))).toHaveLength(GRAPH_WATCH_MAX_TARGETS);
+    expect(states.at(-1), 'complete once the watch names all of them').toEqual([true, true]);
+
+    stop.links(many);
+    await settle();
+    expect(states.at(-1)).toEqual([true, false]);
+    stop();
+  });
+
+  it('are followed without them when the host refuses a watch that names one, and asked for again when the page says other connections', async () => {
+    const host = rig();
+    const refusesWest = (request: GraphWatchRequest): Error | undefined => (namedBy(request).includes('globex/west') ? refusedAs('FORBIDDEN') : undefined);
+    host.decideAsks(refusesWest);
+    const states: Array<readonly [live: boolean, complete: boolean]> = [];
+    host.follower.onLive(NORTH, (live, complete) => states.push([live, complete]));
+    const page = heard();
+    const stop = host.follower.onChange(NORTH, page.listener, { data: true, links: [EAST, WEST] });
+    await settle();
+
+    expect(host.asked.map(namedBy), 'the host refuses the whole, and the connection is followed alone').toEqual([['acme/north', 'globex/east', 'globex/west'], ['acme/north']]);
+    expect(host.waits(), 'it is no refusal that passes by waiting').toEqual([]);
+    expect(states.at(-1), 'the page is told of the connection, and that what its links reach is not followed').toEqual([true, false]);
+    host.turn();
+    expect(page.calls, 'it is told once, as when any watch is granted').toEqual([EVERYTHING]);
+
+    stop.links([WEST, EAST]);
+    await settle();
+    expect(host.asked, 'the set that was refused is not asked for again').toHaveLength(2);
+
+    stop.links([EAST]);
+    await settle();
+    expect(host.asked.map(namedBy).slice(2), 'another set is asked for').toEqual([['acme/north', 'globex/east']]);
+    expect(states.at(-1), 'and the page is complete when it is granted').toEqual([true, true]);
+
+    stop.links([EAST, WEST]);
+    await settle();
+    expect(host.asked.map(namedBy).slice(3), 'the set that was refused is refused again, and the connection is followed with the rest').toEqual([['acme/north', 'globex/east', 'globex/west'], ['acme/north']]);
+    expect(states.at(-1)).toEqual([true, false]);
+
+    stop.links([]);
+    await settle();
+    expect(states.at(-1), 'nothing is left out when the links reach no connection').toEqual([true, true]);
+    stop();
+  });
+
+  it('are refused for good when the connection itself is refused, as a connection with none is', async () => {
+    const host = rig();
+    host.refuseWatchesAs(refusedAs('FORBIDDEN'));
+    host.follower.onChange(NORTH, () => undefined, { data: true, links: [EAST] });
+    await settle();
+
+    expect(host.asked.map(namedBy), 'the whole, and the connection alone').toEqual([['acme/north', 'globex/east'], ['acme/north']]);
+    expect(host.waits()).toEqual([]);
+    expect(host.granted.size).toBe(0);
+    host.follower.onChange(NORTH, () => undefined, { data: true });
+    await settle();
+    expect(host.asked.map(namedBy).slice(2), 'and it is asked again when a page asks again, as it is for any refusal that is final').toEqual([['acme/north', 'globex/east'], ['acme/north']]);
+  });
+
+  it('are asked again with the pages that are left, and none are asked for by a page that has stopped', async () => {
+    const host = rig();
+    const { stop } = await follow(host, NORTH, { data: true, links: [EAST] });
+    stop();
+    stop.links([WEST]);
+    await settle();
+    expect(host.asked, 'a page that stopped says nothing more').toHaveLength(1);
+    expect(host.granted.size).toBe(0);
   });
 });
 

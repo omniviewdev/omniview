@@ -563,4 +563,18 @@ describe('listening to the history of the page\'s connection', () => {
     stop();
     expect(window.follower.listening().live).toBe(0);
   });
+
+  it('gives the page a function to stop with and no more, and tells it nothing of what the window follows besides its connection', () => {
+    const window = made();
+    const calls: unknown[][] = [];
+    const stopChanges = must(window.handle()).onChange(() => undefined);
+    const stopLive = must(window.handle()).onLive((...told) => calls.push(told));
+
+    expect(Object.keys(stopChanges), 'the follower\'s own can name other connections to follow, which is the window\'s to say and not a plugin\'s').toEqual([]);
+    window.follower.complete(false);
+    expect(calls, 'a page of the window that follows more than the connection is not the plugin\'s business: it is told whether it is told, and nothing else').toEqual([[true], [true]]);
+    stopChanges();
+    stopLive();
+    expect(window.follower.listening()).toEqual({ changes: 0, live: 0 });
+  });
 });

@@ -28,6 +28,7 @@ import type {
   GraphHistoryVersions,
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
+import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import type { PageMemory } from '../page';
 import type { ConnectionsState, ConnectOutcome } from '../plugins/host/connections';
 import type { HostConnection } from '../plugins/host/connections';
@@ -460,7 +461,7 @@ export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: u
 export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined, compare: undefined, view: 'explore' };
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
-export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory } = {}) {
+export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory; readonly follower?: GraphHistoryFollower } = {}) {
   const host = fakeHistory();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
@@ -474,7 +475,7 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     now = start.now + elapsed;
     monotonic = start.monotonic + elapsed;
   });
-  // The window's follower of the host's signal has a stand-in: the test says when the host says that something changed, and whether the page is told.
+  // The window's follower of the host's signal has a stand-in: the test says when the host says that something changed, and whether the page is told. A test that asks what the page makes the host watch gives the real one, over a host of its own.
   const follower = createFollowerDouble();
   const routes: Array<{ readonly params: Record<string, Json>; readonly how: 'replace' | 'push' }> = [];
   const deps: GraphModelDeps = {
@@ -488,7 +489,7 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     memory,
     clock: { now: () => now, tick: () => monotonic },
     timers: timers.timers,
-    follower: follower.follower,
+    follower: options.follower ?? follower.follower,
     window: shared,
   };
   const params = options.params ?? paramsOf(REQUEST);

@@ -1,7 +1,8 @@
 import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
-import { sameNeighbourhood, type GraphHistorySignal } from '@omniviewdev/runtime/api';
+import { sameNeighbourhood, type GraphHistoryFollowed, type GraphHistoryFollowing, type GraphHistorySignal } from '@omniviewdev/runtime/api';
 import { ErrorTypes, isCancelledError, parseAppError, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { cancellable, createLane, type Cancellable } from '../../../graph/core/lane';
+import { linkedConnectionsOf } from '../../../graph/core/linked';
 import { line } from '../../../shell/core/notices/text';
 import { relationshipsOf, type KindNames, type Relationships } from './model';
 import type { RelationshipsPort } from './port';
@@ -11,6 +12,9 @@ import type { RelationshipsPort } from './port';
 // WHAT IT READS. One read of the neighbourhood of the object, one step each way, and the names of the kinds its plugin gives (so that the rows say "Gadget" and not a token). The hub answers the first from the history of the connection when it records
 // one and from the connection as it is now when it does not, in the same model: which one is in the edges (`origin`). Nothing else is read, and nothing is read for the object's own page: a page that is hidden holds no read, and one that is shown again reads once.
 // The hub finds the object by its address, so after it was deleted and made again an answer can be about the object that came after it: the section is for one incarnation of the object, and an answer about another is not drawn (`relationshipsOf`).
+//
+// WHAT IT FOLLOWS. The connection of the object, and the connections that the links of what it has read reach (`linkedConnectionsOf`): a link opens or closes when keys change at either end of it, and the host tells the window only of the connections that its follower names.
+// A link to a connection that no link of the answer reaches yet is found by the next read, whatever caused it.
 //
 // WHEN IT READS. On `start` (the section is drawn), when the page's Refresh is asked (`refresh`), and when the host says that the history of the connection changed or that what it records of the connection did (the window's follower: `data` and
 // `recording`), and on no other cause. No timer reads. One read is in flight at a time: signals that come while it runs are one more read after it, however many they are, and never a pile. A person's Refresh and a Retry end the read in flight and begin
@@ -103,6 +107,10 @@ export function createRelationshipsRead(port: RelationshipsPort, request: Relati
   };
 
   const lane = createLane<undefined, Read>(() => readOf(port, request, namesOf()));
+  const centre: GraphHistoryFollowed = { pluginID: request.plugin, connectionID: request.connection };
+  /** What follows the history of the object's connection while the section is started, and the other connections that the links of what it has read reach, which it follows too. */
+  let following: GraphHistoryFollowing | undefined;
+  let linked: readonly GraphHistoryFollowed[] = [];
   let state: RelationshipsState = LOADING;
   /** What the state that is ready draws, to tell an answer that says what the last said. */
   let held: Read | undefined;
@@ -138,6 +146,9 @@ export function createRelationshipsRead(port: RelationshipsPort, request: Relati
           held = outcome.answer;
           say({ kind: 'ready', relationships: relationshipsOf(answer, names, request.reference.incarnation) });
         }
+
+        linked = linkedConnectionsOf(answer, centre);
+        following?.links(linked);
       } else if (!isCancelledError(outcome.error)) {
         say({ kind: 'failed', problem: problemOf(outcome.error), busy: false });
       } else if (state.kind === 'failed' && state.busy) {
@@ -185,11 +196,13 @@ export function createRelationshipsRead(port: RelationshipsPort, request: Relati
     start: () => {
       running = true;
       // Following begins before the first read, so that a change that comes after the read began is told and read again, and one that came before is in the read.
-      const stopFollowing = port.changes.onChange({ pluginID: request.plugin, connectionID: request.connection }, changed, { data: true });
+      following = port.changes.onChange(centre, changed, { data: true, links: linked });
+      const stopFollowing = following;
       document.addEventListener('visibilitychange', shown);
       read();
       return () => {
         running = false;
+        following = undefined;
         stopFollowing();
         document.removeEventListener('visibilitychange', shown);
         lane.stop();

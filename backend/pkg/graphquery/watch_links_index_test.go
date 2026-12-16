@@ -2,6 +2,8 @@ package graphquery
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -537,6 +539,75 @@ func TestWatchWithNoRuleInForceNoChangeOfTheLiveIndexIsOneAWatchFollows(t *testi
 	rig.hub.LinksChanged("aws", "a1", []string{graphhistorytest.KeyVPCID}, true)
 	rig.advance(WatchInterval)
 	assert.Empty(t, rig.log.of(watched.Token), "and a hub that has no source of links follows none")
+}
+
+// The window's follower of the Graph page and of the Relationships section names the connection it follows first, and then the connections that the links of what it has read reach (the
+// runtime's `GraphHistoryFollowOptions.links`). A link opens or closes when keys change at either end of it, and a watch hears of a connection only when it names it: a watch of the centre
+// alone is not told of keys of the far connection, and one that names both is. The hub never names a connection for a watch: what the follower does not name is not followed.
+func TestWatchAConnectionWatchThatNamesTheFarConnectionOfALinkIsToldOfItsKeysAndOneThatNamesTheCentreAloneIsNot(t *testing.T) {
+	rig := newLinkedRig(t, usesGroupRule())
+	window, ctx := rig.window()
+	centre, far := WatchConnection{PluginID: "kubernetes", Connection: "k1"}, WatchConnection{PluginID: "aws", Connection: "a1"}
+	alone := rig.watchRoot(window, ctx, &WatchChanges{Connections: []WatchConnection{centre}})
+	both := rig.watchRoot(window, ctx, &WatchChanges{Connections: []WatchConnection{centre, far}})
+	registry := rig.hub.watches
+	kinds := []string{graphhistorytest.KeyVPCID}
+	require.EqualValues(t, 2, registry.linkers.Load(), "both are connection watches of a window, and follow the links of the connections they name")
+	require.NoError(t, registry.invariants())
+
+	rig.hub.LinksChanged("aws", "a1", kinds, false)
+	rig.step()
+	require.Equal(t, []Nudge{{Token: both.Token, Data: true}}, rig.log.all(), "keys that changed in the far connection tell the watch that names it, and the nudge says nothing but that")
+	assert.Empty(t, rig.log.of(alone.Token), "a watch of the centre alone follows no other connection: what opens there is not told to it")
+	delta := rig.next(window, ctx, both, both.Cursor)
+	require.NotNil(t, delta.Reset)
+	assert.Equal(t, ResetLinks, delta.Reset.Cause)
+	assert.Nil(t, rig.next(window, ctx, alone, alone.Cursor).Reset)
+
+	rig.hub.LinksChanged("kubernetes", "k1", kinds, false)
+	rig.advance(time.Second)
+	assert.Len(t, rig.log.of(alone.Token), 1, "the connection that both name tells both")
+	assert.Len(t, rig.log.of(both.Token), 2)
+	require.NoError(t, registry.invariants())
+}
+
+// A watch that names a connection that the window may not read is refused as a whole, and the refusal does not say which connection it was: the follower takes it as one that does not pass, and
+// follows the connection alone (the runtime's `GraphHistoryFollower`). Nothing of a connection that the window may not read is told to it, and a watch of the rest is granted.
+func TestWatchAWatchThatNamesAConnectionTheWindowMayNotReadIsRefusedAsAWholeAndOneThatNamesTheRestIsNot(t *testing.T) {
+	rig := newLinkedRig(t, usesGroupRule())
+	scope := invocation.NewScope(invocation.KindWindow)
+	deny := false
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if deny && target.Connection == "a1" {
+			return access.ErrNotPermitted
+		}
+		return nil
+	}))
+	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+	require.NoError(t, err)
+	window := scope.Principal()
+	centre, far := WatchConnection{PluginID: "kubernetes", Connection: "k1"}, WatchConnection{PluginID: "aws", Connection: "a1"}
+	take := func(connections ...WatchConnection) error {
+		_, takeErr := rig.hub.Watch(ctx, window, WatchRequest{Changes: &WatchChanges{Connections: connections}, Notify: true, Load: "page"}, DetailTrimmed)
+		return takeErr
+	}
+
+	require.NoError(t, take(centre, far), "a window that may read both is told of both")
+	deny = true
+	err = take(centre, far)
+	require.Error(t, err)
+	assert.Equal(t, "FORBIDDEN", codeOf(err), "a refusal that asking again does not change")
+	assert.NotContains(t, err.Error(), "a1", "and it names no connection")
+	require.NoError(t, take(centre), "the rest is followed")
+	assert.Equal(t, "INVALID_REQUEST", codeOf(take(slices.Repeat([]WatchConnection{centre}, MaxWatchTargets+1)...)), "and a watch names at most as many as the host takes")
+
+	// What a page asks for when its links reach more than a watch names: the most the host takes, the state of the first, and no more.
+	most := []WatchConnection{centre}
+	for i := 1; i < MaxWatchTargets; i++ {
+		most = append(most, WatchConnection{PluginID: "aws", Connection: "a" + strconv.Itoa(i+1)})
+	}
+	_, err = rig.hub.Watch(ctx, window, WatchRequest{Changes: &WatchChanges{Connections: most}, State: &WatchState{PluginID: centre.PluginID, Connection: centre.Connection}, Notify: true, Load: "page"}, DetailTrimmed)
+	require.NoError(t, err, "a watch that names as many as the host takes, with the state of the first, is taken")
 }
 
 func TestWatchTheEntriesThatFollowLinksAreHeldWhileAWatchOfThemIs(t *testing.T) {

@@ -38,6 +38,20 @@ describe('the mark of a page that is not live', () => {
     expect(mark()).toBeNull();
   });
 
+  it('is drawn, as for a page that is not told, while the watch leaves out connections that the links of a page reach, and goes when it names them all: what is shown through them may be out of date', () => {
+    follower.complete(false);
+    render(<NotLive changes={follower.follower} target={NORTH} />);
+    act(() => {
+      vi.advanceTimersByTime(GRACE_MS);
+    });
+    expect(mark()).not.toBeNull();
+
+    act(() => {
+      follower.complete(true);
+    });
+    expect(mark()).toBeNull();
+  });
+
   it('is never drawn for a page that is told within the grace, so a page that is starting does not flash it', () => {
     follower.live(false);
     render(<NotLive changes={follower.follower} />);

@@ -17,9 +17,19 @@ import type { GraphWatch, GraphWatchDelta, GraphWatchRequest } from './graph-his
 // token does, and is taken again like one that was let go of. The cursor is the one the host gave: the one the watch was granted with, and the one of the last read. A watch that was told a flag since then holds a cursor that is behind what the pages read, so its next
 // read can tell a page something it has already read once; it never tells a page less.
 //
+// WHAT A PAGE ALSO FOLLOWS. A link opens or closes when keys change at either end of it, and the host tells a watch only of the connections it names. A page that shows links (the Graph page, the Relationships section) says which other connections its links reach: in
+// `links` of its options when it begins to follow, and with `GraphHistoryFollowing.links` each time what it has read changes. The one watch of the connection then names the connection first and these after it, each once, and at most `GRAPH_WATCH_MAX_TARGETS` in all, which is
+// what the host takes: the pages that follow one connection share the watch, and it names what all of them say. A change of the set takes the watch again, as a page that begins to read data does: the new one is asked for, and the old one is let go of when it is granted, so that
+// the page is told all the while. What changed in a connection that is gained, since the page read what showed it, is not known, so the pages are told `data` once when the new watch is granted; connections that are lost tell nothing. A link that opens in a connection that no
+// link of what the page has read reaches is not heard of: the page cannot name what it has not read, and the next read finds it. The host refuses a watch as a whole when it names a connection that the window may not read, and does not say which: the follower then follows
+// the connection alone, and asks again with the connections its pages' links reach when they are another set.
+//
 // WHEN A PAGE IS NOT LIVE. A page draws that it is not told of changes when the host has not granted what it asked (the call is under way, was refused, the watch the host holds has no data for a page that reads, or the host let go of it for room), or when the page's
 // events do not reach it: the events connection is down. The connection is the transport's own state (`observeEventsLink`); no heartbeat is invented, and a socket that the page never saw made, as the first one of a page that was loaded before anything listened, is not
 // taken for one that is down. A native window has no events socket (its events come over the native bridge), so it is as live as its watch is. A page that is not live reads when it is told that it is live again, because it was told once on the way back.
+//
+// WHEN A PAGE IS TOLD OF LESS THAN IT SHOWS. A page that is live is told of what the watch follows. When the watch leaves out connections that its pages' links reach (more than a watch may name, or ones the host refused), the page is still told of the rest, and says it is not
+// complete: what it shows through the connections that are left out may be out of date. Liveness is the transport's and the host's grant; completeness is what the watch names, and a listener of `onLive` is told both (`live`, `complete`).
 //
 // WHEN THE HOST REFUSES OR LETS GO. A refused ask is made again after a second, and after twice as long each time, up to half a minute, for as long as a page follows the connection: the host answers from what it holds in memory and refuses for want of room or when a call
 // failed, so a refusal is a state that passes, and nothing else would ask again in a window that has no events socket to bring back. A page that is hidden asks nothing, and asks when it is shown again. The host lets go of a watch when a newer page load of the window needs
@@ -55,6 +65,9 @@ const CALM_MS = RETRY_CEILING_MS;
 /** How many watches are read at once: browser pages share eight call places at the host, and a read that waits for one is refused. */
 const READS_AT_ONCE = 2;
 
+/** The most connections one watch names, whatever their number of types: the host's `graphquery.MaxWatchTargets`, over which it refuses the watch. The connection a page follows is the first of them. */
+export const GRAPH_WATCH_MAX_TARGETS = 32;
+
 /** How many pages of one delta a read follows before it takes the watch again. */
 const PAGES_PER_READ = 4;
 
@@ -86,17 +99,33 @@ export type GraphHistoryFollowed = { readonly pluginID: string; readonly connect
 export type GraphHistoryFollowOptions = {
   /** The page reads the history of the connection and wants to be told when what a read returns changed. Without it the page hears of `recording` and `record` alone. */
   readonly data?: boolean | undefined;
+  /**
+   * The other connections whose keys decide what the page shows: the ones that the links of what it has read reach. A link opens or closes when keys change at either end of it, and the host tells a watch only of the connections it names, so a page that shows links names
+   * these as well as the one it follows, and is told that the data changed when one of them does. For a page that reads data only. The page says them again when what it has read changes (`GraphHistoryFollowing.links`). One watch names at most `GRAPH_WATCH_MAX_TARGETS`
+   * connections for all the pages that share it, the one they follow first: a page whose links reach more is not complete (`GraphHistoryFollower.onLive`).
+   */
+  readonly links?: readonly GraphHistoryFollowed[] | undefined;
+};
+
+/** What following answers: calling it stops following. */
+export type GraphHistoryFollowing = (() => void) & {
+  /** Says which other connections the page's links reach now (see `GraphHistoryFollowOptions.links`), in place of the ones it said. A set that names the connections that were named before changes nothing at the host. Nothing once the page has stopped. */
+  readonly links: (connections: readonly GraphHistoryFollowed[]) => void;
 };
 
 /** What a page follows the history with. */
 export type GraphHistoryFollower = {
   /**
-   * Calls `listener` when the history of a connection changed, or, with no connection, when the recording or the record of any connection did (the settings of the history, which never hear `data`). Answers the function that stops it. The
-   * host is asked to tell the window once for every connection followed, whoever follows it, and stops being asked when the last page stops. The listener is called once, with every flag it asked for, when the host grants the watch.
+   * Calls `listener` when the history of a connection changed, or, with no connection, when the recording or the record of any connection did (the settings of the history, which never hear `data`). Answers the function that stops it, which also says which other
+   * connections the page's links reach. The host is asked to tell the window once for every connection followed, whoever follows it, and stops being asked when the last page stops. The listener is called once, with every flag it asked for, when the host grants the watch.
    */
-  readonly onChange: (target: GraphHistoryFollowed | undefined, listener: (change: GraphHistorySignal) => void, options?: GraphHistoryFollowOptions) => () => void;
-  /** Calls `listener` with whether the page is told of changes of the connection now, and each time that changes. Whether it is live is false until the host has granted the watch of a page that follows it, with data for a page that reads data. Answers the function that stops it. */
-  readonly onLive: (target: GraphHistoryFollowed | undefined, listener: (live: boolean) => void) => () => void;
+  readonly onChange: (target: GraphHistoryFollowed | undefined, listener: (change: GraphHistorySignal) => void, options?: GraphHistoryFollowOptions) => GraphHistoryFollowing;
+  /**
+   * Calls `listener` with whether the page is told of changes of the connection now, and whether the watch names every connection that its pages' links reach, and each time either changes. Whether it is live is false until the host has granted the watch of a page that
+   * follows it, with data for a page that reads data. It is not complete while the watch leaves out a connection that the links of a page reach (more than a watch may name, or ones the host refused): the page is told of the rest, and what it shows through the ones that are left
+   * out may be out of date. Always complete for a page that names no links. Answers the function that stops it.
+   */
+  readonly onLive: (target: GraphHistoryFollowed | undefined, listener: (live: boolean, complete: boolean) => void) => () => void;
 };
 
 /** What the window's listeners and watches come to: a test that follows and stops 100 times asks that it is none. */
@@ -135,13 +164,29 @@ const EVERYTHING: Flags = { data: true, recording: true, record: true };
 type Listener = {
   readonly fn: (change: GraphHistorySignal) => void;
   readonly data: boolean;
+  /** The other connections the page's links reach, as it last said: none of them is the connection it follows. */
+  links: readonly GraphHistoryFollowed[];
   /** What came since the page was last told, put together. */
   pending: Flags | undefined;
 };
 
+/** What the host is asked to follow for the data of a connection: see `askedOf`. */
+type Asked = {
+  /** The connection the entry follows, first, and then the ones that its pages' links reach. None for a watch that reads no data. */
+  readonly connections: readonly GraphHistoryFollowed[];
+  /** Which they are, as text that does not depend on their order: the same connections are the same ask. */
+  readonly names: string;
+  /** Which of them are not the connection itself, as text: empty when the ask names none. */
+  readonly links: string;
+};
+
+const NOTHING: Asked = { connections: [], names: '', links: '' };
+
 /** A watch of the host: asked for with data or without, and, once granted, its token and the cursor the follower holds for it. */
 type Held = {
   readonly data: boolean;
+  /** What the host was asked to follow with it. */
+  readonly asked: Asked;
   token?: string;
   /** Where the host is asked to read from next: the cursor the watch was granted with, and then the one of the last read. */
   cursor: string;
@@ -154,7 +199,7 @@ type Entry = {
   readonly key: string;
   readonly target: GraphHistoryFollowed | undefined;
   readonly listeners: Set<Listener>;
-  readonly watchers: Set<(live: boolean) => void>;
+  readonly watchers: Set<(live: boolean, complete: boolean) => void>;
   /** The watch the host granted. */
   watch: Held | undefined;
   /** The watch that was asked and not granted yet. */
@@ -166,6 +211,10 @@ type Entry = {
   calm: (() => void) | undefined;
   /** The host refused the watch for good (not permitted, no history, the owner retired): it is asked again only when a page asks again, or the page is shown again. */
   refused: boolean;
+  /** The watch names every connection that the pages' links reach (see `GraphHistoryFollower.onLive`). */
+  complete: boolean;
+  /** The connections that the pages' links reach, as the host refused them (the text of `Asked.links`): the watch is asked for again without them, and with them when the pages say another set. */
+  shed: string | undefined;
   /** A read of the watch is under way, and another was asked for while it was. */
   reading: boolean;
   again: boolean;
@@ -175,6 +224,69 @@ type Entry = {
 const GLOBAL = '*';
 
 const keyOf = (target: GraphHistoryFollowed | undefined): string => (target === undefined ? GLOBAL : JSON.stringify([target.pluginID, target.connectionID]));
+
+/** The connections as one text, whatever their order. */
+const textOf = (connections: readonly GraphHistoryFollowed[]): string => JSON.stringify(connections.map(keyOf).sort());
+
+/** The connections a page says its links reach, each once, none of them the connection it follows and none that names no connection: a copy, so that what the page does with its own is none of the follower's business. */
+function linksOf(target: GraphHistoryFollowed | undefined, connections: readonly GraphHistoryFollowed[] | undefined): readonly GraphHistoryFollowed[] {
+  if (target === undefined || connections === undefined) {
+    return [];
+  }
+
+  const seen = new Set<string>([keyOf(target)]);
+  const kept: GraphHistoryFollowed[] = [];
+  for (const { pluginID, connectionID } of connections) {
+    const key = keyOf({ pluginID, connectionID });
+    if (pluginID !== '' && connectionID !== '' && !seen.has(key)) {
+      seen.add(key);
+      kept.push({ pluginID, connectionID });
+    }
+  }
+
+  return kept;
+}
+
+/** The connections that the pages of an entry which read data want followed: its own, first, and then the ones that their links reach, each once, in the order the pages said them. None for an entry that follows every connection. */
+function wantedOf(entry: Entry): readonly GraphHistoryFollowed[] {
+  const { target } = entry;
+  if (target === undefined) {
+    return [];
+  }
+
+  const wanted = [target];
+  const seen = new Set<string>([keyOf(target)]);
+  for (const listener of entry.listeners) {
+    for (const far of listener.data ? listener.links : []) {
+      const key = keyOf(far);
+      if (!seen.has(key)) {
+        seen.add(key);
+        wanted.push(far);
+      }
+    }
+  }
+
+  return wanted;
+}
+
+/**
+ * What the host is asked to follow for the data of an entry: what its pages want (`wantedOf`) as far as one watch may name, and the connection alone when the host has refused what its pages' links reach (`shed`). What is left out is not followed, and the pages are not
+ * complete while it is (`refresh`).
+ */
+function askedOf(entry: Entry, data: boolean): Asked {
+  const { target } = entry;
+  if (!data || target === undefined) {
+    return NOTHING;
+  }
+
+  const named = wantedOf(entry).slice(0, GRAPH_WATCH_MAX_TARGETS);
+  const links = named.length === 1 ? '' : textOf(named.slice(1));
+  if (links !== '' && entry.shed === links) {
+    return { connections: [target], names: textOf([target]), links: '' };
+  }
+
+  return { connections: named, names: textOf(named), links };
+}
 
 /** What the host's payload says: the watch it is about, empty for the nudge that reaches every page, what changed, and, for a watch that no longer exists, why. */
 type Nudge = { readonly token: string; readonly flags: Flags; readonly ended: string | undefined };
@@ -236,14 +348,20 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
   };
 
   const refresh = (entry: Entry): void => {
-    // The watch the host holds serves a page that reads only when it has data.
-    const granted = entry.watch?.token !== undefined && (entry.watch.data || !wantsData(entry));
+    // The watch the host holds serves a page that reads only when it has data. It is complete when the ask that stands (the one under way, else the one that was granted) names every connection that the pages' links reach: when it leaves some out, because they are more
+    // than a watch names or the host refused them, what the pages show through them may be out of date.
+    const held = entry.watch;
+    const reads = wantsData(entry);
+    const current = entry.taking ?? held;
+    const complete = !(reads && current?.data === true && wantedOf(entry).slice(1).some((far) => !current.asked.connections.some((named) => keyOf(named) === keyOf(far))));
+    const granted = held?.token !== undefined && (held.data || !reads);
     const live = !released && !undeliverable && (deps.native || !linkDown) && granted;
-    if (live !== entry.live) {
+    if (live !== entry.live || complete !== entry.complete) {
       entry.live = live;
+      entry.complete = complete;
       for (const watcher of [...entry.watchers]) {
         try {
-          watcher(live);
+          watcher(live, complete);
         } catch (error) {
           // A page that throws is not the others' business.
           say(error);
@@ -351,6 +469,13 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     }
   };
 
+  /** Tells every page of the entry that reads data that it changed: what came in a connection that was not followed, since the page read what it shows, is not known. */
+  const tellData = (entry: Entry): void => {
+    for (const listener of entry.listeners) {
+      tell(listener, { data: true, recording: false, record: false });
+    }
+  };
+
   /** Stops the wait for the next ask of the entry. */
   const stopWaiting = (entry: Entry): void => {
     entry.retry?.();
@@ -375,6 +500,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     entry.calm?.();
     entry.calm = undefined;
     entry.refused = false;
+    entry.shed = undefined;
     stopWaiting(entry);
   };
 
@@ -394,15 +520,17 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     }, wait);
   };
 
-  /** What the host is asked: the state of the connection the entry follows, and its data when a page reads it. For the page that follows every connection the state names none, and there is no data. */
-  const requestFor = (entry: Entry, data: boolean): GraphWatchRequest => {
+  /** What the host is asked: the state of the connection the entry follows, and its data when a page reads it, of the connections that `asked` names. For the page that follows every connection the state names none, and there is no data. */
+  const requestFor = (entry: Entry, asked: Asked): GraphWatchRequest => {
     const { target } = entry;
     if (target === undefined) {
       return { state: { pluginID: '', connection: '' }, load: deps.load, replaces: '' };
     }
 
     const state = { pluginID: target.pluginID, connection: target.connectionID };
-    return data ? { changes: { connections: [{ pluginID: target.pluginID, connection: target.connectionID }] }, state, load: deps.load, replaces: '' } : { state, load: deps.load, replaces: '' };
+    return asked.connections.length > 0
+      ? { changes: { connections: asked.connections.map(({ pluginID, connectionID }) => ({ pluginID, connection: connectionID })) }, state, load: deps.load, replaces: '' }
+      : { state, load: deps.load, replaces: '' };
   };
 
   /** Makes the host's watch what the page asks: one with data when a page reads, and one at all while a page follows. */
@@ -412,16 +540,17 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     }
 
     const data = wantsData(entry);
-    const satisfied = (held: Held | undefined): boolean => held !== undefined && (held.data || !data);
+    const asked = askedOf(entry, data);
+    const satisfied = (held: Held | undefined): boolean => held !== undefined && (held.data || !data) && (!data || held.asked.names === asked.names);
     if (satisfied(entry.taking) || (entry.taking === undefined && satisfied(entry.watch))) {
       return;
     }
 
     entry.retry?.();
     entry.retry = undefined;
-    const next: Held = { data, cursor: '', dirty: false, dead: false };
+    const next: Held = { data, asked, cursor: '', dirty: false, dead: false };
     entry.taking = next;
-    deps.watch(requestFor(entry, data)).then(
+    deps.watch(requestFor(entry, asked)).then(
       (granted) => {
         if (next.dead || entry.taking !== next) {
           letGo(granted.token);
@@ -444,6 +573,11 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
         entry.taking = undefined;
         entry.watch = next;
         entry.refusals = 0;
+        if (next.asked.links !== '') {
+          // What the host refused before is another set, or it was not refused for good.
+          entry.shed = undefined;
+        }
+
         if (previous?.token !== undefined) {
           letGo(previous.token);
         }
@@ -461,6 +595,9 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
         if (previous === undefined || (next.data && !previous.data)) {
           // The host takes what it tells a window against when it grants the watch, so what changed since the page first read is never told otherwise.
           tellEverything(entry);
+        } else if (next.data && next.asked.connections.some((far) => !previous.asked.connections.some((had) => keyOf(had) === keyOf(far)))) {
+          // So it is for a connection that the watch did not name before: what the page read of it was read before the host began to tell the window of it.
+          tellData(entry);
         }
       },
       (error: unknown) => {
@@ -471,6 +608,14 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
         entry.taking = undefined;
         refresh(entry);
         if (PERMANENT_CODES.has(parseAppError(error).code ?? '')) {
+          if (next.asked.links !== '') {
+            // The host refuses a watch as a whole when it names a connection that the window may not read, and does not say which: the connection is followed alone, and the ones that the pages' links reach are asked for again when they are another set.
+            entry.shed = next.asked.links;
+            reconcile(entry);
+            refresh(entry);
+            return;
+          }
+
           entry.refused = true;
           return;
         }
@@ -685,6 +830,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     // An ask that was due while the page was hidden was not made, and a refusal that was final is asked again now that the page is shown.
     for (const entry of [...entries.values()]) {
       entry.refused = false;
+      entry.shed = undefined;
       if (entry.retry === undefined) {
         reconcile(entry);
       }
@@ -754,7 +900,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     const key = keyOf(target);
     let entry = entries.get(key);
     if (entry === undefined) {
-      entry = { key, target, listeners: new Set(), watchers: new Set(), watch: undefined, taking: undefined, refusals: 0, losses: 0, retry: undefined, calm: undefined, refused: false, reading: false, again: false, live: false };
+      entry = { key, target, listeners: new Set(), watchers: new Set(), watch: undefined, taking: undefined, refusals: 0, losses: 0, retry: undefined, calm: undefined, refused: false, complete: true, shed: undefined, reading: false, again: false, live: false };
       entries.set(key, entry);
     }
 
@@ -781,24 +927,34 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     onChange: (target, listener, options) => {
       attach();
       const entry = entryOf(target);
-      const own: Listener = { fn: listener, data: target !== undefined && options?.data === true, pending: undefined };
+      const own: Listener = { fn: listener, data: target !== undefined && options?.data === true, links: linksOf(target, options?.links), pending: undefined };
       entry.listeners.add(own);
       entry.refused = false;
+      entry.shed = undefined;
       reconcile(entry);
       refresh(entry);
-      return () => {
+      const stop = (): void => {
         if (entry.listeners.delete(own)) {
           reconcile(entry);
           refresh(entry);
           settle(entry);
         }
       };
+      return Object.assign(stop, {
+        links: (connections: readonly GraphHistoryFollowed[]): void => {
+          if (own.data && entry.listeners.has(own)) {
+            own.links = linksOf(target, connections);
+            reconcile(entry);
+            refresh(entry);
+          }
+        },
+      });
     },
     onLive: (target, listener) => {
       attach();
       const entry = entryOf(target);
       entry.watchers.add(listener);
-      listener(entry.live);
+      listener(entry.live, entry.complete);
       return () => {
         if (entry.watchers.delete(listener)) {
           settle(entry);
