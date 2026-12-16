@@ -371,6 +371,113 @@ func TestGraphLiveLinkedSharesDistinctReach(t *testing.T) {
 	assert.Equal(t, &graphquery.Count{N: graphquery.MaxTally, AtLeast: true}, hood.Counts.Total)
 }
 
+func TestGraphLiveLinkedChargesStepsBeforeRelationshipFiltering(t *testing.T) {
+	set := liveTestSources(t, false)
+	set.list(t, "owners", 2)
+	set.listRows(t, "children", 5000, func(open scriptedSourceOpen, _ string, id int) resourcev2.SourceObservation {
+		return ingestObservation(open, "child-"+strconv.Itoa(id), "uid", map[string]resourcev2.Value{
+			"parent": parityString("member-00000"), "other": parityString("member-00000"),
+		}, nil)
+	})
+	first := *set.target(set.pools, "member-00000").Reference
+	isolated := *set.target(set.pools, "member-00001").Reference
+	missing := *set.target(set.pools, "missing").Reference
+	roots := slices.Repeat([]resourcev2.ResourceReference{first}, 10)
+	roots = append(roots, isolated, missing, first)
+	out, err := set.live.Linked(set.context(t, graphquery.OperationLinked), set.scope.Principal(), graphquery.LinkedRequest{
+		Target: set.connection, Roots: roots, Types: []string{"children"}, Relationships: []string{"uses"}, PerRoot: 1,
+	})
+	require.NoError(t, err)
+	require.Len(t, out.Roots, len(roots))
+	for _, row := range out.Roots[:10] {
+		assert.Equal(t, graphquery.Count{N: 5000}, row.Count)
+	}
+	for _, i := range []int{10, 12} {
+		assert.True(t, out.Roots[i].Found)
+		assert.Equal(t, graphquery.Count{AtLeast: true}, out.Roots[i].Count)
+		assert.Empty(t, out.Roots[i].Nodes)
+	}
+	assert.False(t, out.Roots[11].Found)
+	assert.Contains(t, out.Truncation.Causes, graphquery.CauseScan)
+}
+
+func TestGraphLiveLinkedRechecksUnlistedContributors(t *testing.T) {
+	set := liveTestSources(t, false)
+	set.list(t, "owners", 2)
+	set.listRows(t, "children", 1, func(open scriptedSourceOpen, _ string, _ int) resourcev2.SourceObservation {
+		return ingestObservation(open, "child", "uid", map[string]resourcev2.Value{
+			"parent": parityList(parityString("member-00000"), parityString("member-00001")),
+		}, nil)
+	})
+	child := set.target(set.workers, "child")
+	revoked := false
+	request := graphquery.LiveRequest{
+		Operation: graphquery.OperationLinked, Target: child, Up: 1, Down: 1, MaxNodes: 1, Attributes: []string{"phase"},
+		Admit: func(_ context.Context, ref resourcev2.ResourceReference) error {
+			// Reading the first neighbour's facts lists the owners after both names
+			// have contributed to the count. Only the unlisted neighbour loses access.
+			if ref.Address.Type == "owners" && ref.Incarnation != nil {
+				revoked = true
+			}
+			if revoked && ref.Address.ID == "member-00001" {
+				return access.ErrNotPermitted
+			}
+			return nil
+		},
+	}
+	out, err := NewGraphLive(set.ctrl, nil).Linked(set.context(t, graphquery.OperationLinked), request,
+		[]resourcev2.ResourceReference{*child.Reference}, []string{"owners"})
+	require.True(t, revoked)
+	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	assert.Empty(t, out.Roots)
+}
+
+func TestGraphLiveSelectorsShareAListingAcrossIdentityScopes(t *testing.T) {
+	set := liveTestSources(t, false)
+	set.types = append(set.types, "groups")
+	set.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog, err := set.catalog(ctx, request)
+		catalog.Types[1].IdentityDimensions = ingestDimensions([]string{"space"})
+		return catalog, err
+	}
+	set.provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+		if typ == "children" {
+			return nil, nil
+		}
+		scope := "north"
+		if typ == "groups" {
+			scope = "south"
+		}
+		rule := paritySelector(resourcev2.RelSelects, "children", "selector", resourcev2.MethodLabelSelector)
+		rule.TargetScope = []resourcev2.ScopeEntry{{Dimension: "space", Value: scope}}
+		return []resourcev2.RelationshipDescriptor{rule}, nil
+	}
+	root := func(open scriptedSourceOpen, _ string, _ int) resourcev2.SourceObservation {
+		return ingestObservation(open, "root", "uid", map[string]resourcev2.Value{
+			"selector": parityObject(map[string]resourcev2.Value{"tier": parityString("worker")}),
+		}, nil)
+	}
+	a := set.listRows(t, "owners", 1, root)
+	b := set.listRows(t, "groups", 1, root)
+	set.listRows(t, "children", 2, func(open scriptedSourceOpen, _ string, id int) resourcev2.SourceObservation {
+		row := ingestObservation(open, "child", "uid", map[string]resourcev2.Value{}, map[string]string{"tier": "worker"})
+		row.Record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "space", Value: []string{"north", "south"}[id]}}
+		return row
+	})
+	rows, err := set.live.Linked(set.context(t, graphquery.OperationLinked), set.scope.Principal(), graphquery.LinkedRequest{
+		Target: set.connection, Types: []string{"children"}, PerRoot: 1,
+		Roots: []resourcev2.ResourceReference{*set.target(a.request.Target, "root").Reference, *set.target(b.request.Target, "root").Reference},
+	})
+	require.NoError(t, err)
+	require.Len(t, rows.Roots, 2)
+	for i, scope := range []string{"north", "south"} {
+		row := rows.Roots[i]
+		require.Equal(t, graphquery.Count{N: 1}, row.Count)
+		require.Len(t, row.Nodes, 1)
+		assert.Equal(t, scope, row.Nodes[0].Resource.Reference.Address.Scope[0].Value)
+	}
+}
+
 func TestGraphLiveOnlyDemandsRelevantHolders(t *testing.T) {
 	set := liveTestSources(t, false)
 	// More holders than a walk could ever acquire. Each is a dependant in neither
@@ -400,15 +507,23 @@ func TestGraphLiveOnlyDemandsRelevantHolders(t *testing.T) {
 	assert.Equal(t, &graphquery.Count{N: 1}, count.Total)
 	_, err = set.live.Path(set.context(t, graphquery.OperationPath), principal, graphquery.PathRequest{From: missing, To: owner, Hops: 1, Direction: graphquery.PathDown})
 	require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err))
+	_, err = set.live.Neighbourhood(set.context(t, graphquery.OperationNeighbourhood), principal,
+		graphquery.NeighbourhoodRequest{Target: missing, Up: 1, Down: 1, Counts: true})
+	require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err))
 }
 
 func TestGraphLiveFindSkipsNonListingTypes(t *testing.T) {
 	set := liveTestSources(t, false)
 	set.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := set.catalog(ctx, request)
-		d := canonicalTestCatalog("p1", "details").Types[0]
-		d.DefaultRepresentation = "native"
-		d.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationGet}}
+		for i := range maxGraphPopulations {
+			d := canonicalTestCatalog("p1", "details-"+strconv.Itoa(i)).Types[0]
+			d.DefaultRepresentation = "native"
+			d.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationGet}}
+			catalog.Types = append(catalog.Types, d)
+		}
+		d := canonicalTestCatalog("p1", "no-default").Types[0]
+		d.DefaultRepresentation = ""
 		catalog.Types = append(catalog.Types, d)
 		return catalog, err
 	}
@@ -418,8 +533,12 @@ func TestGraphLiveFindSkipsNonListingTypes(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, out.Matches, 1)
 	require.Equal(t, "children", out.Matches[0].Resource.Reference.Address.Type)
+	require.Len(t, out.Coverage.Unread, maxGraphPopulations+1)
+	out, err = set.live.Find(set.context(t, graphquery.OperationFind), set.scope.Principal(), graphquery.FindRequest{Target: set.connection, Type: "no-default"})
+	require.NoError(t, err)
 	require.Len(t, out.Coverage.Unread, 1)
-	assert.Equal(t, "details", out.Coverage.Unread[0].Type)
+	assert.Equal(t, "no-default", out.Coverage.Unread[0].Type)
+	assert.Equal(t, graphquery.UnreadPending, out.Coverage.Unread[0].Reason)
 }
 
 func TestGraphLiveFindCountsANonNativeScopeInEitherOrder(t *testing.T) {

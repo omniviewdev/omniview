@@ -58,9 +58,6 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 		return graphquery.LiveNeighbourhood{}, err
 	}
 	if w.request.Counts || len(w.request.Attributes) > 0 {
-		if !w.present(w.root) {
-			return graphquery.LiveNeighbourhood{}, liveNotFound()
-		}
 		if err = w.loadFacts(ctx, root.ref, walked.refs); err != nil {
 			return graphquery.LiveNeighbourhood{}, err
 		}
@@ -93,7 +90,12 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 			causes |= liveCutScan
 		}
 	}
-	if err := w.current(ctx); err != nil {
+	// The hub admits the named root itself. A projected walk also relies on
+	// that member's current listing rather than just the caller's reference.
+	if w.request.Counts || len(w.request.Attributes) > 0 {
+		w.contributes(root.ref)
+	}
+	if err = w.finish(ctx); err != nil {
 		return graphquery.LiveNeighbourhood{}, err
 	}
 	// The walk read the keys of the resources it read the edges of: the hub joins what it found with what the live index holds, and says the value of a key from them.
@@ -138,9 +140,65 @@ func (e *liveEdge) between(from graphhistory.Ref, i, j int) graphquery.Edge {
 	return e.answer(i, j)
 }
 
+func liveGrantChanged() error {
+	return resourcev2.NewError("FORBIDDEN", "Access to a resource in the graph changed.")
+}
+
+// A result can depend on a name the page does not show: a neighbour beyond its list
+// limit, the proof of a cut, an intermediate step or a counted resource. Charge the
+// distinct names to the walk's existing metadata ledger before keeping them.
+func (w *liveWalk) contributes(ref graphhistory.Ref) {
+	if w.request.Admit == nil || w.contributors[ref] || w.contributionErr != nil {
+		return
+	}
+	const entryBytes = 128
+	if len(w.contributors) >= graphhistory.MaxCountScan+maxGraphResultItems ||
+		!w.reserveMetadata(entryBytes+len(ref.Type)+len(ref.Scope)+len(ref.Name)) {
+		w.contributionErr = resourcev2.NewError("RESOURCE_LIMIT", "Graph admission limit reached.")
+		return
+	}
+	if w.contributors == nil {
+		w.contributors = make(map[graphhistory.Ref]bool)
+	}
+	w.contributors[ref] = true
+}
+
+// Admission of the populations alone cannot authorize an aggregate. Ask again
+// after loading facts and checking all source watermarks, including for names
+// known only by reference. Discard the whole page if any grant has narrowed.
+func (w *liveWalk) finish(ctx context.Context) error {
+	if err := w.current(ctx); err != nil {
+		return err
+	}
+	for ref := range w.contributors {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if member := w.observed[ref]; member != nil {
+			if w.request.Admit(ctx, member.reference) != nil {
+				return liveGrantChanged()
+			}
+		} else {
+			node, named := w.nodeOf(ref)
+			if !named || w.request.Admit(ctx, resourcev2.ResourceReference{Address: node.address, Incarnation: nil}) != nil {
+				return liveGrantChanged()
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+func (w *liveWalk) visible(ctx context.Context, ref graphhistory.Ref) bool {
+	if !w.admittedName(ctx, ref) {
+		return false
+	}
+	w.contributes(ref)
+	return true
+}
+
 // Test a name before charging a graph limit. Never retain unlisted names from a member's
 // document here: a field can mention arbitrarily many names before the first admitted edge.
-func (w *liveWalk) visible(ctx context.Context, ref graphhistory.Ref) bool {
+func (w *liveWalk) admittedName(ctx context.Context, ref graphhistory.Ref) bool {
 	if ctx.Err() != nil {
 		return false
 	}

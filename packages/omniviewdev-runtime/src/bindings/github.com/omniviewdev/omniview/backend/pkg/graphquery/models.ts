@@ -1688,7 +1688,7 @@ export class Edge {
     /**
      * Attributes are the facts of the edge, as they were recorded with it: a JSON object of at most [graphhistory.MaxEdgeAttributeFacts] facts in at most [graphhistory.MaxEdgeAttributesBytes] bytes, such as the
      * path a resource is mounted at. Two edges between the same resources that differ in them alone are two edges, and a change of them is an edge that ended and one that began. They are left out of an edge that
-     * was recorded with none, of an edge that keys made, of an edge that a walk of a connection that the history holds nothing of read live, and of every edge that a read of changes tells: those are slim.
+     * was recorded with none, of an edge that keys made and of every edge that a read of changes tells: those are slim. A live walk uses the same declaration as the ingest.
      */
     "attributes"?: json$0.RawMessage;
 
@@ -3148,8 +3148,7 @@ export class Neighbourhood {
     "linkCuts"?: LinkCut[];
 
     /**
-     * Counts is the first hop around the resource, counted, when the request asked for it and the resource has a state at the instant read. A count that a bound stopped is named in Truncation. The answer
-     * of a connection that the history holds nothing of, which is walked live, holds none.
+     * Counts is the first hop around the resource, counted, when the request asked for it and the resource has a state at the instant read. A count that a bound stopped is named in Truncation.
      */
     "counts"?: Counts | null;
 
@@ -3335,8 +3334,7 @@ export class Node {
 
     /**
      * Attributes is the JSON object of the recorded facts that the request named, as they were recorded in the state that was read: a fact that the resource does not hold is absent, never a null, and a
-     * resource that holds none of them, or an unresolved one, holds an empty object. It is left out when the request named none, and from the answer of a connection that the history holds nothing of, which
-     * is walked live and holds no facts.
+     * resource that holds none of them, or an unresolved one, holds an empty object. It is left out when the request named none. A live walk projects the same names from current facts.
      */
     "attributes"?: json$0.RawMessage;
 

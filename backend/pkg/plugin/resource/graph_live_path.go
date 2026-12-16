@@ -37,6 +37,8 @@ func (l *GraphLive) Path(ctx context.Context, request graphquery.LiveRequest, to
 		return graphquery.Path{}, liveNotFound()
 	}
 	destination := refOf(to.Address)
+	w.contributes(root.ref)
+	w.contributes(destination)
 	search := livePathSearch{to: destination, previous: map[graphhistory.Ref]liveStep{root.ref: {far: root.ref, edge: nil}}, cuts: 0}
 	if err = search.run(ctx, w, root); err != nil {
 		return graphquery.Path{}, err
@@ -121,7 +123,7 @@ func (s *livePathSearch) answer(ctx context.Context, w *liveWalk, root liveNode)
 	}
 	out.Truncation, out.Coverage.Unread = s.cuts.truncation(), w.gaps()
 	if _, ok := s.previous[s.to]; !ok {
-		return liveDelivery(out, w.current(ctx))
+		return liveDelivery(out, w.finish(ctx))
 	}
 	out.Found = true
 	var refs []graphhistory.Ref
@@ -154,7 +156,7 @@ func (s *livePathSearch) answer(ctx context.Context, w *liveWalk, root liveNode)
 			out.Edges = append(out.Edges, s.previous[ref].edge.between(refs[i-1], i-1, i))
 		}
 	}
-	return liveDelivery(out, w.current(ctx))
+	return liveDelivery(out, w.finish(ctx))
 }
 
 // Dependents receives the split from the hub. A resource reached by both walks counts once in
@@ -184,6 +186,7 @@ func (l *GraphLive) Dependents(ctx context.Context, request graphquery.LiveReque
 	// Project the first level once, but ask only for holders of the relationships each
 	// sweep follows. An unrelated population's refusal cannot turn a total into a bound.
 	w.dependUp, w.dependDown = up, down
+	w.contributes(root.ref)
 	if err = w.expandLevel(ctx, []liveNode{root}, len(down) > 0, len(up) > 0); err != nil {
 		return graphquery.Dependents{}, err
 	}
@@ -194,6 +197,9 @@ func (l *GraphLive) Dependents(ctx context.Context, request graphquery.LiveReque
 		sign, depth int
 		relations   []string
 	}{{-1, request.Up, up}, {1, request.Down, down}} {
+		if work.cut {
+			break
+		}
 		if len(sweep.relations) == 0 {
 			continue
 		}
@@ -218,7 +224,15 @@ func (l *GraphLive) Dependents(ctx context.Context, request graphquery.LiveReque
 	for _, typ := range slices.Sorted(maps.Keys(counts)) {
 		out.ByType = append(out.ByType, graphquery.TypeCount{Type: typ, Count: graphquery.Count{N: counts[typ], AtLeast: total.AtLeast}})
 	}
-	return liveDelivery(out, w.current(ctx))
+	return liveDelivery(out, w.finish(ctx))
+}
+
+func (w *liveWalk) expandDependents(ctx context.Context, front []liveNode, level, sign int) error {
+	// The first projection was shared by both directions.
+	if level == 1 {
+		return nil
+	}
+	return w.expandLevel(ctx, front, sign > 0, sign < 0)
 }
 
 func (w *liveWalk) countDependents(ctx context.Context, root liveNode, sign, depth int, relations []string, limit int, counts map[string]int, work *liveCountWork) (graphquery.Count, error) {
@@ -226,10 +240,8 @@ func (w *liveWalk) countDependents(ctx context.Context, root liveNode, sign, dep
 	seen := map[graphhistory.Ref]bool{root.ref: true}
 	front := []liveNode{root}
 	for level := 1; len(front) > 0; level++ {
-		if level > 1 {
-			if err := w.expandLevel(ctx, front, sign > 0, sign < 0); err != nil {
-				return count, err
-			}
+		if err := w.expandDependents(ctx, front, level, sign); err != nil {
+			return count, err
 		}
 		var next []liveNode
 		for _, node := range front {
@@ -245,6 +257,10 @@ func (w *liveWalk) countDependents(ctx context.Context, root liveNode, sign, dep
 				count.N++
 				counts[step.far.Type]++
 				next = w.extend(next, step.far, level < depth)
+			}
+			if work.cut || ctx.Err() != nil {
+				count.AtLeast = work.cut
+				return count, ctx.Err()
 			}
 		}
 		front = next

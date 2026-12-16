@@ -46,6 +46,9 @@ func (g *liveGraph) replace(holder graphhistory.Ref, edges []graphhistory.Edge) 
 	held := make([]*liveEdge, 0, len(edges))
 	for i := range edges {
 		edge := &liveEdge{holder: holder, target: edges[i].Target, relationship: edges[i].Relationship, sense: edges[i].Sense, label: edges[i].Label, attributes: edges[i].Attributes}
+		// A field-path name can borrow an entire JSON array. Retain only the bytes
+		// charged for this extracted edge, after admission and the member limit.
+		edge.target.Name = strings.Clone(edge.target.Name)
 		held = append(held, edge)
 		g.into[edge.target] = append(g.into[edge.target], edge)
 	}
@@ -91,33 +94,48 @@ type liveStep struct {
 // from the end an edge reads from, up (sign minus one) from the end it reads to, and an edge that reads both ways from either of its ends in either direction.
 func (g *liveGraph) steps(here graphhistory.Ref, sign int, relationships []string) []liveStep {
 	var steps []liveStep
-	consider := func(e *liveEdge) {
-		if len(relationships) > 0 && !slices.Contains(relationships, e.relationship) {
-			return
+	g.visitSteps(here, sign, func(step liveStep) bool {
+		if len(relationships) == 0 || slices.Contains(relationships, step.edge.relationship) {
+			steps = append(steps, step)
 		}
+		return true
+	})
+	orderLiveSteps(steps)
+	return steps
+}
+
+// visitSteps exposes directed adjacency without allocating or sorting a list. In
+// particular a scan at its ceiling needs only the first further admitted edge.
+func (g *liveGraph) visitSteps(here graphhistory.Ref, sign int, visit func(liveStep) bool) {
+	consider := func(e *liveEdge) bool {
 		for _, way := range e.readings() {
 			near, far := way.from, way.to
 			if sign < 0 {
 				near, far = way.to, way.from
 			}
-			if near == here {
-				steps = append(steps, liveStep{far: far, edge: e})
+			if near == here && !visit(liveStep{far: far, edge: e}) {
+				return false
 			}
 		}
+		return true
 	}
 	for _, e := range g.held[here] {
-		consider(e)
-	}
-	for _, e := range g.into[here] {
-		if e.holder != here {
-			consider(e)
+		if !consider(e) {
+			return
 		}
 	}
+	for _, e := range g.into[here] {
+		if e.holder != here && !consider(e) {
+			return
+		}
+	}
+}
+
+func orderLiveSteps(steps []liveStep) {
 	slices.SortFunc(steps, func(a, b liveStep) int {
 		return cmp.Or(compareLiveRefs(a.far, b.far), strings.Compare(a.edge.relationship, b.edge.relationship), strings.Compare(a.edge.label, b.edge.label),
 			cmp.Compare(a.edge.sense, b.edge.sense), compareLiveRefs(a.edge.holder, b.edge.holder), bytes.Compare(a.edge.attributes, b.edge.attributes))
 	})
-	return steps
 }
 
 func compareLiveRefs(a, b graphhistory.Ref) int {

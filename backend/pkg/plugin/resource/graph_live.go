@@ -85,13 +85,6 @@ func (l *GraphLive) Neighbourhood(ctx context.Context, request graphquery.LiveRe
 	return walk.run(ctx)
 }
 
-// liveCover says which scopes of a type a population that a walk reads holds: all of them, or the one the population names.
-type liveCover struct {
-	typ   string
-	all   bool
-	scope string
-}
-
 // liveNode is a resource of a walk, by the name the extractor gives it and by the address the host gives it.
 type liveNode struct {
 	ref     graphhistory.Ref
@@ -143,11 +136,10 @@ type liveWalk struct {
 	keys       map[graphhistory.Ref][]graphhistory.Key
 	keyBytes   map[graphhistory.Ref]int
 
-	// targets are the populations the walk reads, by the key of their source; interests hold them open; covers say what each covers; holders are the ones read as every member of
+	// targets are the populations the walk reads, by the key of their source; interests hold them open; holders are the ones read as every member of
 	// a type, which a plugin may refuse.
 	targets   map[string]resourcev2.ReadTarget
 	interests map[string]*sourceInterest
-	covers    map[string]liveCover
 	holders   map[string]bool
 	order     []string
 	// whole are the types read as every member of them, and own the members read for the edges they hold, with the sweeps they are read for.
@@ -156,7 +148,7 @@ type liveWalk struct {
 	// The answer reports gaps by type. Acquisition and re-admission remember the particular
 	// scopes that could not be listed; the other scopes of the same type remain readable.
 	unread     map[string]graphquery.UnreadReason
-	unreadKeys map[string]bool
+	unreadKeys map[string]resourcev2.ReadTarget
 	// linkedTypes restricts demand for a one-hop linked list to the requested far types.
 	linkedTypes []string
 	// A dependency walk follows different declarations in each direction.
@@ -168,7 +160,11 @@ type liveWalk struct {
 	retained             sourceMemberLedger
 	metadataUsed         int
 	memberMetadataCharge int
-	resultHeld           bool
+	// Only identities that affected a result, including counts and cuts, need
+	// re-admission. Never retain all the field values a selector considered.
+	contributors    map[graphhistory.Ref]bool
+	contributionErr error
+	resultHeld      bool
 
 	// index answers selectors; graph holds the edges read, and edgeBytes what each member's are charged to the walk; observed are the members that were listed; indexed says what each
 	// was read as.
@@ -230,7 +226,7 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 	walk := &liveWalk{ //nolint:exhaustruct // the walk is made in two steps: what it reads and retains is set as it goes
 		live: l, request: request, pluginID: pluginID, route: route, operation: request.Operation, admission: admission, catalog: catalog, review: review,
 		declarations: make(map[string][]resourcev2.RelationshipDescriptor), revision: catalog.Revision, authorities: make(map[string]string),
-		targets: make(map[string]resourcev2.ReadTarget), interests: make(map[string]*sourceInterest), covers: make(map[string]liveCover),
+		targets: make(map[string]resourcev2.ReadTarget), interests: make(map[string]*sourceInterest),
 		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), unread: make(map[string]graphquery.UnreadReason),
 		index: graphextract.NewIndex(), graph: newLiveGraph(), edgeBytes: make(map[graphhistory.Ref]int), observed: make(map[graphhistory.Ref]*sourceMemberHeader),
 		indexed: make(map[string]liveIndexed), keys: make(map[graphhistory.Ref][]graphhistory.Key), keyBytes: make(map[graphhistory.Ref]int),
@@ -574,7 +570,7 @@ func (w *liveWalk) typeTarget(typ string, scope []resourcev2.ScopeEntry) (resour
 			break
 		}
 	}
-	if descriptor == nil || descriptor.DefaultRepresentation == "" {
+	if descriptor == nil || descriptor.DefaultRepresentation == "" && w.operation != graphquery.OperationFind {
 		return resourcev2.ReadTarget{}, resourcev2.NewError("UNSUPPORTED", "Graph population requires an explicit representation.")
 	}
 	authority, bound := w.authorities[typ]
@@ -617,11 +613,19 @@ func (w *liveWalk) addTarget(ctx context.Context, typ string, scope []resourcev2
 		return err
 	}
 	key := sourceKey(w.pluginID, audience, target, "ifSupported")
+	// A type with no default or listing operation is a coverage gap, not a population.
+	// Admit it like every other named gap, but do not let it displace a usable listing.
+	if w.operation == graphquery.OperationFind && !w.listable(target) {
+		w.notRead(key, target, graphquery.UnreadPending)
+		if len(w.unread) > graphquery.MaxUnobserved {
+			return resourcev2.NewError("RESOURCE_LIMIT", "Graph coverage limit reached.")
+		}
+		return nil
+	}
 	if _, exists := w.targets[key]; !exists && len(w.targets) >= maxGraphPopulations {
 		return resourcev2.NewError("RESOURCE_LIMIT", "Graph population limit reached.")
 	}
 	w.targets[key] = target
-	w.covers[key] = liveCover{typ: typ, all: len(scope) == 0, scope: access.ScopeKey(scope)}
 	if holder {
 		w.holders[key] = true
 	}
@@ -692,14 +696,10 @@ func (w *liveWalk) acquire(ctx context.Context) error {
 	sort.Strings(keys)
 	w.order = keys
 	for _, key := range keys {
-		if w.interests[key] != nil || w.unreadKeys[key] {
+		if _, unread := w.unreadKeys[key]; w.interests[key] != nil || unread {
 			continue
 		}
 		target := w.targets[key]
-		if w.operation == graphquery.OperationFind && !w.listable(target) {
-			w.notRead(key, graphquery.UnreadPending)
-			continue
-		}
 		interest, err := w.openPopulation(ctx, target, "ifSupported")
 		if err != nil {
 			if interest == nil {
@@ -708,7 +708,7 @@ func (w *liveWalk) acquire(ctx context.Context) error {
 			refused := w.refusing(ctx, key, interest, err)
 			w.live.ctrl.sources.releaseInterest(interest)
 			if refused {
-				w.notRead(key, graphquery.UnreadRefused)
+				w.notRead(key, w.targets[key], graphquery.UnreadRefused)
 				continue
 			}
 			return err
@@ -747,7 +747,10 @@ func (w *liveWalk) needsBody(header *sourceMemberHeader) bool {
 // it does not follow are not read, so that they are not counted toward the limit of a member.
 func (w *liveWalk) following(typ string) (graphextract.Reader, bool) {
 	reader, reads := w.readers[typ]
-	if !reads || len(w.request.Relationships) == 0 {
+	// A counted walk charges every admitted directed interval of a demanded member,
+	// including relationships rejected by the result filter. Expansion still asks
+	// only for the populations that can supply a requested relationship.
+	if !reads || len(w.request.Relationships) == 0 || w.request.Counts || w.operation == graphquery.OperationLinked || w.operation == graphquery.OperationDependents {
 		return reader, reads
 	}
 	if followed, made := w.followed[typ]; made {
@@ -809,15 +812,15 @@ func (w *liveWalk) extractedInverse(sourceType string, declaration resourcev2.Re
 	})
 }
 
-func (w *liveWalk) notRead(key string, reason graphquery.UnreadReason) {
-	typ := w.covers[key].typ
+func (w *liveWalk) notRead(key string, target resourcev2.ReadTarget, reason graphquery.UnreadReason) {
+	typ := target.Type
 	if w.unread[typ] != graphquery.UnreadRefused {
 		w.unread[typ] = reason
 	}
 	if w.unreadKeys == nil {
-		w.unreadKeys = make(map[string]bool)
+		w.unreadKeys = make(map[string]resourcev2.ReadTarget)
 	}
-	w.unreadKeys[key] = true
+	w.unreadKeys[key] = target
 	if interest := w.interests[key]; interest != nil {
 		w.live.ctrl.sources.releaseInterest(interest)
 		delete(w.interests, key)
@@ -886,7 +889,7 @@ func (w *liveWalk) project(ctx context.Context) error {
 		if err != nil && w.refusing(ctx, key, interest, err) {
 			// The population ended with its session: it is not one the walk reads, and it is not one that the walk's currency is held to.
 			population.release()
-			w.notRead(key, graphquery.UnreadRefused)
+			w.notRead(key, w.targets[key], graphquery.UnreadRefused)
 			continue
 		}
 		w.populations = append(w.populations, population)
@@ -913,7 +916,15 @@ func (w *liveWalk) admitHeader(ctx context.Context, header *sourceMemberHeader) 
 	if w.observed[ref] == header || w.operation != graphquery.OperationLinked && ref == refOf(w.root.Address) {
 		return true
 	}
-	return w.request.Admit(ctx, header.reference) == nil
+	if w.request.Admit(ctx, header.reference) == nil {
+		return true
+	}
+	if w.contributors[ref] {
+		// The member might have been known by name only on the preceding round.
+		// It must not silently become an unresolved but still counted reference.
+		w.contributionErr = liveGrantChanged()
+	}
+	return false
 }
 
 // projectMembers reads the members of complete populations, whether held open for a walk or listed once for a deletion review.
@@ -1101,19 +1112,29 @@ func (w *liveWalk) list(member sourceMember) error {
 // cover says to the index of selectors which scopes of each type the populations of the walk list whole.
 func (w *liveWalk) cover() {
 	covered := make(map[string]*graphextract.Coverage)
-	for key, cover := range w.covers {
-		if w.interests[key] == nil {
+	// Several selector scopes can name the same underlying source. Use the listing's
+	// constraints, not the last selector that asked for it. A partially queryable
+	// identity can still span several complete candidate scopes in one listing.
+	for key := range w.interests {
+		target := w.targets[key]
+		if !w.candidates[target.Type] {
 			continue
 		}
-		held := covered[cover.typ]
+		held := covered[target.Type]
 		if held == nil {
 			held = &graphextract.Coverage{All: false, Scopes: nil}
-			covered[cover.typ] = held
+			covered[target.Type] = held
 		}
-		if cover.all {
+		if !slices.ContainsFunc(target.Scope, func(c resourcev2.ScopeConstraint) bool { return c.Match != resourcev2.ScopeAny }) {
 			held.All = true
-		} else {
-			held.Scopes = append(held.Scopes, cover.scope)
+		}
+	}
+	if len(covered) == 0 {
+		return
+	}
+	for ref := range w.observed {
+		if held := covered[ref.Type]; held != nil && !held.All {
+			held.Scopes = append(held.Scopes, ref.Scope)
 		}
 	}
 	for typ, held := range covered {
@@ -1149,7 +1170,7 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 	}
 	read := graphextract.Member{Holder: holder, Provider: header.reference.Address.Provider, Body: nil, Links: nil, Keep: nil, Admit: nil}
 	if w.request.Admit != nil {
-		read.Admit = func(target graphhistory.Ref) bool { return w.visible(ctx, target) }
+		read.Admit = func(target graphhistory.Ref) bool { return w.admittedName(ctx, target) }
 	}
 	if linked {
 		read.Links = member.facts.Links()
@@ -1178,6 +1199,7 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 		}
 		result := reader.ReadDoc(liveEnvironment, read, &w.doc, w.index, limit)
 		if result.Cut > 0 && !w.cut {
+			w.contributes(ref)
 			w.cutAt(typ, "edge limit", nil)
 		}
 		// An edge to a type that the connection has no authority for names a resource that nothing can name.
@@ -1233,6 +1255,9 @@ func (w *liveWalk) wantCandidates(reader graphextract.Reader, sweeps uint8) {
 
 // current refuses a walk whose catalog, authorities, populations or declarations changed while it read: what it found was found for a catalog that is not the plugin's now.
 func (w *liveWalk) current(ctx context.Context) error {
+	if w.contributionErr != nil {
+		return w.contributionErr
+	}
 	ctrl := w.live.ctrl
 	ctx = context.WithValue(ctx, sourceEpochKey{}, w.admission.epoch)
 	admission, catalog, err := ctrl.routeCatalog(ctx, w.pluginID, w.route)
@@ -1300,8 +1325,8 @@ func (w *liveWalk) current(ctx context.Context) error {
 // admitUnread asks again for the types the plugin refused to list. They are named in the answer, so the caller must still be allowed to read them when the answer is made, and they are
 // not among the populations that are checked as the walk reads.
 func (w *liveWalk) admitUnread(ctx context.Context) error {
-	for key := range w.unreadKeys {
-		if _, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, w.targets[key])); err != nil {
+	for _, target := range w.unreadKeys {
+		if _, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, target)); err != nil {
 			return err
 		}
 	}
@@ -1377,6 +1402,15 @@ func (w *liveWalk) run(ctx context.Context) (graphquery.LiveNeighbourhood, error
 	if w.request.Counts || len(w.request.Attributes) > 0 {
 		if err = w.addTarget(ctx, root.ref.Type, root.address.Scope, false); err != nil {
 			return graphquery.LiveNeighbourhood{}, err
+		}
+		if err = w.load(ctx); err != nil {
+			return graphquery.LiveNeighbourhood{}, err
+		}
+		if w.observed[root.ref] == nil {
+			return graphquery.LiveNeighbourhood{}, liveNotFound()
+		}
+		if !w.present(w.root) {
+			return graphquery.LiveNeighbourhood{}, resourcev2.NewError("RESET_REQUIRED", "Graph root incarnation retired.")
 		}
 	}
 	fronts := [...]struct {

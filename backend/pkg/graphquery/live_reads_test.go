@@ -82,6 +82,7 @@ func TestLiveFindCountsKeepRefusalsAndNeverCountANarrowPopulation(t *testing.T) 
 	f.unobserved = []access.Unobserved{{Type: "refused", Reason: access.Refused}, {Type: "pending", Reason: access.Pending}}
 	live := &liveFinder{}
 	f.withLive(live, nil)
+	f.hub.wholePopulation = func(context.Context, string, access.Location) bool { return false }
 	query := FindRequest{Target: f.connection(), Count: &FindCount{Types: []string{"workers", "refused", "pending"}}}
 	out, err := f.hub.Find(f.ctx, f.principal, query)
 	require.NoError(t, err)

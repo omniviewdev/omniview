@@ -52,12 +52,12 @@ func (w *liveWalk) needFacts(ctx context.Context, ref graphhistory.Ref) error {
 	if w.observed[ref] != nil || w.whole[ref.Type] {
 		return nil
 	}
-	for _, cover := range w.covers {
-		if cover.typ == ref.Type && (cover.all || cover.scope == ref.Scope) {
-			return nil
-		}
-	}
 	if node, ok := w.nodeOf(ref); ok {
+		for _, target := range w.targets {
+			if target.Type == ref.Type && addressWithinScope(node.address, target.Scope) {
+				return nil
+			}
+		}
 		return w.addTarget(ctx, ref.Type, node.address.Scope, true)
 	}
 	return nil
@@ -98,22 +98,43 @@ type liveCountWork struct {
 // Charge visible directed steps before testing their relationship, far type or first visit.
 // The last step itself is allowed: only more work makes the total a lower bound.
 func (work *liveCountWork) scan(ctx context.Context, w *liveWalk, root graphhistory.Ref, sign int, relations []string) []liveStep {
-	steps := w.graph.steps(root, sign, nil)
-	kept := steps[:0]
-	for _, step := range steps {
-		if !w.visible(ctx, step.far) {
-			continue
-		}
-		if work.steps == graphhistory.MaxCountScan {
-			work.cut = true
-			break
-		}
-		work.steps++
-		if len(relations) == 0 || slices.Contains(relations, step.edge.relationship) {
-			kept = append(kept, step)
-		}
+	if work.cut || ctx.Err() != nil {
+		return nil
 	}
-	return kept
+	remaining := graphhistory.MaxCountScan - work.steps
+	var steps []liveStep
+	w.graph.visitSteps(root, sign, func(step liveStep) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		if w.admittedName(ctx, step.far) {
+			if remaining == 0 {
+				w.contributes(step.far)
+				work.cut = true
+				return false
+			}
+			steps = append(steps, step)
+		}
+		return true
+	})
+	if ctx.Err() != nil || len(steps) == 0 {
+		return nil
+	}
+	// The lower bound must be the same prefix of walk order as the recorded arm,
+	// independent of the order in which the sources supplied their members.
+	orderLiveSteps(steps)
+	if len(steps) > remaining {
+		w.contributes(steps[remaining].far)
+		steps, work.cut = steps[:remaining], true
+	}
+	work.steps += len(steps)
+	for _, step := range steps {
+		w.contributes(step.far)
+	}
+	if len(relations) != 0 {
+		steps = slices.DeleteFunc(steps, func(step liveStep) bool { return !slices.Contains(relations, step.edge.relationship) })
+	}
+	return steps
 }
 
 func (work *liveCountWork) reach(ref graphhistory.Ref, count, bound int) bool {
@@ -134,6 +155,12 @@ func (work *liveCountWork) reach(ref graphhistory.Ref, count, bound int) bool {
 // limit never decide the total. A bound is hit only on the first additional visible neighbour.
 func (w *liveWalk) eachNeighbour(ctx context.Context, root graphhistory.Ref, bound int, work *liveCountWork, take func(liveStep, int) error) (graphquery.Count, error) {
 	var count graphquery.Count
+	// A found slot after the last available step is unstarted, even if its
+	// root would prove isolated. A missing slot still says nothing.
+	if work.cut || work.steps == graphhistory.MaxCountScan {
+		work.cut, count.AtLeast = true, true
+		return count, ctx.Err()
+	}
 	seen := make(map[graphhistory.Ref]bool)
 	for _, sign := range [...]int{1, -1} {
 		for _, step := range work.scan(ctx, w, root, sign, w.request.Relationships) {
@@ -155,7 +182,7 @@ func (w *liveWalk) eachNeighbour(ctx context.Context, root graphhistory.Ref, bou
 		}
 	}
 	count.AtLeast = work.cut || w.cut || len(w.unread) > 0
-	return count, nil
+	return count, ctx.Err()
 }
 
 func (w *liveWalk) firstHop(ctx context.Context, root graphhistory.Ref) (*graphquery.Counts, error) {
@@ -279,7 +306,9 @@ func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.Resource
 	work := liveCountWork{reached: make(map[graphhistory.Ref]bool, len(roots)), steps: 0, cut: false}
 	for i := range roots {
 		if w.present(roots[i]) {
-			work.reached[refOf(roots[i].Address)] = true
+			ref := refOf(roots[i].Address)
+			work.reached[ref] = true
+			w.contributes(ref)
 		}
 	}
 	before := len(w.targets)
@@ -323,7 +352,10 @@ func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.Resource
 	if err := w.nameLinked(&out, listed); err != nil {
 		return graphquery.Linked{}, err
 	}
-	return out, w.current(ctx)
+	if err := w.finish(ctx); err != nil {
+		return graphquery.Linked{}, err
+	}
+	return out, nil
 }
 
 // Charge the encoded page and one root at a time. A batch can hold 5,000 projected nodes;

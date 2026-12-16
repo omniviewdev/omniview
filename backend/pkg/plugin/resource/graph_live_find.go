@@ -40,9 +40,6 @@ func (w *liveWalk) descriptor(typ string) *resourcev2.ResourceType {
 }
 
 func liveIdentity(descriptor *resourcev2.ResourceType, scope []resourcev2.ScopeEntry) bool {
-	if descriptor == nil || descriptor.DefaultRepresentation == "" {
-		return false
-	}
 	// A scope names one exact identity tuple. A partial tuple would list several scopes even
 	// if each named dimension were queryable.
 	if len(scope) != 0 && len(scope) != len(descriptor.IdentityDimensions) {
@@ -70,6 +67,9 @@ func liveNativeScope(descriptor *resourcev2.ResourceType, scope []resourcev2.Sco
 // A default representation is not a listing capability. A name search can span a catalog that
 // contains types available solely by individual reads; those cannot abort the other listings.
 func (w *liveWalk) listable(target resourcev2.ReadTarget) bool {
+	if target.Representation == "" {
+		return false
+	}
 	if _, err := resourcev2.AdmitCatalogOperation(w.catalog, target); err == nil {
 		return true
 	}
@@ -145,7 +145,7 @@ func (w *liveWalk) find(ctx context.Context, query *graphquery.FindRequest) (gra
 		})
 		if readErr != nil {
 			if w.refusing(ctx, key, interest, readErr) {
-				w.notRead(key, graphquery.UnreadRefused)
+				w.notRead(key, w.targets[key], graphquery.UnreadRefused)
 				continue
 			}
 			return graphquery.Matches{}, readErr
@@ -202,6 +202,11 @@ func liveLabelsMatch(policy *ingestType, labels, asked map[string]string) bool {
 
 func (s *livePageSelection) answer(ctx context.Context, w *liveWalk) (graphquery.Matches, error) {
 	var out graphquery.Matches
+	// The extra match determines whether a continuation is offered.
+	for _, match := range s.matches {
+		w.observed[match.ref] = match.member.header
+		w.contributes(match.ref)
+	}
 	if len(s.matches) > s.query.Limit {
 		s.matches = s.matches[:s.query.Limit]
 		out.Next = livePosition(s.matches[len(s.matches)-1].ref)
@@ -209,8 +214,6 @@ func (s *livePageSelection) answer(ctx context.Context, w *liveWalk) (graphquery
 	}
 	out.Matches = make([]graphquery.Match, 0, len(s.matches))
 	for _, match := range s.matches {
-		header := match.member.header
-		w.observed[match.ref] = header
 		if w.facts != nil {
 			w.facts[match.ref] = match.member.facts
 		}
@@ -226,7 +229,7 @@ func (s *livePageSelection) answer(ctx context.Context, w *liveWalk) (graphquery
 		out.Matches = append(out.Matches, row)
 	}
 	out.Coverage.Unread = w.gaps()
-	return liveDelivery(out, w.current(ctx))
+	return liveDelivery(out, w.finish(ctx))
 }
 
 func (w *liveWalk) countTypes(ctx context.Context, types []string, scope []resourcev2.ScopeEntry) (graphquery.Matches, error) {
@@ -247,7 +250,7 @@ func (w *liveWalk) countTypes(ctx context.Context, types []string, scope []resou
 			row.Reason = graphquery.CountNeverRecorded
 			continue
 		}
-		if !liveIdentity(descriptor, scope) {
+		if descriptor.DefaultRepresentation == "" || !liveIdentity(descriptor, scope) {
 			row.Reason = graphquery.CountPending
 			continue
 		}
