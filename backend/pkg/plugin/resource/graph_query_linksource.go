@@ -1,0 +1,109 @@
+package resource
+
+import (
+	"context"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// graphLinkSource is what the hub joins the live ends of keys through, from what the host holds: the live key index that the ingest fills, the rules that the host derived from the catalogs it
+// admitted, the policy that says which kinds are stored as a hash, and the binding of each route, which names the resources of a connection. It holds nothing of its own and answers for every
+// connection that is open, whoever asks: what a caller may read is the hub's to decide, from the reach of the call, and the hub is the one reader of it. It is never a service of a window.
+type graphLinkSource struct{ ingest *GraphIngest }
+
+var _ graphquery.LinkSource = graphLinkSource{ingest: nil}
+
+func newGraphLinkSource(ingest *GraphIngest) graphquery.LinkSource {
+	return graphLinkSource{ingest: ingest}
+}
+
+func (s graphLinkSource) index() *links.Index { return s.ingest.linkIndex.index.Load() }
+
+// Keys is [links.Reader.Keys]: the keys a resource carries, as the index holds them.
+func (s graphLinkSource) Keys(resource links.Resource, into []links.Key) ([]links.Key, bool) {
+	if index := s.index(); index != nil {
+		return index.Keys(resource, into)
+	}
+	return into, false
+}
+
+// Lookup is [links.Reader.Lookup]: the resources of every open connection that carry a key.
+func (s graphLinkSource) Lookup(digest links.Digest, into []links.Hit) []links.Hit {
+	if index := s.index(); index != nil {
+		return index.Lookup(digest, into)
+	}
+	return into
+}
+
+// States is [links.Reader.States]: what the index knows of each type that bears keys.
+func (s graphLinkSource) States(into []links.TypeState) []links.TypeState {
+	if index := s.index(); index != nil {
+		return index.States(into)
+	}
+	return into
+}
+
+// Rules lists the rules that join keys that the host derived from the catalogs it admitted.
+func (s graphLinkSource) Rules() []graphhistory.KeyLinkRule {
+	if s.ingest.ruleSet == nil {
+		return nil
+	}
+	return s.ingest.ruleSet.rules()
+}
+
+// Sensitive says whether the host stores the values of a kind as a keyed hash: the table of core kinds says so, or the host's own list does. A kind that a plugin adds is sensitive only when the
+// host lists it, which is the one way a plugin's kind becomes one.
+func (s graphLinkSource) Sensitive(kind string) bool {
+	policy := s.ingest.keyPolicy()
+	if core, known := link.Core().Lookup(kind); known {
+		return policy.sensitive(core)
+	}
+	return policy != nil && policy.listed != nil && policy.listed(kind)
+}
+
+// LiveScopes never promotes a missing recording to a live population. Only a current keys-only source can supply one.
+func (s graphLinkSource) LiveScopes(plugin, connection, typ string) ([]string, bool) {
+	held := s.ingest.connection(plugin, connection)
+	if held == nil || held.planOutdated() {
+		return nil, false
+	}
+	held.mu.Lock()
+	source := held.sources[typ]
+	held.mu.Unlock()
+	if source == nil || !source.typ.keysOnly || !source.alive() || source.ctx.Err() != nil || source.refused.Load() {
+		return nil, false
+	}
+	source.watching.Lock()
+	defer source.watching.Unlock()
+	if !source.observed.following {
+		return nil, true
+	}
+	return source.observed.units, true
+}
+
+// Binding names what the resources of a type of a connection are addressed by: the provider of the route and the authority its binding gives the type. It asks the plugin for the binding
+// only when the host does not hold it already, as the host's own reads do.
+func (s graphLinkSource) Binding(ctx context.Context, plugin, connection, typ string) (string, string, bool) {
+	if s.ingest == nil || s.ingest.ctrl == nil || s.ingest.connection(plugin, connection) == nil {
+		return "", "", false
+	}
+	binding, err := s.ingest.ctrl.bindingOf(ctx, plugin, resourcev2.AccessRoute{Connection: connection})
+	if err != nil {
+		return "", "", false
+	}
+	bound, bindable := binding.types[typ]
+	if !bindable {
+		return "", "", false
+	}
+	return binding.provider, bound.authority, true
+}
+
+// Indexing says what the index knows of the keys of one connection, and, when a person reads, asks for the polled types of it that are older than the bound to be listed again (see
+// [GraphIngest.LinkIndexing]). The ingest checks no reach of its own: the hub asks for the connections the caller may read.
+func (s graphLinkSource) Indexing(plugin, connection string, person bool) graphquery.LinkIndexing {
+	return graphquery.LinkIndexing{Types: s.ingest.linkTypes(plugin, connection, person), Left: nil}
+}

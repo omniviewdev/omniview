@@ -1,0 +1,147 @@
+{
+  "coverage": {
+    "beforeHistoryStart": false,
+    "historyStart": "1700000000000002",
+    "linksUnwatched": true,
+    "partial": false,
+    "skipped": [],
+    "unobserved": [],
+    "unobservedTotal": 0
+  },
+  "edges": [
+    {
+      "from": "",
+      "label": "",
+      "origin": "keys",
+      "sense": "forward",
+      "source": 0,
+      "target": 1,
+      "to": "",
+      "type": "exposes",
+      "via": {
+        "kind": "acme.host",
+        "rule": "exposes a host",
+        "strength": "weak",
+        "value": ""
+      }
+    },
+    {
+      "from": "",
+      "label": "",
+      "origin": "keys",
+      "sense": "forward",
+      "source": 0,
+      "target": 2,
+      "to": "",
+      "type": "uses",
+      "via": {
+        "kind": "acme.serial",
+        "rule": "uses a serial",
+        "strength": "strong",
+        "value": ""
+      }
+    },
+    {
+      "from": "",
+      "label": "",
+      "origin": "keys",
+      "sense": "symmetric",
+      "source": 0,
+      "target": 3,
+      "to": "",
+      "type": "uses",
+      "via": {
+        "kind": "acme.serial",
+        "rule": "uses a serial",
+        "strength": "strong",
+        "value": ""
+      }
+    }
+  ],
+  "next": "",
+  "nodes": [
+    {
+      "depth": 0,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"acme\",\"authority:c-acme-env\",\"gadgets\",[],\"gadget-1\"]",
+        "pluginID": "acme",
+        "reference": {
+          "address": {
+            "authority": "authority:c-acme-env",
+            "id": "gadget-1",
+            "provider": "acme",
+            "scope": [],
+            "type": "gadgets"
+          }
+        },
+        "route": {
+          "connection": "c-acme-env"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "depth": 1,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"initech\",\"authority:c-initech-env\",\"records\",[],\"app\"]",
+        "pluginID": "initech",
+        "reference": {
+          "address": {
+            "authority": "authority:c-initech-env",
+            "id": "app",
+            "provider": "initech",
+            "scope": [],
+            "type": "records"
+          }
+        },
+        "route": {
+          "connection": "c-initech-env"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "depth": 1,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"globex\",\"authority:c-globex-env\",\"widgets\",[],\"far-widget\"]",
+        "pluginID": "globex",
+        "reference": {
+          "address": {
+            "authority": "authority:c-globex-env",
+            "id": "far-widget",
+            "provider": "globex",
+            "scope": [],
+            "type": "widgets"
+          }
+        },
+        "route": {
+          "connection": "c-globex-env"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "depth": 1,
+      "resource": {
+        "addressKey": "",
+        "pluginID": "globex",
+        "route": {
+          "connection": ""
+        }
+      },
+      "state": "live",
+      "stub": {
+        "plugin": "globex",
+        "type": "widgets"
+      },
+      "unresolved": false
+    }
+  ],
+  "truncation": {
+    "causes": [],
+    "truncated": false
+  }
+}

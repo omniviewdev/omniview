@@ -62,8 +62,8 @@ function readsAs(value: unknown, required: readonly string[], optional: readonly
 const resourceKeys = keysOf<GraphHistoryResource>('pluginID', 'route', 'reference', 'addressKey');
 const populationKeys = keysOf<GraphHistoryPopulation>('type', 'scope');
 const coverageKeys = keysOf<GraphHistoryCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart', 'skipped');
-// A neighbourhood says which types it did not read; every other answer, and a neighbourhood with none, leaves the key out.
-const coverageOptional = keysOf<GraphHistoryCoverage>('unread');
+// A neighbourhood can also report unread types and the coverage of its links.
+const coverageOptional = keysOf<GraphHistoryCoverage>('unread', 'indexing', 'indexingTotal', 'linksUnwatched', 'keysLeft', 'dangling', 'left');
 
 function readsAsCoverage(coverage: unknown): void {
   readsAs(coverage, coverageKeys, coverageOptional);
@@ -83,6 +83,27 @@ describe('what a window is sent', () => {
     }
     for (const edge of answer.edges as unknown[]) {
       readsAs(edge, keysOf<GraphHistoryEdge>('source', 'target', 'type', 'label', 'from', 'to'), keysOf<GraphHistoryEdge>('sense', 'origin', 'via'));
+    }
+  });
+
+  it('reads the neighbourhood that follows links as the hand-written type', () => {
+    const answer = golden('neighbourhoodLinks.json');
+    readsAs(answer, keysOf<GraphHistoryNeighbourhood>('nodes', 'edges', 'coverage', 'truncation'), keysOf<GraphHistoryNeighbourhood>('linkCuts', 'settled'), ['next']);
+    readsAsCoverage(answer.coverage);
+    expect(answer.coverage).toMatchObject({ linksUnwatched: true });
+    const nodes = answer.nodes as Array<{ resource: unknown; stub?: unknown }>;
+    for (const node of nodes) {
+      readsAs(node, keysOf<GraphHistoryNode>('resource', 'depth', 'state', 'unresolved'), keysOf<GraphHistoryNode>('stub'));
+    }
+    const stubs = nodes.filter((node) => node.stub !== undefined);
+    expect(stubs, 'a link to what the caller may not read is a stub').toHaveLength(1);
+    readsAs(stubs[0].stub, keysOf<NonNullable<GraphHistoryNode['stub']>>('plugin', 'type'));
+    expect(JSON.stringify(stubs[0]), 'a stub names the plugin and the type and no resource').not.toContain('reference');
+    const edges = answer.edges as Array<{ origin: string; via?: unknown }>;
+    for (const edge of edges) {
+      readsAs(edge, keysOf<GraphHistoryEdge>('source', 'target', 'type', 'label', 'from', 'to'), keysOf<GraphHistoryEdge>('sense', 'origin', 'via', 'conflict'));
+      expect(edge.origin).toBe('keys');
+      readsAs(edge.via, keysOf<NonNullable<GraphHistoryEdge['via']>>('kind', 'value', 'rule', 'strength'), keysOf<NonNullable<GraphHistoryEdge['via']>>('with'));
     }
   });
 

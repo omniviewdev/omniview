@@ -29,15 +29,17 @@ func (c *call) coverageOf(in graphhistory.Coverage) (Coverage, error) {
 	return Coverage{
 		Partial: in.Partial, Unobserved: unobserved, UnobservedTotal: in.UnobservedTotal,
 		HistoryStart: Instant(in.HistoryStart), BeforeHistoryStart: in.BeforeHistoryStart, Skipped: c.skipped(),
+		Unread: nil, Indexing: nil, IndexingTotal: 0, LinksUnwatched: false, KeysLeft: nil, Dangling: nil, Left: nil,
 	}, nil
 }
 
-// skipped lists the connections the call reached for and did not read, each with why, in the order the call named them. A connection that reads is not one of them.
+// skipped lists the connections the call reached for and did not read, each with why, in the order the call named them. A connection that reads is not one of them, and neither is one
+// that a read that follows links added to reach the far ends of its links: the call did not ask for it, and the coverage of the links says what is known of it.
 func (c *call) skipped() []Skipped {
 	connections := c.reach.Connections()
 	skipped := []Skipped{}
 	for i := range connections {
-		if connection := &connections[i]; connection.Reason != access.Reads {
+		if connection := &connections[i]; connection.Reason != access.Reads && !c.link.linkedOnly(connection.Key) {
 			skipped = append(skipped, Skipped{Plugin: connection.Plugin, Connection: connection.Connection, Reason: SkipReason(connection.Reason)})
 		}
 	}

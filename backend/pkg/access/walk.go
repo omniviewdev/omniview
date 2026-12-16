@@ -120,12 +120,14 @@ type walk struct {
 	environments map[graphhistory.Environment]struct{}
 	// capped is set by the first connection that would pass a bound: no connection after it is read.
 	capped bool
+	// stalled keeps a short local deadline from prompting a second probe in this walk.
+	stalled map[Key]bool
 }
 
 func newWalk(policy *Policy, expected int) walk {
 	w := walk{
 		policy: policy, retryAt: time.Time{}, expected: 0, connections: make([]Connection, 0, expected), readers: nil, connected: 0, allow: nil,
-		environments: nil, capped: false,
+		environments: nil, capped: false, stalled: nil,
 	}
 	if expected > 1 {
 		w.environments = make(map[graphhistory.Environment]struct{}, min(expected, MaxConnections))
@@ -224,33 +226,52 @@ func (w *walk) observe(ctx context.Context, key Key) (Observation, error) {
 	if key == HostKey() {
 		return w.observeHost(ctx)
 	}
+	var observation Observation
+	var err error
+	if !w.probe(ctx, key, func(part context.Context) {
+		observation, err = w.policy.sources.Observe(part, key.Plugin, key.Connection)
+	}) {
+		return Observation{}, context.DeadlineExceeded
+	}
+	return observation, err
+}
+
+// probe gives every operation that may need the catalog the same deadline and backoff as observation.
+func (w *walk) probe(ctx context.Context, key Key, run func(context.Context)) bool {
+	if ctx.Err() != nil || w.stalled[key] {
+		return false
+	}
+	if key == HostKey() {
+		run(ctx)
+		return ctx.Err() == nil
+	}
 	p := w.policy
 	p.mu.Lock()
 	retry := p.slow[key]
 	p.mu.Unlock()
 	if !retry.at.IsZero() && time.Now().Before(retry.at) {
-		w.retry(retry.at)
-		return Observation{}, context.DeadlineExceeded
+		w.stall(key, retry.at)
+		return false
 	}
-	wait := min(time.Second, observationBudget/time.Duration(w.expected))
+	wait := min(time.Second, observationBudget/time.Duration(max(1, w.expected)))
 	if deadline, ok := ctx.Deadline(); ok {
 		wait = min(wait, time.Until(deadline)/deadlineDivisor)
 	}
 	part, cancel := context.WithTimeout(ctx, wait)
-	observation, err := p.sources.Observe(part, key.Plugin, key.Connection)
+	run(part)
 	ended := part.Err()
 	cancel()
-	if parentErr := ctx.Err(); parentErr != nil {
-		return Observation{}, parentErr
+	if ctx.Err() != nil {
+		return false
 	}
 	if errors.Is(ended, context.DeadlineExceeded) {
 		if wait == time.Second {
-			w.retry(p.backoff(key, retry))
+			w.stall(key, p.backoff(key, retry))
 		} else {
 			// A short caller deadline or a small share of a wide walk's budget is local to this walk.
-			w.retry(time.Now().Add(time.Second))
+			w.stall(key, time.Now().Add(time.Second))
 		}
-		return Observation{}, ended
+		return false
 	}
 	if !retry.at.IsZero() {
 		p.mu.Lock()
@@ -259,7 +280,7 @@ func (w *walk) observe(ctx context.Context, key Key) (Observation, error) {
 		}
 		p.mu.Unlock()
 	}
-	return observation, err
+	return true
 }
 
 // observeHost asks what the host records of itself. The host that has no source of its own is not connected.
@@ -271,7 +292,11 @@ func (w *walk) observeHost(ctx context.Context) (Observation, error) {
 	return w.policy.host.ObserveHost(ctx)
 }
 
-func (w *walk) retry(at time.Time) {
+func (w *walk) stall(key Key, at time.Time) {
+	if w.stalled == nil {
+		w.stalled = make(map[Key]bool)
+	}
+	w.stalled[key] = true
 	if w.retryAt.IsZero() || at.Before(w.retryAt) {
 		w.retryAt = at
 	}

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -197,6 +198,9 @@ type graphKeyCatalog struct {
 	// mu guards the contributions and nothing else: it is a leaf lock, never held across the call into the sink.
 	mu            sync.Mutex
 	contributions map[ingestConnectionKey]keyContribution
+	// derived is the set of rules that the contributions make now, which the hub reads to join the keys of resources that are live only: it is made under mu whenever a contribution is
+	// given or taken back, and read without any lock.
+	derived atomic.Pointer[[]graphhistory.KeyLinkRule]
 
 	// sendMu orders the calls into the sink, so that the set that is in force is the one of the latest call. The call into the sink waits for a file, so it holds no lock but this one, which no
 	// other path takes.
@@ -207,14 +211,31 @@ type graphKeyCatalog struct {
 
 func newGraphKeyCatalog(sink graphhistory.Sink, log logging.Logger) *graphKeyCatalog {
 	return &graphKeyCatalog{
-		sink: sink, log: log, mu: sync.Mutex{}, contributions: make(map[ingestConnectionKey]keyContribution), sendMu: sync.Mutex{}, sent: nil, sentAny: false,
+		sink: sink, log: log, mu: sync.Mutex{}, contributions: make(map[ingestConnectionKey]keyContribution), derived: atomic.Pointer[[]graphhistory.KeyLinkRule]{}, sendMu: sync.Mutex{},
+		sent: nil, sentAny: false,
 	}
+}
+
+// rules lists the rules that the contributions make now, which are the rules that join keys that the host is joining with: the hub follows links by them. It is none until a catalog has
+// declared a key. The list must not be changed.
+func (k *graphKeyCatalog) rules() []graphhistory.KeyLinkRule {
+	if derived := k.derived.Load(); derived != nil {
+		return *derived
+	}
+	return nil
+}
+
+// derive makes the rules the contributions make now. It is called with mu held.
+func (k *graphKeyCatalog) derive() {
+	rules, _ := keyRulesOf(k.sortedLocked())
+	k.derived.Store(&rules)
 }
 
 // set takes what the catalog of a connection declares of keys, in place of what it declared before. A catalog that declares none gives none.
 func (k *graphKeyCatalog) set(key ingestConnectionKey, contribution *keyContribution) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	defer k.derive()
 	if contribution == nil {
 		delete(k.contributions, key)
 		return
@@ -227,12 +248,18 @@ func (k *graphKeyCatalog) drop(key ingestConnectionKey) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	delete(k.contributions, key)
+	k.derive()
 }
 
 // all lists the contributions in the order of the connections that gave them, so that the same set of catalogs makes the same rules.
 func (k *graphKeyCatalog) all() []keyContribution {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	return k.sortedLocked()
+}
+
+// sortedLocked is all, with mu held.
+func (k *graphKeyCatalog) sortedLocked() []keyContribution {
 	keys := slices.SortedFunc(maps.Keys(k.contributions), func(a, b ingestConnectionKey) int {
 		return cmp.Or(cmp.Compare(a.pluginID, b.pluginID), cmp.Compare(a.connection, b.connection))
 	})

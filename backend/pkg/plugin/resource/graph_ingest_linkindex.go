@@ -151,10 +151,32 @@ func (s *ingestSource) polledKeys() bool {
 	return s.typ.polled && s.keyFeed() != nil && s.alive()
 }
 
+// recordPoll backs off automatic relists independently for each failed type. An explicit refresh still uses the connection throttle.
+func (s *ingestSource) recordPoll(err error) {
+	if s.keyFeed() == nil {
+		return
+	}
+	now := s.conn.ingest.clock.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil {
+		s.pollRetry, s.pollDelay = time.Time{}, 0
+		return
+	}
+	s.pollDelay = min(links.MaxAge, max(links.RefreshInterval, s.pollDelay+s.pollDelay))
+	s.pollRetry = now.Add(s.pollDelay)
+}
+
 // keysStale says that a read of a person should ask for the type to be listed again, from what the index knows of it. A source the index has not heard of, or no index at all, says
 // nothing of the age of the list.
 func (g *GraphIngest) keysStale(index *links.Index, source *ingestSource, now time.Time) bool {
 	if index == nil {
+		return false
+	}
+	source.mu.Lock()
+	retry := source.pollRetry
+	source.mu.Unlock()
+	if now.Before(retry) {
 		return false
 	}
 	state, known := index.State(source.conn.key.pluginID, source.conn.key.connection, source.typ.typ)
@@ -175,11 +197,20 @@ type GraphLinkIndexing struct {
 // [links.MaxAge] to be listed again, so that the answer is from the index as it is, with the time it is as of, and what the list changes when it lands is told by the change of the index
 // and not waited for. A read that is not a person's asks for nothing.
 func (g *GraphIngest) LinkIndexing(pluginID, connection string, person bool) GraphLinkIndexing {
-	var none GraphLinkIndexing
+	var result GraphLinkIndexing
+	result.Types = g.linkTypes(pluginID, connection, person)
+	if result.Types != nil {
+		result.Left = g.KeyCoverage(pluginID, connection)
+	}
+	return result
+}
+
+// linkTypes is the part the hub can report without collecting totals over resources it may not read.
+func (g *GraphIngest) linkTypes(pluginID, connection string, person bool) []links.TypeState {
 	index := g.linkIndex.index.Load()
 	held := g.connection(pluginID, connection)
 	if held == nil || index == nil || !g.settings.Active() {
-		return none
+		return nil
 	}
 	sources := held.running()
 	types := make([]links.TypeState, 0, len(sources))
@@ -194,9 +225,8 @@ func (g *GraphIngest) LinkIndexing(pluginID, connection string, person bool) Gra
 		types = append(types, state)
 	}
 	slices.SortFunc(types, func(a, b links.TypeState) int { return cmp.Compare(a.Type, b.Type) })
-	indexing := GraphLinkIndexing{Types: types, Left: g.KeyCoverage(pluginID, connection)}
 	if person {
 		g.relistKeys(pluginID, connection, true)
 	}
-	return indexing
+	return types
 }

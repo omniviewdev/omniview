@@ -315,12 +315,47 @@ and holds names for the palette, and no key.
 - **Reach is the hub's.** The index answers a lookup with the resources of every connection that is open. It is read through `links.Reader` by the hub, which applies the reach of the call (PR 7); no service that a window calls holds it,
   and a test names the files that may import it. `RefreshLinks` answers whether it asked, joined, was refused (with when it may come again) or had nothing to ask, and nothing of what the index holds.
 
+## The hub joins the live ends of keys and tells what lies beyond the reach by a stub: decided (G5b)
+
+The history joins the keys of what it records. A resource that is live only (recording is off for its connection, or its type is not recorded) has its keys in the host's live key index, which holds digests and no
+value. The hub (`backend/pkg/graphquery/links*.go`) makes the links of a pair that has such an end, and nothing else; these are its rules, each of which was a review finding in this phase.
+
+- **Where a pair is joined (G5b-1).** A pair of two recorded resources is the history's: the hub asks for it (`Links: true`) and makes none. A pair with an end that is live only is the hub's, from the index. A far end is
+  recorded when the caller's reach reads its connection, type and scope now, and a near node is recorded when the history returned it; a type that begins to be recorded moves its pairs to the history, and a read
+  holds the pair once. A read of another instant has no live end (the index holds what is now): its coverage lists the types it left out (`Coverage.Left`), by connection and type, for the connections the caller may read.
+- **Reach before everything.** What the caller may not read is not a link, a count, a cut, a mark that more exist, a place in an order or a slot of a cap: the hub sets it aside (the rules of the caller's kind must permit the
+  connection, and the host's admission of the resource must) before it orders, caps or counts. A hidden holder changes no answer of a caller that is told nothing of it; `TestAnAnswerIsTheSameWhetherOrNotAResourceItMayNotReadExists`
+  compares the answers byte for byte, for every kind of caller. The call's reach is widened to the connections that the caller may read that bear keys, and to the host's own source when the caller reads it, so
+  that the far end of a link of another plugin is a node when the caller may read it; only stalled added connections appear in `Skipped`, as not observed.
+- **Who follows links.** Only a window or the host follows links. An agent, automation or plugin gets its ordinary neighbourhood, without wider reach, stubs or link coverage.
+- **For the permissions phase: the window realm.** Plugin UI mounted in a host window arrives as that window; this PR's stubs and person-triggered relists are within that gap.
+- **Stubs (G5b-8).** The host or window can ask for `Stub{plugin, type}` with `WithStubs`: no name, address, value or count. `access.LinkWalk.ServedBy` names the plugin on a bounded walk; a stalled connection is skipped.
+  The host's own environment is no plugin's, so no stub of it is made. A stub is a leaf one step from its near node within the walk's depth, reads both ways, and counts against both `MaxBeyondLinks` and the node budget.
+- **Order and the cap.** Recorded holders come first. Live holders are ordered by connection, type, scope and name, byte for byte. Together they use one `MaxLinksPerReference` (8) per reference, shared value or pair rule;
+  matches for all primary values of a pair are united before the cap. The side of a reference that holds the value is not capped; the room of the answer bounds it. A live-only far end ends the walk.
+- **For the permissions phase: resource-level admission needs a seam member.** The host silently drops refused recorded holders; the history has already capped them, so fewer than eight may show despite more readable holders.
+- **For the permissions phase: per-reference resolution needs a seam member.** The host withholds recorded dangling and key fan-out totals for everyone: changing their presence on refusal would reveal it.
+- **One link for a pair of resources**, of the least kind, then the least second kind, then the least rule, across what the history and the hub made. An edge that a resource declared is not one of them.
+- **What is told of the value.** `Via.Value` is empty for a kind that the host stores as a hash, and for a link the hub made from the index, which holds a digest of a value. It is told when the near end is a node of a live walk,
+  which holds the keys it read. The value of a link that joins a recorded end to a live end is for a read that goes to the live end for it: `Explain`, which G4 builds (it is not on main yet).
+- **Dangling.** Only a live walk reports unresolved references. A holder the caller may not read resolves one only when stubs are told. Only the live join reports cuts, after admission.
+- **Coverage tells what was not read, for the caller's reach alone.** `Indexing` lists readable types that are cold, being listed, failed, or polled (with `listedAt` and `stale`); `Left` says what a read of another instant left out.
+  Plugin and connection together identify a source. Connection-wide `KeysLeft` and dropped counts are withheld because the index cannot attribute them to readable resources. `LinksUnwatched` says the answer uses live index links:
+  until PR 8 wires `Index.OnChange`, those links can open or close without a watch nudge. A person's read at now requests stale lists only for connections whose keys it used. Failed lists back off exponentially, up to five minutes.
+- **The lying history.** A link by a rule that is not in force, of a kind the rule does not join, stronger than its rule, reading another way, with a conflict where no holders are joined, with a second key where the rule has one, a
+  link when none was asked for, a far end outside the list, cuts and dangling counts of a rule that is not in force, and links beyond the reach that were not asked for or that no rule makes are the history's fault: the call fails with `INTERNAL` and
+  shows nothing of the answer.
+
+What is not here, and why. `Path`, `Linked`, `Explain` and `Diff` are not hub reads on main (G4 PRs 7, 9 and 14 have not merged), so the hub joins `Neighbourhood` alone; `Changes` and `Diff` with links, `StatementRequest.Links`, `Find` by identifier, the key
+kinds in `Catalog` and the watch registry's fifth input are PR 8. The evidence of a pair rule is the least shared value of each kind, which the index does not hold: the hub makes the pair link with no value, and the two cases of the
+SDK that name the values are pending a read that tells them.
+
 ## Not done in this change
 
 The seam carries no field for the direction of a catalog entry: the `inverse` column of the
 statement catalog facet is the provider's, and the store that replaces the file changes its source.
 
 Keys v3 (G5b) leaves three things to the phases that have their first use. `Beyond` is on a neighbourhood alone, and `Coverage.Dangling` is told by a neighbourhood that crosses links alone: the hub builds the
-stub and the dangling count of the reads it adds on those (`Linked`, `Explain`), and says what it does not tell for a path, the changes and a diff. The table of kinds, and so the kinds that a rule of holders
+stub and the dangling count of a neighbourhood (decided above), and those of the reads it adds on those (`Linked`, `Explain`, which are not on main) when they land, and says what it does not tell for a path, the changes and a diff. The table of kinds, and so the kinds that a rule of holders
 compares on, is the host's: the history is told them in `Agree`, and the host derives them from the SDK's table when it admits a catalog. The live ends, which no history holds, are joined by the hub from the live key
 index, never by the seam.

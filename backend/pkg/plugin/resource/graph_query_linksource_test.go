@@ -1,0 +1,59 @@
+package resource
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/links"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
+)
+
+// The hub joins the keys of resources that are live only by the rules the host derived from the catalogs it admitted: the set that is in force, and no other.
+func TestTheLinkSourceReadsTheRulesTheHostDerivedFromTheCatalogsItAdmitted(t *testing.T) {
+	catalog := newGraphKeyCatalog(newIngestSink(), logging.NewNop())
+	first, second := ingestConnectionKey{pluginID: "p1", connection: "conn-1"}, ingestConnectionKey{pluginID: "p2", connection: "conn-2"}
+	widgets := contributionOf(t, "p1", keysCatalog("p1", map[string][]link.KeyField{"widgets": {refers("uses", link.KindAWSVPCID)}}))
+	groups := contributionOf(t, "p2", keysCatalog("p2", map[string][]link.KeyField{"groups": {holds(link.KindAWSVPCID)}}))
+
+	assert.Empty(t, catalog.rules(), "no catalog declared a key: no rule joins one")
+
+	catalog.set(first, &widgets)
+	assert.Equal(t, []string{"uses " + link.KindAWSVPCID}, ruleNames(catalog.rules()))
+
+	catalog.set(second, &groups)
+	assert.Equal(t, []string{"uses " + link.KindAWSVPCID}, ruleNames(catalog.rules()), "a type that holds a kind makes no rule of its own")
+
+	catalog.drop(first)
+	assert.Empty(t, catalog.rules(), "a connection that is gone takes back what it declared")
+}
+
+func TestTheLinkSourceSaysWhichKindsAHostStoresAsAHash(t *testing.T) {
+	ingest := &GraphIngest{}
+	source := graphLinkSource{ingest: ingest}
+
+	assert.False(t, source.Sensitive(link.KindAWSARN), "no core kind is sensitive in this phase")
+	assert.False(t, source.Sensitive("acme.token"), "a kind that a plugin adds is sensitive only when the host lists it")
+
+	ingest.SetKeyPolicy(NewGraphKeyPolicy(nil, func(kind string) bool { return kind == "acme.token" }))
+	assert.True(t, source.Sensitive("acme.token"))
+	assert.False(t, source.Sensitive("acme.serial"))
+	assert.False(t, source.Sensitive(link.KindAWSARN))
+}
+
+func TestTheLinkSourceKnowsNothingOfAConnectionTheHostDoesNotHave(t *testing.T) {
+	source := graphLinkSource{ingest: &GraphIngest{}}
+
+	_, _, bound := source.Binding(context.Background(), "p1", "conn-1", "widgets")
+	assert.False(t, bound, "nothing can name the resources of a connection that is not open")
+	held := source.Indexing("p1", "conn-1", true)
+	assert.Empty(t, held.Types)
+	assert.Empty(t, held.Left)
+	keys, found := source.Keys(links.Resource{Plugin: "p1", Connection: "conn-1", Type: "widgets", Scope: "", Name: "w-1"}, nil)
+	require.False(t, found)
+	assert.Empty(t, keys)
+	assert.Empty(t, source.Rules())
+}

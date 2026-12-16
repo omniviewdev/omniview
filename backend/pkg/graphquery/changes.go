@@ -104,7 +104,7 @@ func (c *call) edgeChangeOf(ctx context.Context, change *graphhistory.LinkChange
 	var sense Sense
 	if keyed && change.Link.Via != nil {
 		sense, err = keyedLink(&change.Link)
-		origin, via = OriginKeys, &Via{Kind: change.Link.Via.Kind, Value: "", Rule: change.Link.Via.Rule, Strength: string(change.Link.Via.Strength)}
+		origin, via = OriginKeys, &Via{Kind: change.Link.Via.Kind, Value: "", Rule: change.Link.Via.Rule, Strength: string(change.Link.Via.Strength), With: nil}
 	} else {
 		sense, err = storedLink(&change.Link)
 	}

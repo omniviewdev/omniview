@@ -595,3 +595,13 @@ Every detail page has a Relationships section in its Overview, from the hub: `ui
 - **A failure** is the host's own sentence in the kit's `ErrorBody`, with a Retry unless asking again cannot change the answer (`INVALID_REQUEST`, `FORBIDDEN`, `UNAUTHORIZED`, `UNSUPPORTED`): no Retry is offered for those, no signal reads them again, and the signals that waited for the read that was refused are dropped. A Retry whose call ended with no answer is not left busy.
 - **Runtime types (additive).** `GraphHistoryEdge` gains the optional `sense`, `origin` and `via`; `GraphHistoryCoverage` gains the optional `unread` (`GraphHistoryUnread`); `GraphHistoryOrigin` gains `live`. The hub always sent them; the hand-written types did not name them. `graph-query-client.test.ts` reads the hub's golden answers against them.
 - **Not here.** Links across plugins, "Why linked" and stubs (G5b); navigation from a row (G9); the plugin's own Used by, Ingresses and Selected Pods cards stay (question O).
+
+## G5b PR 7: the hub follows links (additive)
+
+Nothing is removed. A neighbourhood follows the links that keys make when the host has a rule that joins keys (a plugin declares one), and no plugin declares one yet, so every answer on main is as it was.
+
+- **Request and answer.** `NeighbourhoodRequest.links` (`LinkMode`: `strong` when left out, `off`, `all`); `Node.stub`, `Edge.conflict`, `Via.with`, `Neighbourhood.linkCuts`, and the coverage members `indexing`, `indexingTotal`, `keysLeft`, `dangling` and `left`, each absent when it has nothing to say. The
+  runtime's hand-written types gain the same optional members (a changeset).
+- **Host.** `graphquery.Config.Links` (`LinkSource`, given by `graph_query_linksource.go`), `graphquery.WithPerson()` and `graphquery.WithStubs()` (set by `GraphQueryService.Neighbourhood` for the person's own window and for no other caller),
+  `LiveNeighbourhood.Keys`, and `access.Policy.ServedBy` (used by the hub for stubs and for nothing else). `links.Reader` is imported by the hub's `links*.go` files, which the import test lists.
+- **Test support.** `graphhistorytest.LinkCoverages` names `TestTheHubMakesTheLinksOfTheCasesOfTheSDK` for the hub half of the cases it runs; its constants `pendingHub` and `pendingChecks` are gone, and the two pair cases that name values say what they wait for.

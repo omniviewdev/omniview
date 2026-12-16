@@ -66,7 +66,7 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 		if sense == graphquery.SenseInverse {
 			source, target = target, source
 		}
-		edges = append(edges, graphquery.Edge{Source: source, Target: target, Type: held.relationship, Label: held.label, Sense: sense, Origin: "", Via: nil, From: "", To: ""})
+		edges = append(edges, graphquery.Edge{Source: source, Target: target, Type: held.relationship, Label: held.label, Sense: sense, Origin: "", Via: nil, Conflict: false, From: "", To: ""})
 	}
 	causes := walked.causes
 	if w.cut {
@@ -79,7 +79,14 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 	if err := w.current(ctx); err != nil {
 		return graphquery.LiveNeighbourhood{}, err
 	}
-	return graphquery.LiveNeighbourhood{Nodes: nodes, Edges: edges, Truncation: causes.truncation(), Unread: unread, ProviderOnly: w.providerOnly, Computed: w.computed}, nil
+	// The walk read the keys of the resources it read the edges of: the hub joins what it found with what the live index holds, and says the value of a key from them.
+	var keys []graphquery.LiveKeys
+	for position, ref := range walked.refs {
+		if held := w.keys[ref]; len(held) > 0 {
+			keys = append(keys, graphquery.LiveKeys{Node: position, Keys: slices.Clone(held)})
+		}
+	}
+	return graphquery.LiveNeighbourhood{Nodes: nodes, Edges: edges, Truncation: causes.truncation(), Unread: unread, Keys: keys, ProviderOnly: w.providerOnly, Computed: w.computed}, nil
 }
 
 // visible says whether the caller may be shown a resource the walk reached, by the admission that came with the call, asked once of each. A resource it refuses is not part of the
@@ -130,7 +137,7 @@ func (w *liveWalk) nodeAnswer(ref graphhistory.Ref, root liveNode, depth int) (g
 		state = graphquery.NodeRemoved
 	}
 	resource := graphquery.Resource{PluginID: w.pluginID, Subject: resourcev2.Subject{Route: w.route, Reference: &reference, Part: nil}, AddressKey: key}
-	return graphquery.Node{Resource: resource, Depth: depth, State: state, Unresolved: unresolved}, nil
+	return graphquery.Node{Resource: resource, Depth: depth, State: state, Unresolved: unresolved, Stub: nil}, nil
 }
 
 func senseAnswer(sense graphhistory.Sense) graphquery.Sense {

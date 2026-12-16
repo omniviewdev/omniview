@@ -57,10 +57,21 @@ type LiveNeighbourhood struct {
 	Truncation Truncation
 	// Unread lists the types that can hold what the walk asked for and that it could not read: the plugin refused to list them.
 	Unread []Unread
+	// Keys are the keys, with their values, of the nodes of the answer that the walk read them of: it holds them for the resources it read the edges of. A link of such a node that the hub
+	// joins from the live key index says the value of the key that made it, which the index does not hold. A node of the answer that is not among them is one the walk read no keys of.
+	Keys []LiveKeys
 	// ProviderOnly says that a declaration that only the plugin resolves, one with no extractor and none on the type it points back from, says a relationship that the walk was asked
 	// for, between types that the caller may read: what such a declaration holds is not in the answer, which the host cannot compute. Computed says that a declaration that the host
 	// reads, one with an extractor, said one as well, so that the answer holds the edges of that one. The hub does not read either.
 	ProviderOnly, Computed bool
+}
+
+// LiveKeys are the keys that a live walk read of one node of its answer.
+type LiveKeys struct {
+	// Node is the position of the node in the answer.
+	Node int
+	// Keys are the keys the node carries now, as the ingest reads them: a value of a sensitive kind is the keyed hash of it.
+	Keys []graphhistory.Key
 }
 
 // Holders says which types of a connection can hold the edges of the relationships that point at the resources of a type, from what the plugin of the connection declares of
@@ -141,7 +152,42 @@ func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request Neighbourh
 	if err != nil {
 		return Neighbourhood{}, c.liveWords(ctx, err)
 	}
-	return c.liveOf(ctx, request, maxNodes, out)
+	answer, err := c.liveOf(ctx, request, maxNodes, out)
+	if err != nil {
+		return Neighbourhood{}, err
+	}
+	// The walk read the connection as it is now, which no history holds: every node of it is live only, so every link of it is a pair this hub joins.
+	if c.beginLinks(request.Links, request.Relationships); c.link != nil {
+		if err = c.reachLinked(ctx); err != nil {
+			return Neighbourhood{}, err
+		}
+		join := newJoiner(c, &request, false)
+		join.start(&answer)
+		join.live = keysOfLive(out.Keys)
+		if err = c.completeLinks(ctx, join); err != nil {
+			return Neighbourhood{}, c.words(ctx, err)
+		}
+	}
+	return answer, nil
+}
+
+// validLiveKeys says whether the keys that a live walk returned are keys of its nodes, within the bound on what a resource carries, and keys the history could hold.
+func validLiveKeys(out *LiveNeighbourhood) bool {
+	for _, held := range out.Keys {
+		if held.Node < 0 || held.Node >= len(out.Nodes) || len(held.Keys) > graphhistory.MaxKeys || slices.ContainsFunc(held.Keys, func(key graphhistory.Key) bool { return key.Validate() != nil }) {
+			return false
+		}
+	}
+	return true
+}
+
+// keysOfLive lays out the keys of a live walk by the position of the node that carries them.
+func keysOfLive(held []LiveKeys) map[int][]graphhistory.Key {
+	keys := make(map[int][]graphhistory.Key, len(held))
+	for _, node := range held {
+		keys[node.Node] = node.Keys
+	}
+	return keys
 }
 
 // liveWords turns what a live walk failed with into the host's words. A walk reads plugins, and what a plugin says of a failure is its own text, which a classified error can carry
@@ -200,6 +246,9 @@ func (c *call) liveOf(ctx context.Context, request NeighbourhoodRequest, maxNode
 			return Neighbourhood{}, err
 		}
 	}
+	if !validLiveKeys(&out) {
+		return Neighbourhood{}, broken()
+	}
 	edges := out.Edges
 	if edges == nil {
 		edges = []Edge{}
@@ -225,9 +274,10 @@ func (c *call) liveOf(ctx context.Context, request NeighbourhoodRequest, maxNode
 	}
 	coverage := Coverage{
 		Partial: len(out.Unread) > 0, Unobserved: []Population{}, UnobservedTotal: 0, HistoryStart: "", BeforeHistoryStart: false, Skipped: []Skipped{}, Unread: slices.Clone(out.Unread),
+		Indexing: nil, IndexingTotal: 0, LinksUnwatched: false, KeysLeft: nil, Dangling: nil, Left: nil,
 	}
 	page := Page{Next: "", Coverage: coverage, Truncation: Truncation{Truncated: out.Truncation.Truncated, Causes: causes}, Settled: ""}
-	return Neighbourhood{Page: page, Nodes: out.Nodes, Edges: edges}, nil
+	return Neighbourhood{Page: page, Nodes: out.Nodes, Edges: edges, LinkCuts: nil}, nil
 }
 
 // checkLive holds one node of a live answer to the connection and the depths of the call, and admits its resource again.

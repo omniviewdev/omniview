@@ -221,6 +221,29 @@ func TestPolledLinkOpenFailureMarksColdAndListedTypesFailed(t *testing.T) {
 	assert.Len(t, groupHits(index, groupA), 1)
 }
 
+func TestPolledLinkFailuresBackOffUntilSuccess(t *testing.T) {
+	rig, _ := newLinksRig(t)
+	source := idleLinkSource(t, rig.ingest)
+	fail := errors.New("cannot list")
+	for _, delay := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute, 5 * time.Minute} {
+		require.True(t, source.listEnded(fail))
+		source.listing.Store(false)
+		rig.clock.move(delay - time.Second)
+		rig.ingest.LinkIndexing("p1", "conn-1", true)
+		require.Empty(t, source.relist)
+		rig.clock.move(time.Second)
+		rig.ingest.LinkIndexing("p1", "conn-1", true)
+		require.Len(t, source.relist, 1)
+		<-source.relist
+	}
+	require.True(t, source.listEnded(nil))
+	require.True(t, source.listEnded(fail))
+	source.listing.Store(false)
+	rig.clock.move(links.RefreshInterval)
+	rig.ingest.LinkIndexing("p1", "conn-1", true)
+	assert.Len(t, source.relist, 1)
+}
+
 func TestPolledLinkRefreshJoinsAcrossTheChannelHandOff(t *testing.T) {
 	rig, _ := newLinksRig(t)
 	s := idleLinkSource(t, rig.ingest)
@@ -270,6 +293,9 @@ func TestTheLiveIndexIsFedByASourceOfUpdatesWhetherOrNotItIsRecordedAndLosesWhat
 	require.Eventually(t, func() bool { state, _ = index.State("p1", "conn-1", "pods"); return state.Phase == links.Indexed }, 10*time.Second, time.Millisecond)
 	assert.Equal(t, []links.Hit{{Resource: links.Resource{Plugin: "p1", Connection: "conn-1", Type: "pods", Scope: "", Name: "pod-1"}, Relationship: "uses"}}, groupHits(index, groupA))
 	assert.False(t, state.Polled)
+	view := graphLinkSource{ingest: rig.ingest}
+	_, eligible := view.LiveScopes("p1", "conn-1", "pods")
+	assert.False(t, eligible, "recorded sources need an admitted population; the live-only route cannot bypass it")
 
 	// A source of updates keeps it current as it updates.
 	next := ingestObservation(pods, "pod-1", "uid-1", keyedBody(map[string]string{"groups": groupB}), nil)
@@ -303,11 +329,16 @@ func TestTheLiveIndexIsFedByASourceOfUpdatesWhetherOrNotItIsRecordedAndLosesWhat
 	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-1", keyedBody(map[string]string{"groups": groupB}), nil))
 	require.Eventually(t, func() bool { return len(groupHits(index, groupB)) == 1 }, 10*time.Second, time.Millisecond, "links show for a connection that is not recorded")
 	assert.Len(t, rig.sink.of("part", "pods"), recorded, "and nothing of it is written to the history")
+	scopes, eligible := view.LiveScopes("p1", "conn-1", "pods")
+	require.True(t, eligible, "a live-only source with a current listing can supply a link")
+	assert.Contains(t, scopes, "")
 
 	// A connection that is not connected has no key in the index.
 	rig.ingest.connectionStopped("p1", "conn-1")
 	require.Eventually(t, func() bool { return len(index.States(nil)) == 0 }, 10*time.Second, time.Millisecond, "a source that ends tells the index")
 	assert.Empty(t, groupHits(index, groupB))
+	_, eligible = view.LiveScopes("p1", "conn-1", "pods")
+	assert.False(t, eligible)
 }
 
 func TestAPolledTypeIsIndexedByOneListAndRefreshedOnlyWhenAPersonAsksOrReadsPastTheBound(t *testing.T) {
@@ -399,6 +430,8 @@ func TestTheKeysOfASensitiveKindAreInTheIndexOnlyAsTheDigestOfTheirHashAndTheCov
 	indexing := rig.ingest.LinkIndexing("p1", "conn-1", false)
 	assert.True(t, indexing.Left.Withheld, "the keys of the kind were left out, and the coverage the index is read with says why")
 	assert.Equal(t, []GraphKeyLeft{{Kind: "p1.token", Reason: "withheld", Count: 1}}, indexing.Left.Left)
+	view := graphLinkSource{ingest: rig.ingest}
+	assert.Empty(t, view.Indexing("p1", "conn-1", false).Left, "connection totals cannot be attributed to the caller's readable resources")
 
 	hasher.become(true)
 	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
