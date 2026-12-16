@@ -627,6 +627,27 @@ describe('GraphCanvas: activity', () => {
     expect(screen.getByRole('button', { name: 'Open settings' })).toBeDefined();
   });
 
+  it('replaces a short second line without losing its new text on repaint, and reflows when it grows', () => {
+    const input = { ...props(), layout: 'flow' as const, viewport: { x: 0, y: 0, k: 1 } };
+    const show = (sublabel: string, kinds = input.kinds) => <GraphCanvas {...input} kinds={kinds} nodes={[{ ...app, sublabel }, cfg]} />;
+    const { container, rerender } = render(show(''));
+    const singleLine = screenOf(container, 'cfg');
+    rerender(show('Ready'));
+    const before = screenOf(container, 'cfg');
+    expect(before.clientY).toBeGreaterThan(singleLine.clientY);
+    rerender(show('Waiting'));
+    expect(screen.queryByText('Ready')).toBeNull();
+    expect(screen.getByText('Waiting')).toBeDefined();
+    expect(screenOf(container, 'cfg')).toEqual(before);
+    rerender(show('Waiting', { ...input.kinds }));
+    expect(screen.getByText('Waiting')).toBeDefined();
+    rerender(show('Transferring a larger package'));
+    expect(screenOf(container, 'cfg').clientX).toBeGreaterThan(before.clientX);
+    rerender(show(''));
+    expect(screen.queryByText('Transferring a larger package')).toBeNull();
+    expect(screenOf(container, 'cfg')).toEqual(singleLine);
+  });
+
   it('lays out a wider second line again and picks the node where it moved', () => {
     const input = { ...props(), layout: 'flow' as const, viewport: { x: 0, y: 0, k: 1 } };
     const { container, rerender } = render(<GraphCanvas {...input} />);
