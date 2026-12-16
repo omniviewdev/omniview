@@ -372,15 +372,29 @@ value. The hub (`backend/pkg/graphquery/links*.go`) makes the links of a pair th
   which holds the keys it read. The value of a link that joins a recorded end to a live end is for a read that goes to the live end for it: `Explain`, which G4 builds (it is not on main yet).
 - **Dangling.** Only a live walk reports unresolved references. A holder the caller may not read resolves one only when stubs are told. Only the live join reports cuts, after admission.
 - **Coverage tells what was not read, for the caller's reach alone.** `Indexing` lists readable types that are cold, being listed, failed, or polled (with `listedAt` and `stale`); `Left` says what a read of another instant left out.
-  Plugin and connection together identify a source. Connection-wide `KeysLeft` and dropped counts are withheld because the index cannot attribute them to readable resources. `LinksUnwatched` says the answer uses live index links:
-  until PR 8 wires `Index.OnChange`, those links can open or close without a watch nudge. A person's read at now requests stale lists only for connections whose keys it used. Failed lists back off exponentially, up to five minutes.
+  Plugin and connection together identify a source. Connection-wide `KeysLeft` and dropped counts are withheld because the index cannot attribute them to readable resources. A person's read at now requests stale lists
+  only for connections whose keys it used. Failed lists back off exponentially, up to five minutes.
+- **The watch registry's fifth input (G5b PR 8).** The index's `OnChange` reaches the registry through `Upkeep.LinksChanged(plugin, connection, kinds, state)`: a connection, the kinds of the keys that began or ended, and whether a list of
+  one of its types ended or failed. It carries no value, digest, resource or type. A watch that follows links (a root with `Links`) is marked when its own reach reads the connection (the reach of its owner, narrowed by the window's boundary, with a
+  reason of reads, not observed or never recorded) and a strong rule over the relationships it names joins one of the kinds (every such rule, for a change of how far a list is known). A watch that cannot read the connection is marked
+  by nothing, not even by the time at which the change comes. The mark is the registry's own: one entry, the 250 ms interval, one nudge per watch for everything marked meanwhile, and no read of the history. What a watcher reads after it is a
+  delta that holds no change and says `reset: links` (`ResetLinks`), since no history holds what the index changed. A change that comes while the reach is computed again is held with the connections the old reach read and replayed against the new
+  reach, as a commit is. **`Coverage.linksUnwatched` is removed, with no replacement:** every link the live index makes joins two resources the caller may read, and a watch that names the connections it follows covers them; a stub is told of no
+  change by any input, recorded or live, because nothing about a connection the caller may not read moves a watch.
+- **Changes with links (PR 8).** `ChangesRequest.Links` (`LinkMode`): a link opens and closes in the window as an edge does (`origin: keys`, `via` with the kind, rule, strength and the kind of the second key, never a value). The reach is widened as a
+  neighbourhood's is, each end of a link and each node of an added connection is admitted for the caller again (a refused change is left out), a rule not in force is the history's fault, and what the history counts of the holders it cut is withheld. A
+  live-only resource has no history, so a window leaves it out and `Coverage.Left` names the types. A stub is no part of the changes.
+- **Catalog key kinds (PR 8).** `CatalogResult.KeyKinds`: name, cardinality, strength and sensitivity of the kinds the admitted catalogs declare, for a window or the host, each told only when a connection of the caller's reach names it. No count.
+- **The evidence of a pair (PR 8).** The least shared value of each kind of a pair rule is told by the hub when the near node of the link is a node of a live walk, whose keys the walk read with their values; the far end's digests say which are shared. A link
+  from a recorded near end to a live end says the kinds and the rule and no value, as every link the index makes: the values are the live end's, and a neighbourhood does not call its plugin for them. The three pair cases of the SDK run through the hub,
+  and are held to the values by reading the same pair from its live end in a world where every resource is live.
 - **The lying history.** A link by a rule that is not in force, of a kind the rule does not join, stronger than its rule, reading another way, with a conflict where no holders are joined, with a second key where the rule has one, a
   link when none was asked for, a far end outside the list, cuts and dangling counts of a rule that is not in force, and links beyond the reach that were not asked for or that no rule makes are the history's fault: the call fails with `INTERNAL` and
   shows nothing of the answer.
 
-What is not here, and why. `Path`, `Linked`, `Explain` and `Diff` are not hub reads on main (G4 PRs 7, 9 and 14 have not merged), so the hub joins `Neighbourhood` alone; `Changes` and `Diff` with links, `StatementRequest.Links`, `Find` by identifier, the key
-kinds in `Catalog` and the watch registry's fifth input are PR 8. The evidence of a pair rule is the least shared value of each kind, which the index does not hold: the hub makes the pair link with no value, and the two cases of the
-SDK that name the values are pending a read that tells them.
+What is not here, and why. `Path`, `Linked`, `Explain` and `Diff` are not hub reads on main (G4 PRs 7, 9 and 14 have not merged), so the hub joins `Neighbourhood` and `Changes` alone. Waiting for G4: `Diff` with links and `Path`, `Linked` and `Explain`
+(G4 PR 7 and PR 9: the reads themselves, and the key reasons of `Explain`); `Find` by identifier (G4 PR 7: the hub's find by key and by name, whose request and result the identifier arm extends); `StatementRequest.Links` (G4 PR 10, the explain-first
+check, and PR 11, envelope version 3, which types `via` and is where its values are withheld: the envelope of version 2 would carry a `via` through untouched).
 
 ## Not done in this change
 

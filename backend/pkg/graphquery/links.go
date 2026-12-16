@@ -34,6 +34,9 @@ type LinkSource interface {
 	Rules() []graphhistory.KeyLinkRule
 	// Sensitive says whether the values of a kind are stored as a keyed hash and never told to a window.
 	Sensitive(kind string) bool
+	// Kinds lists the kinds of key that the catalogs the host admitted declare, sorted by name, each with the connections whose catalogs name it. It is what a read of the catalog tells of keys,
+	// for the connections the caller may read alone.
+	Kinds() []LinkKind
 	// Binding says what the host names the resources of a type of a connection by: the provider and the authority their addresses carry. It reports false for a connection that is not open
 	// or a type that the host does not follow.
 	Binding(ctx context.Context, plugin, connection, typ string) (provider, authority string, ok bool)
@@ -43,6 +46,17 @@ type LinkSource interface {
 	// true, a person reads, and the host lists again, once and without waiting, the polled types of the connection that the index holds older than its bound; it never lists on a timer.
 	// It checks no reach of its own: the hub calls it for the connections the caller may read.
 	Indexing(plugin, connection string, person bool) LinkIndexing
+}
+
+// LinkKind is a kind of key that the host's catalogs declare: what a read of the catalog tells of it, and the connections whose catalogs name it, which decide who is told.
+type LinkKind struct {
+	Name string
+	// Cardinality is "exclusive" when one thing holds a value of the kind, and "shared" when many do.
+	Cardinality string
+	// Strength is "strong" when a link of the kind is sure, and "weak" when it is evidence.
+	Strength string
+	// Connections are the connections whose catalogs name the kind, sorted. A caller that reads none of them is not told of the kind.
+	Connections []access.Key
 }
 
 // LinkIndexing is what the host says of the keys of one connection (see [LinkSource.Indexing]).
@@ -67,11 +81,20 @@ type linkRules struct {
 	byKind map[string][]*graphhistory.KeyLinkRule
 }
 
+// followed says whether a read in a mode, over the relationships it names, crosses the links of a rule: a weak rule only in the mode that follows weak links, and, when the read names
+// relationships, the rules of those alone. The rules a watch follows are decided by it as the rules of a read are.
+func followed(rule *graphhistory.KeyLinkRule, mode LinkMode, relationships []string) bool {
+	if rule.Strength == graphhistory.KeyWeak && mode != LinksAll {
+		return false
+	}
+	return len(relationships) == 0 || slices.Contains(relationships, rule.Relationship)
+}
+
 func newLinkRules(rules []graphhistory.KeyLinkRule, mode LinkMode, relationships []string) *linkRules {
 	held := &linkRules{byName: make(map[string]*graphhistory.KeyLinkRule, len(rules)), byKind: make(map[string][]*graphhistory.KeyLinkRule)}
 	for i := range rules {
 		rule := &rules[i]
-		if (rule.Strength == graphhistory.KeyWeak && mode != LinksAll) || (len(relationships) > 0 && !slices.Contains(relationships, rule.Relationship)) {
+		if !followed(rule, mode, relationships) {
 			continue
 		}
 		held.byName[rule.Name] = rule

@@ -37,12 +37,15 @@ func newIngestLinks() ingestLinks {
 // SetLinks gives the ingest the host's live key index: it is made the feed of keys (see [GraphIngest.SetKeyFeed]), so that every type that declares keys is followed for them whether or not
 // it is recorded, and the ingest reads from it what it knows of each type. It is set once, when the host is wired, before a connection is ready.
 func (g *GraphIngest) SetLinks(index *links.Index) {
+	if previous := g.linkIndex.index.Swap(index); previous != nil && previous != index {
+		previous.OnChange(nil)
+	}
 	if index == nil {
-		g.linkIndex.index.Store(nil)
 		g.SetKeyFeed(nil)
 		return
 	}
-	g.linkIndex.index.Store(index)
+	// The handler is set before the feed, so that a change that the first frame makes is told: the registry's watches follow what the index changes from then on (see [GraphIngest.linksChanged]).
+	index.OnChange(g.linksChanged)
 	g.SetKeyFeed(index)
 }
 

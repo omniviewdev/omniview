@@ -190,8 +190,6 @@ type Coverage struct {
 	Indexing []Indexing `json:"indexing,omitempty"`
 	// IndexingTotal is how many there were, before the cap on Indexing, and is left out when they all are listed.
 	IndexingTotal int `json:"indexingTotal,omitempty"`
-	// LinksUnwatched says links from the live index can open or close without a watch notification.
-	LinksUnwatched bool `json:"linksUnwatched,omitempty"`
 	// KeysLeft lists omissions attributable to resources the caller may read. Unverified connection totals are withheld.
 	KeysLeft []KeysLeft `json:"keysLeft,omitempty"`
 	// Dangling counts, by rule, the references of the resources of a neighbourhood that match no holder the caller may read. It is left out when there is none.
@@ -504,6 +502,9 @@ type ChangesRequest struct {
 	// From is the start of the window, exclusive, and To its end, inclusive. Empty To means now.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
+	// Links says which of the links that keys make the window follows: see [LinkMode]. The default is strong. A link opens and closes in the window as an edge does; a resource that is live
+	// only has no history, so its links are left out, and the coverage says which types were (see [Coverage.Left]).
+	Links LinkMode `json:"links,omitempty"`
 	// Limit is the page size: 200 when zero, at most MaxChangeEntries.
 	Limit int `json:"limit"`
 	// Cursor continues an answer: the next of the page before it.
@@ -672,4 +673,19 @@ type CatalogResult struct {
 	Relationships []CatalogEntry `json:"relationships"`
 	// LabelKeys are the label keys, with the number of resources that hold each.
 	LabelKeys []CatalogEntry `json:"labelKeys"`
+	// KeyKinds are the kinds of key that the catalogs of the connections the caller may read declare, for a caller that follows links, sorted by name. A kind that only connections it may
+	// not read name is not told, and nothing is counted of any. It is left out when there is none.
+	KeyKinds []KeyKind `json:"keyKinds,omitempty"`
+}
+
+// KeyKind is a kind of key, as the catalogs the caller may read declare it: how a resource holds a value of it, how sure a link of it is, and whether its values are stored as a hash and
+// never told. It carries no value and no count.
+type KeyKind struct {
+	Name string `json:"name"`
+	// Cardinality is exclusive when one thing holds a value of the kind, and shared when many do.
+	Cardinality string `json:"cardinality"`
+	// Strength is strong when a link of the kind is sure, and weak when it is evidence a view marks "probably".
+	Strength string `json:"strength"`
+	// Sensitive says that the host stores the values of the kind as a keyed hash.
+	Sensitive bool `json:"sensitive"`
 }

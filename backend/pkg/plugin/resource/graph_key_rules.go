@@ -9,8 +9,10 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
@@ -249,6 +251,29 @@ func (k *graphKeyCatalog) drop(key ingestConnectionKey) {
 	defer k.mu.Unlock()
 	delete(k.contributions, key)
 	k.derive()
+}
+
+// kinds lists the kinds of key that the contributions name, as the rules merge them: a kind that the catalogs declare with another cardinality is left out, as no rule uses it, and one that
+// they declare with another strength is weak. Each carries the connections whose catalogs name it, so that the hub tells a caller of the kinds of the connections it may read alone.
+func (k *graphKeyCatalog) kinds() []graphquery.LinkKind {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	merged, refused := mergedKeyKinds(k.sortedLocked())
+	named := make(map[string][]access.Key)
+	for _, key := range slices.SortedFunc(maps.Keys(k.contributions), func(a, b ingestConnectionKey) int {
+		return cmp.Or(cmp.Compare(a.pluginID, b.pluginID), cmp.Compare(a.connection, b.connection))
+	}) {
+		for _, kind := range k.contributions[key].kinds {
+			if !refused[kind.name] {
+				named[kind.name] = append(named[kind.name], access.Key{Plugin: key.pluginID, Connection: key.connection})
+			}
+		}
+	}
+	kinds := make([]graphquery.LinkKind, 0, len(named))
+	for _, name := range slices.Sorted(maps.Keys(named)) {
+		kinds = append(kinds, graphquery.LinkKind{Name: name, Cardinality: string(merged[name].cardinality), Strength: string(merged[name].strength), Connections: named[name]})
+	}
+	return kinds
 }
 
 // all lists the contributions in the order of the connections that gave them, so that the same set of catalogs makes the same rules.

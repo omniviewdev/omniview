@@ -63,7 +63,7 @@ const resourceKeys = keysOf<GraphHistoryResource>('pluginID', 'route', 'referenc
 const populationKeys = keysOf<GraphHistoryPopulation>('type', 'scope');
 const coverageKeys = keysOf<GraphHistoryCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart', 'skipped');
 // A neighbourhood can also report unread types and the coverage of its links.
-const coverageOptional = keysOf<GraphHistoryCoverage>('unread', 'indexing', 'indexingTotal', 'linksUnwatched', 'keysLeft', 'dangling', 'left');
+const coverageOptional = keysOf<GraphHistoryCoverage>('unread', 'indexing', 'indexingTotal', 'keysLeft', 'dangling', 'left');
 
 function readsAsCoverage(coverage: unknown): void {
   readsAs(coverage, coverageKeys, coverageOptional);
@@ -90,7 +90,7 @@ describe('what a window is sent', () => {
     const answer = golden('neighbourhoodLinks.json');
     readsAs(answer, keysOf<GraphHistoryNeighbourhood>('nodes', 'edges', 'coverage', 'truncation'), keysOf<GraphHistoryNeighbourhood>('linkCuts', 'settled'), ['next']);
     readsAsCoverage(answer.coverage);
-    expect(answer.coverage).toMatchObject({ linksUnwatched: true });
+    expect(answer.coverage).not.toHaveProperty('linksUnwatched');
     const nodes = answer.nodes as Array<{ resource: unknown; stub?: unknown }>;
     for (const node of nodes) {
       readsAs(node, keysOf<GraphHistoryNode>('resource', 'depth', 'state', 'unresolved'), keysOf<GraphHistoryNode>('stub'));
@@ -130,7 +130,7 @@ describe('what a window is sent', () => {
     for (const covered of coverage.populations as unknown[]) {
       readsAs((covered as { population: unknown }).population, populationKeys, [], ['connection']);
     }
-    readsAs(golden('catalog.json'), keysOf<GraphHistoryCatalog>('types', 'relationships', 'labelKeys', 'coverage', 'truncation'), ['settled'], ['next']);
+    readsAs(golden('catalog.json'), keysOf<GraphHistoryCatalog>('types', 'relationships', 'labelKeys', 'coverage', 'truncation'), keysOf<GraphHistoryCatalog>('keyKinds', 'settled'), ['next']);
   });
 
   it('reads the info and the action runs as the hand-written types', () => {

@@ -704,6 +704,18 @@ func (r *registry) entriesInvariantLocked() error {
 	if slices.ContainsFunc(r.every, func(e *entry) bool { return !e.live || len(e.targets) != 0 }) {
 		return errors.New("the entries that name no connection hold one that does")
 	}
+	following := 0
+	for _, e := range r.entries {
+		if root := e.changes.Root; root != nil && root.Links {
+			following++
+			if !slices.Contains(r.linking, e) {
+				return errors.New("an entry that follows links is not on the list of them")
+			}
+		}
+	}
+	if len(r.linking) != following || int(r.linkers.Load()) != following {
+		return fmt.Errorf("%d entries follow links, the list holds %d and the count says %d", following, len(r.linking), r.linkers.Load())
+	}
 	return nil
 }
 
@@ -734,6 +746,9 @@ func (r *registry) entryInvariantLocked(key string, e *entry) error {
 	}
 	if slices.ContainsFunc(e.watches, func(w *watch) bool { return !w.live || w.entry != e || r.tokens[w.token] != w }) {
 		return errors.New("a watch of an entry is not held")
+	}
+	if len(e.deferredLinks) > access.MaxConnections+1 || (len(e.deferredLinks) > 0 && !e.suspended()) {
+		return fmt.Errorf("an entry holds %d changes of the live index, and is suspended: %v", len(e.deferredLinks), e.suspended())
 	}
 	for _, population := range e.reach.Allow() {
 		index := r.types[typeKey{environment: population.Environment, typ: population.Type}]

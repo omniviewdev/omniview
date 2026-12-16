@@ -2,7 +2,9 @@ package graphquery
 
 import (
 	"context"
+	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -31,7 +33,34 @@ func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return CatalogResult{}, err
 	}
-	return CatalogResult{Page: page, Types: entriesOf(out.Types), Relationships: entriesOf(out.Relationships), LabelKeys: entriesOf(out.LabelKeys)}, nil
+	return CatalogResult{Page: page, Types: entriesOf(out.Types), Relationships: entriesOf(out.Relationships), LabelKeys: entriesOf(out.LabelKeys), KeyKinds: c.keyKinds()}, nil
+}
+
+// keyKinds lists the kinds of key that the catalogs of the connections the call may read declare. Reach decides before anything is listed: a kind that no connection of the reach names is
+// not in the answer, whatever the host holds, and nothing is counted. Only a window or the host is told of keys, as only they follow links.
+func (c *call) keyKinds() []KeyKind {
+	src := c.hub.links
+	if src == nil || !linksFor(c.principal.Kind()) || !c.hub.gate.Active() {
+		return nil
+	}
+	var listed []KeyKind
+	for _, kind := range src.Kinds() {
+		if !slices.ContainsFunc(kind.Connections, c.readsConnection) {
+			continue
+		}
+		listed = append(listed, KeyKind{Name: kind.Name, Cardinality: kind.Cardinality, Strength: kind.Strength, Sensitive: src.Sensitive(kind.Name)})
+	}
+	return listed
+}
+
+// readsConnection says whether the reach of the call reads the connection as far as its keys go (see [readsReason]).
+func (c *call) readsConnection(key access.Key) bool {
+	for _, connection := range c.reach.Connections() {
+		if connection.Key == key {
+			return readsReason(connection.Reason)
+		}
+	}
+	return false
 }
 
 func entriesOf(entries []graphhistory.CatalogEntry) []CatalogEntry {

@@ -29,7 +29,7 @@ func (c *call) coverageOf(in graphhistory.Coverage) (Coverage, error) {
 	return Coverage{
 		Partial: in.Partial, Unobserved: unobserved, UnobservedTotal: in.UnobservedTotal,
 		HistoryStart: Instant(in.HistoryStart), BeforeHistoryStart: in.BeforeHistoryStart, Skipped: c.skipped(),
-		Unread: nil, Indexing: nil, IndexingTotal: 0, LinksUnwatched: false, KeysLeft: nil, Dangling: nil, Left: nil,
+		Unread: nil, Indexing: nil, IndexingTotal: 0, KeysLeft: nil, Dangling: nil, Left: nil,
 	}, nil
 }
 

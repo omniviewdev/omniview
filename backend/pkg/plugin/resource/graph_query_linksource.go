@@ -65,6 +65,14 @@ func (s graphLinkSource) Sensitive(kind string) bool {
 	return policy != nil && policy.listed != nil && policy.listed(kind)
 }
 
+// Kinds lists the kinds of key that the catalogs the host admitted declare, each with the connections whose catalogs name it: the hub tells a caller of the kinds of the connections it may read.
+func (s graphLinkSource) Kinds() []graphquery.LinkKind {
+	if s.ingest.ruleSet == nil {
+		return nil
+	}
+	return s.ingest.ruleSet.kinds()
+}
+
 // LiveScopes never promotes a missing recording to a live population. Only a current keys-only source can supply one.
 func (s graphLinkSource) LiveScopes(plugin, connection, typ string) ([]string, bool) {
 	held := s.ingest.connection(plugin, connection)

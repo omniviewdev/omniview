@@ -78,7 +78,7 @@ type joiner struct {
 	live map[int][]graphhistory.Key
 
 	edges  []Edge
-	stubs  map[stubKey]bool // true only when the live index supplied the stub
+	stubs  map[stubKey]struct{}
 	cuts   map[string]map[links.Resource]struct{}
 	causes []Cause
 
@@ -98,7 +98,7 @@ func newJoiner(c *call, request *NeighbourhoodRequest, seam bool) *joiner {
 	}
 	return &joiner{
 		c: c, l: c.link, request: request, hood: nil, seam: seam, atNow: request.At == "", maxNodes: maxNodes, near: 0, ids: make(map[nodeID]int), live: nil,
-		edges: nil, stubs: make(map[stubKey]bool), cuts: make(map[string]map[links.Resource]struct{}), causes: nil,
+		edges: nil, stubs: make(map[stubKey]struct{}), cuts: make(map[string]map[links.Resource]struct{}), causes: nil,
 		dangling: nil, matched: make(map[matchKey]int), places: make(map[servedKey]served), hits: nil, keys: nil, farKeys: nil,
 	}
 }
@@ -184,7 +184,7 @@ func (j *joiner) takeBeyond(ctx context.Context, node int, beyond []graphhistory
 			return resourcev2.NewError("INTERNAL", "Graph history returned a link beyond the reach that no rule in force makes.")
 		}
 		if plugin, found := j.serving(ctx, link.Environment, link.Type); found {
-			j.stubs[stubKey{near: node, kind: rule.Kind, rule: rule.Name, strength: rule.Strength, plugin: plugin, typ: link.Type}] = false
+			j.stubs[stubKey{near: node, kind: rule.Kind, rule: rule.Name, strength: rule.Strength, plugin: plugin, typ: link.Type}] = struct{}{}
 		}
 	}
 	return ctx.Err()
@@ -307,10 +307,7 @@ func (j *joiner) group(ctx context.Context, node int, self links.Resource, key l
 		j.link(node, self, far, far.key, rule, as)
 	}
 	for _, far := range hidden {
-		stub := stubKey{near: node, kind: rule.Kind, rule: rule.Name, strength: rule.Strength, plugin: far.Plugin, typ: far.Type}
-		if _, known := j.stubs[stub]; !known {
-			j.stubs[stub] = true
-		}
+		j.stubs[stubKey{near: node, kind: rule.Kind, rule: rule.Name, strength: rule.Strength, plugin: far.Plugin, typ: far.Type}] = struct{}{}
 	}
 	return nil
 }
@@ -472,13 +469,55 @@ func (j *joiner) link(node int, self links.Resource, far farEnd, key links.Key, 
 	source, last := edgeEnds(sense, held, target)
 	via := j.viaOf(rule, j.valueOf(node, key), nil)
 	if rule.Join == graphhistory.JoinPair {
-		via.With = &ViaKey{Kind: rule.With, Value: ""}
+		via = j.pairVia(node, far.res, rule)
 	}
-	j.hood.Coverage.LinksUnwatched = true
 	j.edges = append(j.edges, Edge{
 		Source: source, Target: last, Type: rule.Relationship, Label: "", Sense: sense, Origin: OriginKeys, Via: via, Conflict: j.disagree(self, far.res, rule),
 		From: "", To: "",
 	})
+}
+
+// pairVia says what made the link of a pair: the two kinds, and the least value of each that both ends hold, in byte order, as the history says it of a pair it joins. The index holds the digests of
+// values and no value, so the values are told when the near node is one that the live walk read the keys of: its values are the shared ones where the far end holds their digests. A link of a near
+// node that is recorded says the two kinds and the rule and no value: the values are the live end's, and a neighbourhood does not go to its plugin for them.
+func (j *joiner) pairVia(node int, far links.Resource, rule *graphhistory.KeyLinkRule) *Via {
+	primary, secondary, told := j.pairValues(node, far, rule)
+	if !told {
+		primary, secondary = "", ""
+	}
+	return j.viaOf(rule, primary, &graphhistory.LinkKey{Kind: rule.With, Value: secondary})
+}
+
+// pairValues is the least shared value of each kind of a rule of a pair, from the keys that the live walk read of the near node, and false when there are none or when they share nothing of a kind
+// with the far end.
+func (j *joiner) pairValues(node int, far links.Resource, rule *graphhistory.KeyLinkRule) (string, string, bool) {
+	held := j.live[node]
+	if len(held) == 0 {
+		return "", "", false
+	}
+	j.farKeys, _ = j.l.src.Keys(far, j.farKeys[:0])
+	primary, foundPrimary := leastShared(held, j.farKeys, rule.Kind)
+	secondary, foundSecondary := leastShared(held, j.farKeys, rule.With)
+	return primary, secondary, foundPrimary && foundSecondary
+}
+
+// leastShared is the least value, in byte order, of a kind that the keys of a node hold and that the other end holds too: the digest of a value says whether the other end holds it.
+func leastShared(held []graphhistory.Key, other []links.Key, kind string) (string, bool) {
+	var least string
+	found := false
+	for i := range held {
+		key := &held[i]
+		if key.Kind != kind || key.Relationship != "" || (found && key.Value >= least) {
+			continue
+		}
+		digest := links.DigestOf(kind, key.Value)
+		if slices.ContainsFunc(other, func(shared links.Key) bool {
+			return shared.Kind == kind && shared.Relationship == "" && shared.Digest == digest
+		}) {
+			least, found = key.Value, true
+		}
+	}
+	return least, found
 }
 
 // valueOf is the value of a key of a node, when the node is one the live walk read and holds the keys of: the index holds digests and no value, and a window is told what the host can say.
@@ -618,9 +657,6 @@ func (j *joiner) addStubs() {
 			return
 		}
 		made++
-		if j.stubs[stub] {
-			j.hood.Coverage.LinksUnwatched = true
-		}
 		rule := j.l.rules.byName[stub.rule]
 		j.hood.Nodes = append(j.hood.Nodes, Node{
 			Resource: Resource{PluginID: stub.plugin, Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil, Part: nil}, AddressKey: ""},

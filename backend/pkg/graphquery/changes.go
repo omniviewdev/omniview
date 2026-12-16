@@ -2,21 +2,33 @@ package graphquery
 
 import (
 	"context"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a page at a time. The neighbours are those of
 // the resource as it was at the start of the window and as it was at its end: a resource linked to it only inside the window may be missing. As for a
 // neighbourhood, a resource that the connection does not observe, and a relationship that reaches one, is not among them. The cursor of a page is the hub's, sealed for
-// the caller and the request it continues.
+// caller and the request it continues.
+//
+// A request that follows links (its mode is not off, and the host has rules that join keys) is answered with the links that keys make as it is with the edges that resources declare: a link
+// opens and closes in the window as an edge does, and says what made it (the kind of the key, the rule, its strength, and the kind of the second key of a pair, never a value). The history joins
+// the keys of the resources it records, at every instant of the window; a resource that is live only has no history, so its links are left out, and the coverage names the types that were:
+// the live key index holds what is now, and a window is no instant. The reach is widened to the connections the caller may read that bear keys, as a neighbourhood's is, each end of a link is
+// admitted for the caller again, and what the history counts of the holders it left out is withheld, as a neighbourhood withholds it: it counts resources the hub cannot check. Only a window
+// or the host follows links, and a stub is no part of the answer.
 func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, request ChangesRequest, opts ...Option) (Changes, error) {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return Changes{}, err
 	}
 	if err := validateWalk(request.Up, request.Down, request.Relationships); err != nil {
 		return Changes{}, err
+	}
+	if !request.Links.Valid() {
+		return Changes{}, Invalid("Changes follow links in the mode off, strong or all.")
 	}
 	if err := validateWindow(request.From, request.To); err != nil {
 		return Changes{}, err
@@ -25,13 +37,19 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 		return Changes{}, err
 	}
 	c, cursor, err := h.openPage(ctx, OperationChanges, principal, request.Target, request.Cursor, func(f *fields) *fields {
-		return f.target(&request.Target).count(request.Up).count(request.Down).list(request.Relationships).text(string(request.From), string(request.To))
+		return f.target(&request.Target).count(request.Up).count(request.Down).list(request.Relationships).text(string(request.From), string(request.To), string(request.Links))
 	}, opts)
 	if err != nil {
 		return Changes{}, err
 	}
+	c.beginLinks(request.Links, request.Relationships)
+	if c.link != nil {
+		if err = c.reachLinked(ctx); err != nil {
+			return Changes{}, err
+		}
+	}
 	out, err := h.reader.Changes(ctx, graphhistory.ChangesQuery{
-		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false, Weak: false,
+		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(),
 		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow(),
 	})
 	if err != nil {
@@ -40,7 +58,91 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 	if err = checkBounds(len(out.Nodes)+len(out.Links)+len(out.Keys), MaxChangeEntries, out.Coverage, c.reach.Allow()); err != nil {
 		return Changes{}, err
 	}
-	return c.changesOf(ctx, out)
+	if err = c.admitChanges(ctx, &out); err != nil {
+		return Changes{}, err
+	}
+	changes, err := c.changesOf(ctx, out)
+	if err != nil {
+		return Changes{}, err
+	}
+	if c.link != nil {
+		c.linkCoverage(&changes.Coverage, false, true)
+	}
+	return changes, nil
+}
+
+// admitChanges holds what the history returned of a call that follows links to what the call asked, and admits for the caller again each resource that a change names in a connection that the
+// call added for its links, and each end of a link that keys made: a change that names a refused resource is left out, silently, as a refused resource inside a recorded population is for
+// a neighbourhood. What the history counts of the holders it cut is withheld: it counts resources that the hub cannot check, and a count that is withheld only after a refusal would tell of it.
+func (c *call) admitChanges(ctx context.Context, out *graphhistory.ChangesResult) error {
+	if c.link == nil {
+		if len(out.LinkCuts) > 0 {
+			return resourcev2.NewError("INTERNAL", "Graph history counted links that were not asked for.")
+		}
+		return nil
+	}
+	ends, err := c.checkChangeLinks(out)
+	if err != nil {
+		return err
+	}
+	denied := make(map[graphhistory.Ref]bool)
+	for i := range out.Nodes {
+		if err = c.admitChange(ctx, out.Nodes[i].Ref, ends, denied); err != nil {
+			return err
+		}
+	}
+	for i := range out.Links {
+		for _, ref := range [...]graphhistory.Ref{out.Links[i].Link.Source, out.Links[i].Link.Target} {
+			if err = c.admitChange(ctx, ref, ends, denied); err != nil {
+				return err
+			}
+		}
+	}
+	out.Nodes = slices.DeleteFunc(out.Nodes, func(change graphhistory.NodeChange) bool { return denied[change.Ref] })
+	out.Links = slices.DeleteFunc(out.Links, func(change graphhistory.LinkChange) bool {
+		return denied[change.Link.Source] || denied[change.Link.Target]
+	})
+	if len(out.LinkCuts) > 0 {
+		truncation := &out.Truncation
+		truncation.Causes = slices.DeleteFunc(truncation.Causes, func(cause graphhistory.Cause) bool { return cause == graphhistory.CauseFanOut })
+		truncation.Truncated = len(truncation.Causes) > 0
+	}
+	return ctx.Err()
+}
+
+// checkChangeLinks holds the links that keys made, and the cuts the history counted, to the rules in force: what no rule makes is the history's fault. It says which resources are the ends of a
+// link that keys made, which are admitted as the far ends of a neighbourhood's links are.
+func (c *call) checkChangeLinks(out *graphhistory.ChangesResult) (map[graphhistory.Ref]bool, error) {
+	ends := make(map[graphhistory.Ref]bool)
+	for i := range out.Links {
+		link := &out.Links[i].Link
+		if link.Via == nil {
+			continue
+		}
+		if _, err := c.link.rules.check(link); err != nil {
+			return nil, err
+		}
+		ends[link.Source], ends[link.Target] = true, true
+	}
+	for _, cut := range out.LinkCuts {
+		if c.link.rules.byName[cut.Rule] == nil || cut.Count <= 0 {
+			return nil, resourcev2.NewError("INTERNAL", "Graph history counted links that no rule in force makes.")
+		}
+	}
+	return ends, nil
+}
+
+// admitChange admits a resource that a change names once for the call, and notes it in denied, with whether it was refused.
+func (c *call) admitChange(ctx context.Context, ref graphhistory.Ref, ends, denied map[graphhistory.Ref]bool) error {
+	if _, asked := denied[ref]; asked {
+		return nil
+	}
+	ok, err := c.admitEnd(ctx, ref, ends[ref])
+	if err != nil {
+		return err
+	}
+	denied[ref] = !ok
+	return nil
 }
 
 // changesOf names the resources of every change in the caller's terms and admits each of them again. The changes of keys are no part of the answer: a read that
@@ -50,7 +152,7 @@ func (c *call) changesOf(ctx context.Context, out graphhistory.ChangesResult) (C
 	if err != nil {
 		return Changes{}, err
 	}
-	edges, err := c.edgeChangesOf(ctx, out.Links, false)
+	edges, err := c.edgeChangesOf(ctx, out.Links, c.link != nil)
 	if err != nil {
 		return Changes{}, err
 	}
@@ -105,6 +207,9 @@ func (c *call) edgeChangeOf(ctx context.Context, change *graphhistory.LinkChange
 	if keyed && change.Link.Via != nil {
 		sense, err = keyedLink(&change.Link)
 		origin, via = OriginKeys, &Via{Kind: change.Link.Via.Kind, Value: "", Rule: change.Link.Via.Rule, Strength: string(change.Link.Via.Strength), With: nil}
+		if with := change.Link.Via.With; with != nil {
+			via.With = &ViaKey{Kind: with.Kind, Value: ""}
+		}
 	} else {
 		sense, err = storedLink(&change.Link)
 	}

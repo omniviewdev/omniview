@@ -309,6 +309,9 @@ func (r *registry) applyReachedLocked(now time.Time) {
 		if e.deferred != nil {
 			r.replayLocked(e, changed)
 		}
+		if e.deferredLinks != nil {
+			r.replayLinksLocked(e)
+		}
 		for _, w := range e.watches {
 			if w.lastReach != done.signature && w.interested() {
 				w.nudge |= flagData

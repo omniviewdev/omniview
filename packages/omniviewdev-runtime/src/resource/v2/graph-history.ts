@@ -419,6 +419,11 @@ export type GraphHistoryChangesRequest = {
   readonly relationships?: readonly string[];
   readonly from?: GraphHistoryInstant;
   readonly to?: GraphHistoryInstant;
+  /**
+   * Which of the links that keys make the window follows (`strong` when left out, `off`, or `all` for the weak links as well). A link opens and closes in the window as an edge does, and an edge change of the origin `keys` says what made it
+   * (`via`: the kind, the rule, its strength and the kind of the second key, never a value). A resource that is live only has no history, so its links are left out of a window, and `coverage.left` names the types that were.
+   */
+  readonly links?: GraphHistoryLinkMode;
   /** At most 1000 entries, nodes and edges together. */
   readonly limit?: number;
   readonly cursor?: string;
@@ -530,8 +535,6 @@ export type GraphHistoryCoverage = {
   readonly indexing?: readonly GraphHistoryIndexing[];
   /** How many there were before the cap on `indexing`, left out when they all are listed. */
   readonly indexingTotal?: number;
-  /** Links from the live index can open or close without a watch notification. */
-  readonly linksUnwatched?: boolean;
   /** Omissions attributable to resources the caller may read. Unverified connection totals are withheld. */
   readonly keysLeft?: readonly GraphHistoryKeysLeft[];
   /** The references of the resources of a neighbourhood that match no holder the caller may read, by rule. Left out when there is none. */
@@ -813,9 +816,10 @@ export type GraphWatchRunChange = {
 
 /**
  * Why a watcher must read again what it follows and not apply a delta: `reach`, what the window may read of the connections changed; `expired`, history it may hold was deleted, redacted or compacted, or the cursor is from before the history
- * starts; `cleared`, a person cleared the history of an environment the watch reads; `rules`, the rules that join keys changed; `overflow`, more was committed at once than the host can name; `unavailable`, the history became unavailable or came back.
+ * starts; `cleared`, a person cleared the history of an environment the watch reads; `rules`, the rules that join keys changed; `overflow`, more was committed at once than the host can name; `unavailable`, the history became unavailable or came back;
+ * `links`, the host's live key index changed what it holds of a connection the watch reads, in keys of a kind that a link the watch follows is joined through, or how far it knows a list, so that links that no history holds opened or closed.
  */
-export type GraphWatchResetCause = 'reach' | 'expired' | 'cleared' | 'rules' | 'overflow' | 'unavailable';
+export type GraphWatchResetCause = 'reach' | 'expired' | 'cleared' | 'rules' | 'overflow' | 'unavailable' | 'links';
 
 /** A reset says that the watcher's picture of what it follows may be stale. The delta holds no changes, and its cursor is where the watch goes on. */
 export type GraphWatchReset = {
@@ -971,10 +975,22 @@ export type GraphHistoryStatementResult =
 
 export type GraphHistoryCatalogEntry = { readonly name: string; readonly count: number };
 
+/** A kind of key that the catalogs of the connections the caller may read declare: how a resource holds a value of it, how sure a link of it is, and whether its values are stored as a hash and never told. It carries no value and no count. */
+export type GraphHistoryKeyKind = {
+  readonly name: string;
+  /** `exclusive` when one thing holds a value of the kind, `shared` when many do. */
+  readonly cardinality: string;
+  /** `strong` when a link of the kind is sure, `weak` when it is evidence a view marks "probably". */
+  readonly strength: string;
+  readonly sensitive: boolean;
+};
+
 export type GraphHistoryCatalog = {
   readonly types: readonly GraphHistoryCatalogEntry[];
   readonly relationships: readonly GraphHistoryCatalogEntry[];
   readonly labelKeys: readonly GraphHistoryCatalogEntry[];
+  /** The kinds of key of the connections the caller may read, for a window or the host, sorted by name; a kind that only connections it may not read name is not told. Left out when there is none. */
+  readonly keyKinds?: readonly GraphHistoryKeyKind[];
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;
   /**

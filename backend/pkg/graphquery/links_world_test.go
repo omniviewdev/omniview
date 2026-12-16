@@ -45,6 +45,7 @@ type worldSource struct {
 	rules     []graphhistory.KeyLinkRule
 	sensitive map[string]bool
 
+	kinds    []LinkKind
 	mu       sync.Mutex
 	left     map[access.Key][]KeyLeft
 	person   []access.Key
@@ -54,6 +55,8 @@ type worldSource struct {
 func (s *worldSource) Rules() []graphhistory.KeyLinkRule { return s.rules }
 
 func (s *worldSource) Sensitive(kind string) bool { return s.sensitive[kind] }
+
+func (s *worldSource) Kinds() []LinkKind { return s.kinds }
 
 func (s *worldSource) Binding(_ context.Context, plugin, connection, _ string) (string, string, bool) {
 	return plugin, "authority:" + connection, true

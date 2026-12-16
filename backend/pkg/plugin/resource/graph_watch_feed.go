@@ -3,10 +3,11 @@ package resource
 import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 )
 
-// What the ingest tells the hub's registry of watches: that the history committed, that what a connection observes changed, that maintenance changed what a read returns, that a window
-// is gone and that the host is closing. They are the registry's inputs ([graphquery.Upkeep]), which only the code that builds the hub holds: [NewGraphHub] hands them to the ingest,
+// What the ingest tells the hub's registry of watches: that the history committed, that what a connection observes changed, that maintenance changed what a read returns, that the live
+// key index changed, that a window is gone and that the host is closing. They are the registry's inputs ([graphquery.Upkeep]), which only the code that builds the hub holds: [NewGraphHub] hands them to the ingest,
 // and the ingest holds them from the moment the hub is built, and none before. Nothing follows a watch until the hub exists, so a notice that comes earlier tells nobody anything.
 //
 // Every one is called from a goroutine of the sink or under the locks of the ingest: it is non-blocking, reads nothing and waits for nothing, and the ingest holds none of its locks
@@ -39,6 +40,15 @@ func (g *GraphIngest) watchCommitted(event graphhistory.Event) {
 	if feed := g.watchFeed(); feed != nil {
 		feed.upkeep.Committed(event)
 		feed.state.committed(event.Populations, event.Overflow)
+	}
+}
+
+// linksChanged tells the registry that what the live key index holds of a connection changed: it is the handler of the index's changes ([links.Index.OnChange]), set when the host gives the ingest the
+// index. It names the connection and the kinds of the keys that began or ended, and whether a list of one of its types ended or failed, and nothing of a value, a digest or a resource. The index calls it
+// from the goroutine of the source that fed it, with no lock of its own held, and the registry's input takes its own leaf lock and waits for nothing.
+func (g *GraphIngest) linksChanged(change links.Change) {
+	if feed := g.watchFeed(); feed != nil {
+		feed.upkeep.LinksChanged(change.Plugin, change.Connection, change.Kinds, change.State)
 	}
 }
 

@@ -13,7 +13,11 @@ import (
 
 // TestTheHubMakesTheLinksOfTheCasesOfTheSDK runs the hub half of the SDK's conformance of links: the same scenarios the history joins, over worlds in which an end is live only, which only the
 // host's live key index holds. A link between a recorded end and a live end, or between two live ends, is the hub's, and is the one link the case says. What a case says of a read over a window
-// (Changes and Diff with links) and of a pair rule's evidence (which needs the values of both ends) is not asked of the hub yet: the tests of those say so.
+// (Changes and Diff with links) is not asked of the hub yet: the tests of those say so.
+//
+// The evidence of a pair rule is the least shared value of each of its two kinds, and the index holds digests, so the hub tells the values only where it holds the keys of one end with their values:
+// a node of a live walk. A link that it makes from a recorded near end says the kinds and the rule and no value, as it does for every key that the index holds, and the case is held to the values
+// by reading the same pair from its live end, in a world in which every resource is live: the hub tells them there, and is held to what the case says.
 func TestTheHubMakesTheLinksOfTheCasesOfTheSDK(t *testing.T) {
 	linktest.Run(t, linktest.JoinHub, hubEvaluator)
 }
@@ -25,8 +29,6 @@ func hubEvaluator(t testing.TB, c linktest.Case, s linktest.Scenario, e linktest
 		t.Skip("a read over a window follows links in G5b PR 8: Changes and Diff with links")
 	case len(e.Carried) > 0:
 		t.Skip("the keys a resource carries are the history's: the case is the store's")
-	case slices.ContainsFunc(c.Rules, func(rule linktest.Rule) bool { return rule.Join == linktest.RulePair }):
-		t.Skip("the evidence of a pair is the least shared value of each kind, which the live index does not hold: only a read that tells the values can say it")
 	}
 	w := newHubWorld(t, c.Rules, c.Sensitive, s.Resources, e.At)
 	mode, opts := LinksStrong, []Option(nil)
@@ -66,8 +68,45 @@ func hubEvaluator(t testing.TB, c linktest.Case, s linktest.Scenario, e linktest
 		}
 		result.Dangling = sumDangling(result.Dangling, danglingOf(hood.Coverage.Dangling))
 	}
+	if slices.ContainsFunc(result.Links, func(link linktest.Link) bool {
+		return link.Via.With != nil && !link.Via.Withheld && link.Via.With.Value == ""
+	}) {
+		if live == nil {
+			resources := slices.Clone(s.Resources)
+			for i := range resources {
+				resources[i].Live, resources[i].RecordedFrom = true, 0
+			}
+			live = newHubWorld(t, c.Rules, c.Sensitive, resources, e.At)
+		}
+		completePairs(t, live, &c, &result, caseRoots(e.Root, s.Resources), mode, opts, e.MaxNodes)
+	}
 	w.completeValues(&result, e.Links)
 	return result
+}
+
+// completePairs gives a link of a pair rule that the hub made from a recorded near end the values that it tells when the near end is a node of a live walk: the same links read from each end in a
+// world in which every resource is live, where the hub holds the keys of the node it starts from. A link that is told no value there is left as it is, and the case fails on it.
+func completePairs(t testing.TB, live *hubWorld, c *linktest.Case, result *linktest.Result, roots []string, mode LinkMode, opts []Option, maxNodes int) {
+	t.Helper()
+	told := linktest.Result{BeyondLinks: map[string][]linktest.BeyondLink{}}
+	seen := make(map[string]bool)
+	for _, root := range roots {
+		hood, err := live.read(invocation.NewScope(invocation.KindWindow), root, NeighbourhoodRequest{Up: 1, Down: 1, Links: mode, MaxNodes: maxNodes}, opts...)
+		require.NoError(t, err)
+		live.collect(&told, &hood, c, seen)
+	}
+	for i := range result.Links {
+		link := &result.Links[i]
+		if link.Via.With == nil || link.Via.Withheld || link.Via.With.Value != "" {
+			continue
+		}
+		for _, other := range told.Links {
+			if other.Via.Rule == link.Via.Rule && other.Via.With != nil &&
+				((other.From == link.From && other.To == link.To) || (other.From == link.To && other.To == link.From)) {
+				link.Via.Value, link.Via.With = other.Via.Value, other.Via.With
+			}
+		}
+	}
 }
 
 // caseRoots expands a whole-world expectation to a read of each resource in reach.
@@ -129,6 +168,9 @@ func (w *hubWorld) collect(result *linktest.Result, hood *Neighbourhood, c *link
 		from, _ := w.idOf(&hood.Nodes[edge.Source])
 		to, _ := w.idOf(&hood.Nodes[edge.Target])
 		via := linktest.Via{Kind: edge.Via.Kind, Value: edge.Via.Value, Rule: edge.Via.Rule, Strength: sdklink.Strength(edge.Via.Strength), With: nil, Withheld: false}
+		if edge.Via.With != nil {
+			via.With = &sdklink.Key{Kind: edge.Via.With.Kind, Value: edge.Via.With.Value, Relationship: ""}
+		}
 		if slices.Contains(c.Sensitive, via.Kind) {
 			via.Value, via.Withheld = "", true
 		}
