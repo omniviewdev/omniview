@@ -28,7 +28,7 @@ type Envelope struct {
 	Columns []EnvelopeColumn `json:"columns"`
 	// Rows are the rows of the answer, each with a cell for every column.
 	Rows [][]Cell `json:"rows"`
-	// Graph holds every resource and relationship that a row names, once, which a cell names by its position.
+	// Graph holds each state and relationship named by a row once. Different versions of a resource have distinct positions.
 	Graph EnvelopeGraph `json:"graph"`
 	// Meta says how far to trust the answer.
 	Meta EnvelopeMeta `json:"meta"`

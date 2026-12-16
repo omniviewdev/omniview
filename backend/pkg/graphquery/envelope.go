@@ -34,7 +34,8 @@ func envelopeBroken() error {
 func (c *call) envelopeOf(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	t := translation{
 		call: c, ctx: ctx, src: raw, pos: 0, depth: 0, depthLimit: maxEnvelopeDepth, rows: 0, out: nil, emit: true,
-		allowed: nil, kinds: nil, listedNodes: 0, edgeCount: 0, lastNode: -1, lastEdge: -1, paths: pathChecks{nodes: nil, edges: nil, hops: nil}, edgePairs: nil,
+		allowed: nil, kinds: nil, listed: nil, versions: nil, pending: nil, edgeCount: 0, lastNode: -1, lastEdge: -1,
+		paths: pathChecks{nodes: nil, edges: nil, hops: nil}, edgePairs: nil, handles: c.statementHandles(),
 		columns: nil, rowList: nil, nodes: nil, edges: nil, meta: nil, metaWritten: false, nodeCount: 0, index: make(map[string]int), key: nil, types: nil,
 		labels: nil, withheld: nil, attrs: nil, pairs: nil, labelKeys: make(map[string]struct{}),
 		truncated: nil, cuts: nil, unobserved: nil, causes: nil,
@@ -44,6 +45,11 @@ func (c *call) envelopeOf(ctx context.Context, raw json.RawMessage) (json.RawMes
 		return nil, err
 	}
 	t.space()
+	for i := range t.pending {
+		if err := t.addEdge(&t.pending[i]); err != nil {
+			return nil, err
+		}
+	}
 	if t.pos != len(t.src) || !t.rowsFit() {
 		return nil, envelopeBroken()
 	}
@@ -103,18 +109,23 @@ type translation struct {
 	emit bool
 	out  []byte
 	// See rowsFit. Only nodes listed by the provider can be named by positions in its rows.
-	allowed, kinds         []cellKinds
-	listedNodes, edgeCount int
-	lastNode, lastEdge     int
-	paths                  pathChecks
-	edgePairs              []pathEnds
+	allowed, kinds     []cellKinds
+	edgeCount          int
+	lastNode, lastEdge int
+	paths              pathChecks
+	edgePairs          []pathEnds
+	handles            handleGuard
+	// Only a resource listed at several instants needs the second index, by version start.
+	listed   []listedVersion
+	versions map[int]*versionIndex
+	pending  []edgeFacts
 	// columns, rowList, nodes, edges and meta are the parts of the answer that the pass has written, which it puts in the order a window reads them when it ends. The columns, the
 	// nodes and the edges are the members of lists, each followed by a comma but the last.
 	columns, rowList, nodes, edges, meta []byte
 	metaWritten                          bool
 	// nodeCount is how many nodes the answer holds so far: the ones the history listed, and then the ones that a relationship refers to and the history did not list.
 	nodeCount int
-	// index is the position of the first node that names each reference, found by the key of the reference (see [translation.refKey]).
+	// index is the position of the first node that names each reference (see [translation.partsOf]).
 	index map[string]int
 	key   []byte
 	// types are the environments and the types that the pass has named, so that a thousand references to one are made of the same two strings.
@@ -267,7 +278,7 @@ func (t *translation) boundedText(q quoted, limit int) ([]byte, error) {
 // refText reads a name of the seam. Only the environment slot itself may hold a handle.
 func (t *translation) refText(fields *refSlots, slot int) ([]byte, error) {
 	text, err := t.boundedText(fields[slot], graphhistory.MaxNameBytes)
-	if err != nil || !graphhistory.ValidText(string(text)) || slot != refEnv && reservedHandle(string(text)) {
+	if err != nil || !graphhistory.ValidText(string(text)) || slot != refEnv && t.handles.rejects(string(text)) {
 		return nil, envelopeBroken()
 	}
 	return text, nil
@@ -357,7 +368,7 @@ func (t *translation) copyObject(value func() error) error {
 	first := true
 	err := t.object(0, func(key []byte) error {
 		if t.emit {
-			if reservedHandle(string(key)) {
+			if t.handles.rejects(string(key)) {
 				return envelopeBroken()
 			}
 			if !first {
@@ -720,7 +731,7 @@ func (t *translation) column() error {
 		return envelopeBroken()
 	}
 	text, err := t.decoded(name)
-	if err != nil || reservedHandle(string(text)) {
+	if err != nil || t.handles.rejects(string(text)) {
 		return envelopeBroken()
 	}
 	columnType, err := t.boundedText(kind, maxToken)
@@ -753,9 +764,49 @@ func (t *translation) rowsPart() error {
 	return err
 }
 
-// reservedHandle is a property of the text alone. In particular, the number issued by the reference
-// history changes when an inaccessible environment is created first. The history provider issues
-// canonical UUIDv7 handles, not arbitrary UUIDs: other versions are ordinary resource IDs and data.
+// Current issuers reserve a disjoint syntax. Never ask which handles were issued: creating a
+// hidden environment can change the reference's numbering. For an older provider using UUIDv7,
+// keep the entire old namespace reserved, not just values equal to visible environment IDs.
+// An opaque third-party handle has no syntax to reserve; check only those the call already knows.
+type handleGuard struct {
+	legacyUUID bool
+	opaque     map[string]struct{}
+}
+
+func (c *call) statementHandles() handleGuard {
+	var guard handleGuard
+	var previous graphhistory.Environment
+	for _, pop := range c.reach.Allow() {
+		if pop.Environment == previous {
+			continue
+		}
+		previous = pop.Environment
+		text := string(previous)
+		switch {
+		case reservedHandle(text):
+			continue
+		case providerID(text, '7'):
+			guard.legacyUUID = true
+		default:
+			if guard.opaque == nil {
+				guard.opaque = make(map[string]struct{})
+			}
+			guard.opaque[text] = struct{}{}
+		}
+	}
+	return guard
+}
+
+func (g handleGuard) rejects(text string) bool {
+	if reservedHandle(text) || g.legacyUUID && providerID(text, '7') {
+		return true
+	}
+	_, known := g.opaque[text]
+	return known
+}
+
+// The history provider's environment IDs use a reserved version nibble, not the UUIDv7
+// that identifies a node and that elementId returns. Match the canonical spelling only.
 func reservedHandle(text string) bool {
 	if digits, ok := strings.CutPrefix(text, "env-ref-"); ok {
 		for i := range len(digits) {
@@ -765,12 +816,16 @@ func reservedHandle(text string) bool {
 		}
 		return digits != ""
 	}
+	return providerID(text, 'f')
+}
+
+func providerID(text string, kind byte) bool {
 	const (
 		uuidForm = "00000000-0000-0000-0000-000000000000"
 		version  = 14
 		variant  = 19
 	)
-	if len(text) != len(uuidForm) || text[version] != '7' || strings.IndexByte("89ab", text[variant]) < 0 {
+	if len(text) != len(uuidForm) || text[version] != kind || strings.IndexByte("89ab", text[variant]) < 0 {
 		return false
 	}
 	for i := range len(text) {
@@ -787,11 +842,11 @@ func reservedHandle(text string) bool {
 }
 
 func (t *translation) guarded(q quoted) error {
-	if q.end-q.start < len(`"env-ref-1"`) {
+	if t.handles.opaque == nil && q.end-q.start < len(`"env-ref-1"`) {
 		return nil
 	}
 	text, err := t.decoded(q)
-	if err != nil || reservedHandle(string(text)) {
+	if err != nil || t.handles.rejects(string(text)) {
 		return envelopeBroken()
 	}
 	return nil

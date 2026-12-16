@@ -219,7 +219,8 @@ func TestStatementAliasDoesNotRevealHiddenHandles(t *testing.T) {
 func TestStatementReservedTextIsIndependentOfEnvironmentNumbering(t *testing.T) {
 	for name, fragment := range map[string]string{
 		"alias":            `"columns":[{"name":"env-ref-1","type":"string"}]`,
-		"store alias":      `"columns":[{"name":"01951986-a66c-79b7-982a-42540a93b542","type":"string"}]`,
+		"provider alias":   `"columns":[{"name":"` + providerHandle + `","type":"string"}]`,
+		"provider ID":      `"columns":[{"name":"id","type":"string"}],"rows":[[{"string":"` + providerHandle + `"}]]`,
 		"literal":          `"columns":[{"name":"p","type":"string"}],"rows":[[{"string":"env-ref-1"}]]`,
 		"nested attribute": `"graph":{"nodes":[{"ref":REF,"attrs":{"debug":[{"id":"env\u002dref-1"}]}}]}`,
 		"attribute key":    `"graph":{"nodes":[{"ref":REF,"attrs":{"env-ref-1":true}}]}`,
@@ -250,6 +251,71 @@ func TestStatementReservedTextIsIndependentOfEnvironmentNumbering(t *testing.T) 
 			assert.Equal(t, left, right)
 			assert.Equal(t, first, second)
 		})
+	}
+}
+
+// The history provider's element IDs are ordinary UUIDv7 values. A UUID spelling in the
+// caller's alias must also have the same outcome whether or not another environment exists.
+func TestStatementElementIDAndAliasAreNotEnvironmentHandles(t *testing.T) {
+	result := scriptedStatementOf("[]", 1)
+	result.Envelope = seamEnvelope(`"columns":[{"name":"`+nodeUUID+`","type":"string"}]`, `"rows":[[{"string":"`+nodeUUID+`"}]]`)
+	read := func(hidden ...graphhistory.Environment) StatementResult {
+		rig := newAnswerRig(t, result, append([]graphhistory.Environment{providerHandle}, hidden...)...)
+		rig.own = providerHandle
+		answer, err := rig.hub.Statement(rig.ctx, rig.principal, StatementRequest{
+			Target: clusterTarget("c1"), Text: "MATCH (p:pods) RETURN elementId(p) AS `" + nodeUUID + "`",
+		})
+		require.NoError(t, err)
+		return answer
+	}
+	got := read()
+	assert.Equal(t, got, read(nodeUUID))
+	answer, err := ReadEnvelope(got.Envelope)
+	require.NoError(t, err)
+	assert.Equal(t, nodeUUID, answer.Columns[0].Name)
+	assert.Equal(t, CellString, answer.Rows[0][0].Tag)
+	assert.JSONEq(t, `"`+nodeUUID+`"`, string(answer.Rows[0][0].Value))
+}
+
+func TestStatementDiagnosticUsesTheSameHandleGuard(t *testing.T) {
+	for _, test := range []struct {
+		owner graphhistory.Environment
+		diag  graphhistory.Diagnostic
+	}{
+		{providerHandle, graphhistory.Diagnostic{Message: providerHandle}},
+		{"OLD", graphhistory.Diagnostic{Message: "OLD"}},
+		{"OLD", graphhistory.Diagnostic{Message: "Invalid statement.", Code: "OLD"}},
+		{nodeUUID, graphhistory.Diagnostic{Message: "01951986-a66c-79b7-982a-42540a93b543"}},
+	} {
+		rig := newAnswerRig(t, graphhistory.StatementResult{}, test.owner)
+		rig.own = test.owner
+		rig.history.refused = graphhistory.RefuseStatement(test.diag)
+		got, err := rig.statement(0)
+		require.Error(t, err)
+		assert.Nil(t, got.Diagnostic)
+		assert.NotContains(t, err.Error(), string(test.owner))
+	}
+}
+
+func TestStatementLegacyHandleGuard(t *testing.T) {
+	for _, test := range []struct{ environment, cell string }{
+		{nodeUUID, `{"string":"` + nodeUUID + `"}`},
+		{nodeUUID, `{"string":"01951986-a66c-79b7-982a-42540a93b543"}`},
+		{"old", `{"string":"old"}`},
+		{"old", `{"json":{"k":"old"}}`},
+		{"old", `{"map":{"old":null}}`},
+	} {
+		raw := scriptedStatementOf(`[[`+test.cell+`]]`, 1)
+		visible := graphhistory.Environment(test.environment)
+		rig := newAnswerRig(t, raw, visible)
+		rig.own = visible
+		answer, err := rig.statement(0)
+		require.Error(t, err)
+		assert.Equal(t, "INTERNAL", codeOf(err))
+		assert.Nil(t, answer.Envelope)
+		// Hidden handles may not change an alias or literal into a probe.
+		_, err = newAnswerRig(t, raw, answerOwn, visible).statement(0)
+		require.NoError(t, err)
 	}
 }
 

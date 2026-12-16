@@ -96,7 +96,7 @@ func (c *call) explainedThenRun(ctx context.Context, request *StatementRequest, 
 func (c *call) askStatement(ctx context.Context, query graphhistory.StatementQuery, text string) (graphhistory.StatementResult, *Diagnostic, error) {
 	var none graphhistory.StatementResult
 	out, err := c.hub.reader.Statement(ctx, query)
-	if diagnostic, refused := diagnosticOf(text, err); refused {
+	if diagnostic, refused := c.diagnosticOf(text, err); refused {
 		return none, &diagnostic, nil
 	}
 	if err != nil {
@@ -137,13 +137,14 @@ func (c *call) boundStatement(out graphhistory.StatementResult) error {
 // diagnosticOf returns the diagnostic an error carries when it may be shown, and false when it carries none or none that may. What the history says of a
 // statement reaches a window only through here: its message must be text the host admits to a person, its code must be a token, and its place must lie in the statement
 // that was sent, from its beginning to its end. It is not a proof that the message holds no data: that is the rule of [graphhistory.Diagnostic].
-func diagnosticOf(text string, err error) (Diagnostic, bool) {
+func (c *call) diagnosticOf(text string, err error) (Diagnostic, bool) {
 	diagnostic, carried := graphhistory.DiagnosticOf(err)
 	if !carried {
 		return Diagnostic{Message: "", Code: "", Line: 0, Column: 0, EndLine: 0, EndColumn: 0}, false
 	}
 	message, admitted := apperror.PublicText(diagnostic.Message, graphhistory.MaxDiagnosticRunes)
-	if !admitted || reservedHandle(message) || !graphhistory.ValidDiagnosticCode(diagnostic.Code) || !diagnostic.PlaceIn(text) {
+	handles := c.statementHandles()
+	if !admitted || handles.rejects(message) || handles.rejects(diagnostic.Code) || !graphhistory.ValidDiagnosticCode(diagnostic.Code) || !diagnostic.PlaceIn(text) {
 		return Diagnostic{Message: "", Code: "", Line: 0, Column: 0, EndLine: 0, EndColumn: 0}, false
 	}
 	return Diagnostic{Message: message, Code: diagnostic.Code, Line: diagnostic.Line, Column: diagnostic.Column, EndLine: diagnostic.EndLine, EndColumn: diagnostic.EndColumn}, true

@@ -134,8 +134,10 @@ connection that the call names, so a window selects an environment by the connec
 - **Whole populations.** A statement may project a resource as a scalar or count it without naming it in the result. The hub refuses to plan or run a statement if the grant reads
   only some members of any population in its reach. This decision depends on the grant, not on which members exist.
 - **The guard.** The hub rejects a whole text in a reserved environment handle form (`INTERNAL`), including aliases, cells, labels, attributes and relationship text.
-  The reference reserves `env-ref-` followed by decimal digits. The history provider reserves canonical lowercase UUIDv7. Other UUID versions are ordinary data, including resource IDs.
-  Checking issued handles, even only visible ones, would let a caller detect a hidden environment that changed the numbering.
+  The reference reserves `env-ref-` followed by decimal digits. The history provider uses lowercase UUID-shaped handles with `f` in the version position and `8`, `9`, `a` or `b` in the variant position.
+  These forms are rejected whether or not they were issued. Checking issued reference handles would let a caller detect a hidden environment that changed the numbering.
+  A resource ID or `elementId` can be a UUIDv7. Only a legacy provider still using UUIDv7 for environments reserves that entire older namespace for the call.
+  For other opaque issuers, the hub also checks exact matches to handles in the call's own reach, never the inventory of hidden environments.
 
 **Why.** The rule that stood here let a statement read `env` as an opaque value, and held the cells of a row to that by masking: the handle of the reach became the connection, every other became the empty text. A string
 that an expression builds from a handle, joined to another text or cut, is none the hub can know, so the masking could not be complete, and a window that wrote a handle into its statement as a literal could tell the empty
@@ -352,7 +354,9 @@ Tested by `TestAStatementIsExplainedFirstAndRunsOnlyWhatItsPlanSaid`, `TestAStat
 
 **Rule.** The hub reads the envelope of the history (version 1) into the typed model and writes its own, version 3 (`graphquery.StatementEnvelopeVersion`): each node is a resource that the host names and admits once (`resourceOf`: located, admitted, `AddressKey`), a relationship reads from its `source` to its `target` with the `sense` it was stored in, an instant is the hub's, and a population names its connection. The notices, the words of a cut, `ops`, `keys` and every member the hub does not read are not passed on. A relationship that says what joined its ends (`via`) is refused (`INTERNAL`), as statements ask for no links (`Links: false`): they stay off until `via` is typed in the runtime's reader (`statement-envelope.ts`) and the joiner's rule for sensitive kinds (`viaOf` in `links_join.go`) is applied to what a statement tells.
 
-**Hub overhead.** The original typed envelope needed an exception for `Statement/relationships` (2.59 ms overhead at p95 against a 2 ms target). With the whole-population check and the revised writer, that leaf now meets the time target at ordinary reach (1.115 ms), but `Wide/Statement/relationships` does not (3.087 ms). Neither relationship leaf meets the 10% share target. See `docs/graph/budgets.md` for the measurements and the separate costs of discovery, permission checks and translation.
+**Identity and time.** A graph position names a state, identified by its resource and `valid_from`. The hub admits the resource once, but keeps each state at its original position. A path identifies the exact states at the ends of an edge. A standalone change names only the resources. When several states are listed, the hub uses the one at the start of the relationship or the next one during it. If no interval identifies a state, the first listed position names the resource.
+
+**Hub overhead.** The original typed envelope needed an exception for `Statement/relationships` (2.59 ms overhead at p95 against a 2 ms target). With the whole-population check and the revised writer, before indexing observed types, that leaf meets the time target at ordinary reach (1.224 ms), but `Wide/Statement/relationships` does not (3.164 ms). Neither relationship leaf meets the 10% share target. See `docs/graph/budgets.md` for the measurements and the separate costs of discovery, permission checks and translation.
 
 Tested by `TestTheStatementEnvelopeIsVersionThreeAndNamesEveryNodeAsAResource`, `TestTheEnvelopeOfAnAnswerNamesTheConnectionOfEveryResourceOfIt`, `FuzzTheReaderOfAnEnvelope` and `FuzzTheEnvelopeIsWrittenAsTheOracleReadsIt`.
 
