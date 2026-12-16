@@ -702,13 +702,26 @@ func (t *translation) prefix(out []byte) []byte {
 
 // assemble puts the parts of the answer in the order a window reads them.
 func (t *translation) assemble() []byte {
+	const (
+		edgesStart = `],"edges":[`
+		metaStart  = `]},"meta":`
+		minSlack   = 32 << 10
+	)
 	out := t.nodes
 	if !t.prefixed {
 		out = make([]byte, 0, len(t.columns)+len(t.rowList)+len(t.nodes)+len(t.edges)+len(t.meta)+assembleSlack)
 		out = append(t.prefix(out), t.nodes...)
+	} else {
+		// The edge positions estimated the node count. If a dense graph
+		// would retain more slack than data, copy just the prefix and nodes
+		// before appending the edges. Keep the usual writer in place.
+		size := len(out) + len(edgesStart) + len(t.edges) + len(metaStart) + len(t.meta) + 1
+		if cap(out) < size || cap(out)-size > max(size, minSlack) {
+			out = append(make([]byte, 0, size), out...)
+		}
 	}
-	out = append(append(out, `],"edges":[`...), t.edges...)
-	out = append(append(out, `]},"meta":`...), t.meta...)
+	out = append(append(out, edgesStart...), t.edges...)
+	out = append(append(out, metaStart...), t.meta...)
 	return append(out, '}')
 }
 

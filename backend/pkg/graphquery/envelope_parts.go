@@ -283,6 +283,9 @@ const (
 	typicalNodeBytes = 544
 	typicalEdgeBytes = 192
 	endsPerEdge      = 2
+	// Bound the space inferred for nodes from edges alone. Many edges
+	// may share the same two ends, even when the input is large.
+	maxInferredNodeBytes = 256 << 10
 )
 
 // A projected relationship can bring two distinct nodes. Size the index and
@@ -291,7 +294,8 @@ const (
 func (t *translation) startGraph() {
 	limit := len(t.src) / typicalNodeBytes
 	edges := min(t.lastEdge, limit) + 1
-	nodes := max(1, min(t.lastNode, limit)+1, endsPerEdge*edges)
+	inferred := min(endsPerEdge*edges, maxInferredNodeBytes/typicalNodeBytes)
+	nodes := max(1, min(t.lastNode, limit)+1, inferred)
 	t.index = make(map[string]int, nodes)
 	t.listed = make([]listedVersion, 0, nodes)
 	size := nodes * typicalNodeBytes

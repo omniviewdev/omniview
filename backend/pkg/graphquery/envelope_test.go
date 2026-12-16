@@ -598,6 +598,34 @@ func TestEachResourceOfAnEnvelopeIsAdmittedOnceHoweverOftenItIsNamed(t *testing.
 	}
 }
 
+func TestStatementDenseEdgesDoNotRetainSpaceForDistinctEnds(t *testing.T) {
+	const count = 18
+	var refs, nodes, edges, rows []string
+	for i := range count {
+		ref := fmt.Sprintf(`{"env":"env-ref-1","kind":"pods","name":"%0256d"}`, i)
+		refs = append(refs, ref)
+		nodes = append(nodes, `{"ref":`+ref+`}`)
+	}
+	for i, src := range refs {
+		for j, dst := range refs {
+			if i != j {
+				rows = append(rows, `{"edge":`+strconv.Itoa(len(edges))+`}`)
+				edges = append(edges, `{"type":"uses","src_ref":`+src+`,"dst_ref":`+dst+`}`)
+			}
+		}
+	}
+	raw := seamEnvelope(`"columns":[{"name":"r","type":"edge"}]`, `"rows":[[`+strings.Join(rows, "],[")+`]]`,
+		`"graph":{"nodes":[`+strings.Join(nodes, ",")+`],"edges":[`+strings.Join(edges, ",")+`]}`)
+	out, err := translated(t, raw)
+	require.NoError(t, err)
+	got, err := ReadEnvelope(out)
+	require.NoError(t, err)
+	require.Len(t, got.Graph.Nodes, count)
+	require.Len(t, got.Graph.Edges, len(edges))
+	require.Len(t, got.Rows, len(edges))
+	assert.LessOrEqual(t, cap(out)-len(out), len(out), "a dense answer should not retain more slack than JSON")
+}
+
 func TestStatementAdmitsEachIDInItsExactScope(t *testing.T) {
 	// The two scopes and IDs would collide without a boundary between fields.
 	first := `{"env":"env-ref-1","kind":"pods","scope":"namespace=a","name":"bc"}`
