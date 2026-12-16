@@ -11,8 +11,9 @@ import (
 
 // Info says whether the history can be read and, for a named connection, whether recording is on.
 // A caller refused the primary connection learns nothing of its switches, regardless of other targets.
-// Only an authenticated host window can ask about the history without a reach or see global usage
-// and environment sizes. Other callers learn the start only for the environments they read.
+// Without a named connection, the global switch and build status need no reach. Only an authenticated
+// host window may learn more without a reach or see global usage and environment sizes. Other
+// callers learn the start only for the environments they read.
 // An unavailable history is an answer, not an error. A history that is off is never opened.
 func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request InfoRequest, opts ...Option) (Info, error) {
 	if err := h.admits(ctx, principal); err != nil {
@@ -27,20 +28,25 @@ func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request 
 	chosen.size = own && chosen.size
 	c := h.begin(OperationInfo, principal, target, chosen)
 	named := target.Route.Connection != "" || len(c.extra) != 0
-	if named || !own {
-		reach, err := c.readsOf(ctx)
-		if err != nil {
+	if named {
+		if err := c.infoReach(ctx); err != nil {
 			return Info{}, err
 		}
-		if c.primaryNotPermitted(reach) || (len(reach.Allow()) == 0 && (target.Route.Connection == "" || firstReason(reach) == access.NotPermitted)) {
-			return Info{}, c.refusal(ctx, access.NotPermitted)
-		}
-		c.reach = reach
 	}
 	if !h.gate.Active() {
 		return unavailableInfo(ReasonOff), nil
 	}
 	info, err := h.reader.Info(ctx)
+	// A browser may start before its first connection. Only the absence of a provider
+	// is public here; even a failure of the actual store stays behind the reach check.
+	if err == nil && !info.Available && info.Reason == graphhistory.ReasonNotInBuild {
+		return unavailableInfo(ReasonNotInBuild), nil
+	}
+	if !named && !own {
+		if reachErr := c.infoReach(ctx); reachErr != nil {
+			return Info{}, reachErr
+		}
+	}
 	if err != nil {
 		return Info{}, h.Words(ctx, OperationInfo, err)
 	}
@@ -72,6 +78,18 @@ func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request 
 		result.Skipped = c.skipped()
 	}
 	return result, nil
+}
+
+func (c *call) infoReach(ctx context.Context) error {
+	reach, err := c.readsOf(ctx)
+	if err != nil {
+		return err
+	}
+	if c.primaryNotPermitted(reach) || (len(reach.Allow()) == 0 && (c.target.Route.Connection == "" || firstReason(reach) == access.NotPermitted)) {
+		return c.refusal(ctx, access.NotPermitted)
+	}
+	c.reach = reach
+	return nil
 }
 
 func unavailableInfo(reason Reason) Info {

@@ -245,10 +245,13 @@ func TestAnAgentIsAnsweredTheSameWhetherOrNotAConnectionTheRelayKeepsFromItExist
 	}
 }
 
-type relayRecording bool
+type relayRecording struct {
+	active  bool
+	enabled bool
+}
 
-func (on relayRecording) Active() bool                                           { return bool(on) }
-func (on relayRecording) Enabled(string, string) bool                            { return bool(on) }
+func (g relayRecording) Active() bool                                            { return g.active }
+func (g relayRecording) Enabled(string, string) bool                             { return g.enabled }
 func (relayRecording) ClearedIn([]graphhistory.Environment) graphhistory.Instant { return "" }
 func (relayRecording) ClearingIn(graphhistory.Environment) bool                  { return false }
 
@@ -297,7 +300,7 @@ func checkRefusedGraph(t *testing.T, authority *Authority, scope *invocation.Sco
 	}
 	hub, upkeep := graphquery.New(graphquery.Config{
 		Reader: history, Policy: access.New(accesstest.NewSources(connections...), access.WithAgents(authority)),
-		Gate: relayRecording(present), Depth: func() int { return 1 },
+		Gate: relayRecording{active: true, enabled: present}, Depth: func() int { return 1 },
 		Admit: func(context.Context, string, access.Location) error { return nil },
 	})
 	defer upkeep.Close()
@@ -335,7 +338,7 @@ func TestAgentReachChangesRevokeGraphWatchesBeforeAnotherRead(t *testing.T) {
 			sources := accesstest.NewSources(accesstest.Observing("p1", "a", "env-1", "pods"))
 			policy := access.New(sources, access.WithAgents(authority))
 			// A stopped history can still be watched. No commit is needed to retire its tokens.
-			hub, upkeep := graphquery.New(graphquery.Config{Policy: policy, Gate: relayRecording(false)})
+			hub, upkeep := graphquery.New(graphquery.Config{Policy: policy, Gate: relayRecording{}})
 			t.Cleanup(upkeep.Close)
 			scope := invocation.ForAgent(session.id)
 			allow := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
@@ -381,7 +384,10 @@ func TestAgentReachChangesRevokeGraphWatchesBeforeAnotherRead(t *testing.T) {
 				require.EqualError(t, readErr, unknown.Error())
 				require.Zero(t, delta)
 			}
-			_, err = hub.Info(ctx, scope.Principal(), graphquery.InfoRequest{})
+			info, err := hub.Info(ctx, scope.Principal(), graphquery.InfoRequest{})
+			require.NoError(t, err)
+			require.Equal(t, graphquery.ReasonOff, info.Reason)
+			_, err = hub.Info(ctx, scope.Principal(), graphquery.InfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: "a"}})
 			require.ErrorContains(t, err, "may not read the history")
 		}
 		t.Run(cause, func(t *testing.T) { synctest.Test(t, check) })

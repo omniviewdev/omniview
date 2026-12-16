@@ -315,6 +315,37 @@ func TestAConnectionTheCallerMayNotReadIsRefusedBeforeItsRecordingIsConsulted(t 
 	assert.Zero(t, c.seam.calls)
 }
 
+func TestInfoOfNoConnectionAnswersStartupStateBeforeReach(t *testing.T) {
+	f := newFixture(t, false)
+	// A browser has a transport stamp but is not a window the host created. Its
+	// connection is starting up and does not yet have a readable population.
+	windows, browser, transport := authenticatedWindow(t)
+	f.hub.policy = access.New(f, access.WithWindows(windows))
+	f.reachErr = access.ErrNotConnected
+	ctx, err := invocation.NewBoundary(nil).Admit(browser.Context(transport), OperationInfo, invocation.Target{})
+	require.NoError(t, err)
+	f.reader.Reader = graphhistory.NewUnavailable(graphhistory.ReasonNotInBuild)
+	f.gate.set(func(g *scriptedGate) { g.off = true })
+	info, err := f.hub.Info(ctx, browser.Principal(), InfoRequest{})
+	require.NoError(t, err)
+	assert.Equal(t, unavailableInfo(ReasonOff), info)
+	assert.Zero(t, f.reader.callCount())
+	assert.Zero(t, f.reaches)
+
+	f.gate.set(func(g *scriptedGate) { g.off = false })
+	info, err = f.hub.Info(ctx, browser.Principal(), InfoRequest{})
+	require.NoError(t, err)
+	assert.Equal(t, unavailableInfo(ReasonNotInBuild), info)
+	assert.Zero(t, f.reaches, "neither build status nor the global switch needs an observation")
+
+	f.reader.Reader = graphhistory.NewUnavailable(graphhistory.ReasonFile)
+	info, err = f.hub.Info(ctx, browser.Principal(), InfoRequest{})
+	require.Error(t, err)
+	assert.Equal(t, "FORBIDDEN", codeOf(err), "failure of the actual history still requires a reach")
+	assert.Empty(t, info)
+	assert.Equal(t, 1, f.reaches)
+}
+
 func TestInfoOfNoConnectionRequiresReachUnlessTheHostWindowIsAuthenticated(t *testing.T) {
 	windows, native, _ := authenticatedWindow(t)
 	for _, tc := range []struct {
@@ -339,19 +370,24 @@ func TestInfoOfNoConnectionRequiresReachUnlessTheHostWindowIsAuthenticated(t *te
 			if tc.stamp {
 				c.ctx = windows.Authenticate(c.ctx)
 			}
-			for _, off := range []bool{false, true} {
-				c.gate.set(func(g *scriptedGate) { g.off = off })
-				info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{}, WithSize())
-				if tc.scope == native && tc.stamp {
-					require.NoError(t, err)
-					assert.Equal(t, !off, info.Available)
-					continue
-				}
-				require.Error(t, err)
-				assert.Equal(t, "FORBIDDEN", codeOf(err))
-				assert.Empty(t, info)
-				assert.Zero(t, c.seam.calls)
+			c.gate.set(func(g *scriptedGate) { g.off = true })
+			info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{}, WithSize())
+			require.NoError(t, err)
+			assert.Equal(t, unavailableInfo(ReasonOff), info)
+			assert.Zero(t, c.seam.calls)
+
+			c.gate.set(func(g *scriptedGate) { g.off = false })
+			info, err = c.hub.Info(c.ctx, c.caller, InfoRequest{}, WithSize())
+			if tc.scope == native && tc.stamp {
+				require.NoError(t, err)
+				assert.True(t, info.Available)
+				return
 			}
+			require.Error(t, err)
+			assert.Equal(t, "FORBIDDEN", codeOf(err))
+			assert.Empty(t, info)
+			assert.Equal(t, 1, c.seam.calls, "only the build availability check")
+			assert.Empty(t, c.seam.allows)
 		})
 	}
 }
@@ -476,8 +512,10 @@ func TestAnAgentIsAnsweredTheSameWhetherOrNotAConnectionItsSessionMayNotReadExis
 				present, absent := with.answersOf(named...), without.answersOf(named...)
 				assert.Equal(t, absent, present)
 				if len(scenario.allowed) == 0 {
-					assert.Zero(t, with.seam.calls)
-					assert.Zero(t, without.seam.calls)
+					for _, c := range []*clusters{with, without} {
+						assert.Equal(t, 1, c.seam.calls, "only unnamed Info checks build availability")
+						assert.Empty(t, c.seam.allows)
+					}
 					return
 				}
 				assert.Contains(t, present["find"], `"web-0"`)
