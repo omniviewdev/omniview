@@ -174,6 +174,9 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     unsubscribe = listenToView(view.viewId, view.pullCursor, accept, () => { fail(); });
   }
 
+  /** Whether the panel that reads the view is shown, as the reader last said: the host opens every view shown, so a view that opens again is told if it is not. */
+  let panelShown = true;
+
   /** The host retired the view (it lost the window's socket) or does not know it: ask for another, and tell the page its answer is on the way. */
   async function recover(): Promise<void> {
     void stop();
@@ -192,6 +195,7 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
         }
         listen(replacement);
         await ViewData.Sync(replacement.viewId);
+        if (!panelShown) void ViewData.Visible(replacement.viewId, false).catch(() => {});
         return;
       } catch (error) {
         if (closed) return;
@@ -234,6 +238,19 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
         if (closed || view !== opened || recovery) return recovery;
         if (parseAppError(error).code === 'NOT_FOUND') return reopen();
         throw error;
+      }
+    },
+    async visible(shown) {
+      panelShown = shown;
+      // A view that is opening again opens shown, and is told after it opens (`recover`).
+      if (closed || recovery || !unsubscribe) return;
+      const view = opened;
+      try {
+        await ViewData.Visible(view.viewId, shown);
+      } catch (error) {
+        if (closed || view !== opened || recovery) return;
+        // The host closed the view while its panel was hidden: open another. Its answer stays until the new one replaces it.
+        if (shown && parseAppError(error).code === 'NOT_FOUND') await reopen().catch(() => {});
       }
     },
     close() {

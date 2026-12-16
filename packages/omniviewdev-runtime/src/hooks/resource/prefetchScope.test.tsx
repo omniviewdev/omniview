@@ -30,7 +30,7 @@ const following: HostSourceStatus = { state: 'following', mode: 'snapshotAndUpda
 /** A view whose snapshot is complete from the start, holding `size` records. */
 function source(size = 0) {
   const snapshot = { viewGeneration: 'g1', records: new Map(Array.from({ length: size }, (_, index) => [String(index), {} as HostRecord])), status: following, complete: true };
-  return { getSnapshot: vi.fn(() => snapshot), recordCount: () => snapshot.records.size, subscribe: () => () => {}, refresh: vi.fn(), close: vi.fn() };
+  return { getSnapshot: vi.fn(() => snapshot), recordCount: () => snapshot.records.size, subscribe: () => () => {}, refresh: vi.fn(), visible: vi.fn(), close: vi.fn() };
 }
 
 let client: QueryClient;

@@ -21,6 +21,8 @@ export type { GraphReads } from './resource/v2/graph-reads';
 // hook is not exported through `ui/v2`, and `useBinding` refuses a binding of the graph, whoever reads.
 export { useGraphBinding } from './viewdata/useGraphBinding';
 export type { GraphData } from './viewdata/useGraphBinding';
+// The host's surfaces tell the bindings that are drawn in them whether their panel is shown (the host closes the view of a panel that stays hidden). It is no part of `ui/v2`: the signal comes from the surface that knows where a panel is.
+export { PanelVisibility, usePanelVisible } from './context/visibility/PanelVisibilityContext';
 export type { GraphAnswers, GraphBinding, GraphFeed, GraphFeedRead, GraphRead, GraphRequests } from './viewdata/binding';
 // The envelope of the answer to a statement, version 3, read into what a window draws: the one parser of it (`@omniviewdev/runtime/api`, for the host's own pages), which reads the files that the hub's own tests pin.
 export { boundsIn, ENVELOPE_VERSION, instantOfWire, readEnvelope } from './resource/v2/statement-envelope';

@@ -5,17 +5,18 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import type * as WailsRuntime from '@wailsio/runtime';
 
 // The real readiness store, registry, store and hook: only the transport is a stand-in. What the host tells the window comes through the one topic, as it does.
-const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn() }));
+const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn() }));
 vi.mock('@wailsio/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof WailsRuntime>()), Events: { On: mocks.on } }));
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
   CheckConnection: mocks.check, StartConnection: vi.fn(), StopConnection: vi.fn(),
 }));
 vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn() }));
-vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Close: mocks.close }));
+vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Visible: mocks.visible, Close: mocks.close }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: vi.fn(), hold: vi.fn(), release: vi.fn() } }));
 
 import { resetConnectionReadinessForTests } from '../connection/connectionReadiness';
 import { PluginContext } from '../context/plugins/PluginContext';
+import { PanelVisibility } from '../context/visibility/PanelVisibilityContext';
 import { useResources } from '../hooks/resource/useResources';
 import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
 import type { ObjectBinding, ResourcesBinding } from './binding';
@@ -69,6 +70,7 @@ beforeEach(() => {
   mocks.open.mockReset().mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
   mocks.sync.mockReset().mockResolvedValue(undefined);
   mocks.refresh.mockReset().mockResolvedValue(undefined);
+  mocks.visible.mockReset().mockResolvedValue(undefined);
   mocks.close.mockReset().mockResolvedValue(undefined);
   mocks.catalog.mockReset().mockResolvedValue({ provider: 'provider', revision: 'catalog-1', types: [{ type: 'items', displayName: 'Items' }] });
   mocks.resolveTarget.mockReset().mockResolvedValue({ targetId: 'target', target, authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: 'catalog-1' });
@@ -80,6 +82,99 @@ afterEach(async () => {
   await vi.advanceTimersByTimeAsync(VIEW_LINGER_MS + 1);
   client.clear();
   vi.useRealTimers();
+});
+
+describe('what the host is told of the panel', () => {
+  let panelShown = true;
+  const withPanel = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, React.createElement(PanelVisibility, { visible: panelShown }, children));
+  beforeEach(() => { panelShown = true; });
+
+  it('tells the host nothing for panels that are shown all along', async () => {
+    const view = await ready(() => useBinding(binding));
+    await advance(60_000);
+    expect(mocks.visible).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('tells the host that a view that nobody holds is hidden, and shown when a reader returns to it', async () => {
+    const view = await ready(() => useBinding(binding));
+    view.unmount();
+    expect(mocks.visible.mock.calls, 'a released view counts as hidden').toEqual([['view', false]]);
+
+    const back = renderHook(() => useBinding(binding), { wrapper });
+    await advance(0);
+    expect(mocks.open, 'the view that lingered is the one that is read again').toHaveBeenCalledTimes(1);
+    expect(mocks.visible.mock.calls).toEqual([['view', false], ['view', true]]);
+    expect(back.result.current.data).toHaveLength(1);
+  });
+
+  it('tells the host when the surface around the panel hides it and shows it again, once for each change', async () => {
+    const view = await ready(() => useBinding(binding));
+    expect(view.result.current.data).toHaveLength(1);
+    view.unmount();
+    mocks.visible.mockClear();
+
+    const panel = renderHook(() => useBinding(binding), { wrapper: withPanel });
+    await advance(0);
+    expect(mocks.visible.mock.calls, 'a reader that returns to a view that was released has shown it').toEqual([['view', true]]);
+    panelShown = false;
+    panel.rerender();
+    panel.rerender();
+    expect(mocks.visible.mock.calls.slice(1)).toEqual([['view', false]]);
+    panelShown = true;
+    panel.rerender();
+    expect(mocks.visible.mock.calls.slice(1)).toEqual([['view', false], ['view', true]]);
+    panel.unmount();
+  });
+
+  it('hides a view for the host only when every panel that reads it is hidden, and says nothing of a reader that leaves while its panel is hidden', async () => {
+    const first = renderHook(() => useBinding(binding), { wrapper: withPanel });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    const second = renderHook(() => useBinding(binding), { wrapper });
+    await advance(0);
+    expect(mocks.open, 'two readers share one view').toHaveBeenCalledTimes(1);
+
+    panelShown = false;
+    first.rerender();
+    expect(mocks.visible, 'the other panel is shown').not.toHaveBeenCalled();
+    second.unmount();
+    expect(mocks.visible.mock.calls, 'the last reader that is shown leaves: nobody is shown').toEqual([['view', false]]);
+    first.unmount();
+    expect(mocks.visible.mock.calls, 'and the reader that leaves with its panel hidden changes nothing').toEqual([['view', false]]);
+  });
+
+  it('is told that a view that opens after its reader left is hidden, as the host opens every view shown', async () => {
+    const open = Promise.withResolvers<{ viewId: string; mode: string; pullCursor: string; target: typeof target }>();
+    mocks.open.mockReturnValueOnce(open.promise);
+    const view = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
+    view.unmount();
+    expect(mocks.visible).not.toHaveBeenCalled();
+
+    open.resolve({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
+    await advance(0);
+    expect(mocks.visible.mock.calls).toEqual([['view', false]]);
+  });
+
+  it('opens another view when the host closed the view of a panel that stayed hidden, and shows the rows it held, as stale, until the new snapshot', async () => {
+    const view = await ready(() => useBinding(binding));
+    view.unmount();
+    mocks.open.mockResolvedValueOnce({ viewId: 'view-2', mode: 'snapshotAndUpdates', pullCursor: 'cursor-2', target });
+    mocks.visible.mockClear();
+    mocks.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+
+    const back = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(back.result.current.data.map((record) => record.key), 'the rows that the page left are shown at once').toEqual(['a']);
+    expect(back.result.current.state, 'as stale, until the host\'s snapshot arrives').toMatchObject({ phase: 'loading', freshness: 'stale' });
+
+    await tell(
+      { viewId: 'view-2', viewGeneration: 'two', sequence: '1', kind: 'snapshot', records: [row('b')] },
+      { viewId: 'view-2', viewGeneration: 'two', sequence: '2', kind: 'snapshotEnd', status: following, state: live },
+    );
+    expect(back.result.current.data.map((record) => record.key)).toEqual(['b']);
+    expect(back.result.current.state.phase).toBe('ready');
+  });
 });
 
 describe('what the host is asked', () => {

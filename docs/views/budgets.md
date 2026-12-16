@@ -34,6 +34,9 @@ Each delta is an upsert of one new record of the Pod type. Each upstream's snaps
 | Plugin watches for one list open in two windows | exactly 1 | **1** | A count. `TestWindowsOfOneAudienceShareOneUpstreamAndKeepTheirViewsApart`. |
 | Upstreams for 20 panels on 8 distinct bindings | exactly 8 | **8** | A count. `TestTwentyPanelsOnEightBindingsOpenEightUpstreams`. |
 | Upstreams open 5 s after the linger with no readers | exactly 0 | **0** | A count, on a clock that a test moves. `TestASessionClosesWhenItsLingerIsOverAndHoldsNothingAfterwards` asserts that the stream is closed and no session is left the moment the 30 s are over; the counters read 0 upstreams and 0 lingering ones afterwards (`TestTheCountersSampleTheUpstreamsByAudienceTheirReadersAndTheLingeringOnesAndNameNoCaller`). |
+| Upstream held after the page of a list left | about 35 s: the hidden pause (5 s) and the upstream's linger (30 s) | **35 s**: open 1 ns before, closed at it | A count, on a clock that a test moves (`testing/synctest`). `TestASessionWhoseReadersAreAllHiddenLingersAndClosesAboutThirtyFiveSecondsAfterThePanelsLeft`: after the panel is hidden the plugin's stream is open 1 ns before 35 s and closed at 35 s, and no session is left. The runtime's own linger of the rows (300 s) is the webview's, and is not in this count. |
+| Deliveries to a panel after its hidden pause (plan 12.3, "Off-screen panels after the linger") | 0 | **0** | A count in each arm, on a clock that a test moves. The view of a panel hidden for 5 s is closed and the reader is told nothing, not even that it closed; a change that comes after makes no event for it. `TestAPanelHiddenForThePauseHasItsViewClosedAndIsToldNothingMore` (source sessions), `TestAPanelThatStaysHiddenHasItsViewClosedAndTheUpstreamGoesWithItsLastView` (graph), `TestReadAPanelThatStaysHiddenHasItsViewClosedAndTheUpstreamGoesWithItsLastView` and `TestASchemaPanelThatStaysHiddenHasItsViewClosedAndTheUpstreamGoesWithItsLastView`. A panel that is hidden for less than the pause is told what changes, as any other is. |
+| Timers held for panels that are shown | 0 | **0**, however many panels, and after an hour of nothing | A count. In `TestNoTimerIsHeldForAPanelThatIsShownAndAnyThatEndsWithItsViewIsStopped` three views read a list and an hour on the clock arms no timer; a panel that is hidden holds one, however often it says so, and the timer stops when the panel is shown, when the reader closes the view and when its window goes. `TestAPanelThatIsShownHoldsNoTimerHoweverManyThereAre` does the same for 1,000 panels. `idle/views=1000` below counts 0 timers armed and 0 held with 1,000 idle views. |
 | Extra plugin watches for a detail page opened beside an eligible list | exactly 0 | **0** | A count. See "A detail reads its list, and `QueryOnce` reads a live session" below. |
 | Plugin watches while that list hands over one detail | at most 2 | **2** | The list can linger for 30 s while the detail opens its own watch. See the same section. |
 | Additional source streams for `QueryOnce` covered by an eligible session | exactly 0 | **0** | A count. See the same section. |
@@ -127,11 +130,40 @@ A list does not cover an object when it is filtered. A dimension that the identi
 
 A round is 11,058 to 11,086 allocations and 7.5 to 7.8 MB, with the commit to the history in it and the page of up to 250 resources that the hub reads and the arm encodes. The first sample's p95 (3.68 ms) is the spread of a loaded host: the others are within 2.75 to 2.93 ms. The budget (20 ms) holds by a factor of 6. The leaf does not time the plugin, the ingest that gives the history the change, the interval of the hub's own watch (`graphquery.WatchInterval`, which a fake clock passes here), the Wails bridge and the runtime's store.
 
+## Visibility and the three lingers (V3, PR 10)
+
+A list that its page left is held by three clocks together: the hidden pause (`viewdata.HiddenPause`, 5 s: the host closes the view of a panel that stayed hidden), the linger of the upstream that has no reader left (`sourceSessionLinger`, 30 s: it holds its rows for a reader that returns), and the runtime's own linger of the view's rows (`VIEW_LINGER_MS`, 300 s: the webview keeps them, as stale, so that a page that returns sees them at once). A released view counts as hidden, so the host closes the view 5 s after the page left and the upstream 30 s after that. `BenchmarkViewDataLinger` (`backend/pkg/plugin/resource/source_linger_bench_test.go`) opens one list of 5,000 Pods in a window, tells the host that the panel is hidden, and moves the clock of the host through the lingers by hand (nothing waits on the machine's clock). After each step it reports what the host holds for the list: the live heap and the stacks of the goroutines that serve it, after a collection, less what the host held before the list was opened. It runs two passes in one host and reports the second, so that what a host builds once and keeps (its catalog, its encoders, the stacks that grew) is not charged to the list.
+
+| | |
+| --- | --- |
+| Status | Local approximation, 2-CPU container on Apple arm64, to be re-recorded on the CI runner class. |
+| Machine | The container of the V2 run above (`--cpus 2`, `GOMAXPROCS=2`, image `ci2-linux-arm64`, Go 1.27.4, linux/arm64) on an Apple M5 Max host. The load average of the container was 5.4 when the run began and 6.6 when it ended. |
+| Commit | omniview `roadmap/v3-10` on `a139618fc`, with the working tree of the change that adds the leaf. Re-record after it merges. |
+| Date | 2026-12-16 |
+| Dataset | One list of 5,000 Pods (`hostSourceProfilePod`, the fixture of `BenchmarkHostSourceSnapshot20KPods`; V0 measured 11,219,045 B of JSON for 5,000 Pods) in one window. |
+| Run | The command of the V2 run, with `-bench ViewDataLinger -benchmem -benchtime=1x -count=5`, under the shared bench lock, one run at a time. |
+| Statistic | 5 samples. The table gives the median of the 5 and, in brackets, the lowest and the highest. |
+
+| Time since the panel was hidden | What the host holds | Retained by the host for the list |
+| --- | --- | --- |
+| 0 s (the list is open and its snapshot is told) | the upstream's rows, the window's view | **9.44 MB** (9.41 to 9.51), 1.9 kB for each Pod |
+| 4.99 s | the same: the panel has been hidden for less than the pause | **9.44 MB** (9.41 to 9.51) |
+| 5 s | the view is closed and the window has its place back; the upstream lingers with its rows | **9.68 MB** (9.65 to 9.75) |
+| 34.99 s | the upstream still lingers | **9.68 MB** (9.65 to 9.75) |
+| 35 s | the upstream is closed: no stream, no session | **0.03 MB** (-0.03 to 0.07), which is the noise of the sampling around zero |
+| 300 s | nothing | **0.03 MB** (-0.03 to 0.07) |
+
+The step of 0.24 MB at 5 s, when the view closes, is in every sample and was not attributed. The host holds the list for as long as the first two clocks say, and nothing after: a forgotten tab holds no watch of its plugin and no rows after about 35 s. The webview keeps the rows for the third clock (300 s), which this table does not hold: it needs a webview. A page that returns within the 300 s sees the rows it held at once, as stale (`phase` `loading`, `freshness` `stale`), and the host's current snapshot replaces them. When the page returns within 35 s the upstream is still open, and the new view joins it and is told its rows at once, with no new watch of the plugin.
+
+In a fresh host the first list leaves 9.3 MB behind it after the upstream closed (a run of the leaf on the host, before the first pass was made a warm-up of the second). A second list of the same Pods does not add to it. It was not attributed: the host keeps data of the rows beyond the session in stores that have caps of their own (the search of observed resources and the history), and those are owners' data, which the data plane's rows exclude [INFERENCE].
+
+The idle leaves were run again, the base (`a139618fc`) and the change in turn in one container (`BenchmarkViewDataDelivery/idle` and `fanout/windows=1`, two rounds of three samples, so six for each side): **0 timers armed and 0 held in 300 ms, with 0 views and with 1,000 idle views, in all 12 samples of each side**. The p95 of a delta, median of six (lowest to highest), is 73.2 µs (53.8 to 84.8) at the base and 62.1 µs (42.8 to 72.0) with the change for `fanout/windows=1`; 69.1 µs (67.0 to 76.4) and 60.6 µs (41.6 to 78.3) for `idle/views=0`; 72.9 µs (57.9 to 99.7) and 64.7 µs (50.3 to 74.5) for `idle/views=1000`. The change is inside the spread of the base in each leaf, and 1,000 idle views cost no more than none (the budget is 1 ms). The container was busier than in the V2 run (its p95 was about 40 µs): read the two sides against each other and not against that table.
+
 ## Not measured
 
 - The Wails bridge, the runtime's listener and the store commit: the owner-change row is the Go part and the 100 ms interval.
 - Wakeups as goroutine wakeups or CPU: only the timers the delivery and the coordinator set are counted.
-- The memory of a lingering session beside the runtime's 300 s view linger (V2-4): it needs a session that holds rows and the runtime in a window.
+- The webview's memory for the rows of a released view over the runtime's 300 s linger: the runtime keeps them, as stale, whatever the host does (the JSON of 5,000 Pods is 11,219,045 B, V0), and no webview runs in the container. The host's side of the three lingers is measured in "Visibility and the three lingers (V3, PR 10)".
 - Bytes and time of a snapshot on a real clock and a real bridge, and the peak rate per second on one.
 - The idle rows put the 1,000 views in 4 windows on one other upstream. 1,000 distinct upstreams are not possible under the cap of 64 sessions for a connection.
 - A real plugin: the provider is a fixture in the process, so the plugin's transport is not in the numbers.
@@ -149,6 +181,7 @@ BenchmarkViewDataDelivery/fanout/windows=4
 BenchmarkViewDataDelivery/idle/views=0
 BenchmarkViewDataDelivery/idle/views=1000
 BenchmarkViewDataDelivery/state/bindings=256
+BenchmarkViewDataLinger/pods=5000
 BenchmarkGraphViewDelivery
 ```
 

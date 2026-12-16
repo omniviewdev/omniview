@@ -36,7 +36,7 @@ const withholds = (state: DataState): boolean => state.phase === 'denied' || sta
  * Opens a view of a graph binding at the host and keeps what it tells: the answer of the read, in full each time it differs from the last, or for a feed its first page and then each delta of the watch, in order. The view is built in generations, as a
  * view of a source session is: an event that opens a generation has the sequence `1`, and each later one the next; an event out of order asks the host for the view again (`Sync`, at most 3 in 10 s), and a `reset` waits for the next generation. The
  * events come on the one topic of the window, told apart by the id of the view, through the one listener of the window (`listenToView`). What a state of the host withholds (a denial, a subject that is gone) clears what the view holds, and the
- * panel's visibility is told to the host (`Visible`), which reads nothing for a window that is hidden.
+ * panel's visibility is told to the host (`Visible`): the host closes the view of a window that stays hidden for 5 s, and the view is opened again when the window is shown.
  */
 export async function openGraphView(request: ViewData.OpenRequest, read: GraphRead): Promise<GraphViewClient> {
   const feed = read === 'changes' || read === 'history';
@@ -90,10 +90,15 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     return closing ?? Promise.resolve();
   }
 
-  /** Tells the host whether the panel is shown. The host reads nothing for a window that is hidden, and reads once for all that came when it is shown. */
+  /**
+   * Tells the host whether the panel is shown. The host closes the view of a window that stays hidden for 5 s and tells nobody: the view that the reader is shown again for is not found, and it opens another, which
+   * the host tells the answer as it stands.
+   */
   function tellVisibility(view: ViewDataOpened) {
     const visible = typeof document === 'undefined' || !document.hidden;
-    void ViewData.Visible(view.viewId, visible).catch(() => {});
+    void ViewData.Visible(view.viewId, visible).catch((error: unknown) => {
+      if (visible && !closed && !denied && view === opened && parseAppError(error).code === 'NOT_FOUND') void reopen();
+    });
   }
   const visibilityChanged = () => { if (unsubscribe) tellVisibility(opened); };
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibilityChanged);

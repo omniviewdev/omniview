@@ -20,6 +20,10 @@ export interface ViewSpec {
 export type ViewAttempt = { client: Promise<SourceViewClient>; state: 'pending' | 'opened' | 'failed'; view?: SourceViewClient };
 export type ViewEntry = {
   refs: number;
+  /** How many of the observers hold a panel that is hidden (`setObserverHidden`): the view is hidden for the host when every observer's panel is, and when it has none. */
+  hiddenRefs: number;
+  /** What the host was last told of the view's panel: shown, as a new view is. */
+  shown: boolean;
   attempt: ViewAttempt;
   listeners: Set<(attempt: ViewAttempt) => void>;
   /** Where the view was opened: it is never asked for again once the connection generation has moved on. */
@@ -54,6 +58,9 @@ function openViewAttempt(registry: ViewRegistry, key: string, spec: ViewSpec): V
   void attempt.client.then((client) => {
     attempt.state = 'opened';
     attempt.view = client;
+    // The host opens every view shown: one whose readers left or hid while it opened is told so now.
+    const held = registry.views.get(key);
+    if (held?.attempt === attempt && !held.shown) void client.visible(false);
     const entry = registry.lingering.get(key);
     if (entry?.attempt === attempt) watchLinger(registry, key, entry);
   }, () => {
@@ -74,14 +81,33 @@ export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec,
   }
   if (!entry) {
     entry = {
-      refs: 0, attempt: openViewAttempt(registry, key, spec), listeners: new Set(),
+      refs: 0, hiddenRefs: 0, shown: true, attempt: openViewAttempt(registry, key, spec), listeners: new Set(),
       pluginID: spec.pluginID, connectionID: spec.connectionID, generation, speculative,
     };
     registry.views.set(key, entry);
   } else stopLingering(registry, key, entry);
   if (!speculative) entry.speculative = false;
   entry.refs++;
+  syncShown(entry);
   return entry;
+}
+
+/**
+ * Tells the host whether any panel that reads the view is shown, when that changed. The host closes the view of a panel that stays hidden for 5 s and its upstream with its last reader (after the upstream's own
+ * linger), so a forgotten tab holds no watch of a plugin; a reader that is shown again after that finds its view gone, and the client opens another (`SourceViewClient.visible`) and keeps its rows, as stale, until
+ * the new snapshot arrives. A view that nobody observes counts as hidden.
+ */
+function syncShown(entry: ViewEntry) {
+  const shown = entry.refs > entry.hiddenRefs;
+  if (shown === entry.shown) return;
+  entry.shown = shown;
+  void entry.attempt.view?.visible(shown);
+}
+
+/** Says that the panel of one of the view's observers is hidden, or shown again. An observer says it once for each change, and releases the view with the state it left it in (`releaseView`). */
+export function setObserverHidden(entry: ViewEntry, hidden: boolean) {
+  entry.hiddenRefs += hidden ? 1 : -1;
+  syncShown(entry);
 }
 
 function stopLingering(registry: ViewRegistry, key: string, entry: ViewEntry) {
@@ -120,8 +146,13 @@ function watchLinger(registry: ViewRegistry, key: string, entry: ViewEntry) {
   check();
 }
 
-export function releaseView(registry: ViewRegistry, key: string, entry: ViewEntry, source: Binding['source']) {
-  if (--entry.refs !== 0) return;
+export function releaseView(registry: ViewRegistry, key: string, entry: ViewEntry, source: Binding['source'], hidden = false) {
+  // An observer that leaves with its panel hidden stops counting against the view's visibility before it stops being an observer, so the view is never told that it is shown on the way out.
+  if (hidden) entry.hiddenRefs--;
+  if (--entry.refs !== 0) {
+    syncShown(entry);
+    return;
+  }
   // An action keeps a host slot and may keep running while open. Release it
   // before the next page asks for that window's share, even if Open is pending.
   if (source === 'read') {
@@ -139,6 +170,8 @@ export function releaseView(registry: ViewRegistry, key: string, entry: ViewEntr
     closeView(registry, key, entry);
     return;
   }
+  // A released view counts as hidden: the host closes its upstream about 35 s after the page left (5 s of pause, then the upstream's own 30 s linger), while the runtime keeps the rows for its own linger.
+  syncShown(entry);
   // Keep applying source updates while released, so a quick remount can use the current snapshot.
   registry.lingering.set(key, entry);
   entry.lingerTimer = setTimeout(() => {

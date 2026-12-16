@@ -61,6 +61,12 @@ export interface SourceViewClient {
   recordCount(): number;
   refresh(): Promise<void>;
   /**
+   * Tells the host whether the panel that reads the view is shown (`ViewDataService.Visible`). The host closes the view of a panel that stays hidden for 5 s, and tells nobody: the view that a reader is shown
+   * again for is not found, and the client opens another, which keeps the rows it holds, as stale, until the new snapshot arrives. A view that opens again while its panel is hidden is told so once it is open. Never rejects:
+   * a host that cannot answer leaves the view as it is.
+   */
+  visible(shown: boolean): Promise<void>;
+  /**
    * Closes the view. The promise resolves once the host has answered the close of the view the client holds, and it never rejects: the host retires the views of a window with the window, and a close it cannot
    * take leaves nothing for the page to do. A second close answers the first's promise, and a reopen that is in flight is disposed of when it lands.
    */
@@ -423,6 +429,8 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   let reconnectVersion = 0;
   let recovery: Promise<void> | undefined;
   let wakeRetry: (() => void) | undefined;
+  /** Whether the panel that reads the view is shown, as the reader last said: the host opens every view shown, so a view that opens again is told if it is not. */
+  let panelShown = true;
 
   function notify(immediate: boolean) {
     // A view nobody listens to (a released one that lingers keeps following its source) has nothing to deliver and schedules nothing: whoever subscribes next reads the snapshot it finds, and every reader does so when it subscribes.
@@ -779,6 +787,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
           }
           listen(replacement);
           await ViewData.Sync(replacement.viewId);
+          if (!panelShown) void ViewData.Visible(replacement.viewId, false).catch(() => {});
           if (version === reconnectVersion) return;
           break;
         } catch (error) {
@@ -850,6 +859,19 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         if (parseAppError(error).code === 'NOT_FOUND') return reopen();
         failed = wasFailed;
         throw error;
+      }
+    },
+    async visible(shown) {
+      panelShown = shown;
+      // A view that is opening again opens shown, and is told after it opens (`recoverLatest`).
+      if (closed || recovery || !unsubscribe) return;
+      const view = opened;
+      try {
+        await ViewData.Visible(view.viewId, shown);
+      } catch (error) {
+        if (closed || view !== opened || recovery) return;
+        // The host closed the view while its panel was hidden: open another. Its rows stay until the new snapshot replaces them.
+        if (shown && parseAppError(error).code === 'NOT_FOUND') await reopen().catch(() => {});
       }
     },
     close() {
