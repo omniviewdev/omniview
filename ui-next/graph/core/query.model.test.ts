@@ -173,6 +173,54 @@ describe('running a statement', () => {
 });
 
 describe('parameters of a run and its plan', () => {
+  it('never silently rounds a parameter, including a number nested in a list or map', async () => {
+    const made = await inQuery();
+    made.model.setStatement('MATCH (n) RETURN $p');
+    made.model.setStatementParam('p', '[{"n":9007199254740993}]');
+    made.model.explainStatement();
+    expect(made.host.calls.statement).toEqual([]);
+    expect(snapshot(made).view).toMatchObject({ kind: 'refused', parameter: 'p', message: 'Unsafe integer: $p' });
+    made.model.setStatementParam('p', '9007199254740991');
+    made.model.runStatement();
+    expect(made.host.calls.statement[0]?.request.params).toEqual({ p: Number.MAX_SAFE_INTEGER });
+  });
+
+  it('sends a leading EXPLAIN through the plan path, skipping comments but not treating names and strings as commands', async () => {
+    const made = await inQuery();
+    for (const [text, explain] of [
+      [' // note\n /* before */ eXpLaIn MATCH (n) RETURN n LIMIT 1', true],
+      ['/* EXPLAIN */ MATCH (n) RETURN $名', false],
+      ['`EXPLAIN` MATCH (n) RETURN n', false],
+      ['MATCH (n) RETURN "EXPLAIN"', false],
+      ['EXPLAINER MATCH (n) RETURN n', false],
+    ] as const) {
+      made.model.setStatement(text);
+      made.model.runStatement();
+      expect(made.host.calls.statement.at(-1)?.request).toMatchObject({ text, explain });
+    }
+  });
+
+  it('retains the table after a cancelled or failed explanation and retries the shown inputs, never later edits', async () => {
+    const made = await inQuery();
+    made.model.setStatement('MATCH (n) RETURN $name');
+    made.model.setStatementParam('name', '"first"');
+    made.model.runStatement();
+    made.host.calls.statement[0]?.resolve(NAMES);
+    await settle();
+    made.model.setStatementParam('name', '"second"');
+    made.model.showStatementResult(true);
+    made.model.cancelStatement();
+    expect(snapshot(made)).toMatchObject({ paired: true, changed: true, view: { kind: 'cancelled' } });
+    made.model.retryStatement();
+    expect(made.host.calls.statement[2]?.request).toMatchObject({ params: { name: 'first' }, explain: true });
+    made.host.calls.statement[2]?.reject(INTERNAL);
+    await settle();
+    expect(snapshot(made).view.kind).toBe('failed');
+    made.model.showStatementResult(false);
+    expect(snapshot(made)).toMatchObject({ changed: true, params: { name: '"second"' }, view: { result: NAMES }, sent: { explain: false, params: { name: 'first' } } });
+    expect(made.host.calls.statement).toHaveLength(3);
+  });
+
   it('keeps names reserved by the tab as real parameters, never as inherited values or prototype assignments', async () => {
     const made = await inQuery();
     made.model.setStatement('MATCH (n) RETURN $constructor, $__proto__');
