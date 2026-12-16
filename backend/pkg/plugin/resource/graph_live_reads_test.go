@@ -631,6 +631,45 @@ func TestGraphLiveOmitsAnUnrecordableIncarnation(t *testing.T) {
 	assert.Nil(t, out.Nodes[1].Resource.Reference.Incarnation)
 }
 
+func TestGraphLiveChecksUnrecordableEndpointIncarnations(t *testing.T) {
+	set := liveTestSources(t, false)
+	set.list(t, "owners", 2)
+	token := strings.Repeat("t", graphhistory.MaxNameBytes+1)
+	set.listRows(t, "children", 1, func(open scriptedSourceOpen, typ string, id int) resourcev2.SourceObservation {
+		row := liveDatasetRow(open, typ, id)
+		row.Record.Reference.Incarnation = &token
+		return row
+	})
+	caller := set.scope.Principal()
+	child, owner := set.target(set.workers, "member-00000"), set.target(set.pools, "member-00000")
+	child.Reference.Incarnation = &token
+	hood, err := set.live.Neighbourhood(set.context(t, graphquery.OperationNeighbourhood), caller, graphquery.NeighbourhoodRequest{Target: child, Up: 1})
+	require.NoError(t, err)
+	require.Len(t, hood.Nodes, 2)
+	assert.Nil(t, hood.Nodes[0].Resource.Reference.Incarnation)
+
+	path, err := set.live.Path(set.context(t, graphquery.OperationPath), caller, graphquery.PathRequest{From: owner, To: child, Direction: graphquery.PathDown})
+	require.NoError(t, err)
+	require.True(t, path.Found)
+	require.Len(t, path.Nodes, 2)
+	assert.Nil(t, path.Nodes[1].Resource.Reference.Incarnation)
+	explanation, err := set.live.Explain(set.context(t, graphquery.OperationExplain), caller, graphquery.ExplainRequest{From: child, To: owner})
+	require.NoError(t, err)
+	require.True(t, explanation.Related)
+	require.Len(t, explanation.Nodes, 2)
+	assert.Nil(t, explanation.Nodes[0].Resource.Reference.Incarnation)
+
+	// Even a change past the graph's text limit names a different native incarnation.
+	replaced := token[:graphhistory.MaxNameBytes] + "x"
+	child.Reference.Incarnation = &replaced
+	hood, err = set.live.Neighbourhood(set.context(t, graphquery.OperationNeighbourhood), caller, graphquery.NeighbourhoodRequest{Target: child, Up: 1})
+	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
+	assert.Empty(t, hood.Nodes)
+	path, err = set.live.Path(set.context(t, graphquery.OperationPath), caller, graphquery.PathRequest{From: owner, To: child, Direction: graphquery.PathDown})
+	require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err))
+	assert.Empty(t, path.Nodes)
+}
+
 func liveCountPage(kind, n string) resourcev2.SourcePage {
 	count := resourcev2.Count{Kind: kind}
 	if n != "" {

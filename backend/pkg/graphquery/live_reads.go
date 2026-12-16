@@ -80,8 +80,16 @@ func liveEnd(node *Node, asked *resourcev2.ResourceReference) bool {
 	if node.Unresolved || node.Resource.Reference == nil || node.Resource.AddressKey != mustKey(asked) {
 		return false
 	}
+	if !namesIncarnation(asked) {
+		return true
+	}
 	got := node.Resource.Reference.Incarnation
-	return !namesIncarnation(asked) || got != nil && *got == *asked.Incarnation
+	// The live walk checks the native token before projecting the node. Only a token
+	// the graph cannot represent is omitted from that projection.
+	if !graphhistory.ValidText(*asked.Incarnation) {
+		return got == nil
+	}
+	return got != nil && *got == *asked.Incarnation
 }
 
 func (c *call) checkLiveNode(ctx context.Context, node *Node, attributes []string) error {
@@ -290,7 +298,53 @@ func (c *call) liveLinked(ctx context.Context, query *LinkedRequest) (Linked, er
 	if err != nil {
 		return Linked{}, err
 	}
-	return Linked{Page: page, Roots: answers}, nil
+	// The port saw neither the slots restored here nor the handles added by shown.
+	out.Page, out.Roots = page, answers
+	if err = CheckLiveLinkedDelivery(&out, nil); err != nil {
+		return Linked{}, c.liveWords(ctx, err)
+	}
+	return out, nil
+}
+
+// CheckLiveLinkedDelivery charges the encoded page and each slot without buffering a second
+// copy of the batch. The live port names one slot just before charging it, so it can stop
+// building an oversized answer early. The Hub checks the finished slots with name nil.
+func CheckLiveLinkedDelivery(out *Linked, name func(i int, root *LinkedRoot) error) error {
+	// Linked embeds Page. Add the roots field and one comma between adjacent slots.
+	used := liveLinkedBytes(len(`,"roots":[]`) + max(0, len(out.Roots)-1))
+	if err := used.charge(&out.Page); err != nil {
+		return err
+	}
+	for i := range out.Roots {
+		root := &out.Roots[i]
+		if name != nil {
+			if err := name(i, root); err != nil {
+				return err
+			}
+		}
+		if err := used.charge(root); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type liveLinkedBytes int
+
+func (n *liveLinkedBytes) Write(p []byte) (int, error) {
+	*n += liveLinkedBytes(len(p))
+	return len(p), nil
+}
+
+func (n *liveLinkedBytes) charge(value any) error {
+	if err := json.NewEncoder(n).Encode(value); err != nil {
+		return err
+	}
+	*n-- // Encode appends a newline that is not part of the value.
+	if *n > MaxLiveResultBytes {
+		return resourcev2.NewError("RESOURCE_LIMIT", "Graph result delivery limit reached.")
+	}
+	return nil
 }
 
 func (c *call) liveLinkedRoot(ctx context.Context, root *LinkedRoot, request *LiveRequest, types []string, cut Truncation) error {

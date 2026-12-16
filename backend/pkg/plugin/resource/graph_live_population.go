@@ -13,7 +13,7 @@ import (
 const (
 	maxGraphPopulations             = 64
 	maxGraphResultItems             = graphquery.MaxRelated
-	maxGraphResultBytes             = 8 << 20
+	maxGraphResultBytes             = graphquery.MaxLiveResultBytes
 	maxGraphMetadataBytes           = 128 << 20
 	maxGraphProjectionRetainedBytes = 128 << 20
 	maxGraphAggregateRetainedBytes  = 256 << 20

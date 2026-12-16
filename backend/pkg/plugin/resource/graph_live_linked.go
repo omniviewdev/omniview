@@ -361,14 +361,8 @@ func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.Resource
 // Charge the encoded page and one root at a time. A batch can hold 5,000 projected nodes;
 // escaped addresses and incarnation tokens can be much larger than their raw lengths.
 func (w *liveWalk) nameLinked(out *graphquery.Linked, listed [][]graphhistory.Ref) error {
-	page, err := sourceJSONSize(&out.Page)
-	if err != nil {
-		return err
-	}
-	remaining := maxGraphResultBytes - page - len(`,"roots":[]`) - len(listed)
 	var noRoot liveNode
-	for i := range listed {
-		root := &out.Roots[i]
+	return graphquery.CheckLiveLinkedDelivery(out, func(i int, root *graphquery.LinkedRoot) error {
 		for j, ref := range listed[i] {
 			node, nodeErr := w.nodeAnswer(ref, noRoot, root.Nodes[j].Depth)
 			if nodeErr != nil {
@@ -376,14 +370,6 @@ func (w *liveWalk) nameLinked(out *graphquery.Linked, listed [][]graphhistory.Re
 			}
 			root.Nodes[j] = node
 		}
-		encoded, encodeErr := sourceJSONSize(root)
-		if encodeErr != nil {
-			return encodeErr
-		}
-		remaining -= encoded
-		if remaining < 0 {
-			return resourcev2.NewError("RESOURCE_LIMIT", "Graph result delivery limit reached.")
-		}
-	}
-	return nil
+		return nil
+	})
 }

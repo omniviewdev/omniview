@@ -3,6 +3,8 @@ package graphquery
 import (
 	"context"
 	"encoding/json"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -130,6 +132,92 @@ func TestLiveCountDoesNotBorrowAnotherConnectionsScope(t *testing.T) {
 	_, err = hub.Find(f.ctx, f.principal, query, WithTargets(invocation.Target{Provider: "p1", Connection: "second"}))
 	require.Error(t, err, "one live connection cannot answer a union read")
 	assert.Zero(t, live.asked)
+}
+
+func TestLiveNeighbourhoodRequiresTheProjectedIncarnation(t *testing.T) {
+	f := newFixture(t, false)
+	f.allow = nil
+	live := &scriptedLive{answer: ownedPods()}
+	f.withLive(live, nil)
+	query := NeighbourhoodRequest{Target: f.replicaSet(), Down: 1}
+	recordable := strings.Repeat("t", MaxText)
+	query.Target.Reference.Incarnation = &recordable
+	out, err := f.hub.Neighbourhood(f.ctx, f.principal, query)
+	require.Equal(t, "INTERNAL", codeOf(err), "the last recordable byte still matters")
+	assert.Empty(t, out.Nodes)
+
+	live.answer.Nodes[0].Resource.Reference.Incarnation = &recordable
+	out, err = f.hub.Neighbourhood(f.ctx, f.principal, query)
+	require.NoError(t, err)
+	require.NotEmpty(t, out.Nodes)
+	assert.Equal(t, &recordable, out.Nodes[0].Resource.Reference.Incarnation)
+
+	native := recordable + "x"
+	query.Target.Reference.Incarnation = &native
+	out, err = f.hub.Neighbourhood(f.ctx, f.principal, query)
+	require.Equal(t, "INTERNAL", codeOf(err), "a different token is not an omission")
+	assert.Empty(t, out.Nodes)
+}
+
+type liveBatch struct {
+	Live
+	common, last json.RawMessage
+}
+
+func (l *liveBatch) Linked(_ context.Context, request LiveRequest, roots []resourcev2.ResourceReference, _ []string) (Linked, error) {
+	out := Linked{Roots: make([]LinkedRoot, len(roots))}
+	out.Coverage.Unread = []Unread{{Connection: request.Target.Route.Connection, Type: "pending", Reason: UnreadPending}}
+	for i := range roots {
+		node := liveNodeOf("workers", "one", 1)
+		node.Attributes = l.common
+		if i == len(roots)-1 {
+			node.Attributes = l.last
+		}
+		out.Roots[i] = LinkedRoot{Found: true, Count: Count{N: 1}, Nodes: []Node{node}, Edges: []Edge{{Target: 1, Type: "owns", Sense: SenseForward}}}
+	}
+	return out, nil
+}
+
+func TestLiveLinkedChargesFinalSlotsAndHandles(t *testing.T) {
+	f := newFixture(t, false)
+	f.allow = nil
+	facts := func(n int) json.RawMessage { return json.RawMessage(`{"phase":"` + strings.Repeat("x", n) + `"}`) }
+	live := &liveBatch{common: facts(0), last: facts(0)}
+	f.withLive(live, nil)
+	const admitted = 40
+	query := LinkedRequest{Target: f.connection(), Roots: make([]resourcev2.ResourceReference, MaxLinkedRoots), Types: []string{"workers"}, Attributes: []string{"phase"}}
+	for i := range query.Roots {
+		query.Roots[i] = *f.pod(strconv.Itoa(i)).Reference
+		if i >= admitted {
+			query.OmitRoot(i)
+		}
+	}
+
+	// Measure the wire overhead independently, including the empty slots and the rebuilt page.
+	out, err := f.hub.Linked(f.ctx, f.principal, query)
+	require.NoError(t, err)
+	require.Len(t, out.Roots, len(query.Roots))
+	require.False(t, out.Roots[admitted].Found)
+	space := MaxLiveResultBytes - len(mustJSON(t, out))
+	last := space/admitted + space%admitted
+	live.common, live.last = facts(space/admitted), facts(last)
+	out, err = f.hub.Linked(f.ctx, f.principal, query)
+	require.NoError(t, err)
+	require.Len(t, mustJSON(t, out), MaxLiveResultBytes)
+
+	// Plugins cannot request a live batch. Check the handle-bearing form at the
+	// delivery boundary without changing which callers can make the request.
+	c := &call{hub: f.hub, principal: invocation.ForPlugin(query.Target.PluginID).Principal()}
+	node := &out.Roots[0].Nodes[0]
+	node.Resource, err = c.shown(node.Resource)
+	require.NoError(t, err)
+	require.NotEmpty(t, node.Resource.Handle)
+	require.Equal(t, "RESOURCE_LIMIT", codeOf(CheckLiveLinkedDelivery(&out, nil)))
+
+	live.last = facts(last + 1)
+	out, err = f.hub.Linked(f.ctx, f.principal, query)
+	require.Equal(t, "RESOURCE_LIMIT", codeOf(err), "the admitted slots fit but the restored page is one byte over")
+	assert.Empty(t, out.Roots)
 }
 
 func TestLiveNeighbourhoodRejectsFalseOrUnaskedCounts(t *testing.T) {
