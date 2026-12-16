@@ -45,7 +45,7 @@ What each one covers:
 - Listed tool bytes: each tool as `tools/list` sends it (the JSON of the MCP tool, with its input schema and annotations).
 - Projection: `BuildResourceCatalog` over metadata that is already held. Discovery, policy, JSON encoding and transport are separate. The absolute budget `scripts/ci/action-budgets.mjs` enforces for `BenchmarkMCPProjection` is 5 ms.
 - Policy update: one `ServiceWrapper.SetToolOverride` call: validate, ask for approval when access widens (the fixture's presenter approves at once), save, retire the old policy, project the new one over the cached catalog. Each iteration flips one tool between enabled and disabled, so every iteration changes what is published. The Wails runtime call, JSON of the request and the real approval window are not in it.
-- Relay idle CPU: user plus system CPU of the test process over 65 s with nothing changing, with the 30 s rediscovery tick of `Relay.ServiceStartup` repeated by the benchmark (two ticks fall in the window). It includes the test process's own housekeeping.
+- Relay idle CPU: user plus system CPU of the test process over 65 s with nothing changing, with the 30 s rediscovery tick of `Relay.ServiceStartup` repeated by the benchmark (two ticks fall in the window). It includes the test process's own housekeeping. The relay has had no such tick since G7 PR 9 (`docs/graph/MIGRATING.md`), and the benchmark repeats none: later runs are not comparable with these figures except for the part of the cost that is not the tick.
 
 ### Not re-measured
 

@@ -83,6 +83,9 @@ type Options struct {
 	// Facts describes returned records from the derived store (nil: records only).
 	Facts               ResourceFactsReader
 	BorrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
+	// BorrowedChanged subscribes changed to the changes of what BorrowedConnections answers that the connections' own inventory does not tell (Connections.OnInventoryChange does): a plugin that a grant joins started,
+	// stopped or was replaced. It answers the function that stops the calls. nil: none.
+	BorrowedChanged func(changed func()) (stop func())
 	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go).
 	HostTools []HostTools
 	// Names says a plugin's name as a person reads it, for the tools the host builds over its resources; nil or "": its ID.
@@ -106,6 +109,7 @@ type Relay struct {
 	tools                tools.Controller
 	connections          resource.Service
 	server               *mcp.Server
+	listing              toolListing // the tools that the server lists; the server itself, which a test may look at
 	app                  *application.App
 	authority            *Authority
 	broker               *actions.Broker
@@ -125,6 +129,7 @@ type Relay struct {
 	refresh              listRefresh    // runs the passes that read the providers' lists
 	subs                 *subscriptions // the subscriptions to resources (subscriptions.go); its lock is taken with mu held, never the other way
 	readTimeout          time.Duration
+	clock                Clock // the time the relay reads for the trust in its inventory (discovery.go) and for its notifications (subscriptions.go)
 	unsubscribeHost      []func()
 	transitionMu         sync.Mutex
 	resyncMu             sync.Mutex
@@ -134,6 +139,7 @@ type Relay struct {
 	lifecycleCtx         context.Context
 	lifecycleCancel      context.CancelFunc
 	unsubscribeTools     func()
+	unsubscribeBorrowed  func()
 
 	mu                    sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
 	cfg                   Config
@@ -145,6 +151,7 @@ type Relay struct {
 	inventoryReady        bool
 	discoveryDirty        bool
 	discoveryRunning      bool
+	inventoryUntil        time.Time // the instant of the relay's clock after which a request asks for a discovery: the last one is trusted no longer (discovery.go)
 	discoveredConnections map[string][]string
 	configuredConnections map[string][]string
 	discoveredBorrowed    map[string][]string
@@ -195,6 +202,7 @@ func New(o Options) *Relay {
 	if clock == nil {
 		clock = wallClock{}
 	}
+	r.clock = clock
 	r.subs = newSubscriptions(clock, r.sendResourceUpdated, func(err error) {
 		r.log.Warnw(r.lifecycleCtx, "mcp relay: a provider's watch did not stop cleanly", providerFailureFields(err)...)
 	}, func(calls int) {
@@ -221,8 +229,10 @@ func New(o Options) *Relay {
 		&mcp.Implementation{Name: "omniview", Version: o.Version},
 		serverOptions,
 	)
+	r.listing = r.server
 	r.surface = newSurface(r.server)
 	r.server.AddReceivingMiddleware(r.observeMiddleware())
+	r.server.AddReceivingMiddleware(r.askWhenAged())
 	if source, ok := o.Connections.(interface{ OnInventoryChange(func()) func() }); ok {
 		r.unsubscribeInventory = source.OnInventoryChange(r.inventoryChanged)
 	}
@@ -234,13 +244,17 @@ func New(o Options) *Relay {
 	for _, family := range r.hostTools {
 		r.unsubscribeHost = append(r.unsubscribeHost, family.Subscribe(r.toolsChanged))
 	}
+	if o.BorrowedChanged != nil {
+		r.unsubscribeBorrowed = o.BorrowedChanged(r.requestDiscovery)
+	}
 	r.wireProviders()
 	r.wireSubscriptions()
 	return r
 }
 
 // ServiceStartup loads the document, registers tools and starts the listener
-// when enabled.
+// when enabled. It starts nothing that runs on its own: discovery follows the
+// changes that its inputs tell (discovery.go).
 func (r *Relay) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
 	r.app = application.Get()
 	if err := r.loadConfig(); err != nil {
@@ -248,18 +262,6 @@ func (r *Relay) ServiceStartup(_ context.Context, _ application.ServiceOptions) 
 	}
 	r.resync()
 	r.restartListener()
-	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-r.lifecycleCtx.Done():
-				return
-			case <-ticker.C:
-				r.requestDiscovery()
-			}
-		}
-	}()
 	return nil
 }
 
@@ -277,6 +279,9 @@ func (r *Relay) ServiceShutdown() error {
 	}
 	if r.unsubscribeTools != nil {
 		r.unsubscribeTools()
+	}
+	if r.unsubscribeBorrowed != nil {
+		r.unsubscribeBorrowed()
 	}
 	for _, unsubscribe := range r.unsubscribeHost {
 		unsubscribe()
@@ -669,25 +674,10 @@ func (r *Relay) discover(revision uint64) {
 	defer discoveryCancel()
 	connected := map[string][]string{}
 	configured := map[string][]string{}
+	complete := true
 	if r.connections != nil {
-		profiles, err := r.connections.ListAllConnections(discoveryCtx)
-		if err == nil {
-			for pluginID, entries := range profiles {
-				for _, connection := range entries {
-					configured[pluginID] = append(configured[pluginID], connection.ID)
-				}
-			}
-		}
-		states, err := r.connections.GetAllConnectionStates(discoveryCtx)
-		if err == nil {
-			for pluginID, entries := range states {
-				for _, state := range entries {
-					if state.ReadinessError == nil && state.Readiness == sdktypes.ConnectionStatusConnected {
-						connected[pluginID] = append(connected[pluginID], state.Connection.ID)
-					}
-				}
-			}
-		}
+		inventory := r.readConnections(discoveryCtx)
+		configured, connected, complete = inventory.configured, inventory.connected, inventory.complete
 		catalog = append(catalog, r.resourceGroupCatalog(configured, declared)...)
 	}
 	catalog = withListConnections(catalog)
@@ -727,6 +717,7 @@ func (r *Relay) discover(revision uint64) {
 	r.discoveredConnections = connected
 	r.configuredConnections = configured
 	r.discoveredBorrowed = borrowed
+	r.inventoryUntil = r.clock.Now().Add(inventoryTrust(complete))
 	if catalogChanged {
 		r.authority.UpdateCatalog(catalog)
 	}
@@ -912,17 +903,23 @@ func (r *Relay) projectPolicyLocked(revision uint64, catalogChanged bool) {
 	var added []ToolInfo
 	for name, tool := range desired {
 		r.registered[name] = true
-		if prior, exists := r.published[name]; !exists || (catalogChanged && !sameTool(prior, tool)) {
-			r.published[name] = tool
+		prior, exists := r.published[name]
+		if exists && (!catalogChanged || sameTool(prior, tool)) {
+			continue
+		}
+		// The server tells every session that the list changed whenever a tool is added, so a tool is added only when what a client lists of it is new. One that differs in what only the host uses (the
+		// generation of its plugin, its consent) is published as it is now, and listedHandler serves it so.
+		r.published[name] = tool
+		if !exists || !sameListing(prior, tool) {
 			added = append(added, tool)
 		}
 	}
 	sort.Slice(added, func(i, j int) bool { return added[i].MCPName < added[j].MCPName })
 	if len(removed) > 0 {
-		r.server.RemoveTools(removed...)
+		r.listing.RemoveTools(removed...)
 	}
 	for _, tool := range added {
-		r.server.AddTool(mcpTool(tool), r.handler(tool))
+		r.listing.AddTool(mcpTool(tool), r.listedHandler(tool.MCPName))
 	}
 	if catalogChanged || len(removed) > 0 || len(added) > 0 {
 		r.emit(EventToolsChanged, "")

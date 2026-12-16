@@ -311,6 +311,7 @@ type pluginManager struct {
 	activities           *activityBinding
 	credentialBinds      credentialBinds
 	visualPacks          *visualPacks
+	phases               phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock
 
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
 	// prevent concurrent lifecycle transitions for the same plugin (e.g.
@@ -553,6 +554,7 @@ func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.Pl
 		pm.recordPluginTransition(pluginID, t)
 		emitStateChange(pm.emitter, pluginID, t)
 		pm.observeVisualPacks(pluginID, t)
+		pm.phases.notify()
 	})
 }
 

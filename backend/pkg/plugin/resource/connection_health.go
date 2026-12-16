@@ -299,8 +299,17 @@ func (c *controller) healthObserveCheck(pluginID, connectionID string, asked *he
 
 // healthObserve takes one finding. token is the timer's, which a later schedule makes stale; 0 is a sample from a window's check.
 //
+// A finding that announces a loss, or the end of one, changes what the host lists as connected (withHealth), so it tells the subscribers of the inventory (OnInventoryChange), as a start and a stop do. They
+// are told after the order of the events is let go, as the contract of the subscribers says: the deferred call below runs after the unlock.
+//
 //nolint:gocognit // one switch over the verdicts, with the in-flight rule; splitting it would scatter the lock.
 func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEntry, finding healthFinding) {
+	announced := false
+	defer func() {
+		if announced {
+			c.notifyInventory()
+		}
+	}()
 	m := &c.health
 	// Changes and their events are published in the order they were made: the next sample waits until this one's event is out.
 	m.pub.Lock()
@@ -353,5 +362,6 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 	m.mu.Unlock()
 	if announce != nil {
 		c.emitConnectionStatus(*announce)
+		announced = true
 	}
 }
