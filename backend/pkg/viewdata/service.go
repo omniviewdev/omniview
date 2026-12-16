@@ -81,7 +81,8 @@ type Arm interface {
 	Refresh(ctx context.Context, id string) error
 	// Close closes the view. A view that is not the caller's, or does not exist, is no error and no effect.
 	Close(ctx context.Context, id string) error
-	// Visible records that the view's panel is shown or hidden.
+	// Visible tells the arm that the view's panel is shown or hidden. A panel that stays hidden for [HiddenPause] has its view closed by the arm, with nothing told to the reader: a view whose pause
+	// ended answers not found to a reader that is shown after that, which opens another. A panel that is shown within the pause loses nothing.
 	Visible(ctx context.Context, id string, visible bool) error
 }
 
@@ -173,7 +174,8 @@ func (s *Service) Refresh(ctx context.Context, id string) error {
 	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Refresh(ctx, id) })
 }
 
-// Visible tells the host that the panel of one of the window's views is shown or hidden.
+// Visible tells the host that the panel of one of the window's views is shown or hidden. The host closes the view of a panel that stays hidden for [HiddenPause], in every arm, and tells nobody:
+// the call that says the panel is shown again, or any other on that view, answers not found, as for every view that is gone.
 func (s *Service) Visible(ctx context.Context, id string, visible bool) error {
 	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Visible(ctx, id, visible) })
 }

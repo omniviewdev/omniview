@@ -18,7 +18,8 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock('./client', () => ({ Open: host.open, Sync: host.sync, Refresh: host.refresh, Visible: host.visible, Close: vi.fn() }));
-vi.mock('./store', () => ({
+vi.mock('./store', async importOriginal => ({
+  ...(await importOriginal<object>()),
   listenToView: (viewId: string, _cursor: string, listener: (event: unknown) => void) => {
     host.emit = listener;
     host.listening.add(viewId);
@@ -190,6 +191,18 @@ describe('a view that failed', () => {
     }
   };
 
+  it('never reopens a failed graph automatically when its window returns', async () => {
+    vi.useFakeTimers();
+    const view = await open('neighbourhood');
+    exhaust();
+    hide(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    hide(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(host.open).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().state.phase).toBe('failed');
+  });
+
   it('is opened again by a refresh, and is no longer failed while it waits for what the host tells', async () => {
     const view = await open('neighbourhood');
     exhaust();
@@ -250,6 +263,7 @@ describe('the panel\'s visibility', () => {
 
     hide(true);
     expect(host.visible).toHaveBeenLastCalledWith('v1', false);
+    await Promise.resolve();
     hide(false);
     expect(host.visible).toHaveBeenLastCalledWith('v1', true);
     expect(host.visible).toHaveBeenCalledTimes(2);
@@ -259,10 +273,72 @@ describe('the panel\'s visibility', () => {
     expect(host.visible).toHaveBeenCalledTimes(2);
   });
 
-  it('is told at once when the panel is hidden as the view opens, so that the host reads nothing for it', async () => {
+  it('combines the panel and the window on one channel, waiting for a pending hide before showing', async () => {
+    const view = await open('neighbourhood');
+    const pending = Promise.withResolvers<void>();
+    host.visible.mockReturnValueOnce(pending.promise);
+    const hiding = view.visible(false);
+    hide(true);
+    hide(false);
+    expect(host.visible.mock.calls).toEqual([['v1', false]]);
+    const showing = view.visible(true);
+    expect(host.visible.mock.calls).toEqual([['v1', false]]);
+    pending.resolve();
+    await Promise.all([hiding, showing]);
+    expect(host.visible.mock.calls).toEqual([['v1', false], ['v1', true]]);
+  });
+
+  it('clears both the first page and deltas when the host denies a reopen after a hidden close', async () => {
+    vi.useFakeTimers();
+    const view = await open('changes');
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
+    told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
+    await view.visible(false);
+    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    host.open.mockRejectedValueOnce({ code: 'FORBIDDEN', title: 'Denied', message: 'Not permitted.' });
+    await view.visible(true);
+    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED });
+    expect(host.listening.size).toBe(0);
+    hide(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    hide(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(host.open, 'one initial open and one refusal, no automatic retries').toHaveBeenCalledTimes(2);
+  });
+
+  it('is told at once when the panel is hidden as the view opens, so that the host closes the view if the panel stays hidden', async () => {
     hidden = true;
     await open('neighbourhood');
 
     expect(host.visible).toHaveBeenCalledWith('v1', false);
+  });
+
+  it('opens the view again when the host closed it for a window that stayed hidden, and keeps what it held until the host answers', async () => {
+    const view = await open('neighbourhood');
+    told('answer', 'one', { graph: { read: 'neighbourhood', answer: { nodes: ['a'] } }, state: READY });
+    hide(true);
+    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    host.open.mockResolvedValueOnce({ viewId: 'v2', pullCursor: 'c1' });
+
+    hide(false);
+    await vi.waitFor(() => { expect(host.open).toHaveBeenCalledTimes(2); });
+    expect(host.sync).toHaveBeenLastCalledWith('v2');
+    expect(view.getSnapshot().data, 'what the view held is shown while the host answers').toEqual({ nodes: ['a'] });
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'loading', freshness: 'stale' });
+  });
+
+  it('does not open the view again for a failed answer that is not the loss of the view, or for a window that is hidden', async () => {
+    await open('neighbourhood');
+    host.visible.mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The host is busy.' });
+    hide(true);
+    await Promise.resolve();
+    host.visible.mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The host is busy.' });
+    hide(false);
+    await Promise.resolve();
+    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    hide(true);
+    await Promise.resolve();
+
+    expect(host.open, 'only a window that is shown asks for the view again, and only when the host does not know it').toHaveBeenCalledTimes(1);
   });
 });

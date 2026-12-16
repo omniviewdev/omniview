@@ -21,6 +21,8 @@ export type { GraphReads } from './resource/v2/graph-reads';
 // hook is not exported through `ui/v2`, and `useBinding` refuses a binding of the graph, whoever reads.
 export { useGraphBinding } from './viewdata/useGraphBinding';
 export type { GraphData } from './viewdata/useGraphBinding';
+// The host's surfaces tell the bindings that are drawn in them whether their panel is shown (the host closes the view of a panel that stays hidden). It is no part of `ui/v2`: the signal comes from the surface that knows where a panel is.
+export { PanelVisibility, usePanelVisible } from './context/visibility/PanelVisibilityContext';
 export type { GraphAnswers, GraphBinding, GraphFeed, GraphFeedRead, GraphRead, GraphRequests } from './viewdata/binding';
 export { createGraphHistoryFollower, graphHistoryFollower, GRAPH_WATCH_CHANGED, GRAPH_WATCH_MAX_TARGETS } from './resource/v2/graph-history-changes';
 export type {

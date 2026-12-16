@@ -1174,8 +1174,10 @@ func (c *controller) closeView(ctx context.Context, pluginID, id string) (retErr
 	return nil
 }
 
-// visibleView records that the panel of a view of the caller is shown or hidden. What the host does with it is the hidden pause's (a later change): the view only holds what it was
-// told, so that the pause reads it.
+// visibleView tells the host that the panel of a view of the caller is shown or hidden. A panel that is hidden starts the hidden pause (viewdata.HiddenPause), and a panel that is shown
+// again ends it. When the pause ends with the panel still hidden the host closes the view as the reader's own close does (hiddenView): a reader that nobody looks at is told nothing more, holds
+// nothing, and gives back its place in the window. The session stays for the readers it has left, or lingers for the one that returns. A reader that is shown again after that asks for a view
+// again: the view that it held is not found.
 func (c *controller) visibleView(ctx context.Context, pluginID, id string, visible bool) error {
 	ctx, end := h3StartOperation(ctx, viewdata.OperationVisible, attribute.String("plugin_id", pluginID))
 	v, err := c.sourceView(ctx, pluginID, id, viewdata.OperationVisible)
@@ -1183,11 +1185,26 @@ func (c *controller) visibleView(ctx context.Context, pluginID, id string, visib
 	case err != nil:
 	case v == nil:
 		err = resourcev2.NewError("NOT_FOUND", "Source view not found.")
+	case visible:
+		if !v.hidden.Show() {
+			// The pause ended first: the view is being closed, and the reader asks for another.
+			err = resourcev2.NewError("NOT_FOUND", "Source view not found.")
+		}
 	default:
-		v.setVisible(visible)
+		v.hidden.Hide(c.sources.runAfterFunc, func() { c.sources.hiddenView(v) })
 	}
 	end(&err)
 	return err
+}
+
+// hiddenView closes the view of a panel that stayed hidden for the hidden pause. It is the close that the reader asks for, with no reader to ask: the view leaves its session and its
+// window, once, whatever else closed it meanwhile (a view that is gone is no view to close), and the session lingers or closes with its last reader as it does for any. A panel that is hidden
+// is told nothing, so the close is not told either: the reader finds that its view is gone when it is shown again and asks for it (visibleView).
+func (sc *sourceCoordinator) hiddenView(v *sourceView) {
+	v.mu.Lock()
+	v.quiet = true
+	v.mu.Unlock()
+	sc.release(v.session, v)
 }
 func (c *controller) GetSourceStates(
 	ctx context.Context,

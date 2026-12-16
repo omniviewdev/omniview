@@ -38,7 +38,8 @@ const (
 	FreshnessLive Freshness = "live"
 	// FreshnessStale means the data is the last that the owner confirmed, which AsOf dates, and the owner is not keeping it current now.
 	FreshnessStale Freshness = "stale"
-	// FreshnessPaused means the reader's panel has been hidden past the hidden pause, and the reader is told no changes until it is shown.
+	// FreshnessPaused means the reader's panel has been hidden past the hidden pause, and the reader is told no changes until it is shown. The host closes the view of a panel that stays hidden
+	// ([HiddenPause]), so no arm tells it of a reader that is open: the word is the plan's, and is kept for a reader that holds its view while its panel is hidden.
 	FreshnessPaused Freshness = "paused"
 )
 

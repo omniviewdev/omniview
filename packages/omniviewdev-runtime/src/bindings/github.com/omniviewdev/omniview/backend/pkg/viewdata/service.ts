@@ -60,7 +60,8 @@ export function Sync(id: string): $CancellablePromise<void> {
 }
 
 /**
- * Visible tells the host that the panel of one of the window's views is shown or hidden.
+ * Visible tells the host that the panel of one of the window's views is shown or hidden. The host closes the view of a panel that stays hidden for [HiddenPause], in every arm, and tells nobody:
+ * the call that says the panel is shown again, or any other on that view, answers not found, as for every view that is gone.
  */
 export function Visible(id: string, visible: boolean): $CancellablePromise<void> {
     return $Call.ByID(3112964653, id, visible);

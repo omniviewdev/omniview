@@ -54,7 +54,7 @@ beforeEach(() => {
   native.catalog.mockReset().mockResolvedValue({ provider: 'provider', revision: 'catalog-1', types: [{ type: 'items', displayName: 'Items' }] });
   native.resolveTarget.mockReset().mockResolvedValue({ targetId: 'target', target, authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: 'catalog-1' });
   const snapshot = { viewGeneration: 'g1', records: new Map([['one', row]]), status: following, complete: true };
-  native.open.mockReset().mockImplementation(async () => ({ getSnapshot: () => snapshot, recordCount: () => snapshot.records.size, subscribe: () => () => {}, refresh: vi.fn(), close: vi.fn() }));
+  native.open.mockReset().mockImplementation(async () => ({ getSnapshot: () => snapshot, recordCount: () => snapshot.records.size, subscribe: () => () => {}, refresh: vi.fn(), visible: vi.fn(), close: vi.fn() }));
 });
 afterEach(async () => {
   cleanup();
@@ -67,10 +67,11 @@ afterEach(async () => {
 
 it.each([
   // A quick return asks the host nothing at all: the first mount's check is the only one.
-  { when: 'within READINESS_FRESH_MS of the last check', after: READINESS_FRESH_MS - 1_000, checks: 1 },
+  { when: 'before the host pause ends', after: 1_000, checks: 1, synced: true },
+  { when: 'within READINESS_FRESH_MS of the last check', after: READINESS_FRESH_MS - 1_000, checks: 1, synced: false },
   // A later return within the linger checks the connection once more, in the background.
-  { when: 'later in the linger', after: READINESS_LINGER_MS / 2, checks: 2 },
-])('reads no catalog, target or view again for a page that returns $when, and draws its rows synced in its first commit', async ({ after, checks }) => {
+  { when: 'later in the linger', after: READINESS_LINGER_MS / 2, checks: 2, synced: false },
+])('reuses the catalog, target and client for a page that returns $when and draws the retained rows immediately', async ({ after, checks, synced }) => {
   const first = renderHook(usePage, { wrapper });
   await waitFor(() => expect(first.result.current.collection.isSynced).toBe(true));
   first.unmount();
@@ -85,7 +86,8 @@ it.each([
   }, { wrapper });
   expect(commits[0].resourceTypes.data).toEqual([{ type: 'items', displayName: 'Items' }]);
   expect(commits[0].collection.acquired?.page.records).toEqual([row]);
-  expect(commits[0].collection.isSynced).toBe(true);
+  expect(commits[0].collection.isSynced).toBe(synced);
+  expect(commits[0].collection.isLive).toBe(synced);
   await advance(0);
   expect(native.catalog).toHaveBeenCalledTimes(1);
   expect(native.resolveTarget).toHaveBeenCalledTimes(1);

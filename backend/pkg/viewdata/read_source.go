@@ -401,6 +401,7 @@ func (a *ReadArm) newView(ctx context.Context, u *readUpstream, opener invocatio
 	v := new(readView)
 	v.up, v.id, v.owner, v.opener, v.ctx = u, uuid.NewString(), opener.Principal().Owner(), opener, ctx
 	v.cursors, v.wake, v.revision = Cursors{Current: rand.Text(), Next: ""}, make(chan struct{}, 1), 1
+	v.hidden = new(Hidden)
 	return v
 }
 
@@ -510,15 +511,20 @@ func (a *ReadArm) Refresh(ctx context.Context, id string) error {
 	return nil
 }
 
-// Visible records that the view's panel is shown or hidden: what the hidden pause does with it is a later change's.
+// Visible tells the host that the view's panel is shown or hidden. A panel that stays hidden for [HiddenPause] has its view closed as the reader's own close does, with nothing told: the
+// upstream, and the follows and the action that it runs, go with its last view. A reader that is shown again after that asks for a view again: the view that it held is not found.
 func (a *ReadArm) Visible(ctx context.Context, id string, visible bool) error {
 	v, err := a.viewOf(ctx, id, OperationVisible)
 	if err != nil {
 		return viewFailure(err)
 	}
-	v.up.mu.Lock()
-	v.visible = visible
-	v.up.mu.Unlock()
+	if visible {
+		if !v.hidden.Show() {
+			return viewFailure(errNoView)
+		}
+		return nil
+	}
+	v.hidden.Hide(a.after, func() { a.detach(v, detachClosed) })
 	return nil
 }
 
@@ -627,6 +633,8 @@ func (a *ReadArm) detachForPin(v *readView, kind detachKind, pin *sdkaction.Desc
 	v.unsubscribed = kind == detachClosed
 	v.denied = kind == detachDenied
 	v.detached.Store(true)
+	// The pause of the reader's panel ends with its view, on every path that detaches it.
+	v.hidden.Stop()
 	delete(u.views, v.id)
 	delete(a.views, v.id)
 	// The view is removed from the arm here and nowhere else, once: the slot it took goes back with it.

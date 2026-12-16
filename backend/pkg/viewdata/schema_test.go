@@ -548,6 +548,71 @@ func TestForeignAndAbsentViewsAreNotFoundAlike(t *testing.T) {
 	})
 }
 
+func TestASchemaPanelThatStaysHiddenHasItsViewClosedAndTheUpstreamGoesWithItsLastView(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		w := rig.window(1)
+		opened := rig.open(w, acmeSchema(""))
+		synctest.Wait()
+		reader := rig.owner.readers()[0]
+		require.Equal(t, 1, rig.d.slots[w.owner])
+
+		require.NoError(t, rig.service.Visible(w.ctx, opened.ViewID, false))
+		time.Sleep(HiddenPause - time.Nanosecond)
+		rig.owner.answers(func(int) (SchemaPayload, error) { return widgetAnswer("b"), nil })
+		reader.catalogChanged()
+		synctest.Wait()
+		require.Equal(t, []string{"a", "b"}, w.answers(opened.ViewID), "a panel that has been hidden for less than the pause is told what changes")
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		require.Zero(t, rig.arm.Upstreams(), "the pause ended: the view is closed, and its upstream with it, which was its last view")
+		stopped, closed := reader.ended()
+		require.True(t, stopped && closed, "the follow of the catalog is let go of")
+		require.Zero(t, rig.d.slots[w.owner], "and the window gets back its place")
+
+		told := len(w.events(opened.ViewID))
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		require.Len(t, w.events(opened.ViewID), told, "a view that was closed for its hidden panel is told nothing, and is told no word of its close")
+		for name, call := range map[string]func(context.Context, string) error{
+			"visible": func(ctx context.Context, id string) error { return rig.service.Visible(ctx, id, true) },
+			"sync":    rig.service.Sync,
+			"refresh": rig.service.Refresh,
+		} {
+			require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(call(w.ctx, opened.ViewID)), "%s: a reader that is shown again asks for a view again", name)
+		}
+		require.NoError(t, rig.service.Close(w.ctx, opened.ViewID), "and its own close closes nothing twice")
+		require.Zero(t, rig.d.slots[w.owner])
+	})
+}
+
+func TestASchemaPanelThatIsShownAgainWithinThePauseKeepsItsViewAndAHiddenOneLeavesTheUpstreamToTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		first, second := rig.window(1), rig.window(2)
+		one, two := rig.open(first, acmeSchema("")), rig.open(second, acmeSchema(""))
+		synctest.Wait()
+
+		require.NoError(t, rig.service.Visible(first.ctx, one.ViewID, false))
+		time.Sleep(HiddenPause - time.Nanosecond)
+		require.NoError(t, rig.service.Visible(first.ctx, one.ViewID, true))
+		time.Sleep(10 * HiddenPause)
+		synctest.Wait()
+		require.Equal(t, 1, rig.d.slots[first.owner], "the pause that was ended by showing the panel closes nothing")
+
+		require.NoError(t, rig.service.Visible(first.ctx, one.ViewID, false))
+		time.Sleep(HiddenPause)
+		synctest.Wait()
+		require.Zero(t, rig.d.slots[first.owner], "the panel that stayed hidden has its view closed")
+		require.Equal(t, 1, rig.arm.Upstreams(), "and the upstream stays for the reader that is shown")
+		rig.owner.answers(func(int) (SchemaPayload, error) { return widgetAnswer("b"), nil })
+		rig.owner.readers()[0].catalogChanged()
+		synctest.Wait()
+		require.Equal(t, []string{"a", "b"}, second.answers(two.ViewID))
+	})
+}
+
 func TestTheWindowThatOpenedTheUpstreamClosingFirstKeepsItForTheOtherReader(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newSchemaRig(t)

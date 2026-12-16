@@ -40,7 +40,7 @@ const timedOut = hostError('TIMEOUT', 408);
 /** A view that listed its rows from the start. */
 function viewOf(status: HostSourceStatus = following, complete = true) {
   const snapshot = { viewGeneration: 'g1', records: new Map([['one', row]]), status, complete };
-  return { getSnapshot: () => snapshot, recordCount: () => snapshot.records.size, subscribe: () => () => {}, refresh: vi.fn().mockResolvedValue(undefined), close: vi.fn() };
+  return { getSnapshot: () => snapshot, recordCount: () => snapshot.records.size, subscribe: () => () => {}, refresh: vi.fn().mockResolvedValue(undefined), visible: vi.fn(), close: vi.fn() };
 }
 
 /** The target IDs of the opens, in order. */

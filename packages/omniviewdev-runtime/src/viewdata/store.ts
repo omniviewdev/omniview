@@ -10,6 +10,7 @@ import { classifyFrontendError, recordFrontendSpan } from '../telemetry/frontend
 import { visualStore } from '../visuals/host';
 import * as ViewData from './client';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './failure';
+import { hiddenPausePassed } from './limits';
 import { failedState, loadingState, ownState, type DataState } from './state';
 
 export interface SourceViewSnapshot {
@@ -61,6 +62,11 @@ export interface SourceViewClient {
   recordCount(): number;
   refresh(): Promise<void>;
   /**
+   * Tells the host whether the panel that reads the view is shown (`ViewDataService.Visible`). After 5 s hidden the host silently closes the view. Showing it again opens a replacement, keeping its rows as stale
+   * until the new snapshot arrives. A view that opens again while its panel is hidden is told so once it is open. Never rejects.
+   */
+  visible(shown: boolean): Promise<void>;
+  /**
    * Closes the view. The promise resolves once the host has answered the close of the view the client holds, and it never rejects: the host retires the views of a window with the window, and a close it cannot
    * take leaves nothing for the page to do. A second close answers the first's promise, and a reopen that is in flight is disposed of when it lands.
    */
@@ -83,8 +89,89 @@ const SOURCE_VIEWS_TOPIC = 'viewdata/batch';
 const reopenDelays = [100, 200, 400, 800, 1600];
 /** The most batches one run of the pull reads in a row. A host that never runs dry, or that repeats itself, does not keep the page's thread: the run ends and the next one waits a backoff. */
 const PULL_RUN_BATCHES = 32;
+/** The host refuses a larger pull (`viewdata.MaxWindowViews`). A page can still hold listeners for views the host has silently closed. */
+const MAX_PULL_VIEWS = 256;
 /** How many of a view's latest generations remember the last sequence told: a reset belongs to the generation before the one that follows it. */
 const TOLD_GENERATIONS = 4;
+
+interface VisibilityChannel {
+  readonly viewId: string;
+  sending?: Promise<void>;
+  wake?: () => void;
+  gone?: boolean;
+}
+
+/**
+ * One writer per host view. A bound call can overtake another, so wait for its reply before sending the latest value. A replacement starts shown and has its own writer: a late reply or retry belongs
+ * to the old id alone. Only a transient failure is retried (three times); a change of mind or a close cancels the wait. The panel can change even while no host view is attached.
+ */
+export function viewVisibility(reopen: () => Promise<void>) {
+  let current: VisibilityChannel | undefined;
+  let hiddenAt: number | undefined;
+  const expired = () => current?.gone === true || hiddenPausePassed(hiddenAt);
+
+  async function send(channel: VisibilityChannel) {
+    let retries = 0;
+    try {
+      while (channel === current) {
+        const shown = hiddenAt === undefined;
+        try {
+          await ViewData.Visible(channel.viewId, shown);
+          if (shown === (hiddenAt === undefined)) return;
+        } catch (error) {
+          if (channel !== current) return;
+          const code = parseAppError(error).code;
+          if (code === 'NOT_FOUND') {
+            channel.gone = true;
+            if (hiddenAt === undefined) await reopen();
+            return;
+          }
+          if (shown === (hiddenAt === undefined)) {
+            if (retries === 3 || (code !== undefined && code !== 'UNAVAILABLE' && code !== 'RESOURCE_LIMIT' && code !== 'TIMEOUT' && code !== 'CONNECTION_ERROR')) return;
+            await new Promise<void>(resolve => {
+              const wake = () => {
+                clearTimeout(timer);
+                channel.wake = undefined;
+                resolve();
+              };
+              const timer = setTimeout(wake, reopenDelays[retries++]);
+              channel.wake = wake;
+            });
+            if (shown === (hiddenAt === undefined)) continue;
+          }
+        }
+        retries = 0;
+      }
+    } finally {
+      channel.sending = undefined;
+    }
+  }
+
+  return {
+    expired,
+    attach(viewId: string) {
+      const channel: VisibilityChannel = { viewId };
+      current = channel;
+      if (hiddenAt !== undefined) channel.sending = send(channel);
+    },
+    detach() {
+      current?.wake?.();
+      current = undefined;
+    },
+    visible(shown: boolean): Promise<void> {
+      if (shown === (hiddenAt === undefined)) return current?.sending ?? Promise.resolve();
+      const replace = shown && expired();
+      hiddenAt = shown ? undefined : performance.now();
+      if (!current) return Promise.resolve();
+      current.wake?.();
+      if (replace) {
+        current.gone = true;
+        return reopen();
+      }
+      return current.sending ??= send(current);
+    },
+  };
+}
 
 /**
  * One view's place at the window's listener. The closure that opened the view takes its events, and the page's pull reads them from its cursor on: the cursor is the right to read the view,
@@ -95,6 +182,8 @@ interface ViewSeat {
   readonly listener: (event: NativeSourceViewEvent) => void;
   /** Tells the view that the host refused the page its events for good. */
   readonly refused: (error: unknown) => void;
+  /** The host no longer has the view, even if its client still holds the last snapshot. */
+  readonly expired: () => boolean;
   /** What the host acknowledges with the next pull: the open's cursor, then the cursor of each batch whose events the view has been told. */
   cursor: string;
   /** The host refused the pull of this view for good: the page asks for it no more. */
@@ -110,12 +199,18 @@ let pulling = false;
 let pullAgain = false;
 let pullFailures = 0;
 let pullTimer: ReturnType<typeof setTimeout> | undefined;
+/** Carry the round across a run's backoff: a busy first chunk must not starve the last. */
+let pullRound: { remaining: IterableIterator<ViewSeat>; more: boolean } | undefined;
 
 const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
-const pullable = () => [...seats.values()].filter(seat => !seat.ended);
+function hasPullableView() {
+  for (const seat of seats.values()) if (!seat.ended && !seat.expired()) return true;
+  return false;
+}
 
 /** Tells a view one event. A view that fails to take it keeps neither the other views nor the pull from theirs, and the failure is not hidden. */
 function tell(seat: ViewSeat, event: ViewDataEvent) {
+  if (event.kind === 'reset' && event.reset?.reason === 'closed') seat.ended = true;
   try {
     seat.listener(event as NativeSourceViewEvent);
   } catch (error) {
@@ -147,14 +242,14 @@ function toldBefore(seat: ViewSeat, event: ViewDataEvent): boolean {
 }
 
 /** Tells each view its own events of a pulled batch, in the order of the batch, and only then takes the cursors that came with it: what is told is what the next pull acknowledges. */
-function tellPulled({ events, cursors }: ViewDataBatch) {
+function tellPulled({ events, cursors }: ViewDataBatch, asked: ReadonlyMap<string, ViewSeat>) {
   for (const event of events ?? []) {
-    const seat = seats.get(event.viewId);
-    if (seat && !seat.ended && !toldBefore(seat, event)) tell(seat, event);
+    const seat = asked.get(event.viewId);
+    if (seat && seats.get(event.viewId) === seat && !seat.ended && !toldBefore(seat, event)) tell(seat, event);
   }
   for (const [viewId, cursor] of Object.entries(cursors ?? {})) {
-    const seat = seats.get(viewId);
-    if (seat && !seat.ended) seat.cursor = cursor;
+    const seat = asked.get(viewId);
+    if (seat && seats.get(viewId) === seat && !seat.ended) seat.cursor = cursor;
   }
 }
 
@@ -178,26 +273,47 @@ function refuse(seat: ViewSeat, error: unknown) {
 }
 
 /**
- * Pulls until the host answers with no events, which is the pull that acknowledges the last batch: `dry`. `failed` is a host that could not be asked, and the cursors stand, so the next pull
- * repeats the one that failed. `more` is a host that has not run dry within a run.
+ * A round asks once for every current seat, in bounded chunks. Only a whole round with no events is dry: the next round acknowledges every batch the page took. A failed request leaves the cursors
+ * unchanged and owes another round. A host that does not run dry within a run is read again after a backoff.
  */
 async function readHeld(): Promise<'dry' | 'failed' | 'more'> {
   for (let batches = 0; batches < PULL_RUN_BATCHES; batches++) {
     if (pageHidden()) return 'dry';
-    const asked = pullable();
-    if (asked.length === 0) return 'dry';
+    const round = pullRound ??= { remaining: seats.values(), more: false };
+    const asked = new Map<string, ViewSeat>();
     const since: Record<string, string> = {};
-    for (const seat of asked) since[seat.viewId] = seat.cursor;
+    while (asked.size < MAX_PULL_VIEWS) {
+      const next = round.remaining.next();
+      if (next.done) {
+        pullRound = undefined;
+        break;
+      }
+      const seat = next.value;
+      if (seat.ended || seat.expired()) continue;
+      asked.set(seat.viewId, seat);
+      since[seat.viewId] = seat.cursor;
+    }
+    if (asked.size === 0) {
+      if (round.more) continue;
+      return 'dry';
+    }
     let batch: ViewDataBatch;
     try {
-      batch = await ViewData.Pull(asked.map(seat => seat.viewId), since);
+      batch = await ViewData.Pull([...asked.keys()], since);
     } catch (error) {
-      if (!pullRefused(error)) return 'failed';
-      for (const seat of asked) refuse(seat, error);
+      if (!pullRefused(error)) {
+        round.more = true;
+        return 'failed';
+      }
+      for (const [id, seat] of asked) if (seats.get(id) === seat) refuse(seat, error);
       continue;
     }
-    if (!batch.events?.length) return 'dry';
-    tellPulled(batch);
+    if (!batch.events?.length) {
+      if (!pullRound && !round.more) return 'dry';
+      continue;
+    }
+    round.more = true;
+    tellPulled(batch, asked);
     // The page has its turn (input, frames, the delivery of the views that were just told) before the next batch is read.
     await new Promise<void>(resolve => { setTimeout(resolve, 0); });
   }
@@ -206,7 +322,7 @@ async function readHeld(): Promise<'dry' | 'failed' | 'more'> {
 
 /** Pulls again after `delay`, while a view is open and the page is visible: a page that is hidden pulls when it is shown. */
 function pullLater(delay: number) {
-  if (pageHidden() || pullTimer !== undefined || pullable().length === 0) return;
+  if (pageHidden() || pullTimer !== undefined || !hasPullableView()) return;
   pullTimer = setTimeout(() => {
     pullTimer = undefined;
     wantPull();
@@ -263,6 +379,7 @@ function startListening(): () => void {
   });
   const visibilityChanged = () => {
     if (pageHidden()) {
+      pullRound = undefined;
       clearTimeout(pullTimer);
       pullTimer = undefined;
     } else {
@@ -277,15 +394,16 @@ function startListening(): () => void {
     clearTimeout(pullTimer);
     pullTimer = undefined;
     pullAgain = false;
+    pullRound = undefined;
     pullFailures = 0;
   };
 }
 
 /** Makes the view hear its own events, from the cursor of its open. The window listens for the topic once: from the first view that listens until the last that stops. */
 export function listenToView(
-  viewId: string, cursor: string, listener: (event: NativeSourceViewEvent) => void, refused: (error: unknown) => void,
+  viewId: string, cursor: string, listener: (event: NativeSourceViewEvent) => void, refused: (error: unknown) => void, expired: () => boolean,
 ): () => void {
-  const seat: ViewSeat = { viewId, listener, refused, cursor, ended: false, told: new Map() };
+  const seat: ViewSeat = { viewId, listener, refused, expired, cursor, ended: false, told: new Map() };
   seats.set(viewId, seat);
   stopListening ??= startListening();
   return () => {
@@ -337,6 +455,8 @@ export interface ViewOpen {
   /** The plugin whose data the view reads: it names the view's spans and, for a reader that holds a target, its roots. */
   readonly pluginID: string;
   readonly resourceType: string;
+  /** A read action with no follow needs a gated refresh when it rejoins an existing upstream. */
+  readonly readAction?: boolean;
   /** The connection the view reads through: a view that holds a target issues roots for it, once it follows its source. */
   readonly connection?: string;
 }
@@ -357,7 +477,7 @@ async function openViewOf(request: ViewData.OpenRequest): Promise<ViewDataOpened
   return opened;
 }
 
-export async function openView({ request: asked, pluginID, resourceType, connection }: ViewOpen): Promise<SourceViewClient> {
+export async function openView({ request: asked, pluginID, resourceType, connection, readAction }: ViewOpen): Promise<SourceViewClient> {
   const { targetId } = asked;
   const openStart = Date.now();
   // Every open, a reopen after a reconnect included, asks for the reader's own target, and the view that the host opens must be of it.
@@ -420,6 +540,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   let reconnectVersion = 0;
   let recovery: Promise<void> | undefined;
   let wakeRetry: (() => void) | undefined;
+  const visibility = viewVisibility(() => reopen().catch(() => {}));
 
   function notify(immediate: boolean) {
     // A view nobody listens to (a released one that lingers keeps following its source) has nothing to deliver and schedules nothing: whoever subscribes next reads the snapshot it finds, and every reader does so when it subscribes.
@@ -490,11 +611,11 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       else if (kind === 'snapshotEnd') witnessedGeneration = generation;
       roots.publish(witnessedGeneration, witnessedGeneration ? snapshot.records : undefined);
     }
-    // An immediate recovery must not coalesce away an access withdrawal.
-    notify(membershipFailure !== undefined && membershipFailure !== priorFailure);
+    // Neither an access withdrawal nor a replacement's stale status can wait for a later frame.
+    notify((membershipFailure !== undefined && membershipFailure !== priorFailure) || (kind === 'reset' && status?.state === 'snapshotting'));
   }
 
-  function fail(message: string, cause: unknown = new Error('source view sync failed')) {
+  function fail(message: string, cause: unknown = new Error('source view sync failed'), code = sourceSyncFailure) {
     if (closed || failed) return;
     failed = true;
     staging = undefined;
@@ -504,7 +625,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       state: 'failed',
       mode: snapshot.status?.mode ?? opened.mode,
       count: unknownSourceCount,
-      error: { code: sourceSyncFailure, title: 'Source view synchronization failed', message },
+      error: { code, title: 'Source view synchronization failed', message },
     } }, undefined, true);
   }
 
@@ -706,12 +827,13 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     roots = view.mode === 'snapshotAndUpdates' && connection && targetId !== undefined
       ? new CollectionRootSource(pluginID, connection, view.viewId, targetId, view.target.provider, view.target.authority, resourceType)
       : undefined;
-    unsubscribe = listenToView(view.viewId, view.pullCursor, accept, error => fail('Could not read the events of this source view.', error));
+    unsubscribe = listenToView(view.viewId, view.pullCursor, accept, error => fail('Could not read the events of this source view.', error), visibility.expired);
   }
 
   /** Stops listening to the view and closes it at the host. Answers when the host has. */
   function stopView(): Promise<void> {
     if (!unsubscribe) return Promise.resolve();
+    visibility.detach();
     unsubscribe();
     unsubscribe = undefined;
     roots?.publish();
@@ -744,16 +866,22 @@ export async function openView({ request: asked, pluginID, resourceType, connect
             break;
           }
           listen(replacement);
+          // Sync alone can replay another reader's old answer forever. Only the host knows whether the shared action ran within its five-second refresh gate.
+          if (readAction && replacement.mode === 'snapshot') {
+            await ViewData.Refresh(replacement.viewId);
+            if (closed || version !== reconnectVersion) break;
+          }
           await ViewData.Sync(replacement.viewId);
-          if (version === reconnectVersion) return;
-          break;
+          if (closed || version !== reconnectVersion) break;
+          visibility.attach(replacement.viewId);
+          return;
         } catch (error) {
           if (closed || version !== reconnectVersion) break;
           const code = parseAppError(error).code;
           const delay = reopenDelays[attempt];
           if (delay === undefined || (code !== 'RESOURCE_LIMIT' && code !== 'UNAVAILABLE' && !(replacement && code === 'NOT_FOUND'))) {
             void stopView();
-            fail('Could not reopen this source view.', error);
+            fail('Could not reopen this source view.', error, openSourceDenial(error)?.cause.code);
             throw error;
           }
           endSync(error);
@@ -774,9 +902,10 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     }
   }
 
-  function reopen(supersede = false) {
+  function reopen(reason: 'missing' | 'reconnect' | 'refresh' = 'missing') {
     if (closed) return Promise.resolve();
-    if (recovery && !supersede) return recovery;
+    if (recovery && reason !== 'reconnect') return recovery;
+    if (reason !== 'refresh' && (failed || snapshot.status?.state === 'failed' || snapshot.state.phase === 'denied' || snapshot.state.phase === 'failed')) return Promise.resolve();
     reconnectVersion++;
     resetForReopen();
     wakeRetry?.();
@@ -784,7 +913,8 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   }
 
   listen(opened);
-  const stopReconnect = onEventsReconnect(() => { void reopen(true).catch(() => {}); });
+  visibility.attach(opened.viewId);
+  const stopReconnect = onEventsReconnect(() => { void reopen('reconnect').catch(() => {}); });
   const client: SourceViewClient = {
     get mode() { return opened.mode; },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -800,7 +930,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       return snapshot.records.size;
     },
     async refresh() {
-      if (recovery || !unsubscribe || snapshot.status?.state === 'closed') return reopen();
+      if (recovery || !unsubscribe || snapshot.status?.state === 'closed') return reopen('refresh');
       const view = opened;
       const wasFailed = failed;
       witnessedGeneration = undefined;
@@ -813,11 +943,12 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         resumePulling(view.viewId);
       } catch (error) {
         if (closed || view !== opened || recovery) return recovery;
-        if (parseAppError(error).code === 'NOT_FOUND') return reopen();
+        if (parseAppError(error).code === 'NOT_FOUND') return reopen('refresh');
         failed = wasFailed;
         throw error;
       }
     },
+    visible: visibility.visible,
     close() {
       if (closing) return closing;
       closed = true;
