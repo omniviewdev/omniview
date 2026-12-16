@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addressKeyOf, requestOf } from '../route';
+import { RECORDED_AUTHORITY, requestOf, subjectKey } from '../route';
+import { keyOf } from '../testing';
 import { instantOfWire, readEnvelope, type Cell } from './envelope';
 import { sayOf } from './present';
 import { addressOf, cellText, isNumeric, linkOf, placeOf, rangeMarkOf, rowsOf, sortKeyOf, tipOf, type Reading } from './results';
@@ -158,8 +159,8 @@ describe('the rows of an answer', () => {
 });
 
 describe('the address of a resource of an answer', () => {
-  it('names the provider of the kinds, the kind by its token, the name as the id, and no authority: the reads of the page ask the plugin for the current one', () => {
-    expect(addressOf({ kind: 'widgets', scope: 'region=checkout', name: 'alpha', recorded: true, bounds: [] }, 'acme')).toEqual({ provider: 'acme', authority: '', type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'alpha' });
+  it('names the provider of the kinds, the kind by its token, the name as the id, and the word that stands for the authority the history has none of: the reads of the page ask the plugin for the current one', () => {
+    expect(addressOf({ kind: 'widgets', scope: 'region=checkout', name: 'alpha', recorded: true, bounds: [] }, 'acme')).toEqual({ provider: 'acme', authority: RECORDED_AUTHORITY, type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'alpha' });
   });
 
   it('reads the scope key as the host writes it: dimensions in order, escaped as in a URL query', () => {
@@ -183,7 +184,7 @@ describe('a link to a resource of an answer', () => {
     const { request, ignored } = requestOf(target?.params ?? {});
     expect(ignored).toEqual([]);
     expect(request).toMatchObject({ plugin: 'acme', connection: 'north', at: undefined, view: 'explore', compare: undefined });
-    expect(request.resource === undefined ? '' : addressKeyOf(request.resource)).toBe(addressKeyOf({ provider: 'acme', authority: '', type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'alpha' }));
+    expect(subjectKey(request)).toBe(keyOf({ provider: 'acme', authority: RECORDED_AUTHORITY, type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'alpha' }));
   });
 
   it('opens at the instant an answer is as of when it was read as of one', () => {

@@ -23,7 +23,7 @@ export type RuntimeScope = {
 };
 
 /** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
-type Passed = 'connectionVisualKey' | 'coverageUnitsOf' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'parseAppError' | 'populationOf' | 'resourceKeyOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope' | 'typeVisualKey'
+type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope' | 'typeVisualKey'
   | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
 /** The pure helpers that draw the history's graph: they read what they are given and take no plugin ID either. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis',
@@ -161,9 +161,9 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
 
   const graph = Object.fromEntries(GRAPH.map((name) => [name, runtime[name]]));
 
-  const { connectionVisualKey, coverageUnitsOf, folderVisualKey, isCancelledError, jsonToValue, parseAppError, populationOf, resourceKeyOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
+  const { addressKey, connectionVisualKey, coverageUnitsOf, folderVisualKey, isCancelledError, jsonToValue, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
   return Object.freeze(Object.assign(Object.create(null) as Record<string, unknown>, bound, {
-    connectionVisualKey, coverageUnitsOf, folderVisualKey, isCancelledError, jsonToValue, parseAppError, populationOf, resourceKeyOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource,
+    addressKey, connectionVisualKey, coverageUnitsOf, folderVisualKey, isCancelledError, jsonToValue, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource,
     ErrorTypes: Object.freeze({ ...runtime.ErrorTypes }),
     ...graph,
   }));

@@ -1,5 +1,4 @@
 import type { AxisChange } from '@omniviewdev/kit';
-import { resourceKeyOf } from '../ui/historyScope';
 import type { GraphKit } from './kit';
 import type { ReadChanges, ReadNeighbourhood, ReadVersion } from './read';
 
@@ -33,7 +32,7 @@ export const membersOf = (read: ReadNeighbourhood): string => {
     const keys: string[] = [];
     for (const { resource } of read.nodes) {
       if (resource.reference !== undefined && resource.reference !== null) {
-        keys.push(resourceKeyOf(resource.reference.address));
+        keys.push(resource.addressKey);
       }
     }
 

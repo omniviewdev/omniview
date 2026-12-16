@@ -1,5 +1,5 @@
 import type { MenuItem } from '@omniviewdev/kit';
-import { resourceKeyOf, type TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
+import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -147,7 +147,6 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
 
     const recordPin = new WeakRef(record);
     const incarnation = reference.incarnation;
-    const address = resourceKeyOf(reference.address);
     const openedAt = committed.revision();
     const readiness = pinActionReadiness(entry.id, evidence.route);
     const samePlace = () => place.current() && tabs.getSnapshot().tabs[tabId]?.location === place.visit.location &&
@@ -162,7 +161,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       const updated = rowEvidence(latest.recordOf, latest.typeTarget, row, connection);
       return updated?.key === key && updated.addressKey === addressKey && updated.targetId === targetId &&
         updated.record === recordPin.deref() && updated.record.sourceRevision === sourceRevision &&
-        updated.record.reference.incarnation === incarnation && resourceKeyOf(updated.record.reference.address) === address;
+        updated.record.reference.incarnation === incarnation;
     };
 
     const watch = (notify: () => void) => {

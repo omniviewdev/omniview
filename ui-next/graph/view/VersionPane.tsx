@@ -3,7 +3,7 @@ import { instantOfVersionRow, notedGroups, visualOf, type VersionDetail } from '
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { typeDetailsOf, whenText, type Say } from '../core/present';
 import { GRAPH_KIT } from '../kit';
-import { addressKeyOf } from '../route';
+import { subjectKey } from '../route';
 import { dimensionLabel, endReasonWord, HISTORY, INSPECTOR, LANDMARK } from '../words';
 import styles from './Page.module.css';
 import { RecordedFacts } from './RecordedFacts';
@@ -101,7 +101,7 @@ function Version({ model, state, say, timeZone, detail }: Props & { readonly det
   return (
     <InspectorPanel
       title={detail.title}
-      visual={visualOf({ reference: { address }, addressKey: addressKeyOf(address) })}
+      visual={visualOf({ reference: { address }, addressKey: subjectKey(state.request) })}
       meta={`${state.kindName(address.type)} ${address.id}`}
       status={entry.kind === 'removal' ? { role: 'stopped', label: HISTORY.pane.statusRemoved } : ended === undefined ? { role: 'healthy', label: HISTORY.pane.statusCurrent } : { role: 'stopped', label: HISTORY.pane.statusEnded }}
       rows={rows}

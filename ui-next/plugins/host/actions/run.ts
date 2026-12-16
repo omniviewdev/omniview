@@ -1,12 +1,11 @@
 import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
-import { ErrorTypes, parseAppError, type AccessRoute, type Value } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type Value } from '@omniviewdev/runtime/ui/v2';
 import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
   assertHostActionRequestBudget, callHostAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
   type ActionSnapshot, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
-import { resourceDeleteAddressKey } from '../../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import type { ActionStore } from './store';
 import { BUILTIN_DELETE_ACTION, type ActionItemV1 } from './types';
@@ -210,8 +209,8 @@ function assertBulk(items: readonly ActionItemV1[]): void {
       throw new RunIssue(invalidBatch);
     }
 
-    const key = resourceDeleteAddressKey(address);
-    if (keys.has(key)) {
+    const key = addressKey(address);
+    if (key === undefined || keys.has(key)) {
       throw new RunIssue(invalidBatch);
     }
 
@@ -760,9 +759,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         throw new RunIssue(stale);
       }
 
-      const anchor = resourceDeleteAddressKey(reference.address);
-      if (!request.targets.some(({ reference: exact }) => exact.incarnation === reference.incarnation &&
-           resourceDeleteAddressKey(exact.address) === anchor)) {
+      const anchor = addressKey(reference.address);
+      if (anchor === undefined || !request.targets.some(({ reference: exact }) => exact.incarnation === reference.incarnation &&
+           addressKey(exact.address) === anchor)) {
         throw new RunIssue(stale);
       }
 

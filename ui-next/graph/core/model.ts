@@ -27,7 +27,7 @@ import type { ConnectionsStore } from '../../plugins/host/connections';
 import { recordsConnection, type RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { Json, Params } from '../../shell/core/tabs/types';
 import { GRAPH_KIT } from '../kit';
-import { addressKeyOf, MAX_DEPTH, paramsOf, requestOf, sameRequest, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
+import { MAX_DEPTH, paramsOf, requestOf, sameRequest, subjectKey, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
 import { relationshipWord, SCENE_WORDS, STATEMENT, VERSION_WORDS } from '../words';
 import { changeRowsOf, compareOf, gapsIn, type ChangeRows, type CompareData, type CompareRead } from './compare';
 import { normalised } from './diagnostic';
@@ -1215,7 +1215,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     compareView = { kind: 'off' };
     compareBase = '';
 
-    const base = JSON.stringify([request.plugin, request.connection, request.resource === undefined ? '' : addressKeyOf(request.resource), request.at ?? null, depthOf(access), retries.graph]);
+    const base = JSON.stringify([request.plugin, request.connection, subjectKey(request), request.at ?? null, depthOf(access), retries.graph]);
     const kindState = kindStateOf(access, request.resource);
     // What is drawn is read again when the host says the history changed, while the page is told and shows now: a graph of a time in the past is not read again, and the last graph stays drawn until the next comes.
     const shown = base === graphBase && graph.kind === 'ready';
@@ -1287,7 +1287,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const syncCompare = (asked: GraphHistoryNeighbourhoodRequest, access: Access): void => {
     const from = request.at ?? '';
     const to = request.compare ?? '';
-    const base = JSON.stringify([request.plugin, request.connection, request.resource === undefined ? '' : addressKeyOf(request.resource), from, to, depthOf(access), retries.graph]);
+    const base = JSON.stringify([request.plugin, request.connection, subjectKey(request), from, to, depthOf(access), retries.graph]);
     const kindState = kindStateOf(access, request.resource);
     const shown = base === compareBase && compareView.kind === 'ready';
     // A comparison that was refused or failed is asked again for the next signal, and when the host is not reading the kind just now it waits for it.
@@ -1405,7 +1405,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // (and ready) until it answers, unless the person asked again, which the strip says. What is held is read again when the host says the history changed and the page shows now. The host scopes the changes of a range to the resources of the neighbourhood, so when the graph
     // is read again at the same time the read waits for its answer: if the resources are the same only what came after what is held is read and joined to it, and if they are not (a resource came or went) the whole range is read, since a resource that came has changes from
     // before. The whole range is read too when what came after cannot be joined. A range that was cut is not read again by a signal: what came after it would not be in it.
-    const rangeId = JSON.stringify([request.plugin, request.connection, addressKeyOf(request.resource), depth, preset]);
+    const rangeId = JSON.stringify([request.plugin, request.connection, subjectKey(request), depth, preset]);
     const readId = JSON.stringify([rangeId, retries.changes, epoch]);
     const members = graph.kind === 'ready' && request.at === undefined ? membersOf(graph.data.read) : '';
     let held = changes.state === 'ready' && changes.read === readId ? changes : undefined;
@@ -1717,7 +1717,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return;
     }
 
-    const base = JSON.stringify([request.plugin, request.connection, addressKeyOf(subject)]);
+    const base = JSON.stringify([request.plugin, request.connection, subjectKey(request)]);
     if (base !== historyBase) {
       historyBase = base;
       historyCursor = '';

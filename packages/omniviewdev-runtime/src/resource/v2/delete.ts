@@ -4,7 +4,7 @@ import type { DeleteBatchRequest, DeleteBatchResult } from '../../action/hostTyp
 import { watchActionConnectionReadiness, withConnectionReady } from '../../connection/connectionReadiness';
 import { parseAppError } from '../../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../../errors/types';
-import type { ResourceAddress } from './domain';
+import { addressKey } from './addressKey';
 
 export const MAX_RESOURCE_DELETE_TARGETS = 50;
 
@@ -34,12 +34,6 @@ function invalidBatch(detail: string): never {
     type: ErrorTypes.VALIDATION, code: 'INVALID_REQUEST', status: 400, title: 'Invalid delete targets',
     detail, recovery: 'correctRequest', notDispatched: true,
   });
-}
-
-/** Compare exact addresses regardless of scope entry order. This is not an incarnation key. */
-export function resourceDeleteAddressKey({ provider, authority, type, scope, id }: ResourceAddress): string {
-  const coordinates = scope.map(({ dimension, value }) => [dimension, value]).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-  return JSON.stringify([provider, authority, type, id, coordinates]);
 }
 
 function cancelTransport(call: Pick<CancellablePromise<unknown>, 'cancel'>): void {
@@ -159,7 +153,9 @@ export async function executeResourceDelete({ pluginID, route, targets, current,
     if (address.provider !== collection.provider || address.authority !== collection.authority || address.type !== collection.type) {
       invalidBatch('Select resources of the same type and authority.');
     }
-    const key = resourceDeleteAddressKey(address);
+    // The address key compares exact addresses whatever order their scope entries are in. It is not an incarnation key. An address with no key is one the host refuses.
+    const key = addressKey(address);
+    if (key === undefined) invalidBatch('Refresh and select resources with a current identity and revision.');
     if (addresses.has(key)) invalidBatch('Select each resource address only once.');
     addresses.add(key);
   }

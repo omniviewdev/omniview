@@ -10,7 +10,7 @@ const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 /** Every function of the entry that reads or opens something of a plugin. */
 const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'useMetricCatalog', 'useMetricObservation',
   'useTableMetricObservation', 'openLogSession', 'listConnections'];
-const PASSED = ['connectionVisualKey', 'coverageUnitsOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'parseAppError', 'populationOf', 'resourceKeyOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
+const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** The pure helpers that draw the history's graph: they read what they are given and take no plugin ID, so the copy has the entry's own. */
@@ -240,7 +240,7 @@ describe('the curated entry as a contributor sees it', () => {
     readiness.connect();
     // The pure helpers take what they are made for: text for a key, a list for populations and scopes, an address for a resource.
     const address = { provider: 'p', authority: 'a', type: 't', scope: [], id: 'i' };
-    const given: Record<string, unknown> = { coverageUnitsOf: [], populationOf: address, resourceKeyOf: address, scopeKeyOf: [], sortedScope: [], unobservedSet: [] };
+    const given: Record<string, unknown> = { addressKey: address, coverageUnitsOf: [], populationOf: address, scopeKeyOf: [], sortedScope: [], unobservedSet: [] };
     for (const name of PASSED) {
       seen[name](name in given ? given[name] : 'x');
     }

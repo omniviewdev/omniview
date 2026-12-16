@@ -6,6 +6,7 @@ import * as curated from './v2';
 // is a reviewed change to the contract (and to `api/ui-v2.api.md`), not a side effect of a re-export. The types are checked by the API report.
 const VALUES = [
   'ErrorTypes',
+  'addressKey',
   'axisChangesOf',
   'callAction',
   'connectionVisualKey',
@@ -32,7 +33,6 @@ const VALUES = [
   'populationOf',
   'recordedOfVersion',
   'resolveResourceSchema',
-  'resourceKeyOf',
   'resourceVisualKey',
   'sameNeighbourhood',
   'sceneOf',
@@ -64,10 +64,10 @@ const VALUES = [
 
 // These names belong only to this entry. Its useConnectionMetadata wraps the main entry's positional function.
 const ONLY_HERE: readonly string[] = [
-  'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf',
+  'addressKey', 'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf',
   'versionsCompare', 'visualOf', 'withGhost',
   'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'openLogSession', 'pluginData', 'populationOf', 'resolveResourceSchema',
-  'resourceKeyOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
+  'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 
 describe('@omniviewdev/runtime/ui/v2', () => {

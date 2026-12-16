@@ -1,8 +1,8 @@
 import { scoreExactTextMatch, TEXT_MATCH_MAX_WORDS, TEXT_MATCH_PHRASE_BONUS } from '@omniviewdev/kit';
+import { addressOfKey } from '@omniviewdev/runtime/api';
 import { resourceVisualKey, typeVisualKey, type ScopeEntry } from '@omniviewdev/runtime/ui/v2';
 import { Call, Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import type { CancellablePromise } from '@wailsio/runtime';
-import { addressOfKey } from '../../graph/route';
 import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, PaletteStore, Route, TabsStore } from '../../shell';
 import { navigationOrigin, sameRoute, staleOrigin } from '../../shell/core/tabs';
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';

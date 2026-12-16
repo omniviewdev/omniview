@@ -11,8 +11,8 @@ import { createContributions, type PluginSource } from '../../plugins/host/contr
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { createLinkHandler } from '../../plugins/host/links';
 import { Published } from '../../plugins/host/published';
-import { addressKeyOf, GRAPH_PAGE, requestOf } from '../route';
-import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
+import { GRAPH_PAGE, RECORDED_AUTHORITY, requestOf, subjectKey } from '../route';
+import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 import { createFollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse, watchTips, type TipWatch } from '@omniviewdev/runtime/ui/testing';
@@ -471,7 +471,7 @@ describe('what is recorded, beside the statement', () => {
 
   it('keeps the last list and says the read after it failed, when the person comes back to the view and the list is read again', async () => {
     // A resource is centred, so that Explore is not the first open, which reads what is recorded for its own map.
-    const made = await inQuery({ plugin: PLUGIN, connection: 'north', view: 'query', resource: addressKeyOf({ provider: PLUGIN, authority: 'a', type: 'widgets', scope: [], id: 'w1' }) });
+    const made = await inQuery({ plugin: PLUGIN, connection: 'north', view: 'query', resource: keyOf({ provider: PLUGIN, authority: 'a', type: 'widgets', scope: [], id: 'w1' }) });
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('tab', { name: 'Explore' }));
     });
@@ -713,7 +713,7 @@ describe('the cells of an answer', () => {
 
     expect(ignored).toEqual([]);
     expect(request).toMatchObject({ plugin: PLUGIN, connection: 'north', at: undefined, view: 'explore' });
-    expect(request.resource === undefined ? '' : addressKeyOf(request.resource)).toBe(addressKeyOf({ provider: PLUGIN, authority: '', type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'w1' }));
+    expect(subjectKey(request)).toBe(keyOf({ provider: PLUGIN, authority: RECORDED_AUTHORITY, type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'w1' }));
     expect(within(link.closest('td') ?? document.body).getByText('Widget (checkout)')).toBeDefined();
 
     await act(async () => {

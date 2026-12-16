@@ -1,5 +1,5 @@
 import { ErrorBody, SectionCard } from '@omniviewdev/kit';
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
+import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import type { RelationshipsSource } from './port';
@@ -24,7 +24,7 @@ type Props = {
 };
 
 /** What names the object a section is for: the same text for the same object, whatever order its address was written in. */
-const identityOf = ({ plugin, connection, reference }: RelationshipsRequest): string => JSON.stringify([plugin, connection, resourceKeyOf(reference.address), reference.incarnation ?? '']);
+const identityOf = ({ plugin, connection, reference }: RelationshipsRequest): string => JSON.stringify([plugin, connection, addressKey(reference.address) ?? '', reference.incarnation ?? '']);
 
 export function RelationshipsSlot({ source, request, refreshes, pageOf }: Props) {
   const identity = identityOf(request);

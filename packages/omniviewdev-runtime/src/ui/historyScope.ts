@@ -38,9 +38,6 @@ export function scopeKeyOf(scope: readonly ScopeEntry[]): string {
   return sortedScope(scope).map(({ dimension, value }) => `${escapePart(dimension)}=${escapePart(value)}`).join('&');
 }
 
-/** The key of a resource in a view's maps: stable across reads, the same for the same address whatever order its scope was written in, and different in any part. */
-export const resourceKeyOf = ({ provider, authority, type, scope, id }: ResourceAddress): string => JSON.stringify([provider, authority, type, sortedScope(scope).map(({ dimension, value }) => [dimension, value]), id]);
-
 /** The population a resource belongs to, as a key: its type and its scope key. The environment is the same for every resource of one read. */
 export const populationOf = (address: ResourceAddress): string => JSON.stringify([address.type, scopeKeyOf(address.scope)]);
 
