@@ -117,6 +117,8 @@ async function inQuery(): Promise<Mounted> {
     made.kinds.calls[0]?.resolve(NAMES);
     made.history.calls.catalog[0]?.resolve(catalogOf());
     await settle();
+    // Wait for the lazy Query chunk before starting the editor's DOM deadline.
+    await vi.dynamicImportSettled();
   });
   await screen.findByRole('textbox', { name: 'Write a statement' });
   return made;
