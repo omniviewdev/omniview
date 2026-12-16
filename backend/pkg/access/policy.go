@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 var (
@@ -26,9 +27,9 @@ type Key struct {
 
 // The name under which the host is a source of populations of its own. No plugin serves them: they are what the host records of itself in the host environment, and a call
 // names them as it names a connection, with this plugin and this connection. The plugin identifier is the host's, so a plugin that took it would be shadowed: no rule reads a
-// connection under [HostKey] but the one of the host.
+// connection under [HostKey] but the one of the host. It is the one reserved plugin id that every host action and tool is under ([ident.HostPlugin]).
 const (
-	HostPlugin     = "omniview"
+	HostPlugin     = ident.HostPlugin
 	HostConnection = "host"
 	// HostAuthority is the authority of the types of the host's own source. An address needs one, and no connection assigns it: the host does, for what it records of
 	// itself.

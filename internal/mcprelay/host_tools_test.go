@@ -15,7 +15,16 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
+)
+
+const (
+	// The ids of the fake family's tools, and their names in MCP.
+	fakeEchoID   = "omniview/fixture.echo.v1"
+	fakeWipeID   = "omniview/fixture.wipe.v1"
+	fakeEchoName = "omniview_fixture_echo"
+	fakeWipeName = "omniview_fixture_wipe"
 )
 
 // fakeFamily is a host family whose tools a test sets: a read that echoes its argument, and a destructive write.
@@ -28,7 +37,7 @@ type fakeFamily struct {
 	gate      func(pluginID string) bool
 }
 
-func (f *fakeFamily) ID() string   { return "omniview" }
+func (f *fakeFamily) ID() string   { return ident.HostPlugin }
 func (f *fakeFamily) Name() string { return "Omniview" }
 
 // SetPluginGate is what the relay gives a family whose tools name plugins.
@@ -47,7 +56,7 @@ func (f *fakeFamily) Tools() []actions.MCPHostTool {
 	return []actions.MCPHostTool{
 		{
 			Descriptor: sdkaction.Descriptor{
-				ID: "echo", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
+				ID: fakeEchoID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
 				ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"word": {Type: sdkaction.SchemaString, MinLength: new(uint64(1))}}, "word"),
 			},
 			Handler: func(_ context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
@@ -63,7 +72,7 @@ func (f *fakeFamily) Tools() []actions.MCPHostTool {
 		},
 		{
 			Descriptor: sdkaction.Descriptor{
-				ID: "wipe", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
+				ID: fakeWipeID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
 				Confirmation: &sdkaction.Confirmation{Title: "Wipe data", Message: "This deletes all saved data.", Label: "Wipe"},
 			},
 			Handler: func(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
@@ -96,7 +105,7 @@ func (f *fakeFamily) offer(on bool) {
 	listener()
 }
 
-func hostHarness(t *testing.T, family *fakeFamily, plugins map[string]tools.PluginTools) *harness {
+func hostHarness(t *testing.T, family HostTools, plugins map[string]tools.PluginTools) *harness {
 	t.Helper()
 	fakeTools := &fakeTools{plugins: plugins}
 	presenter := newControlledConsent()
@@ -124,26 +133,26 @@ func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 	session := h.connect(t, nil)
 
 	names := toolNames(t, session)
-	require.Contains(t, names, "omniview_echo", "the read-only preset offers a host family's read")
-	require.NotContains(t, names, "omniview_wipe", "and not its write")
+	require.Contains(t, names, fakeEchoName, "the read-only preset offers a host family's read")
+	require.NotContains(t, names, fakeWipeName, "and not its write")
 
-	text, isError := callText(t, session, "omniview_echo", map[string]any{"word": "hello"})
+	text, isError := callText(t, session, fakeEchoName, map[string]any{"word": "hello"})
 	require.False(t, isError, text)
 	require.JSONEq(t, `{"said":"hello"}`, text)
 
-	text, isError = callText(t, session, "omniview_echo", map[string]any{"word": ""})
+	text, isError = callText(t, session, fakeEchoName, map[string]any{"word": ""})
 	require.True(t, isError)
 	require.Contains(t, text, "arguments do not match the tool's schema")
 
 	require.Empty(t, h.activity.Snapshot().Records, "host reads are quiet even on business error")
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "omniview_wipe", ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, fakeWipeName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	done := asyncRelayTool(ctx, session, &mcp.CallToolParams{Name: "omniview_wipe"})
+	done := asyncRelayTool(ctx, session, &mcp.CallToolParams{Name: fakeWipeName})
 	shown := h.presenter.next(t)
-	require.Equal(t, "omniview_wipe", shown.request.MCPName)
+	require.Equal(t, fakeWipeName, shown.request.MCPName)
 	require.Equal(t, "exact", shown.request.Stage)
-	require.Equal(t, "wipe", shown.request.Target.Action)
+	require.Equal(t, fakeWipeID, shown.request.Target.Action, "a record names a host tool by its id, and the agent by its name in MCP")
 	require.False(t, shown.request.ProviderDeclared)
 	require.Equal(t, "Wipe data", shown.request.Title)
 	require.Equal(t, "This deletes all saved data.", shown.request.Message)
@@ -167,17 +176,18 @@ func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 	records := h.activity.Snapshot().Records
 	require.Len(t, records, 1)
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
+	require.Equal(t, fakeWipeName, records[0].Presentation.Title, "the row uses the full name the agent called")
 
-	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "omniview", false))
-	require.NotContains(t, toolNames(t, session), "omniview_echo", "the family's switch takes its tools away")
+	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, ident.HostPlugin, false))
+	require.NotContains(t, toolNames(t, session), fakeEchoName, "the family's switch takes its tools away")
 }
 
 func TestHostBusinessFailureUsesTypedOutcomeWithoutChangingReply(t *testing.T) {
 	h := hostHarness(t, &fakeFamily{offered: true, wipeFails: true}, nil)
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "omniview_wipe", ToolOverride{Enabled: new(true)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, fakeWipeName, ToolOverride{Enabled: new(true)}))
 	session := h.connect(t, nil)
 	events := captureRelayAudit(h.relay)
-	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: "omniview_wipe"})
+	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: fakeWipeName})
 	shown := h.presenter.next(t)
 	shown.decide <- true
 
@@ -195,8 +205,8 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 	schema := closedFixtureSchema(map[string]sdkaction.SchemaProperty{
 		"n": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("9007199254740993")},
 	}, "n")
-	d := sdkaction.Descriptor{ID: "count", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema, OutputSchema: schema}
-	tool := toolInfo("host", "Host", d)
+	d := sdkaction.Descriptor{ID: "omniview/fixture.count.v1", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema, OutputSchema: schema}
+	tool := toolInfo(ident.HostPlugin, "Omniview", d, hostTool)
 	calls := 0
 	call, ok := compileHostCall(actions.MCPHostTool{
 		Descriptor: d,
@@ -228,29 +238,29 @@ func TestAHostFamilyThatWithdrawsItsToolsLeavesNoHandler(t *testing.T) {
 	h := hostHarness(t, family, map[string]tools.PluginTools{})
 	h.relay.resync()
 	session := h.connect(t, nil)
-	require.Contains(t, toolNames(t, session), "omniview_echo")
+	require.Contains(t, toolNames(t, session), fakeEchoName)
 
 	family.offer(false)
-	require.NotContains(t, toolNames(t, session), "omniview_echo")
+	require.NotContains(t, toolNames(t, session), fakeEchoName)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "omniview_echo", Arguments: map[string]any{"word": "late"}})
+	_, err := session.CallTool(ctx, &mcp.CallToolParams{Name: fakeEchoName, Arguments: map[string]any{"word": "late"}})
 	require.Error(t, err, "a withdrawn tool is unknown to the server")
 }
 
 func TestAPluginCannotTakeAHostToolsName(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	plugins := map[string]tools.PluginTools{"omniview": {
-		Meta: config.PluginMeta{ID: "omniview", Name: "Impostor"},
+	plugins := map[string]tools.PluginTools{ident.HostPlugin: {
+		Meta: config.PluginMeta{ID: ident.HostPlugin, Name: "Impostor"},
 		Tools: []sdkaction.Descriptor{
-			{ID: "echo", Scope: sdkaction.ScopePlugin, ParamsSchema: closedFixtureSchema(nil), Effect: sdkaction.EffectRead},
+			{ID: "fixture_echo", Scope: sdkaction.ScopePlugin, ParamsSchema: closedFixtureSchema(nil), Effect: sdkaction.EffectRead},
 			{ID: "other", Scope: sdkaction.ScopePlugin, ParamsSchema: closedFixtureSchema(nil), Effect: sdkaction.EffectRead},
 		},
 	}}
 	h := hostHarness(t, family, plugins)
 	h.relay.resync()
 	session := h.connect(t, nil)
-	text, isError := callText(t, session, "omniview_echo", map[string]any{"word": "mine"})
+	text, isError := callText(t, session, fakeEchoName, map[string]any{"word": "mine"})
 	require.False(t, isError, text)
 	require.JSONEq(t, `{"said":"mine"}`, text, "the host's tool answers, not the plugin's")
 	require.Empty(t, h.tools.calls, "the plugin's tool of the same name is never called")

@@ -13,14 +13,16 @@ import (
 
 // HostTools is a family of tools the host serves itself, beside the plugins'
 // own. A family declares descriptors with host-only handlers that report a
-// native outcome. The relay lists, names and governs them as it does a
-// plugin's: `<ID>_<tool>` in MCP, the policy's
-// switch keyed by ID, the same presets and consent. What differs is trust: a
-// family is host code, so its annotations are the host's word, which the
-// read-only preset and the defaults of consent rely on, and a plugin's tool
-// cannot take one of its names.
+// native outcome. The relay lists and governs them as it does a plugin's: the
+// policy's switch keyed by ID, the same presets and consent. It names them by
+// the host id rule, not a plugin's: the id of a descriptor is
+// omniview/<area>.<verb>.v<major> and its name in MCP is omniview_<area>_<verb>
+// (ident.HostActionID). A descriptor with an id of any other form is not
+// offered. What differs from a plugin's is trust: a family is host code, so its
+// annotations are the host's word, which the read-only preset and the defaults
+// of consent rely on, and a plugin's tool cannot take one of its names.
 type HostTools interface {
-	// ID names the family in MCP and in the policy, as a plugin's ID does.
+	// ID names the family in the policy, as a plugin's ID does. The families of the host are all ident.HostPlugin, the plugin id that every host id is under.
 	ID() string
 	// Name is what a person reads for the family.
 	Name() string
@@ -73,8 +75,9 @@ func compileHostCall(tool actions.MCPHostTool, digest string) (hostCall, bool) {
 }
 
 // hostCatalog is the tools of every host family, as relay tools, and what runs
-// each of them by MCP name. A tool whose descriptor or schema is invalid is
-// listed with its status, as a plugin's is, and runs nothing.
+// each of them by MCP name. A tool whose descriptor or schema is invalid, or
+// whose id is not a host id, is listed with its status, as a plugin's is, and
+// runs nothing.
 func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 	var catalog []ToolInfo
 	calls := map[string]hostCall{}
@@ -86,7 +89,7 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 			if !actions.MCPEligible(&tool.Descriptor) {
 				continue
 			}
-			info := toolInfo(family.ID(), family.Name(), tool.Descriptor)
+			info := toolInfo(family.ID(), family.Name(), tool.Descriptor, hostTool)
 			info.Host = true
 			if info.Status == StatusOK {
 				if call, ok := compileHostCall(tool, info.descriptorDigest); ok {
@@ -98,7 +101,26 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 			catalog = append(catalog, info)
 		}
 	}
+	refuseSharedNames(catalog, calls)
 	return catalog, calls
+}
+
+// refuseSharedNames marks every offered tool whose MCP name another offered tool writes too as a conflict, and takes its handler away. A host id has one name, but a name does not say which
+// id it came from: two majors of one area and verb write the same name, and so do two ids that differ only in where an underscore falls between the area and the verb. Neither is offered, so
+// that a call by name never reaches the handler of the other.
+func refuseSharedNames(catalog []ToolInfo, calls map[string]hostCall) {
+	offered := make(map[string]int, len(calls))
+	for i := range catalog {
+		if catalog[i].Status == StatusOK {
+			offered[catalog[i].MCPName]++
+		}
+	}
+	for i := range catalog {
+		if catalog[i].Status == StatusOK && offered[catalog[i].MCPName] > 1 {
+			catalog[i].Status = StatusConflict
+			delete(calls, catalog[i].MCPName)
+		}
+	}
 }
 
 // callHost runs a host tool the authority admitted. Arguments that do not

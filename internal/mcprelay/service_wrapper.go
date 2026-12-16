@@ -632,7 +632,7 @@ func (s *ServiceWrapper) ListTools(scope Scope) ([]ToolView, error) {
 			effectiveScope = Scope{PluginID: t.PluginID, ConnectionID: t.Resource.Route.Connection}
 		}
 		view := toolView(&cfg, effectiveScope, t)
-		view.Listed = listed[t.MCPName]
+		view.Listed = t.Status == StatusOK && listed[t.MCPName]
 		view.Ready = t.Status == StatusOK
 		if t.Scope == ScopeConnection {
 			view.ConnectionID = scope.ConnectionID
@@ -677,6 +677,11 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 		BuiltIn:     t.BuiltIn,
 		ReadOnly:    t.ReadOnly,
 		Destructive: t.Destructive,
+	}
+	// A refused row may share its name with a listed tool. The settings
+	// belong to that tool, not to the refused declaration.
+	if t.Status != StatusOK {
+		return view
 	}
 
 	var policy Policy

@@ -76,18 +76,37 @@ func TestDeleteTargetRejectsAliasesAndInjectedEvidence(t *testing.T) {
 }
 
 func TestProviderCannotClaimHostActionNamespace(t *testing.T) {
+	for _, id := range []string{DeleteActionID, "@host/other", "omniview/dev.plugins.v1", "omniview/graph.action_runs.v2147483647"} {
+		t.Run(id, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			fixture.list[0].ID = id
+			fixture.list[0].Presentation.Agent = new(true)
+			ctx := t.Context()
+			source := fixture.source(ctx)
+			request := fixture.request()
+			registry := NewRegistry()
+			list, err := registry.List(ctx, source, registryTestPlugin, request.Route, request.TypeTarget.Type)
+			require.Equal(t, "PROVIDER_ERROR", resourcev2.ErrorCode(err))
+			require.Empty(t, list)
+			_, err = registry.Resolve(ctx, source, registryTestPlugin, request, nil)
+			require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+		})
+	}
+}
+
+func TestProviderCanUseNonHostActionSelectors(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 1)
-	fixture.list[0].ID = DeleteActionID
-	fixture.list[0].Presentation.Agent = new(true)
+	fixture.list[0].ID = "omniview/dev.plugins.v0" // Not a host ID: majors start at one.
 	ctx := t.Context()
 	source := fixture.source(ctx)
 	request := fixture.request()
 	registry := NewRegistry()
-	_, err := registry.List(ctx, source, registryTestPlugin, request.Route, request.TypeTarget.Type)
-	require.Equal(t, "PROVIDER_ERROR", resourcev2.ErrorCode(err))
-	_, err = registry.Resolve(ctx, source, registryTestPlugin, request, nil)
-	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
-	require.False(t, MCPResourceActionEligible(&fixture.list[0]))
+	list, err := registry.List(ctx, source, registryTestPlugin, request.Route, request.TypeTarget.Type)
+	require.NoError(t, err)
+	require.Equal(t, fixture.list, list)
+	plan, err := registry.Resolve(ctx, source, registryTestPlugin, request, nil)
+	require.NoError(t, err)
+	require.Equal(t, request.Action, plan.Request.ExpectedDescriptor.ID)
 }
 
 func TestDeleteWithdrawalCannotExpireBeforeAnOldAdmission(t *testing.T) {

@@ -719,3 +719,19 @@ no longer read.
 
 `packages/omniviewdev-runtime/src/resource/v2/testdata/address_key.json` is a copy of the SDK's `pkg/resource/v2/testdata/address_key.json`: every valid address with its exact bytes, and every address Go refuses. The runtime's tests read the copy.
 `TestAddressKeyGoldenCopyIsTheFileOfThePinnedSDK` (`backend/internal/goldens`) fails when the copy is not byte for byte the file of the SDK version in `go.mod`, so a pin that changes the file fails until the copy is copied over.
+## G7 PR 2: host actions and tools are named by `ident`
+
+A tool of a host family has one id form, `omniview/<area>.<verb>.v<major>` (`ident.HostActionID`, plugin SDK v0.47.0), and one name in MCP, `omniview_<area>_<verb>`. The major is left out of the name, since one major is listed at a time. A plugin's tool keeps its name `<plugin id>_<tool id>`. The host's delete (`@host/delete`) takes the host id form in action phase P9.
+
+| Before                                                      | Now                                                                 |
+| ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| development tool ids `dev_plugins`, `dev_load`, `dev_unload`, `dev_reload`, `dev_rebuild`, `dev_logs`, `dev_problems` | `omniview/dev.plugins.v1`, `omniview/dev.load.v1`, `omniview/dev.unload.v1`, `omniview/dev.reload.v1`, `omniview/dev.rebuild.v1`, `omniview/dev.logs.v1`, `omniview/dev.problems.v1` |
+| their names in MCP                                          | the same: `omniview_dev_plugins`, `omniview_dev_load`, and so on    |
+| `devtools.FamilyID = "omniview"`, `access.HostPlugin = "omniview"` | both are `ident.HostPlugin`                                  |
+| `actions.MCPEligible` dropped every id with the prefix `@host/` | `MCPEligible` looks at no id: `d != nil && !d.Streaming && d.AgentEligible()` |
+
+- **The dev tools.** Their names in MCP, saved overrides and presets, and the family's switch (`omniview`) are unchanged. The consent request carries the host id as `Target.Action` and the window still shows the name in MCP. New activity rows for tool calls use the full MCP name, for example `omniview_dev_unload` for the host or `acme_omniview_dev_unload` for a plugin. Earlier rows keep their original titles.
+- **Reserved plugin ids.** Installation and loading refuse `omniview` (`ident.HostPlugin`) and every id starting with `omniview_`. Joining either to a tool id would put the name in the host's namespace. `omniview-dev` is not reserved. Remove an older installation and choose a different id before reinstalling. A plugin cannot take a host tool's name however it writes it, even when no development plugin is linked. This also applies to generated tools such as `list_connections` and the resource groups. A conflicting declaration is `conflict`, never runs and never inherits the host's settings.
+- **Tool ids.** The tools controller checks the whole plugin catalog at load (`admitTools` / `sdktools.ValidateCatalog`). One invalid tool id, such as `Find`, `find-it` or `@host/delete`, fails admission for all the plugin's tools. None reaches the relay. Only a host-written id can produce an `invalid-name` row in settings. A host descriptor must fit the document limit with its original id. When two host ids write the same MCP name (two majors or an underscore in two places), both are `conflict` and neither runs.
+- **Resource actions.** The registry rejects a provider that advertises any id accepted by `ident.ParseHostActionID` or starting with `@host/`, including `@host/delete`. These ids cannot select a provider action, individually or in bulk.
+- **For the host.** `backend/pkg/access` imports `plugin-sdk/pkg/ident` (its import test lists it). The `HostTools` doc says how a family's tools are named.

@@ -13,15 +13,16 @@ import (
 
 // TestImports holds the package to the imports of the decision. access is the one place the graph decides what a caller
 // may read, and the services that read through it import it: it imports the standard library, the invocation package, the
-// graph history seam and the plugin SDK's resource package, and nothing of the host's services (Wails, the plugin host,
+// graph history seam and the plugin SDK's resource and ident packages, and nothing of the host's services (Wails, the plugin host,
 // the MCP relay, the actions) that would turn the dependency around. Its test double imports access and the same three.
 func TestImports(t *testing.T) {
 	const (
-		backend = "github.com/omniviewdev/omniview/backend/pkg/"
-		sdk     = "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+		backend  = "github.com/omniviewdev/omniview/backend/pkg/"
+		sdk      = "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+		sdkIdent = "github.com/omniviewdev/plugin-sdk/pkg/ident"
 	)
 	packages := map[string]map[string]bool{
-		".": {backend + "invocation": true, backend + "graphhistory": true, sdk: true},
+		".": {backend + "invocation": true, backend + "graphhistory": true, sdk: true, sdkIdent: true},
 		"accesstest": {
 			backend + "access": true, backend + "invocation": true, backend + "graphhistory": true,
 		},

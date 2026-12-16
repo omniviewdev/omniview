@@ -81,9 +81,9 @@ func TestHostToolsAreTrustedLikeTheHostsOwn(t *testing.T) {
 	cfg := DefaultConfig("tok")
 	read := ToolInfo{MCPName: "omniview_dev_logs", PluginID: "omniview", Scope: ScopePlugin, ReadOnly: true, Host: true, Status: StatusOK}
 	write := toolInfo("omniview", "Omniview", sdkaction.Descriptor{
-		ID: "dev_unload", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
+		ID: "omniview/dev.unload.v1", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
 		Confirmation: &sdkaction.Confirmation{Title: "Unload plugin", Message: "This stops the plugin and its dev server.", Label: "Unload"},
-	})
+	}, hostTool)
 	write.Host = true
 	require.True(t, cfg.GlobalEnabled(read), "the read-only preset enables a host family's read")
 	require.False(t, cfg.GlobalEnabled(write))

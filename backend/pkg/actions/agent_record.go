@@ -70,7 +70,7 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 		owner = nativeActionOwnerPrefix + "agent"
 	}
 	source := sdkactivity.Source{PluginID: req.PluginID, ConnectionID: req.ConnectionID, Resource: nil}
-	started, err := r.service.BeginAgentTask(owner, source, agentOperationTitle(req.Target.Action, req.MCPName), req.SessionID, origin)
+	started, err := r.service.BeginAgentTask(owner, source, agentOperationTitle(req.MCPName), req.SessionID, origin)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -98,31 +98,22 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	return context.WithValue(ctx, agentRecordingKey{}, run), run, nil
 }
 
-// The registry's operation identifiers are useful provenance. Never project
-// consent text or resource instance identifiers into the activity history.
-func agentOperationTitle(action, mcpName string) string {
-	if agentOperationName(action) {
-		return action
+// Only the name the agent called identifies the tool. A plugin's local ID
+// can itself look like a host tool name. Never use it or consent text here.
+func agentOperationTitle(mcpName string) string {
+	const fallback = "Agent operation"
+	if mcpName == "" || len(mcpName) > 512 {
+		return fallback
 	}
-	if agentOperationName(mcpName) {
-		return mcpName
-	}
-	return "Agent operation"
-}
-
-func agentOperationName(name string) bool {
-	if name == "" || len(name) > 512 {
-		return false
-	}
-	for i := range len(name) {
-		switch c := name[i]; {
+	for i := range len(mcpName) {
+		switch c := mcpName[i]; {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
 			continue
 		default:
-			return false
+			return fallback
 		}
 	}
-	return true
+	return mcpName
 }
 
 // AgentRun is one native operation row, whether the hub or relay sees the

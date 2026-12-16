@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
@@ -61,27 +62,55 @@ func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) 
 	byName := toolsByName(tools)
 	assert.Equal(t, 1, heard, "the relay is told to ask again")
 	require.Len(t, byName, 7)
-	for _, name := range []string{"dev_plugins", "dev_logs", "dev_problems"} {
+	for _, name := range []string{toolPlugins, toolLogs, toolProblems} {
 		assert.Equal(t, sdkaction.EffectRead, byName[name].Effect, name)
 	}
-	for _, name := range []string{"dev_load", "dev_reload", "dev_rebuild"} {
+	for _, name := range []string{toolLoad, toolReload, toolRebuild} {
 		assert.Equal(t, sdkaction.EffectWrite, byName[name].Effect, name)
 	}
-	assert.Equal(t, sdkaction.EffectDestructive, byName["dev_unload"].Effect)
-	for name, tool := range byName {
-		assert.Equal(t, sdkaction.ScopePlugin, tool.Scope, name)
-		assert.NotEmpty(t, tool.Description, name)
-		require.NoError(t, sdktools.ValidateDescriptor(tool.Descriptor), name)
+	assert.Equal(t, sdkaction.EffectDestructive, byName[toolUnload].Effect)
+	for id, tool := range byName {
+		assert.Equal(t, sdkaction.ScopePlugin, tool.Scope, id)
+		assert.NotEmpty(t, tool.Description, id)
+		// The tool lane holds an id to the tool id rule, which no host id meets: the relay checks the rest of the lane under the MCP name.
+		parsed, err := ident.ParseHostActionID(id)
+		require.NoError(t, err, id)
+		lane := tool.Descriptor
+		lane.ID = parsed.MCPName()
+		require.NoError(t, sdktools.ValidateDescriptor(lane), id)
 	}
-	assert.Equal(t, "omniview", tools.ID())
+	assert.Equal(t, ident.HostPlugin, tools.ID())
 	assert.Equal(t, "Omniview", tools.Name())
+}
+
+// An agent calls a tool, and a person keeps a switch or an override for it, by its name in MCP. The id of a tool is the host's form, and the name is
+// what the id makes: this table is the names the tools have always had.
+func TestTheToolsKeepTheirNamesInMCP(t *testing.T) {
+	service, _ := newService(t, newFakeHost(devPlugin("p", "Plugin", "resource")))
+	want := map[string]string{
+		"omniview/dev.plugins.v1":  "omniview_dev_plugins",
+		"omniview/dev.load.v1":     "omniview_dev_load",
+		"omniview/dev.unload.v1":   "omniview_dev_unload",
+		"omniview/dev.reload.v1":   "omniview_dev_reload",
+		"omniview/dev.rebuild.v1":  "omniview_dev_rebuild",
+		"omniview/dev.logs.v1":     "omniview_dev_logs",
+		"omniview/dev.problems.v1": "omniview_dev_problems",
+	}
+	got := map[string]string{}
+	for id := range toolsByName(service.MCPTools()) {
+		parsed, err := ident.ParseHostActionID(id)
+		require.NoError(t, err, id)
+		assert.Equal(t, id, parsed.String(), "an id has one text")
+		got[id] = parsed.MCPName()
+	}
+	assert.Equal(t, want, got)
 }
 
 func TestTheSchemasRefuseWhatTheToolsCannotRun(t *testing.T) {
 	service, _ := newService(t, newFakeHost(devPlugin("p", "Plugin", "resource")))
 	byName := toolsByName(service.MCPTools())
 
-	logs := byName["dev_logs"].ParamsSchema
+	logs := byName[toolLogs].ParamsSchema
 	require.NotNil(t, logs)
 	assert.True(t, valid(logs, `{"plugin_id":"p"}`))
 	assert.True(t, valid(logs, `{"plugin_id":"p","after":12,"limit":1000}`))
@@ -91,7 +120,7 @@ func TestTheSchemasRefuseWhatTheToolsCannotRun(t *testing.T) {
 	assert.False(t, valid(logs, `{"plugin_id":"p","after":-1}`))
 	assert.False(t, valid(logs, `{"plugin_id":"p","follow":true}`), "an argument no handler reads is refused")
 
-	plugins := byName["dev_plugins"].ParamsSchema
+	plugins := byName[toolPlugins].ParamsSchema
 	require.NotNil(t, plugins)
 	assert.True(t, valid(plugins, `{}`))
 	assert.False(t, valid(plugins, `{"plugin_id":"p"}`))
@@ -102,7 +131,7 @@ func TestDevPluginsListsTheSnapshot(t *testing.T) {
 	host.states["p"] = ready("p", "g1")
 	service, _ := newService(t, host)
 
-	result := call(t, service.MCPTools(), "dev_plugins", `{}`)
+	result := call(t, service.MCPTools(), toolPlugins, `{}`)
 
 	require.False(t, result.IsError, text(result))
 	var snapshot Snapshot
@@ -121,12 +150,12 @@ func TestDevLogsReadsTheLastLinesOrTheLinesAfterACursor(t *testing.T) {
 	tools := service.MCPTools()
 
 	var page LogPage
-	require.NoError(t, json.Unmarshal(call(t, tools, "dev_logs", `{"plugin_id":"p"}`).StructuredContent, &page))
+	require.NoError(t, json.Unmarshal(call(t, tools, toolLogs, `{"plugin_id":"p"}`).StructuredContent, &page))
 	require.Len(t, page.Entries, defaultLogLines)
 	assert.Equal(t, uint64(101), page.Entries[0].Seq, "the last lines")
 	assert.Equal(t, uint64(300), page.Next)
 
-	require.NoError(t, json.Unmarshal(call(t, tools, "dev_logs", `{"plugin_id":"p","after":295,"limit":3}`).StructuredContent, &page))
+	require.NoError(t, json.Unmarshal(call(t, tools, toolLogs, `{"plugin_id":"p","after":295,"limit":3}`).StructuredContent, &page))
 	assert.Equal(t, []uint64{296, 297, 298}, seqs(page))
 	assert.True(t, page.More)
 	assert.Equal(t, uint64(298), page.Next, "the cursor of the next call")
@@ -142,7 +171,7 @@ func TestAnActionThatRanAndFailedIsAnAnswer(t *testing.T) {
 	host.fail["rebuild"] = errors.New("# example.com/p/pkg\npkg/main.go:3:1: undefined: x")
 	service, _ := newService(t, host)
 
-	result := call(t, service.MCPTools(), "dev_rebuild", `{"plugin_id":"p"}`)
+	result := call(t, service.MCPTools(), toolRebuild, `{"plugin_id":"p"}`)
 
 	require.False(t, result.IsError, "the build ran: its failure is what the agent asked to learn")
 	require.Equal(t, sdkaction.OutcomeFailed, result.Outcome, "a normal MCP answer is not an operation success")
@@ -155,7 +184,7 @@ func TestAnActionThatRanAndFailedIsAnAnswer(t *testing.T) {
 	assert.Equal(t, "pkg/main.go:3:1", answer.Plugin.Problems[0].Location)
 
 	host.set(func(h *fakeHost) { delete(h.fail, "rebuild") })
-	result = call(t, service.MCPTools(), "dev_rebuild", `{"plugin_id":"p"}`)
+	result = call(t, service.MCPTools(), toolRebuild, `{"plugin_id":"p"}`)
 	require.Equal(t, sdkaction.OutcomeSucceeded, result.Outcome)
 	var built actionResult
 	require.NoError(t, json.Unmarshal(result.StructuredContent, &built))
@@ -168,7 +197,7 @@ func TestAnActionThePluginDoesNotOfferIsAnErrorOfTheCall(t *testing.T) {
 	host.states["p"] = ready("p", "g1")
 	service, _ := newService(t, host)
 
-	result := call(t, service.MCPTools(), "dev_load", `{"plugin_id":"p"}`)
+	result := call(t, service.MCPTools(), toolLoad, `{"plugin_id":"p"}`)
 
 	assert.True(t, result.IsError)
 	assert.Equal(t, "Cannot start p: The plugin is running: stop it first.", text(result))
@@ -180,7 +209,7 @@ func TestDevUnloadStopsThePlugin(t *testing.T) {
 	host.states["p"] = ready("p", "g1")
 	service, _ := newService(t, host)
 
-	result := call(t, service.MCPTools(), "dev_unload", `{"plugin_id":"p"}`)
+	result := call(t, service.MCPTools(), toolUnload, `{"plugin_id":"p"}`)
 
 	var answer actionResult
 	require.NoError(t, json.Unmarshal(result.StructuredContent, &answer))
@@ -198,7 +227,7 @@ func TestDevProblemsSaysWhyThePluginFailed(t *testing.T) {
 	host.problems["p"] = []devserver.Problem{{Source: "go-build", Severity: devserver.SeverityError, Message: "undefined: x"}}
 	service, _ := newService(t, host)
 
-	result := call(t, service.MCPTools(), "dev_problems", `{"plugin_id":"p"}`)
+	result := call(t, service.MCPTools(), toolProblems, `{"plugin_id":"p"}`)
 
 	var answer problemsResult
 	require.NoError(t, json.Unmarshal(result.StructuredContent, &answer))
@@ -215,15 +244,15 @@ func TestAPluginTheToolsDoNotKnowIsSaidInWords(t *testing.T) {
 	tools := service.MCPTools()
 
 	for name, want := range map[string]string{
-		"dev_problems": "Plugin not found: No plugin with id 'missing' was found.",
-		"dev_logs":     "Plugin not found: No plugin with id 'missing' was found.",
-		"dev_reload":   "Plugin not found: No plugin with id 'missing' was found.",
+		toolProblems: "Plugin not found: No plugin with id 'missing' was found.",
+		toolLogs:     "Plugin not found: No plugin with id 'missing' was found.",
+		toolReload:   "Plugin not found: No plugin with id 'missing' was found.",
 	} {
 		result := call(t, tools, name, `{"plugin_id":"missing"}`)
 		assert.True(t, result.IsError, name)
 		assert.Equal(t, want, text(result), name)
 	}
-	result := call(t, tools, "dev_rebuild", `{"plugin_id":"installed"}`)
+	result := call(t, tools, toolRebuild, `{"plugin_id":"installed"}`)
 	assert.True(t, result.IsError)
 	assert.Equal(t, "Not linked for development: Plugin 'installed' is not linked for development.", text(result))
 }
@@ -240,7 +269,7 @@ func TestTheToolsStayOfferedWhileTheirCallReloadsThePlugin(t *testing.T) {
 	var offered []int
 	host.gap = func() { offered = append(offered, len(tools.Tools())) }
 
-	result := call(t, tools, "dev_reload", `{"plugin_id":"p"}`)
+	result := call(t, tools, toolReload, `{"plugin_id":"p"}`)
 
 	var answer actionResult
 	require.NoError(t, json.Unmarshal(result.StructuredContent, &answer))
