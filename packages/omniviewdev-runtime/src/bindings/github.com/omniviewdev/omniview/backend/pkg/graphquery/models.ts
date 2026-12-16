@@ -1686,6 +1686,13 @@ export class Edge {
     "conflict"?: boolean;
 
     /**
+     * Attributes are the facts of the edge, as they were recorded with it: a JSON object of at most [graphhistory.MaxEdgeAttributeFacts] facts in at most [graphhistory.MaxEdgeAttributesBytes] bytes, such as the
+     * path a resource is mounted at. Two edges between the same resources that differ in them alone are two edges, and a change of them is an edge that ended and one that began. They are left out of an edge that
+     * was recorded with none, of an edge that keys made, of an edge that a walk of a connection that the history holds nothing of read live, and of every edge that a read of changes tells: those are slim.
+     */
+    "attributes"?: json$0.RawMessage;
+
+    /**
      * From is the instant the edge began, and To the instant it ended, empty while it is current.
      */
     "from": Instant;

@@ -376,6 +376,22 @@ const (
 	mutTallyCompactsFact
 	mutLinkedSplitSnapshot
 
+	// Edge attributes: part of what an edge is, returned by the reads that return links, slim in the reads that tell changes, and held to a bound.
+	mutEdgeAttributesNotIdentity
+	mutEdgeAttributesRepeatReopens
+	mutEdgeAttributesDropped
+	mutEdgeAttributesInvented
+	mutEdgeAttributesInChanges
+	mutDiffIgnoresEdgeAttributes
+	mutEdgeAttributesUnbounded
+	mutEdgeAttributesAnyValue
+	mutEdgeAttributesNotSaid
+	mutEdgeAttributesTieIgnored
+	mutEdgeAttributesUnordered
+	mutEdgeAttributesInStatement
+	mutEdgeAttributesNotCounted
+	mutRedactKeepsEdgeAttributes
+
 	// mutCount is the number of mutations, which the test that holds the table to them reads: a mutation is added above it.
 	mutCount
 )

@@ -102,7 +102,8 @@ func TestWatchLinksRecheckOwnerAtDeliveryAndRead(t *testing.T) {
 		assert.Equal(t, []Nudge{{Token: allowed.Token, Data: true}}, rig.log.of(allowed.Token))
 		delta := rig.next(owner, ctx, watch, watch.Cursor)
 		assert.Nil(t, delta.Reset)
-		assert.NotContains(t, jsonOf(t, delta), "a1")
+		// The opaque cursor may contain the substring a1 by chance.
+		assert.NotContains(t, jsonOf(t, delta), `"a1"`)
 		heard := rig.next(other, otherCtx, allowed, allowed.Cursor)
 		require.NotNil(t, heard.Reset)
 		assert.Equal(t, ResetLinks, heard.Reset.Cause)

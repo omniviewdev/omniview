@@ -251,6 +251,16 @@ func Sentences() []Sentence {
 		{"keys: a resource carries at most the bound, and an upsert of more is not valid and changes nothing", sentenceKeysAResourceCarriesAtMostTheBound},
 		{"keys: a link writes no key: reading the links of two holders adds no key to either", sentenceKeysALinkWritesNoKey},
 		{"keys: a value is compared byte for byte, so that a keyed hash joins as any value does", sentenceKeysAreComparedByteForByte},
+		{sentenceEdgeFacts, sentenceEdgeAttributesAreReturned},
+		{sentenceEdgeIdentity, sentenceEdgeAttributesAreIdentity},
+		{sentenceEdgeSlim, sentenceEdgeAttributesAreSlim},
+		{sentenceEdgeBounds, sentenceEdgeAttributeBounds},
+		{sentenceEdgeSaid, sentenceEdgeAttributesAreSaid},
+		{sentenceEdgeTie, sentenceEdgeAttributesTie},
+		{sentenceEdgeOrder, sentenceEdgeAttributesAreInOrder},
+		{sentenceEdgeDetails, sentenceEdgeAttributesAreDetails},
+		{sentenceEdgeStatement, sentenceEdgeAttributesAreNotInStatements},
+		{sentenceEdgeCap, sentenceEdgeAttributesCount},
 	}
 }
 

@@ -37,8 +37,9 @@ const (
 //
 // It is a reference and not a store: a read takes one lock and walks maps, and nothing is written to a file. Its clock is logical: each
 // frame is stamped one microsecond after the one before it, and [Reference.Advance] moves the clock on. It holds nothing the seam cannot
-// say, so keys, paths and diffs come with the seam that has them. The calls of maintenance that the kit does not test (Usage, Redact and
-// Compact) answer as a history that is unavailable does.
+// say, so keys, paths and diffs come with the seam that has them. It keeps [Reference.Redact], for what a removal of details does to a version
+// and to the attributes of an edge. The calls of maintenance that the kit does not test (Usage and Compact) answer as a history that is
+// unavailable does.
 //
 // A listing is open from BeginSnapshot to its end or to a reset. While it is open, named holds the resources that it names: those of its
 // parts, which commit as frames of their own, and those of the changes that arrive meanwhile. A reference that is broken to commit a listing
@@ -372,6 +373,22 @@ func (r *Reference) validateUpserts(upserts []graphhistory.Upsert) error {
 		if r.is(mutKeysUnbounded) {
 			// A reference that is broken to carry as many keys as it is given reads none of the keys of a resource, and so holds no bound on them.
 			checked.Keys = nil
+		}
+		if r.is(mutEdgeAttributesUnbounded) {
+			// A reference that is broken to hold the attributes of an edge to no bound reads none of them, so that more facts than an edge holds, or a text that is no object of facts, are valid.
+			checked.Edges = slices.Clone(checked.Edges)
+			for j := range checked.Edges {
+				checked.Edges[j].Attributes = nil
+			}
+		}
+		if r.is(mutEdgeAttributesAnyValue) {
+			// A reference that is broken to take any value for a fact of an edge holds the bounds of an edge to its facts, and nothing of what they are made of.
+			checked.Edges = slices.Clone(checked.Edges)
+			for j := range checked.Edges {
+				if lenientEdgeAttributes(checked.Edges[j].Attributes) {
+					checked.Edges[j].Attributes = nil
+				}
+			}
 		}
 		if err := checked.Validate(); err != nil {
 			return err
@@ -713,6 +730,7 @@ func (r *Reference) Info(ctx context.Context) (graphhistory.Info, error) {
 	}
 	info := emptyInfo()
 	info.Available, info.Version, info.Promptness = true, "reference", level
+	info.EdgeAttributes = !r.is(mutEdgeAttributesNotSaid)
 	info.Horizons = append(info.Horizons, r.horizonsLocked()...)
 	info.Environments = r.environmentsUsageLocked()
 	info.Usage.HistoryStart = r.historyStartLocked()
@@ -722,7 +740,7 @@ func (r *Reference) Info(ctx context.Context) (graphhistory.Info, error) {
 func emptyInfo() graphhistory.Info {
 	return graphhistory.Info{
 		Available: false, Reason: "", Version: "", Usage: graphhistory.Usage{FileBytes: 0, LogBytes: 0, UsedBytes: 0, FreeBytes: 0, HistoryStart: ""},
-		Horizons: []graphhistory.Horizon{}, Environments: []graphhistory.EnvironmentUsage{}, Settings: []graphhistory.Setting{}, Promptness: "",
+		Horizons: []graphhistory.Horizon{}, Environments: []graphhistory.EnvironmentUsage{}, Settings: []graphhistory.Setting{}, Promptness: "", EdgeAttributes: false,
 	}
 }
 

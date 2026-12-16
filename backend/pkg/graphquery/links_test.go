@@ -864,6 +864,7 @@ func linkLies() []lie {
 	beyond := graphhistory.BeyondLink{Kind: serialKind, Rule: "uses a serial", Strength: graphhistory.KeyStrong, Environment: "E", Type: "widgets"}
 	return []lie{
 		{"a link that a rule in force makes", alter(func(*graphhistory.Link) {}), askNeighbourhood, showsAnswer},
+		{"a link that keys made carrying edge facts", alter(func(l *graphhistory.Link) { l.Attributes = []byte(directMount) }), askNeighbourhood, internalFault},
 		{"a link by a rule that is not in force", alter(func(l *graphhistory.Link) { l.Via.Rule = "a rule nobody wrote" }), askNeighbourhood, internalFault},
 		{"a link by a kind that its rule does not join", alter(func(l *graphhistory.Link) { l.Via.Kind = "acme.nothing" }), askNeighbourhood, internalFault},
 		{"a link that is stronger than its rule", alter(func(l *graphhistory.Link) { l.Via.Strength = graphhistory.KeyWeak }), askNeighbourhood, internalFault},

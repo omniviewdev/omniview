@@ -277,8 +277,8 @@ describe('what the model says of the hub’s answers', () => {
   });
 });
 
-// The names that a plugin's pages have for these answers are the `ctx.history` contract's (`ui/history.ts`), which `ctx.graph` replaces and which says each of them a second time. The host hands the answers of its reads to the handle as they are, so each of the
-// two is the same type as the other: a change of one that is not made of the other stops this file compiling.
+// The page's connection-bound `ctx.history` uses the same models, except that
+// its edge projection excludes the facts visible to the window.
 describe('what the contract of `ctx.history` says of the same answers', () => {
   it('is what the model says', () => {
     expectTypeOf<GraphHistoryTarget>().toEqualTypeOf<GraphTarget>();
@@ -311,8 +311,10 @@ describe('what the contract of `ctx.history` says of the same answers', () => {
     expectTypeOf<GraphHistoryUnreadReason>().toEqualTypeOf<GraphUnreadReason>();
     expectTypeOf<GraphHistoryUnread>().toEqualTypeOf<GraphUnread>();
     expectTypeOf<GraphHistoryNode>().toEqualTypeOf<GraphNode>();
-    expectTypeOf<GraphHistoryEdge>().toEqualTypeOf<GraphEdge>();
-    expectTypeOf<GraphHistoryNeighbourhood>().toEqualTypeOf<GraphNeighbourhood>();
+    expectTypeOf<GraphHistoryEdge>().toEqualTypeOf<Omit<GraphEdge, 'attributes'>>();
+    expectTypeOf<GraphHistoryNeighbourhood>().toEqualTypeOf<{
+      [Key in keyof GraphNeighbourhood]: Key extends 'edges' ? readonly GraphHistoryEdge[] : GraphNeighbourhood[Key];
+    }>();
     expectTypeOf<GraphHistoryMatch>().toEqualTypeOf<GraphMatch>();
     expectTypeOf<GraphHistoryMatches>().toEqualTypeOf<GraphMatches>();
     expectTypeOf<GraphHistoryChangeKind>().toEqualTypeOf<GraphChangeKind>();

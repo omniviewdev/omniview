@@ -54,6 +54,18 @@ const (
 // same when the history would hold one version for both.
 type ingestDigest [graphIngestDigestBytes]byte
 
+// ingestCut counts what a pass left out of the edges of its members because the history keeps no more of an edge or of a member: the edges past the bound of a member, and the facts of its links
+// past the bound of an edge's attributes.
+type ingestCut struct {
+	edges, facts int
+}
+
+// add folds the cut of one member into the cut of a pass.
+func (c *ingestCut) add(other ingestCut) {
+	c.edges += other.edges
+	c.facts += other.facts
+}
+
 // ingestMember is what the ingest remembers of a member it sent to the history: enough to name its removal, which the
 // source reports by address key alone, and to tell a change that makes a version from one that does not.
 //
@@ -272,7 +284,7 @@ func appendDigestText(buf []byte, text string) []byte {
 
 // digestOf says what a version of a member is made of, for the upsert that projects it and the facts a change of which
 // makes a version: its identity and incarnation, its labels with their values, the keys of the labels it withholds, those
-// facts, its edges and the origins it claims. The source revision and the event time are evidence and not in it, nor are
+// facts, its edges with the attributes of each and the origins it claims. The source revision and the event time are evidence and not in it, nor are
 // the values of withheld labels and of the facts kept as last known: a change of those alone is no change. The keys the member carries are in it,
 // although a change of keys opens no version: the history is told of a change of keys with the member, so a member whose keys changed is one that is sent.
 func digestOf(upsert *graphhistory.Upsert, changing []byte) ingestDigest {
@@ -297,6 +309,7 @@ func digestOf(upsert *graphhistory.Upsert, changing []byte) ingestDigest {
 		buf = appendDigestText(appendDigestText(appendDigestText(buf, edge.Relationship), edge.Label), edge.Origin)
 		buf = appendDigestText(appendDigestText(appendDigestText(appendDigestText(buf, string(edge.Target.Environment)), edge.Target.Type), edge.Target.Scope), edge.Target.Name)
 		buf = appendDigestText(buf, string(edge.Sense))
+		buf = append(binary.AppendUvarint(buf, uint64(len(edge.Attributes))), edge.Attributes...)
 	}
 	buf = binary.AppendUvarint(buf, uint64(len(upsert.Keys)))
 	for i := range upsert.Keys {
@@ -324,20 +337,20 @@ func (m *sourceMember) labels() map[string]string {
 // type, and the ones dropped since, whether or not an edge of them is found, so that an edge a declaration no longer yields
 // closes. A selector that the index cannot answer yet is not claimed: the history knows nothing of what it selects, which is not
 // that it selects nothing. The list is the upsert's own, because a sink may repair what it is given in place. It returns how many
-// edges the member holds more than the history keeps for one resource, which are left out.
-func (t *ingestType) attach(upsert *graphhistory.Upsert, environment graphhistory.Environment, member graphextract.Member, index *graphextract.Index, claimed []string) int {
+// edges the member holds more than the history keeps for one resource, and how many facts of its links an edge holds more than the history keeps of one, which are left out.
+func (t *ingestType) attach(upsert *graphhistory.Upsert, environment graphhistory.Environment, member graphextract.Member, index *graphextract.Index, claimed []string) ingestCut {
 	return t.attachDoc(upsert, environment, member, nil, index, claimed)
 }
 
 // attachDoc is attach for a member whose body is looked up through doc, which its keys are read through as well (see [graphextract.Reader.ReadDoc]).
-func (t *ingestType) attachDoc(upsert *graphhistory.Upsert, environment graphhistory.Environment, member graphextract.Member, doc *graphextract.Doc, index *graphextract.Index, claimed []string) int {
+func (t *ingestType) attachDoc(upsert *graphhistory.Upsert, environment graphhistory.Environment, member graphextract.Member, doc *graphextract.Doc, index *graphextract.Index, claimed []string) ingestCut {
 	result := t.reader.ReadDoc(environment, member, doc, index, maxGraphIngestEdges)
 	upsert.Edges = result.Edges
 	upsert.EdgeOrigins = slices.Clone(claimed)
 	if len(result.Unclaimed) > 0 {
 		upsert.EdgeOrigins = slices.DeleteFunc(upsert.EdgeOrigins, func(origin string) bool { return slices.Contains(result.Unclaimed, origin) })
 	}
-	return result.Cut
+	return ingestCut{edges: result.Cut, facts: result.FactsCut}
 }
 
 // ingestBody decodes the body of a member to the JSON the extractors read, and charges the decoding to the graph's

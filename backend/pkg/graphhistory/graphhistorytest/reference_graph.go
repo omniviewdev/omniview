@@ -145,7 +145,11 @@ type edge struct {
 	holder, target              graphhistory.Ref
 	relationship, label, origin string
 	sense                       graphhistory.Sense
-	from, to                    int64
+	// attributes are the facts the edge was sent with, as they were sent, and none for an edge that was sent none.
+	attributes json.RawMessage
+	// serial distinguishes attributed intervals even after Redact erases their facts.
+	serial   uint64
+	from, to int64
 	// via says what joined the two resources of an edge that keys made, and is nil for one that a resource declared. join says which join of a rule made it, and is
 	// empty for one that a resource declared; conflict is whether the two resources of an edge that a rule of holders made disagree on another exclusive key.
 	via      *graphhistory.LinkVia
@@ -153,13 +157,16 @@ type edge struct {
 	conflict bool
 }
 
-// edgeKey is what makes two edges of one holder the same edge: where it points, the relationship, the label, and the sense the relationship
-// reads in. The origin that declared it is no part of it: an edge that two origins declare is one, and it keeps the origin that opened it.
+// edgeKey is what makes two edges of one holder the same edge: where it points, the relationship, the label, the sense the relationship
+// reads in and the attributes it was sent with. The origin that declared it is no part of it: an edge that two origins declare is one, and it keeps the origin that opened it.
 // Only a graph that is broken to take the origin for a part of the identity of an edge sets it.
 type edgeKey struct {
 	target                      graphhistory.Ref
 	relationship, label, origin string
 	sense                       graphhistory.Sense
+	attributes                  string
+	// Only the live index uses this discriminator. Redacted twins all match the same bare declaration.
+	redacted uint64
 }
 
 // current reports whether the edge was current at an instant, or is current now for the instant zero.
@@ -174,6 +181,9 @@ func (e *edge) current(at int64) bool {
 type edgeSet struct {
 	all  []*edge
 	live map[edgeKey]*edge
+	last uint64
+	// No edge opened after this instant can tie another on every field but To.
+	redactedThrough int64
 }
 
 // typeKey names the resources of one type of one environment.
@@ -339,9 +349,12 @@ func (g *graph) sameContent(v *version, u *graphhistory.Upsert) bool {
 
 // keyOf is the identity of an edge that an upsert declares.
 func (g *graph) keyOf(declared *graphhistory.Edge) edgeKey {
-	key := edgeKey{target: declared.Target, relationship: declared.Relationship, label: declared.Label, origin: "", sense: declared.Sense}
+	key := edgeKey{target: declared.Target, relationship: declared.Relationship, label: declared.Label, origin: "", sense: declared.Sense, attributes: string(declared.Attributes), redacted: 0}
 	if g.is(mutSenseNotIdentity) {
 		key.sense = graphhistory.SenseForward
+	}
+	if g.is(mutEdgeAttributesNotIdentity) {
+		key.attributes = ""
 	}
 	if g.is(mutEdgeKeyHasOrigin) {
 		key.origin = declared.Origin
@@ -358,7 +371,7 @@ func (g *graph) edges(res *resource, u *graphhistory.Upsert, stamp int64, reorde
 		return false
 	}
 	if set == nil {
-		set = &edgeSet{all: nil, live: make(map[edgeKey]*edge)}
+		set = &edgeSet{all: nil, live: make(map[edgeKey]*edge), last: 0, redactedThrough: 0}
 		g.out[res.ref] = set
 	}
 	wanted := make(map[edgeKey]*graphhistory.Edge, len(u.Edges))
@@ -371,20 +384,33 @@ func (g *graph) edges(res *resource, u *graphhistory.Upsert, stamp int64, reorde
 		}
 	}
 	changed := false
-	for key, held := range set.live {
-		if _, keep := wanted[key]; !keep && slices.Contains(u.EdgeOrigins, held.origin) {
+	for index, held := range set.live {
+		key := index
+		key.redacted = 0
+		_, keep := wanted[key]
+		// A reference that is broken to take a repeat of the facts of an edge for a change of them ends the edge and begins it again.
+		if (!keep || key.attributes != "" && g.is(mutEdgeAttributesRepeatReopens)) && slices.Contains(u.EdgeOrigins, held.origin) {
 			held.to = stamp
-			delete(set.live, key)
+			delete(set.live, index)
+			if held.from <= set.redactedThrough {
+				reorder[held.target] = true
+			}
 			changed = true
+		} else if keep {
+			wanted[key] = nil // Every current interval, including each redacted twin, stays open.
 		}
 	}
 	for _, key := range declared {
-		if _, current := set.live[key]; current {
+		if wanted[key] == nil {
 			continue
 		}
 		opening := &edge{
 			holder: res.ref, target: key.target, relationship: key.relationship, label: key.label, origin: wanted[key].Origin,
-			sense: wanted[key].Sense, from: stamp, to: 0, via: nil, join: "", conflict: false,
+			sense: wanted[key].Sense, attributes: slices.Clone(wanted[key].Attributes), serial: 0, from: stamp, to: 0, via: nil, join: "", conflict: false,
+		}
+		if len(opening.attributes) != 0 {
+			set.last++
+			opening.serial = set.last
 		}
 		set.all = append(set.all, opening)
 		set.live[key] = opening
@@ -411,10 +437,18 @@ func (g *graph) closeEdges(res *resource, stamp int64) {
 	if set == nil {
 		return
 	}
-	for key, held := range set.live {
+	var changed map[graphhistory.Ref]struct{}
+	for _, held := range set.live {
 		held.to = stamp
-		delete(set.live, key)
+		if held.from <= set.redactedThrough {
+			if changed == nil {
+				changed = make(map[graphhistory.Ref]struct{})
+			}
+			changed[held.target] = struct{}{}
+		}
 	}
+	clear(set.live)
+	g.orderRedacted(set, changed)
 }
 
 // remove ends a resource, unless the removal is about an object that is already gone.

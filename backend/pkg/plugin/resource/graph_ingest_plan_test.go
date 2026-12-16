@@ -193,7 +193,7 @@ func TestIngestPlanRecordsLinksForTheTypesItRecordsAndAddsNoType(t *testing.T) {
 		switch recorded.typ {
 		case "alpha":
 			assert.Equal(t, []string{"member_of", "owns"}, recorded.reader.Links.Relations)
-			assert.Equal(t, map[string][]string{"alpha": {"namespace"}, "beta": {"namespace"}}, recorded.reader.Links.Targets,
+			assert.Equal(t, map[string]graphextract.LinkTarget{"alpha": {Identity: []string{"namespace"}}, "beta": {Identity: []string{"namespace"}}}, recorded.reader.Links.Targets,
 				"a link may point at the types the plan records in the environment of the carrier, and at no other")
 			assert.True(t, recorded.reads())
 		case "beta":

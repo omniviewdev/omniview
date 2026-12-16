@@ -180,7 +180,7 @@ func (s *GraphHistoryAdminService) removalStep(ctx context.Context, details *Gra
 	})
 	cancel()
 	cost := s.clock.Now().Sub(began)
-	if err == nil && result.Removed > 0 {
+	if err == nil && (result.Removed > 0 || result.Edges > 0) {
 		// What a read of the type returns changed: the connections that observe it read again, step by step as the removal goes.
 		s.ingest.maintained(graphhistory.Population{Environment: pass.key.environment, Type: pass.key.typ, Scope: ""})
 	}
@@ -190,7 +190,7 @@ func (s *GraphHistoryAdminService) removalStep(ctx context.Context, details *Gra
 	case err == nil:
 	case errors.Is(err, graphhistory.ErrNotFound):
 		// The history holds no such environment, so nothing of it is left to remove.
-		details.stepped(pass, graphhistory.RedactResult{Removed: 0, More: false, Before: pass.before}, s.clock.Now())
+		details.stepped(pass, graphhistory.RedactResult{Removed: 0, Edges: 0, More: false, Before: pass.before}, s.clock.Now())
 		return removalDone, cost
 	default:
 		return s.removalFailure(ctx, details, pass, err), cost
