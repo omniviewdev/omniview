@@ -6,7 +6,8 @@
 // population (an environment, a resource type and a scope) snapshots, changes and resets, with the keys that resources carry and the rules that join
 // keys into links. The [Reader] answers the reads
 // of the windows: the history of one resource, the neighbourhood of a resource at an instant, the shortest path between two resources, the resources
-// that hold a key, carry labels or have a name (and, when asked, those of them that are gone), the changes of a window around one resource or in
+// that hold a key, carry labels or have a name (and, when asked, those of them that are gone), counts of populations and walks, the first hop of
+// several roots at once, the changes of a window around one resource or in
 // populations, what differs between two instants, the keys that began or ended, the action runs of populations, the coverage of
 // a connection, one bounded statement and a catalog. [Maintenance] keeps the history within the age the person chose, one paced step at a time, and
 // within the size that each environment is capped to. The host has no other way in.
@@ -71,6 +72,30 @@
 // have then, and the history opens a version for each resource whose only difference from its live version is one of
 // them. An implementation opens a version when the content it is given differs from the live version's.
 //
+// # Projecting facts and counting without listing
+//
+// A neighbourhood, a find and a [LinkedQuery] return only the facts their Attributes name. History returns the whole
+// recorded projection unless the query names facts, and then projects each version separately. Names select literal
+// members of the recorded object, not paths into it. Repeating a name selects one fact. A requested projection
+// with no matching facts is an empty object, including on an unresolved node.
+// In particular the host sends no facts for a sensitive type; the history neither decides sensitivity nor fills in a
+// missing value. The state returned determines the facts, not what the resource holds now.
+//
+// [HistoryQuery.CountOnly] counts versions overlapping its window, not pages or changes. [CountQuery] counts live
+// resources separately for each population the host names. Omit exact zero rows but judge the observation of
+// every requested population, including those never recorded. [TallyQuery] counts distinct neighbours without
+// listing them, by relationship, direction, sense and far type, and optionally by the recorded bytes of a fact.
+// [LinkedQuery] counts and lists the first hop of up to [MaxLinkedRoots] roots at one instant. Both walks count
+// unresolved neighbours, which have no facts. A hidden root or one without state at that instant gives [ErrNotFound]
+// for a tally and Found false in its own position in a linked read. Judge coverage over the populations of found
+// roots and counted neighbours only. A list limit on one root affects neither its count nor another root.
+//
+// Apply the allow list before expansion, grouping or any limit. These reads do not cross key links or report hidden
+// matches. Result bounds are [MaxCount], or [MaxTally] for an attribute breakdown or a deeper walk. A further
+// match, or a scan stopped by [MaxCountScan] steps of work across a read, sets [Count.AtLeast] and [CauseScan].
+// A cut count can therefore be below the result bound, even zero. Never use a neighbourhood's node or fan-out
+// cap to count. Coverage and Settled qualify these answers just as they qualify a list.
+//
 // # When a change happened
 //
 // A version and a change carry the instant at which the history noticed them. While the host watches a population, that is
@@ -116,8 +141,8 @@
 // now, removed when nothing does, and never historical, since there is no earlier state to compare with. [Node] sets out every
 // combination.
 //
-// The reads of one resource agree on the rest. A neighbourhood of the state now and one of the instant now are the same read: a
-// resource with nothing live is removed in both. A root with no version at the instant is answered in two ways only: as the last
+// A neighbourhood of the state now and one of the instant now are the same read: a resource with nothing live
+// is removed in both. Only a neighbourhood can return a root with no version at the instant: as the last
 // state it had, when it was removed before the instant (with State removed, or historical when its name is another object now), or
 // as an unresolved node, when a relationship names it at the instant. For any other root the answer holds no node, and its
 // coverage says why: the instant lies before the history of its population, or the population was not observed then.

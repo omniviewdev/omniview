@@ -1,7 +1,6 @@
 package graphhistorytest
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -67,23 +66,15 @@ type historyRequest struct {
 
 func checkHistory(q *graphhistory.HistoryQuery) (historyRequest, error) {
 	var request historyRequest
-	limit, err := pageLimit(q.Limit, graphhistory.DefaultHistoryVersions, graphhistory.MaxHistoryVersions)
-	if err != nil {
+	if err := q.Validate(); err != nil {
 		return request, err
 	}
-	from, to, err := window(q.From, q.To)
-	if err != nil {
-		return request, err
+	limit := q.Limit
+	if limit == 0 {
+		limit = graphhistory.DefaultHistoryVersions
 	}
-	if err = q.Node.Validate(); err != nil {
-		return request, err
-	}
-	if err = graphhistory.ValidateAllow(q.Allow); err != nil {
-		return request, err
-	}
-	if err = checkCursor(q.Cursor); err != nil {
-		return request, err
-	}
+	from, _ := q.From.Micros()
+	to, _ := q.To.Micros()
 	cursor, err := cursorInstant(q.Cursor, historyCursor)
 	return historyRequest{limit: limit, from: from, to: to, cursor: cursor}, err
 }
@@ -106,11 +97,14 @@ func cursorInstant(cursor, prefix string) (int64, error) {
 
 func emptyHistory(settled graphhistory.Instant, coverage graphhistory.Coverage) graphhistory.HistoryResult {
 	return graphhistory.HistoryResult{
-		Versions: []graphhistory.Version{}, Next: "", Coverage: coverage, Truncation: graphhistory.Cut(), Settled: settled,
+		Versions: []graphhistory.Version{}, Count: nil, Next: "", Coverage: coverage, Truncation: graphhistory.Cut(), Settled: settled,
 	}
 }
 
 func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+	if query.CountOnly && r.is(mutHistoryCountCursor) {
+		query.Cursor = ""
+	}
 	request, err := checkHistory(&query)
 	if err != nil {
 		return emptyHistory("", emptyCoverage(0, false)), err
@@ -124,10 +118,10 @@ func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery
 	if r.is(mutHistoryOldCap) {
 		request.limit = min(request.limit, oldHistoryCap)
 	}
-	res := r.graph.resources[query.Node]
 	if !r.is(mutLeakHistory) && !admits(allow, query.Node) {
-		res = nil
+		return emptyHistory("", emptyCoverage(0, false)), graphhistory.ErrNotFound
 	}
+	res := r.graph.resources[query.Node]
 	if res == nil || len(res.versions) == 0 || (r.is(mutHistoryNotFoundAfterChange) && len(res.versions) > 1) {
 		return emptyHistory("", emptyCoverage(0, false)), graphhistory.ErrNotFound
 	}
@@ -138,15 +132,11 @@ func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery
 	start := r.graph.environments[query.Node.Environment].start
 	reached := request.from != 0 && request.from < start
 	if request.to != 0 && request.to <= start {
-		return emptyHistory(settled, emptyCoverage(start, true)), nil
-	}
-	picked, more := pickVersions(res, &request)
-	if r.is(mutHistoryOldestFirst) {
-		slices.Reverse(picked)
-	}
-	versions := make([]graphhistory.Version, len(picked))
-	for i, v := range picked {
-		versions[i] = r.seamVersionLocked(res, v)
+		result := emptyHistory(settled, emptyCoverage(start, true))
+		if query.CountOnly {
+			result.Count = &graphhistory.Count{N: 0, AtLeast: false}
+		}
+		return result, nil
 	}
 	after := request.to
 	if after == 0 {
@@ -156,7 +146,23 @@ func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery
 		allow, []graphhistory.Population{r.dependsLocked(allow, res.ref)}, judged{first: r.judgedFrom(request.from, start), after: after, named: request.from != 0, now: false},
 		start, reached,
 	)
-	result := graphhistory.HistoryResult{Versions: versions, Next: "", Coverage: coverage, Truncation: graphhistory.Cut(), Settled: settled}
+	result := emptyHistory(settled, coverage)
+	picked := versionsIn(res.versions, &request)
+	if query.CountOnly {
+		r.countVersions(&result, picked, query.Attributes, len(res.versions), request.limit)
+		return result, nil
+	}
+	more := len(picked) > request.limit
+	if more {
+		picked = picked[len(picked)-request.limit:]
+	}
+	result.Versions = make([]graphhistory.Version, len(picked))
+	for i, v := range picked {
+		result.Versions[len(picked)-1-i] = r.seamVersionLocked(res, v, query.Attributes)
+	}
+	if r.is(mutHistoryOldestFirst) {
+		slices.Reverse(result.Versions)
+	}
 	if more {
 		result.Next, result.Truncation = historyCursor+strconv.FormatInt(r.nextHistoryInstant(picked), 10), graphhistory.Cut(graphhistory.CauseRows)
 	}
@@ -164,6 +170,34 @@ func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery
 		result.Next = r.endlessHistoryCursor(picked, query.Cursor)
 	}
 	return result, nil
+}
+
+func (r *Reference) countVersions(result *graphhistory.HistoryResult, picked []*version, names []string, whole, page int) {
+	n := len(picked)
+	if r.is(mutHistoryCountFiltered) && len(names) != 0 {
+		for _, v := range picked {
+			if len(facts(v)[names[0]]) == 0 {
+				n--
+			}
+		}
+	}
+	if r.is(mutHistoryCountWhole) {
+		n = whole
+	}
+	if r.is(mutHistoryCountPage) {
+		n = min(n, page)
+	}
+	count := boundedCount(n, graphhistory.MaxCount)
+	if r.is(mutHistoryCountExact) {
+		count.AtLeast = false
+	}
+	if r.is(mutHistoryCountEarly) {
+		count.AtLeast = n >= graphhistory.MaxCount
+	}
+	result.Count = &count
+	if count.AtLeast {
+		result.Truncation = graphhistory.Cut(graphhistory.CauseScan)
+	}
 }
 
 // endlessHistoryCursor is the cursor that a reference broken to page without end gives after the last page: the one that follows its last version, and the
@@ -178,39 +212,56 @@ func (r *Reference) endlessHistoryCursor(picked []*version, asked string) string
 // nextHistoryInstant is the instant a cursor holds: the page that follows holds the versions that began before it. A reference that is
 // broken to repeat a page leaves it after the last version of the page, so that the version is on both pages.
 func (r *Reference) nextHistoryInstant(picked []*version) int64 {
-	last := slices.MinFunc(picked, func(a, b *version) int { return cmp.Compare(a.from, b.from) })
+	last := picked[0]
 	if r.is(mutHistoryPageRepeats) {
 		return last.from + 1
 	}
 	return last.from
 }
 
-// pickVersions returns the versions of a resource that a request asks for, newest first, one page of them, and whether more follow.
-func pickVersions(res *resource, request *historyRequest) ([]*version, bool) {
-	picked := make([]*version, 0, min(request.limit, len(res.versions)))
-	for i := len(res.versions) - 1; i >= 0; i-- {
-		v := res.versions[i]
-		if (request.to != 0 && v.from >= request.to) || (request.from != 0 && v.to != 0 && v.to <= request.from) {
-			continue
-		}
-		if request.cursor != 0 && v.from >= request.cursor {
-			continue
-		}
-		if len(picked) == request.limit {
-			return picked, true
-		}
-		picked = append(picked, v)
+// versionsIn borrows the contiguous range of versions that overlap [From, To), oldest first. A count needs
+// only the two positions; it never reads the details of a version or builds a page.
+func versionsIn(versions []*version, request *historyRequest) []*version {
+	if request.from != 0 {
+		first, _ := slices.BinarySearchFunc(versions, request.from, func(v *version, from int64) int {
+			if v.to != 0 && v.to <= from {
+				return -1
+			}
+			return 1
+		})
+		versions = versions[first:]
 	}
-	return picked, false
+	end := request.to
+	if request.cursor != 0 && (end == 0 || request.cursor < end) {
+		end = request.cursor
+	}
+	if end != 0 {
+		after, _ := slices.BinarySearchFunc(versions, end, func(v *version, to int64) int {
+			if v.from < to {
+				return -1
+			}
+			return 1
+		})
+		versions = versions[:after]
+	}
+	return versions
 }
 
 // seamVersionLocked returns a version as the seam names it, with the gaps in which the history noticed its beginning and its end.
-func (r *Reference) seamVersionLocked(res *resource, v *version) graphhistory.Version {
+func (r *Reference) seamVersionLocked(res *resource, v *version, names []string) graphhistory.Version {
 	shown := graphhistory.Version{
 		From: instant(v.from), FromGap: instant(r.markLocked(res.population, v.from)), To: instant(v.to), ToGap: "",
 		Incarnation: v.incarnation, Labels: maps.Clone(v.labels), WithheldLabels: slices.Clone(v.withheld),
-		Attributes: slices.Clone(v.attributes), EndReason: v.reason, SourceRevision: v.revision, EventTime: v.eventTime,
+		Attributes: nil, EndReason: v.reason, SourceRevision: v.revision, EventTime: v.eventTime,
 		EndEventTime: v.endEventTime,
+	}
+	if len(names) == 0 {
+		shown.Attributes = slices.Clone(v.attributes)
+	} else {
+		if r.is(mutHistoryLatestFacts) {
+			v = res.versions[len(res.versions)-1]
+		}
+		shown.Attributes = r.project(v, names)
 	}
 	if v.to != 0 {
 		shown.ToGap = instant(r.markLocked(res.population, v.to))

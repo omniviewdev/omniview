@@ -292,6 +292,90 @@ const (
 	mutKeysUnbounded
 	mutKeysFoldValues
 
+	// Recorded facts and version counts.
+	mutProjectionAll
+	mutProjectionNull
+	mutProjectionInventsFacts
+	mutProjectionUnchecked
+	mutProjectionUnresolved
+	mutProjectionRepeat
+	mutNeighbourhoodLatestFacts
+	mutFindLatestFacts
+	mutHistoryLatestFacts
+	mutHistoryCountWhole
+	mutHistoryCountPage
+	mutHistoryCountExact
+	mutHistoryCountEarly
+	mutHistoryCountFiltered
+	mutHistoryCountCursor
+
+	// Population counts and walks that count before they list.
+	mutLeakCount
+	mutCountIgnoresScope
+	mutCountZeros
+	mutCountNow
+	mutCountAlwaysExact
+	mutCountRepeated
+	mutCountSorted
+	mutCountEarly
+	mutCountRecordedOnly
+	mutCountUnboundedScan
+	mutCountDropsUnknown
+	mutCountUnstartedZero
+	mutWalkSkipsUnresolved
+	mutWalkAllCoverage
+	mutWalkSkipsFarCoverage
+	mutWalkSkipsRootCoverage
+	mutLeakTally
+	mutTallyNow
+	mutTallyFirstHop
+	mutTallyAllKinds
+	mutTallyDropsMissing
+	mutTallyNodeLimit
+	mutTallyUnbounded
+	mutTallyEdgesExact
+	mutTallyInvalidAttribute
+	mutTallyTooManyKinds
+	mutTallyUnboundedScan
+	mutTallyReencodes
+	mutTallyNullMissing
+	mutTallyEmptyRoot
+	mutTallyEarly
+	mutTallyCountsPaths
+	mutTallyTurns
+	mutTallyUpWins
+	mutTallyRelationshipOrder
+	mutTallyAttributeOrder
+	mutLeakLinkedRoot
+	mutLeakLinkedFar
+	mutLinkedNow
+	mutLinkedAllKinds
+	mutLinkedSeparateReads
+	mutLinkedIgnoresLimit
+	mutLinkedCountsListed
+	mutLinkedEdgesExact
+	mutLinkedNeedsNoKinds
+	mutLinkedTooManyRoots
+	mutLinkedTooManyNodes
+	mutLinkedUnboundedScan
+	mutLinkedPerRootScan
+	mutLinkedNoState
+	mutLinkedEarly
+	mutLinkedExtraLink
+
+	// The order and the snapshot of a read extend across all its steps.
+	mutLinkedStorageOrder
+	mutWalkForgetsPage
+	mutTallyEarlyFrontier
+	mutWalkFreeClosed
+	mutWalkFreeFiltered
+	mutCountFreeDead
+	mutCountOneScopePage
+	mutWalkIncidentCoverage
+	mutCountNoLeadingStart
+	mutTallyCompactsFact
+	mutLinkedSplitSnapshot
+
 	// mutCount is the number of mutations, which the test that holds the table to them reads: a mutation is added above it.
 	mutCount
 )
