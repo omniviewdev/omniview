@@ -1,4 +1,4 @@
-import { Button, Chip, CodeEditor, Disclosure, EmptyState, KeyValue, Notice, runChord, Select, Status, StatusSummary, Text, TextInput, tip, WorkspaceToolbar, type CodeEditorSelection, type DataTableLayout } from '@omniviewdev/kit';
+import { Button, Chip, CodeEditor, Disclosure, EmptyState, KeyValue, Notice, runChord, Select, Status, StatusSummary, Text, TextInput, tip, WorkspaceToolbar, type CodeEditorSelection } from '@omniviewdev/kit';
 import { useEffect, useId, useState } from 'react';
 import { failureRowsOf, isEdited, runIsPrimary, statementNotesOf, type StatementNote } from '../core/query';
 import { completionOf, limitOf, STATEMENT_LANGUAGE } from '../core/language';

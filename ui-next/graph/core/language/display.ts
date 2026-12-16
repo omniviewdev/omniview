@@ -90,7 +90,7 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): StatementFoot
   end.push({ text: STATEMENT.took(view.took), tone: 'muted' });
   return {
     start: [total, ...marks.map((badge): StatusSummaryItem => ({ badge }))],
-    limit: sent === undefined ? undefined : limitOf(sent.text)?.text,
+    limit: sent === undefined || sent.explain ? undefined : limitOf(sent.text)?.text,
     size: String(size),
     sizes: STATEMENT_SIZES.filter((rows) => rowLimit === undefined || rows <= rowLimit).map((rows) => ({ value: String(rows), label: STATEMENT.pageSize.option(rows) })),
     more: moreRowsOf(view, sent, rowLimit),

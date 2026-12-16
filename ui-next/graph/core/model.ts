@@ -857,7 +857,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** Keep the same marker array until a change, so the editor does not draw it again. */
   const queryNow = (): QueryState => {
     const changed = edited(normalised(statementText));
-    const fault = statementView.kind === 'refused' && !changed ? statementView : checked;
+    const fault = statementView.kind === 'refused' && !changed && statementSent?.at === statementAt() ? statementView : checked;
     return {
       text: statementText,
       parameters,
@@ -2279,7 +2279,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /** A check takes the same target, text, bounds, time and bindings as a run. */
-  const prepare = (explain: boolean) => {
+  const prepare = (requestPlan: boolean) => {
     const text = normalised(statementText);
     if (request.view !== 'query' || text.trim() === '' || accessOf(setupFor()).kind !== 'ready') {
       return undefined;
@@ -2287,6 +2287,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const bytes = new TextEncoder().encode(text).length;
     const bindings = bytes <= STATEMENT_BYTES ? bindingsOf(text, drafts, parameters) : undefined;
+    const explain = requestPlan || explainOf(text);
     const sent = { text, at: statementAt(), rows: pageRows(), explain, ...(bindings?.ok && bindings.params !== undefined ? { params: bindings.params } : {}) };
     return { sent, bytes, bindings };
   };
@@ -2314,15 +2315,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     emit();
   };
 
-  const submit = (explain: boolean): void => {
-    const draft = prepare(explain);
+  const submit = (requestPlan: boolean): void => {
+    const draft = prepare(requestPlan);
     if (draft === undefined) {
       return;
     }
 
     stopChecking();
     const { sent, bytes, bindings } = draft;
-    const { text } = sent;
+    const { text, explain } = sent;
     const other = statementView.kind === 'ready' && !statementAgain && !edited(text) && statementSent?.at === sent.at && statementSent.rows === sent.rows
       ? statementSent.explain === explain ? paired : statementView
       : undefined;
@@ -2603,7 +2604,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
 
       statementText = text;
-      parameters = parametersOf(normalised(text));
+      const next = parametersOf(normalised(text));
+      if (parameters.length !== 0 && (parameters.length !== next.length || parameters.some(({ name }, index) => name !== next[index]?.name))) {
+        const active = new Set(next.map(({ name }) => name));
+        drafts = Object.fromEntries(Object.entries(drafts).filter(([name]) => active.has(name)));
+      }
+
+      parameters = next;
       draftChanged();
     },
     setStatementParam: (name, json) => {
