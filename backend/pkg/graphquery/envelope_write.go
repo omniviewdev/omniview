@@ -121,7 +121,8 @@ func instantMicros(text []byte) (int64, bool) {
 		return 0, false
 	}
 	at := time.Date(year, time.Month(month), day, hour, minute, second, micro*nanosPerMicro, time.UTC)
-	if at.Year() != year || int(at.Month()) != month || at.Day() != day {
+	y, m, d := at.Date()
+	if y != year || int(m) != month || d != day {
 		return 0, false
 	}
 	micros := at.UnixMicro()
@@ -129,7 +130,7 @@ func instantMicros(text []byte) (int64, bool) {
 }
 
 // appendResource writes a resource as encoding/json writes it: its plugin, its route, its reference, its part and its key, and its handle when it has one.
-func appendResource(dst []byte, resource *Resource) []byte {
+func appendResource(dst []byte, resource *Resource, addressKey []byte) []byte {
 	dst = append(dst, `{"pluginID":`...)
 	dst = appendQuoted(dst, resource.PluginID)
 	dst = append(dst, `,"route":{"connection":`...)
@@ -137,6 +138,9 @@ func appendResource(dst []byte, resource *Resource) []byte {
 	dst = append(dst, '}')
 	if reference := resource.Reference; reference != nil {
 		dst = appendReference(append(dst, `,"reference":`...), reference)
+	} else {
+		// shown strips the reference for a foreign handle. Its key is private too.
+		addressKey = nil
 	}
 	if part := resource.Part; part != nil {
 		dst = append(dst, `,"part":{"kind":`...)
@@ -145,8 +149,17 @@ func appendResource(dst []byte, resource *Resource) []byte {
 		dst = appendQuoted(dst, part.Name)
 		dst = append(dst, '}')
 	}
-	dst = append(dst, `,"addressKey":`...)
-	dst = appendQuoted(dst, resource.AddressKey)
+	// AppendAddressKey already escaped controls and line separators in
+	// the compact JSON key. Only its quotes and backslashes need escaping
+	// again when the document itself becomes a JSON string.
+	dst = append(dst, `,"addressKey":"`...)
+	for _, b := range addressKey {
+		if b == '"' || b == '\\' {
+			dst = append(dst, '\\')
+		}
+		dst = append(dst, b)
+	}
+	dst = append(dst, '"')
 	if resource.Handle != "" {
 		dst = append(dst, `,"handle":`...)
 		dst = appendQuoted(dst, resource.Handle)
