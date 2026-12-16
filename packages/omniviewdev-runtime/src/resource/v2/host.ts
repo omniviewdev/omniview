@@ -7,16 +7,32 @@ import type { HostRecordVisuals } from '../../visuals/types';
 import type { DataState } from '../../viewdata/state';
 import type { SchemaAnswer } from './schema';
 
+/** One derived fact of a record, as the host tells it: the plain value a type can declare a fact as (a string, a list of strings, a map of strings, a boolean or a number). */
+export type HostFactValue = string | readonly string[] | Readonly<Record<string, string>> | boolean | number;
+
 /** Keys come from the host. Neither routes nor display fields mint identity. */
 export interface HostRecord {
   key: string;
   addressKey: string;
+  /** The label of the target the record is keyed by. A view tells it once, and the store gives it to each record it holds. */
   targetId: string;
   record: ResourceRecord;
+  /** The route the record was read through. A view tells it once, and the store gives it to each record it holds. */
   route: AccessRoute;
   /** The record's non-default visuals, resolved by the host. The runtime hands them to the window's store; read them with `useVisual` or the kit's `ResourceGlyph`. */
   visuals?: HostRecordVisuals;
+  /**
+   * What the plugin called the object. Empty or absent when it gave no name. A reader that takes whole records is told it; a reader that names `fields` is told it when its projection names `displayName`.
+   */
+  displayName?: string;
+  /** The derived facts of the object that the reader's projection names and the object's type declares, and no others: a reader whose projection names none is told none. */
+  facts?: Readonly<Record<string, HostFactValue>>;
 }
+/**
+ * A record as the host tells it in the events of a view: a `HostRecord` without the route and the target label, which every record of a view shares and the view tells once (`ViewDataOpened`, and the event that
+ * ends a snapshot). The binding store gives each record the two before a page reads it, so a page never meets this shape.
+ */
+export type ViewDataRecord = Omit<HostRecord, 'route' | 'targetId'> & { projectedFrom?: string };
 export interface HostSourcePage { records: readonly HostRecord[]; sourcePage: Omit<SourcePage, 'records'> }
 export interface FiniteQueryResult {
   rows: readonly {
@@ -59,7 +75,14 @@ export interface HostSourceViewRequest { targetId: string; target: ReadTarget; u
  * What opening a view returns. `pullCursor` is private to the one that opened the view: it is the right to read the view's events from a page of a browser, which the host cannot address, and it is never part of
  * an event. The binding store keeps it; nothing else should hold it. `target` is the target the host resolved for the binding: a reader that holds a target compares it with its own before it reads a row of the view.
  */
-export interface ViewDataOpened { viewId: string; mode: SourceMode; pullCursor: string; target: ReadTarget }
+export interface ViewDataOpened {
+  viewId: string;
+  mode: SourceMode;
+  pullCursor: string;
+  target: ReadTarget;
+  /** The label of the target that the records of the view are keyed by: the reader's own when it gave one, the host's otherwise. Empty for a view that delivers no records. */
+  targetId: string;
+}
 export interface HostSourceStatus {
   state: SourceSessionState;
   mode: SourceMode;
@@ -74,14 +97,24 @@ export interface HostSourceStatus {
   degraded?: boolean;
 }
 export interface HostRecordRemoval { key: string; addressKey: string }
-export interface HostSourceViewReset { reason: 'overflow' | 'sourceReset' | 'resync' | 'closed'; message: string }
+export interface HostSourceViewReset {
+  reason: 'overflow' | 'sourceReset' | 'resync' | 'closed';
+  message: string;
+  /** New opened identity on authority replacement, with the event's route and targetId. */
+  provider?: string;
+  authority?: string;
+  mode?: SourceMode;
+}
 export interface ViewDataEvent {
   viewId: string;
   viewGeneration: string;
   sequence: string;
   kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'answer' | 'delta';
-  records?: HostRecord[];
-  upserts?: HostRecord[];
+  records?: ViewDataRecord[];
+  upserts?: ViewDataRecord[];
+  /** The route and the target label that every record of the view shares, told once with the event that ends a snapshot. */
+  route?: AccessRoute;
+  targetId?: string;
   /** Native member receipts aligned with records or upserts, independent of provider data. */
   memberRevisions?: string[];
   removes?: HostRecordRemoval[];

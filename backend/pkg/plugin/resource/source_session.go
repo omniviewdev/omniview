@@ -825,6 +825,7 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 		s.stream.Close()
 		s.stream = nil
 	}
+	changed := target.Provider != s.target.Provider || target.Authority != s.target.Authority || target.Route != s.target.Route
 	s.target = target
 	s.setOpener(opener, mode)
 	s.pluginGeneration = generation
@@ -836,7 +837,11 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 	s.retireMembersLocked()
 	s.endReadEpochLocked(errSourceReadTransition)
 	for _, v := range s.views {
-		v.resetLocked("sourceReset", "Source binding changed.")
+		if changed {
+			v.reopenLocked(target, mode)
+		} else {
+			v.resetLocked("sourceReset", "Source binding changed.")
+		}
 	}
 	s.openAttemptLocked(nil)
 }
@@ -1090,7 +1095,6 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 		s.publishStatusLocked(sourceStateFollowing, nil)
 	}
 	s.deliverSnapshotLocked("resync")
-	s.tapSnapshotLocked()
 	return nil
 }
 
@@ -1151,6 +1155,11 @@ func (s *sourceSession) prevalidateSnapshotLocked(frame sourceFrameContext, exha
 }
 
 func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *sourceMemberProvenance) {
+	for _, member := range s.staging {
+		member.stamp(provenance)
+	}
+	// The transaction is committed. Compare while both populations are still owned, before a partial replacement reuses the old table.
+	s.tapSnapshotLocked(&provenance.coverage)
 	if exhausted {
 		releaseSourceMembers(s.members)
 		releaseSourceMembers(s.stale)
@@ -1158,9 +1167,6 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 		s.stalePeak = 0
 	} else {
 		s.keepUnseenSnapshotLocked()
-	}
-	for _, member := range s.staging {
-		member.stamp(provenance)
 	}
 	s.provenance = provenance
 	s.members = s.staging

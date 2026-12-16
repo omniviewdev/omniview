@@ -27,5 +27,6 @@ export {
     SchemaStatus,
     StateError,
     StateSource,
-    Truncation
+    Truncation,
+    ViewRecord
 } from "./models.js";

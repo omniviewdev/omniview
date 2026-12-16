@@ -56,12 +56,13 @@ func TestSourceViewSnapshotByteChunksAndSequence(t *testing.T) {
 	start := 0
 	for i, chunk := range v.snapshotChunks {
 		end := chunk.end
-		records := make([]viewdata.HostRecord, 0, end-start)
+		records := make([]viewdata.ViewRecord, 0, end-start)
+		item := queuedSourceViewEvent{generation: v.snapshotGeneration, target: v.snapshotTarget, projection: v.projection}
 		for _, member := range v.snapshot[start:end] {
 			observation, err := materializeSourceMember(member)
 			require.NoError(t, err)
 			r := observation.Record
-			record, err := envelopeRecord(v.snapshotGeneration, v.owner, v.targetID, v.snapshotTarget, resourcev2.Record{Reference: r.Reference, Body: r.Body, Representation: v.snapshotBinding, Coverage: r.Coverage, SourceRevision: r.SourceRevision})
+			record, err := item.viewRecord(v.owner, v.targetID, member, resourcev2.Record{Reference: r.Reference, Body: r.Body, Representation: v.snapshotBinding, Coverage: r.Coverage, SourceRevision: r.SourceRevision})
 			require.NoError(t, err)
 			records = append(records, record)
 		}

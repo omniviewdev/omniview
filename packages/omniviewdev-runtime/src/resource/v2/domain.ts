@@ -80,7 +80,13 @@ export interface NativeQueryRequest {
   pageSize: number;
   cursor?: string;
 }
-export interface Coverage { kind: string; paths: readonly string[]; reason?: string }
+export interface Coverage {
+  kind: string;
+  paths: readonly string[];
+  reason?: string;
+  /** Acquisition coverage kind before the view cut the body. Paths and reason always describe acquisition. */
+  projectedFrom?: string;
+}
 export interface Count { kind: string; value?: string }
 export interface Record {
   reference: ResourceReference;

@@ -58,7 +58,7 @@ func requireCoverageRows(t *testing.T, events *recordingEmitter, view viewdata.O
 			require.NotEmpty(t, e.MemberRevisions[i])
 			id := row.Record.Reference.Address.ID
 			ids = append(ids, id)
-			rows[id] = ExtensionRootProof{Owner: "p1", Connection: row.Route.Connection, Reference: row.Record.Reference,
+			rows[id] = ExtensionRootProof{Owner: "p1", Connection: end.Route.Connection, Reference: row.Record.Reference,
 				ViewID: view.ViewID, ViewGeneration: e.ViewGeneration + ":" + e.MemberRevisions[i], RowKey: row.Key}
 		}
 	}

@@ -67,7 +67,10 @@ func TestTheResourcesArmTellsTheReaderTheStateOfItsBindingWithTheStatusOfItsView
 
 	chunk := waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" })
 	require.Nil(t, chunk.State, "an event that carries no status is told as it is")
-	require.Equal(t, "page-label", chunk.Records[0].TargetID, "the records carry the label the reader gave")
+	require.Equal(t, "page-label", opened.TargetID, "the view tells the label the reader gave once, with its open")
+	require.Equal(t, "page-label", end.TargetID, "and with the event that ends its snapshot, with the route, so that no record carries either")
+	require.Equal(t, target.Target.Route, *end.Route)
+	require.NotEmpty(t, chunk.Records[0].Key)
 }
 
 func TestAViewOpenedForALabelNamesTheProviderAndAuthorityOfTheTargetItStandsFor(t *testing.T) {
@@ -456,6 +459,62 @@ func TestObjectBindingSnapshotDistinguishesReplacementFromUnprovenAbsence(t *tes
 			})
 		})
 	}
+}
+
+func TestViewAuthorityRebindReopensEachTargetAndRetiresOldRoots(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		catalog := newBumpableCatalog(t)
+		rig := newAudienceRig(t, catalog.get)
+		_, ctx := rig.window(t)
+		binding := resourcesBindingOf(rig.target)
+		target := rig.target.Target
+		views := []viewdata.Opened{
+			openReader(ctx, t, rig, binding, viewdata.Reader{TargetID: "page-label", ExpectedProvider: &target.Provider, ExpectedAuthority: &target.Authority}),
+			openReader(ctx, t, rig, binding, viewdata.Reader{}),
+		}
+		send := func(open scriptedSourceOpen) {
+			row := coverageObservation(open.request.Target, "a", "uid", "1")
+			sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+			sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+			synctest.Wait()
+		}
+		send(sourceNextOpen(t, rig.provider.scriptedSourceProvider))
+		old := make(map[string]ExtensionRootProof)
+		for _, view := range views {
+			old[view.ViewID] = requireCoverageRows(t, rig.events, view, lastBindingEvent(t, rig, view), "a")["a"]
+			_, err := rig.ctrl.extensionRootMember(ctx, old[view.ViewID], nil)
+			require.NoError(t, err)
+		}
+		catalog.rebind(t, rig)
+		next := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		require.NotEqual(t, target.Authority, next.request.Target.Authority)
+		send(next)
+		for _, view := range views {
+			end := lastBindingEvent(t, rig, view)
+			require.NotEmpty(t, end.TargetID)
+			require.NotEqual(t, view.TargetID, end.TargetID)
+			var reset viewdata.Event
+			for _, emitted := range rig.events.EventsWithKey(view.ViewID) {
+				event := requireSourceViewEvent(t, emitted)
+				if event.Kind == viewdata.KindReset {
+					reset = event
+				}
+				if event.ViewGeneration == end.ViewGeneration && event.Kind == "snapshot" {
+					require.Equal(t, end.TargetID, reset.TargetID, "the reopened identity precedes the first row")
+					require.Equal(t, end.Route, reset.Route)
+					require.Equal(t, next.request.Target.Provider, reset.Reset.Provider)
+					require.Equal(t, next.request.Target.Authority, reset.Reset.Authority)
+					require.Equal(t, next.request.Mode, reset.Reset.Mode)
+				}
+			}
+			proof := requireCoverageRows(t, rig.events, view, end, "a")["a"]
+			member, err := rig.ctrl.extensionRootMember(ctx, proof, nil)
+			require.NoError(t, err)
+			require.Equal(t, end.TargetID, member.targetID)
+			_, err = rig.ctrl.extensionRootMember(ctx, old[view.ViewID], nil)
+			require.Error(t, err)
+		}
+	})
 }
 
 func TestViewFailedReplacementDoesNotReportRetiredConfirmation(t *testing.T) {
