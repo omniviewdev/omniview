@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 import { Pipeline, type PipelineStage } from './Pipeline';
@@ -129,10 +129,14 @@ describe('Pipeline', () => {
 for (const [name, Example] of Object.entries(examples)) {
   it(`offers named stage controls without accessibility violations in ${name}`, async () => {
     const { container } = render(<Example />);
-    expect(screen.getByRole('group', { name: /\S/ })).toBeTruthy();
-    const choice = screen.getAllByRole('button', { pressed: false }).at(0)!;
+    if (name === 'LivePlayground') {
+      fireEvent.click(screen.getByRole('button', { name: 'Open playground' }));
+    }
+
+    const stages = within(screen.getByRole('group', { name: name === 'LivePlayground' ? 'Run stages' : /\S/ }));
+    const choice = stages.getAllByRole('button', { pressed: false }).at(0)!;
     fireEvent.click(choice);
-    expect(screen.getByRole('button', { pressed: true })).toBe(choice);
+    expect(stages.getByRole('button', { pressed: true })).toBe(choice);
     const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
     expect(result.violations.map((violation) => violation.id)).toEqual([]);
   });

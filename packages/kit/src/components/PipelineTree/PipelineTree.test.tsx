@@ -71,10 +71,16 @@ describe('PipelineTree', () => {
     child.focus();
     rerender(show('publish'));
     const selected = screen.getByRole('treeitem', { selected: true });
+    const viewport = screen.getByRole('tree');
+    Object.defineProperties(viewport, { clientHeight: { value: 44 }, scrollHeight: { value: 88 } });
+    Object.defineProperties(selected, { offsetTop: { value: 66 }, offsetHeight: { value: 22 } });
+    expect(viewport.scrollTop).toBe(0);
     expect(document.activeElement).toBe(child);
     expect(stops()).toEqual([child]);
     screen.getByRole('button').focus();
     expect(stops()).toEqual([selected]);
+    expect(viewport.scrollTop).toBe(44);
+    expect(document.activeElement).toBe(screen.getByRole('button'));
     selected.focus();
     rerender(show('publish', rows.slice(0, 1)));
     const first = screen.getByRole('treeitem', { name: /Build/ });
