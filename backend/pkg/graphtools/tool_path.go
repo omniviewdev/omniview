@@ -26,6 +26,7 @@ func pathSpec() spec {
 				string(graphquery.PathDown), string(graphquery.PathAny)),
 			argRelationships: relationshipsSchema(),
 		}, "from", "to"),
+		follows: false,
 		prepare: preparePath,
 	}
 }
@@ -61,7 +62,8 @@ func preparePath(arguments json.RawMessage) (prepared, error) {
 	}
 	request := graphquery.PathRequest{From: args.From.hub(), To: args.To.hub(), Direction: direction, At: at, Hops: args.Hops, Relationships: args.Relationships}
 	return prepared{
-		targets: []invocation.Target{args.From.admission(), args.To.admission()},
+		targets:   []invocation.Target{args.From.admission(), args.To.admission()},
+		following: false,
 		read: func(r *reading) (result, error) {
 			out, readErr := r.hub.Path(r.ctx, r.principal, request)
 			if readErr != nil {

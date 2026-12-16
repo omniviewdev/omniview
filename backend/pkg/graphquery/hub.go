@@ -486,25 +486,36 @@ func (c *call) resolveRef(reach access.Reach, target *Target) (graphhistory.Ref,
 // told of. What the caller may not read is refused first, before the history is asked anything, so that a caller that is refused is told nothing of the state of the history;
 // then the history must be on and open; then a call that reads nothing is answered from why, and never reaches the history with an empty list.
 func (c *call) reachable(ctx context.Context) error {
-	reach, root, why, err := c.resolve(ctx)
+	why, err := c.admitReach(ctx)
 	if err != nil {
 		return err
 	}
-	if why == access.NotPermitted || why == access.NotConnected {
-		return c.refusal(ctx, why)
+	return c.serveReach(ctx, why)
+}
+
+// admitReach asks no history, so an agent can be refused before even trying its cursor.
+func (c *call) admitReach(ctx context.Context) (access.Reason, error) {
+	reach, root, why, err := c.resolve(ctx)
+	if err != nil {
+		return why, err
 	}
-	// What the history says of the connection a call names, that it records nothing of it included, is for the callers that may read the connection: one that may not is refused
-	// whatever else the call reaches, before the history is asked.
+	if c.principal.Kind() == invocation.KindAgent && c.operation == OperationChanges && len(reach.Allow()) == 0 {
+		return why, historyForbidden()
+	}
+	if why == access.NotPermitted || why == access.NotConnected {
+		return why, c.refusal(ctx, why)
+	}
 	if c.primaryNotPermitted(reach) {
-		return c.refusal(ctx, access.NotPermitted)
+		return why, c.refusal(ctx, access.NotPermitted)
 	}
 	// A live fallback needs the same admitted base as a recorded read when it widens for links.
 	c.useReach(reach)
-	// A statement can project a member into a scalar without ever returning its reference. The provider
-	// filters only by population, so require the entire grant before even asking whether history is available.
-	if c.operation == OperationStatement && why == access.Reads && !c.wholeReach(ctx) {
-		return resourcev2.NewError("FORBIDDEN", "Statements require permission to read every resource in the requested populations.")
-	}
+	c.root = root
+	return why, nil
+}
+
+func (c *call) serveReach(ctx context.Context, why access.Reason) error {
+	reach := c.reach
 	info, err := c.hub.available(ctx, c.target)
 	if err != nil {
 		if c.recordsNothing(err) {
@@ -532,7 +543,7 @@ func (c *call) reachable(ctx context.Context) error {
 	if err = graphhistory.ValidateAllow(c.allow()); err != nil {
 		return c.words(ctx, err)
 	}
-	c.horizons, c.root = info.Horizons, root
+	c.horizons = info.Horizons
 	return nil
 }
 
@@ -585,10 +596,14 @@ func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
 	var reach access.Reach
 	var err error
 	windowUnion := c.principal.Kind() == invocation.KindWindow && (c.operation == OperationCatalog || c.operation == OperationChanges)
-	if len(targets) == 0 && (c.operation == OperationStatement || windowUnion) {
+	switch {
+	case c.operation == OperationChanges && c.principal.Kind() == invocation.KindAgent && len(targets) > 0:
+		request, _ := invocation.FromContext(ctx)
+		reach, err = c.hub.boundedReach(ctx, c.principal, targets, &request)
+	case len(targets) == 0 && (c.operation == OperationStatement || windowUnion):
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.policy.ExpandedWatch(ctx, &request)
-	} else {
+	default:
 		reach, err = c.hub.policy.Reach(ctx, c.principal, targets)
 	}
 	if err != nil {
@@ -631,7 +646,8 @@ func historyForbidden() error {
 func (c *call) refusal(ctx context.Context, why access.Reason) error {
 	switch why {
 	case access.NotConnected:
-		if c.principal.Kind() == invocation.KindAgent && c.target.Route.Connection != "" {
+		// A connection that an agent names, as the target of the call or in the list of one that reads several, is one that it may not read or one the host does not have: the same words.
+		if c.principal.Kind() == invocation.KindAgent && (c.target.Route.Connection != "" || len(c.extra) != 0) {
 			return historyForbidden()
 		}
 		return resourcev2.NewError("UNAVAILABLE", "The connection is not connected.")

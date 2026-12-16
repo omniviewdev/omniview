@@ -172,7 +172,9 @@ const (
 	// position writes besides its parts.
 	maxInstantChars = 19
 	maxReachChars   = 21
-	positionFraming = 16
+	// Include three projected prefix lengths (at most four digits each),
+	// three separators and the prefix marker for a split follow page.
+	positionFraming = 16 + 3*5 + 1
 	// MaxWatchCursorBytes is the longest cursor a watch gives or is given: its position sealed by the hub (the nonce and the tag are added to it) and written in base 64 without
 	// padding.
 	MaxWatchCursorBytes = ((sealedNonceBytes+maxPositionBytes+sealedTagBytes)*bitsPerByte + bitsPerCharacter - 1) / bitsPerCharacter

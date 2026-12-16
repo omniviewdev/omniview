@@ -788,14 +788,41 @@ The tools are `omniview_graph_neighbourhood`, `_path`, `_explain`, `_diff`, `_hi
 
 - **No output schema.** The schema check of the relay stops at a fixed amount of work, and a graph answer of a few hundred values is past it. A tool that declared a schema would fail every real answer. The text of an answer and its structured content are the same JSON, and the text is the structured content in the envelope of agent data.
 - **Times are RFC 3339** in the arguments and in the answers.
-- **Sizes.** An answer fits one reply of 32 KiB. It is cut by whole entries, and an `omitted` member says what was left out. A page that is cut gives no cursor, because the cursor would skip what was left out: it says to ask again with a smaller `limit`. A path or an explanation that does not fit is given without its chain, never in part.
+- **Sizes.** An answer fits one reply of 32 KiB. It is cut by whole entries, and an `omitted` member says what was left out. A page that is cut gives no cursor, because the cursor would skip what was left out. Start again without the cursor and with a smaller `limit`. A path or an explanation that does not fit is given without its chain, never in part.
 - **Trimmed.** The neighbourhood follows no link that a key makes, and no node is a stub. The agent sees only runs with proven readable original targets, without session labels or parameter hashes. A resource whose identity looks like a credential is left out with its relationships. Filtered answers say that entries were withheld, without counting them. A chain that cannot be shown intact is marked truncated and is not reported as a match.
 - **Untrusted text.** `agentout.Plain` removes control sequences and bidirectional formatting controls and escapes Omniview envelope tags. The host then redacts known credential patterns. These steps do not remove natural-language instructions: treat the entire answer as data.
 - **Connections.** `find` and `coverage` name at least one connection. `catalog` may name none, and the hub expands it to the connections the session may read. The first connection named is the one the call is about, and a session that may not read it is refused as for one that does not exist. A later connection that it may not read is left out and named as such.
-- **Admission.** Each host tool declares its own `MCPHostTool.NativeOperation`. The authority admits only that operation against the session's connection settings. The hub checks the operation again at entry. The audit includes rejected tool attempts, session and tool identifiers and the plugin and connection of each admitted route, never arguments or answers.
+- **Admission.** Each host tool declares its own `MCPHostTool.NativeOperations` (one operation, until G7 PR 6). The authority admits only those operations against the session's connection settings. The hub checks the operation again at entry. The audit includes rejected tool attempts, session and tool identifiers and the plugin and connection of each admitted route, never arguments or answers.
 - **Sessions.** The end of a session lets go of the watches the hub holds for it (`GraphReadPool.Retire`).
 - **Consent.** Turning on Graph reads asks permission to read resources, relationships, changes and trimmed action runs of connections the agent may read. Changes that grant this access also name it in their confirmation.
-- **Not offered yet.** The relay has no `changes`, `linked` or `statement` tool. The hub’s changes window accepts opt-in runs, but an agent gets only runs with proven readable targets, trimmed as in `action_runs`. The relay’s `diff` never opts in. Links and stubs come with the work on key joins for agents.
+- **Not offered yet.** The relay has no `linked` or `statement` tool (G7 PR 6 added `changes`). The hub’s changes window accepts opt-in runs, but an agent gets only runs with proven readable targets, trimmed as in `action_runs`. The relay’s `diff` never opts in. Links and stubs come with the work on key joins for agents.
+
+## G7 PR 6: agents follow changes with `omniview_graph_changes`, and read the runs of connections
+
+The graph family gains its tenth tool, and `omniview_graph_action_runs` gains a second form. Nothing an agent could do is taken away. Three Go pieces change, and each caller moved with them.
+
+### Changed
+
+| Piece | What a caller does now |
+| --- | --- |
+| `actions.MCPHostTool.NativeOperation` | `NativeOperations`, a list. The first operation is the one the call is recorded under. The authority admits each of them against the session's connection settings, and certifies a whole population for each of them (`CoversGraphPopulation`), and for no other. A tool that follows a watch declares `graphquery.OperationWatch` beside its own |
+| `graphquery.Hub.Next` | unchanged. `Hub.NextIn` also takes a `graphquery.ReadPool` for reads and a projection that removes changes the caller cannot see. A follow holds no pool slot while it waits |
+| `connections` in `omniview_graph_changes` | Both windows and follows read every permitted connection in the list, regardless of order. The answer says if some were left out, without distinguishing blocked, unknown and disconnected connections. Only a list with no readable connection is refused with `FORBIDDEN` |
+
+### Added
+
+- **`omniview_graph_changes`** reads a window of changes, and follows what changes after it.
+  - **Window.** `target` (a resource, with `up`, `down` and `relationships`) or `connections`, or neither for every connection the session may read, with `from`, `to`, `limit` and `cursor`. The runs of actions that touched what it reads are in the window, trimmed: no session label, no parameter hash, and no identifier of the record the host keeps. The last page of a window that ends now has `follow`, the cursor of a watch that begins at the `settled` time of that page (`Hub.FollowAfter`): nothing between the window and the follow is missed or told twice. A window that has an end of its own has no `follow`.
+  - **Follow.** Pass the latest `follow` with the same `target` or `connections`. Call again immediately only when `more` is true; otherwise pass `wait_seconds` (0 to 30, default 20). `reset` means the session must read the window again, then follow from the cursor of its last page. A follow around a resource tells no runs, and a follow of connections does.
+  - **Waiting.** Only visible changes end the wait early. A waiting call holds no place in the read pool. At most two follows of a session wait at once, and the third is refused in the words of a full pool. The end of a session wakes every wait of it, and each ends with no answer.
+  - **Watches.** The family keeps the name of one watch for each session and request. A session holds at most sixteen (`MaxWatchesGuest`): the seventeenth follow lets go of the one that was read longest ago, which is taken again from its cursor when it is next followed. A watch that the hub no longer holds is taken again once from the cursor. A cursor is the session's and the request's. A change of the relay's settings invalidates it, and the agent reads a window again.
+  - **Sizes.** A cut follow sets `more` and gives a new `follow` cursor. Its `settled` is the last instant shown. Use `follow` to continue without skipping entries, even if one instant spans several replies. A run that is larger than a reply on its own is told with the links that fit, and `truncation` says `rows`, so that the follow goes on past it. A cut window gives no cursor: restart it without `cursor` and with a smaller `limit`.
+- **`omniview_graph_action_runs`, the runs of connections.** `connections`, all of one plugin, in place of `target`, lists the runs that touched resources of those connections, oldest first, each with the resources it touched (`links`). The answer has `settled`, which a window that follows reads on from, and `truncation` when a bound cut the read. The runs are trimmed as the runs of one resource are.
+- **For the host.** Pass the last page's `Position` and `Settled` to `Hub.FollowAfter`. The cursor keeps the reach of the window, so a later change in reach produces a `reset`. `Hub.NextIn` and `graphquery.ReadPool` are described above.
+
+### Not offered yet
+
+`omniview_graph_linked` and `omniview_graph_statement`. Their reads are not on `main`.
 
 ## G4 PR 7: the hub reads paths, explanations and diffs, and finds by labels, a key and a name (additive)
 

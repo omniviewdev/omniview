@@ -33,6 +33,7 @@ func findSpec() spec {
 			argLimit:          limitSchema(graphquery.MaxFindResults),
 			argCursor:         cursorSchema(),
 		}, "connections"),
+		follows: false,
 		prepare: prepareFind,
 	}
 }
@@ -101,7 +102,8 @@ func prepareFind(arguments json.RawMessage) (prepared, error) {
 		request.Key = &graphquery.FindKey{Kind: args.Key.Kind, Value: args.Key.Value, Relationship: args.Key.Relationship}
 	}
 	return prepared{
-		targets: args.Connections.admissions(),
+		targets:   args.Connections.admissions(),
+		following: false,
 		read: func(r *reading) (result, error) {
 			out, readErr := r.hub.Find(r.ctx, r.principal, request, options...)
 			if readErr != nil {

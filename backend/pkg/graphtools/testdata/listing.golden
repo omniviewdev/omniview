@@ -703,6 +703,177 @@
     }
   },
   {
+    "id": "omniview/graph.changes.v1",
+    "mcp_name": "omniview_graph_changes",
+    "label": "Read or follow what changed",
+    "description": "Read what changed around one resource or in some connections over a window, or follow changes from a cursor. Name a resource with target, or some connections, or neither for every connection you may read. A window gives cursor for its next page and, if it ends now, follow on its last page. Pass follow with the same target or connections. Call again at once only when more is true; otherwise pass wait_seconds (default 20, up to 30). At most two follows of a session wait at once; a third is refused: wait for one to return, or pass wait_seconds 0. A follow of connections tells action runs, without who ran them or with what. A follow around a resource tells none.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "connections": {
+          "type": "array",
+          "description": "The connections to read the changes of. Name them or a resource, and not both. Omit both for every connection the session may read. Unreadable connections are left out of the window and follow. The call is refused only if none is readable.",
+          "items": {
+            "type": "object",
+            "description": "A connection of a plugin.",
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "description": "The id of the connection.",
+                "minLength": 1
+              },
+              "plugin": {
+                "type": "string",
+                "description": "The id of the plugin.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "plugin",
+              "connection_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "cursor": {
+          "type": "string",
+          "description": "The cursor of an earlier answer of this tool, for its next page. The same arguments must come with it. It works in this session and in no other."
+        },
+        "down": {
+          "type": "integer",
+          "description": "How many steps to follow relationships the way they read, around a resource. 1 when omitted, at most 5, 0 for none."
+        },
+        "follow": {
+          "type": "string",
+          "description": "The follow cursor of an earlier answer of this tool, to read what changed after it. The same target or connections must come with it. It works in this session and in no other."
+        },
+        "from": {
+          "type": "string",
+          "description": "The start of the window, not included. Omit for the start of the history. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "The most entries in one answer, at most 1000. If a page is cut, start again without the cursor and with a smaller limit."
+        },
+        "relationships": {
+          "type": "array",
+          "description": "Follow only these relationships, by name, at most 64 of them. Omit to follow every one.",
+          "items": {
+            "type": "string",
+            "description": "A relationship."
+          }
+        },
+        "target": {
+          "type": "object",
+          "description": "The resource to read the changes around. Name it or connections, and not both.",
+          "properties": {
+            "connection_id": {
+              "type": "string",
+              "description": "The id of the connection.",
+              "minLength": 1
+            },
+            "plugin": {
+              "type": "string",
+              "description": "The id of the plugin.",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "object",
+              "description": "The reference of a resource, as a node of an answer or a resource tool gives it.",
+              "properties": {
+                "address": {
+                  "type": "object",
+                  "description": "What identifies the resource.",
+                  "properties": {
+                    "authority": {
+                      "type": "string",
+                      "description": "The authority.",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The identifier of the resource.",
+                      "minLength": 1
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "The provider.",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "array",
+                      "description": "The identity dimensions of the type, each once. Empty when it has none.",
+                      "items": {
+                        "type": "object",
+                        "description": "One identity dimension of the resource.",
+                        "properties": {
+                          "dimension": {
+                            "type": "string",
+                            "description": "The name of the dimension.",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "description": "Its value."
+                          }
+                        },
+                        "required": [
+                          "dimension",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The resource type.",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "authority",
+                    "type",
+                    "scope",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "incarnation": {
+                  "type": "string",
+                  "description": "The incarnation of the object. When given, it must be the recorded one."
+                }
+              },
+              "required": [
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "plugin",
+            "connection_id",
+            "reference"
+          ],
+          "additionalProperties": false
+        },
+        "to": {
+          "type": "string",
+          "description": "The end of the window, included. Omit for now: only a window that ends now gives a follow cursor. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "up": {
+          "type": "integer",
+          "description": "How many steps to follow relationships against the way they read, around a resource. 1 when omitted, at most 5, 0 for none."
+        },
+        "wait_seconds": {
+          "type": "integer",
+          "description": "Seconds to wait for a change with follow, at most 30. Defaults to 20; 0 returns immediately."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
     "id": "omniview/graph.history.v1",
     "mcp_name": "omniview_graph_history",
     "label": "Read the history of a resource",
@@ -720,7 +891,7 @@
         },
         "limit": {
           "type": "integer",
-          "description": "The most entries in one answer, at most 1000. When an answer says it left entries out, ask again with a smaller limit."
+          "description": "The most entries in one answer, at most 1000. If a page is cut, start again without the cursor and with a smaller limit."
         },
         "target": {
           "type": "object",
@@ -923,7 +1094,7 @@
         },
         "limit": {
           "type": "integer",
-          "description": "The most entries in one answer, at most 250. When an answer says it left entries out, ask again with a smaller limit."
+          "description": "The most entries in one answer, at most 250. If a page is cut, start again without the cursor and with a smaller limit."
         },
         "name": {
           "type": "string",
@@ -1067,26 +1238,51 @@
   {
     "id": "omniview/graph.action_runs.v1",
     "mcp_name": "omniview_graph_action_runs",
-    "label": "List the action runs of a resource",
-    "description": "List the recorded action runs that touched one resource incarnation, newest first, without who ran them or with what. The reference must name the incarnation. Pass the cursor of an answer to read the older runs.",
+    "label": "List the action runs of a resource or of connections",
+    "description": "List the recorded action runs of one resource, or of some connections over a window, without who ran them or with what. The runs of a resource come newest first, and its reference must name the incarnation. The runs of connections come oldest first, each with the resources it touched. Pass the cursor of an answer to read the next page.",
     "params": {
       "type": "object",
       "properties": {
+        "connections": {
+          "type": "array",
+          "description": "The connections whose resources' runs to list, all of one plugin. The first is the one the call is about: a session that may not read it is refused. A later one that the session may not read is left out, and the answer says so.",
+          "items": {
+            "type": "object",
+            "description": "A connection of a plugin.",
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "description": "The id of the connection.",
+                "minLength": 1
+              },
+              "plugin": {
+                "type": "string",
+                "description": "The id of the plugin.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "plugin",
+              "connection_id"
+            ],
+            "additionalProperties": false
+          }
+        },
         "cursor": {
           "type": "string",
           "description": "The cursor of an earlier answer of this tool, for its next page. The same arguments must come with it. It works in this session and in no other."
         },
         "from": {
           "type": "string",
-          "description": "The earliest time a run finished. Omit for the start of the history. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+          "description": "For a resource: the earliest time a run finished, and omit for the start of the history. For connections: the runs recorded after this time, and omit for the start. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
         },
         "limit": {
           "type": "integer",
-          "description": "The most entries in one answer, at most 200. When an answer says it left entries out, ask again with a smaller limit."
+          "description": "The most entries in one answer, at most 200. If a page is cut, start again without the cursor and with a smaller limit."
         },
         "target": {
           "type": "object",
-          "description": "The resource, with the incarnation in its reference.",
+          "description": "The resource, with the incarnation in its reference. Name it or connections, and not both.",
           "properties": {
             "connection_id": {
               "type": "string",
@@ -1180,12 +1376,9 @@
         },
         "to": {
           "type": "string",
-          "description": "The end of the window, not included. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+          "description": "For a resource: the end of the window, not included. For connections: the end, included. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
         }
       },
-      "required": [
-        "target"
-      ],
       "additionalProperties": false
     }
   }
