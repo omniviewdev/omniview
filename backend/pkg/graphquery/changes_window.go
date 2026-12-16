@@ -235,18 +235,25 @@ func (w *changesWindow) query(limit int, cursor string) graphhistory.ChangesQuer
 	}
 }
 
-func (w *changesWindow) readChangeFeed(ctx context.Context, limit int, cursor string) (changeFeed, error) {
-	query := w.query(limit, cursor)
+func (w *changesWindow) readChangeFeed(ctx context.Context, limit int, first bool) (changeFeed, error) {
+	query := w.query(limit, w.position.nodes.cursor)
 	out, err := w.c.readChanges(ctx, query)
 	if err != nil {
 		return changeFeed{}, err
 	}
-	if w.request.Cursor == "" && query.To == "" {
+	if first && query.To == "" {
 		if out, err = w.pinEnd(ctx, query, out); err != nil {
 			return changeFeed{}, err
 		}
+		query.To = w.end()
 	}
-	query.To = w.end()
+	// Only the first window page chooses a snapshot. A prefix reread and a page
+	// containing runs alone may both have an empty change cursor without being first.
+	if first && !w.request.populations() {
+		if err = w.c.hub.checkRoot(ctx, query.Root, w.c.target.Reference, query.Allow, query.To, out.Settled); err != nil {
+			return changeFeed{}, w.c.changeError(ctx, err)
+		}
+	}
 	out, err = w.scope.visiblePage(ctx, query, out, w.request.Runs && !emptyWindow(query.From, query.To))
 	if err != nil {
 		return changeFeed{}, err
@@ -296,7 +303,7 @@ func (w *changesWindow) page(ctx context.Context) (Changes, error) {
 	var runs runFeed
 	var err error
 	if pos.nodes.state != feedDone {
-		if changes, err = w.readChangeFeed(ctx, limit, pos.nodes.cursor); err != nil {
+		if changes, err = w.readChangeFeed(ctx, limit, w.request.Cursor == ""); err != nil {
 			return Changes{}, err
 		}
 	}
@@ -353,7 +360,7 @@ func (w *changesWindow) keepChanges(ctx context.Context, feed changeFeed, keep, 
 		feed.out = empty
 		return feed, nil
 	}
-	again, err := w.readChangeFeed(ctx, min(keep, limit), w.position.nodes.cursor)
+	again, err := w.readChangeFeed(ctx, min(keep, limit), false)
 	if err != nil {
 		return changeFeed{}, err
 	}

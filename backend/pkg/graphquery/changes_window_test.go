@@ -460,12 +460,50 @@ func TestAnUnchangedWindowDoesNotReadRuns(t *testing.T) {
 	require.NoError(t, err)
 	diff, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: target, Runs: true, From: first.Settled})
 	require.NoError(t, err)
-	assert.Equal(t, before+2, f.reader.readCount())
+	assert.Equal(t, before+3, f.reader.readCount(), "changes, the root incarnation and the diff, but no runs")
 	for _, empty := range []Changes{page, diff} {
 		assert.Empty(t, empty.Runs)
 		assert.Empty(t, empty.Next)
 		assert.Equal(t, first.Settled, empty.Settled)
 	}
+}
+
+func TestRunWindowChecksTheIncarnationAtItsPinnedEnd(t *testing.T) {
+	f := busyFixture(t)
+	var pinned graphhistory.Instant
+	checks := 0
+	f.hub.reader = &liar{
+		Reader: f.reader,
+		changes: func(q graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
+			page, err := f.ref.Changes(f.ctx, q)
+			if q.To == "" {
+				// The resource page cannot say where it settled. A replacement arrives
+				// after the watermark of this window, before the incarnation probe.
+				pinned, page.Settled = page.Settled, ""
+				f.recreatePod("web-0", "next-object")
+			}
+			return page, err
+		},
+		populationChanges: func(graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+			return graphhistory.ChangesResult{Settled: pinned}, nil
+		},
+		history: func(q graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+			checks++
+			return f.ref.History(f.ctx, q)
+		},
+	}
+	request := ChangesRequest{Target: f.pod("web-0"), Runs: true, Limit: 1}
+	pages := readWindow(t, f, request)
+	require.NotEmpty(t, pinned)
+	require.Equal(t, 1, checks, "probe once, not on refills, prefix reads or continuations")
+	assert.Equal(t, Instant(pinned), pages[0].Settled)
+	assert.Len(t, actionsOf(pages), 5)
+
+	f.hub.reader = f.reader
+	page, err := f.hub.Changes(f.ctx, f.principal, request)
+	require.Error(t, err)
+	assert.Equal(t, "NOT_FOUND", codeOf(err), "the next window includes the replacement")
+	assert.Empty(t, page)
 }
 
 func TestMissingFirstSettledDoesNotMoveTheRunCursor(t *testing.T) {

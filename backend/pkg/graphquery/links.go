@@ -253,7 +253,7 @@ func (c *call) admitEnd(ctx context.Context, ref graphhistory.Ref, keyEnd bool) 
 		return true, nil // A declared neighbour in the original reach keeps the ordinary admission in resourceOf.
 	}
 	if c.link == nil {
-		// A watch can follow the history's keys even without a live index.
+		// Population and unlinked reads admit before paging, as does a watch without a live index.
 		err = c.hub.admit(ctx, c.operation, location)
 	} else if !c.link.walk.Check(ctx, key, func(part context.Context) {
 		err = c.hub.admit(part, c.operation, location)
@@ -263,15 +263,8 @@ func (c *call) admitEnd(ctx context.Context, ref graphhistory.Ref, keyEnd bool) 
 	if err != nil {
 		return false, ctx.Err()
 	}
-	resource, err := namedResource(location)
-	if err != nil {
-		return false, err
-	}
-	if c.located == nil {
-		c.located = make(map[graphhistory.Ref]Resource)
-	}
-	c.located[ref] = resource
-	return true, nil
+	_, err = c.admittedResource(ref, location, true)
+	return err == nil, err
 }
 
 // instantOf is a time as an instant of the hub: the microseconds since the epoch, in text. A zero time is no instant.

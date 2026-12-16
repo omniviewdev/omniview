@@ -321,7 +321,7 @@ func TestChangeRunsRequireOptInAndAllowLessDetail(t *testing.T) {
 	require.NoError(t, err)
 	diff, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: target, From: Instant(f.began), Down: 2}, WithDetail(DetailFull))
 	require.NoError(t, err)
-	require.Equal(t, 2, f.reader.readCount(), "no run or neighbourhood reads")
+	require.Equal(t, 3, f.reader.readCount(), "changes, the root incarnation and the diff, but no run or neighbourhood reads")
 	for _, answer := range []Changes{changes, diff} {
 		require.NotEmpty(t, answer.Nodes)
 		assert.NotContains(t, jsonOf(t, answer), `"runs"`)

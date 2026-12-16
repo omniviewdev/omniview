@@ -518,12 +518,6 @@ func (c *call) resourceOf(ctx context.Context, ref graphhistory.Ref, incarnation
 		if known, err = c.nameOf(ctx, ref); err != nil {
 			return Resource{}, err
 		}
-		if c.namesTwice() {
-			if c.located == nil {
-				c.located = make(map[graphhistory.Ref]Resource)
-			}
-			c.located[ref] = known
-		}
 	}
 	if incarnation != "" {
 		// The reference is shared with the resource kept in located: an answer gets its own.
@@ -552,7 +546,22 @@ func (c *call) nameOf(ctx context.Context, ref graphhistory.Ref) (Resource, erro
 	if err = c.hub.admit(ctx, c.operation, location); err != nil {
 		return Resource{}, err
 	}
-	return namedResource(location)
+	return c.admittedResource(ref, location, c.namesTwice())
+}
+
+// admittedResource stores the address, never a particular incarnation. Early admission
+// during a walk or page fill and later projection share this call's cache, even when
+// no key links are enabled. Each row supplies its own incarnation in resourceOf.
+func (c *call) admittedResource(ref graphhistory.Ref, location access.Location, keep bool) (Resource, error) {
+	resource, err := namedResource(location)
+	if err != nil || !keep {
+		return resource, err
+	}
+	if c.located == nil {
+		c.located = make(map[graphhistory.Ref]Resource)
+	}
+	c.located[ref] = resource
+	return resource, nil
 }
 
 func namedResource(location access.Location) (Resource, error) {

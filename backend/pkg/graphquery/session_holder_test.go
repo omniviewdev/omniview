@@ -116,6 +116,33 @@ func TestAgentPageCursorDoesNotSurviveRegrantWithoutWatches(t *testing.T) {
 	require.NoError(t, err, "new cursors belong to the new grant")
 }
 
+func TestAgentRunWindowCursorBelongsToTheSessionAndGrant(t *testing.T) {
+	for name, build := range windowForms() {
+		t.Run(name, func(t *testing.T) {
+			f := sessionsFixture(t)
+			request := build(f)
+			request.Limit = 1
+			page, err := f.hub.Changes(f.ctx, f.principal, request)
+			require.NoError(t, err)
+			require.NotEmpty(t, page.Next)
+			request.Cursor = page.Next
+			ctx, next := f.callAs(invocation.ForAgent("session-1"))
+			_, err = f.hub.Changes(ctx, next, request)
+			require.NoError(t, err, "another call in the same session continues the window")
+
+			before := f.reader.callCount()
+			otherCtx, other := f.callAs(invocation.ForAgent("session-2"))
+			_, err = f.hub.Changes(otherCtx, other, request)
+			require.EqualError(t, err, refusedCursor().Error())
+			upkeep := &Upkeep{registry: f.hub.watches}
+			upkeep.AgentReachChanged("")
+			_, err = f.hub.Changes(ctx, next, request)
+			require.EqualError(t, err, refusedCursor().Error())
+			assert.Equal(t, before, f.reader.callCount(), "neither refusal reaches either feed")
+		})
+	}
+}
+
 func TestAgentWatchCursorDoesNotSurviveRegrant(t *testing.T) {
 	rig := agentWatchRig(t)
 	p, ctx := rig.principal(invocation.KindAgent, "first")

@@ -109,12 +109,16 @@ func (s *changeScope) visiblePage(ctx context.Context, query graphhistory.Change
 func (c *call) readChanges(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
 	var page graphhistory.ChangesResult
 	var err error
-	if query.Root.Environment == "" {
+	switch {
+	case query.Root.Environment == "":
 		page, err = c.hub.reader.PopulationChanges(ctx, graphhistory.PopulationChangesQuery{
 			Populations: query.Allow, From: query.From, To: query.To, Limit: query.Limit, Cursor: query.Cursor, Allow: query.Allow,
 		})
-	} else {
+	case c.operation == OperationWatch:
 		page, err = c.hub.rootChanges(ctx, query, c.target.Reference)
+	default:
+		// A typed window checks its root once it has pinned the end shared with its run feed.
+		page, err = c.hub.reader.Changes(ctx, query)
 	}
 	if err != nil {
 		return graphhistory.ChangesResult{}, c.changeError(ctx, err)
