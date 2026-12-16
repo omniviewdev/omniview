@@ -111,7 +111,12 @@ func reviewWith(
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		evidence, readErr = ctrl.readDeleteEvidence(ctx, source, catalog, descriptor, request, observation)
+		review := deleteReview{source: source, catalog: catalog, descriptor: descriptor, observation: observation}
+		var results []*actions.DeleteEvidence
+		results, readErr = review.read(ctx, []resourcev2.MutationRequest{request})
+		if readErr == nil && results[0] != nil {
+			evidence = *results[0]
+		}
 	}()
 	if serve != nil {
 		serve(sourceNextOpen(t, provider.sources()))
@@ -137,8 +142,7 @@ func threeOwned(t *testing.T) func(open scriptedSourceOpen) {
 			observations = append(observations, resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(demandRecord(t, open.request.Target, fmt.Sprintf("member-%d", i), "holder"))})
 		}
 		observations = append(observations, resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(demandRecord(t, open.request.Target, "stranger", "someone-else"))})
-		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
-		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		polledSnapshot(open, resourcev2.EnumerationExhausted, observations...)
 	}
 }
 
@@ -155,6 +159,24 @@ func TestDeleteReviewListsWhatTheGraphOfTheHostSaysAHolderOwns(t *testing.T) {
 		require.NotNil(t, dependent.Incarnation)
 	}
 	assert.Empty(t, evidence.Warnings, "the graph vouches for the list: every type that can hold an owner reference to the holder was read")
+}
+
+func TestDeleteReviewUnlistableStoredTypeKeepsOtherDependentsAndWarns(t *testing.T) {
+	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
+	provider.GetRelationshipsFunc = ownedByName
+	catalog, err := provider.CatalogFunc(t.Context(), resourcev2.CatalogRequest{})
+	require.NoError(t, err)
+	unlistable := catalog.Types[0]
+	unlistable.Type, unlistable.Links = "native::Other", []string{resourcev2.LinkRelationOwns}
+	unlistable.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: resourcev2.QueryScope{}}}
+	catalog.Types = append(catalog.Types, unlistable)
+	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+
+	evidence, err := reviewOf(t, provider, nil, threeOwned(t))
+
+	require.NoError(t, err)
+	assert.Len(t, evidence.Dependents, 3)
+	assert.Equal(t, []string{deleteEvidenceLimited}, evidence.Warnings)
 }
 
 func TestDeleteReviewSaysItCouldNotListWhenAMemberTypeCannotBeRead(t *testing.T) {
