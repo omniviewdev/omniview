@@ -697,6 +697,21 @@ func TestExtractDocMatchesGJSON(t *testing.T) {
 	}
 }
 
+func TestExtractDocSinglePathDistinguishesEscapedObjectNames(t *testing.T) {
+	var doc graphextract.Doc
+	for _, tc := range []struct{ path, body string }{
+		{`meta.db\.name`, `{"metadata":{"db.name":"prefix"},"meta":{"db.name2":"long","db\u002ename":"right"}}`},
+		{`meta.line\\n`, `{"meta":{"line\n":"newline","line\\n":"right"}}`},
+		{`meta.name`, `{"meta":{"name\"":"quoted"},"m\u0065ta":{"name":"right"}}`},
+	} {
+		var reader graphextract.Reader
+		reader.Compile([]link.KeyField{{Kind: link.KindDNSName, Path: tc.path}})
+		body := []byte(tc.body)
+		reader.ScanValid(&doc, body)
+		require.Equal(t, "right", doc.Get(tc.path).Str, tc.path)
+	}
+}
+
 func TestExtractCanonicalKeysAcrossMembers(t *testing.T) {
 	fields := equivalenceFields()
 	sdk, err := link.NewExtractor(link.Core(), fields)
