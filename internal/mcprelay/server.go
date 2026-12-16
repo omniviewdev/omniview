@@ -80,7 +80,6 @@ type Options struct {
 	Logs        ResourceLogsReader
 	LogsV2      ResourceLogsV2Reader
 	Metrics     ResourceMetricsReader
-	Graph       ResourceGraphReader
 	// Facts describes returned records from the derived store (nil: records only).
 	Facts               ResourceFactsReader
 	BorrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -115,7 +114,6 @@ type Relay struct {
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
 	metrics              ResourceMetricsReader
-	graph                ResourceGraphReader
 	facts                ResourceFactsReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	hostTools            []HostTools
@@ -186,7 +184,6 @@ func New(o Options) *Relay {
 	r.logs = o.Logs
 	r.logsV2 = o.LogsV2
 	r.metrics = o.Metrics
-	r.graph = o.Graph
 	r.facts = o.Facts
 	r.borrowedConnections = o.BorrowedConnections
 	r.hostTools = o.HostTools

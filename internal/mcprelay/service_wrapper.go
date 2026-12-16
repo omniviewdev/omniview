@@ -236,7 +236,7 @@ func (s *ServiceWrapper) SetEnabled(ctx context.Context, enabled bool) error {
 			defaultAccess = AccessBlocked
 		}
 		return settingsConfirmation("enable", "Enable MCP relay",
-			"Clients with the relay credential can use the tools and connections permitted by your policy. "+next.Context.sentence(),
+			"Clients with the relay credential can use the tools and connections permitted by your policy, including reads of the recorded graph of your resources: how they relate and how they changed. "+next.Context.sentence(),
 			"Enable relay", globalPolicyScope(), map[string]string{
 				"port": strconv.Itoa(next.Port), "global preset": next.Global.Preset,
 				"connection default": defaultAccess,

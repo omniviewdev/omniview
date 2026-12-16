@@ -149,8 +149,6 @@ func TestLimits(t *testing.T) {
 	assert.Equal(t, sealedTagBytes, newCursors().aead.Overhead())
 	assert.Equal(t, MaxCursorBytes, cursorEncoding.EncodedLen(sealedNonceBytes+graphhistory.MaxCursorBytes+sealedTagBytes))
 	assert.Equal(t, 10_000, MaxRelated)
-	assert.Equal(t, 1_000, DefaultRelated)
-	assert.Less(t, DefaultRelated, MaxRelated)
 	// The live graph, the settings, the agent's tool and the page's request validation held these numbers before they were the table's: the walk the page asks for is
 	// the walk the history answers.
 	assert.Equal(t, 5, MaxNeighbourhoodDepth)

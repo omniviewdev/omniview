@@ -768,6 +768,34 @@ A tool of a host family has one id form, `omniview/<area>.<verb>.v<major>` (`ide
 - **Tool ids.** The tools controller checks the whole plugin catalog at load (`admitTools` / `sdktools.ValidateCatalog`). One invalid tool id, such as `Find`, `find-it` or `@host/delete`, fails admission for all the plugin's tools. None reaches the relay. Only a host-written id can produce an `invalid-name` row in settings. A host descriptor must fit the document limit with its original id. When two host ids write the same MCP name (two majors or an underscore in two places), both are `conflict` and neither runs.
 - **Resource actions.** The registry rejects a provider that advertises any id accepted by `ident.ParseHostActionID` or starting with `@host/`, including `@host/delete`. These ids cannot select a provider action, individually or in bulk.
 - **For the host.** `backend/pkg/access` imports `plugin-sdk/pkg/ident` (its import test lists it). The `HostTools` doc says how a family's tools are named.
+## G7 PR 5: agents read the graph through nine tools; the relay's `related` is gone
+
+Agents read the recorded graph with the tools of one host family, `backend/pkg/graphtools`, and the hub is the only reader behind them. The relay's `related` operation is deleted. It is not routed through the hub.
+
+### Removed
+
+| Piece | What a caller does now |
+| --- | --- |
+| the `related` operation of the grouped read tool | call `omniview_graph_neighbourhood`; its `up`, `down` and `relationships` replace `direction` and `relationship_type` |
+| `mcprelay.Options.Graph`, `ResourceReaders.Graph`, `ResourceBinding.Graph`, `NewLiveRelated`, `ResourceRelatedResult` and the `related` row of the resource groups | nothing: the relay reads no graph |
+| `graphquery.DefaultRelated` | nothing; `MaxRelated` stays, it bounds a live walk |
+
+`LiveRequest.Reads`, `ReadScopes` and `Operation` of `graphquery.Live` were set only by `related`. Nothing sets them now. A later PR may remove them.
+
+### Added
+
+The tools are `omniview_graph_neighbourhood`, `_path`, `_explain`, `_diff`, `_history`, `_find`, `_catalog`, `_coverage` and `_action_runs`. Each is a read, idempotent, and is offered by the read-only preset. Each reads through the hub for the session of the agent, so every rule of reach that holds for a window holds for the session, and the settings that allow the session its connections decide what it reads.
+
+- **No output schema.** The schema check of the relay stops at a fixed amount of work, and a graph answer of a few hundred values is past it. A tool that declared a schema would fail every real answer. The text of an answer and its structured content are the same JSON, and the text is the structured content in the envelope of agent data.
+- **Times are RFC 3339** in the arguments and in the answers.
+- **Sizes.** An answer fits one reply of 32 KiB. It is cut by whole entries, and an `omitted` member says what was left out. A page that is cut gives no cursor, because the cursor would skip what was left out: it says to ask again with a smaller `limit`. A path or an explanation that does not fit is given without its chain, never in part.
+- **Trimmed.** The neighbourhood follows no link that a key makes, and no node is a stub. Action runs are the trimmed ones: no session label, no parameter hash. A resource whose identity looks like a credential is left out, with the relationships that reach it. Other text is stripped of credentials and of anything that would read as an instruction.
+- **Connections.** `find` and `coverage` name at least one connection. `catalog` may name none, and the hub expands it to the connections the session may read. The first connection named is the one the call is about, and a session that may not read it is refused as for one that does not exist. A later connection that it may not read is left out and named as such.
+- **Admission.** The family asks the boundary to admit the hub operation for the call. The authority admits the operations that a host family declares (`mcprelay.NativeReader`), for a call of one of its own tools, against the connection settings of the session. The relay names no graph operation.
+- **Sessions.** The end of a session lets go of the watches the hub holds for it (`GraphReadPool.Retire`).
+- **Consent.** The text that asks the person to enable the relay says that clients may read the recorded graph.
+- **Not offered yet.** `changes` waits for the changes feed, `linked` for the key links, and `statement` for its budgets for agents. Links and stubs come with the work on key joins for agents.
+
 ## G4 PR 7: the hub reads paths, explanations and diffs, and finds by labels, a key and a name (additive)
 
 Nothing is removed. A window reads what it read, and what it reads that is new is optional.

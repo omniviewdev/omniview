@@ -19,7 +19,7 @@ import (
 
 // Bounds of the calls of the services of the graph history.
 const (
-	// graphHistoryReadTimeout is the deadline of a read, as the deadline of a related read is.
+	// graphHistoryReadTimeout is the deadline of a read.
 	graphHistoryReadTimeout = 5 * time.Second
 	// graphHistoryStatementTimeout is the deadline of a statement, which may scan more than a read does.
 	graphHistoryStatementTimeout = 10 * time.Second
@@ -190,10 +190,11 @@ func (s *GraphHistoryAdmission) serveAdmitted(
 	return err
 }
 
-// GraphReadPool runs the reads of the live graph that no service of the history makes, as the related tool of an agent does, in the pool that the services share: it takes the place of the
-// principal of the call and a slot of the pool, waits for them as the call of a service does and is refused when it finds none, and runs under the deadline of a read. What an agent reads then
-// holds no more of the host than the read of a window does, and the agents' reads together hold the guests' half of the pool. It admits nothing: the caller has admitted what it reads, and the
-// reach of the call is what it was. It is a type of its own because the services embed the admission, and every exported method the admission had would be one a window could call.
+// GraphReadPool runs the reads of the graph that no service of the history makes, as the tools of an agent do, in the pool that the services share: it takes the place of the principal of
+// the call and a slot of the pool, waits for them as the call of a service does and is refused when it finds none, and runs under the deadline of a read. What an agent reads then holds no more
+// of the host than the read of a window does, and the agents' reads together hold the guests' half of the pool. It admits nothing: the caller has admitted what it reads, and the reach of the call
+// is what it was. It lets go of what the hub holds for an owner that ended ([GraphReadPool.Retire]). It is a type of its own because the services embed the admission, and every exported method the
+// admission had would be one a window could call.
 type GraphReadPool struct {
 	admission *GraphHistoryAdmission
 }
@@ -202,6 +203,10 @@ type GraphReadPool struct {
 func NewGraphReadPool(admission *GraphHistoryAdmission) *GraphReadPool {
 	return &GraphReadPool{admission: admission}
 }
+
+// Retire lets go of every watch that the hub holds for an owner whose scope ended, and keeps the owner from taking another: the holder of an agent's calls is its session. The registry of the hub
+// hears of the end of a session through the access policy as well; this is the host's own word for it, which a call of the session that is still running cannot outrun.
+func (p *GraphReadPool) Retire(owner string) { p.admission.ingest.retireWatches(owner) }
 
 // Run runs one read in the pool, under the deadline of a read.
 func (p *GraphReadPool) Run(ctx context.Context, run func(context.Context) error) error {

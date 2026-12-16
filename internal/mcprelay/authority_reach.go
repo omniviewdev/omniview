@@ -74,5 +74,11 @@ func (a *Authority) sessionCurrentLocked(session string) bool {
 func (a *Authority) Reads(session, plugin, connection string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.sessionCurrentLocked(session) && a.cfg.PluginOn(plugin) && a.cfg.ConnectionAccess(plugin, connection)
+	return a.sessionCurrentLocked(session) && a.connectionReadableLocked(plugin, connection)
+}
+
+// connectionReadableLocked says whether the settings let an agent read a connection: the plugin's switch is on and the connection's access is allowed. It is the one place the two facts are
+// read together, for the session's reach ([Authority.Reads]) and for what the boundary admits of a host tool that reads through a service of the host.
+func (a *Authority) connectionReadableLocked(plugin, connection string) bool {
+	return a.cfg.PluginOn(plugin) && a.cfg.ConnectionAccess(plugin, connection)
 }

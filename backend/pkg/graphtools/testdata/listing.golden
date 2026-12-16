@@ -1,0 +1,1192 @@
+[
+  {
+    "id": "omniview/graph.neighbourhood.v1",
+    "mcp_name": "omniview_graph_neighbourhood",
+    "label": "Read what is related to a resource",
+    "description": "Read the resources related to one resource, and how, as recorded at an instant or live now. A walk follows relationships down, the way they read, and up, against the way they read. Each node carries the reference that the resource tools take.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "description": "The instant to read. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "down": {
+          "type": "integer",
+          "description": "How many steps to follow relationships the way they read, from an owner to what it owns. 1 when omitted, at most 5, 0 for none."
+        },
+        "max_nodes": {
+          "type": "integer",
+          "description": "The most nodes in the answer, the resource included. 250 when omitted, which is the most."
+        },
+        "relationships": {
+          "type": "array",
+          "description": "Follow only these relationships, by name, at most 64 of them. Omit to follow every one.",
+          "items": {
+            "type": "string",
+            "description": "A relationship."
+          }
+        },
+        "target": {
+          "type": "object",
+          "description": "The resource to read around.",
+          "properties": {
+            "connection_id": {
+              "type": "string",
+              "description": "The id of the connection.",
+              "minLength": 1
+            },
+            "plugin": {
+              "type": "string",
+              "description": "The id of the plugin.",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "object",
+              "description": "The reference of a resource, as a node of an answer or a resource tool gives it.",
+              "properties": {
+                "address": {
+                  "type": "object",
+                  "description": "What identifies the resource.",
+                  "properties": {
+                    "authority": {
+                      "type": "string",
+                      "description": "The authority.",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The identifier of the resource.",
+                      "minLength": 1
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "The provider.",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "array",
+                      "description": "The identity dimensions of the type, each once. Empty when it has none.",
+                      "items": {
+                        "type": "object",
+                        "description": "One identity dimension of the resource.",
+                        "properties": {
+                          "dimension": {
+                            "type": "string",
+                            "description": "The name of the dimension.",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "description": "Its value."
+                          }
+                        },
+                        "required": [
+                          "dimension",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The resource type.",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "authority",
+                    "type",
+                    "scope",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "incarnation": {
+                  "type": "string",
+                  "description": "The incarnation of the object. When given, it must be the recorded one."
+                }
+              },
+              "required": [
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "plugin",
+            "connection_id",
+            "reference"
+          ],
+          "additionalProperties": false
+        },
+        "up": {
+          "type": "integer",
+          "description": "How many steps to follow relationships against the way they read, from what is owned to its owner. 1 when omitted, at most 5, 0 for none."
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "id": "omniview/graph.path.v1",
+    "mcp_name": "omniview_graph_path",
+    "label": "Find the chain between two resources",
+    "description": "Find the shortest chain of relationships between two resources of one connection at an instant, up to 6 hops. Both resources must be in the same connection. The answer says whether a chain was found; one that was not found is not proof that none exists unless the answer is whole.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "description": "The instant to read. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "direction": {
+          "type": "string",
+          "description": "down crosses each relationship the way it reads, as from an owner to what it owns; any crosses it either way. any when omitted.",
+          "enum": [
+            "down",
+            "any"
+          ]
+        },
+        "from": {
+          "type": "object",
+          "description": "The resource the chain starts at.",
+          "properties": {
+            "connection_id": {
+              "type": "string",
+              "description": "The id of the connection.",
+              "minLength": 1
+            },
+            "plugin": {
+              "type": "string",
+              "description": "The id of the plugin.",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "object",
+              "description": "The reference of a resource, as a node of an answer or a resource tool gives it.",
+              "properties": {
+                "address": {
+                  "type": "object",
+                  "description": "What identifies the resource.",
+                  "properties": {
+                    "authority": {
+                      "type": "string",
+                      "description": "The authority.",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The identifier of the resource.",
+                      "minLength": 1
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "The provider.",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "array",
+                      "description": "The identity dimensions of the type, each once. Empty when it has none.",
+                      "items": {
+                        "type": "object",
+                        "description": "One identity dimension of the resource.",
+                        "properties": {
+                          "dimension": {
+                            "type": "string",
+                            "description": "The name of the dimension.",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "description": "Its value."
+                          }
+                        },
+                        "required": [
+                          "dimension",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The resource type.",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "authority",
+                    "type",
+                    "scope",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "incarnation": {
+                  "type": "string",
+                  "description": "The incarnation of the object. When given, it must be the recorded one."
+                }
+              },
+              "required": [
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "plugin",
+            "connection_id",
+            "reference"
+          ],
+          "additionalProperties": false
+        },
+        "hops": {
+          "type": "integer",
+          "description": "The most relationships the chain crosses, at most 6. 6 when omitted."
+        },
+        "relationships": {
+          "type": "array",
+          "description": "Follow only these relationships, by name, at most 64 of them. Omit to follow every one.",
+          "items": {
+            "type": "string",
+            "description": "A relationship."
+          }
+        },
+        "to": {
+          "type": "object",
+          "description": "The resource the chain ends at, in the same connection.",
+          "properties": {
+            "connection_id": {
+              "type": "string",
+              "description": "The id of the connection.",
+              "minLength": 1
+            },
+            "plugin": {
+              "type": "string",
+              "description": "The id of the plugin.",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "object",
+              "description": "The reference of a resource, as a node of an answer or a resource tool gives it.",
+              "properties": {
+                "address": {
+                  "type": "object",
+                  "description": "What identifies the resource.",
+                  "properties": {
+                    "authority": {
+                      "type": "string",
+                      "description": "The authority.",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The identifier of the resource.",
+                      "minLength": 1
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "The provider.",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "array",
+                      "description": "The identity dimensions of the type, each once. Empty when it has none.",
+                      "items": {
+                        "type": "object",
+                        "description": "One identity dimension of the resource.",
+                        "properties": {
+                          "dimension": {
+                            "type": "string",
+                            "description": "The name of the dimension.",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "description": "Its value."
+                          }
+                        },
+                        "required": [
+                          "dimension",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The resource type.",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "authority",
+                    "type",
+                    "scope",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "incarnation": {
+                  "type": "string",
+                  "description": "The incarnation of the object. When given, it must be the recorded one."
+                }
+              },
+              "required": [
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "plugin",
+            "connection_id",
+            "reference"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "id": "omniview/graph.explain.v1",
+    "mcp_name": "omniview_graph_explain",
+    "label": "Explain how two resources are related",
+    "description": "Say why two resources of one connection are related, or why they are not: the chain of relationships that joins them, either way. The reason says whether nothing joins them, whether the history cannot say, or whether one of them is out of reach.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "object",
+          "description": "One of the two resources.",
+          "properties": {
+            "connection_id": {
+              "type": "string",
+              "description": "The id of the connection.",
+              "minLength": 1
+            },
+            "plugin": {
+              "type": "string",
+              "description": "The id of the plugin.",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "object",
+              "description": "The reference of a resource, as a node of an answer or a resource tool gives it.",
+              "properties": {
+                "address": {
+                  "type": "object",
+                  "description": "What identifies the resource.",
+                  "properties": {
+                    "authority": {
+                      "type": "string",
+                      "description": "The authority.",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The identifier of the resource.",
+                      "minLength": 1
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "The provider.",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "array",
+                      "description": "The identity dimensions of the type, each once. Empty when it has none.",
+                      "items": {
+                        "type": "object",
+                        "description": "One identity dimension of the resource.",
+                        "properties": {
+                          "dimension": {
+                            "type": "string",
+                            "description": "The name of the dimension.",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "description": "Its value."
+                          }
+                        },
+                        "required": [
+                          "dimension",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The resource type.",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "authority",
+                    "type",
+                    "scope",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "incarnation": {
+                  "type": "string",
+                  "description": "The incarnation of the object. When given, it must be the recorded one."
+                }
+              },
+              "required": [
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "plugin",
+            "connection_id",
+            "reference"
+          ],
+          "additionalProperties": false
+        },
+        "at": {
+          "type": "string",
+          "description": "The instant to read. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "b": {
+          "type": "object",
+          "description": "The other, in the same connection.",
+          "properties": {
+            "connection_id": {
+              "type": "string",
+              "description": "The id of the connection.",
+              "minLength": 1
+            },
+            "plugin": {
+              "type": "string",
+              "description": "The id of the plugin.",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "object",
+              "description": "The reference of a resource, as a node of an answer or a resource tool gives it.",
+              "properties": {
+                "address": {
+                  "type": "object",
+                  "description": "What identifies the resource.",
+                  "properties": {
+                    "authority": {
+                      "type": "string",
+                      "description": "The authority.",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The identifier of the resource.",
+                      "minLength": 1
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "The provider.",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "array",
+                      "description": "The identity dimensions of the type, each once. Empty when it has none.",
+                      "items": {
+                        "type": "object",
+                        "description": "One identity dimension of the resource.",
+                        "properties": {
+                          "dimension": {
+                            "type": "string",
+                            "description": "The name of the dimension.",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "description": "Its value."
+                          }
+                        },
+                        "required": [
+                          "dimension",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The resource type.",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "authority",
+                    "type",
+                    "scope",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "incarnation": {
+                  "type": "string",
+                  "description": "The incarnation of the object. When given, it must be the recorded one."
+                }
+              },
+              "required": [
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "plugin",
+            "connection_id",
+            "reference"
+          ],
+          "additionalProperties": false
+        },
+        "hops": {
+          "type": "integer",
+          "description": "The most relationships the chain crosses, at most 6. 1 when omitted, which asks whether they are related directly."
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "id": "omniview/graph.diff.v1",
+    "mcp_name": "omniview_graph_diff",
+    "label": "Compare a resource's surroundings at two instants",
+    "description": "Compare what was related to one resource at two instants: what appeared, went away or changed. It reports the net difference. A resource or a relationship that came and went between the two is not in it.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "depth": {
+          "type": "integer",
+          "description": "How many steps to follow relationships in each direction, at most 5. 1 when omitted, 0 for the resource alone."
+        },
+        "from": {
+          "type": "string",
+          "description": "The earlier instant. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "relationships": {
+          "type": "array",
+          "description": "Follow only these relationships, by name, at most 64 of them. Omit to follow every one.",
+          "items": {
+            "type": "string",
+            "description": "A relationship."
+          }
+        },
+        "target": {
+          "type": "object",
+          "description": "The resource to compare around.",
+          "properties": {
+            "connection_id": {
+              "type": "string",
+              "description": "The id of the connection.",
+              "minLength": 1
+            },
+            "plugin": {
+              "type": "string",
+              "description": "The id of the plugin.",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "object",
+              "description": "The reference of a resource, as a node of an answer or a resource tool gives it.",
+              "properties": {
+                "address": {
+                  "type": "object",
+                  "description": "What identifies the resource.",
+                  "properties": {
+                    "authority": {
+                      "type": "string",
+                      "description": "The authority.",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The identifier of the resource.",
+                      "minLength": 1
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "The provider.",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "array",
+                      "description": "The identity dimensions of the type, each once. Empty when it has none.",
+                      "items": {
+                        "type": "object",
+                        "description": "One identity dimension of the resource.",
+                        "properties": {
+                          "dimension": {
+                            "type": "string",
+                            "description": "The name of the dimension.",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "description": "Its value."
+                          }
+                        },
+                        "required": [
+                          "dimension",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The resource type.",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "authority",
+                    "type",
+                    "scope",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "incarnation": {
+                  "type": "string",
+                  "description": "The incarnation of the object. When given, it must be the recorded one."
+                }
+              },
+              "required": [
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "plugin",
+            "connection_id",
+            "reference"
+          ],
+          "additionalProperties": false
+        },
+        "to": {
+          "type": "string",
+          "description": "The later instant. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        }
+      },
+      "required": [
+        "target",
+        "from"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "id": "omniview/graph.history.v1",
+    "mcp_name": "omniview_graph_history",
+    "label": "Read the history of a resource",
+    "description": "Read the recorded versions of one resource, newest first, with the labels each version held. A version says when it began and, when it ended, when and why. Pass the cursor of an answer to read the older versions.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "string",
+          "description": "The cursor of an earlier answer of this tool, for its next page. The same arguments must come with it. It works in this session and in no other."
+        },
+        "from": {
+          "type": "string",
+          "description": "The start of the window. Omit for the start of the history. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "The most entries in one answer, at most 1000. When an answer says it left entries out, ask again with a smaller limit."
+        },
+        "target": {
+          "type": "object",
+          "description": "The resource to read the history of.",
+          "properties": {
+            "connection_id": {
+              "type": "string",
+              "description": "The id of the connection.",
+              "minLength": 1
+            },
+            "plugin": {
+              "type": "string",
+              "description": "The id of the plugin.",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "object",
+              "description": "The reference of a resource, as a node of an answer or a resource tool gives it.",
+              "properties": {
+                "address": {
+                  "type": "object",
+                  "description": "What identifies the resource.",
+                  "properties": {
+                    "authority": {
+                      "type": "string",
+                      "description": "The authority.",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The identifier of the resource.",
+                      "minLength": 1
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "The provider.",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "array",
+                      "description": "The identity dimensions of the type, each once. Empty when it has none.",
+                      "items": {
+                        "type": "object",
+                        "description": "One identity dimension of the resource.",
+                        "properties": {
+                          "dimension": {
+                            "type": "string",
+                            "description": "The name of the dimension.",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "description": "Its value."
+                          }
+                        },
+                        "required": [
+                          "dimension",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The resource type.",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "authority",
+                    "type",
+                    "scope",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "incarnation": {
+                  "type": "string",
+                  "description": "The incarnation of the object. When given, it must be the recorded one."
+                }
+              },
+              "required": [
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "plugin",
+            "connection_id",
+            "reference"
+          ],
+          "additionalProperties": false
+        },
+        "to": {
+          "type": "string",
+          "description": "The end of the window, not included. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "id": "omniview/graph.find.v1",
+    "mcp_name": "omniview_graph_find",
+    "label": "Find resources",
+    "description": "Find resources by type, name prefix, exact name, label or key in the connections you name, as recorded at an instant. Name a type, or at least one of labels, a name or a key. Pass the cursor of an answer to read the next page.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "description": "The instant to read. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "connections": {
+          "type": "array",
+          "description": "The connections to look in, at least one. The first is the one the call is about: a session that may not read it is refused. A later one that the session may not read is left out, and the answer says so.",
+          "items": {
+            "type": "object",
+            "description": "A connection of a plugin.",
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "description": "The id of the connection.",
+                "minLength": 1
+              },
+              "plugin": {
+                "type": "string",
+                "description": "The id of the plugin.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "plugin",
+              "connection_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "cursor": {
+          "type": "string",
+          "description": "The cursor of an earlier answer of this tool, for its next page. The same arguments must come with it. It works in this session and in no other."
+        },
+        "include_removed": {
+          "type": "boolean",
+          "description": "Also find the resources that were removed before the instant, each as its last state."
+        },
+        "key": {
+          "type": "object",
+          "description": "Resources that hold this key, or that refer to its value under the relationship.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "description": "The kind of the key, such as the catalog of a plugin declares it.",
+              "minLength": 1
+            },
+            "relationship": {
+              "type": "string",
+              "description": "The relationship under which a resource refers to the value. Omit for the resources that hold it."
+            },
+            "value": {
+              "type": "string",
+              "description": "The value of the key.",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "labels": {
+          "type": "array",
+          "description": "Resources that carry every one of these labels with the value given.",
+          "items": {
+            "type": "object",
+            "description": "A label.",
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "The key of the label.",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string",
+                "description": "Its value."
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "description": "The most entries in one answer, at most 250. When an answer says it left entries out, ask again with a smaller limit."
+        },
+        "name": {
+          "type": "string",
+          "description": "The exact name of a resource.",
+          "minLength": 1
+        },
+        "prefix": {
+          "type": "string",
+          "description": "What the name of a resource begins with, byte for byte."
+        },
+        "scope": {
+          "type": "array",
+          "description": "The identity dimensions that the resources are in, each once. Omit for every scope of the type that the session may read.",
+          "items": {
+            "type": "object",
+            "description": "One identity dimension.",
+            "properties": {
+              "dimension": {
+                "type": "string",
+                "description": "The name of the dimension.",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string",
+                "description": "Its value."
+              }
+            },
+            "required": [
+              "dimension",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "type": {
+          "type": "string",
+          "description": "The resource type, as a node or the catalog tool names it.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "connections"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "id": "omniview/graph.catalog.v1",
+    "mcp_name": "omniview_graph_catalog",
+    "label": "List what is recorded",
+    "description": "List the resource types, relationships and label keys recorded for the connections you may read, with how many of each. Use it to learn the names that the other graph tools take.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "connections": {
+          "type": "array",
+          "description": "The connections to list. Omit for every connection the session may read. The first is the one the call is about: a session that may not read it is refused. A later one that the session may not read is left out, and the answer says so.",
+          "items": {
+            "type": "object",
+            "description": "A connection of a plugin.",
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "description": "The id of the connection.",
+                "minLength": 1
+              },
+              "plugin": {
+                "type": "string",
+                "description": "The id of the plugin.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "plugin",
+              "connection_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "id": "omniview/graph.coverage.v1",
+    "mcp_name": "omniview_graph_coverage",
+    "label": "Read how far the history can be trusted",
+    "description": "Say how far the recorded history of some connections can be trusted: since when each population was observed, and when it was not. An answer that lacks what you expect may be empty because nobody was looking.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "connections": {
+          "type": "array",
+          "description": "The connections to read, at least one. The first is the one the call is about: a session that may not read it is refused. A later one that the session may not read is left out, and the answer says so.",
+          "items": {
+            "type": "object",
+            "description": "A connection of a plugin.",
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "description": "The id of the connection.",
+                "minLength": 1
+              },
+              "plugin": {
+                "type": "string",
+                "description": "The id of the plugin.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "plugin",
+              "connection_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "from": {
+          "type": "string",
+          "description": "The start of the window to look for gaps in. Omit for the start of the history. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "to": {
+          "type": "string",
+          "description": "The end of the window. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "types": {
+          "type": "array",
+          "description": "Ask about these resource types, in every scope. Omit to find what is observed.",
+          "items": {
+            "type": "string",
+            "description": "A resource type.",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "connections"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "id": "omniview/graph.action_runs.v1",
+    "mcp_name": "omniview_graph_action_runs",
+    "label": "List the action runs of a resource",
+    "description": "List the recorded action runs that touched one resource incarnation, newest first, without who ran them or with what. The reference must name the incarnation. Pass the cursor of an answer to read the older runs.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "string",
+          "description": "The cursor of an earlier answer of this tool, for its next page. The same arguments must come with it. It works in this session and in no other."
+        },
+        "from": {
+          "type": "string",
+          "description": "The earliest time a run finished. Omit for the start of the history. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "The most entries in one answer, at most 200. When an answer says it left entries out, ask again with a smaller limit."
+        },
+        "target": {
+          "type": "object",
+          "description": "The resource, with the incarnation in its reference.",
+          "properties": {
+            "connection_id": {
+              "type": "string",
+              "description": "The id of the connection.",
+              "minLength": 1
+            },
+            "plugin": {
+              "type": "string",
+              "description": "The id of the plugin.",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "object",
+              "description": "The reference of a resource, as a node of an answer or a resource tool gives it.",
+              "properties": {
+                "address": {
+                  "type": "object",
+                  "description": "What identifies the resource.",
+                  "properties": {
+                    "authority": {
+                      "type": "string",
+                      "description": "The authority.",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The identifier of the resource.",
+                      "minLength": 1
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "The provider.",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "array",
+                      "description": "The identity dimensions of the type, each once. Empty when it has none.",
+                      "items": {
+                        "type": "object",
+                        "description": "One identity dimension of the resource.",
+                        "properties": {
+                          "dimension": {
+                            "type": "string",
+                            "description": "The name of the dimension.",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "description": "Its value."
+                          }
+                        },
+                        "required": [
+                          "dimension",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The resource type.",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "authority",
+                    "type",
+                    "scope",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "incarnation": {
+                  "type": "string",
+                  "description": "The incarnation of the object. When given, it must be the recorded one."
+                }
+              },
+              "required": [
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "plugin",
+            "connection_id",
+            "reference"
+          ],
+          "additionalProperties": false
+        },
+        "to": {
+          "type": "string",
+          "description": "The end of the window, not included. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

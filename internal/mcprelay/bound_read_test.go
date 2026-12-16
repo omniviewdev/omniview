@@ -88,7 +88,7 @@ func TestBoundReadIsNotTheAgentsAuthority(t *testing.T) {
 	bound, _, err := a.BindRead(ctx, PromptsGet, "x", "plugin", nil)
 	require.NoError(t, err)
 	for _, operation := range []string{"resource.ListConnections", "resource.GetConnection", "resource.StartConnection",
-		"resource.Get", "resource.Mutate", "tools.call", "graph.related", string(PromptsGet), string(ResourcesRead)} {
+		"resource.Get", "resource.Mutate", "tools.call", "graphquery.Neighbourhood", string(PromptsGet), string(ResourcesRead)} {
 		_, err = boundary.Admit(bound, operation, target)
 		require.Error(t, err, "the boundary admits nothing for a read: %s", operation)
 	}

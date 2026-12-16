@@ -40,7 +40,6 @@ type ResourceReaders struct {
 	Logs    ResourceLogsReader
 	LogsV2  ResourceLogsV2Reader
 	Metrics ResourceMetricsReader
-	Graph   ResourceGraphReader
 	Facts   ResourceFactsReader
 }
 

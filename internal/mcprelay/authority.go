@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"reflect"
+	"slices"
 	"sync"
 
 	"github.com/google/uuid"
@@ -36,7 +37,6 @@ type authorityCall struct {
 	incarnation             string
 	bound, dispatched       bool
 	confirm, approved       bool
-	graphRootAdmitted       bool
 	config                  Config
 	delegation              *invocation.Delegation
 	sessionLifetime         context.Context
@@ -199,19 +199,6 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 
 func retiredLifetime(lifetime context.Context) bool {
 	return lifetime != nil && lifetime.Err() != nil
-}
-
-// relatedReach is what the related read of the call may name: the types of the lane the call was bound through, which a resolved call of a group has resolved to, and none for a call that
-// has no lane.
-func (c *authorityCall) relatedReach() relatedReach {
-	binding := c.tool.Resource
-	if c.resolved != nil {
-		binding = c.resolved.Resource
-	}
-	if binding == nil {
-		return relatedReach{types: nil}
-	}
-	return relatedReach{types: binding.Types}
 }
 
 func (c *authorityCall) watchGeneration(lifetime context.Context) {
@@ -505,25 +492,16 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 	if c.dispatched && actions.DelegatedResourceAllowed(c.delegation, operation, target) {
 		return nil
 	}
-	// Health reads the bound object before assessing it; the Get stays exact.
-	if !c.dispatched || (operation != c.operation && (c.operation != opGetHealth || operation != opGet)) {
+	// A tool of a family that reads through a service of the host asks the boundary to admit the operations its family names: for no connection, which the service expands to the ones its
+	// session may read, or for a connection the settings let the session read. The service computes the reach of each call and admits each resource it returns again.
+	if c.dispatched && slices.Contains(c.tool.nativeOperations, operation) {
+		if (target.Provider == "" && target.Connection == "") || (target.Provider != "" && target.Connection != "" && a.connectionReadableLocked(target.Provider, target.Connection)) {
+			return nil
+		}
 		return errAuthority
 	}
-	// Graph output admission re-admits each cited node under the bound operation.
-	// Policy is per tool and connection, so a citation or a population is admitted
-	// only for what the lane's get tool of its type would read: see relatedReach.
-	if c.operation == opGraphRelated && operation == opGraphRelated {
-		// The first admission is the bound root reference; only later citations relax.
-		if !c.graphRootAdmitted {
-			if !reflect.DeepEqual(target, c.target) {
-				return errAuthority
-			}
-			c.graphRootAdmitted = true
-			return nil
-		}
-		if target.Provider == c.target.Provider && target.Connection == c.target.Connection && target.Action == "" && c.relatedReach().admits(target) {
-			return nil
-		}
+	// Health reads the bound object before assessing it; the Get stays exact.
+	if !c.dispatched || (operation != c.operation && (c.operation != opGetHealth || operation != opGet)) {
 		return errAuthority
 	}
 	// The native boundary alone derives query-scope after validating an exact

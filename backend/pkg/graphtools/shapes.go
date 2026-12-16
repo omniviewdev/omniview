@@ -1,0 +1,278 @@
+package graphtools
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+)
+
+// The shapes of what an agent reads. Each is copied from the hub's, field by field, so that nothing the hub gains reaches an agent until it is named here.
+
+// scopeEntry is one identity dimension of a resource, as a reference holds it.
+type scopeEntry struct {
+	Dimension string `json:"dimension"`
+	Value     string `json:"value"`
+}
+
+// address is what identifies a resource, as the resource tools take it.
+type address struct {
+	Provider  string       `json:"provider"`
+	Authority string       `json:"authority"`
+	Type      string       `json:"type"`
+	Scope     []scopeEntry `json:"scope"`
+	ID        string       `json:"id"`
+}
+
+// reference is the reference of a resource, exactly as the resource tools of the relay take it: an agent passes it straight to a get or an action.
+type reference struct {
+	Address     address `json:"address"`
+	Incarnation string  `json:"incarnation,omitempty"`
+}
+
+// resource is a resource of an answer: where it is, what it is and the reference to act on it.
+type resource struct {
+	Plugin       string    `json:"plugin"`
+	ConnectionID string    `json:"connection_id"`
+	Type         string    `json:"type"`
+	Name         string    `json:"name"`
+	Reference    reference `json:"reference"`
+}
+
+// node is a resource of a graph: how far it is from the one that was asked about, and whether it exists now.
+type node struct {
+	resource
+	// Depth is the distance from the first node: negative for what the walk reached against the way relationships read, positive for the way they read.
+	Depth int `json:"depth"`
+	// State says whether the resource exists now: live, historical (its name holds another object now) or removed.
+	State string `json:"state"`
+	// Unresolved says that nothing is recorded of the resource at the instant, and that it is here because a relationship names it.
+	Unresolved bool `json:"unresolved,omitempty"`
+}
+
+// edge is a relationship between two nodes of a graph, which it names by their position in the list of nodes. It reads from the first to the second in the sense of its relationship.
+type edge struct {
+	From         int    `json:"from"`
+	To           int    `json:"to"`
+	Relationship string `json:"relationship"`
+	Label        string `json:"label,omitempty"`
+	Sense        string `json:"sense"`
+	Origin       string `json:"origin"`
+}
+
+// unobserved is the resources of one type in one scope of one connection that nothing observes.
+type unobserved struct {
+	ConnectionID string `json:"connection_id"`
+	Type         string `json:"type"`
+	Scope        string `json:"scope,omitempty"`
+}
+
+// skipped is a connection that a read did not read, and why.
+type skipped struct {
+	Plugin       string `json:"plugin"`
+	ConnectionID string `json:"connection_id"`
+	Reason       string `json:"reason"`
+}
+
+// unread is a type that can hold a relationship into the resource and is not read, and why.
+type unread struct {
+	ConnectionID string `json:"connection_id"`
+	Type         string `json:"type"`
+	Reason       string `json:"reason"`
+}
+
+// coverage tells how far to trust an answer: an answer that lacks what an agent expects can be empty because nothing was there, or because nobody was looking.
+type coverage struct {
+	Partial            bool         `json:"partial"`
+	Unobserved         []unobserved `json:"unobserved,omitempty"`
+	UnobservedTotal    int          `json:"unobserved_total,omitempty"`
+	HistoryStart       string       `json:"history_start,omitempty"`
+	BeforeHistoryStart bool         `json:"before_history_start,omitempty"`
+	Skipped            []skipped    `json:"skipped,omitempty"`
+	Unread             []unread     `json:"unread,omitempty"`
+}
+
+// truncation says whether a bound of the read cut the answer, and which.
+type truncation struct {
+	Truncated bool     `json:"truncated"`
+	Causes    []string `json:"causes"`
+}
+
+// page is what every answer that says how far to trust it carries.
+type page struct {
+	Coverage   coverage   `json:"coverage"`
+	Truncation truncation `json:"truncation"`
+	Settled    string     `json:"settled,omitempty"`
+	Cursor     string     `json:"cursor,omitempty"`
+}
+
+// The lists of an answer that can be cut, by the name an answer gives them when it says what it left out.
+const (
+	listNodes         = "nodes"
+	listEdges         = "edges"
+	listVersions      = "versions"
+	listMatches       = "matches"
+	listTypes         = "types"
+	listRelationships = "relationships"
+	listLabelKeys     = "label_keys"
+	listPopulations   = "populations"
+	listRuns          = "runs"
+)
+
+// The names of the arguments that more than one tool takes.
+const (
+	argTarget        = "target"
+	argFrom          = "from"
+	argLimit         = "limit"
+	argCursor        = "cursor"
+	argConnections   = "connections"
+	argRelationships = "relationships"
+	argValue         = "value"
+)
+
+// omitted says what an answer left out of its lists to fit the reply, by the name of the list: how many entries it left out of each. For an answer that has a cursor to withhold it also has a note,
+// which says what to do. An answer that left nothing out has none.
+type omitted map[string]any
+
+// omission counts what is left out of each list, and names no list that lost nothing.
+func omission(note string, counts map[string]int) omitted {
+	left := make(omitted, len(counts)+1)
+	for list, count := range counts {
+		if count > 0 {
+			left[list] = count
+		}
+	}
+	if note != "" {
+		left["note"] = note
+	}
+	return left
+}
+
+// mapper makes what the hub answers safe for an agent to read. It is one for a call: it remembers which strings it has already checked, which are most of them, since a plugin, a connection, a
+// type and the dimensions of a scope repeat in every resource of an answer.
+type mapper struct {
+	plain map[string]bool
+}
+
+func newMapper() *mapper { return &mapper{plain: make(map[string]bool)} }
+
+// text makes a string of the graph safe to read: its credentials are removed and what would be taken for an instruction or for a tag of the envelope of data is defused. It is for what is shown and
+// not acted on.
+func (m *mapper) text(s string) string {
+	if s == "" {
+		return ""
+	}
+	return agentout.Plain(agentout.Redact(s))
+}
+
+// reads says whether a string is one that is shown as it is: nothing in it would be removed or defused. What names a resource is shown so or not at all, since an altered one names another.
+func (m *mapper) reads(s string) bool {
+	if s == "" {
+		return true
+	}
+	if known, checked := m.plain[s]; checked {
+		return known
+	}
+	known := agentout.Redact(s) == s && agentout.Plain(s) == s
+	m.plain[s] = known
+	return known
+}
+
+// resource names a resource as the resource tools do, and says false for one that is not shown: a stub, which has no reference, and a resource whose plugin, connection, type, scope, identifier or
+// incarnation is not one that reads as it is.
+func (m *mapper) resource(r graphquery.Resource) (resource, bool) {
+	var none resource
+	if r.Reference == nil || !m.reads(r.PluginID) || !m.reads(r.Route.Connection) {
+		return none, false
+	}
+	a := r.Reference.Address
+	if !m.reads(a.Provider) || !m.reads(a.Authority) || !m.reads(a.Type) || !m.reads(a.ID) {
+		return none, false
+	}
+	scope := make([]scopeEntry, len(a.Scope))
+	for i, entry := range a.Scope {
+		if !m.reads(entry.Dimension) || !m.reads(entry.Value) {
+			return none, false
+		}
+		scope[i] = scopeEntry{Dimension: entry.Dimension, Value: entry.Value}
+	}
+	incarnation := ""
+	if r.Reference.Incarnation != nil {
+		incarnation = *r.Reference.Incarnation
+	}
+	if !m.reads(incarnation) {
+		return none, false
+	}
+	return resource{
+		Plugin: r.PluginID, ConnectionID: r.Route.Connection, Type: a.Type, Name: a.ID,
+		Reference: reference{Address: address{Provider: a.Provider, Authority: a.Authority, Type: a.Type, Scope: scope, ID: a.ID}, Incarnation: incarnation},
+	}, true
+}
+
+// graph names the nodes of an answer and the edges between them. A node that is not shown is left out with the edges that reach it, and the positions of the others are made again. It says false
+// when the first node, the one that was asked about, is not shown.
+func (m *mapper) graph(nodes []graphquery.Node, edges []graphquery.Edge) ([]node, []edge, bool) {
+	position := make([]int, len(nodes))
+	shown := make([]node, 0, len(nodes))
+	for i := range nodes {
+		named, ok := m.resource(nodes[i].Resource)
+		if !ok {
+			position[i] = -1
+			continue
+		}
+		position[i] = len(shown)
+		shown = append(shown, node{resource: named, Depth: nodes[i].Depth, State: string(nodes[i].State), Unresolved: nodes[i].Unresolved})
+	}
+	if len(nodes) > 0 && position[0] < 0 {
+		return nil, nil, false
+	}
+	links := make([]edge, 0, len(edges))
+	for i := range edges {
+		from, to := position[edges[i].Source], position[edges[i].Target]
+		if from < 0 || to < 0 {
+			continue
+		}
+		links = append(links, edge{
+			From: from, To: to, Relationship: m.text(edges[i].Type), Label: m.text(edges[i].Label), Sense: string(edges[i].Sense), Origin: string(edges[i].Origin),
+		})
+	}
+	return shown, links, true
+}
+
+// page says how far to trust an answer, and what bound cut it.
+func (m *mapper) page(p graphquery.Page) page {
+	c := p.Coverage
+	covered := coverage{
+		Partial: c.Partial, Unobserved: nil, UnobservedTotal: c.UnobservedTotal, HistoryStart: rfc3339(c.HistoryStart), BeforeHistoryStart: c.BeforeHistoryStart, Skipped: m.skipped(c.Skipped), Unread: nil,
+	}
+	for _, left := range c.Unobserved {
+		covered.Unobserved = append(covered.Unobserved, unobserved{ConnectionID: m.text(left.Connection), Type: m.text(left.Type), Scope: m.text(left.Scope)})
+	}
+	for _, u := range c.Unread {
+		covered.Unread = append(covered.Unread, unread{ConnectionID: m.text(u.Connection), Type: m.text(u.Type), Reason: string(u.Reason)})
+	}
+	causes := make([]string, len(p.Truncation.Causes))
+	for i, cause := range p.Truncation.Causes {
+		causes[i] = string(cause)
+	}
+	return page{Coverage: covered, Truncation: truncation{Truncated: p.Truncation.Truncated, Causes: causes}, Settled: rfc3339(p.Settled), Cursor: p.Next}
+}
+
+// skipped names the connections that a read did not read.
+func (m *mapper) skipped(left []graphquery.Skipped) []skipped {
+	var told []skipped
+	for _, s := range left {
+		told = append(told, skipped{Plugin: m.text(s.Plugin), ConnectionID: m.text(s.Connection), Reason: string(s.Reason)})
+	}
+	return told
+}
+
+// rfc3339 writes an instant of the hub, microseconds since the epoch, as an RFC 3339 time in UTC, and nothing for an instant that is not set.
+func rfc3339(instant graphquery.Instant) string {
+	micros, err := strconv.ParseInt(string(instant), 10, 64)
+	if err != nil || micros <= 0 {
+		return ""
+	}
+	return time.UnixMicro(micros).UTC().Format(time.RFC3339Nano)
+}

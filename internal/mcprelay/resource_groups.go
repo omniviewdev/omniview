@@ -71,7 +71,6 @@ func resourceGroupOperations() []resourceGroupOperation {
 		{name: "scope_values", group: "discover", operation: "resource.ScopeValues", readOnly: true, routeLane: true},
 		{name: "events", group: "telemetry", operation: opGetResourceEvents, readOnly: true, routeLane: true},
 		{name: "health", group: "telemetry", operation: opGetHealth, readOnly: true, routeLane: true},
-		{name: "related", group: "read", operation: opGraphRelated, readOnly: true, routeLane: true},
 		{name: "metrics", group: "telemetry", operation: opMetricQuery, readOnly: true},
 		{name: "logs", group: "telemetry", operation: "logs.CreateSession", readOnly: true},
 	}
@@ -354,7 +353,7 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	}
 	route := ResourceRoute{PluginID: t.PluginID, PluginName: t.PluginName, Route: resourcev2.AccessRoute{Connection: connection.ID}}
 	catalog, err := buildResourceCatalog(ctx, r.connections, []ResourceRoute{route},
-		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph, Facts: r.facts}, selection)
+		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Facts: r.facts}, selection)
 	if err != nil {
 		return nil, err
 	}

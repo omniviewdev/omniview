@@ -40,6 +40,14 @@ type PluginGated interface {
 	SetPluginGate(allowed func(pluginID string) bool)
 }
 
+// NativeReader is a family whose handlers read through a service of the host as the session of the call, and so ask the host's boundary to admit that service's operations for it. It names them. The relay's
+// authority admits those operations, and no other, for a call of one of the family's tools: for no connection, or for a connection that the relay's settings let the session read. What the session reads of it is the
+// service's to decide, from its own rules, for every call; the authority is asked again for each resource the service returns. A family that reads through no service has no need of it.
+type NativeReader interface {
+	// Operations are the operations the family's handlers ask the boundary to admit, as the services of the host name them.
+	Operations() []string
+}
+
 // SessionEnder is a family that keeps something for the session of an agent from one of its calls to the next: a cursor, a follow, a wait. The relay tells it, once, when a session ends, however it
 // ends: its transport closes, the listener closes it, or the relay's credential is retired or its switch, token or port changes. session is what the principals of the session's calls name as their
 // session ([invocation.Principal.Session]), which is also the holder of what the session keeps in the graph's hub ([invocation.Principal.Holder]). The call comes from a goroutine of its own after the
@@ -100,6 +108,10 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 	var catalog []ToolInfo
 	calls := map[string]hostCall{}
 	for _, family := range families {
+		var native []string
+		if reader, reads := family.(NativeReader); reads {
+			native = slices.Clone(reader.Operations())
+		}
 		// A copy: the family's slice is its own, and the relay may sort in two goroutines at once.
 		declared := slices.Clone(family.Tools())
 		sort.SliceStable(declared, func(i, j int) bool { return declared[i].ID < declared[j].ID })
@@ -109,6 +121,7 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 			}
 			info := toolInfo(family.ID(), family.Name(), tool.Descriptor, hostTool)
 			info.Host = true
+			info.nativeOperations = native
 			if info.Status == StatusOK {
 				if call, ok := compileHostCall(tool, info.descriptorDigest); ok {
 					calls[info.MCPName] = call
