@@ -72,6 +72,11 @@ type Info struct {
 	// Available is true. An implementation built against a seam that had no level leaves it empty, which the host takes for
 	// a history that does not say.
 	Promptness Promptness `json:"promptness,omitempty"`
+	// EdgeAttributes is true when the implementation holds the attributes of an edge as the seam describes them: part of what an edge is, returned by the reads that return links, slim in the reads that tell changes,
+	// closed in the shape of what they hold, counted against the cap of an environment, and details of the holder that [Maintenance.Redact] removes (see [Edge.Attributes]). It is set whenever Available is true and the
+	// implementation holds them. An implementation built against a seam that had no attributes of an edge leaves it false, which the host takes for a history that does not say: it sends none to it and tells none of what
+	// it returns, because a history that does not hold them would take two edges that differ in them for one and return none of them.
+	EdgeAttributes bool `json:"edgeAttributes,omitempty"`
 }
 
 // Horizon is the history start of one environment: the earliest instant the history answers for it. Nothing before it

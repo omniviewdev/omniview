@@ -11,7 +11,8 @@ import (
 )
 
 // The history can restrict a feed to populations, but not to individual members. Bound both
-// refill and look-ahead. Only a split batch needs one extra read to get a prefix cursor.
+// refill and look-ahead. A split batch needs one extra cursor read for runs, or at most
+// eight for typed changes (see [changeScope.changePrefix]).
 const maxFeedReads = 8
 
 func emptyWindow(from, to graphhistory.Instant) bool {

@@ -396,6 +396,18 @@ func TestAgentCoverageWithholdsEncodedCredentialScopes(t *testing.T) {
 	}
 }
 
+func TestAgentGraphsNeverIncludeTheFactsOfAnEdge(t *testing.T) {
+	_, links, ok := newMapper().graph([]graphquery.Node{{
+		Resource: graphquery.Resource{PluginID: "acme", Subject: resourcev2.Subject{Reference: new(podArg("web-0").Reference)}},
+	}}, []graphquery.Edge{{Type: "uses", Attributes: json.RawMessage(`{"private":"classified"}`)}})
+	require.True(t, ok)
+	require.Len(t, links, 1)
+	encoded, err := json.Marshal(links)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "attributes")
+	require.NotContains(t, string(encoded), "classified")
+}
+
 func TestAgentEdgeLabelsCannotReassembleCredentials(t *testing.T) {
 	split := credentialName[:7] + "\u202e" + credentialName[7:]
 	_, links, ok := newMapper().graph([]graphquery.Node{{Resource: graphquery.Resource{

@@ -14,6 +14,37 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+func TestWideReachKeepsReaderPriorityAndNeverRestoresNarrowedTypes(t *testing.T) {
+	kinds := typesOf(100)
+	first := accesstest.Observing("p1", "a", "env-1", kinds...)
+	first.Observed[0], first.Observed[99] = first.Observed[99], first.Observed[0]
+	second := accesstest.Observing("p1", "b", "env-1", kinds...)
+	all, err := access.New(accesstest.NewSources(first, second)).Reach(t.Context(), window(), nil)
+	require.NoError(t, err)
+	require.Equal(t, kinds[99], all.Allow()[0].Type)
+
+	wide := all.Narrow(func(k access.Key, typ, _ string) bool {
+		return typ != kinds[1] && (typ != kinds[0] || k.Connection == "b")
+	})
+	small := wide.Narrow(func(_ access.Key, typ, _ string) bool { return typ == kinds[0] })
+	ref := graphhistory.Ref{Environment: "env-1", Type: kinds[0], Name: "item"}
+	for _, reach := range []access.Reach{wide, small} {
+		at, found := reach.Locate(ref)
+		require.True(t, found)
+		require.Equal(t, "b", at.Route.Connection)
+		require.Equal(t, "authority-of-b", at.Reference.Address.Authority)
+		back, why := reach.Ref(at.PluginID, at.Route, at.Reference)
+		require.Equal(t, access.Reads, why)
+		require.Equal(t, ref, back)
+		require.False(t, reach.Observes(first.Key, kinds[0]))
+		_, found = reach.Locate(graphhistory.Ref{Environment: "env-1", Type: kinds[1], Name: "item"})
+		require.False(t, found)
+	}
+	original, found := all.Locate(ref)
+	require.True(t, found)
+	require.Equal(t, "a", original.Route.Connection)
+}
+
 func TestReachNarrowIntersectsReadersAndPopulations(t *testing.T) {
 	all, err := access.New(estate()).Reach(t.Context(), window(), nil)
 	require.NoError(t, err)

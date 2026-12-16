@@ -779,6 +779,11 @@ export type GraphEdge = {
   readonly via?: GraphVia;
   /** True on an edge that a rule of holders made between two resources that disagree on another exclusive key: neither is hidden. Left out of every other edge. */
   readonly conflict?: boolean;
+  /**
+   * The facts of the edge, as they were recorded with it: at most 8 facts in at most 512 bytes, such as the path a resource is mounted at. Two edges between the same resources that differ in them alone are two edges, and a change of them is an
+   * edge that ended and one that began. Left out of an edge that was recorded with none, of an edge that keys made, of the edges of a connection that has no recorded history (they are walked live), and of every edge that a read of changes tells.
+   */
+  readonly attributes?: GraphFacts;
 };
 
 /** The resources around one resource and the edges between them. The first node is the resource that was asked about. */

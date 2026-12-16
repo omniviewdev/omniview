@@ -473,6 +473,20 @@ func mutationCases() []mutationCase {
 		{"a count ignoring a population's later start", mutCountNoLeadingStart, sentenceFirstObservation},
 		{"a tally that compacts recorded JSON before grouping", mutTallyCompactsFact, sentenceFactSpacing},
 		{"a batch that sees a removal after its presence check", mutLinkedSplitSnapshot, sentenceLinkedSnapshot},
+		{"an edge whose attributes are no part of what it is", mutEdgeAttributesNotIdentity, sentenceEdgeIdentity},
+		{"an edge that attributes sent again end and begin again", mutEdgeAttributesRepeatReopens, sentenceEdgeIdentity},
+		{"an edge whose attributes no read returns", mutEdgeAttributesDropped, sentenceEdgeFacts},
+		{"an edge sent with no attributes that reads as one that holds an empty object", mutEdgeAttributesInvented, sentenceEdgeFacts},
+		{"changes, diffs and feeds that tell the attributes of an edge", mutEdgeAttributesInChanges, sentenceEdgeSlim},
+		{"a diff that does not tell a change of the attributes of an edge", mutDiffIgnoresEdgeAttributes, sentenceEdgeSlim},
+		{"attributes of an edge that are held to no bound", mutEdgeAttributesUnbounded, sentenceEdgeBounds},
+		{"attributes of an edge whose facts may be of any value", mutEdgeAttributesAnyValue, sentenceEdgeBounds},
+		{"a history that holds the attributes of an edge and does not say so", mutEdgeAttributesNotSaid, sentenceEdgeSaid},
+		{"a private order of changes that two edges that differ in their attributes alone share", mutEdgeAttributesTieIgnored, sentenceEdgeTie},
+		{"edges that differ in their attributes alone listed in the reverse of the order of their bytes", mutEdgeAttributesUnordered, sentenceEdgeOrder},
+		{"a statement whose graph tells the attributes of an edge", mutEdgeAttributesInStatement, sentenceEdgeStatement},
+		{"attributes of an edge that count against no cap", mutEdgeAttributesNotCounted, sentenceEdgeCap},
+		{"a removal of details that leaves the attributes of an edge", mutRedactKeepsEdgeAttributes, sentenceEdgeDetails},
 	}
 }
 

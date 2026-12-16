@@ -236,6 +236,8 @@ type call struct {
 	grants uint64
 	// horizons are what the history told of its environments when the call began (see [graphhistory.Info]).
 	horizons []graphhistory.Horizon
+	// edgeAttributes is true only when the provider says it records edge facts.
+	edgeAttributes bool
 	// maxRows is the requested bound (zero asks for the default), then the admitted plan's bound for a run (zero allows no rows).
 	maxRows int
 	running bool
@@ -333,7 +335,7 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, anchor: anchor, anchored: nil, seam: nil,
 		handled: false, handleBound: binding{}, located: nil, bound: binding{}, grants: grants,
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
-		horizons: nil, maxRows: 0, running: false, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
+		horizons: nil, edgeAttributes: false, maxRows: 0, running: false, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}
 }
 
@@ -548,7 +550,7 @@ func (c *call) serveReach(ctx context.Context, why access.Reason) error {
 	if err = graphhistory.ValidateAllow(c.allow()); err != nil {
 		return c.words(ctx, err)
 	}
-	c.horizons = info.Horizons
+	c.horizons, c.edgeAttributes = info.Horizons, info.EdgeAttributes
 	return nil
 }
 

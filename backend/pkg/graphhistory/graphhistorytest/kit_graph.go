@@ -302,6 +302,7 @@ type document struct {
 			SrcRef  map[string]string `json:"src_ref"`
 			DstRef  map[string]string `json:"dst_ref"`
 			stamped
+			documentAttributes
 		} `json:"edges"`
 	} `json:"graph"`
 	Meta struct {

@@ -30,6 +30,11 @@ func BenchmarkGraphIngest(b *testing.B) {
 	b.Run("upsertOf", func(b *testing.B) { benchUpsertOf(b, set) })
 	b.Run("edges", func(b *testing.B) { benchEdges(b, set) })
 	b.Run("project", func(b *testing.B) { benchProject(b, set) })
+	b.Run("projectLinkFacts", func(b *testing.B) {
+		set.addLinkFacts(b)
+		b.ResetTimer()
+		benchProject(b, set)
+	})
 }
 
 func benchUpsertOf(b *testing.B, set *ingestBenchSet) {
@@ -96,7 +101,38 @@ type ingestBenchSet struct {
 
 // member is the i-th member of the listing, as the extractor reads it.
 func (set *ingestBenchSet) member(i int) graphextract.Member {
-	return graphextract.Member{Body: set.bodies[i]}
+	member := &set.members[i]
+	return graphextract.Member{Provider: member.header.reference.Address.Provider, Body: set.bodies[i], Links: member.facts.Links()}
+}
+
+// addLinkFacts gives each of the 100 Services a derived link with two tracked
+// facts. The two measured projections read the same links. Check the resulting
+// attributes outside the timer so neither variant can time a bare relationship.
+func (set *ingestBenchSet) addLinkFacts(b testing.TB) {
+	b.Helper()
+	firstService := len(set.members) - benchServices
+	nodes := set.members[benchPods : benchPods+benchNodes]
+	holder := set.types[set.kinds[firstService]]
+	holder.reader.Links = graphextract.Links{
+		Relations: []string{resourcev2.LinkRelationOwns}, Targets: map[string]graphextract.LinkTarget{nodes[0].header.reference.Address.Type: {Identity: nil, Sensitive: false}},
+		Facts: []string{testMountPath, testReadOnly},
+	}
+	set.claimed[holder.typ] = holder.origins()
+	for n := range benchServices {
+		i := firstService + n
+		link := resourcev2.DerivedLink{
+			Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, Target: nodes[n%len(nodes)].header.reference,
+			Facts: map[string]resourcev2.FactValue{testMountPath: resourcev2.StringFact("/etc/web"), testReadOnly: resourcev2.BoolFact(true)},
+		}
+		facts, err := derived.NewFactSet(&resourcev2.DerivedFacts{
+			Facts: map[string]resourcev2.FactValue{"phase": resourcev2.StringFact("Running")}, Parts: nil, Links: []resourcev2.DerivedLink{link},
+		}, nil)
+		require.NoError(b, err)
+		set.members[i].facts = facts
+		result := set.types[set.kinds[i]].reader.Read(set.environment, set.member(i), nil, maxGraphIngestEdges)
+		require.Len(b, result.Edges, 1)
+		require.JSONEq(b, `{"mountPath":"/etc/web","readOnly":true}`, string(result.Edges[0].Attributes))
+	}
 }
 
 const (

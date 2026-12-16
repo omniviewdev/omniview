@@ -193,7 +193,9 @@ func (c *call) keepVisible(out *graphhistory.NeighbourhoodResult, request *Neigh
 	}
 	out.Nodes = kept
 	out.Links = slices.DeleteFunc(out.Links, walk.excluded)
-	slices.SortFunc(out.Links, walk.compareLinks)
+	// After start and sense, keep the provider's order by attributes then
+	// interval end. Comparing the end alone would reorder parallel edges.
+	slices.SortStableFunc(out.Links, walk.compareLinks)
 	visible := make([]graphhistory.Population, 0, len(kept))
 	for i := range kept {
 		ref := kept[i].Ref
@@ -221,5 +223,5 @@ func (walk visibleWalk) compareLinks(a, b graphhistory.Link) int {
 		return min(magnitude(walk[link.Source].depth()), magnitude(walk[link.Target].depth()))
 	}
 	return cmp.Or(cmp.Compare(nearest(&a), nearest(&b)), compareRefs(a.Source, b.Source), compareRefs(a.Target, b.Target),
-		cmp.Compare(a.Relationship, b.Relationship), cmp.Compare(a.Label, b.Label), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Sense, b.Sense))
+		cmp.Compare(a.Relationship, b.Relationship), cmp.Compare(a.Label, b.Label), cmp.Compare(a.From, b.From), cmp.Compare(a.Sense, b.Sense))
 }
