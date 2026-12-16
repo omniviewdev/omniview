@@ -658,9 +658,10 @@ export type GraphActionRun = {
     readonly started: GraphHistoryInstant;
     readonly finished: GraphHistoryInstant;
     readonly outcome: 'succeeded' | 'failed' | 'cancelled' | 'denied' | 'unknown' | 'skipped';
-    readonly role: 'target' | 'affected';
+    readonly role: 'target' | 'affected' | '';
     readonly disposition: '' | 'accepted' | 'uncertain';
     readonly incomplete: boolean;
+    readonly links?: readonly GraphWatchRunLink[];
 };
 
 // @public
@@ -668,6 +669,8 @@ export type GraphActionRunsResult = {
     readonly runs: GraphActionRun[];
     readonly next: string;
     readonly trimmed?: boolean;
+    readonly settled?: GraphHistoryInstant;
+    readonly truncation?: GraphHistoryTruncation;
     readonly skipped: readonly GraphHistorySkipped[];
 };
 
@@ -684,6 +687,8 @@ export type GraphHistoryChangeKind = 'added' | 'removed' | 'modified';
 export type GraphHistoryChanges = {
     readonly nodes: readonly GraphHistoryNodeChange[];
     readonly edges: readonly GraphHistoryEdgeChange[];
+    readonly runs?: readonly GraphHistoryChangeRun[];
+    readonly runTruncation?: GraphHistoryTruncation;
     readonly next: string;
     readonly coverage: GraphHistoryCoverage;
     readonly truncation: GraphHistoryTruncation;
@@ -2780,14 +2785,16 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
 
 // Warnings were encountered during analysis:
 //
-// dist/ui-v2/resource/v2/graph-history.d.ts:288:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:612:5 - (ae-forgotten-export) The symbol "GraphHistoryIndexing" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:616:5 - (ae-forgotten-export) The symbol "GraphHistoryKeysLeft" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:618:5 - (ae-forgotten-export) The symbol "GraphHistoryDangling" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:620:5 - (ae-forgotten-export) The symbol "GraphHistoryLeftOut" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:658:5 - (ae-forgotten-export) The symbol "GraphHistoryStub" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:682:5 - (ae-forgotten-export) The symbol "GraphHistoryLinkCut" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:803:5 - (ae-forgotten-export) The symbol "GraphHistoryViaKey" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:300:5 - (ae-forgotten-export) The symbol "GraphWatchRunLink" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:313:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:663:5 - (ae-forgotten-export) The symbol "GraphHistoryIndexing" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:667:5 - (ae-forgotten-export) The symbol "GraphHistoryKeysLeft" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:669:5 - (ae-forgotten-export) The symbol "GraphHistoryDangling" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:671:5 - (ae-forgotten-export) The symbol "GraphHistoryLeftOut" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:709:5 - (ae-forgotten-export) The symbol "GraphHistoryStub" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:733:5 - (ae-forgotten-export) The symbol "GraphHistoryLinkCut" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:838:5 - (ae-forgotten-export) The symbol "GraphHistoryChangeRun" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:868:5 - (ae-forgotten-export) The symbol "GraphHistoryViaKey" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

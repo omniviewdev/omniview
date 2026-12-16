@@ -1,5 +1,5 @@
 import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryResource, GraphHistoryStatementRequest, GraphHistoryTypeState, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
+import type { GraphHistoryActionRunsRequest, GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryResource, GraphHistoryStatementRequest, GraphHistoryTypeState, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v2';
 import {
   axisChangesOf,
@@ -608,7 +608,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const goneLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
   const historyLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
   const gapsLane = createLane(doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)));
-  const actionsLane = createLane((asked: GraphHistoryRequest) => history.actionRuns(asked));
+  const actionsLane = createLane((asked: GraphHistoryActionRunsRequest) => history.actionRuns(asked));
   const compareLane = createLane(doubted((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES)));
   const compareDetailLane = createLane(doubted((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest)));
   const statementLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));

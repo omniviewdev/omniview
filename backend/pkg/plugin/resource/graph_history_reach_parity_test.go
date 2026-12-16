@@ -135,7 +135,7 @@ func (r *reachRig) parityReads(connection string, scope ...resourcev2.ScopeEntry
 		return err
 	}
 	reads[parityActionRuns] = func() error {
-		_, err := r.service.ActionRuns(ctx, graphquery.HistoryRequest{Target: incarnated})
+		_, err := r.service.ActionRuns(ctx, graphquery.ActionRunsRequest{Target: incarnated})
 		return err
 	}
 	reads[parityStatementOfEvery] = func() error {

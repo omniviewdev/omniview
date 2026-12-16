@@ -1,6 +1,7 @@
 package graphquery
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -20,6 +21,10 @@ type DiffRequest struct {
 	// From is the earlier instant, and is required. To is the later, and now when empty. From is before To.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
+	// Runs includes action runs that touched the resource or an admitted neighbour. Off by default.
+	Runs bool `json:"runs,omitempty"`
+	// TrimRuns requires keyed names and no private details even in a host window.
+	TrimRuns bool `json:"trimRuns,omitempty"`
 }
 
 // Diff returns what differs between the state of a resource and its neighbours at one instant and their state at a later one: the net of the changes between them, as the entries
@@ -28,6 +33,9 @@ type DiffRequest struct {
 // no entry, and nor is one that changed and changed back. The neighbours are those of the resource at either instant, as for a read of changes. The entries hold the first of the differences in order of time,
 // at most MaxChangeEntries, and the truncation says when more were left out. Every resource of the answer is admitted again for the caller before it is returned, and the answer is held
 // to what was asked: an entry outside the window, or further from the resource than the request goes, or the change of a link that keys made, fails the whole call.
+//
+// If requested, the answer carries up to MaxActionRuns recorded between the two instants, oldest first.
+// RunTruncation reports any cuts of those runs or their links, separately from the differences.
 func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request DiffRequest, opts ...Option) (Changes, error) {
 	if err := validateDiff(&request); err != nil {
 		return Changes{}, err
@@ -35,6 +43,12 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 	c, err := h.open(ctx, OperationDiff, principal, request.Target, opts)
 	if err != nil {
 		return Changes{}, err
+	}
+	var guard runGuard
+	if request.Runs {
+		if guard, err = c.beginRunRead(); err != nil {
+			return Changes{}, err
+		}
 	}
 	query := graphhistory.DiffQuery{
 		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false, Weak: false,
@@ -47,19 +61,53 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 	if err = checkDiff(&query, &out); err != nil {
 		return Changes{}, err
 	}
-	nodes, err := c.nodeChangesOf(ctx, out.Nodes)
-	if err != nil {
+	end := cmp.Or(query.To, graphhistory.Instant(settledOf(out.Settled)))
+	withRuns := request.Runs && !emptyWindow(query.From, end)
+	scope := c.changeScope(nil)
+	changes := graphhistory.ChangesResult{
+		Nodes: out.Nodes, Links: out.Links, Keys: nil, Next: "", Coverage: out.Coverage, Truncation: out.Truncation, LinkCuts: nil, Settled: out.Settled,
+	}
+	walk := graphhistory.ChangesQuery{
+		Root: query.Root, Up: query.Up, Down: query.Down, Relationships: query.Relationships, Links: false, Weak: false,
+		From: query.From, To: end, Limit: 0, Cursor: "", Allow: query.Allow,
+	}
+	if err = scope.prepare(ctx, &walk, &changes, withRuns); err != nil {
 		return Changes{}, err
 	}
-	edges, err := c.edgeChangesOf(ctx, out.Links, false)
-	if err != nil {
+	if err = scope.admit(ctx, &changes); err != nil {
 		return Changes{}, err
 	}
-	page, err := c.pageOf("", out.Coverage, out.Truncation, out.Settled)
-	if err != nil {
+	var answer Changes
+	if answer.Nodes, err = c.nodeChangesOf(ctx, changes.Nodes); err != nil {
 		return Changes{}, err
 	}
-	return Changes{Page: page, Nodes: nodes, Edges: edges}, nil
+	if answer.Edges, err = c.edgeChangesOf(ctx, changes.Links, false); err != nil {
+		return Changes{}, err
+	}
+	if answer.Page, err = c.pageOf("", changes.Coverage, changes.Truncation, changes.Settled); err != nil {
+		return Changes{}, err
+	}
+	if withRuns {
+		feed, readErr := scope.runPage(ctx, graphhistory.PopulationActionRunsQuery{
+			Populations: scope.runPopulations(), From: query.From, To: end, Limit: MaxActionRuns, Cursor: "", Allow: query.Allow,
+		}, 0)
+		if readErr != nil {
+			return Changes{}, readErr
+		}
+		detail := DetailTrimmed
+		if !request.TrimRuns {
+			detail = h.actionDetail(ctx, principal, optionsOf(opts).detail)
+		}
+		if err = c.addRuns(ctx, &answer, &feed, detail); err != nil {
+			return Changes{}, err
+		}
+	}
+	if request.Runs {
+		if err = guard.finish(ctx); err != nil {
+			return Changes{}, err
+		}
+	}
+	return answer, nil
 }
 
 // validateDiff checks what a diff asks before the host is asked about it: a resource, how far around it, and two instants of which the earlier is named.

@@ -323,7 +323,7 @@ func checkRefusedGraph(t *testing.T, authority *Authority, scope *invocation.Sco
 	reference := resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: "p1", Authority: "authority-of-a", Type: "pods", ID: "web-0"}, Incarnation: &uid,
 	}
-	runs, readErr := hub.ActionRuns(ctx, scope.Principal(), graphquery.HistoryRequest{
+	runs, readErr := hub.ActionRuns(ctx, scope.Principal(), graphquery.ActionRunsRequest{
 		Target: graphquery.Target{PluginID: "p1", Route: route, Reference: &reference},
 	}, graphquery.DetailFull)
 	require.EqualError(t, readErr, refusal)

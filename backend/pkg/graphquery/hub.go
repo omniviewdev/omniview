@@ -40,6 +40,7 @@ type options struct {
 	size    bool
 	person  bool
 	stubs   bool
+	detail  Detail
 }
 
 // WithStubs says that the host asks for the links to what lies outside the reach of the call to be told as stubs (see [Stub]): the plugin and the type of the far end, and nothing else. Only the
@@ -426,12 +427,13 @@ func (c *call) reachable(ctx context.Context) error {
 	return nil
 }
 
-// readsOf computes the reach of a call: what its caller may read of the connections it names, and of every one it may read when it names none.
+// readsOf computes the reach of a call: what its caller may read of the connections it names, and of every one it may read when it names none. A window of the host that names none for a read of
+// the catalog, or of the changes of populations, is held to the connections that its own window may read, as a watch is.
 func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
 	targets := c.targets()
 	var reach access.Reach
 	var err error
-	if c.operation == OperationCatalog && len(targets) == 0 && c.principal.Kind() == invocation.KindWindow {
+	if (c.operation == OperationCatalog || c.operation == OperationChanges) && len(targets) == 0 && c.principal.Kind() == invocation.KindWindow {
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.policy.ExpandedWatch(ctx, &request)
 	} else {
@@ -516,12 +518,6 @@ func (c *call) resourceOf(ctx context.Context, ref graphhistory.Ref, incarnation
 		if known, err = c.nameOf(ctx, ref); err != nil {
 			return Resource{}, err
 		}
-		if c.namesTwice() {
-			if c.located == nil {
-				c.located = make(map[graphhistory.Ref]Resource)
-			}
-			c.located[ref] = known
-		}
 	}
 	if incarnation != "" {
 		// The reference is shared with the resource kept in located: an answer gets its own.
@@ -550,7 +546,22 @@ func (c *call) nameOf(ctx context.Context, ref graphhistory.Ref) (Resource, erro
 	if err = c.hub.admit(ctx, c.operation, location); err != nil {
 		return Resource{}, err
 	}
-	return namedResource(location)
+	return c.admittedResource(ref, location, c.namesTwice())
+}
+
+// admittedResource stores the address, never a particular incarnation. Early admission
+// during a walk or page fill and later projection share this call's cache, even when
+// no key links are enabled. Each row supplies its own incarnation in resourceOf.
+func (c *call) admittedResource(ref graphhistory.Ref, location access.Location, keep bool) (Resource, error) {
+	resource, err := namedResource(location)
+	if err != nil || !keep {
+		return resource, err
+	}
+	if c.located == nil {
+		c.located = make(map[graphhistory.Ref]Resource)
+	}
+	c.located[ref] = resource
+	return resource, nil
 }
 
 func namedResource(location access.Location) (Resource, error) {

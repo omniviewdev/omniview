@@ -13,6 +13,7 @@ import type {
   GraphActionRun,
   GraphActionRunsResult,
   GraphHistoryCatalog,
+  GraphHistoryChangeRun,
   GraphHistoryChanges,
   GraphHistoryCoverage,
   GraphHistoryCoverageResult,
@@ -51,6 +52,9 @@ const golden = (name: string): Record<string, unknown> => JSON.parse(readFileSyn
 
 /** The list a key of an answer holds, empty for what is not one. */
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/** The member of an answer's object, undefined for what is not one: the checks of the keys say which a golden holds. */
+const memberOf = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Object.entries(value).find(([name]) => name === key)?.[1] : undefined);
 
 /** The keys a hand-written type declares: each list is checked against the type, so that it names no key the type lacks. */
 const keysOf = <T,>(...keys: ReadonlyArray<keyof T & string>): readonly string[] => keys;
@@ -118,7 +122,8 @@ describe('what a window is sent', () => {
   it('reads the changes that follow links as the hand-written type', () => {
     // The file is what the hub answers and the type is what is under test: `readsAs` holds the keys of the one to the other, and the cast lets the test read the members it looks into.
     const answer = golden('changesLinks.json') as unknown as GraphHistoryChanges;
-    readsAs(answer, keysOf<GraphHistoryChanges>('nodes', 'edges', 'next', 'coverage', 'truncation'), keysOf<GraphHistoryChanges>('settled'));
+    readsAs(answer, keysOf<GraphHistoryChanges>('nodes', 'edges', 'next', 'coverage', 'truncation'), keysOf<GraphHistoryChanges>('settled', 'runs', 'runTruncation'));
+    expect(answer).not.toHaveProperty('runs');
     readsAsCoverage(answer.coverage);
     expect(answer.coverage.left, 'a type that is live only has no history, and the coverage names it').toHaveLength(1);
     readsAs(answer.coverage.left?.[0], keysOf<GraphHistoryLeftOut>('plugin', 'connection', 'type'));
@@ -167,15 +172,24 @@ describe('what a window is sent', () => {
       readsAs(match, keysOf<GraphHistoryMatch>('resource', 'state', 'removed', 'removedAt', 'removedGap'));
       readsAs((match as { resource: unknown }).resource, resourceKeys, [], ['part']);
     }
-    const changes = golden('changes.json');
-    readsAs(changes, ['nodes', 'edges', 'next', 'coverage', 'truncation'], ['settled']);
-    for (const change of changes.nodes as unknown[]) {
-      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'), keysOf<GraphHistoryNodeChange>('depth'));
-      expect(change, 'the host always says how far a change is from the resource of the read').toHaveProperty('depth');
-    }
-    for (const change of changes.edges as unknown[]) {
-      readsAs(change, keysOf<GraphHistoryEdgeChange>('kind', 'at', 'atGap', 'source', 'target', 'type', 'label'), keysOf<GraphHistoryEdgeChange>('sense', 'origin', 'via', 'depth'));
-      expect(change).toHaveProperty('depth');
+    for (const name of ['changes.json', 'changesPopulations.json']) {
+      const changes = golden(name);
+      readsAs(changes, ['nodes', 'edges', 'next', 'coverage', 'truncation'], ['settled', 'runs', 'runTruncation']);
+      for (const change of changes.nodes as unknown[]) {
+        readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'), keysOf<GraphHistoryNodeChange>('depth'));
+        expect(change, 'the host always says how far a change is from the resource of the read').toHaveProperty('depth');
+      }
+      for (const change of changes.edges as unknown[]) {
+        readsAs(change, keysOf<GraphHistoryEdgeChange>('kind', 'at', 'atGap', 'source', 'target', 'type', 'label'), keysOf<GraphHistoryEdgeChange>('sense', 'origin', 'via', 'depth'));
+        expect(change).toHaveProperty('depth');
+      }
+      for (const run of listOf(changes.runs)) {
+        readsAs(run, [...keysOf<GraphHistoryChangeRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'paramsHash', 'started', 'finished', 'outcome', 'incomplete', 'links', 'at')]);
+        for (const link of listOf(memberOf(run, 'links'))) {
+          readsAs(link, keysOf<GraphWatchRunLink>('resource', 'role', 'disposition'));
+        }
+      }
+      expect(listOf(changes.runs).length, 'the runs of the window ride beside its changes').toBeGreaterThan(0);
     }
     const coverage = golden('coverage.json');
     readsAs(coverage, keysOf<GraphHistoryCoverageResult>('populations', 'coverage', 'truncation'), ['settled'], ['next']);
@@ -222,8 +236,12 @@ describe('what a window is sent', () => {
     expect(outOfReach, 'a resource that is out of reach is told as one that was never recorded: nothing of what the history knows').not.toHaveProperty('settled');
 
     const diff = golden('diff.json');
-    readsAs(diff, keysOf<GraphHistoryChanges>('nodes', 'edges', 'next', 'coverage', 'truncation'), keysOf<GraphHistoryChanges>('settled'));
+    readsAs(diff, keysOf<GraphHistoryChanges>('nodes', 'edges', 'next', 'coverage', 'truncation'), keysOf<GraphHistoryChanges>('settled', 'runs', 'runTruncation'));
     expect(diff.next, 'a diff has no page after it').toBe('');
+    expect(listOf(diff.runs), 'a diff carries the runs recorded between its two instants').not.toEqual([]);
+    for (const run of listOf(diff.runs)) {
+      readsAs(run, [...keysOf<GraphHistoryChangeRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'paramsHash', 'started', 'finished', 'outcome', 'incomplete', 'links', 'at')]);
+    }
     for (const change of listOf(diff.nodes)) {
       readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'), keysOf<GraphHistoryNodeChange>('depth'));
       expect(change).toHaveProperty('depth');
@@ -245,6 +263,12 @@ describe('what a window is sent', () => {
     readsAs(runs, keysOf<GraphActionRunsResult>('runs', 'next', 'skipped'), keysOf<GraphActionRunsResult>('trimmed'));
     for (const run of runs.runs as unknown[]) {
       readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete'), keysOf<GraphActionRun>('origin'), ['paramsHash']);
+    }
+    const populationRuns = golden('actionRunsPopulations.json');
+    readsAs(populationRuns, keysOf<GraphActionRunsResult>('runs', 'next', 'skipped'), keysOf<GraphActionRunsResult>('trimmed', 'settled', 'truncation'));
+    for (const run of listOf(populationRuns.runs)) {
+      readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete', 'links'), keysOf<GraphActionRun>('origin'), ['paramsHash']);
+      expect(memberOf(run, 'role'), 'the role of a run of populations is told by each of its links').toBe('');
     }
   });
 

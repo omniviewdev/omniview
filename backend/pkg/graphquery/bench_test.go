@@ -273,10 +273,13 @@ func (e *estate) day(tb testing.TB, live []graphhistory.Upsert) {
 }
 
 // runs records benchRuns runs of actions that are linked to benchTargets resources.
-func (e *estate) runs(tb testing.TB) {
+func (e *estate) runs(tb testing.TB) { e.recordRuns(tb, 0, benchRuns) }
+
+// recordRuns records count runs of actions, one second apart, that are linked to the benchTargets resources in turn. They are named from the number first.
+func (e *estate) recordRuns(tb testing.TB, first, count int) {
 	tb.Helper()
 	digest := strings.Repeat("a", 2*32)
-	for i := range benchRuns {
+	for i := first; i < first+count; i++ {
 		e.ref.Advance(time.Second)
 		stamp := e.ref.Clock()
 		target := e.ref0("nodes", "", "node-"+fmt.Sprintf("%02d", i%benchTargets))
@@ -337,6 +340,8 @@ func BenchmarkGraphRead(b *testing.B) {
 	b.Run("Changes", e.benchChanges)
 	b.Run("Statement", e.benchStatement)
 	b.Run("ActionRuns", e.benchActionRuns)
+	b.Run("ChangesWindow", e.benchChangesWindow)
+	b.Run("ActionRunsOfPopulations", e.benchRunsOfPopulations)
 	b.Run("Wide", e.benchWide)
 	b.Run("Connections", e.benchConnections)
 }
@@ -533,7 +538,7 @@ func (e *estate) benchActionRuns(b *testing.B) {
 				b.Fatalf("a page of action runs holds %d: %v", len(page.Runs), err)
 			}
 		}, func() {
-			page, err := e.hub.ActionRuns(e.ctx, e.principal, HistoryRequest{Target: e.resource(e.target, "uid-"+e.target.Name), From: "", To: "", Limit: 0, Cursor: ""}, DetailTrimmed)
+			page, err := e.hub.ActionRuns(e.ctx, e.principal, ActionRunsRequest{Target: e.resource(e.target, "uid-"+e.target.Name), Units: nil, From: "", To: "", Limit: 0, Cursor: "", TrimRuns: false}, DetailTrimmed)
 			if err != nil || len(page.Runs) != graphhistory.DefaultActionRuns {
 				b.Fatalf("a page of action runs holds %d: %v", len(page.Runs), err)
 			}

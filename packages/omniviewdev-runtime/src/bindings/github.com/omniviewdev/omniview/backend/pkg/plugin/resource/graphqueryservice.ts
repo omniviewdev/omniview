@@ -34,10 +34,11 @@ import * as graphquery$0 from "../../graphquery/models.js";
 import * as $models from "./models.js";
 
 /**
- * ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first. A window of the host that the transport authenticated is shown the
+ * ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first, or those that touched resources of the populations of a connection, oldest first:
+ * see [graphquery.Hub.ActionRuns]. A window of the host that the transport authenticated is shown the
  * session label and the parameter hash of each run, and every other caller that is admitted the same runs without them.
  */
-export function ActionRuns(request: graphquery$0.HistoryRequest): $CancellablePromise<graphquery$0.ActionRunsResult> {
+export function ActionRuns(request: graphquery$0.ActionRunsRequest): $CancellablePromise<graphquery$0.ActionRunsResult> {
     return $Call.ByID(1523213748, request).then(($result: any) => {
         return $$createType0($result);
     });
@@ -53,7 +54,8 @@ export function Catalog(request: graphquery$0.CatalogRequest): $CancellablePromi
 }
 
 /**
- * Changes returns what changed in a window among one resource and its neighbours, a page at a time. See [graphquery.Hub.Changes].
+ * Changes returns what changed in a window among one resource and its neighbours, or in the populations that the caller may read of some connections, a page at a time, optionally with the runs
+ * of the actions that touched what the changes are of. See [graphquery.Hub.Changes]. A window of the host that the transport authenticated is shown the runs as the person's own.
  */
 export function Changes(request: graphquery$0.ChangesRequest): $CancellablePromise<graphquery$0.Changes> {
     return $Call.ByID(1905492053, request).then(($result: any) => {
@@ -72,7 +74,8 @@ export function Coverage(request: graphquery$0.CoverageRequest): $CancellablePro
 }
 
 /**
- * Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one. See [graphquery.Hub.Diff].
+ * Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one, optionally with the runs of the actions recorded between the two that
+ * touched them. See [graphquery.Hub.Diff]. A window of the host that the transport authenticated is shown the runs as the person's own.
  */
 export function Diff(request: graphquery$0.DiffRequest): $CancellablePromise<graphquery$0.Changes> {
     return $Call.ByID(1497956723, request).then(($result: any) => {

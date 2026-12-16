@@ -3,6 +3,7 @@ package graphquery
 import (
 	"context"
 	"hash"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -31,15 +32,19 @@ func (h *Hub) actionDetail(ctx context.Context, principal invocation.Principal, 
 	return DetailTrimmed
 }
 
-// ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first. The caller may read the resource, and the incarnation is
+// ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first, when the request names a resource, and otherwise the attempts that touched
+// resources of the populations of a connection, oldest first (see [Hub.populationRuns]). The caller may read the resource, and the incarnation is
 // required. A run that was recorded against another name of the resource is never mixed in. A clearing of the history, started or finished while the read
 // ran, ends the read without an answer. The cursor of a page is the hub's, sealed for the caller and the request it continues.
-func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, request HistoryRequest, detail Detail, opts ...Option) (ActionRunsResult, error) {
+func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, request ActionRunsRequest, detail Detail, opts ...Option) (ActionRunsResult, error) {
+	if request.Target.Reference == nil {
+		return h.populationRuns(ctx, principal, &request, detail, opts)
+	}
 	if err := validateActionRuns(request); err != nil {
 		return ActionRunsResult{}, err
 	}
 	c, cursor, err := h.openPage(ctx, OperationActionRuns, principal, request.Target, request.Cursor, func(f *fields) *fields {
-		return f.target(&request.Target).text(string(request.From), string(request.To))
+		return f.flag(false).target(&request.Target).text(string(request.From), string(request.To)).count(request.Limit).flag(request.TrimRuns)
 	}, opts)
 	if err != nil {
 		return ActionRunsResult{}, err
@@ -64,7 +69,7 @@ func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, re
 	if request.TrimRuns {
 		detail = DetailTrimmed
 	}
-	result, err := c.projectRuns(out, query, h.actionDetail(ctx, principal, detail))
+	result, err := c.projectRuns(ctx, out, query, h.actionDetail(ctx, principal, detail))
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
@@ -74,9 +79,12 @@ func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, re
 	return result, nil
 }
 
-func validateActionRuns(request HistoryRequest) error {
+func validateActionRuns(request ActionRunsRequest) error {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return err
+	}
+	if len(request.Units) != 0 {
+		return Invalid("A read of the runs of one resource names no unit: name a connection for the runs of populations.")
 	}
 	if uid := request.Target.Reference.Incarnation; uid == nil || *uid == "" || !ValidText(*uid) {
 		return Invalid("Action history requires a valid resource incarnation.")
@@ -117,10 +125,14 @@ func (c *call) stillReachable(ctx context.Context, root graphhistory.Ref, enviro
 // projectRuns checks a page of runs against the query and names each run in relation to the incarnation that was asked about: the link of the run that matches
 // it, and the explicit receipt of an affected resource in preference to the requested target when both match. What a caller that is not shown the whole of a run is
 // told of it is decided here, for the page, and nowhere else.
-func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory.ActionRunsQuery, detail Detail) (ActionRunsResult, error) {
-	invalid := resourcev2.NewError("INTERNAL", "Graph history returned an invalid action run page.")
+func (c *call) projectRuns(ctx context.Context, out graphhistory.ActionRunsResult, query graphhistory.ActionRunsQuery, detail Detail) (ActionRunsResult, error) {
 	if err := out.Validate(query); err != nil {
-		return ActionRunsResult{}, invalid
+		return ActionRunsResult{}, invalidRunPage()
+	}
+	scope := c.changeScope(nil)
+	origins, err := scope.rollbackTargets(ctx, out.Runs, &query, nil)
+	if err != nil {
+		return ActionRunsResult{}, err
 	}
 	var names hash.Hash
 	if detail != DetailFull {
@@ -130,7 +142,7 @@ func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory
 	for i := range out.Runs {
 		run := &out.Runs[i]
 		if run.PluginID != c.target.PluginID {
-			return ActionRunsResult{}, invalid
+			return ActionRunsResult{}, invalidRunPage()
 		}
 		link := &run.Links[0]
 		for j := 1; j < len(run.Links); j++ {
@@ -139,8 +151,8 @@ func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory
 			}
 		}
 		runs[i] = ActionRun{
-			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "", Origin: projectOrigin(run.Origin, names),
-			Started: Instant(run.Started), Finished: Instant(run.Finished), Outcome: run.Outcome, Role: link.Role, Disposition: link.Disposition, Incomplete: run.Incomplete,
+			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "", Origin: origins.project(run, names),
+			Started: Instant(run.Started), Finished: Instant(run.Finished), Outcome: run.Outcome, Role: link.Role, Disposition: link.Disposition, Incomplete: run.Incomplete, Links: nil,
 		}
 		if detail == DetailFull {
 			runs[i].RunID, runs[i].SessionLabel, runs[i].ParamsHash = run.RunID, run.SessionLabel, run.ParamsHash
@@ -152,14 +164,110 @@ func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
-	return ActionRunsResult{Runs: runs, Next: next, Trimmed: names != nil, Skipped: c.skipped()}, nil
+	return ActionRunsResult{Runs: runs, Next: next, Trimmed: names != nil, Settled: "", Truncation: nil, Skipped: c.skipped()}, nil
 }
 
-func projectOrigin(origin *graphhistory.ActionOrigin, names hash.Hash) *ActionOrigin {
-	if origin == nil {
+type runIdentity struct {
+	environment graphhistory.Environment
+	id          string
+}
+
+// rollbackTargets holds only independently admitted runs. A rollback is not itself proof
+// that the caller may know the Activity ID (or even the keyed name) of the original.
+type rollbackTargets map[runIdentity]bool
+
+func (s *changeScope) rollbackTargets(
+	ctx context.Context, runs []graphhistory.ActionRun, exact *graphhistory.ActionRunsQuery, populations []graphhistory.Population,
+) (rollbackTargets, error) {
+	var targets rollbackTargets
+	for i := range runs {
+		run := &runs[i]
+		if run.Origin != nil && run.Origin.OfRun != "" && run.Origin.OfRun != run.RunID {
+			if targets == nil {
+				targets = make(rollbackTargets)
+			}
+			targets[runIdentity{run.Environment, run.Origin.OfRun}] = false
+		}
+	}
+	if len(targets) == 0 {
+		return targets, nil
+	}
+	found, matchErr := s.matchOrigins(ctx, targets, runs, false)
+	if matchErr != nil {
+		return nil, matchErr
+	}
+	// A prior page or window may contain the original. There is no by-ID read: use one
+	// bounded search for all origins on the page, withholding any name we cannot prove.
+	cursor := ""
+	for reads := 0; found < len(targets) && reads < maxFeedReads; reads++ {
+		batch, next, err := s.originPage(ctx, exact, populations, cursor)
+		if err != nil {
+			return nil, err
+		}
+		added, err := s.matchOrigins(ctx, targets, batch, exact == nil)
+		if err != nil {
+			return nil, err
+		}
+		found += added
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	return targets, nil
+}
+
+func (s *changeScope) matchOrigins(ctx context.Context, targets rollbackTargets, batch []graphhistory.ActionRun, checkLinks bool) (int, error) {
+	found := 0
+	for i := range batch {
+		run := &batch[i]
+		id := runIdentity{run.Environment, run.RunID}
+		if admitted, needed := targets[id]; !needed || admitted || run.PluginID != s.c.target.PluginID {
+			continue
+		}
+		if checkLinks {
+			visible, err := s.admittedRun(ctx, run)
+			if err != nil {
+				return 0, err
+			}
+			if len(visible.Links) == 0 {
+				continue
+			}
+		}
+		targets[id] = true
+		found++
+	}
+	return found, nil
+}
+
+func (s *changeScope) originPage(
+	ctx context.Context, exact *graphhistory.ActionRunsQuery, populations []graphhistory.Population, cursor string,
+) ([]graphhistory.ActionRun, string, error) {
+	if exact == nil {
+		page, err := s.c.readRuns(ctx, graphhistory.PopulationActionRunsQuery{
+			Populations: populations, From: "", To: "", Limit: MaxActionRuns, Cursor: cursor, Allow: s.c.reach.Allow(),
+		})
+		return page.Runs, page.Next, err
+	}
+	query := graphhistory.ActionRunsQuery{Node: exact.Node, Incarnation: exact.Incarnation, From: "", To: "", Limit: MaxActionRuns, Cursor: cursor, Allow: exact.Allow}
+	page, err := s.c.hub.reader.ActionRuns(ctx, query)
+	if err != nil {
+		return nil, "", s.c.words(ctx, err)
+	}
+	if err = page.Validate(query); err != nil {
+		return nil, "", invalidRunPage()
+	}
+	return page.Runs, page.Next, nil
+}
+
+func (targets rollbackTargets) project(run *graphhistory.ActionRun, names hash.Hash) *ActionOrigin {
+	if run.Origin == nil {
 		return nil
 	}
-	out := ActionOrigin(*origin)
+	out := ActionOrigin(*run.Origin)
+	if out.OfRun == run.RunID || !targets[runIdentity{run.Environment, out.OfRun}] {
+		out.OfRun = ""
+	}
 	if names != nil {
 		out.EvidenceHash = ""
 		// OfRun is an activity ID too. Use the same key as the earlier row, never its raw ID.
@@ -168,4 +276,29 @@ func projectOrigin(origin *graphhistory.ActionOrigin, names hash.Hash) *ActionOr
 		}
 	}
 	return &out
+}
+
+// A run can name resources of more than one connection. Bracket all reads, including
+// membership, look-ahead and rollback admission, with the same clear and authority checks.
+type runGuard struct {
+	gate         Gate
+	environments []graphhistory.Environment
+	cleared      graphhistory.Instant
+}
+
+func (c *call) beginRunRead() (runGuard, error) {
+	environments := environmentsWhere(c.reach.Allow(), everyPopulation)
+	gate := c.hub.gate
+	cleared := gate.ClearedIn(environments)
+	if slices.ContainsFunc(environments, gate.ClearingIn) {
+		return runGuard{}, resourcev2.NewError("UNAVAILABLE", "This graph history is being cleared.")
+	}
+	return runGuard{gate: gate, environments: environments, cleared: cleared}, nil
+}
+
+func (g runGuard) finish(ctx context.Context) error {
+	if g.gate.ClearedIn(g.environments) != g.cleared || slices.ContainsFunc(g.environments, g.gate.ClearingIn) {
+		return resourcev2.NewError("UNAVAILABLE", "This graph history changed while it was read.")
+	}
+	return invocation.Recheck(ctx)
 }

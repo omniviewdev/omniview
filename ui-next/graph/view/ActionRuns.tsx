@@ -23,7 +23,7 @@ function actorMark(run: GraphActionRun): string {
 
 function rowOf(run: GraphActionRun, say: Say): ListRow {
   const uncertain = run.disposition === 'uncertain';
-  const relation = run.role === 'target' ? words.target : uncertain ? words.uncertain : words.affected;
+  const relation = run.role === '' ? undefined : run.role === 'target' ? words.target : uncertain ? words.uncertain : words.affected;
   return {
     id: run.runID,
     title: <Text selectable data-ov-prose="data">{run.actionID}</Text>,
@@ -31,7 +31,7 @@ function rowOf(run: GraphActionRun, say: Say): ListRow {
       <span className={styles.actionFacts}>
         <span>{actorMark(run)}</span>
         <span>{words.finished(say.moment(run.finished))}</span>
-        <Chip size="small" tone={uncertain ? 'warning' : 'neutral'}>{relation}</Chip>
+        {relation === undefined ? null : <Chip size="small" tone={uncertain ? 'warning' : 'neutral'}>{relation}</Chip>}
         {run.incomplete ? <Chip size="small" tone="warning">{words.incomplete}</Chip> : null}
       </span>
     ),

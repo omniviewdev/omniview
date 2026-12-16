@@ -1172,7 +1172,7 @@ func TestGraphPrivateHistoryRequiresAnAuthenticatedHostWindow(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.full, info.Size.UsedBytes > 0)
 			assert.Equal(t, tc.full, info.Usage != (Usage{}))
-			runs, err := rig.hub.ActionRuns(ctx, p, HistoryRequest{Target: withIncarnation(clusterPod(rigConnection, "web-0"), "uid-web-0")}, DetailFull)
+			runs, err := rig.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: withIncarnation(clusterPod(rigConnection, "web-0"), "uid-web-0")}, DetailFull)
 			require.NoError(t, err)
 			require.Len(t, runs.Runs, 1)
 			assert.Equal(t, !tc.full, runs.Trimmed)

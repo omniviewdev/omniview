@@ -39,7 +39,7 @@ func callsAs(ctx context.Context, f *fixture, p invocation.Principal) map[string
 		},
 		"history": func() error { _, err := f.hub.History(ctx, p, HistoryRequest{Target: f.pod("web-0")}); return err },
 		"actionRuns": func() error {
-			_, err := f.hub.ActionRuns(ctx, p, HistoryRequest{Target: f.pod("web-0")}, DetailFull)
+			_, err := f.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: f.pod("web-0")}, DetailFull)
 			return err
 		},
 		"neighbourhood": func() error {
@@ -65,6 +65,14 @@ func callsAs(ctx context.Context, f *fixture, p invocation.Principal) map[string
 		},
 		"findFiltered": func() error {
 			_, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}})
+			return err
+		},
+		"changesOfPopulations": func() error {
+			_, err := f.hub.Changes(ctx, p, ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}})
+			return err
+		},
+		"actionRunsOfPopulations": func() error {
+			_, err := f.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: f.connection()}, DetailFull)
 			return err
 		},
 		"coverage": func() error { _, err := f.hub.Coverage(ctx, p, CoverageRequest{Target: f.connection()}); return err },
@@ -167,7 +175,7 @@ func TestARequestThatBreaksABoundNeverReachesTheHistory(t *testing.T) {
 		"action runs without an incarnation": func() error {
 			target := f.pod("web-0")
 			target.Reference.Incarnation = nil
-			_, err := f.hub.ActionRuns(ctx, p, HistoryRequest{Target: target}, DetailFull)
+			_, err := f.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: target}, DetailFull)
 			return err
 		},
 		"coverage of units and a type": func() error {
@@ -448,7 +456,7 @@ func (r viaReader) Neighbourhood(ctx context.Context, query graphhistory.Neighbo
 
 func TestActionRunsShowTheSessionOnlyToACallerThatIsShownThem(t *testing.T) {
 	f := newFixture(t, false)
-	request := HistoryRequest{Target: f.pod("web-0")}
+	request := ActionRunsRequest{Target: f.pod("web-0")}
 
 	full, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailFull)
 	require.NoError(t, err)
@@ -484,7 +492,7 @@ func TestRunOriginHasTheSameMembersAtEveryBoundary(t *testing.T) {
 
 func TestRunOriginOnTheJournalAndBothViewsOfARollback(t *testing.T) {
 	f := newFixture(t, false)
-	request := HistoryRequest{Target: f.pod("web-0")}
+	request := ActionRunsRequest{Target: f.pod("web-0")}
 	link := graphhistory.ActionLink{Node: podRef(f.env, "web-0"), Incarnation: *request.Target.Reference.Incarnation, Role: graphhistory.ActionRoleTarget}
 	query := graphhistory.ActionRunsQuery{Node: link.Node, Incarnation: link.Incarnation, Allow: f.allow}
 	origin := graphhistory.ActionOrigin{
@@ -541,7 +549,7 @@ func TestActionRunsAreRefusedWhileTheHistoryIsBeingCleared(t *testing.T) {
 	f := newFixture(t, false)
 	f.gate.set(func(g *scriptedGate) { g.clearing = true })
 
-	_, err := f.hub.ActionRuns(f.ctx, f.principal, HistoryRequest{Target: f.pod("web-0")}, DetailFull)
+	_, err := f.hub.ActionRuns(f.ctx, f.principal, ActionRunsRequest{Target: f.pod("web-0")}, DetailFull)
 
 	assert.Equal(t, "UNAVAILABLE", codeOf(err))
 	assert.Zero(t, f.reader.readCount())
@@ -551,7 +559,7 @@ func TestActionRunsReadWhileTheHistoryWasClearedAreNotShown(t *testing.T) {
 	f := newFixture(t, false)
 	f.hub.reader = clearingReader{Reader: f.reader, gate: f.gate}
 
-	_, err := f.hub.ActionRuns(f.ctx, f.principal, HistoryRequest{Target: f.pod("web-0")}, DetailFull)
+	_, err := f.hub.ActionRuns(f.ctx, f.principal, ActionRunsRequest{Target: f.pod("web-0")}, DetailFull)
 
 	assert.Equal(t, "UNAVAILABLE", codeOf(err))
 }
@@ -567,19 +575,25 @@ func (r clearingReader) ActionRuns(ctx context.Context, query graphhistory.Actio
 	return r.Reader.ActionRuns(ctx, query)
 }
 
-func TestPagingAskedForTheNextPageCostsOneReadWhateverThePosition(t *testing.T) {
+func TestPagingAskedForTheNextPageCostsTheSameWhateverThePosition(t *testing.T) {
 	f := newFixture(t, false)
 	cursor, pages := "", 0
 	// The first page holds the root to the incarnation its reference names, with one read of its own (see [Hub.checkRoot]). The pages that follow continue the answer it began and cost no such read.
 	const checks = 1
-	var reads, reaches int
+	var perPage, reaches int
 	for {
 		changes, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: f.pod("web-0"), Limit: 1, Cursor: cursor})
 		require.NoError(t, err)
 		pages++
-		assert.Equal(t, pages+checks, f.reader.readCount(), "one read of the history for each page, however far along it is")
+		if pages == 1 {
+			// A nonfinal page reads the changes and looks ahead for a visible successor.
+			perPage = f.reader.readCount() - checks
+		}
+		if changes.Next != "" {
+			assert.Equal(t, pages*perPage+checks, f.reader.readCount(), "the reads of the history for each page are the same, however far along it is")
+		}
 		assert.Equal(t, pages, f.reaches, "one computation of the reach for each page")
-		reads, reaches = f.reader.readCount(), f.reaches
+		reaches = f.reaches
 		if changes.Next == "" {
 			break
 		}
@@ -587,7 +601,7 @@ func TestPagingAskedForTheNextPageCostsOneReadWhateverThePosition(t *testing.T) 
 		require.Less(t, pages, 50)
 	}
 	assert.Greater(t, pages, 2)
-	assert.Equal(t, reads-checks, reaches)
+	assert.Equal(t, pages, reaches)
 }
 
 func TestWordsOfAFailureCarryNoTextOfTheHistory(t *testing.T) {

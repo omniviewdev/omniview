@@ -100,11 +100,16 @@ func (s *GraphQueryService) History(ctx context.Context, request graphquery.Hist
 	return result, err
 }
 
-// ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first. A window of the host that the transport authenticated is shown the
+// ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first, or those that touched resources of the populations of a connection, oldest first:
+// see [graphquery.Hub.ActionRuns]. A window of the host that the transport authenticated is shown the
 // session label and the parameter hash of each run, and every other caller that is admitted the same runs without them.
-func (s *GraphQueryService) ActionRuns(ctx context.Context, request graphquery.HistoryRequest) (graphquery.ActionRunsResult, error) {
+func (s *GraphQueryService) ActionRuns(ctx context.Context, request graphquery.ActionRunsRequest) (graphquery.ActionRunsResult, error) {
 	var result graphquery.ActionRunsResult
-	err := s.read(ctx, graphquery.OperationActionRuns, request.Target, graphquery.TargetResource, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
+	kind := graphquery.TargetResource
+	if request.Target.Reference == nil {
+		kind = graphquery.TargetConnection
+	}
+	err := s.read(ctx, graphquery.OperationActionRuns, request.Target, kind, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
 		result, err = s.hub.ActionRuns(ctx, principal, request, s.actionDetail(ctx))
 		return err
@@ -171,12 +176,13 @@ func (s *GraphQueryService) Explain(ctx context.Context, request graphquery.Expl
 	return result, err
 }
 
-// Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one. See [graphquery.Hub.Diff].
+// Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one, optionally with the runs of the actions recorded between the two that
+// touched them. See [graphquery.Hub.Diff]. A window of the host that the transport authenticated is shown the runs as the person's own.
 func (s *GraphQueryService) Diff(ctx context.Context, request graphquery.DiffRequest) (graphquery.Changes, error) {
 	var result graphquery.Changes
 	err := s.read(ctx, graphquery.OperationDiff, request.Target, graphquery.TargetResource, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
-		result, err = s.hub.Diff(ctx, principal, request)
+		result, err = s.hub.Diff(ctx, principal, request, s.runDetail(ctx, request.Runs, request.TrimRuns)...)
 		return err
 	})
 	return result, err
@@ -193,12 +199,29 @@ func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindReq
 	return result, err
 }
 
-// Changes returns what changed in a window among one resource and its neighbours, a page at a time. See [graphquery.Hub.Changes].
+func (s *GraphQueryService) runDetail(ctx context.Context, runs, trim bool) []graphquery.Option {
+	if !runs || trim {
+		return nil
+	}
+	return []graphquery.Option{graphquery.WithDetail(s.actionDetail(ctx))}
+}
+
+// Changes returns what changed in a window among one resource and its neighbours, or in the populations that the caller may read of some connections, a page at a time, optionally with the runs
+// of the actions that touched what the changes are of. See [graphquery.Hub.Changes]. A window of the host that the transport authenticated is shown the runs as the person's own.
 func (s *GraphQueryService) Changes(ctx context.Context, request graphquery.ChangesRequest) (graphquery.Changes, error) {
 	var result graphquery.Changes
-	err := s.read(ctx, graphquery.OperationChanges, request.Target, graphquery.TargetResource, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
+	kind := graphquery.TargetResource
+	if request.Target.Reference == nil {
+		kind = graphquery.TargetOptional
+	}
+	err := s.read(ctx, graphquery.OperationChanges, request.Target, kind, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
+		if request.Target.Reference == nil {
+			if err := s.admitChanges(ctx, graphquery.OperationChanges, &graphquery.WatchChanges{Connections: request.Connections, Root: nil}); err != nil {
+				return err
+			}
+		}
 		var err error
-		result, err = s.hub.Changes(ctx, principal, request)
+		result, err = s.hub.Changes(ctx, principal, request, s.runDetail(ctx, request.Runs, request.TrimRuns)...)
 		return err
 	})
 	return result, err

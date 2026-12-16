@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -992,7 +993,7 @@ func sourceSelection(audience access.Audience, binding viewdata.Binding) (viewda
 	if binding == nil {
 		return viewdata.Key{}, nil, nil
 	}
-	key, err := viewdata.KeyOf(audience, binding)
+	key, err := viewdata.KeyOf(audience, binding, graphquery.DetailTrimmed)
 	object, ok := binding.(viewdata.ObjectBinding)
 	if err != nil || !ok {
 		return key, nil, err

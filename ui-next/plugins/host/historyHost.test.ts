@@ -365,6 +365,25 @@ describe('a read of a resource', () => {
     expect(window.asked[0]?.answer.cancelled()).toBe(true);
   });
 
+  it('never requests or forwards action runs through the changes handle', async () => {
+    const window = made();
+    const read = must(window.handle()).changes({ reference: reference(), from: '1', ...{ runs: true, trimRuns: false } });
+    await flush();
+
+    const call = window.asked[0];
+    expect(call?.operation).toBe('changes');
+    expect(call?.request).not.toHaveProperty('runs');
+    expect(call?.request).not.toHaveProperty('trimRuns');
+    const changes = { nodes: [], edges: [], coverage: NOTHING, truncation: COMPLETE, next: 'next', settled: '2' };
+    call?.answer.resolve({
+      ...changes,
+      runs: [{ runID: 'activity', sessionLabel: 'a1b2c3d4', paramsHash: 'private', links: [{ resource: { pluginID: 'other-plugin' } }] }],
+      runTruncation: { truncated: true, causes: ['rows'] },
+    } as never);
+
+    await expect(read).resolves.toStrictEqual(changes);
+  });
+
   it('hands a page the runs of actions without who made them or with what: no session label and no hash of the parameters, whatever the window was told', async () => {
     const window = made();
     const handle = must(window.handle());

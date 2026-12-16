@@ -37,7 +37,7 @@ func TestOnlyAWindowTheHostCreatedIsShownFullRunsAndMayAskWhatAPersonChoosesAbou
 			uid := "uid-web-0"
 			target.Reference.Incarnation = &uid
 
-			runs, err := fixture.service.ActionRuns(transport, graphquery.HistoryRequest{Target: target})
+			runs, err := fixture.service.ActionRuns(transport, graphquery.ActionRunsRequest{Target: target})
 			if err != nil {
 				assert.Equal(t, "FORBIDDEN", codeOf(t, err), "a caller that is no window is shown no run")
 			} else {
@@ -86,7 +86,7 @@ func TestAHostWindowOfARealmMadeElsewhereIsNotShownWhatTheHostsWindowsAre(t *tes
 	uid := "uid-web-0"
 	target.Reference.Incarnation = &uid
 
-	runs, err := fixture.service.ActionRuns(t.Context(), graphquery.HistoryRequest{Target: target})
+	runs, err := fixture.service.ActionRuns(t.Context(), graphquery.ActionRunsRequest{Target: target})
 
 	require.NoError(t, err)
 	require.Len(t, runs.Runs, 1)

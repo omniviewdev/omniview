@@ -30,6 +30,23 @@ type liar struct {
 	statement     func(graphhistory.StatementQuery) (graphhistory.StatementResult, error)
 	catalog       func(graphhistory.CatalogQuery) (graphhistory.CatalogResult, error)
 	actionRuns    func(graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error)
+	// populationChanges and populationRuns are the two feeds that a read of changes merges.
+	populationChanges func(graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error)
+	populationRuns    func(graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error)
+}
+
+func (l *liar) PopulationChanges(ctx context.Context, query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+	if l.populationChanges == nil {
+		return l.Reader.PopulationChanges(ctx, query)
+	}
+	return l.populationChanges(query)
+}
+
+func (l *liar) PopulationActionRuns(ctx context.Context, query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+	if l.populationRuns == nil {
+		return l.Reader.PopulationActionRuns(ctx, query)
+	}
+	return l.populationRuns(query)
 }
 
 func (l *liar) Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error) {
@@ -216,7 +233,7 @@ func askStatement(f *fixture) error {
 	return err
 }
 
-func askRuns(request HistoryRequest) func(*fixture) error {
+func askRuns(request ActionRunsRequest) func(*fixture) error {
 	return func(f *fixture) error {
 		request.Target = f.pod("web-0")
 		_, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailFull)
@@ -350,7 +367,7 @@ func runsCase(name string, change func(*graphhistory.ActionRunsResult)) lie {
 	return lie{
 		name:   name,
 		answer: func(f *fixture, l *liar) { l.actionRuns = runsPage(f, change) },
-		call:   askRuns(HistoryRequest{To: "1700000000000009", Limit: 2}),
+		call:   askRuns(ActionRunsRequest{To: "1700000000000009", Limit: 2}),
 		code:   internalFault,
 	}
 }
@@ -366,7 +383,7 @@ func reachCase(name, code string, change func(*fixture)) lie {
 				return graphhistory.ActionRunsResult{Runs: []graphhistory.ActionRun{run}, Next: "next-page"}, nil
 			}
 		},
-		call: askRuns(HistoryRequest{Limit: 1}),
+		call: askRuns(ActionRunsRequest{Limit: 1}),
 		code: code,
 	}
 }
@@ -384,7 +401,7 @@ func statementCase(name, code string, change func(*fixture, map[string]any)) lie
 
 // repeatedCursor reads the first page, which the history gives a cursor for, and then the page that cursor continues, for which the history gives the cursor it was asked from.
 func repeatedCursor(f *fixture) error {
-	request := HistoryRequest{Target: f.pod("web-0"), To: "1700000000000009", Limit: 2}
+	request := ActionRunsRequest{Target: f.pod("web-0"), To: "1700000000000009", Limit: 2}
 	result, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailFull)
 	if err != nil {
 		return err
@@ -619,7 +636,7 @@ func endedCall() lie {
 			var ctx context.Context
 			ctx, ended = context.WithCancel(f.ctx)
 			defer ended()
-			_, err := f.hub.ActionRuns(ctx, f.principal, HistoryRequest{Target: f.pod("web-0"), Limit: 1}, DetailFull)
+			_, err := f.hub.ActionRuns(ctx, f.principal, ActionRunsRequest{Target: f.pod("web-0"), Limit: 1}, DetailFull)
 			return err
 		},
 		code: "CANCELLED",
@@ -629,7 +646,7 @@ func endedCall() lie {
 // everyLie is every answer of the history that a read must refuse, and every one that it must show.
 func everyLie() []lie {
 	var cases []lie
-	for _, group := range [][]lie{coverageLies(), graphLies(), linkLies(), findLies(), findByLies(), pathLies(), explainLies(), diffLies(), statementLies(), runLies(), {endedCall()}} {
+	for _, group := range [][]lie{coverageLies(), graphLies(), linkLies(), findLies(), findByLies(), pathLies(), explainLies(), diffLies(), statementLies(), runLies(), windowLies(), {endedCall()}} {
 		cases = append(cases, group...)
 	}
 	return cases
@@ -639,7 +656,10 @@ func TestEveryReadRefusesWhatTheHistoryAnswersAndMustNot(t *testing.T) {
 	for _, test := range everyLie() {
 		t.Run(test.name, func(t *testing.T) {
 			f := newFixture(t, false)
-			lying := &liar{Reader: f.reader, find: nil, history: nil, neighbourhood: nil, changes: nil, coverage: nil, statement: nil, catalog: nil, actionRuns: nil}
+			lying := &liar{
+				Reader: f.reader, find: nil, history: nil, neighbourhood: nil, changes: nil, coverage: nil, statement: nil, catalog: nil, actionRuns: nil,
+				populationChanges: nil, populationRuns: nil,
+			}
 			f.hub.reader = lying
 			test.answer(f, lying)
 
