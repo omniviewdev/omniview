@@ -153,12 +153,15 @@ func TestIngestRecordsNoFactOfALinkOfASensitiveType(t *testing.T) {
 }
 
 func TestIngestOmitsLinkFactsBeforeFoldingEdgesForSensitiveTargetsAndHistoriesWithoutSupport(t *testing.T) {
-	for _, reason := range []string{"sensitive target", "history without support"} {
+	for _, reason := range []string{"sensitive target", "history without support", "capability lookup failed"} {
 		t.Run(reason, func(t *testing.T) {
 			rig := ingestEdgeAttributesRig(t, nil, ingestEdgeFactFields())
-			if reason == "sensitive target" {
+			switch reason {
+			case "sensitive target":
 				rig.provider.declare("nodes", nil, &resourcev2.HistoryPolicy{Sensitive: true})
-			} else {
+			case "capability lookup failed":
+				rig.sink.infoErr = graphhistory.ErrUnavailable
+			default:
 				rig.sink.edgeAttributes = false
 			}
 			ingestStartPods(t, rig, func(open scriptedSourceOpen) []resourcev2.SourceObservation {

@@ -100,18 +100,45 @@ func TestReadCutsTheFactsOfAnEdgeAtTheBoundsOfItsAttributesAndSaysSo(t *testing.
 	assert.Equal(t, 2, sized.FactsCut)
 }
 
+func TestReadCutsOnlyTheLinkFactsThatExceedTheCollectionBound(t *testing.T) {
+	for _, size := range []int{graphhistory.MaxEdgeFactItems, graphhistory.MaxEdgeFactItems + 1} {
+		entries := make(map[string]string, size)
+		for i := range size {
+			entries[fmt.Sprintf("k%d", i)] = ""
+		}
+		member := Member{Provider: "acme", Links: linksOf(t, usesGizmo("g1", map[string]resourcev2.FactValue{
+			"aGood": resourcev2.StringFact("ok"),
+			"list":  resourcev2.StringsFact(make([]string, size)),
+			"map":   resourcev2.StringMapFact(entries),
+			"zGood": resourcev2.BoolFact(true),
+		}))}
+		result := factReader("aGood", "list", "map", "zGood").Read(environment, member, nil, edgeLimit)
+		require.Len(t, result.Edges, 1)
+		require.NoError(t, result.Edges[0].Validate())
+		held := string(result.Edges[0].Attributes)
+		if size == graphhistory.MaxEdgeFactItems {
+			assert.Zero(t, result.FactsCut)
+			assert.Contains(t, held, `"list":[`)
+			assert.Contains(t, held, `"map":{`)
+		} else {
+			assert.Equal(t, 2, result.FactsCut)
+			assert.JSONEq(t, `{"aGood":"ok","zGood":true}`, held)
+		}
+	}
+}
+
 func TestReadWithholdsUnsafeTextsInEveryLinkFactShape(t *testing.T) {
 	const private = "Bearer private-value"
 	member := Member{Provider: "acme", Links: linksOf(t, usesGizmo("g1", map[string]resourcev2.FactValue{
-		"label":     resourcev2.StringFact(private),
-		"list":      resourcev2.StringsFact([]string{"a", private}),
-		"mapKey":    resourcev2.StringMapFact(map[string]string{private: "visible"}),
-		"mapValue":  resourcev2.StringMapFact(map[string]string{"key": private}),
-		"mapSecret": resourcev2.StringMapFact(map[string]string{"password": "opaque"}),
-		"token":     resourcev2.StringFact("opaque"),
-		"plain":     resourcev2.StringMapFact(map[string]string{"name": "visible"}),
+		"label":    resourcev2.StringFact(private),
+		"list":     resourcev2.StringsFact([]string{"a", private}),
+		"mapField": resourcev2.StringMapFact(map[string]string{"password": ""}),
+		"mapKey":   resourcev2.StringMapFact(map[string]string{private: "visible"}),
+		"mapValue": resourcev2.StringMapFact(map[string]string{"key": private}),
+		"token":    resourcev2.StringFact("opaque"),
+		"plain":    resourcev2.StringMapFact(map[string]string{"name": "visible"}),
 	}))}
-	result := factReader("label", "list", "mapKey", "mapSecret", "mapValue", "plain", "token").Read(environment, member, nil, edgeLimit)
+	result := factReader("label", "list", "mapField", "mapKey", "mapValue", "plain", "token").Read(environment, member, nil, edgeLimit)
 	require.Len(t, result.Edges, 1)
 	assert.JSONEq(t, `{"plain":{"name":"visible"}}`, string(result.Edges[0].Attributes))
 	assert.Equal(t, 6, result.FactsCut)
@@ -187,6 +214,49 @@ func TestARepeatedNameInADeclarationDoesNotLeaveABareCopyOfTheAttributedEdge(t *
 	require.Equal(t, "g2", result.Edges[1].Target.Name)
 	require.Empty(t, result.Edges[1].Attributes)
 }
+
+func TestOverlappingDeclarationsShareOneEdgeBeforeEnrichmentAndTheLimit(t *testing.T) {
+	rule := func(path string) Rule {
+		return NewRule(inZone(declared(resourcev2.RelUses, "gizmos", resourcev2.EdgeOutgoing, resourcev2.MethodFieldPath, path)), []string{"zone"})
+	}
+	first, second := rule("spec.primary"), rule("spec.others")
+	reader := Reader{Rules: []Rule{first, second}, Links: factReader("mountPath").Links}
+	member := Member{Provider: "acme", Body: []byte(`{"meta":{"zone":"a"},"spec":{"primary":"g1","others":["g2","g1"]}}`)}
+	bare := reader.Read(environment, member, nil, 2)
+	require.Zero(t, bare.Cut)
+	require.ElementsMatch(t, []string{"zone=a/g1", "zone=a/g2"}, selected(bare))
+
+	member.Links = linksOf(t, usesGizmo("g1", map[string]resourcev2.FactValue{"mountPath": resourcev2.StringFact("/etc/a")}))
+	enriched := reader.Read(environment, member, nil, 2)
+	require.Zero(t, enriched.Cut)
+	require.Len(t, enriched.Edges, 2)
+	for _, edge := range enriched.Edges {
+		if edge.Target.Name == "g1" {
+			assert.Equal(t, min(first.Origin, second.Origin), edge.Origin)
+			assert.JSONEq(t, `{"mountPath":"/etc/a"}`, string(edge.Attributes))
+		} else {
+			assert.Equal(t, "g2", edge.Target.Name)
+			assert.Empty(t, edge.Attributes)
+		}
+	}
+	slices.Reverse(reader.Rules)
+	assert.Equal(t, enriched, reader.Read(environment, member, nil, edgeLimit))
+
+	// A label is part of the edge, even when the field path is the same.
+	other := first.Descriptor
+	other.Label = "another use"
+	reader.Rules = append(reader.Rules, NewRule(other, first.Identity))
+	distinct := reader.Read(environment, member, nil, edgeLimit)
+	require.Len(t, distinct.Edges, 3)
+	var labels []string
+	for _, edge := range distinct.Edges {
+		if edge.Target.Name == "g1" {
+			labels = append(labels, edge.Label)
+		}
+	}
+	assert.ElementsMatch(t, []string{first.Label, other.Label}, labels)
+}
+
 func TestReadGivesTheFactsOfALinkToTheEdgeOfADeclarationItRepeats(t *testing.T) {
 	uses := inZone(declared(resourcev2.RelUses, "gizmos", resourcev2.EdgeOutgoing, resourcev2.MethodFieldPath, "spec.uses"))
 	reader := Reader{Rules: []Rule{NewRule(uses, []string{"zone"})}, Links: factReader("mountPath").Links}

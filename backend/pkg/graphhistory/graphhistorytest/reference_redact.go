@@ -102,8 +102,9 @@ func (g *graph) redactEdges(set *edgeSet, before int64, limit int) (int, bool) {
 			delete(set.live, key)
 			key.attributes, key.redacted = "", held.serial
 			set.live[key] = held
-			set.redactedThrough = max(set.redactedThrough, held.from)
 		}
+		// Even a closed interval can tie a still-open bare edge after erasure.
+		set.redactedThrough = max(set.redactedThrough, held.from)
 		held.attributes = nil
 		limit--
 		if changed == nil {

@@ -168,6 +168,34 @@ func checkParallelIntervals(k *kit, widgets graphhistory.Population) {
 	// At the first instant both start together and now have no attributes.
 	// The open edge comes before the closed interval by the final To tie.
 	check(both, "")
+	checkClosedTwin(k, widgets)
+}
+
+// Only the attributed twin has closed when details are erased. Once the
+// bare twin closes too, the earlier end wins the historical tie.
+func checkClosedTwin(k *kit, widgets graphhistory.Population) {
+	k.t.Helper()
+	allow := []graphhistory.Population{widgets}
+	holder := ref(widgets, nameW0)
+	k.give(widgets, edgesWithFacts(widgets)[:1])
+	k.settle()
+	k.give(widgets, edgesWithFacts(widgets, "", mountReadOnly)[:1])
+	both := k.mark()
+	k.give(widgets, edgesWithFacts(widgets, "")[:1])
+	k.settle()
+	clearEdgeDetails(k, widgets, "")
+	k.give(widgets, nil, remove("", nameW0))
+	k.settle()
+	around := k.neighbourhoodAt(allow, holder, both, 0, 1)
+	query := linkedQuery(allow, []graphhistory.Ref{holder}, typeWidgets)
+	query.At = both
+	listed := k.linked(query)
+	if len(around.Links) != 2 || len(listed.Roots) != 1 || len(listed.Roots[0].Links) != 1 {
+		k.t.Fatalf("expected two historical twins and one linked representative, got %v and %v", around.Links, listed.Roots)
+	}
+	if got, want := listed.Roots[0].Links[0].To, around.Links[0].To; got != want || want == "" || want == around.Links[1].To {
+		k.t.Errorf("linked end %q, want the earlier of the two neighbourhood ends %q and %q", got, want, around.Links[1].To)
+	}
 }
 
 func sentenceEdgeAttributesAreDetails(t T, harness Harness) {

@@ -284,8 +284,8 @@ begin with the prefix, a page of more than its limit and the cursor it was asked
 
 **One order.** A read of changes returns the changes of resources and the runs of the actions that touched them as lists of one page, and
 a page is a stretch of one order: the instant of each entry, with the instant a run was recorded at (`ActionRun.Recorded`) and not the host's time
-of finishing, so that the feeds are in one clock. At one instant the changes of resources come first, then the changes of relationships, and then the runs by their
-identifier. The changes of relationships are those that resources declare and, for a window that follows links, those that keys make, in the order the history keeps them (the changes of the
+of finishing, so that the feeds are in one clock. At one instant the history's cursor order determines the page of resource and relationship changes;
+runs follow them in identifier order. The changes of relationships are those that resources declare and, for a window that follows links, those that keys make (the changes of the
 keys themselves are never told). Every entry of a page comes before every entry of the page after it, so a window read to its last page holds each entry once.
 
 **Main's page, and the runs beside it.** The changes around a resource are read through the page that every read of changes is made through (`call.changePage`), unchanged: admission before any

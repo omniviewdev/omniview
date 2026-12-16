@@ -28,7 +28,8 @@ const (
 // of one upstream draw other columns of it. It applies to the sources that deliver records, [SourceResources] and [SourceObject]; any other source refuses a
 // projection that names anything ([Projection.CheckFor]).
 //
-// A reader that names no fields takes the whole body of a record. A reader that names some takes the record's key and revision, and only those fields of the body.
+// A reader that names no fields takes the whole body of a record. A reader that names some takes the record's key and revision, and only those fields of the body, with the display name
+// ([Projection.TakesDisplayName]) and the facts that it names.
 type Projection struct {
 	// Fields are the parts of the record's body that the reader draws, each an RFC 6901 pointer into the body.
 	Fields []string `json:"fields,omitempty"`
@@ -40,6 +41,10 @@ type Projection struct {
 
 // Empty says that the projection names nothing: its reader takes whole records.
 func (p Projection) Empty() bool { return len(p.Fields) == 0 && len(p.Facts) == 0 && !p.DisplayName }
+
+// TakesDisplayName says that the reader is told the display name of each record: it asked for it, or it takes whole records and so takes what the plugin said of each record besides its
+// body. A reader that names fields and not the display name takes the fields.
+func (p Projection) TakesDisplayName() bool { return p.DisplayName || len(p.Fields) == 0 }
 
 // DecodeProjection reads one projection from its JSON text, with the strictness of [Decode]: the text is one object, it names no member that a projection lacks, it
 // repeats no field and no fact, and it is within its caps. A refusal names the field and never repeats a value.

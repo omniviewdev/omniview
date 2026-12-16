@@ -14,8 +14,8 @@ import (
 
 // The window of a read of changes. A read of changes returns two kinds of change in one order: the changes of resources, which the history keeps as a feed of its own, and the runs of
 // the actions that touched those resources, which it keeps as another, each with a cursor of its own. A page of the read is a stretch of the order of the window, set by the instant of each
-// entry and, among the entries of one instant, by the changes before the runs (the changes of resources, then those of relationships, as the history orders them, and the changes of the
-// links that keys make among them) and then by the identifier of the run, so that a window read page by page, to the last, holds every entry once and in order. The cursor of a page binds
+// entry and, among the entries of one instant, by the changes in the history's cursor order before the runs in order of their identifiers,
+// so that a window read page by page, to the last, holds every entry once and in order. The cursor of a page binds
 // both cursors of the history, with the end of the window that the first page fixed and the reach the window began under, and it is the hub's own, sealed for the caller and the request it
 // continues, like every other.
 //

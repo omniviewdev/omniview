@@ -30,7 +30,7 @@ func openRootFixture(ctx context.Context, t *testing.T, ctrl *controller, events
 	}
 	sourceSend(stream, boundary)
 	snapshot := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" && len(e.Records) == 1 })
-	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
+	end := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "snapshotEnd" && e.ViewGeneration == snapshot.ViewGeneration
 	})
 	row := snapshot.Records[0]
@@ -40,7 +40,7 @@ func openRootFixture(ctx context.Context, t *testing.T, ctrl *controller, events
 		require.NotEmpty(t, snapshot.MemberRevisions[0])
 		generation += ":" + snapshot.MemberRevisions[0]
 	}
-	return ExtensionRootProof{Owner: "p1", Connection: row.Route.Connection, Reference: row.Record.Reference, ViewID: view.ViewID,
+	return ExtensionRootProof{Owner: "p1", Connection: end.Route.Connection, Reference: row.Record.Reference, ViewID: view.ViewID,
 		ViewGeneration: generation, RowKey: row.Key}, view, stream
 }
 

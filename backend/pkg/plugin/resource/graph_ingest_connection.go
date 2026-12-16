@@ -271,10 +271,13 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 			continue
 		}
 		info, infoErr := g.sink.Info(ctx)
-		if infoErr != nil {
-			return none, infoErr
+		if contextErr := ctx.Err(); contextErr != nil {
+			return none, contextErr
 		}
-		if !info.Available || !info.EdgeAttributes {
+		if infoErr != nil {
+			g.log.Warnw(ctx, "graph history left out link facts because its capabilities were unavailable", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(infoErr))
+		}
+		if infoErr != nil || !info.Available || !info.EdgeAttributes {
 			for j := range plan.types {
 				plan.types[j].reader.Links.Facts = nil
 			}
