@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -89,13 +90,19 @@ func checkDiff(asked *graphhistory.DiffQuery, out *graphhistory.DiffResult) erro
 	to, _ := asked.To.Micros()
 	for i := range out.Nodes {
 		entry := &out.Nodes[i]
-		if !inWindow(entry.At, from, to) || !withinWalk(entry.Depth, asked) || !isDifference(entry.Kind, true) {
+		if !inWindow(entry.At, from, to) || !diffDepth(asked, entry.Depth, entry.Ref == asked.Root) || !isDifference(entry.Kind, true) {
 			return answeredWrongly("Graph history returned a difference that was not asked for.")
 		}
 	}
 	for i := range out.Links {
 		entry := &out.Links[i]
-		if !inWindow(entry.At, from, to) || !withinWalk(entry.Depth, asked) || !isDifference(entry.Kind, false) {
+		if !inWindow(entry.At, from, to) || !diffLink(asked, entry) || !isDifference(entry.Kind, false) {
+			return answeredWrongly("Graph history returned a difference that was not asked for.")
+		}
+	}
+	for i := range out.Keys {
+		entry := &out.Keys[i]
+		if !inWindow(entry.At, from, to) || !diffDepth(asked, entry.Depth, entry.Ref == asked.Root) || !isDifference(entry.Kind, false) {
 			return answeredWrongly("Graph history returned a difference that was not asked for.")
 		}
 	}
@@ -109,9 +116,18 @@ func inWindow(at graphhistory.Instant, from, to int64) bool {
 	return err == nil && micros > from && (to == 0 || micros <= to)
 }
 
-// withinWalk says whether a depth is one that the walk of the diff reaches: no further up than Up and no further down than Down.
-func withinWalk(depth int, asked *graphhistory.DiffQuery) bool {
-	return depth >= -asked.Up && depth <= asked.Down
+// diffDepth binds depth zero to the root. Links take the depth of their nearer end.
+func diffDepth(asked *graphhistory.DiffQuery, depth int, atRoot bool) bool {
+	return (depth == 0) == atRoot && withinWalk(depth, asked.Up, asked.Down)
+}
+
+func diffLink(asked *graphhistory.DiffQuery, entry *graphhistory.LinkChange) bool {
+	source, target := entry.Link.Source == asked.Root, entry.Link.Target == asked.Root
+	if asked.Up == 0 && asked.Down == 0 && (!source || !target) {
+		return false
+	}
+	return diffDepth(asked, entry.Depth, source || target) &&
+		(len(asked.Relationships) == 0 || slices.Contains(asked.Relationships, entry.Link.Relationship))
 }
 
 // isDifference says whether a kind is one that a difference has: a resource is added, removed or modified, and a relationship is added or removed, and has no other form.

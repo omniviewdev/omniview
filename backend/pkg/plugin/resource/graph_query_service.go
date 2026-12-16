@@ -54,7 +54,16 @@ func (s *GraphQueryService) read(
 	if err := graphquery.ValidateTarget(target, kind); err != nil {
 		return err
 	}
-	return s.serve(ctx, operation, target, timeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
+	return s.serve(ctx, operation, target, nil, timeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
+}
+
+func (s *GraphQueryService) readEnds(
+	ctx context.Context, operation string, from, to graphquery.Target, run func(context.Context, invocation.Principal) error,
+) error {
+	if err := graphquery.ValidateEnds(from, to); err != nil {
+		return err
+	}
+	return s.serve(ctx, operation, from, &to, s.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
 }
 
 // Info says whether the history can be read, and why not when it cannot. See [graphquery.Hub.Info]: what the host records of the connection a request names is told
@@ -143,7 +152,7 @@ func (s *GraphQueryService) Neighbourhood(ctx context.Context, request graphquer
 // Path returns the shortest chain of relationships between two resources of one connection, as of an instant or now. See [graphquery.Hub.Path].
 func (s *GraphQueryService) Path(ctx context.Context, request graphquery.PathRequest) (graphquery.Path, error) {
 	var result graphquery.Path
-	err := s.read(ctx, graphquery.OperationPath, request.From, graphquery.TargetResource, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
+	err := s.readEnds(ctx, graphquery.OperationPath, request.From, request.To, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
 		result, err = s.hub.Path(ctx, principal, request)
 		return err
@@ -154,7 +163,7 @@ func (s *GraphQueryService) Path(ctx context.Context, request graphquery.PathReq
 // Explain says whether two resources of one connection are related as of an instant or now, how, and why not when they are not. See [graphquery.Hub.Explain].
 func (s *GraphQueryService) Explain(ctx context.Context, request graphquery.ExplainRequest) (graphquery.Explanation, error) {
 	var result graphquery.Explanation
-	err := s.read(ctx, graphquery.OperationExplain, request.From, graphquery.TargetResource, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
+	err := s.readEnds(ctx, graphquery.OperationExplain, request.From, request.To, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
 		result, err = s.hub.Explain(ctx, principal, request)
 		return err

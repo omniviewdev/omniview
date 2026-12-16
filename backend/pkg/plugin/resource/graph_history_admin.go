@@ -89,7 +89,7 @@ func (s *GraphHistoryAdminService) ServiceShutdown() error {
 func (s *GraphHistoryAdminService) serve(
 	ctx context.Context, operation string, target graphquery.Target, timeout time.Duration, run func(context.Context, *graphHistoryCall) error,
 ) error {
-	return s.serveWith(ctx, s.realm, operation, target, timeout, true, s.requireHost, run)
+	return s.serveWith(ctx, s.realm, operation, target, nil, timeout, true, s.requireHost, run)
 }
 
 // open says whether the history can be used by what keeps it: the person has it on and it is open. What keeps the history works in no caller's call, so it asks the host's own

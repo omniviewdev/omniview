@@ -123,7 +123,8 @@ describe('what a window is sent', () => {
     expect(answer.coverage.left, 'a type that is live only has no history, and the coverage names it').toHaveLength(1);
     readsAs(answer.coverage.left?.[0], keysOf<GraphHistoryLeftOut>('plugin', 'connection', 'type'));
     for (const change of answer.nodes) {
-      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'));
+      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'), keysOf<GraphHistoryNodeChange>('depth'));
+      expect(change).toHaveProperty('depth');
     }
     expect(answer.edges, 'a link opens in the window as an edge does').toHaveLength(3);
     for (const edge of answer.edges) {

@@ -74,6 +74,9 @@ func (h *Hub) Path(ctx context.Context, principal invocation.Principal, request 
 		return Path{}, err
 	}
 	for _, end := range ends {
+		if end.why == access.NeverRecorded {
+			return Path{}, c.words(ctx, graphhistory.ErrNotFound)
+		}
 		if end.why != access.Reads {
 			return Path{}, c.refusal(ctx, end.why)
 		}
@@ -104,12 +107,12 @@ func (h *Hub) openEnds(ctx context.Context, operation string, principal invocati
 	return c, ends, nil
 }
 
-// validateEnds checks the two targets of a read about how two resources are related before the host is asked about either: each names a resource, and both name one connection.
-func validateEnds(from, to *Target) error {
-	if err := ValidateTarget(*from, TargetResource); err != nil {
+// ValidateEnds checks the two targets of a read about how two resources are related before the host is asked about either: each names a resource, and both name one connection.
+func ValidateEnds(from, to Target) error {
+	if err := ValidateTarget(from, TargetResource); err != nil {
 		return err
 	}
-	if err := ValidateTarget(*to, TargetResource); err != nil {
+	if err := ValidateTarget(to, TargetResource); err != nil {
 		return err
 	}
 	if from.PluginID != to.PluginID || from.Route != to.Route {
@@ -120,7 +123,7 @@ func validateEnds(from, to *Target) error {
 
 // validatePath checks what a path asks before the host is asked about it.
 func validatePath(request *PathRequest) error {
-	if err := validateEnds(&request.From, &request.To); err != nil {
+	if err := ValidateEnds(request.From, request.To); err != nil {
 		return err
 	}
 	if request.Direction != PathDown && request.Direction != PathAny {

@@ -29,7 +29,7 @@ func (s *GraphQueryService) RefreshLinks(ctx context.Context, request GraphRefre
 		return GraphRefreshLinksResult{Outcome: GraphRefreshNone, RetryAt: ""}, err
 	}
 	result := GraphRefreshLinksResult{Outcome: GraphRefreshNone, RetryAt: ""}
-	err := s.serveWith(ctx, s.realm, operationRefreshLinks, target, s.readTimeout, false, s.requireHost, func(ctx context.Context, _ *graphHistoryCall) error {
+	err := s.serveWith(ctx, s.realm, operationRefreshLinks, target, nil, s.readTimeout, false, s.requireHost, func(ctx context.Context, _ *graphHistoryCall) error {
 		if !s.settings.Active() {
 			return s.hub.Words(ctx, operationRefreshLinks, graphhistory.Unavailable(graphhistory.ReasonOff))
 		}

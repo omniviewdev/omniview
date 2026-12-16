@@ -31,9 +31,7 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	if request.filtered() {
 		return h.findBy(ctx, principal, request, unit, opts)
 	}
-	c, tag, cursor, err := h.openPageAt(ctx, OperationFind, principal, request.Target, request.Cursor, func(f *fields) *fields {
-		return f.target(&request.Target).scope(request.Scope).text(request.Type, request.Prefix, string(request.At)).flag(request.IncludeRemoved)
-	}, opts, true)
+	c, tag, cursor, err := h.openPageAt(ctx, OperationFind, principal, request.Target, request.Cursor, request.bindFind, opts, true)
 	if err != nil {
 		return Matches{}, err
 	}
@@ -52,6 +50,10 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 		}
 	}
 	return c.findIn(ctx, request, unit, environments, position, cursor)
+}
+
+func (r *FindRequest) bindFind(f *fields) *fields {
+	return f.target(&r.Target).scope(r.Scope).text(r.Type, r.Prefix, string(r.At)).flag(r.IncludeRemoved).count(r.Limit)
 }
 
 // findIn reads the environments of a find from the one a page goes on in, until the page holds what its limit allows or the environments end, and names what it found in the

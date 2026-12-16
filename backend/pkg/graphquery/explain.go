@@ -99,7 +99,7 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 
 // validateExplain checks what an explanation asks before the host is asked about it.
 func validateExplain(request *ExplainRequest) error {
-	if err := validateEnds(&request.From, &request.To); err != nil {
+	if err := ValidateEnds(request.From, request.To); err != nil {
 		return err
 	}
 	if err := validateInstant(request.At); err != nil {

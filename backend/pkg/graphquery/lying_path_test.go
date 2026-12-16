@@ -232,8 +232,43 @@ func diffLies() []lie {
 			},
 			code: internalFault,
 		},
-		{name: "a difference further down than the walk goes", answer: diffAnswer(modifiedAt(web0, soon, 2), noLinkChanges), call: askDiff(walk), code: internalFault},
-		{name: "a difference further up than the walk goes", answer: diffAnswer(modifiedAt(web0, soon, -1), noLinkChanges), call: askDiff(DiffRequest{Down: 1}), code: internalFault},
+		{name: "a difference further down than the walk goes", answer: diffAnswer(modifiedAt(nodeRef, soon, 2), noLinkChanges), call: askDiff(walk), code: internalFault},
+		{name: "a difference further up than the walk goes", answer: diffAnswer(modifiedAt(setRef, soon, -1), noLinkChanges), call: askDiff(DiffRequest{Down: 1}), code: internalFault},
+		{name: "a difference of another readable resource at the root", answer: diffAnswer(modifiedAt(nodeRef, soon, 0), noLinkChanges), call: askDiff(DiffRequest{}), code: internalFault},
+		{name: "a difference of the root at another depth", answer: diffAnswer(modifiedAt(web0, soon, 1), noLinkChanges), call: askDiff(walk), code: internalFault},
+		{
+			name: "a difference of a key of another resource on a root-only read",
+			answer: func(f *fixture, l *liar) {
+				l.diff = func(graphhistory.DiffQuery) (graphhistory.DiffResult, error) {
+					return graphhistory.DiffResult{Keys: []graphhistory.KeyChange{{Kind: graphhistory.ChangeAdded, At: soon(f), Ref: nodeRef(f), Key: graphhistory.Key{Kind: "id", Value: "one"}}}}, nil
+				}
+			},
+			call: askDiff(DiffRequest{}), code: internalFault,
+		},
+		{
+			name: "a difference of a link to another resource on a root-only read",
+			answer: func(f *fixture, l *liar) {
+				diffAnswer(noNodeChanges, linkChange(graphhistory.ChangeAdded, storedOn(web0(f), nodeRef(f), "runs_on", graphhistory.SenseForward), 0))(f, l)
+			},
+			call: askDiff(DiffRequest{}), code: internalFault,
+		},
+		{
+			name: "a difference of a link at zero with neither end at the root",
+			answer: func(f *fixture, l *liar) {
+				diffAnswer(noNodeChanges, linkChange(graphhistory.ChangeAdded, storedOn(setRef(f), nodeRef(f), "uses", graphhistory.SenseForward), 0))(f, l)
+			},
+			call: askDiff(walk), code: internalFault,
+		},
+		{
+			name: "a difference of an unrequested relationship after a requested one",
+			answer: diffAnswer(noNodeChanges, func(f *fixture) []graphhistory.LinkChange {
+				return []graphhistory.LinkChange{
+					{Kind: graphhistory.ChangeAdded, At: soon(f), Link: storedOn(web0(f), setRef(f), "owns", graphhistory.SenseInverse)},
+					{Kind: graphhistory.ChangeRemoved, At: soon(f), Link: storedOn(web0(f), nodeRef(f), "runs_on", graphhistory.SenseForward)},
+				}
+			}),
+			call: askDiff(DiffRequest{Up: 1, Down: 1, Relationships: []string{"owns"}}), code: internalFault,
+		},
 		{
 			name:   "a difference of a resource the caller may not read",
 			answer: diffAnswer(modifiedAt(outsideRef, soon, 0), noLinkChanges), call: askDiff(walk), code: internalFault,
@@ -268,9 +303,9 @@ func diffLies() []lie {
 		{
 			name: "a relationship that is within what was asked",
 			answer: func(f *fixture, l *liar) {
-				diffAnswer(noNodeChanges, linkChange(graphhistory.ChangeRemoved, storedOn(web0(f), setRef(f), "owns", graphhistory.SenseInverse), -1))(f, l)
+				diffAnswer(noNodeChanges, linkChange(graphhistory.ChangeRemoved, storedOn(web0(f), setRef(f), "owns", graphhistory.SenseInverse), 0))(f, l)
 			},
-			call: askDiff(walk), code: showsAnswer,
+			call: askDiff(DiffRequest{Up: 1, Relationships: []string{"owns"}}), code: showsAnswer,
 		},
 		{
 			name: "more differences than a diff holds",

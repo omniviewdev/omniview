@@ -126,7 +126,35 @@ func (c *call) readChanges(ctx context.Context, query graphhistory.ChangesQuery)
 	if page.Next != "" && (page.Next == query.Cursor || len(page.Next) > graphhistory.MaxCursorBytes || !utf8.ValidString(page.Next)) {
 		return graphhistory.ChangesResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an invalid change cursor.")
 	}
-	return page, checkBounds(changeCount(&page), cmp.Or(query.Limit, graphhistory.DefaultChangeEntries), page.Coverage, query.Allow)
+	return page, checkChangePage(&page, query.Limit, query.Allow, query.Up, query.Down)
+}
+
+func withinWalk(depth, up, down int) bool {
+	return depth >= -up && depth <= down
+}
+
+// checkChangePage checks every entry before admission can drop it or fetch a replacement. A feed of populations has no walk and passes zero in both directions.
+func checkChangePage(page *graphhistory.ChangesResult, limit int, allow []graphhistory.Population, up, down int) error {
+	if err := checkBounds(changeCount(page), cmp.Or(limit, graphhistory.DefaultChangeEntries), page.Coverage, allow); err != nil {
+		return err
+	}
+	const outside = "Graph history returned a change outside the requested walk."
+	for i := range page.Nodes {
+		if !withinWalk(page.Nodes[i].Depth, up, down) {
+			return answeredWrongly(outside)
+		}
+	}
+	for i := range page.Links {
+		if !withinWalk(page.Links[i].Depth, up, down) {
+			return answeredWrongly(outside)
+		}
+	}
+	for i := range page.Keys {
+		if !withinWalk(page.Keys[i].Depth, up, down) {
+			return answeredWrongly(outside)
+		}
+	}
+	return nil
 }
 
 // A watch needs the original history error to recognize a clearing or an outage.

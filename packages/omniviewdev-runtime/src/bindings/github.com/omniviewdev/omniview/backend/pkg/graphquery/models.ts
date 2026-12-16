@@ -1460,7 +1460,7 @@ export class Explanation {
 }
 
 /**
- * FindKey is a key a find looks for: the kind of the value, the value as its kind writes it, and the relationship of a reference. Without a relationship it matches the resources
+ * FindKey is a key a find looks for: the kind of the value, the value before normalization or hashing, and the relationship of a reference. Without a relationship it matches the resources
  * that hold the value, and with one it matches the resources that refer to it under that relationship.
  */
 export class FindKey {
@@ -1547,7 +1547,7 @@ export class FindRequest {
     "labels"?: { [_ in string]?: string };
 
     /**
-     * Key matches the resources that hold this key, or that refer to its value under its relationship. Only its form is checked: the host holds no catalog of the kinds yet.
+     * Key matches the resources that hold this key, or that refer to its value under its relationship. The host normalizes the value and hashes it for sensitive kinds.
      */
     "key"?: FindKey | null;
 

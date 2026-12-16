@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -133,6 +134,9 @@ func TestAPathIsBoundedInItsHopsAndReadAsOfAnInstant(t *testing.T) {
 }
 
 func TestAPathOfAnEndOutOfReachOrNeverRecordedIsAnsweredAsOneThatWasNeverRecordedAndAsksNothing(t *testing.T) {
+	readable := newFixture(t, false)
+	_, missing := readable.hub.Path(readable.ctx, readable.principal, PathRequest{From: readable.pod("web-0"), To: readable.pod("ghost"), Direction: PathAny})
+	require.Equal(t, "NOT_FOUND", codeOf(missing))
 	for name, end := range map[string]func(*fixture) Target{
 		"a type the caller may not read": func(f *fixture) Target { return f.secret("token") },
 		"a type the connection has none of": func(f *fixture) Target {
@@ -147,13 +151,12 @@ func TestAPathOfAnEndOutOfReachOrNeverRecordedIsAnsweredAsOneThatWasNeverRecorde
 
 			assert.Equal(t, "NOT_FOUND", codeOf(err))
 			assert.Equal(t, "NOT_FOUND", codeOf(reversed))
+			require.EqualError(t, err, missing.Error())
+			require.EqualError(t, reversed, missing.Error())
 			assert.Zero(t, f.reader.readCount(), "the history is not asked about a resource the caller may not read")
 			assert.Equal(t, 2, f.reaches, "what the caller may read is computed for each call, once")
 		})
 	}
-	f := newFixture(t, false)
-	_, err := f.hub.Path(f.ctx, f.principal, PathRequest{From: f.pod("web-0"), To: f.pod("ghost"), Direction: PathAny})
-	assert.Equal(t, "NOT_FOUND", codeOf(err), "a resource of a type the caller reads that nothing was recorded of is not found either")
 }
 
 func TestAPathNeverCrossesAResourceTheCallerMayNotRead(t *testing.T) {
@@ -506,19 +509,33 @@ func TestAFindByAKeyFindsTheResourcesThatHoldItAndTheOnesThatReferToIt(t *testin
 	}
 	f.ref.Advance(time.Second)
 	require.NoError(t, f.ref.Update(pods, []graphhistory.Upsert{
-		keyed("web-0", graphhistory.Key{Kind: "net.ip", Value: "10.0.0.1"}),
-		keyed("web-1", graphhistory.Key{Kind: "net.ip", Value: "10.0.0.2", Relationship: "uses"}),
+		keyed("web-0", graphhistory.Key{Kind: link.KindDNSName, Value: "first.example"}),
+		keyed("web-1", graphhistory.Key{Kind: link.KindDNSName, Value: "second.example", Relationship: "uses"}),
 	}, nil))
-	holders, err := f.hub.Find(f.ctx, f.principal, FindRequest{Target: f.connection(), Key: &FindKey{Kind: "net.ip", Value: "10.0.0.1"}})
+	holders, err := f.hub.Find(f.ctx, f.principal, FindRequest{Target: f.connection(), Key: &FindKey{Kind: link.KindDNSName, Value: "First.Example."}})
 	require.NoError(t, err)
-	referrers, err := f.hub.Find(f.ctx, f.principal, FindRequest{Target: f.connection(), Key: &FindKey{Kind: "net.ip", Value: "10.0.0.2", Relationship: "uses"}})
+	referrers, err := f.hub.Find(f.ctx, f.principal, FindRequest{Target: f.connection(), Key: &FindKey{Kind: link.KindDNSName, Value: "SECOND.example", Relationship: "uses"}})
 	require.NoError(t, err)
-	none, err := f.hub.Find(f.ctx, f.principal, FindRequest{Target: f.connection(), Key: &FindKey{Kind: "net.ip", Value: "10.0.0.2"}})
+	none, err := f.hub.Find(f.ctx, f.principal, FindRequest{Target: f.connection(), Key: &FindKey{Kind: link.KindDNSName, Value: "second.example"}})
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"web-0"}, namesOfMatches(holders), "a key without a relationship is held")
 	assert.Equal(t, []string{"web-1"}, namesOfMatches(referrers), "a key with one is referred to under it")
 	assert.Empty(t, namesOfMatches(none), "a resource that refers to a value does not hold it")
+}
+
+func TestFindRejectsUnknownKindsAndInvalidKeyValuesBeforeSearching(t *testing.T) {
+	f := newFixture(t, false)
+	for _, kind := range []string{"unknown.kind", link.KindIPAddress} {
+		key := &FindKey{Kind: kind, Value: "private-value"}
+		_, err := f.hub.Find(f.ctx, f.principal, FindRequest{Target: f.connection(), Key: key})
+		require.Error(t, err)
+		require.Equal(t, "INVALID_REQUEST", codeOf(err))
+		assert.NotContains(t, err.Error(), key.Value)
+	}
+	assert.Zero(t, f.reader.readCount())
+	assert.Empty(t, f.reporter.failed)
+	assert.Empty(t, f.reporter.broke)
 }
 
 func namesOfMatches(matches Matches) []string {
@@ -555,7 +572,7 @@ func TestAFindByLabelsPagesThroughEveryMatchOnceAndItsCursorIsTheCursorOfThatReq
 		"another label":        {Target: f.connection(), Labels: map[string]string{"rev": "2"}, Limit: 1},
 		"a label more":         {Target: f.connection(), Labels: map[string]string{"rev": "1", "x": "y"}, Limit: 1},
 		"a name besides":       {Target: f.connection(), Labels: map[string]string{"rev": "1"}, Name: "web-1", Limit: 1},
-		"a key besides":        {Target: f.connection(), Labels: map[string]string{"rev": "1"}, Key: &FindKey{Kind: "id", Value: "v"}, Limit: 1},
+		"a key besides":        {Target: f.connection(), Labels: map[string]string{"rev": "1"}, Key: &FindKey{Kind: link.KindDNSName, Value: "a.example"}, Limit: 1},
 		"a type besides":       {Target: f.connection(), Type: "pods", Labels: map[string]string{"rev": "1"}, Limit: 1},
 		"a find of the type":   {Target: f.connection(), Type: "pods", Limit: 1},
 		"an instant besides":   {Target: f.connection(), Labels: map[string]string{"rev": "1"}, At: Instant(f.began), Limit: 1},
@@ -565,6 +582,24 @@ func TestAFindByLabelsPagesThroughEveryMatchOnceAndItsCursorIsTheCursorOfThatReq
 		other.Cursor = page.Next
 		_, err = f.hub.Find(f.ctx, f.principal, other)
 		assert.Equal(t, "INVALID_REQUEST", codeOf(err), name)
+	}
+}
+
+func TestFindCursorsAreBoundToPageSize(t *testing.T) {
+	f := newFixture(t, false)
+	for _, request := range []FindRequest{
+		{Target: f.connection(), Type: "pods", Limit: 1},
+		{Target: f.connection(), Labels: map[string]string{"rev": "1"}, Limit: 1},
+	} {
+		first, err := f.hub.Find(f.ctx, f.principal, request)
+		require.NoError(t, err)
+		require.NotEmpty(t, first.Next)
+		before := f.reader.callCount()
+		request.Cursor, request.Limit = first.Next, MaxFindResults
+		_, err = f.hub.Find(f.ctx, f.principal, request)
+		require.Error(t, err)
+		assert.Equal(t, "INVALID_REQUEST", codeOf(err))
+		assert.Equal(t, before, f.reader.callCount(), "another page size cannot open the cursor")
 	}
 }
 

@@ -117,6 +117,8 @@ type Config struct {
 	Holders Holders
 	// Links is what the hub joins the live ends of keys through (see [LinkSource]). A hub with none follows no link: a request that asks for links is answered as one that asks for none.
 	Links LinkSource
+	// Keys supplies the kinds declared by plugins and the host's policy for storing values. Without it only the SDK's core kinds are known and no sensitive value can be hashed.
+	Keys KeyPolicy
 }
 
 // Hub is the one reader of the recorded graph. A call names the principal it is made for, which must be the caller that admitted the call, and the hub computes what
@@ -137,6 +139,7 @@ type Hub struct {
 	live    Live
 	holders Holders
 	links   LinkSource
+	keys    KeyPolicy
 }
 
 // New returns the hub over what the host gives it, and the host's inputs of its registry of watches (see [Upkeep]), which only the caller that builds the hub holds. The keys of its
@@ -144,7 +147,7 @@ type Hub struct {
 func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
-		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links,
+		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys,
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
 	upkeep := &Upkeep{registry: h.watches}

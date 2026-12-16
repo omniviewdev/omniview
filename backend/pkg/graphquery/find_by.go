@@ -6,24 +6,59 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+// KeyPolicy gives a find the same kind table and storage policy the host writes with.
+type KeyPolicy interface {
+	// DeclaredKind looks up a non-core kind in the catalogs this call may read.
+	DeclaredKind(allowed []access.Key, name string) (link.Kind, bool)
+	// Sensitive includes kinds the host lists in addition to the SDK's sensitive kinds.
+	Sensitive(kind string) bool
+	// Hash returns the stored form of a normalized sensitive value, or false when the host cannot hash now.
+	Hash(ctx context.Context, kind, value string) (string, bool)
+}
 
 // filtered says whether a find names labels, a key or a name: the filters that need no type, and that the history reads across every environment the reach holds in one read.
 func (r *FindRequest) filtered() bool {
 	return len(r.Labels) > 0 || r.Key != nil || r.Name != ""
 }
 
-// seam is the key of a find in the history's terms.
-func (k *FindKey) seam() graphhistory.Key {
-	if k == nil {
-		return graphhistory.Key{Kind: "", Value: "", Relationship: ""}
+// findKey resolves the kind only after admission. A sensitive value never enters the query, even when the key store is locked.
+func (c *call) findKey(ctx context.Context, key *FindKey) (graphhistory.Key, error) {
+	var none graphhistory.Key
+	if key == nil {
+		return none, nil
 	}
-	return graphhistory.Key{Kind: k.Kind, Value: k.Value, Relationship: k.Relationship}
+	policy := c.hub.keys
+	kind, known := link.Core().Lookup(key.Kind)
+	if !known && policy != nil {
+		kind, known = policy.DeclaredKind(c.readableCatalogs(), key.Kind)
+	}
+	if !known {
+		return none, Invalid("The key kind is not known.")
+	}
+	value, ok := kind.Normalize(key.Value)
+	if !ok {
+		return none, Invalid("The value is not valid for this key kind.")
+	}
+	if kind.Sensitive || (policy != nil && policy.Sensitive(kind.Name)) {
+		var hashed bool
+		if policy != nil {
+			value, hashed = policy.Hash(ctx, kind.Name, value)
+		}
+		if !hashed {
+			return none, resourcev2.NewError("UNAVAILABLE", "The host cannot search for a sensitive key right now.")
+		}
+	}
+	return graphhistory.Key{Kind: kind.Name, Value: value, Relationship: key.Relationship}, nil
 }
 
-// validateFindBy checks the filters of a find that names some: the labels, the key and the name, and that a scope is the scope of a type. A key is checked for its form alone.
+// validateFindBy checks the filters of a find before admission. The kind and its value are resolved against the caller's catalogs by findKey.
 func validateFindBy(request *FindRequest) error {
 	if len(request.Labels) > MaxFindLabels {
 		return Invalid(fmt.Sprintf("A find names at most %d labels.", MaxFindLabels))
@@ -37,7 +72,7 @@ func validateFindBy(request *FindRequest) error {
 		return Invalid(fmt.Sprintf("A name is valid text of at most %d bytes.", MaxText))
 	}
 	if request.Key != nil {
-		if err := request.Key.seam().Validate(); err != nil {
+		if err := graphhistory.Key(*request.Key).Validate(); err != nil {
 			return Invalid("A key is a kind and a value, and the relationship of a reference when it refers to the value.")
 		}
 	}
@@ -50,7 +85,7 @@ func validateFindBy(request *FindRequest) error {
 // bindBy adds what the cursors of a find that names filters are bound to: the filters as well as the type, the scope, the prefix and the instant, so that a cursor is the cursor of one
 // request and no other. The labels are written in the order of their keys, whichever order they were named in.
 func (r *FindRequest) bindBy(f *fields) *fields {
-	f.text("find by").target(&r.Target).scope(r.Scope).text(r.Type, r.Prefix, r.Name, string(r.At)).flag(r.IncludeRemoved).flag(r.Key != nil)
+	r.bindFind(f.text("find by")).text(r.Name).flag(r.Key != nil)
 	if r.Key != nil {
 		f.text(r.Key.Kind, r.Key.Value, r.Key.Relationship)
 	}
@@ -85,8 +120,12 @@ func (h *Hub) findBy(ctx context.Context, principal invocation.Principal, reques
 	if request.Type != "" && len(c.environmentsOf(unit)) == 0 {
 		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
 	}
+	key, err := c.findKey(ctx, request.Key)
+	if err != nil {
+		return Matches{}, err
+	}
 	asked := graphhistory.FindQuery{
-		Environment: "", Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: request.Name, Labels: request.Labels, Key: request.Key.seam(), At: graphhistory.Instant(request.At),
+		Environment: "", Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: request.Name, Labels: request.Labels, Key: key, At: graphhistory.Instant(request.At),
 		Attributes: nil, Limit: cmp.Or(request.Limit, graphhistory.DefaultFindResults), Cursor: cursor, Allow: c.reach.Allow(), IncludeRemoved: request.IncludeRemoved,
 	}
 	out, err := h.reader.Find(ctx, asked)

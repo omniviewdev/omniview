@@ -253,6 +253,26 @@ func (k *graphKeyCatalog) drop(key ingestConnectionKey) {
 	k.derive()
 }
 
+// declaredKind returns the declaration and owner of a plugin kind, or no owner if it is unknown or ambiguous in this reach.
+func (k *graphKeyCatalog) declaredKind(allowed []access.Key, name string) (link.KindSpec, string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var spec link.KindSpec
+	var owner string
+	for _, key := range allowed {
+		contribution := k.contributions[ingestConnectionKey{pluginID: key.Plugin, connection: key.Connection}]
+		candidate, known := contribution.specs[name]
+		if !known {
+			continue
+		}
+		if owner != "" && (candidate.Form != spec.Form || candidate.Prefix != spec.Prefix || candidate.Cardinality != spec.Cardinality) {
+			return spec, ""
+		}
+		spec, owner = candidate, contribution.plugin
+	}
+	return spec, owner
+}
+
 // kinds merges declarations after admission. Rules used to join keys are derived separately, from every contribution.
 func (k *graphKeyCatalog) kinds(allowed []access.Key) []graphquery.KeyKind {
 	k.mu.Lock()

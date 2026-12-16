@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -305,6 +306,18 @@ func everyCall(ctx context.Context, f historyFixture) map[string]func() error {
 			_, err := f.service.Neighbourhood(ctx, graphquery.NeighbourhoodRequest{Target: historyTarget("web-0"), Up: 1})
 			return err
 		},
+		"Path": func() error {
+			_, err := f.service.Path(ctx, graphquery.PathRequest{From: historyTarget("web-0"), To: historyTarget("web-1"), Direction: graphquery.PathAny})
+			return err
+		},
+		"Explain": func() error {
+			_, err := f.service.Explain(ctx, graphquery.ExplainRequest{From: historyTarget("web-0"), To: historyTarget("web-1")})
+			return err
+		},
+		"Diff": func() error {
+			_, err := f.service.Diff(ctx, graphquery.DiffRequest{Target: historyTarget("web-0"), From: "1"})
+			return err
+		},
 		"Find": func() error {
 			_, err := f.service.Find(ctx, graphquery.FindRequest{Target: historyConnection(), Type: "pods"})
 			return err
@@ -396,6 +409,106 @@ func TestGraphHistoryRefusesAReferenceThatIsNotCurrentForItsRoute(t *testing.T) 
 
 	assert.Equal(t, "RESET_REQUIRED", codeOf(t, err))
 	assert.Zero(t, fixture.backend.readCount())
+}
+
+func TestGraphQueryAdmitsBothEndsBeforeTakingASlot(t *testing.T) {
+	from := historyTarget("web-0")
+	for method, read := range map[string]func(*GraphQueryService, graphquery.Target) error{
+		"Path": func(service *GraphQueryService, to graphquery.Target) error {
+			_, err := service.Path(t.Context(), graphquery.PathRequest{From: from, To: to, Direction: graphquery.PathAny})
+			return err
+		},
+		"Explain": func(service *GraphQueryService, to graphquery.Target) error {
+			_, err := service.Explain(t.Context(), graphquery.ExplainRequest{From: from, To: to})
+			return err
+		},
+	} {
+		t.Run(method, func(t *testing.T) {
+			to := historyTarget("web-1")
+			denied := referenceTarget(to.PluginID, to.Route, *to.Reference)
+			refused := false
+			f := newHistoryFixture(t, fixtureOptions{
+				deny: func(target invocation.Target) bool { return refused && target.Object == denied.Object },
+				refuse: func(ref resourcev2.ResourceReference) error {
+					if ref.Address.Authority != "authority:c1" {
+						return resourcev2.NewError("RESET_REQUIRED", "Reference authority is not current for this route.")
+					}
+					return nil
+				},
+			})
+			for range cap(f.admission.slots) {
+				f.admission.slots <- struct{}{}
+			}
+			assert.Equal(t, "INVALID_REQUEST", codeOf(t, read(f.service, historyConnection())))
+			assert.Empty(t, *f.admitted, "both targets are checked before admitting either")
+			to.Reference.Address.Authority = "stale"
+			assert.Equal(t, "RESET_REQUIRED", codeOf(t, read(f.service, to)))
+			assert.Equal(t, []string{"web-0", "web-1"}, *f.validated)
+			refused = true
+			to.Reference.Address.Authority = "authority:c1"
+			assert.Equal(t, "FORBIDDEN", codeOf(t, read(f.service, to)))
+			require.Len(t, *f.admitted, 4)
+			assert.Equal(t, denied, (*f.admitted)[3])
+			assert.Zero(t, f.backend.infoCount())
+			assert.Zero(t, f.backend.readCount())
+		})
+	}
+}
+
+func TestGraphQueryFindUsesTheWritersKeyPolicy(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	f := newHistoryFixture(t, fixtureOptions{})
+	f.admission.ingest = rig.ingest
+	hasher := &fakeKeyHasher{ready: true, custody: true}
+	const kind = "kubernetes.token"
+	listed := func(name string) bool { return name == kind || name == link.KindDNSName }
+	rig.ingest.SetKeyPolicy(NewGraphKeyPolicy(hasher, listed))
+	catalog := keysCatalog("kubernetes", map[string][]link.KeyField{"pods": {refers("uses", kind)}})
+	catalog.KeyKinds = []link.KindSpec{{Name: kind, Form: link.FormLower, Cardinality: link.Exclusive, Strength: link.Strong}}
+	contribution := contributionOf(t, "kubernetes", catalog)
+	rig.ingest.ruleSet.set(ingestConnectionKey{pluginID: "kubernetes", connection: "c1"}, &contribution)
+	hub := NewGraphHub(f.backend, f.admission, f.service.policy, nil)
+	t.Cleanup(rig.ingest.closeWatches)
+	service := NewGraphQueryService(f.admission, hub, f.service.policy)
+
+	var queries []graphhistory.FindQuery
+	f.backend.find = func(query graphhistory.FindQuery) (graphhistory.FindResult, error) {
+		queries = append(queries, query)
+		return graphhistory.FindResult{Matches: []graphhistory.Match{{Ref: historyRef("web-0"), State: graphhistory.NodeLive}}}, nil
+	}
+	request := graphquery.FindRequest{Target: historyConnection(), Key: &graphquery.FindKey{Kind: kind, Value: " " + tokenA + " ", Relationship: "uses"}}
+	answer, err := service.Find(t.Context(), request)
+	require.NoError(t, err)
+	require.Len(t, answer.Matches, 1)
+	require.Len(t, queries, 1)
+	digest, ok := hasher.Hash(kind, tokenA)
+	require.True(t, ok)
+	assert.Equal(t, graphhistory.Key{Kind: kind, Value: digest, Relationship: "uses"}, queries[0].Key)
+	assert.Equal(t, " "+tokenA+" ", request.Key.Value, "the caller keeps its own request")
+	requireNoLeak(t, tokenA, queries, *f.admitted, answer, rig.logs.Records())
+
+	hasher.become(false)
+	_, unavailable := service.Find(t.Context(), request)
+	require.Equal(t, "UNAVAILABLE", codeOf(t, unavailable))
+	requireNoLeak(t, tokenA, unavailable, rig.logs.Records())
+	rig.ingest.SetKeyPolicy(NewGraphKeyPolicy(nil, listed))
+	request.Key = &graphquery.FindKey{Kind: link.KindDNSName, Value: "Private.Example."}
+	_, absent := service.Find(t.Context(), request)
+	require.Equal(t, "UNAVAILABLE", codeOf(t, absent))
+	var locked, missing *apperror.AppError
+	require.ErrorAs(t, unavailable, &locked)
+	require.ErrorAs(t, absent, &missing)
+	assert.NotEmpty(t, locked.Detail)
+	assert.Equal(t, locked.Detail, missing.Detail, "no kind or value in the refusal")
+	requireNoLeak(t, "Private.Example", absent, rig.logs.Records())
+
+	rig.ingest.ruleSet.drop(ingestConnectionKey{pluginID: "kubernetes", connection: "c1"})
+	rig.ingest.ruleSet.set(ingestConnectionKey{pluginID: "kubernetes", connection: "other"}, &contribution)
+	request.Key = &graphquery.FindKey{Kind: kind, Value: tokenA}
+	_, unknown := service.Find(t.Context(), request)
+	assert.Equal(t, "INVALID_REQUEST", codeOf(t, unknown), "a kind declared only outside the reach is unknown")
+	requireNoLeak(t, tokenA, unknown, *f.admitted, rig.logs.Records())
+	assert.Len(t, queries, 1, "no search when the kind is unknown or the host cannot hash")
 }
 
 func TestGraphHistoryThatIsTurnedOffIsNotAskedAnything(t *testing.T) {

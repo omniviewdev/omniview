@@ -68,6 +68,18 @@ func (s *seamAllows) Neighbourhood(ctx context.Context, q graphhistory.Neighbour
 	return s.Reader.Neighbourhood(ctx, q)
 }
 
+func (s *seamAllows) Path(ctx context.Context, q graphhistory.PathQuery) (graphhistory.PathResult, error) {
+	s.seen(q.Allow)
+	assert.False(s.t, q.Links || q.Weak, "paths and explanations follow only stored relationships")
+	return s.Reader.Path(ctx, q)
+}
+
+func (s *seamAllows) Diff(ctx context.Context, q graphhistory.DiffQuery) (graphhistory.DiffResult, error) {
+	s.seen(q.Allow)
+	assert.False(s.t, q.Links || q.Weak, "diffs follow only stored relationships")
+	return s.Reader.Diff(ctx, q)
+}
+
 func (s *seamAllows) Find(ctx context.Context, q graphhistory.FindQuery) (graphhistory.FindResult, error) {
 	s.seen(q.Allow)
 	return s.Reader.Find(ctx, q)
@@ -404,7 +416,7 @@ func (c *clusters) answersOf(named ...invocation.Target) map[string]string {
 		}
 		answers[read] = string(mustJSON(c.t, value))
 	}
-	opts := []Option{WithTargets(named...), WithSize()}
+	opts := []Option{WithTargets(named...), WithSize(), WithPerson(), WithStubs()}
 	east, pod := clusterTarget("e1"), clusterPod("e1", "web-0")
 	changes := &WatchChanges{Connections: []WatchConnection{{PluginID: east.PluginID, Connection: east.Route.Connection}}}
 	for _, target := range named {
@@ -455,6 +467,16 @@ func (c *clusters) answersOf(named ...invocation.Target) map[string]string {
 	put("history", history, err)
 	hood, err := c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: pod, Up: 1, Down: 1}, opts...)
 	put("neighbourhood", hood, err)
+	node := clusterPod("e1", "node-1")
+	node.Reference.Address.Type, node.Reference.Address.Scope = "nodes", nil
+	path, err := c.hub.Path(c.ctx, c.caller, PathRequest{From: pod, To: node, Direction: PathAny}, opts...)
+	put("path", path, err)
+	explanation, err := c.hub.Explain(c.ctx, c.caller, ExplainRequest{From: pod, To: node}, opts...)
+	put("explain", explanation, err)
+	diff, err := c.hub.Diff(c.ctx, c.caller, DiffRequest{Target: pod, From: "1", Down: 1}, opts...)
+	put("diff", diff, err)
+	filtered, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: east, Labels: map[string]string{"rev": "1"}}, opts...)
+	put("find filtered", filtered, err)
 	found, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: east, Type: "pods"}, opts...)
 	put("find", found, err)
 	page, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: pod, Up: 1, Down: 1}, opts...)
@@ -520,12 +542,48 @@ func TestAnAgentIsAnsweredTheSameWhetherOrNotAConnectionItsSessionMayNotReadExis
 				}
 				assert.Contains(t, present["find"], `"web-0"`)
 				assert.Contains(t, present["action runs"], `"restart"`)
+				assert.Contains(t, present["action runs"], `"trimmed":true`)
+				assert.NotContains(t, present["action runs"], "a1b2c3d4")
+				assert.Contains(t, present["path"], `"found":true`)
+				assert.Contains(t, present["explain"], `"related":true`)
+				assert.Contains(t, present["diff"], `"web-0"`)
+				assert.Contains(t, present["find filtered"], `"web-0"`)
+				for _, read := range []string{"path", "explain", "diff", "find filtered"} {
+					assert.NotContains(t, present[read], "db-0")
+					assert.NotContains(t, present[read], `"origin":"keys"`)
+				}
 				assert.Contains(t, present["watch every connection next"], `"restart"`)
 				assert.NotContains(t, present["neighbourhood"], "db-0")
 				assert.NotContains(t, present["statement of every connection"], "db-0")
 			})
 		}
 	}
+}
+
+func TestAgentRevocationFencesPathsExplanationsDiffsAndFilteredFinds(t *testing.T) {
+	f := newAgentFixture(t, true)
+	request := FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}, Limit: 1}
+	page, err := f.hub.Find(f.ctx, f.principal, request)
+	require.NoError(t, err)
+	require.NotEmpty(t, page.Next)
+	request.Cursor = page.Next
+	reads := map[string]func(*fixture) error{
+		"path":    askPath(PathRequest{Direction: PathAny}),
+		"explain": askExplain(ExplainRequest{}),
+		"diff":    askDiff(DiffRequest{Up: 1, Down: 1}),
+		"labels":  askFindBy(request),
+		"name":    askFindBy(FindRequest{Name: "web-0"}),
+		"key":     askFindBy(FindRequest{Key: &FindKey{Kind: "dns.name", Value: "pod.example"}}),
+	}
+	for name, read := range reads {
+		require.NoError(t, read(f), name)
+	}
+	f.hub.policy = access.New(f, access.WithAgents(accesstest.NewAgents("session-1")))
+	before := f.reader.callCount()
+	for name, read := range reads {
+		require.EqualError(t, read(f), historyForbidden().Error(), name)
+	}
+	assert.Equal(t, before, f.reader.callCount(), "even a valid continuation must not reach the history after revocation")
 }
 
 // Every kind of caller reads through the hub the connections that the rules of access give its kind, and no more: the host and a window read every connection, a plugin and the UI of a plugin

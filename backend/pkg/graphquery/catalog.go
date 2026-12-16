@@ -42,13 +42,18 @@ func (c *call) keyKinds() []KeyKind {
 	if src == nil || !linksFor(c.principal.Kind()) || !c.hub.gate.Active() {
 		return nil
 	}
+	return src.Kinds(c.readableCatalogs())
+}
+
+// readableCatalogs limits both the list of key kinds and a lookup by name to the connections of this call.
+func (c *call) readableCatalogs() []access.Key {
 	var allowed []access.Key
 	for _, connection := range c.reach.Connections() {
 		if readsReason(connection.Reason) {
 			allowed = append(allowed, connection.Key)
 		}
 	}
-	return src.Kinds(allowed)
+	return allowed
 }
 
 func entriesOf(entries []graphhistory.CatalogEntry) []CatalogEntry {

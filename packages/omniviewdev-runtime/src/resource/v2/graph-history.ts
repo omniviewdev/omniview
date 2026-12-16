@@ -406,11 +406,11 @@ export type GraphHistoryFindRequest = {
    * name matches every filter it names, in every type and every environment the caller may read, in one read, in order of type, scope and name.
    */
   readonly labels?: Readonly<Record<string, string>>;
-  /** Matches the resources that hold this key, or, with a relationship, that refer to its value under that relationship. Only its form is checked. */
+  /** Matches resources that hold this key or refer to it under the given relationship. The host normalizes the value and hashes it for sensitive kinds. */
   readonly key?: GraphHistoryFindKey;
 };
 
-/** A key a find looks for: the kind of the value, the value as its kind writes it and, for a resource that refers to the value and does not hold it, the relationship of the reference (at most 512 bytes of kind and relationship together, with no slash in the relationship). */
+/** A key a find looks for: its kind, its value before normalization or hashing and, for a reference, its relationship (at most 512 bytes of kind and relationship together, with no slash in the relationship). */
 export type GraphHistoryFindKey = { readonly kind: string; readonly value: string; readonly relationship?: string };
 
 /** Which way a path may cross the relationships it follows: `down` crosses each in the sense it reads in (a path from an owner reaches what it owns, and one from what is owned does not reach its owner), and `any` crosses either way. */

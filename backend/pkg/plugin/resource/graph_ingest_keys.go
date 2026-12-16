@@ -71,7 +71,9 @@ type keyHolder struct {
 // keyContribution is what the catalog of one connection adds to the rules that join keys (see [keyRulesOf]): the references its types make, and the kinds its types and its connection hold. It
 // holds no value and no path, so that it can be compared with the one before it and kept for as long as the connection is.
 type keyContribution struct {
-	plugin     string
+	plugin string
+	// specs keeps the forms of the plugin's own kinds so finds use the same normalizers as the writers.
+	specs      map[string]link.KindSpec
 	kinds      []keyKind
 	references []keyReference
 	holders    []keyHolder
@@ -237,7 +239,7 @@ func ingestKeysOf(pluginID string, catalog resourcev2.Catalog, policy *GraphKeyP
 	for _, spec := range catalog.KeyKinds {
 		read.specs[spec.Name] = spec
 	}
-	contribution := keyContribution{plugin: pluginID, kinds: nil, references: nil, holders: nil}
+	contribution := keyContribution{plugin: pluginID, specs: nil, kinds: nil, references: nil, holders: nil}
 	keys := make(map[string]ingestKeys)
 	for i := range catalog.Types {
 		if len(catalog.Types[i].Keys) == 0 {
@@ -312,6 +314,14 @@ func (d *keyDeclarations) connectionKeys(declared []link.ConnectionKey) (keyHold
 
 // settle gives a contribution the kinds that were named, and puts what it holds in the order that makes the same declarations the same contribution.
 func (d *keyDeclarations) settle(contribution *keyContribution) {
+	for name := range d.specs {
+		if _, used := d.named[name]; !used {
+			delete(d.specs, name)
+		}
+	}
+	if len(d.specs) != 0 {
+		contribution.specs = d.specs
+	}
 	for name := range d.named {
 		if kind, known := d.table.Lookup(name); known {
 			contribution.kinds = append(contribution.kinds, keyKind{name: kind.Name, cardinality: kind.Cardinality, strength: kind.Strength})

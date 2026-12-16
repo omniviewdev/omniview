@@ -652,21 +652,21 @@ func (h *Hub) readNodes(ctx context.Context, c *call, entry *entry, position *wa
 			out, err := c.changePage(ctx, query, nil)
 			return out, true, err
 		}
-		out, err := h.reader.Changes(ctx, query)
+		out, err := c.readChanges(ctx, query)
 		return out, true, err
 	}
 	out, err := h.reader.PopulationChanges(ctx, graphhistory.PopulationChangesQuery{
 		Populations: allow, From: position.after, To: "", Limit: limit, Cursor: cursor, Allow: allow,
 	})
+	if err == nil {
+		err = checkChangePage(&out, limit, allow, 0, 0)
+	}
 	return out, true, err
 }
 
 // takePage puts a page of the feed of changes in the delta, and keeps where the feed stands: the window ends at the Settled of its first page, so that a change that commits late is
 // in the window that follows.
 func (h *Hub) takePage(ctx context.Context, c *call, page *graphhistory.ChangesResult, keyed bool, position *watchPosition, out *Delta) error {
-	if err := checkBounds(len(page.Nodes)+len(page.Links)+len(page.Keys), MaxChangeEntries, page.Coverage, c.reach.Allow()); err != nil {
-		return err
-	}
 	nodes, err := c.nodeChangesOf(ctx, page.Nodes)
 	if err != nil {
 		return err
