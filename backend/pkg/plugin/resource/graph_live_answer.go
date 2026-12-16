@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -33,24 +32,32 @@ func (w *liveWalk) follow(ctx context.Context, front []liveNode, sign int, seen 
 	return next, nil
 }
 
-// answer ends the walk: the root must be what the sources say it is, and the sweeps over the edges that were read give the nodes and the edges of the answer.
-func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNeighbourhood, error) {
+// traverse checks the root against the listing before following its edges. A deletion reviews several roots against one projection, one at a time.
+func (w *liveWalk) traverse(ctx context.Context, root liveNode, incarnation *string) (liveWalked, error) {
 	if observed := w.observed[root.ref]; observed != nil {
-		if w.root.Incarnation != nil && !sameIncarnation(w.root.Incarnation, observed.reference.Incarnation) {
-			return graphquery.LiveNeighbourhood{}, resourcev2.NewError("RESET_REQUIRED", "Graph root incarnation retired.")
+		if incarnation != nil && !sameIncarnation(incarnation, observed.reference.Incarnation) {
+			return liveWalked{}, resourcev2.NewError("RESET_REQUIRED", "Graph root incarnation retired.")
 		}
 	} else if w.own[root.key] != 0 {
-		return graphquery.LiveNeighbourhood{}, resourcev2.NewError("NOT_FOUND", "Graph declaring root is not observed in the complete population.")
+		return liveWalked{}, resourcev2.NewError("NOT_FOUND", "Graph declaring root is not observed in the complete population.")
 	}
-	if !w.live.ctrl.graphResults.reserveLimit(maxGraphResultBytes, maxGraphAggregateResultBytes) {
-		return graphquery.LiveNeighbourhood{}, resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph result delivery is saturated.")
+	if !w.resultHeld && !w.live.ctrl.graphResults.reserveLimit(maxGraphResultBytes, maxGraphAggregateResultBytes) {
+		return liveWalked{}, resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph result delivery is saturated.")
 	}
 	w.resultHeld = true
 	capNodes := w.request.MaxNodes
 	if capNodes <= 0 || capNodes > graphquery.MaxNeighbourhoodNodes {
 		capNodes = graphquery.MaxNeighbourhoodNodes
 	}
-	walked := w.graph.walk(root.ref, w.request.Up, w.request.Down, w.request.Relationships, capNodes, func(ref graphhistory.Ref) bool { return w.visible(ctx, ref) })
+	return w.graph.walk(root.ref, w.request.Up, w.request.Down, w.request.Relationships, capNodes, func(ref graphhistory.Ref) bool { return w.visible(ctx, ref) }), nil
+}
+
+// answer ends the walk: the sweeps over the edges that were read give the nodes and the edges of the answer.
+func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNeighbourhood, error) {
+	walked, err := w.traverse(ctx, root, w.root.Incarnation)
+	if err != nil {
+		return graphquery.LiveNeighbourhood{}, err
+	}
 	index := make(map[graphhistory.Ref]int, len(walked.refs))
 	nodes := make([]graphquery.Node, 0, len(walked.refs))
 	for _, ref := range walked.refs {
@@ -159,47 +166,55 @@ func senseAnswer(sense graphhistory.Sense) graphquery.Sense {
 const (
 	maxDeletePopulations = 256
 	deleteSnapshotBatch  = 8
-	deleteReadTimeout    = 30 * time.Second
 )
 
-// Owned lists the descendants a deletion takes with it by ownership. The walk follows only ownership, down from the resource: every node after the root is a distinct
-// dependent, nearest first. The root takes one extra place. A refused type or a walk cut by a bound leaves the list incomplete.
-func (l *GraphLive) Owned(ctx context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, limit int) ([]resourcev2.ResourceReference, bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, deleteReadTimeout)
-	defer cancel()
-	walk, err := l.prepareWalk(ctx, graphquery.LiveRequest{
+// ownership builds one projection per scope. Stop waiting for sources at the read deadline; use the remaining review budget to verify what arrived.
+func (l *GraphLive) ownership(proof, read context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, limit int) (*liveWalk, error) {
+	walk, err := l.prepareWalk(read, graphquery.LiveRequest{
 		Operation: "resource.Get", Target: graphquery.Target{PluginID: pluginID, Route: route, Reference: &reference}, Up: 0, Down: graphquery.MaxNeighbourhoodDepth,
 		Relationships: []string{string(resourcev2.RelOwns)}, MaxNodes: limit + 1, Admit: nil, Reads: nil, ReadScopes: nil,
 	}, true)
 	if err != nil {
-		return nil, false, err
-	}
-	defer walk.close()
-	root, err := nodeAt(reference.Address)
-	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	seen := make(map[string]sourceMember)
 	metadataBytes := 0
-	read := context.WithValue(WithObservation(ctx, walk.observation), skipVisualDemandKey{}, true)
+	read = context.WithValue(WithObservation(read, walk.observation), skipVisualDemandKey{}, true)
+	proof = WithObservation(proof, walk.observation)
 	for batch := range slices.Chunk(walk.ownershipTargets(), deleteSnapshotBatch) {
-		if err = ctx.Err(); err != nil {
-			return nil, false, err
+		if read.Err() != nil {
+			walk.cut = true
+			break
 		}
-		walk.ownershipBatch(read, batch, seen, &metadataBytes)
+		walk.ownershipBatch(proof, read, batch, seen, &metadataBytes)
 	}
-	if err = walk.projectMembers(ctx, seen, metadataBytes); err != nil {
-		return nil, false, err
+	if err = walk.projectMembers(proof, seen, metadataBytes); err != nil {
+		walk.close()
+		return nil, err
 	}
-	answer, err := walk.answer(ctx, root)
+	return walk, nil
+}
+
+// owned lists verified descendants nearest first. An unresolved endpoint has no incarnation that a deletion could cite.
+func (w *liveWalk) owned(ctx context.Context, reference resourcev2.ResourceReference) ([]resourcev2.ResourceReference, bool) {
+	root, err := nodeAt(reference.Address)
 	if err != nil {
-		return nil, false, err
+		return nil, false
 	}
-	owned := make([]resourcev2.ResourceReference, len(answer.Nodes)-1)
-	for i := range owned {
-		owned[i] = *answer.Nodes[i+1].Resource.Reference
+	walked, err := w.traverse(ctx, root, reference.Incarnation)
+	if err != nil {
+		return nil, false
 	}
-	return owned, len(answer.Unread) == 0 && !answer.Truncation.Truncated, nil
+	complete := !w.cut && walked.causes == 0
+	owned := make([]resourcev2.ResourceReference, 0, len(walked.refs)-1)
+	for _, ref := range walked.refs[1:] {
+		if observed := w.observed[ref]; observed != nil {
+			owned = append(owned, observed.reference)
+		} else {
+			complete = false
+		}
+	}
+	return owned, complete
 }
 
 // ownershipTargets includes every stored type that can name an owner in the root's scope, whether by a declaration or a link. Ownership is held on the child, so one
@@ -254,10 +269,14 @@ func ownershipPopulation(d resourcev2.ResourceType, scope []resourcev2.ScopeEntr
 }
 
 // ownershipBatch starts only the sources of this batch. A failed population makes the evidence incomplete but does not erase a sibling or a nearer dependent.
-func (w *liveWalk) ownershipBatch(ctx context.Context, batch []resourcev2.ReadTarget, seen map[string]sourceMember, metadataBytes *int) {
+func (w *liveWalk) ownershipBatch(proof, read context.Context, batch []resourcev2.ReadTarget, seen map[string]sourceMember, metadataBytes *int) {
 	interests := make([]*sourceInterest, 0, len(batch))
 	for _, target := range batch {
-		interest, err := w.openPopulation(ctx, target, "none")
+		if read.Err() != nil {
+			w.cut = true
+			break
+		}
+		interest, err := w.openPopulation(read, target, "none")
 		if err != nil {
 			w.cut = true
 			if interest != nil {
@@ -270,7 +289,7 @@ func (w *liveWalk) ownershipBatch(ctx context.Context, batch []resourcev2.ReadTa
 	defer w.live.ctrl.sources.releaseInterests(interests)
 	for _, interest := range interests {
 		retained, before := 0, *metadataBytes
-		p, err := w.live.ctrl.sources.graphPopulation(ctx, interest, func(member sourceMember) error {
+		p, err := graphPopulationUntil(proof, read, interest, func(member sourceMember) error {
 			return w.take(seen, member, &retained, metadataBytes)
 		})
 		p.retained, p.ledger, p.aggregate = retained, &w.retained, &w.live.ctrl.graphRetained

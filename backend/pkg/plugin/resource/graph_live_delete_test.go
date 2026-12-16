@@ -111,7 +111,12 @@ func reviewWith(
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		evidence, readErr = ctrl.readDeleteEvidence(ctx, source, catalog, descriptor, request, observation)
+		review := deleteReview{source: source, catalog: catalog, descriptor: descriptor, observation: observation}
+		var results []*actions.DeleteEvidence
+		results, readErr = review.read(ctx, []resourcev2.MutationRequest{request})
+		if readErr == nil && results[0] != nil {
+			evidence = *results[0]
+		}
 	}()
 	if serve != nil {
 		serve(sourceNextOpen(t, provider.sources()))

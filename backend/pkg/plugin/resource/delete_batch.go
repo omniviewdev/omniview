@@ -83,7 +83,6 @@ func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCat
 	if err != nil {
 		return nil, err
 	}
-	evidence := make([]*actions.DeleteEvidence, len(requests))
 	for i, request := range requests {
 		// All targets share native authority and type, but catalog scope and
 		// invocation policy must still admit each exact object separately.
@@ -97,19 +96,13 @@ func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCat
 				return nil, err
 			}
 		}
-		child, err = c.reauthorizeDeleteScope(child, source, request, descriptor)
-		if err != nil {
+		if _, err = c.reauthorizeDeleteScope(child, source, request, descriptor); err != nil {
 			return nil, err
 		}
-		preview, previewErr := c.readDeleteEvidence(child, source, catalog, descriptor, request, relationshipObservation)
-		if previewErr != nil {
-			return nil, previewErr
-		}
-		if preview.Propagation != "" || len(preview.Finalizers)+len(preview.Dependents)+len(preview.Warnings) > 0 {
-			evidence[i] = &preview
-		}
 	}
-	return evidence, nil
+	// Mutation admission is mandatory even when the optional reads run out of time. Each read has its own admission as the caller.
+	review := deleteReview{source: source, catalog: catalog, descriptor: descriptor, observation: relationshipObservation}
+	return review.read(ctx, requests)
 }
 
 // Optional relationship discovery uses its ordinary admission path but must

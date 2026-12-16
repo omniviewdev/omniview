@@ -45,6 +45,11 @@ func (p *graphPopulation) release() {
 }
 
 func (sc *sourceCoordinator) graphPopulation(ctx context.Context, interest *sourceInterest, visit func(sourceMember) error) (graphPopulation, error) {
+	return graphPopulationUntil(ctx, ctx, interest, visit)
+}
+
+// graphPopulationUntil waits only until wait ends. If an earlier listing stalled, a sibling that has already committed is still readable within ctx.
+func graphPopulationUntil(ctx, wait context.Context, interest *sourceInterest, visit func(sourceMember) error) (graphPopulation, error) {
 	var population graphPopulation
 	population.interest, population.changed = interest, interest.changes()
 	for {
@@ -61,8 +66,8 @@ func (sc *sourceCoordinator) graphPopulation(ctx context.Context, interest *sour
 			return population, err
 		}
 		select {
-		case <-ctx.Done():
-			return population, ctx.Err()
+		case <-wait.Done():
+			return population, wait.Err()
 		case _, ok := <-population.changed:
 			if !ok {
 				return population, interest.readEnd()

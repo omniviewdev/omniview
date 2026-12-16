@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -283,7 +284,7 @@ const (
 
 // The Kubernetes plugin's facts.Links advertises owns on every native kind, even kinds with no relationship declarations. With a namespaced root, the old walk
 // planned one scoped population plus one whole population per kind: exactly 64 kinds sufficed to refuse the walk, even before listing a single object.
-func liveKubernetesOwners(t *testing.T, rig *ingestRig, namespaced, clusterScoped int) ([]string, map[string]resourcev2.ResourceReference) {
+func liveKubernetesOwners(t *testing.T, rig *ingestRig, namespaced, clusterScoped int, stall string) ([]string, map[string]resourcev2.ResourceReference) {
 	t.Helper()
 	kinds := []string{k8sDeployments, k8sReplicaSets, k8sPods, k8sConfigMaps, k8sServices, k8sAccounts, k8sDaemonSets}
 	all := append(slices.Clone(kinds), k8sRevisions, k8sCustomOwners, k8sCustomChildren)
@@ -342,11 +343,14 @@ func liveKubernetesOwners(t *testing.T, rig *ingestRig, namespaced, clusterScope
 			case <-t.Context().Done():
 				return
 			case open := <-rig.provider.opens:
-				if open.request.Mode == resourcev2.SourceModeSnapshot {
+				switch {
+				case open.request.Target.Type == stall:
+					continue // no snapshot boundary; the reviewer has to stop waiting
+				case open.request.Mode == resourcev2.SourceModeSnapshot:
 					namespace := []string{k8sNamespace}
 					assert.Equal(t, resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &namespace}}, open.request.Target.Scope)
 					polledSnapshot(open, resourcev2.EnumerationExhausted, rows[open.request.Target.Type]...)
-				} else {
+				default:
 					ingestSnapshot(open, resourcev2.EnumerationExhausted, rows[open.request.Target.Type]...)
 				}
 			}
@@ -407,7 +411,7 @@ func TestGraphLiveKubernetesOwners(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	// Stock Kubernetes v1.34: twelve listable namespaced core resources and nineteen grouped, plus cluster-scoped and request-only kinds.
 	const namespaced = 31
-	kinds, refs := liveKubernetesOwners(t, rig, namespaced, maxGraphPopulations-namespaced-1)
+	kinds, refs := liveKubernetesOwners(t, rig, namespaced, maxGraphPopulations-namespaced-1, "")
 	rig.ingest.connectionReady("p1", reachFull)
 	rig.waitFrames(t, "every declared endpoint listed", func(sink *ingestSink) bool {
 		return !slices.ContainsFunc(kinds, func(typ string) bool { return len(sink.of("end", typ)) == 0 })
@@ -462,8 +466,10 @@ func TestGraphLiveKubernetesOwners(t *testing.T) {
 	}
 	settings.inactive = false
 	t.Run("Review bound", func(t *testing.T) {
-		owned, complete, err := live.Owned(ctx, "p1", route, refs["web"], 1)
+		walk, err := live.ownership(ctx, ctx, "p1", route, refs["web"], 1)
 		require.NoError(t, err)
+		defer walk.close()
+		owned, complete := walk.owned(ctx, refs["web"])
 		assert.Equal(t, []resourcev2.ResourceReference{refs["web-5d"]}, owned)
 		assert.False(t, complete, "the additional child and the two Pods did not fit")
 	})
@@ -523,7 +529,7 @@ func TestGraphLiveKubernetesOwners(t *testing.T) {
 
 func TestDeleteReviewMoreKindsThanSourceSessions(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
-	_, refs := liveKubernetesOwners(t, rig, maxSourceSessions+1, 0)
+	_, refs := liveKubernetesOwners(t, rig, maxSourceSessions+1, 0, "")
 	live := NewGraphLive(rig.ctrl, rig.ctrl.boundary)
 	var listed atomic.Int32
 	rig.provider.refusing(func(req resourcev2.SourceOpenRequest) error {
@@ -531,8 +537,11 @@ func TestDeleteReviewMoreKindsThanSourceSessions(t *testing.T) {
 		listed.Add(1)
 		return nil
 	})
-	owned, complete, err := live.Owned(testInvocationContext(), "p1", resourcev2.AccessRoute{Connection: reachFull}, refs["web-a"], deleteEvidenceItems)
+	ctx := testInvocationContext()
+	walk, err := live.ownership(ctx, ctx, "p1", resourcev2.AccessRoute{Connection: reachFull}, refs["web-a"], deleteEvidenceItems)
 	require.NoError(t, err)
+	defer walk.close()
+	owned, complete := walk.owned(ctx, refs["web-a"])
 	assert.Empty(t, owned)
 	assert.True(t, complete)
 	assert.Equal(t, int32(maxSourceSessions+1), listed.Load())
@@ -541,7 +550,7 @@ func TestDeleteReviewMoreKindsThanSourceSessions(t *testing.T) {
 func TestDeleteReviewSharesThePodListWithoutTakingItsVisuals(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	const kinds = 10
-	_, refs := liveKubernetesOwners(t, rig, kinds, 0)
+	_, refs := liveKubernetesOwners(t, rig, kinds, 0, "")
 	var listed, watches atomic.Int32
 	rig.provider.refusing(func(req resourcev2.SourceOpenRequest) error {
 		if req.Mode == resourcev2.SourceModeSnapshot {
@@ -562,8 +571,10 @@ func TestDeleteReviewSharesThePodListWithoutTakingItsVisuals(t *testing.T) {
 	require.Eventually(t, func() bool { return watches.Load() == 3 }, 5*time.Second, time.Millisecond, "the Pod list follows its owners for visuals")
 
 	live := NewGraphLive(rig.ctrl, rig.ctrl.boundary)
-	owned, complete, err := live.Owned(ctx, "p1", target.Target.Route, refs["web-a"], deleteEvidenceItems)
+	walk, err := live.ownership(ctx, ctx, "p1", target.Target.Route, refs["web-a"], deleteEvidenceItems)
 	require.NoError(t, err)
+	defer walk.close()
+	owned, complete := walk.owned(ctx, refs["web-a"])
 	assert.True(t, complete)
 	assert.Empty(t, owned)
 	assert.Equal(t, int32(kinds), listed.Load(), "the open Pod list serves the review too")
@@ -571,6 +582,83 @@ func TestDeleteReviewSharesThePodListWithoutTakingItsVisuals(t *testing.T) {
 	assert.Equal(t, 1, keptOpenFor(rig.ctrl, scope, k8sReplicaSets))
 	assert.Equal(t, 1, keptOpenFor(rig.ctrl, scope, k8sDeployments))
 	assert.Equal(t, 1, keptOpenFor(rig.ctrl, scope, k8sCustomOwners))
+}
+
+func deploymentBatch(web resourcev2.ResourceReference, laterScope bool) actions.DeleteBatchRequest {
+	targets := make([]actions.DeleteBatchTarget, 50)
+	for i := range targets {
+		ref := web
+		if i > 0 {
+			ref.Address.ID = fmt.Sprintf("other-%d", i)
+			ref.Incarnation = new("uid-" + ref.Address.ID)
+		}
+		if laterScope && i == len(targets)-1 {
+			ref.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "later"}}
+		}
+		targets[i] = actions.DeleteBatchTarget{Reference: ref, ExpectedRevision: new("revision-" + ref.Address.ID)}
+	}
+	return actions.DeleteBatchRequest{Route: resourcev2.AccessRoute{Connection: reachFull}, Token: nativeDeleteBatchToken(), Targets: targets}
+}
+
+func TestDeleteReviewBatchSharesListingsAndStillPromptsAtTheDeadline(t *testing.T) {
+	for _, stall := range []string{"", k8sDeployments} {
+		t.Run("stall "+stall, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newIngestRig(t, resourcev2.QueryScope{})
+				rig.ctrl.sources.linger = sourceSessionLinger
+				const kinds = 10
+				_, refs := liveKubernetesOwners(t, rig, kinds, 0, stall)
+				NewGraphLive(rig.ctrl, rig.ctrl.boundary)
+				newTestActionRecorder(t, rig.ctrl)
+				var listed atomic.Int32
+				rig.provider.refusing(func(req resourcev2.SourceOpenRequest) error {
+					assert.Equal(t, resourcev2.SourceModeSnapshot, req.Mode)
+					listed.Add(1)
+					return nil
+				})
+				rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+					assert.Equal(t, k8sNamespace, req.Reference.Address.Scope[0].Value, "no evidence reads for a later scope after the budget")
+					return batchDeleteRecord(req), nil
+				}
+				var arguments string
+				rig.ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
+					arguments = confirmation.ArgumentsJSON
+					return false, nil
+				})))
+				input := deploymentBatch(refs["web"], stall != "")
+				start := time.Now()
+				_, err := rig.ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
+				require.Equal(t, "DECLINED", requireAppError(t, err).Code)
+				require.LessOrEqual(t, time.Since(start), deleteReadTimeout)
+				var shown struct {
+					Targets []struct {
+						Evidence actions.DeleteEvidence `json:"evidence"`
+					} `json:"targets"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(arguments), &shown))
+				require.Len(t, shown.Targets, len(input.Targets))
+				var warnings []string
+				if stall == "" {
+					assert.Equal(t, int32(kinds), listed.Load(), "one list per kind for the whole namespace")
+					assert.Equal(t, []resourcev2.ResourceReference{refs["web-5d"], refs["web-extra"], refs["web-a"], refs["web-b"]}, shown.Targets[0].Evidence.Dependents)
+				} else {
+					warnings = []string{deleteEvidenceLimited}
+					assert.Equal(t, int32(deleteSnapshotBatch), listed.Load(), "no second batch after the stalled first kind")
+					assert.Equal(t, []resourcev2.ResourceReference{refs["web-5d"], refs["web-a"], refs["web-b"]}, shown.Targets[0].Evidence.Dependents)
+				}
+				for i, target := range shown.Targets {
+					require.Equal(t, warnings, target.Evidence.Warnings, "target %d", i)
+					if i != 0 {
+						require.Empty(t, target.Evidence.Dependents)
+					}
+				}
+				synctest.Wait()
+				rig.ctrl.sources.mu.Lock()
+				defer rig.ctrl.sources.mu.Unlock()
+				assert.Empty(t, rig.ctrl.sources.sessions, "one-off review sessions do not linger")
+			})
+		})
+	}
 }
 
 func TestGraphLiveHubPopulationLimits(t *testing.T) {
