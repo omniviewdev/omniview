@@ -19,6 +19,12 @@ import (
 // now, when the host has a way to: every edge of such an answer says so (see [OriginLive]). Without one, and for an instant, it is answered as every other read of such a
 // connection is, that nothing is recorded for it. A type of the connection that can hold the relationships asked for into the resource and is not read is named in the coverage of
 // the answer, whichever way it was read.
+//
+// A request that follows links (its mode is not off, and the host has rules that join keys) crosses the links that keys make as it crosses the edges that resources declare. The history
+// joins the keys of the resources it records; the hub joins the pairs that have an end that is live only, from the host's live key index, and never a pair that both ends of are recorded.
+// What the caller may not read is not a link, a count or a place in an order: the person's own windows and the host are told, for a link that reaches it, a stub that names the plugin and the
+// type and nothing else, and no other kind of caller is told anything. The first node is still the resource, and the walk reads the connections the caller may read that bear keys as well as the
+// one it names, for the far ends of its links. A far end that is live only ends the walk there: its own edges and links are not followed.
 func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal, request NeighbourhoodRequest, opts ...Option) (Neighbourhood, error) {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return Neighbourhood{}, err
@@ -34,10 +40,16 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	if err != nil {
 		return Neighbourhood{}, err
 	}
+	c.beginLinks(request.Links, request.Relationships)
+	if c.link != nil {
+		if err = c.reachLinked(ctx); err != nil {
+			return Neighbourhood{}, err
+		}
+	}
 	root := c.root
 	out, err := h.reader.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
 		Root: root, At: graphhistory.Instant(request.At), Up: request.Up, Down: request.Down,
-		Relationships: request.Relationships, Links: false, Weak: false, Beyond: false, MaxNodes: request.MaxNodes, Allow: c.reach.Allow(),
+		Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(), Beyond: c.link.stubsTold(), MaxNodes: request.MaxNodes, Allow: c.reach.Allow(),
 	})
 	if err != nil {
 		return Neighbourhood{}, c.words(ctx, err)
@@ -51,9 +63,15 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	if len(out.Nodes) > 0 && out.Nodes[0].Ref != root {
 		return Neighbourhood{}, resourcev2.NewError("INTERNAL", "Graph history did not answer with the resource first.")
 	}
-	answer, err := c.neighbourhoodOf(ctx, out)
+	answer, join, err := c.neighbourhoodOf(ctx, &request, out)
 	if err != nil {
 		return Neighbourhood{}, err
+	}
+	if join != nil {
+		join.start(&answer)
+		if err = c.completeLinks(ctx, join); err != nil {
+			return Neighbourhood{}, c.words(ctx, err)
+		}
 	}
 	if unread := c.unreadOf(request); len(unread) > 0 {
 		answer.Coverage.Unread, answer.Coverage.Partial = unread, true
@@ -67,6 +85,9 @@ func validateNeighbourhood(request NeighbourhoodRequest) error {
 	}
 	if err := validateWalk(request.Up, request.Down, request.Relationships); err != nil {
 		return err
+	}
+	if !request.Links.Valid() {
+		return Invalid("A neighbourhood follows links in the mode off, strong or all.")
 	}
 	if request.MaxNodes < 0 || request.MaxNodes > MaxNeighbourhoodNodes {
 		return Invalid(fmt.Sprintf("A neighbourhood holds at most %d nodes.", MaxNeighbourhoodNodes))
@@ -87,12 +108,40 @@ func checkNodes(nodes []graphhistory.Node) error {
 
 // neighbourhoodOf names every node of the answer in the caller's terms and admits it again, then points each edge at its nodes. An edge whose end is not among
 // the nodes breaks the contract of the history and fails the call. The position of a node is the one record of what was named: a node that the answer holds twice is named
-// from the first, and admitted once.
-func (c *call) neighbourhoodOf(ctx context.Context, out graphhistory.NeighbourhoodResult) (Neighbourhood, error) {
-	nodes := make([]Node, 0, len(out.Nodes))
-	position := make(map[graphhistory.Ref]int, len(out.Nodes))
-	for i := range out.Nodes {
-		node := &out.Nodes[i]
+// from the first, and admitted once. A call that follows links gets the joiner that holds what the history said of them.
+func (c *call) neighbourhoodOf(ctx context.Context, request *NeighbourhoodRequest, out graphhistory.NeighbourhoodResult) (Neighbourhood, *joiner, error) {
+	var join *joiner
+	if c.link != nil {
+		join = newJoiner(c, request, true)
+	} else if len(out.LinkCuts) > 0 || len(out.Coverage.Dangling) > 0 {
+		return Neighbourhood{}, nil, resourcev2.NewError("INTERNAL", "Graph history counted links that were not asked for.")
+	}
+	nodes, position, err := c.nodesOf(ctx, out.Nodes, join)
+	if err != nil {
+		return Neighbourhood{}, nil, err
+	}
+	edges, err := edgesOf(out.Links, position, join)
+	if err != nil {
+		return Neighbourhood{}, nil, err
+	}
+	if join != nil {
+		if err = join.takeSeam(ctx, out.LinkCuts, out.Coverage.Dangling); err != nil {
+			return Neighbourhood{}, nil, err
+		}
+	}
+	page, err := c.pageOf("", out.Coverage, out.Truncation, out.Settled)
+	if err != nil {
+		return Neighbourhood{}, nil, err
+	}
+	return Neighbourhood{Page: page, Nodes: nodes, Edges: edges, LinkCuts: nil}, join, nil
+}
+
+// nodesOf names the nodes of an answer, and tells the joiner the links beyond the reach that the history says of each. It returns the position of each resource among them.
+func (c *call) nodesOf(ctx context.Context, in []graphhistory.Node, join *joiner) ([]Node, map[graphhistory.Ref]int, error) {
+	nodes := make([]Node, 0, len(in))
+	position := make(map[graphhistory.Ref]int, len(in))
+	for i := range in {
+		node := &in[i]
 		var resource Resource
 		if first, again := position[node.Ref]; again {
 			resource = nodes[first].Resource
@@ -103,36 +152,48 @@ func (c *call) neighbourhoodOf(ctx context.Context, out graphhistory.Neighbourho
 		} else {
 			var err error
 			if resource, err = c.nameOf(ctx, node.Ref); err != nil {
-				return Neighbourhood{}, err
+				return nil, nil, err
 			}
 		}
 		if node.Incarnation != "" {
 			resource.Reference.Incarnation = &node.Incarnation // its own reference: made by nameOf or copied above
 		}
 		position[node.Ref] = len(nodes)
-		nodes = append(nodes, Node{Resource: resource, Depth: node.Depth, State: NodeState(node.State), Unresolved: node.Unresolved})
+		nodes = append(nodes, Node{Resource: resource, Depth: node.Depth, State: NodeState(node.State), Unresolved: node.Unresolved, Stub: nil})
+		if err := join.takeBeyond(ctx, i, node.Beyond); err != nil {
+			return nil, nil, err
+		}
 	}
-	edges := make([]Edge, 0, len(out.Links))
-	for i := range out.Links {
-		link := &out.Links[i]
+	return nodes, position, nil
+}
+
+// edgesOf points each link of an answer at its nodes. A link that keys made is an edge only for a call that follows links, and the joiner holds it to the rules.
+func edgesOf(in []graphhistory.Link, position map[graphhistory.Ref]int, join *joiner) ([]Edge, error) {
+	edges := make([]Edge, 0, len(in))
+	for i := range in {
+		link := &in[i]
 		held, hasHeld := position[link.Source]
 		target, hasTarget := position[link.Target]
 		if !hasHeld || !hasTarget {
-			return Neighbourhood{}, resourcev2.NewError("INTERNAL", "Graph history returned an edge between resources it did not return.")
+			return nil, resourcev2.NewError("INTERNAL", "Graph history returned an edge between resources it did not return.")
+		}
+		if join != nil && link.Via != nil {
+			edge, err := join.seamEdge(link, held, target)
+			if err != nil {
+				return nil, err
+			}
+			edges = append(edges, edge)
+			continue
 		}
 		sense, err := storedLink(link)
 		if err != nil {
-			return Neighbourhood{}, err
+			return nil, err
 		}
 		source, end := edgeEnds(sense, held, target)
 		edges = append(edges, Edge{
-			Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginStored, Via: nil,
+			Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginStored, Via: nil, Conflict: false,
 			From: Instant(link.From), To: Instant(link.To),
 		})
 	}
-	page, err := c.pageOf("", out.Coverage, out.Truncation, out.Settled)
-	if err != nil {
-		return Neighbourhood{}, err
-	}
-	return Neighbourhood{Page: page, Nodes: nodes, Edges: edges}, nil
+	return edges, nil
 }

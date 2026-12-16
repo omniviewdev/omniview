@@ -36,6 +36,22 @@ type Option func(*options)
 type options struct {
 	targets []invocation.Target
 	size    bool
+	person  bool
+	stubs   bool
+}
+
+// WithStubs says that the host asks for the links to what lies outside the reach of the call to be told as stubs (see [Stub]): the plugin and the type of the far end, and nothing else. Only the
+// host sets it, for the person's own window, which is the one view that draws them; it takes effect for a window of the host and for the host itself and for no other kind of caller, so that
+// a plugin, an agent and an automation are never told that something they may not read is there, whatever asks. Without it a read says nothing of what lies outside its reach.
+func WithStubs() Option {
+	return func(o *options) { o.stubs = true }
+}
+
+// WithPerson says that a person reads: the window of the host that a person is at asked for the call. A read that follows links tells the host so, which lists again, once, the
+// polled types of the connections the person reads that the live key index holds older than its bound (see [LinkSource.Indexing]). Nothing else about the answer depends on it, and
+// the host never sets it for a caller that is not a person's own window: nothing lists a connection on a timer, and nothing lists one for a plugin, an agent or an automation.
+func WithPerson() Option {
+	return func(o *options) { o.person = true }
 }
 
 // WithSize asks [Hub.Info] to tell the size of what the history holds of the environments the connection reads. That size is the history's measure of the whole
@@ -97,6 +113,8 @@ type Config struct {
 	Live Live
 	// Holders says which types of a connection can hold the relationships into a type (see [Holders]). A hub with none says nothing of the types that a neighbourhood lacks.
 	Holders Holders
+	// Links is what the hub joins the live ends of keys through (see [LinkSource]). A hub with none follows no link: a request that asks for links is answered as one that asks for none.
+	Links LinkSource
 }
 
 // Hub is the one reader of the recorded graph. A call names the principal it is made for, which must be the caller that admitted the call, and the hub computes what
@@ -116,6 +134,7 @@ type Hub struct {
 	watches *registry
 	live    Live
 	holders Holders
+	links   LinkSource
 }
 
 // New returns the hub over what the host gives it, and the host's inputs of its registry of watches (see [Upkeep]), which only the caller that builds the hub holds. The keys of its
@@ -123,7 +142,7 @@ type Hub struct {
 func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
-		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders,
+		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links,
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
 	return h, &Upkeep{registry: h.watches}
@@ -138,7 +157,13 @@ type call struct {
 	// extra are the connections the read names besides the one of its request.
 	extra []invocation.Target
 	// size says that the call is to be told the size of the environments its reach holds (see [WithSize]).
-	size  bool
+	size bool
+	// person says that a person's own window asked for the call (see [WithPerson]).
+	person bool
+	// stubs says that the host asked for the links beyond the reach to be told (see [WithStubs]).
+	stubs bool
+	// link is what a read that follows links keeps for the call, and is nil for every other read.
+	link  *linkCall
 	reach access.Reach
 	// root is the resource a call about one is about, in the history's terms, named through the connection of its request.
 	root    graphhistory.Ref
@@ -191,7 +216,7 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 		option(&chosen)
 	}
 	return &call{
-		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, size: chosen.size, reach: access.Reach{}, located: nil, bound: binding{},
+		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, size: chosen.size, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, located: nil, bound: binding{},
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
 		horizons: nil, usage: nil, maxRows: 0, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}

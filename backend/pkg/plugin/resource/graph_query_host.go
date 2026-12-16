@@ -24,9 +24,11 @@ func NewGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, pol
 func newGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, policy *access.Policy, clock graphquery.Clock, live graphquery.Live) *graphquery.Hub {
 	var holders graphquery.Holders
 	var state graphquery.StateReader
+	var linkSource graphquery.LinkSource
 	if admission.ingest != nil {
 		holders = admission.ingest
 		state = admission.ingest.watchSnapshot
+		linkSource = newGraphLinkSource(admission.ingest)
 	}
 	windows := newGraphWatchWindows(clock)
 	hub, upkeep := graphquery.New(graphquery.Config{
@@ -41,6 +43,7 @@ func newGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, pol
 		State:   state,
 		Live:    live,
 		Holders: holders,
+		Links:   linkSource,
 	})
 	if ingest := admission.ingest; ingest != nil {
 		ingest.attachWatches(&graphWatchFeed{upkeep: upkeep, windows: windows, state: newGraphWatchState(ingest, upkeep, ingest.clock)})

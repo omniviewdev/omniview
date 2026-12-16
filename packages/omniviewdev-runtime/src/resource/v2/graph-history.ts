@@ -331,7 +331,45 @@ export type GraphHistoryNeighbourhoodRequest = {
   readonly relationships?: readonly string[];
   /** At most 250, the root included. */
   readonly maxNodes?: number;
+  /** Which links that keys make the walk crosses, besides the edges that resources declare: the strong ones when it is left out, none for `off`, and the weak ones as well for `all`. A person turns `all` on. */
+  readonly links?: GraphHistoryLinkMode;
 };
+
+/** Which of the links that keys make a read that follows links crosses: `strong`, the identity that one thing holds (the default); `off`, none; `all`, the weak ones as well, which are evidence and not proof and are marked "probably". */
+export type GraphHistoryLinkMode = 'strong' | 'off' | 'all';
+
+/** What a window is told of a resource that a link reaches and that the caller may not read: the plugin and the type, and nothing else. No name, no address, no value of a key, no count. */
+export type GraphHistoryStub = { readonly plugin: string; readonly type: string };
+
+/** The resources a rule would have linked and the read left out, because one reference joins at most 8 holders: counted once each, and only among the resources the caller may read. */
+export type GraphHistoryLinkCut = { readonly rule: string; readonly count: number };
+
+/** How much the host's live key index knows of one type of one connection: `cold`, no list has landed, so its links are not known yet, which is not that it has none; `listing`; `indexed`; `failed`, the last list failed and what is held is the last seen. */
+export type GraphHistoryIndexState = 'cold' | 'listing' | 'indexed' | 'failed';
+
+/** A type of a connection whose keys the live index does not know as of now: cold, being listed, failed, listed in part, or polled and so current only as of `listedAt`. Told for the types and connections the caller may read, and for no other. */
+export type GraphHistoryIndexing = {
+  readonly connection: string;
+  readonly type: string;
+  readonly state: GraphHistoryIndexState;
+  /** The type has no source of updates: it is current as of `listedAt` and no later, until it is listed again. */
+  readonly polled?: boolean;
+  /** The type is polled and was last listed longer ago than the host lets a read trust it: a list was asked for, and the answer is from the index as it was. */
+  readonly stale?: boolean;
+  /** When the last list that ended was made, left out while none has. */
+  readonly listedAt?: GraphHistoryInstant;
+  /** How many resources of the type were left out of the index for want of room: their links are not known. */
+  readonly dropped?: number;
+};
+
+/** Values of a kind that the host left out of the keys of a connection's resources: `unresolved`, `notText`, `tooLong`, `overCap`, `withheld` (a sensitive kind and no key to hash it with) or `unread`. It carries no part of a value. */
+export type GraphHistoryKeysLeft = { readonly connection: string; readonly kind: string; readonly reason: string; readonly count: number };
+
+/** References of a rule that match no holder the caller may read. A reference is counted, never named. */
+export type GraphHistoryDangling = { readonly kind: string; readonly rule: string; readonly count: number };
+
+/** A type the caller may read that the history does not record: a read of another instant than now left its live ends out. It names no resource. */
+export type GraphHistoryLeftOut = { readonly connection: string; readonly type: string };
 
 /**
  * The resources of one type whose names begin with a prefix, as of an instant.
@@ -487,6 +525,16 @@ export type GraphHistoryCoverage = {
    * it says so. Left out by every read but a neighbourhood, and by a neighbourhood that has none.
    */
   readonly unread?: readonly GraphHistoryUnread[];
+  /** The types of the connections the caller may read whose keys the live index does not know as of now, each with when it was listed: a link such a type would make is missing from a read that follows links. Left out when there is none. */
+  readonly indexing?: readonly GraphHistoryIndexing[];
+  /** How many there were before the cap on `indexing`, left out when they all are listed. */
+  readonly indexingTotal?: number;
+  /** What the host left out of the keys of the connections the caller may read, and why. Left out when nothing was. */
+  readonly keysLeft?: readonly GraphHistoryKeysLeft[];
+  /** The references of the resources of a neighbourhood that match no holder the caller may read, by rule. Left out when there is none. */
+  readonly dangling?: readonly GraphHistoryDangling[];
+  /** The types the caller may read that the history does not record, whose links a read of another instant than now left out. Left out when there is none. */
+  readonly left?: readonly GraphHistoryLeftOut[];
 };
 
 /** Why a type that can hold a relationship is not read: `pending`, it is not read yet or not just now, and asking again may help; `refused`, the plugin refused to list it for the connection, and asking again does not. */
@@ -523,6 +571,8 @@ export type GraphHistoryNode = {
    * listed then. Draw it as a resource that a relationship refers to and the history has not recorded, and offer no history of it at that instant.
    */
   readonly unresolved: boolean;
+  /** Set on a node that stands for a resource that a link reaches and the caller may not read: the plugin and the type, and nothing else. Its `resource` holds the plugin alone, and the node stands for no resource of the caller's. */
+  readonly stub?: GraphHistoryStub;
 };
 
 /** A relationship between two nodes of a neighbourhood, as it was recorded or, for a connection that has no recorded history, as the connection shows it now. `source` and `target` index `nodes`. */
@@ -539,12 +589,16 @@ export type GraphHistoryEdge = {
   readonly origin?: GraphHistoryOrigin;
   /** What joined the two ends of an edge that keys made. Set only for the `keys` origin. */
   readonly via?: GraphHistoryVia;
+  /** True on an edge that a rule of holders made between two resources that disagree on another exclusive key: neither is hidden. Left out of every other edge. */
+  readonly conflict?: boolean;
 };
 
 /** The resources around one resource and the edges between them. The first node is the resource that was asked about. */
 export type GraphHistoryNeighbourhood = {
   readonly nodes: readonly GraphHistoryNode[];
   readonly edges: readonly GraphHistoryEdge[];
+  /** The resources a rule would have linked that the read left out, by rule: one reference joins at most 8 holders. Left out when none was. */
+  readonly linkCuts?: readonly GraphHistoryLinkCut[];
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;
   /**
@@ -647,8 +701,20 @@ export type GraphHistorySense = 'forward' | 'inverse' | 'symmetric';
 /** Where an edge came from: `stored`, a resource declared it and the history recorded it; `keys`, keys made it, and `via` says which rule joined which kind of key; or `live`, a walk of a connection the history holds nothing of read it as it is now. */
 export type GraphHistoryOrigin = 'stored' | 'keys' | 'live';
 
-/** What joined the two ends of an edge that keys made. The value of the key is never told to a window: `value` is empty. */
-export type GraphHistoryVia = { readonly kind: string; readonly value: string; readonly rule: string; readonly strength: string };
+/** The second key of a link that a rule of a pair made. `value` is empty for a kind whose values a window is never told. */
+export type GraphHistoryViaKey = { readonly kind: string; readonly value: string };
+
+/**
+ * What joined the two ends of an edge that keys made: the kind of the key, the rule and how sure it is (`weak` is marked "probably"). `value` is empty for a kind of a sensitive value and for a link the host joined from the live index of a
+ * resource it holds no key text of: a digest of a value is held, not the value. `with` is the second key of a link that a rule of a pair made.
+ */
+export type GraphHistoryVia = {
+  readonly kind: string;
+  readonly value: string;
+  readonly rule: string;
+  readonly strength: string;
+  readonly with?: GraphHistoryViaKey;
+};
 
 /** One connection a watch follows, narrowed to some of its resource types when it names any (`GraphQueryClient.Watch`). */
 export type GraphWatchConnection = { readonly pluginID: string; readonly connection: string; readonly types?: readonly string[] };

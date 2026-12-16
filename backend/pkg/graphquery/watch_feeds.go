@@ -278,7 +278,10 @@ func (h *Hub) await(ctx context.Context, w *watch, cursor string, wait time.Dura
 
 // emptyCoverage says nothing of how far to trust an answer that was not read.
 func emptyCoverage() Coverage {
-	return Coverage{Partial: false, Unobserved: []Population{}, UnobservedTotal: 0, HistoryStart: "", BeforeHistoryStart: false, Skipped: []Skipped{}}
+	return Coverage{
+		Partial: false, Unobserved: []Population{}, UnobservedTotal: 0, HistoryStart: "", BeforeHistoryStart: false, Skipped: []Skipped{},
+		Unread: nil, Indexing: nil, IndexingTotal: 0, KeysLeft: nil, Dangling: nil, Left: nil,
+	}
 }
 
 // emptyDelta is a delta that tells nothing, and goes on from a cursor.

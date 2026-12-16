@@ -185,6 +185,17 @@ type Coverage struct {
 	// Unread lists the types that can hold the relationships a neighbourhood asked for into its resource and that the connection is not reading, each with why: what such a
 	// type holds of the resource is missing from the answer, and nothing else in it says so. It is left out when there is none.
 	Unread []Unread `json:"unread,omitempty"`
+	// Indexing lists the types of the connections the caller may read whose keys the live index does not know as of now, each with when it was listed: a link that such a type would
+	// make is missing from a read that follows links, and nothing else in it says so. It is left out when there is none, and for a read that follows no links.
+	Indexing []Indexing `json:"indexing,omitempty"`
+	// IndexingTotal is how many there were, before the cap on Indexing, and is left out when they all are listed.
+	IndexingTotal int `json:"indexingTotal,omitempty"`
+	// KeysLeft lists what the host left out of the keys of the connections the caller may read, with why. It is left out when nothing was.
+	KeysLeft []KeysLeft `json:"keysLeft,omitempty"`
+	// Dangling counts, by rule, the references of the resources of a neighbourhood that match no holder the caller may read. It is left out when there is none.
+	Dangling []Dangling `json:"dangling,omitempty"`
+	// Left lists the types the caller may read that the history does not record, whose links a read of another instant than now left out. It is left out when there is none.
+	Left []LeftOut `json:"left,omitempty"`
 }
 
 // UnreadReason says why a type that can hold a relationship is not read: the word a window chooses its sentence from. They are the reasons of the connection's plan.
@@ -363,13 +374,15 @@ const (
 	OriginLive Origin = "live"
 )
 
-// Via says what joined the two ends of an edge that keys made. Only the deltas of a watch of a neighbourhood that follows links return an edge of that origin yet, and they
-// leave Value empty: whether a window may be told the value of a key is the host's table of kinds to say, and it has none.
+// Via says what joined the two ends of an edge that keys made: the kind of the key, the rule and how sure it is. Value is the value the two ends share, as the host says it of
+// the kinds a window may be told: it is empty for a kind of a sensitive value, and for a link that the host joined from the live index of a resource it holds no key text of, which
+// holds a digest of a value and no value. With is the second key of a link that a rule of a pair made.
 type Via struct {
-	Kind     string `json:"kind"`
-	Value    string `json:"value"`
-	Rule     string `json:"rule"`
-	Strength string `json:"strength"`
+	Kind     string  `json:"kind"`
+	Value    string  `json:"value"`
+	Rule     string  `json:"rule"`
+	Strength string  `json:"strength"`
+	With     *ViaKey `json:"with,omitempty"`
 }
 
 // Node is one resource of a neighbourhood.
@@ -383,6 +396,9 @@ type Node struct {
 	// Unresolved is true when the history holds no state of the resource at the instant that was read, and the resource is in the answer only because a
 	// relationship names it.
 	Unresolved bool `json:"unresolved"`
+	// Stub is set on a node that stands for a resource that a link reaches and the caller may not read: it names the plugin and the type and nothing else, and the resource of the node
+	// holds the plugin alone. It is left out of every other node.
+	Stub *Stub `json:"stub,omitempty"`
 }
 
 // Edge is a relationship between two nodes of a neighbourhood. It reads from Source to Target in the sense Type has, whichever end the history stored it on:
@@ -399,6 +415,8 @@ type Edge struct {
 	Origin Origin `json:"origin"`
 	// Via is set only on an edge that keys made.
 	Via *Via `json:"via,omitempty"`
+	// Conflict is true on an edge that a rule of holders made between two resources that disagree on another exclusive key: neither is hidden. It is left out of every other edge.
+	Conflict bool `json:"conflict,omitempty"`
 	// From is the instant the edge began, and To the instant it ended, empty while it is current.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
@@ -418,6 +436,9 @@ type NeighbourhoodRequest struct {
 	Relationships []string `json:"relationships"`
 	// MaxNodes is the most nodes the answer holds, the resource included: MaxNeighbourhoodNodes when zero.
 	MaxNodes int `json:"maxNodes"`
+	// Links says which links that keys make the walk crosses, besides the edges that resources declare: strong ones when it is empty, none for [LinksOff], and the weak ones as well for
+	// [LinksAll]. A link is followed in the sense its rule gives it, is limited by Relationships like an edge, and reads as an edge of the origin [OriginKeys].
+	Links LinkMode `json:"links,omitempty"`
 }
 
 // Neighbourhood is the resources around one resource and the edges between them. The first node is the resource that was asked about.
@@ -425,6 +446,9 @@ type Neighbourhood struct {
 	Page
 	Nodes []Node `json:"nodes"`
 	Edges []Edge `json:"edges"`
+	// LinkCuts counts, by rule, the resources the caller may read that a reference could have been linked to and was not, because one reference joins at most
+	// [graphhistory.MaxLinksPerReference] holders. It is left out when none was.
+	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
 }
 
 // FindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now.

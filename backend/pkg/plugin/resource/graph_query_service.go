@@ -127,6 +127,12 @@ func (s *GraphQueryService) Neighbourhood(ctx context.Context, request graphquer
 	var result graphquery.Neighbourhood
 	err := s.read(ctx, graphquery.OperationNeighbourhood, request.Target, graphquery.TargetResource, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
+		// A person's own window is the one view that draws the links to what it may not read, and the one whose read lists again the polled types that the index holds older than its bound,
+		// once: no other caller is told of either.
+		if s.ownWindow(ctx) {
+			result, err = s.hub.Neighbourhood(ctx, principal, request, graphquery.WithPerson(), graphquery.WithStubs())
+			return err
+		}
 		result, err = s.hub.Neighbourhood(ctx, principal, request)
 		return err
 	})

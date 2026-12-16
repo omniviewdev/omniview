@@ -608,7 +608,7 @@ func endedCall() lie {
 // everyLie is every answer of the history that a read must refuse, and every one that it must show.
 func everyLie() []lie {
 	var cases []lie
-	for _, group := range [][]lie{coverageLies(), graphLies(), findLies(), statementLies(), runLies(), {endedCall()}} {
+	for _, group := range [][]lie{coverageLies(), graphLies(), linkLies(), findLies(), statementLies(), runLies(), {endedCall()}} {
 		cases = append(cases, group...)
 	}
 	return cases
