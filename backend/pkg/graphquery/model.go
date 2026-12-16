@@ -634,6 +634,8 @@ type Changes struct {
 	// RunTruncation reports cuts of the runs or their links, separately from the changes.
 	// A scan may end early; follow Next even if a page is empty.
 	RunTruncation *Truncation `json:"runTruncation,omitempty"`
+	// Position binds a follow to the last page's actual reach, never to a later snapshot.
+	Position FollowPosition `json:"-"`
 }
 
 // Unit names a population of a connection: the resources of one type in one scope.

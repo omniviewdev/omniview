@@ -14,7 +14,13 @@ func fitted(source agentout.Source, answer result) (string, bool, error) {
 	if !truncation.Truncated {
 		return shown.Text, false, nil
 	}
-	answer.cut(budget.ResponseBytes)
+	if changes, ok := answer.(*changesResult); ok && changes.resume != nil {
+		if err := changes.cutFollow(budget.ResponseBytes); err != nil {
+			return "", false, err
+		}
+	} else {
+		answer.cut(budget.ResponseBytes)
+	}
 	shown, truncation = agentout.Fit(answer, budget)
 	if truncation.Truncated || shown.Structured == nil {
 		return "", false, refused("RESOURCE_LIMIT", "The answer is larger than a reply can hold, even cut. Ask for less.")

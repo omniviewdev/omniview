@@ -29,6 +29,7 @@ func neighbourhoodSpec() spec {
 			argRelationships: relationshipsSchema(),
 			"max_nodes":      integer("The most nodes in the answer, the resource included. " + strconv.Itoa(graphquery.MaxNeighbourhoodNodes) + " when omitted, which is the most."),
 		}, "target"),
+		follows: false,
 		prepare: prepareNeighbourhood,
 	}
 }
@@ -61,7 +62,8 @@ func prepareNeighbourhood(arguments json.RawMessage) (prepared, error) {
 		Relationships: args.Relationships, MaxNodes: args.MaxNodes, Links: graphquery.LinksOff,
 	}
 	return prepared{
-		targets: []invocation.Target{args.Target.admission()},
+		targets:   []invocation.Target{args.Target.admission()},
+		following: false,
 		read: func(r *reading) (result, error) {
 			out, readErr := r.hub.Neighbourhood(r.ctx, r.principal, request)
 			if readErr != nil {

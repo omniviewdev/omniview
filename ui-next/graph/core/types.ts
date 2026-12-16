@@ -315,10 +315,14 @@ export type QueryState = {
   /** Names in the editor and their drafts, kept only in this tab. */
   readonly parameters: readonly Parameter[];
   readonly params: Drafts;
-  /** What the last run or explanation sent. Nothing before the first. */
+  /** Inputs of the last attempt, including one refused locally. Nothing before the first. */
   readonly sent: Sent | undefined;
-  /** Both a table and a plan for these exact inputs are held. */
+  /** The last attempt's inputs have been run, not merely checked or explained. */
+  readonly ran: boolean;
+  /** The other answer to these inputs is held, including the table behind a failed explanation. */
   readonly paired: boolean;
+  /** A new run or plan resets its sort; reading another page of it does not. */
+  readonly resultId: number;
   readonly view: StatementView;
   /** The first fault in this draft, null after a clean check, absent before a check or refusal. */
   readonly checked: GraphDiagnostic | null | undefined;

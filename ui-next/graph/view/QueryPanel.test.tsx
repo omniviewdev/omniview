@@ -171,19 +171,30 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
   const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined, resources: createResourceLinks({ tabs, plugins, platform: 'other' }) });
-  render(
+  const draw = () => render(
     <MenuHost>
       <LinkProvider handler={handler}>
         {createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}
       </LinkProvider>
     </MenuHost>,
   );
+  let mounted = draw();
+  const reload = async () => {
+    mounted.unmount();
+    tabs.reload(tabId);
+    mounted = draw();
+    await act(async () => {
+      history.calls.info.at(-1)?.resolve(info());
+      await settle();
+    });
+  };
+
   const route = () => {
     const held = tabs.getSnapshot().tabs[tabId]?.location.route;
     return held === undefined || held.kind === 'extension-view' ? {} : held.params;
   };
 
-  return { history, kinds, timers, follower, tabs, route };
+  return { history, kinds, timers, follower, tabs, route, reload };
 }
 
 type Mounted = ReturnType<typeof mount>;
@@ -1004,6 +1015,71 @@ describe('explaining a statement and taking its result out', () => {
     return screen.findByRole('group', { name: 'Plan cost' });
   };
 
+  it('restores a full 16 KiB object through the tab’s real page-state limit and keeps saving after the parameter goes away', async () => {
+    const made = await inQuery();
+    const text = 'MATCH (n) RETURN $p';
+    const json = JSON.stringify('a'.repeat(16_376));
+    write(text);
+    fireEvent.change(screen.getByRole('textbox', { name: '$p' }), { target: { value: json } });
+    await click(screen.getByRole('button', { name: 'Run' }));
+    expect(JSON.stringify(made.history.calls.statement[0]?.request.params)).toHaveLength(16 * 1024);
+    await made.reload();
+    expect(editor().value).toBe(text);
+    expect(screen.getByRole('textbox', { name: '$p' })).toHaveValue(json);
+    write('MATCH (n) RETURN n.name');
+    await click(screen.getByRole('button', { name: 'Run' }));
+    await made.reload();
+    expect(editor().value).toBe('MATCH (n) RETURN n.name');
+    write(text);
+    expect(screen.getByRole('textbox', { name: '$p' })).toHaveValue('');
+  });
+
+  it('opens Plan for a leading EXPLAIN after viewing Raw and does not apply the statement LIMIT to the plan', async () => {
+    const made = await inQuery();
+    await ran(made, NAME_ROWS);
+    await click(result().getByRole('radio', { name: 'Raw' }));
+    await screen.findByRole('textbox', { name: 'Raw JSON' });
+    write('EXPLAIN MATCH (n) RETURN n LIMIT 1');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+      made.history.calls.statement.at(-1)?.resolve(plan);
+      await settle();
+    });
+    await screen.findByRole('group', { name: 'Plan cost' });
+    expect(result().getByRole('radio', { name: 'Plan' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('button', { name: 'LIMIT 1' })).toBeNull();
+  });
+
+  it('keeps a sort through switching to Raw and through a failed Plan, with a way back to the original table', async () => {
+    const made = await inQuery();
+    await ran(made, NAME_ROWS);
+    const rows = () => result().getAllByRole('row').slice(1).map((row) => row.textContent);
+    await click(result().getByRole('button', { name: 'n.name' }));
+    await click(result().getByRole('radio', { name: 'Raw' }));
+    await screen.findByRole('textbox', { name: 'Raw JSON' });
+    await click(result().getByRole('radio', { name: 'Table' }));
+    expect(rows()).toEqual(['w3', 'w2', 'w1']);
+
+    await click(result().getByRole('radio', { name: 'Plan' }));
+    await act(async () => {
+      made.history.calls.statement.at(-1)?.reject(INTERNAL);
+      await settle();
+    });
+    await click(result().getByRole('button', { name: 'Table' }));
+    expect(rows()).toEqual(['w3', 'w2', 'w1']);
+    expect(made.history.calls.statement).toHaveLength(2);
+  });
+
+  it('does not cancel and restart the plan while the person holds down the chord', async () => {
+    const made = await inQuery();
+    write('MATCH (n) RETURN n');
+    const chord = { key: 'Enter', ctrlKey: true, shiftKey: true };
+    fireEvent.keyDown(editor(), chord);
+    fireEvent.keyDown(editor(), { ...chord, repeat: true });
+    expect(made.history.calls.statement.map(({ request }) => request.explain)).toEqual([true]);
+    expect(made.history.calls.statement[0]?.cancelled()).toBe(false);
+  });
+
   it('marks the missing parameter both at its first use and beside its value, and explains on retry, never runs', async () => {
     const made = await inQuery();
     write('MATCH (n) RETURN $name, $name');
@@ -1371,6 +1447,32 @@ describe('choosing an example', () => {
 
     await click(pane().getByRole('button', { name: /List Widget/u }));
     await click(within(screen.getByRole('dialog', { name: 'Replace statement' })).getByRole('button', { name: 'Replace' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(editor().value).toBe(LIST);
+  });
+
+  it('asks before replacing a draft refused locally or only explained, but not a plan paired with a run', async () => {
+    const made = await inQuery();
+    const text = 'MATCH (n) RETURN $name';
+    write(text);
+    await click(screen.getByRole('button', { name: 'Run' }));
+    await click(pane().getByRole('button', { name: /List Widget/u }));
+    await click(within(screen.getByRole('dialog', { name: 'Replace statement' })).getByRole('button', { name: 'Cancel' }));
+    expect(editor().value).toBe(text);
+
+    fireEvent.change(screen.getByRole('textbox', { name: '$name' }), { target: { value: '"web"' } });
+    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true, metaKey: true });
+    await act(async () => {
+      made.history.calls.statement[0]?.resolve(NAME_ROWS);
+      await settle();
+    });
+    await click(pane().getByRole('button', { name: /List Widget/u }));
+    await click(within(screen.getByRole('dialog', { name: 'Replace statement' })).getByRole('button', { name: 'Cancel' }));
+    expect(editor().value).toBe(text);
+
+    await ran(made, NAME_ROWS, text);
+    await click(result().getByRole('radio', { name: 'Plan' }));
+    await click(pane().getByRole('button', { name: /List Widget/u }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(editor().value).toBe(LIST);
   });

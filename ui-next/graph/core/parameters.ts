@@ -6,7 +6,7 @@ import { tokensOf } from './names';
 export type Drafts = Readonly<Record<string, string>>;
 export type Parameter = { readonly name: string; readonly start: number };
 const NONE: readonly Parameter[] = [];
-const MAX_BYTES = 16 * 1024;
+export const PARAMETER_BYTES = 16 * 1024;
 
 /** First use in the statement. A dollar in a string, a comment or a backtick name is not a parameter. */
 export function parametersOf(text: string): readonly Parameter[] {
@@ -41,10 +41,18 @@ function refused(text: string, { name, start }: Parameter, message: string): Bin
   return { ok: false, parameter: name, diagnostic: { message, line, column, endLine: line, endColumn: column + 1 + Array.from(name).length } };
 }
 
-/** JSON.parse can return infinity, which the transport would silently replace with null. */
-function finite(_key: string, value: unknown): unknown {
-  if (typeof value === 'number' && !Number.isFinite(value)) {
-    throw new SyntaxError(STATEMENT.parameters.json);
+class UnsafeInteger extends RangeError {}
+
+/** A transport would replace infinity with null or silently send a different integer. Inspect nested values too. */
+function checkedValue(_key: string, value: unknown): unknown {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      throw new SyntaxError(STATEMENT.parameters.json);
+    }
+
+    if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+      throw new UnsafeInteger();
+    }
   }
 
   return value;
@@ -65,8 +73,12 @@ export function bindingsOf(text: string, drafts: Drafts, parameters = parameters
     }
 
     try {
-      params[name] = JSON.parse(json, finite) as unknown;
+      params[name] = JSON.parse(json, checkedValue) as unknown;
     } catch (error) {
+      if (error instanceof UnsafeInteger) {
+        return refused(text, parameter, STATEMENT.parameters.unsafe(name));
+      }
+
       if (!(error instanceof SyntaxError || error instanceof RangeError)) {
         throw error;
       }
@@ -75,7 +87,7 @@ export function bindingsOf(text: string, drafts: Drafts, parameters = parameters
     }
   }
 
-  if (new TextEncoder().encode(JSON.stringify(params)).length > MAX_BYTES) {
+  if (new TextEncoder().encode(JSON.stringify(params)).length > PARAMETER_BYTES) {
     return { ok: false, diagnostic: { message: STATEMENT.parameters.tooLong, line: 0, column: 0 } };
   }
 

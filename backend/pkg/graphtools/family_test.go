@@ -64,7 +64,8 @@ func TestTheFamilyOffersItsReadTools(t *testing.T) {
 	ids := make(map[string]bool)
 	for i, s := range specs() {
 		d := w.family.tools[i].Descriptor
-		require.Equal(t, s.operation, w.family.tools[i].NativeOperation)
+		require.Equal(t, s.operations(), w.family.tools[i].NativeOperations)
+		require.Equal(t, s.operation, s.operations()[0], "the call is recorded under the operation of the tool")
 		hostID := ident.HostActionID{Area: area, Verb: s.verb, Major: major}
 		require.Equal(t, hostID.String(), d.ID)
 		require.False(t, ids[d.ID], "%s is twice in the family", d.ID)
@@ -101,6 +102,7 @@ func (w *world) probes() []probe {
 		{"path", map[string]any{"from": podArg("web-0"), "to": podArg("web-1"), "hops": 2}},
 		{"explain", map[string]any{"a": podArg("web-0"), "b": podArg("web-1"), "hops": 2}},
 		{"diff", map[string]any{"target": podArg("web-0"), "from": rfc3339(graphquery.Instant(w.began))}},
+		{"changes", map[string]any{"target": podArg("web-0")}},
 		{"history", map[string]any{"target": podArg("web-0")}},
 		{"find", map[string]any{"connections": connectionsArg(readable), "type": "pods"}},
 		{"catalog", map[string]any{"connections": connectionsArg(readable)}},
@@ -134,7 +136,7 @@ func (w *world) benchPair(b *testing.B, p probe, large bool) {
 	args, err := json.Marshal(p.arguments)
 	require.NoError(b, err)
 	caller := agent()
-	ctx, err := w.family.boundary.Admit(caller, tool.NativeOperation, invocation.Target{Provider: "kubernetes", Connection: readable})
+	ctx, err := w.family.boundary.Admit(caller, tool.NativeOperations[0], invocation.Target{Provider: "kubernetes", Connection: readable})
 	require.NoError(b, err)
 	read := w.benchHub(ctx, p.verb, large)
 	b.Run("hub", func(b *testing.B) { timeGraphRead(b, read) })
@@ -197,6 +199,8 @@ func (w *world) benchHub(ctx context.Context, verb string, large bool) func() er
 			_, err = w.hub.Explain(ctx, principal, graphquery.ExplainRequest{From: pod, To: other, Hops: 2})
 		case "diff":
 			_, err = w.hub.Diff(ctx, principal, graphquery.DiffRequest{Target: pod, From: graphquery.Instant(w.began), Up: diffDepth, Down: diffDepth})
+		case "changes":
+			_, err = w.hub.Changes(ctx, principal, graphquery.ChangesRequest{Target: pod, Up: changesDepth, Down: changesDepth, Runs: true, TrimRuns: true})
 		case "history":
 			_, err = w.hub.History(ctx, principal, history)
 		case "find":
@@ -237,7 +241,7 @@ func TestEachToolAnswersTheFixtureAsPinned(t *testing.T) {
 // A connection that the session may not read is refused as one that does not exist, in the same words, before anything is read, whichever end of the call it is.
 func TestAHiddenConnectionIsRefusedAsAnAbsentOne(t *testing.T) {
 	w := newWorld(t, false)
-	for _, verb := range []string{"find", "catalog", "coverage"} {
+	for _, verb := range []string{"find", "catalog", "coverage", "changes", "action_runs"} {
 		with := func(id string) actions.MCPHostResult {
 			arguments := map[string]any{"connections": connectionsArg(id)}
 			switch verb {
@@ -308,6 +312,9 @@ func TestWhatTheSessionMayNotReadChangesNothing(t *testing.T) {
 		{"coverage", map[string]any{"connections": connectionsArg(readable), "types": []string{"pods"}}},
 		{"explain", map[string]any{"a": podArg("web-1"), "b": resourceArg("secrets", "token", "")}},
 		{"path", map[string]any{"from": podArg("web-1"), "to": resourceArg("secrets", "token", ""), "hops": 3}},
+		{"changes", map[string]any{"target": podArg("web-1"), "up": 2, "down": 2}},
+		{"changes", map[string]any{"connections": connectionsArg(readable)}},
+		{"action_runs", map[string]any{"connections": connectionsArg(readable)}},
 	}
 	for _, c := range calls {
 		t.Run(c.verb, func(t *testing.T) {
@@ -493,6 +500,7 @@ func TestALargeAnswerIsCutByWholeEntriesAndSaysSo(t *testing.T) {
 		require.Equal(t, int(graphquery.MaxHistoryVersions), len(versions)+asNumber(t, left["versions"]))
 		require.NotContains(t, read, "cursor")
 		require.Contains(t, left["note"], "smaller limit")
+		require.Contains(t, left["note"], "without the cursor")
 	})
 	t.Run("a smaller limit is read in pages", func(t *testing.T) {
 		arguments := map[string]any{"target": podArg("web-0"), "limit": 2}

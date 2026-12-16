@@ -17,7 +17,7 @@ import { Banners } from './Banners';
 import { PageMenu } from './Legend';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
-import { resultOf, useResultLayout } from './Results';
+import { useResultLayout, type ResultLayout } from './Results';
 import { Screen } from './States';
 
 // The Query view: a statement over what the history recorded, run on the person's word, and what came of it. The toolbar runs (and cancels while it runs) and says which time the statement reads as of; the editor takes the text (a refusal marks where the text is
@@ -26,7 +26,7 @@ import { Screen } from './States';
 // A tip is a name: no sentence stands on the view, and what a mark means beyond its name is in the Legend, behind the overflow menu. A choice is a call on the model.
 
 type PanelProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say };
-type NotedProps = PanelProps & { readonly notes: readonly StatementNote[]; readonly layout: DataTableLayout | undefined; readonly onLayoutChange: (next: DataTableLayout) => void };
+type NotedProps = PanelProps & { readonly notes: readonly StatementNote[]; readonly grid: ResultLayout };
 
 function Toolbar({ model, state, say }: PanelProps) {
   const { query, request, ui } = state;
@@ -91,9 +91,9 @@ function refusalLine(view: Extract<StatementView, { readonly kind: 'refused' }>)
   return place === '' ? view.message : `${place} ${view.message}`;
 }
 
-function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps) {
+function Result({ model, state, say, notes, grid }: NotedProps) {
   const { view, sent } = state.query;
-  const retry = sent?.explain ? model.explainStatement : model.runStatement;
+  const retry = model.retryStatement;
   switch (view.kind) {
     case 'idle':
       return (
@@ -210,7 +210,7 @@ function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps
         );
       }
 
-      return <Answer answer={view} model={model} state={state} say={say} layout={layout} onLayoutChange={onLayoutChange} empty={empty} />;
+      return <Answer answer={view} model={model} state={state} say={say} grid={grid} empty={empty} />;
     }
   }
 }
@@ -303,7 +303,7 @@ export function QueryPanel({ model, state, say }: PanelProps) {
   const [selected, setSelected] = useState<CodeEditorSelection | undefined>();
   const limit = footer?.limit === undefined ? undefined : limitOf(query.text);
   // Keep column choices through another run of the same statement.
-  const { layout, onLayoutChange } = useResultLayout(resultOf(query.sent));
+  const grid = useResultLayout(query.sent, query.resultId);
   return (
     <>
       <div className={styles.toolbar}>
@@ -313,9 +313,19 @@ export function QueryPanel({ model, state, say }: PanelProps) {
       <div
         className={styles.editor}
         onKeyDownCapture={(event) => {
-          if (event.key === 'Enter' && event.shiftKey && (event.metaKey || event.ctrlKey) && !event.altKey && !event.defaultPrevented && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            event.stopPropagation();
+          if (event.key !== 'Enter' || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented || event.nativeEvent.isComposing) {
+            return;
+          }
+
+          // Only the editor text surface, never its Find field, toolbar or other controls.
+          const target = event.target;
+          if (!(target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.matches('[role="textbox"][aria-multiline="true"]')))) {
+            return;
+          }
+
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) {
             model.explainStatement();
           }
         }}
@@ -364,7 +374,20 @@ export function QueryPanel({ model, state, say }: PanelProps) {
         </div>
       )}
       <div className={styles.results} role="region" aria-label={STATEMENT.results} aria-busy={query.again ? 'true' : undefined} data-graph-stale={isEdited(query) ? 'true' : undefined}>
-        <Result model={model} state={state} say={say} notes={notes} layout={layout} onLayoutChange={onLayoutChange} />
+        {query.paired && query.sent?.explain && query.view.kind !== 'ready' && query.view.kind !== 'running' ? (
+          <div className={styles.answerMarks}>
+            <Button
+              size="row"
+              icon="table"
+              onClick={() => {
+                model.showStatementResult(false);
+              }}
+            >
+              {STATEMENT.view.table}
+            </Button>
+          </div>
+        ) : null}
+        <Result model={model} state={state} say={say} notes={notes} grid={grid} />
       </div>
       {footer === undefined ? null : (
         <Footer

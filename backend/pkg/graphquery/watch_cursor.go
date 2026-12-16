@@ -48,11 +48,14 @@ type watchPosition struct {
 	end   graphhistory.Instant
 	nodes feedPosition
 	runs  feedPosition
+	// skip is the projected prefix already shown when even a single instant
+	// spans replies, or either underlying feed was already paging.
+	skip [3]int
 }
 
 // positionAfter is the position of a window that begins after an instant and has not been read, under the reach that has the signature.
 func positionAfter(after graphhistory.Instant, reach uint64) watchPosition {
-	return watchPosition{reach: reach, grants: 0, after: after, end: "", nodes: feedPosition{state: feedFirst, cursor: ""}, runs: feedPosition{state: feedFirst, cursor: ""}}
+	return watchPosition{reach: reach, grants: 0, after: after, end: "", nodes: feedPosition{state: feedFirst, cursor: ""}, runs: feedPosition{state: feedFirst, cursor: ""}, skip: [3]int{}}
 }
 
 // text writes the position: the signature of the reach, grant generation and two instants, each ended by a colon, then each feed as its state and its cursor, the cursor of the first with its
@@ -69,6 +72,13 @@ func (p *watchPosition) text() string {
 	text.WriteByte(':')
 	text.WriteString(string(p.end))
 	text.WriteByte(':')
+	if p.skip != [3]int{} {
+		text.WriteByte('+')
+		for _, count := range p.skip {
+			text.WriteString(strconv.Itoa(count))
+			text.WriteByte(':')
+		}
+	}
 	text.WriteByte(byte(p.nodes.state))
 	text.WriteString(strconv.Itoa(len(p.nodes.cursor)))
 	text.WriteByte(':')
@@ -98,6 +108,17 @@ func parsePosition(text string) (watchPosition, bool) {
 		return position, false
 	}
 	position.after, position.end = graphhistory.Instant(after), graphhistory.Instant(end)
+	if rest[0] == '+' {
+		rest = rest[1:]
+		for i := range position.skip {
+			part, tail, ok := strings.Cut(rest, ":")
+			count, err := strconv.Atoi(part)
+			if !ok || tail == "" || err != nil || count < 0 || count > MaxChangeEntries || strconv.Itoa(count) != part {
+				return position, false
+			}
+			position.skip[i], rest = count, tail
+		}
+	}
 	nodesState := feedState(rest[0])
 	size, rest, found := strings.Cut(rest[1:], ":")
 	length, err := strconv.Atoi(size)

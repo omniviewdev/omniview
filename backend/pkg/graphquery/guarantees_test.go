@@ -219,6 +219,7 @@ func TestResourceRoundTrip(t *testing.T) {
 // The translation of an envelope never leaves an environment handle where the history wrote one, whatever it is given: it names a connection, or it fails.
 func FuzzEnvelope(f *testing.F) {
 	for _, seed := range []string{
+		`{"version":1,"graph":{"nodes":[{"ref":{"env":"ENV","kind":"k","name":"a"},"labels":{"env":"a"},"attrs":{"env":"b"}}],"edges":[{"type":"owns","src_ref":{"env":"ENV","kind":"k","name":"a"},"dst_ref":{"env":"ENV","kind":"k","name":"b"}}]}}`,
 		`{"version":1,"columns":[{"name":"n","type":"node"}],"rows":[[{"node":0}]],"graph":{"nodes":[{"ref":{"env":"ENV","kind":"pods","scope":"","name":"a"},"labels":{}}],"edges":[]},"meta":{"unobserved":[{"env":"ENV","kind":"nodes","scope":"","name":""}]}}`,
 		`{"version":1,"graph":{"nodes":[{"Ref":{"ENV":"ENV","kind":"pods","scope":"","name":"a"}}],"edges":[{"src_ref":{"env":"ENV","kind":"pods","scope":"","name":"a"},"dst_ref":{"env":"ENV","kind":"pods","scope":"","name":"b"},"sense":"forward"}]}}`,
 		`{"Version":1,"GRAPH":{"EDGES":[{"SRC_REF":{"env":"ENV","kind":"k","name":"n"},"DST_REF":{"env":"ENV","kind":"k","name":"m"}}]},"META":{"UNOBSERVED":[{"env":"ENV","kind":"k","scope":""}]}}`,
@@ -267,14 +268,23 @@ func requireNoEnvironment(t *testing.T, root map[string]json.RawMessage) {
 		_ = json.Unmarshal(raw, &items)
 		return items
 	}
-	check := func(raw json.RawMessage) {
-		for key := range object(raw) {
-			assert.False(t, strings.EqualFold(key, "env"), "a reference names an environment: %s", raw)
+	check := func(raw json.RawMessage) map[string]json.RawMessage {
+		fields := object(raw)
+		require.NotNil(t, fields, "missing reference object")
+		for _, forbidden := range []string{"env", "environment", "ref", "src_ref", "dst_ref"} {
+			assert.Nil(t, member(fields, forbidden), "unexpected %s in %s", forbidden, raw)
 		}
+		return fields
 	}
 	graph := object(member(root, "graph"))
 	for _, node := range list(member(graph, "nodes")) {
-		check(member(object(node), "resource"))
+		resource := check(member(check(node), "resource"))
+		check(member(resource, "route"))
+		reference := check(member(resource, "reference"))
+		address := check(member(reference, "address"))
+		for _, entry := range list(member(address, "scope")) {
+			check(entry)
+		}
 	}
 	for _, edge := range list(member(graph, "edges")) {
 		check(edge)

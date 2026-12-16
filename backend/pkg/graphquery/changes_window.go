@@ -107,9 +107,8 @@ type changesWindow struct {
 	detail   Detail
 }
 
-// openWindow starts a read of changes: the call must be the caller's and the cursor it sends is opened first, before the history or the host is asked anything, then the reach of the call
-// is computed and checked, widened to the connections that bear keys when the read follows links, and a window that goes on under another reach than the one it began under is told
-// that the connection changed.
+// An agent must be able to read something before it can learn whether its cursor
+// opens. Every other caller still opens the cursor before computing a reach.
 func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, request *ChangesRequest, opts []Option) (*changesWindow, error) {
 	if err := h.admits(ctx, principal, OperationChanges); err != nil {
 		return nil, err
@@ -121,13 +120,23 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 	c := h.begin(OperationChanges, principal, request.Target, chosen)
 	c.bound = request.bindChanges(c.request()).digest()
 	position := positionAfter(graphhistory.Instant(request.From), 0)
-	if request.Cursor != "" {
-		var err error
+	agent := principal.Kind() == invocation.KindAgent
+	var err error
+	if !agent && request.Cursor != "" {
 		if position, err = c.openPosition(request.Cursor); err != nil {
 			return nil, err
 		}
 	}
-	if err := c.reachable(ctx); err != nil {
+	why, err := c.admitReach(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if agent && request.Cursor != "" {
+		if position, err = c.openPosition(request.Cursor); err != nil {
+			return nil, err
+		}
+	}
+	if err = c.serveReach(ctx, why); err != nil {
 		var none noRecordError
 		if errors.As(err, &none) {
 			return nil, none.words
@@ -138,7 +147,7 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 	recording := func(connection WatchConnection) bool {
 		return h.gate.Enabled(connection.PluginID, connection.Connection)
 	}
-	if request.populations() && len(request.Connections) > 0 && !slices.ContainsFunc(request.Connections, recording) {
+	if !agent && request.populations() && len(request.Connections) > 0 && !slices.ContainsFunc(request.Connections, recording) {
 		return nil, c.words(ctx, graphhistory.Unavailable(graphhistory.ReasonOff))
 	}
 	if !request.populations() {
@@ -430,7 +439,18 @@ func (w *changesWindow) answer(ctx context.Context, changes *changeFeed, runs *r
 	if c.link != nil && changes.read {
 		c.linkCoverage(&page.Coverage, false, true)
 	}
-	answer := Changes{Page: page, Nodes: nodes, Edges: edges, Runs: nil, RunTruncation: nil}
+	var answer Changes
+	answer.Page, answer.Nodes, answer.Edges = page, nodes, edges
+	if c.principal.Kind() == invocation.KindAgent && next == "" && w.request.To == "" {
+		request := w.request
+		changes := WatchChanges{Connections: request.Connections, Root: nil}
+		if !request.populations() {
+			changes.Root = &WatchRoot{Target: request.Target, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false}
+		}
+		watch := c.hub.watchCall(c.principal, &changes, changes.targets())
+		answer.Position = FollowPosition{bound: watch.bound, op: OperationChanges, start: w.position, paged: false}
+		answer.Position.start.grants = c.grants
+	}
 	if runs.read {
 		if err = c.addRuns(ctx, &answer, runs, w.detail); err != nil {
 			return Changes{}, err

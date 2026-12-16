@@ -39,6 +39,21 @@ func (c *call) coverageOf(in graphhistory.Coverage) (Coverage, error) {
 func (c *call) skipped() []Skipped {
 	connections := c.reach.Connections()
 	skipped := []Skipped{}
+	// Boundary refusals were removed before observation. Account for them
+	// like unavailable sources, but never name an unrequested connection.
+	if c.principal.Kind() == invocation.KindAgent && len(c.extra) > 0 && (c.operation == OperationWatch || c.operation == OperationChanges) {
+		for _, target := range c.extra {
+			if len(connections) != 0 && connections[0].Plugin == target.Provider && connections[0].Connection == target.Connection {
+				read := connections[0].Reason == access.Reads
+				connections = connections[1:]
+				if read {
+					continue
+				}
+			}
+			skipped = append(skipped, Skipped{Plugin: target.Provider, Connection: target.Connection, Reason: SkipNotPermitted})
+		}
+		return skipped
+	}
 	for i := range connections {
 		connection := &connections[i]
 		if c.anchor != nil && connection.Plugin != c.principal.Plugin() {

@@ -20,7 +20,14 @@
 // no link that keys make is followed. Agents get no output schema: the validator of the SDK refuses a value of more than a few hundred members for any schema, and an
 // answer of 32 KiB holds thousands.
 //
+// # Following changes
+//
+// The changes tool reads a window of changes, and follows what changes after it, in calls that are turns apart. The last page of a window that ends now gives a cursor to follow from, which
+// begins where the window ended. A follow gives the next cursor with what it tells. A cursor belongs to the session and the request, and the hub seals it so. A follow that finds nothing waits
+// for a change for as long as it is asked, up to the hub's longest wait, and holds no place of the pool while it waits: it takes one for each read it makes. The hub holds the watch that waits,
+// for the session and not for the call that took it, and the family keeps only its name, so that the next call of the session that follows the same request reads it again.
+//
 // # What it does not do
 //
-// It imports nothing of Wails and nothing of the relay. It adds no read to the hub, and it keeps nothing for a session beyond what the hub keeps.
+// It imports nothing of Wails and nothing of the relay. It adds no read to the hub, and it keeps for a session only the names of the watches that the hub holds for it.
 package graphtools

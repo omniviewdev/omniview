@@ -278,7 +278,7 @@ func TestAnEventThatIsRetainedOutlivesItsViewAndAnOrdinaryStatusDoesNot(t *testi
 	require.Equal(t, [][]string{{"view/status/2"}, {"view/reset/3"}}, window.told(), "a denial that the arm retained, and a reset, are told to the window of a view that was closed: it must hear them")
 
 	rows := viewEventOf("view", "changes", "4")
-	rows.Upserts = []HostRecord{{Key: "row"}}
+	rows.Upserts = []ViewRecord{{Key: "row"}}
 	d.Add(Item{View: closed, Event: rows, Bytes: 10, Retained: true, Done: done})
 	require.Len(t, window.told(), 2, "retention outlives the view for an event that carries no rows, and for none that does")
 }
