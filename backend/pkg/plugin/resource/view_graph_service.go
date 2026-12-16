@@ -1,0 +1,350 @@
+package resource
+
+import (
+	"context"
+	"crypto/rand"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// GraphViewArm is the arm of the data plane (viewdata.Service) that reads the graph hub: the bindings of the source graph. A binding names a verb of the hub and the hub's own request
+// for it (view_graph_verbs.go), and the arm keeps one upstream for every window and key: the read, and one watch of the hub that tells the arm when what the read depends on changed.
+//
+// THE UPSTREAM. It reads the hub as the window that opened it, with the principal and the stamp of the transport that the window's own calls have, and is the window's alone: what the hub
+// computes (the reach, the links that join resources, the stubs, the detail, the action runs) is the caller's, and an upstream that two windows shared would tell one of them what only
+// the other may read. Two views of one window that read one binding share it. Its key holds the audience of the reader, and the detail that the reader is told ([graphquery.Detail]): the
+// authenticated window of the host is told more of an answer than any other window. An upstream is admitted as every read of the hub is (the boundary, a place of the window and a slot
+// of the pool), and takes its watches from the window's own share of the hub's: it takes no more of the hub than the window's own reads do.
+//
+// WHAT IT READS. An answer read (neighbourhood, find, coverage, info, path, explain, diff) is read once when the upstream starts, and again each time the hub's nudge says that what it
+// depends on changed: one read is in flight and one is owed, however many nudges come, and the answer is told to the readers only when its canonical JSON differs from the last. A feed
+// (changes, history) is read once, as its first page, and then by each delta of the watch, in the order the watch told them; a delta that says reset, and a feed that outgrew what an
+// upstream keeps for a reader that joins it late, are read again from the first page, which every reader is told as a new generation of its view.
+//
+// WHAT WAKES IT. The hub's nudge, which carries no data (graphquery.Nudge), and nothing else: no timer is armed by an upstream, whatever it reads. A population that the history does
+// not record wakes no watch until the host ticks it from its source session; its answer says so in its own coverage, and its state is stale (viewdata.StateOfGraph). A read that the
+// hub refuses a watch for, that a watch was let go of for room, or that names the instant it reads as of (nothing recorded later can change it), is read once and followed by nothing: its
+// state says it is not live, and a reader that asks again is given the chance of a watch. While every panel that reads it is hidden an upstream reads nothing, and reads once for all the
+// nudges when one is shown.
+//
+// THE READERS. Each is admitted with its own principal when it opens its view (the boundary, and the catalog and authority of its routes), when it asks for a sync or a refresh, whenever
+// its window is to be told and at hand-off in the delivery (the boundary alone, as the source sessions ask it; the upstream is the view's Admitter). A reader whose access lapses is
+// retired, with the other views of its window, and told that it was denied: the denial is a status that carries no data, and it outlives the view. What the upstream held for it is taken
+// back first, so that no view tells it and none that opens later is given it. A view belongs to the window that opened it and to no other: a foreign id answers as an absent one does.
+//
+// LOCKS. The order is the order of this list, and nothing takes a lock named before one it holds. None is held across a call of the hub, the boundary or the delivery.
+//
+//	arm.mu          the upstreams, the views and the retired owners
+//	upstream.mu     one upstream: its readers, its picture of the answer, its watch
+//	view.mu         one view: what it has told its reader
+type GraphViewArm struct {
+	queries  *GraphQueryService
+	delivery *viewdata.Delivery
+	// taps routes the hub's nudges of an owner that has no window to the upstream that holds its watch. It is nil for a host that records no graph history.
+	taps graphNudgeTaps
+	now  func() time.Time
+
+	mu        sync.Mutex
+	upstreams map[graphUpstreamKey]*graphUpstream
+	views     map[string]*graphView
+}
+
+var _ viewdata.Arm = (*GraphViewArm)(nil)
+
+// graphUpstreamKey names an upstream: the window that reads it, and the binding and detail it reads.
+type graphUpstreamKey struct {
+	owner string
+	key   viewdata.Key
+}
+
+// graphNudgeTaps is what the arm asks of the host's routing of nudges: the nudges of the watch of an owner are told to a function of the arm in place of the window, until it stops.
+type graphNudgeTaps interface {
+	tap(owner, token string, tell func(graphquery.Nudge)) (stop func())
+}
+
+const (
+	// graphRefreshInterval is the least time between two reads that readers ask an upstream for: a refresh within it is served by the read that began within it.
+	graphRefreshInterval = 5 * time.Second
+	// maxGraphDeltas and maxGraphDeltaBytes bound the deltas that an upstream of a feed keeps for the readers that join it late. A feed that outgrows them is read again from its first page.
+	maxGraphDeltas     = 256
+	maxGraphDeltaBytes = 1 << 20
+	// graphViewMode is the mode every graph view reports: it is a snapshot that the arm follows.
+	graphViewMode = "snapshotAndUpdates"
+)
+
+// GraphViewArm makes the arm of the data plane that reads the graph hub, over the service that reads it for a window and the delivery of this controller's windows. It is told, as the other
+// arms that keep views of their own are, when a window is gone, when it missed what its views made, and when what its budget says of them changed (view_owner_hooks.go). Native composition only.
+func (c *controller) GraphViewArm(queries *GraphQueryService) *GraphViewArm {
+	var taps graphNudgeTaps
+	if feed := queries.ingest.watchFeed(); feed != nil {
+		taps = feed.windows
+	}
+	arm := newGraphViewArm(queries, c.sources.delivery, taps, time.Now)
+	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, resync: arm.ResyncOwner, announce: arm.AnnounceOwner})
+	return arm
+}
+
+func newGraphViewArm(queries *GraphQueryService, delivery *viewdata.Delivery, taps graphNudgeTaps, now func() time.Time) *GraphViewArm {
+	return &GraphViewArm{
+		queries: queries, delivery: delivery, taps: taps, now: now,
+		mu: sync.Mutex{}, upstreams: make(map[graphUpstreamKey]*graphUpstream), views: make(map[string]*graphView),
+	}
+}
+
+// Sources are the sources of bindings that the arm reads.
+func (*GraphViewArm) Sources() []viewdata.Source { return []viewdata.Source{viewdata.SourceGraph} }
+
+func graphViewNotFound() error { return resourcev2.NewError("NOT_FOUND", "Source view not found.") }
+
+// Open opens a view of a graph binding for the caller of ctx. The caller is admitted for every connection and resource that the request names, as for a read of the hub; the view joins
+// the upstream of its key, or starts one.
+func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reader viewdata.Reader) (viewdata.Opened, error) {
+	b, ok := binding.(viewdata.GraphBinding)
+	if !ok {
+		return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "The graph hub does not read the source of this binding.")
+	}
+	if reader.TargetID != "" || reader.ExpectedProvider != nil || reader.ExpectedAuthority != nil {
+		return viewdata.Opened{}, resourcev2.NewError("INVALID_REQUEST", "A graph binding holds no resolved target: a request that opens one names no \"targetId\", \"expectedProvider\" or \"expectedAuthority\".")
+	}
+	verb, ok := graphVerbOf(b.Read)
+	if !ok {
+		return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "Binding field \"read\" names a read that the graph arm does not serve.")
+	}
+	read, err := verb.decode(b)
+	if err != nil {
+		return viewdata.Opened{}, err
+	}
+	admitted, err := a.admitReader(ctx, read.targets())
+	if err != nil {
+		return viewdata.Opened{}, err
+	}
+	opener, _ := invocation.FromContext(admitted)
+	if a.delivery.Retired(opener.Principal().Owner()) {
+		return viewdata.Opened{}, graphViewNotFound()
+	}
+	audience, err := sessionAudience(opener.Principal())
+	if err != nil {
+		return viewdata.Opened{}, err
+	}
+	detail := graphquery.DetailTrimmed
+	if a.queries.ownWindow(admitted) {
+		detail = graphquery.DetailFull
+	}
+	key, err := viewdata.KeyOf(audience, b, detail)
+	if err != nil {
+		return viewdata.Opened{}, err
+	}
+	return a.attach(ctx, opener, key, b, verb, read, detail)
+}
+
+// graphBoundaryTarget is what the boundary is asked about for a target of a read: the resource, or the connection.
+func graphBoundaryTarget(target graphquery.Target) invocation.Target {
+	if target.Reference != nil {
+		return referenceTarget(target.PluginID, target.Route, *target.Reference)
+	}
+	return invocation.Target{Provider: target.PluginID, Connection: target.Route.Connection, ResourceType: "", Object: "", Action: "", Scope: nil}
+}
+
+// admitReader admits the caller of ctx for each target the request names, as the service that reads the graph admits it: the boundary, the catalog and authority of the route, and a
+// caller that is a window. It answers the context of the last admission, which holds the request that was admitted.
+func (a *GraphViewArm) admitReader(ctx context.Context, targets []graphquery.Target) (context.Context, error) {
+	var admitted context.Context
+	for _, target := range targets {
+		var err error
+		if admitted, err = a.queries.admitTarget(ctx, viewdata.OperationOpen, target, requireWindow); err != nil {
+			return nil, err
+		}
+	}
+	return admitted, nil
+}
+
+// attach makes the view of the opener on the upstream of its window and key, which it starts when there is none. A window holds at most viewdata.MaxWindowViews views, in every arm
+// together: the delivery counts them, and the view takes its place at publication, under the arm's lock, and gives it back once, when it leaves the arm (detach). A window that was retired
+// takes none, and a view that was published as its window was retired is detached again.
+func (a *GraphViewArm) attach(
+	ctx context.Context, opener invocation.Request, key viewdata.Key, b viewdata.GraphBinding, verb graphVerb, read graphRead, detail graphquery.Detail,
+) (viewdata.Opened, error) {
+	owner := opener.Principal().Owner()
+	a.mu.Lock()
+	if err := a.delivery.TakeView(owner); err != nil {
+		a.mu.Unlock()
+		return viewdata.Opened{}, err
+	}
+	upstream := graphUpstreamKey{owner: owner, key: key}
+	up := a.upstreams[upstream]
+	created := up == nil
+	if created {
+		up = newGraphUpstream(ctx, a, owner, key, b, verb, read, detail)
+		a.upstreams[upstream] = up
+	}
+	cursor := rand.Text()
+	v := newGraphView(context.WithoutCancel(ctx), a, up, opener, uuid.NewString(), cursor)
+	up.attach(v)
+	a.views[v.id] = v
+	a.mu.Unlock()
+	if created {
+		up.start()
+	}
+	if a.delivery.Retired(owner) || ctx.Err() != nil {
+		a.detach(v, false)
+		return viewdata.Opened{}, graphViewNotFound()
+	}
+	var opened viewdata.Opened
+	opened.ViewID, opened.Mode, opened.PullCursor = v.id, graphViewMode, cursor
+	return opened, nil
+}
+
+// admits asks the host whether the reader of the view may still be told what the view reads: the boundary, for each target of the request, by the reader's own principal, and nothing
+// else, as the source sessions ask it whenever a window is to be told. The catalog and the authority of its routes were checked when the view opened and are checked by each read of the
+// hub: a route whose authority changed fails the read and the reader asks again, and is no reader that the host refused. It holds no lock.
+func (a *GraphViewArm) admits(v *graphView) bool {
+	for _, target := range v.up.read.targets() {
+		if _, err := a.queries.boundary.Admit(v.ctx, viewdata.OperationOpen, graphBoundaryTarget(target)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// viewOf is the view of the id when the caller opened it, and nil for an id that is not the caller's, and for one that does not exist: the two are answered alike.
+func (a *GraphViewArm) viewOf(ctx context.Context, id string) *graphView {
+	a.mu.Lock()
+	v := a.views[id]
+	a.mu.Unlock()
+	if v == nil || !v.opener.OwnedBy(ctx) {
+		return nil
+	}
+	return v
+}
+
+// Sync tells the view's window its snapshot again: the picture of the upstream, as a new generation of the view.
+func (a *GraphViewArm) Sync(ctx context.Context, id string) error {
+	v := a.viewOf(ctx, id)
+	if v == nil {
+		return graphViewNotFound()
+	}
+	// The reader may sync a view that it may no longer open: the host is asked, and a reader it refuses is retired.
+	if !a.admits(v) {
+		a.retire(v)
+		return graphViewNotFound()
+	}
+	v.sync()
+	return ctx.Err()
+}
+
+// Refresh reads the upstream of the view again, which tells every reader of it the new answer when it differs: at most once in graphRefreshInterval for an upstream, whoever asks, and
+// at once for an upstream that failed, whose reader asks to retry.
+func (a *GraphViewArm) Refresh(ctx context.Context, id string) error {
+	v := a.viewOf(ctx, id)
+	if v == nil {
+		return graphViewNotFound()
+	}
+	if !a.admits(v) {
+		a.retire(v)
+		return graphViewNotFound()
+	}
+	v.up.refresh()
+	return ctx.Err()
+}
+
+// Close closes the view, which the reader asked for: it will pull nothing more. A view that is not the caller's, or does not exist, is no error and no effect.
+func (a *GraphViewArm) Close(ctx context.Context, id string) error {
+	if v := a.viewOf(ctx, id); v != nil {
+		a.detach(v, true)
+	}
+	return nil
+}
+
+// Visible records that the view's panel is shown or hidden. An upstream whose panels are all hidden reads nothing until one is shown.
+func (a *GraphViewArm) Visible(ctx context.Context, id string, visible bool) error {
+	v := a.viewOf(ctx, id)
+	if v == nil {
+		return graphViewNotFound()
+	}
+	v.up.setVisible(v, visible)
+	return nil
+}
+
+// retire retires a reader whose access lapsed, with its view: it is told that it was denied, once, and what it was told stays no longer than that. The host closed the view, not the reader,
+// so what is left to tell is still pulled.
+func (a *GraphViewArm) retire(v *graphView) {
+	v.denied()
+	a.detach(v, false)
+}
+
+// detach takes the view out of the arm and its upstream, which is closed with its last view, and gives back the place it took in its window. unsubscribe says that the reader closed the view.
+func (a *GraphViewArm) detach(v *graphView, unsubscribe bool) {
+	a.mu.Lock()
+	if _, held := a.views[v.id]; !held {
+		a.mu.Unlock()
+		v.close(unsubscribe)
+		return
+	}
+	delete(a.views, v.id)
+	up := v.up
+	last := up.detach(v)
+	upstream := graphUpstreamKey{owner: v.owner, key: up.key}
+	if last && a.upstreams[upstream] == up {
+		delete(a.upstreams, upstream)
+	}
+	a.mu.Unlock()
+	a.delivery.ReleaseView(v.owner)
+	v.close(unsubscribe)
+	if last {
+		up.close()
+	}
+}
+
+// RetireOwner closes every view of a window that was retired, and keeps it from opening another: the delivery fences the window (Delivery.Retire), so that a view that was being opened is
+// found by the check that follows its publication. Another window's upstream is not touched: no upstream is shared by two windows.
+func (a *GraphViewArm) RetireOwner(owner string) {
+	if owner == "" {
+		return
+	}
+	a.delivery.Retire(owner)
+	for _, v := range a.viewsOf(owner) {
+		a.detach(v, false)
+	}
+}
+
+// viewsOf are the views that the owner holds now.
+func (a *GraphViewArm) viewsOf(owner string) []*graphView {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var views []*graphView
+	for _, v := range a.views {
+		if v.owner == owner {
+			views = append(views, v)
+		}
+	}
+	return views
+}
+
+// ResyncOwner asks every view of the owner to be built again: the window was not told what they made while it could not be reached.
+func (a *GraphViewArm) ResyncOwner(owner string) {
+	for _, v := range a.viewsOf(owner) {
+		v.resyncLater()
+	}
+}
+
+// AnnounceOwner asks every view of the owner to tell its window its state again: what the budget of the window says of its views changed.
+func (a *GraphViewArm) AnnounceOwner(owner string) {
+	for _, v := range a.viewsOf(owner) {
+		v.signal()
+	}
+}
+
+// tap routes the nudges of the watch of the owner to tell, until the function it answers is called. A host with no registry of watch windows tells nobody, and its upstreams are read once.
+func (a *GraphViewArm) tap(owner, token string, tell func(graphquery.Nudge)) func() {
+	if a.taps == nil {
+		return func() {}
+	}
+	return a.taps.tap(owner, token, tell)
+}

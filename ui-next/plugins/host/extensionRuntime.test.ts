@@ -87,6 +87,22 @@ describe('the curated entry as a contributor sees it', () => {
     expect(spies.useBinding).not.toHaveBeenCalled();
   });
 
+  it('refuses a binding of the graph, which only the host\'s own sections read, before it reaches the entry, whatever it is read through', () => {
+    const { copy: seen, calls, spies } = copy();
+    const graph = { source: 'graph', read: 'neighbourhood', request: { target: { pluginID: OWNER } } };
+    const source = vi.fn(() => 'graph');
+    const getter = { get source() {
+      return source();
+    } };
+    for (const binding of [graph, getter, { source: 'resources', toJSON: () => graph }]) {
+      expect(() => seen.useBinding(binding)).toThrow(binding === graph || binding === getter ? 'Extension views cannot read the graph.' : 'Extension views cannot open read actions.');
+    }
+
+    expect(source).toHaveBeenCalledOnce();
+    expect(calls).toMatchObject({ calls: 3, failed: 3 });
+    expect(spies.useBinding).not.toHaveBeenCalled();
+  });
+
   it('names the contributor as the owner of every metric it asks for, whatever the caller names', () => {
     const { copy: seen, spies } = copy();
     for (const name of ['useMetricCatalog', 'useMetricObservation', 'useTableMetricObservation']) {

@@ -133,16 +133,16 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
       ready('useResources');
       return fence(runtime.useResources({ ...options, pluginID: contributor }), 'useResources');
     },
-    // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's. A source whose binding names no plugin of its own (the graph's) is refused by the host for the member
-    // that this adds, and so is out of a contributor's reach until this file says how a contributor reads it.
+    // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's.
     useBinding: <B extends Runtime.Binding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
       ready('useBinding');
       const own = binding && { ...binding, plugin: contributor };
-      // Like callAction, an action needs a person's press. Check the copy we pass
-      // on and refuse serialization hooks that could substitute another source.
-      if (own && (own.source === 'read' || (own.source !== undefined && typeof own.source !== 'string') || 'toJSON' in own)) {
+      // Like callAction, an action needs a person's press, and the graph is the host's own: its window's answer is far more than a contributor may read of it (the entry's `useBinding` refuses it
+      // under any plugin's context as well). Check the copy we pass on and refuse serialization hooks that could substitute another source.
+      const source: unknown = own?.source;
+      if (own && (source === 'read' || source === 'graph' || (source !== undefined && typeof source !== 'string') || 'toJSON' in own)) {
         scope.calls.failed++;
-        throw new Error('Extension views cannot open read actions.');
+        throw new Error(source === 'graph' ? 'Extension views cannot read the graph.' : 'Extension views cannot open read actions.');
       }
 
       return fence(runtime.useBinding(own, projection), 'useBinding') as Runtime.BindingResult<Runtime.BindingData<B>>;

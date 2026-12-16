@@ -166,7 +166,7 @@ type watchHostRig struct {
 
 // newWatchHostRig records the connections busy and quiet, one pod each, and builds the hub over the history. The second window may not read the connection busy: the boundary refuses
 // it, as a policy of the host may refuse a window a connection.
-func newWatchHostRig(t *testing.T, options ...access.Option) *watchHostRig {
+func newWatchHostRig(t testing.TB, options ...access.Option) *watchHostRig {
 	t.Helper()
 	history := graphhistorytest.NewReference()
 	t.Cleanup(func() {

@@ -1101,11 +1101,12 @@ func main() {
 	uiInspection := uiinspection.New(app, uiInspectionEnabled)
 	processInventory := processinfo.New(app, pluginManager)
 
-	// One service opens the data of every window's panels. The sources of resources and objects are the resource controller's source sessions; a window's pull reads the one
-	// delivery that every arm gives its events to.
+	// One service opens the data of every window's panels. The sources of resources and objects are the resource controller's source sessions, and the source graph is the graph hub's;
+	// a window's pull reads the one delivery that every arm gives its events to.
 	resourceViews := resourceController.ViewArm()
 	readViews := resourceController.ReadArm(graphHub)
-	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), readViews)
+	graphViews := resourceController.GraphViewArm(graphQuery)
+	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), readViews, graphViews)
 
 	// Register controllers before bootstrap: bootstrap loads plugins and their
 	// controllers need initialized contexts. Registration remains before Run.

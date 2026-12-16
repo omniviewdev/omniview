@@ -1,0 +1,235 @@
+import { replaceEqualDeep } from '@tanstack/react-query';
+import { parseAppError } from '../errors/parseAppError';
+import { onEventsReconnect } from '../eventsReconnect';
+import type { ViewDataEvent, ViewDataOpened } from '../resource/v2/host';
+import type { GraphRead } from './binding';
+import * as ViewData from './client';
+import { failedState, loadingState, ownState, type DataState } from './state';
+import { closeHostView, listenToView } from './store';
+
+/** What a graph view holds now: the answer (a feed's `{ first, deltas }`), and the one state of its binding. An equal delivery is the same object. */
+export interface GraphSnapshot {
+  readonly data: unknown;
+  readonly state: DataState;
+}
+
+export interface GraphViewClient {
+  subscribe(listener: () => void): () => void;
+  getSnapshot(): GraphSnapshot;
+  /** Reads the upstream again, at most once in 5 s for an upstream; a view that failed, or that the host no longer holds, is opened again. */
+  refresh(): Promise<void>;
+  /** Closes the view and answers when the host has. It never rejects: the host retires the views of a window with the window. */
+  close(): Promise<void>;
+}
+
+/** The deltas a feed keeps for its reader. More than that are not kept: the view asks for the first page again, as it does for a gap. */
+const MAX_DELTAS = 256;
+/** At most this many gap resyncs in `RESYNC_WINDOW_MS`: past it the view fails. */
+const MAX_RESYNCS = 3;
+const RESYNC_WINDOW_MS = 10_000;
+const REOPEN_DELAYS = [200, 400, 800];
+
+/** The states in which the host tells nothing of what it withheld: what the view held is no longer the reader's to hold. */
+const withholds = (state: DataState): boolean => state.phase === 'denied' || state.phase === 'not-found';
+
+/**
+ * Opens a view of a graph binding at the host and keeps what it tells: the answer of the read, in full each time it differs from the last, or for a feed its first page and then each delta of the watch, in order. The view is built in generations, as a
+ * view of a source session is: an event that opens a generation has the sequence `1`, and each later one the next; an event out of order asks the host for the view again (`Sync`, at most 3 in 10 s), and a `reset` waits for the next generation. The
+ * events come on the one topic of the window, told apart by the id of the view, through the one listener of the window (`listenToView`). What a state of the host withholds (a denial, a subject that is gone) clears what the view holds, and the
+ * panel's visibility is told to the host (`Visible`), which reads nothing for a window that is hidden.
+ */
+export async function openGraphView(request: ViewData.OpenRequest, read: GraphRead): Promise<GraphViewClient> {
+  const feed = read === 'changes' || read === 'history';
+  let opened: ViewDataOpened = await ViewData.Open(request);
+  let unsubscribe: (() => void) | undefined;
+  let closed = false;
+  let failed = false;
+  /** The view waits for the first event of a generation. */
+  let awaiting = true;
+  let generation: string | undefined;
+  let sequence = BigInt(0);
+  let first: unknown;
+  let deltas: unknown[] = [];
+  let hostState: DataState | undefined;
+  let resyncs: number[] = [];
+  let snapshot: GraphSnapshot = { data: undefined, state: loadingState };
+  let recovery: Promise<void> | undefined;
+  const listeners = new Set<() => void>();
+
+  const dataNow = (): unknown => (first === undefined ? undefined : feed ? { first, deltas } : first);
+  const stateNow = (): DataState => {
+    if (failed) return failedState('INTERNAL', hostState ?? loadingState);
+    if (closed) return ownState('idle', hostState);
+    return awaiting ? ownState('loading', hostState) : (hostState ?? loadingState);
+  };
+  function publish() {
+    const next: GraphSnapshot = { data: replaceEqualDeep(snapshot.data, dataNow()), state: replaceEqualDeep(snapshot.state, stateNow()) };
+    if (next.data === snapshot.data && next.state === snapshot.state) return;
+    snapshot = next;
+    for (const listener of [...listeners]) listener();
+  }
+
+  function fail() {
+    if (closed || failed) return;
+    failed = true;
+    publish();
+  }
+
+  /** Tells the host whether the panel is shown. The host reads nothing for a window that is hidden, and reads once for all that came when it is shown. */
+  function tellVisibility(view: ViewDataOpened) {
+    const visible = typeof document === 'undefined' || !document.hidden;
+    void ViewData.Visible(view.viewId, visible).catch(() => {});
+  }
+  const visibilityChanged = () => { tellVisibility(opened); };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibilityChanged);
+
+  function resync() {
+    if (closed || failed || !unsubscribe) return;
+    awaiting = true;
+    const now = Date.now();
+    resyncs = resyncs.filter(time => now - time < RESYNC_WINDOW_MS);
+    if (resyncs.length >= MAX_RESYNCS) {
+      fail();
+      return;
+    }
+    resyncs.push(now);
+    publish();
+    const asked = opened;
+    void ViewData.Sync(asked.viewId).catch((error: unknown) => {
+      if (closed || asked !== opened) return;
+      if (parseAppError(error).code === 'NOT_FOUND') void reopen();
+      else fail();
+    });
+  }
+
+  function accept(event: ViewDataEvent) {
+    if (closed || failed || event.viewId !== opened.viewId) return;
+    if (event.kind === 'reset') {
+      awaiting = true;
+      publish();
+      return;
+    }
+    if (awaiting) {
+      if ((event.kind !== 'answer' && event.kind !== 'status') || event.sequence !== '1' || !event.viewGeneration || event.viewGeneration === generation) return;
+      generation = event.viewGeneration;
+      sequence = BigInt(0);
+      awaiting = false;
+      first = undefined;
+      deltas = [];
+    }
+    if (!/^[1-9][0-9]*$/.test(event.sequence) || event.viewGeneration !== generation || BigInt(event.sequence) !== sequence + BigInt(1)) {
+      resync();
+      return;
+    }
+    sequence = BigInt(event.sequence);
+    switch (event.kind) {
+      case 'answer':
+        first = event.graph?.answer;
+        deltas = [];
+        break;
+      case 'delta':
+        if (!feed || first === undefined || event.graph?.delta === undefined || deltas.length >= MAX_DELTAS) {
+          resync();
+          return;
+        }
+        deltas = [...deltas, event.graph.delta];
+        break;
+      case 'status':
+        break;
+      default:
+        resync();
+        return;
+    }
+    if (event.state) {
+      hostState = replaceEqualDeep(hostState, event.state);
+      if (withholds(event.state)) {
+        first = undefined;
+        deltas = [];
+      }
+    }
+    publish();
+  }
+
+  function listen(view: ViewDataOpened) {
+    opened = view;
+    unsubscribe = listenToView(view.viewId, view.pullCursor, accept, () => { fail(); });
+    if (typeof document !== 'undefined' && document.hidden) tellVisibility(view);
+  }
+
+  async function reopen(): Promise<void> {
+    if (closed) return;
+    recovery ??= (async () => {
+      unsubscribe?.();
+      unsubscribe = undefined;
+      void closeHostView(opened);
+      failed = false;
+      awaiting = true;
+      resyncs = [];
+      publish();
+      for (let attempt = 0; !closed; attempt++) {
+        try {
+          const replacement = await ViewData.Open(request);
+          if (closed) {
+            void closeHostView(replacement);
+            return;
+          }
+          listen(replacement);
+          await ViewData.Sync(replacement.viewId);
+          return;
+        } catch (error) {
+          const delay = REOPEN_DELAYS[attempt];
+          const code = parseAppError(error).code;
+          if (closed) return;
+          if (delay === undefined || (code !== 'RESOURCE_LIMIT' && code !== 'UNAVAILABLE' && code !== 'NOT_FOUND')) {
+            fail();
+            return;
+          }
+          await new Promise<void>((resolve) => { setTimeout(resolve, delay); });
+        }
+      }
+    })().finally(() => { recovery = undefined; });
+    return recovery;
+  }
+
+  listen(opened);
+  const stopReconnect = onEventsReconnect(() => { void reopen(); });
+  const stopListening = () => {
+    stopReconnect();
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibilityChanged);
+  };
+  try {
+    await ViewData.Sync(opened.viewId);
+  } catch (error) {
+    if (parseAppError(error).code === 'NOT_FOUND') await reopen();
+    else {
+      closed = true;
+      stopListening();
+      unsubscribe?.();
+      void closeHostView(opened);
+      throw error;
+    }
+  }
+  return {
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    getSnapshot: () => snapshot,
+    async refresh() {
+      if (failed || recovery || !unsubscribe) return reopen();
+      try {
+        await ViewData.Refresh(opened.viewId);
+      } catch (error) {
+        if (closed || recovery) return recovery;
+        if (parseAppError(error).code === 'NOT_FOUND') return reopen();
+        throw error;
+      }
+    },
+    close() {
+      if (closed && !unsubscribe) return Promise.resolve();
+      closed = true;
+      stopListening();
+      unsubscribe?.();
+      unsubscribe = undefined;
+      listeners.clear();
+      return closeHostView(opened);
+    },
+  };
+}

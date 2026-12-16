@@ -101,6 +101,11 @@ export enum DataOwner {
      * OwnerActions is the action hub: it answers a read binding by running a read action.
      */
     OwnerActions = "actions",
+
+    /**
+     * OwnerGraph is the graph hub.
+     */
+    OwnerGraph = "graph",
 };
 
 /**
@@ -310,12 +315,32 @@ export enum Freshness {
 };
 
 /**
- * GraphPayload is what the graph arm tells a window.
+ * GraphPayload is what the graph arm tells a window. An event of kind [KindAnswer] carries the answer of the read in full, and an event of kind [KindDelta] one delta of the watch of a feed;
+ * the JSON of each is the hub's own, as the hub's reads write it, and never a second shape, but for the cursors: the cursor of the next page of an answer and the cursor that a watch goes on
+ * from are the hub's, sealed for the holder that read them, and stay with the upstream. A page is told neither, and no answer is compared by them.
  */
 export class GraphPayload {
+    /**
+     * Read is the verb of the binding that the payload answers.
+     */
+    "read": string;
+
+    /**
+     * Answer is the whole answer of the hub: for a feed, its first page. It is told again only when it differs from the last that the reader was told.
+     */
+    "answer"?: json$0.RawMessage;
+
+    /**
+     * Delta is one delta of the watch of a feed, in the order the watch told them. A delta can repeat a change that the first page holds: a change is in the page when its instant is not
+     * after the page's settled instant.
+     */
+    "delta"?: json$0.RawMessage;
 
     /** Creates a new GraphPayload instance. */
     constructor($$source: Partial<GraphPayload> = {}) {
+        if (!("read" in $$source)) {
+            this["read"] = "";
+        }
 
         Object.assign(this, $$source);
     }

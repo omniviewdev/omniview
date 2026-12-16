@@ -20,7 +20,7 @@ import (
 // arm is told when a window is retired and when a window missed what its views made, as the source views are.
 func (c *controller) ReadArm(hub *graphquery.Hub) *viewdata.ReadArm {
 	arm := viewdata.NewReadArm(&readHost{c: c, hub: hub}, c.sources.delivery)
-	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, resync: arm.ResyncOwner})
+	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, resync: arm.ResyncOwner, announce: nil})
 	return arm
 }
 

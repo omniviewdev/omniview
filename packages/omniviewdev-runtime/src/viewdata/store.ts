@@ -318,7 +318,7 @@ if (typeof window !== 'undefined') {
 }
 
 /** Closes the host's view, and answers when the host has. A close that the host cannot take is no error: it retires the views of a window with the window, and there is nothing for the page to do. */
-function closeHostView({ viewId }: ViewDataOpened): Promise<void> {
+export function closeHostView({ viewId }: ViewDataOpened): Promise<void> {
   return ViewData.Close(viewId).catch(() => {});
 }
 

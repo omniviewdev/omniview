@@ -17,6 +17,11 @@ export type { AuthorityClient, Cancellable, GraphHistoryReads, ResolvedAuthority
 // The reads of the graph history that a window makes, built once: `GraphQueryClient`'s calls with the authority that is current applied.
 export { createGraphReads } from './resource/v2/graph-reads';
 export type { GraphReads } from './resource/v2/graph-reads';
+// The host's own sections read the graph hub through a binding. The answer is the host window's (its links, its stubs, its detail), far beyond what `ctx.history` tells a plugin (one plugin, one recorded connection, the fields it picks, no runs), so the
+// hook is not exported through `ui/v2`, and `useBinding` refuses a binding of the graph, whoever reads.
+export { useGraphBinding } from './viewdata/useGraphBinding';
+export type { GraphData } from './viewdata/useGraphBinding';
+export type { GraphAnswers, GraphBinding, GraphFeed, GraphFeedRead, GraphRead, GraphRequests } from './viewdata/binding';
 export { createGraphHistoryFollower, graphHistoryFollower, GRAPH_WATCH_CHANGED, GRAPH_WATCH_MAX_TARGETS } from './resource/v2/graph-history-changes';
 export type {
   GraphHistoryFollowed,

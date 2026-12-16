@@ -1,6 +1,7 @@
 package viewdata
 
 import (
+	"encoding/json"
 	"slices"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -57,8 +58,18 @@ type Event struct {
 	State *DataState `json:"state,omitempty"`
 }
 
-// GraphPayload is what the graph arm tells a window.
-type GraphPayload struct{}
+// GraphPayload is what the graph arm tells a window. An event of kind [KindAnswer] carries the answer of the read in full, and an event of kind [KindDelta] one delta of the watch of a feed;
+// the JSON of each is the hub's own, as the hub's reads write it, and never a second shape, but for the cursors: the cursor of the next page of an answer and the cursor that a watch goes on
+// from are the hub's, sealed for the holder that read them, and stay with the upstream. A page is told neither, and no answer is compared by them.
+type GraphPayload struct {
+	// Read is the verb of the binding that the payload answers.
+	Read string `json:"read"`
+	// Answer is the whole answer of the hub: for a feed, its first page. It is told again only when it differs from the last that the reader was told.
+	Answer json.RawMessage `json:"answer,omitempty"`
+	// Delta is one delta of the watch of a feed, in the order the watch told them. A delta can repeat a change that the first page holds: a change is in the page when its instant is not
+	// after the page's settled instant.
+	Delta json.RawMessage `json:"delta,omitempty"`
+}
 
 // ReadPayload is what the read arm tells a window: the answer of the action's last run that differs from the one before, whole.
 type ReadPayload struct {

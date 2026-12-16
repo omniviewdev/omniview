@@ -121,4 +121,6 @@ export const MORE = {
 export const FAILED = {
   title: 'Couldn’t read relationships',
   retry: 'Retry',
+  /** What is said of an object that the hub did not find, when its reference names no incarnation: the hub may know it when it is asked again. */
+  notFound: 'The hub did not find this object.',
 };

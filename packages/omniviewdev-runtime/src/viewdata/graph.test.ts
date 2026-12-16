@@ -1,0 +1,220 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ViewDataEvent } from '../resource/v2/host';
+import type { GraphRead } from './binding';
+import { openGraphView, type GraphViewClient } from './graph';
+import type { DataState } from './state';
+
+// The client of a graph view, against a host that is a double: what it keeps of the events the host tells (the answer, the deltas of a feed, the state), in what order it accepts them, what it clears when the host withholds, when it asks the host for the view
+// again, and what it tells the host of the panel's visibility.
+
+const host = vi.hoisted(() => ({
+  emit: undefined as undefined | ((event: unknown) => void),
+  sync: vi.fn<(viewId: string) => Promise<void>>(),
+  refresh: vi.fn<(viewId: string) => Promise<void>>(),
+  close: vi.fn<(opened: unknown) => Promise<void>>(),
+  open: vi.fn<(request: unknown) => Promise<{ viewId: string; pullCursor: string }>>(),
+  visible: vi.fn<(viewId: string, visible: boolean) => Promise<void>>(),
+}));
+
+vi.mock('./client', () => ({ Open: host.open, Sync: host.sync, Refresh: host.refresh, Visible: host.visible, Close: vi.fn() }));
+vi.mock('./store', () => ({
+  listenToView: (_viewId: string, _cursor: string, listener: (event: unknown) => void) => {
+    host.emit = listener;
+    return () => {
+      host.emit = undefined;
+    };
+  },
+  closeHostView: host.close,
+}));
+vi.mock('../eventsReconnect', () => ({ onEventsReconnect: () => () => undefined }));
+
+const READY: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'graph', key: 'k' } };
+const DENIED: DataState = { phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'graph', key: 'k' }, error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } };
+const GONE: DataState = { phase: 'not-found', freshness: 'stale', coverage: 'unknown', source: { owner: 'graph', key: 'k' } };
+
+let sequence = 0;
+/** The next event of the generation `generation` of the view, as the host tells it. */
+function told(kind: ViewDataEvent['kind'], generation: string, over: Partial<ViewDataEvent> = {}): void {
+  sequence += 1;
+  host.emit?.({ viewId: 'v1', viewGeneration: generation, sequence: String(sequence), kind, ...over });
+}
+
+/** The views a test opened: each is closed when the test ends, as the panel that holds one closes it, so that none keeps listening to the window for the tests after it. */
+const opened: GraphViewClient[] = [];
+async function open(read: GraphRead): Promise<GraphViewClient> {
+  const view = await openGraphView({ binding: '{}' }, read);
+  opened.push(view);
+  return view;
+}
+
+let hidden = false;
+const hide = (now: boolean): void => {
+  hidden = now;
+  document.dispatchEvent(new Event('visibilitychange'));
+};
+
+beforeEach(() => {
+  sequence = 0;
+  hidden = false;
+  host.emit = undefined;
+  host.sync.mockReset().mockResolvedValue(undefined);
+  host.refresh.mockReset().mockResolvedValue(undefined);
+  host.close.mockReset().mockResolvedValue(undefined);
+  host.open.mockReset().mockResolvedValue({ viewId: 'v1', pullCursor: 'c0' });
+  host.visible.mockReset().mockResolvedValue(undefined);
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+});
+
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map(async (view) => view.close()));
+  Reflect.deleteProperty(document, 'hidden');
+});
+
+describe('a graph view', () => {
+  it('holds the answer and the state of the generation it was told, and is the same object when the host tells an equal answer again', async () => {
+    const view = await open('neighbourhood');
+    const changed = vi.fn();
+    view.subscribe(changed);
+    expect(view.getSnapshot().state.phase).toBe('loading');
+
+    told('answer', 'g1', { graph: { read: 'neighbourhood', answer: { nodes: [{ id: 1 }] } }, state: READY });
+    const first = view.getSnapshot();
+    expect(first.data).toEqual({ nodes: [{ id: 1 }] });
+    expect(first.state).toEqual(READY);
+
+    told('answer', 'g1', { graph: { read: 'neighbourhood', answer: { nodes: [{ id: 1 }] } }, state: READY });
+    expect(view.getSnapshot()).toBe(first);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(host.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds a feed as its first page and the deltas that came after it, in the order they were told, and starts again with the page when it is told a new one', async () => {
+    const view = await open('changes');
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
+    told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
+    told('delta', 'g1', { graph: { read: 'changes', delta: { at: '2' } } });
+
+    expect(view.getSnapshot().data).toEqual({ first: { changes: [] }, deltas: [{ at: '1' }, { at: '2' }] });
+
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [{ at: '1' }] } }, state: READY });
+    expect(view.getSnapshot().data).toEqual({ first: { changes: [{ at: '1' }] }, deltas: [] });
+  });
+
+  it('asks the host for the view again for an event that is out of order, and holds nothing of it', async () => {
+    const view = await open('changes');
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
+    sequence += 1;
+    told('delta', 'g1', { graph: { read: 'changes', delta: { at: '9' } } });
+
+    expect(host.sync).toHaveBeenCalledTimes(2);
+    expect(view.getSnapshot().state.phase).toBe('loading');
+    expect(view.getSnapshot().data).toEqual({ first: { changes: [] }, deltas: [] });
+  });
+
+  it('waits for a new generation after a reset, and takes the first event of the next as the new beginning', async () => {
+    const view = await open('neighbourhood');
+    told('answer', 'g1', { graph: { read: 'neighbourhood', answer: { nodes: [1] } }, state: READY });
+
+    host.emit?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '2', kind: 'reset', reset: { reason: 'resync' } });
+    expect(view.getSnapshot().state.phase).toBe('loading');
+    // An event of the generation that was reset is not the next: the view waits for the first of another.
+    host.emit?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '3', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [9] } } });
+    expect(view.getSnapshot().data).toEqual({ nodes: [1] });
+
+    host.emit?.({ viewId: 'v1', viewGeneration: 'g2', sequence: '1', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [2] } }, state: READY });
+    expect(view.getSnapshot().data).toEqual({ nodes: [2] });
+    expect(view.getSnapshot().state).toEqual(READY);
+  });
+
+  it('closes the host\'s view once, and hears nothing of it afterwards', async () => {
+    const view = await open('neighbourhood');
+    await view.close();
+    host.emit?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '1', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [] } } });
+
+    expect(host.close).toHaveBeenCalledTimes(1);
+    expect(host.emit).toBeUndefined();
+  });
+});
+
+describe('what the host withholds', () => {
+  it.each([
+    ['a denial', DENIED],
+    ['an object that is gone', GONE],
+  ] as const)('clears the answer for %s: what the view held is no longer the reader\'s, and a reader that comes late is told nothing of it', async (_name, state) => {
+    const view = await open('neighbourhood');
+    told('answer', 'g1', { graph: { read: 'neighbourhood', answer: { nodes: [1] } }, state: READY });
+    expect(view.getSnapshot().data).toEqual({ nodes: [1] });
+
+    told('status', 'g1', { state });
+    expect(view.getSnapshot().data).toBeUndefined();
+    expect(view.getSnapshot().state.phase).toBe(state.phase);
+  });
+
+  it('clears the first page and the deltas of a feed too, and starts again with what it is told next', async () => {
+    const view = await open('changes');
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
+    told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
+    told('status', 'g1', { state: DENIED });
+    expect(view.getSnapshot().data).toBeUndefined();
+
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [{ at: '2' }] } }, state: READY });
+    expect(view.getSnapshot().data).toEqual({ first: { changes: [{ at: '2' }] }, deltas: [] });
+  });
+});
+
+describe('a view that failed', () => {
+  /** Tells events out of order until the view gives up asking the host for the view again. */
+  const exhaust = (): void => {
+    for (let round = 0; round < 4; round += 1) {
+      host.emit?.({ viewId: 'v1', viewGeneration: `g${String(round)}`, sequence: '1', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [round] } }, state: READY });
+      host.emit?.({ viewId: 'v1', viewGeneration: `g${String(round)}`, sequence: '5', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [round] } } });
+    }
+  };
+
+  it('is opened again by a refresh, and is no longer failed while it waits for what the host tells', async () => {
+    const view = await open('neighbourhood');
+    exhaust();
+    expect(view.getSnapshot().state.phase).toBe('failed');
+    expect(host.open).toHaveBeenCalledTimes(1);
+
+    await view.refresh();
+    expect(host.open).toHaveBeenCalledTimes(2);
+    expect(host.close).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().state.phase).toBe('loading');
+  });
+
+  it('is opened again by a refresh when the host no longer holds the view, and a refresh of a view that it holds reads it again', async () => {
+    const view = await open('neighbourhood');
+    await view.refresh();
+    expect(host.refresh).toHaveBeenCalledTimes(1);
+    expect(host.open).toHaveBeenCalledTimes(1);
+
+    host.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    await view.refresh();
+    expect(host.open).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the panel\'s visibility', () => {
+  it('is told to the host when it changes, for the view that is open, and for no view that was closed', async () => {
+    const view = await open('neighbourhood');
+    expect(host.visible).not.toHaveBeenCalled();
+
+    hide(true);
+    expect(host.visible).toHaveBeenLastCalledWith('v1', false);
+    hide(false);
+    expect(host.visible).toHaveBeenLastCalledWith('v1', true);
+    expect(host.visible).toHaveBeenCalledTimes(2);
+
+    await view.close();
+    hide(true);
+    expect(host.visible).toHaveBeenCalledTimes(2);
+  });
+
+  it('is told at once when the panel is hidden as the view opens, so that the host reads nothing for it', async () => {
+    hidden = true;
+    await open('neighbourhood');
+
+    expect(host.visible).toHaveBeenCalledWith('v1', false);
+  });
+});

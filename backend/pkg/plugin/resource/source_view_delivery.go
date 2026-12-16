@@ -87,6 +87,7 @@ func (sc *sourceCoordinator) announceOwner(owner string) {
 		v.announceLater()
 	}
 	sc.ctrl.schemaArm.Announce(owner)
+	sc.ctrl.announceViewOwners(owner)
 }
 
 // viewsOf are the views that the owner holds now.

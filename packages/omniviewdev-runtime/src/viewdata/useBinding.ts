@@ -48,6 +48,15 @@ const specOf = (open: ViewOpen, source: Binding['source']): ViewSpec => ({
   pluginID: open.pluginID, connectionID: open.connection ?? '', open: () => source === 'schema' ? openSchemaView(open) : openView(open),
 });
 
+/**
+ * What a binding of a source that this hook does not read says: it is refused. The graph hub is read by the host's own sections through a hook that is not public, and never by a plugin's code, which the host's window would answer
+ * with far more than the plugin may read of the graph (`ctx.history` is one plugin, one recorded connection, the fields it picks and no runs).
+ */
+const unsupported: DataState = Object.freeze(failedState('UNSUPPORTED', undefined, 'This binding is not read through useBinding.'));
+
+/** The sources that `useBinding` reads. A source of a binding that is none of them is refused. */
+const served: readonly string[] = ['resources', 'object', 'schema', 'read'];
+
 const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown => ({
   data: source === 'resources' ? recordsOf(snapshot.records) : source === 'schema' ? snapshot.schema : source === 'read' ? snapshot.read : snapshot.records.values().next().value,
   state: snapshot.state,
@@ -68,7 +77,10 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
   const queryClient = useQueryClient();
   const speculative = useInResourcePrefetchScope();
   const context = React.useContext(PluginContext);
-  const named = binding && { ...binding, plugin: context?.pluginId ?? binding.plugin };
+  // A value that is no binding of a source that a session, the catalog or the action hub answers (a plugin's code is not held to the types) is refused, whatever it names: the graph's among them. The hooks below read nothing for it.
+  const refused = binding !== undefined && !served.includes(binding.source);
+  const sessionBinding = refused ? undefined : binding;
+  const named = sessionBinding && { ...sessionBinding, plugin: context?.pluginId ?? sessionBinding.plugin };
   const key = named ? hashKey([named, projection ?? null]) : '';
   /** What the first render of a key held: the open that its binding says. */
   const select = () => ({ key, source: named?.source, open: named && bindingOpenOf(named, projection) });
@@ -127,11 +139,12 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
   const shown = told ?? (snapshot?.complete && source ? shownOf(snapshot, source) : undefined);
   const refresh = React.useCallback(async () => {
     const live = registry?.views.get(viewKey);
-    if (!registry || !open || !live || generation === undefined) return;
+    if (!registry || !open || !source || !live || generation === undefined) return;
     await refreshView(registry, viewKey, live, specOf(open, source), generation).catch((error: unknown) => {
       if (!(error instanceof CancelledError)) throw error;
     });
   }, [registry, open, source, viewKey, generation]);
+  if (refused) return { data: undefined, state: unsupported, refresh: async () => undefined } as BindingResult<BindingData<B>>;
   return {
     data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined), state: shown?.state ?? (registry ? loadingState : idleState), refresh,
   } as BindingResult<BindingData<B>>;

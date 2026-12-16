@@ -1,4 +1,8 @@
 import type { QueryScope, TypeActionTarget, Value } from '../resource/v2/domain';
+import type {
+  GraphChanges, GraphChangesReadRequest, GraphCoverageRequest, GraphCoverageResult, GraphDiffRequest, GraphExplainRequest, GraphExplanation, GraphFindRequest, GraphHistoryInfo,
+  GraphHistoryInfoRequest, GraphHistoryRequest, GraphHistoryResult, GraphMatches, GraphNeighbourhood, GraphNeighbourhoodRequest, GraphPath, GraphPathRequest, GraphWatchDelta,
+} from '../resource/v2/graph-history';
 import type { AccessRoute, ResourceReference } from '../resource/v2/reference';
 
 /** The version of the binding format: the value of the `binding` member of every binding. */
@@ -69,6 +73,51 @@ export interface SchemaBinding {
  * reads yet, and says which field; the runtime writes the version of the format itself.
  */
 export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding;
+
+/** The reads of the graph hub that a graph binding names, with the hub's own request for each, exactly as the hub defines it. These types are the host's own: a plugin's code reads no graph binding (see `useGraphBinding`). */
+export interface GraphRequests {
+  readonly neighbourhood: GraphNeighbourhoodRequest;
+  readonly find: GraphFindRequest;
+  readonly coverage: GraphCoverageRequest;
+  readonly info: GraphHistoryInfoRequest;
+  readonly path: GraphPathRequest;
+  readonly explain: GraphExplainRequest;
+  readonly diff: GraphDiffRequest;
+  readonly changes: GraphChangesReadRequest;
+  readonly history: GraphHistoryRequest;
+}
+
+/** What the hub answers to each read. A feed (`changes` and `history`) answers its first page, and then the deltas of its watch. */
+export interface GraphAnswers {
+  readonly neighbourhood: GraphNeighbourhood;
+  readonly find: GraphMatches;
+  readonly coverage: GraphCoverageResult;
+  readonly info: GraphHistoryInfo;
+  readonly path: GraphPath;
+  readonly explain: GraphExplanation;
+  readonly diff: GraphChanges;
+  readonly changes: GraphChanges;
+  readonly history: GraphHistoryResult;
+}
+
+export type GraphRead = keyof GraphRequests;
+/** The reads that are told as a feed: the first page, then each delta of the hub's watch, in order. */
+export type GraphFeedRead = 'changes' | 'history';
+
+/**
+ * One read of the graph hub, kept current by a watch of the hub: the verb, and the hub's own request for it. The host reads it again when the hub says that what it depends on changed, and tells the reader only an answer that differs from the last.
+ * The host holds one watch for every reader of one binding in a window, and reads the hub as that window does. The runs of an action are not told through a binding. It is no `Binding`: only the host's own sections read it.
+ */
+export type GraphBinding = { readonly [Read in GraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: GraphRequests[Read] } }[GraphRead];
+
+/**
+ * What a feed holds: its first page, and each delta of the watch since, in the order the watch told them. A delta can repeat a change that the first page holds: a change is in the page when its instant is not after the page's `settled`. When the host
+ * reads the first page again (a reset, or more deltas than it keeps), `first` is the new page and `deltas` starts again.
+ */
+export interface GraphFeed<Read extends GraphFeedRead = GraphFeedRead> {
+  readonly first: GraphAnswers[Read];
+  readonly deltas: readonly GraphWatchDelta[];
+}
 
 /**
  * What a reader takes of each record that its binding delivers: the fields of the body that it draws, as JSON pointers, the facts it draws and whether it draws the display name. It belongs to the reader, and never

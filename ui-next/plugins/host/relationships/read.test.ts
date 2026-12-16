@@ -1,422 +1,185 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import type { GraphNode } from '@omniviewdev/runtime/models';
-import { neighbourhood, node } from '../../../graph/testing';
-import { createRelationshipsRead, problemOf, type RelationshipsState } from './read';
-import { createPortDouble, link, REQUEST } from './testing';
+import type * as RuntimeApi from '@omniviewdev/runtime/api';
+import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
+import type { DataState } from '@omniviewdev/runtime/ui/v2';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { info, neighbourhood, node, recording } from '../../../graph/testing';
+import { problemOf, useRelationships, type Relationship, type RelationshipsRequest } from './read';
+import { createRefreshes } from './refreshes';
+import { createBindingDouble, createPortDouble, link, REQUEST, stateOf } from './testing';
 
-// How the Relationships section reads, with no screen: what it asks of the hub and when, one read at a time, and what it says of a read that failed. Every read waits for the test to answer it.
+// How the Relationships section reads, apart from how it looks: what the state of its binding comes to (nothing drawn, hidden, failed with or without a Retry, ready), what it asks again and when, and what it holds no longer. `useGraphBinding` is a double that
+// says what each test says; the host's side of a binding (its watch, its reads, the far connections that links reach) is tested at the host.
 
-const alpha = node('widgets', 'alpha', 0);
-const one = neighbourhood([alpha, node('gadgets', 'g', 1)], [link(0, 1, 'uses')]);
-const two = neighbourhood([alpha, node('gadgets', 'g', 1), node('gadgets', 'h', 1)], [link(0, 1, 'uses'), link(0, 2, 'uses')]);
+const hub = vi.hoisted(() => ({ use: undefined as unknown as (binding: unknown) => unknown }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof RuntimeApi>()),
+  useGraphBinding: (binding: unknown) => hub.use(binding),
+}));
 
-/** Lets what a read answered reach the state: the read is the hub's call and the names of the kinds, joined. */
-const settled = async (): Promise<void> => {
-  for (let turn = 0; turn < 6; turn += 1) {
-    await Promise.resolve();
-  }
-};
-
-const unavailable = { code: 'UNAVAILABLE', title: 'Unavailable', message: 'The connection is not connected.' };
-const invalid = { code: 'INVALID_REQUEST', title: 'Invalid request', message: 'Name a plugin and a connection together, or neither.' };
-const forbidden = { code: 'FORBIDDEN', title: 'Forbidden', message: 'The caller may not read it.' };
-const cancelled = { code: 'CANCELLED', title: 'Cancelled', message: 'The call was cancelled.' };
-
-/** What a test started and has not stopped: a section that is not stopped is still told when the window is shown. */
-const running: Array<() => void> = [];
+const TWO = neighbourhood([node('widgets', 'alpha', 0), node('gadgets', 'g', 1), node('gadgets', 'h', 1)], [link(0, 1, 'uses'), link(0, 2, 'uses')]);
+const GONE = stateOf({ phase: 'not-found', freshness: 'stale', coverage: 'unknown' });
+const NAMED: RelationshipsRequest = { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'old' } };
 
 afterEach(() => {
-  for (const stop of running.splice(0)) {
-    stop();
-  }
-
-  Reflect.deleteProperty(document, 'hidden');
+  cleanup();
 });
 
-/** The window is hidden or shown, as the browser says it: `document.hidden`, and the event that tells it changed. */
-function setHidden(hidden: boolean): void {
-  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
-  document.dispatchEvent(new Event('visibilitychange'));
-}
-
-function started() {
+/** Reads an object over a binding that says `answer` in `state`, once what is asked at once has answered. */
+async function read(answer: GraphNeighbourhood | undefined, state: DataState = stateOf(), request: RelationshipsRequest = REQUEST) {
+  const binding = createBindingDouble(answer, state);
+  hub.use = binding.use as (binding: unknown) => unknown;
   const double = createPortDouble();
-  const read = createRelationshipsRead(double.port, REQUEST);
-  const changes: RelationshipsState[] = [];
-  read.subscribe(() => {
-    changes.push(read.getSnapshot());
-  });
-  const stop = read.start();
-  running.push(stop);
-  return { ...double, read, changes, stop };
+  const refreshes = createRefreshes();
+  const view = renderHook(() => useRelationships(double.port, request, refreshes));
+  await act(async () => undefined);
+  return { ...double, binding, refreshes, view, state: (): Relationship['state'] => view.result.current.state };
 }
 
-describe('the first read', () => {
-  it('is one read of the object\'s neighbourhood, a step each way, made for its plugin and connection, and nothing is said until it answers', () => {
-    const { asked, read, follower, named } = started();
-
-    expect(asked).toHaveLength(1);
-    expect(asked[0]?.request).toEqual({ target: { pluginID: 'acme', route: { connection: 'north' }, reference: REQUEST.reference }, up: 1, down: 1 });
-    expect(named()).toBe(1);
-    expect(read.getSnapshot()).toEqual({ kind: 'loading' });
-    expect(follower.followed()).toEqual([{ target: { pluginID: 'acme', connectionID: 'north' }, data: true }]);
+describe('what a failed binding comes to', () => {
+  it.each([
+    ['INVALID_REQUEST', 'failed', false],
+    ['UNSUPPORTED', 'failed', false],
+    ['FORBIDDEN', 'denied', false],
+    ['UNAUTHORIZED', 'denied', false],
+    ['UNAVAILABLE', 'unavailable', true],
+    ['NOT_FOUND', 'failed', true],
+    ['RESET_REQUIRED', 'failed', true],
+    ['RESOURCE_LIMIT', 'failed', true],
+    ['INTERNAL', 'failed', true],
+    ['', 'failed', true],
+  ] as const)('says a %s of a binding that is %s as one that asking again %s change', (code, phase, retry) => {
+    expect(problemOf(stateOf({ phase, error: { code, message: 'It failed.' } })).retry).toBe(retry);
   });
 
-  it('says the relationships once it answers, with the kinds named as their plugin names them', async () => {
-    const { asked, read } = started();
-    asked[0]?.resolve(one);
-    await settled();
+  it('says the host\'s sentence as one line, and cut', () => {
+    const problem = problemOf(stateOf({ phase: 'failed', error: { code: 'INTERNAL', message: `It failed\n\u001b[31mbadly\u001b[0m ${'x'.repeat(400)}` } }));
 
-    const state = read.getSnapshot();
-    expect(state.kind === 'ready' ? state.relationships.groups.map((group) => [group.label, group.rows.map((row) => row.kind)]) : state).toEqual([['Uses', ['Gadget']]]);
-  });
-
-  it('says the types by their tokens when the plugin cannot give its catalog, and is not failed for it', async () => {
-    const double = createPortDouble({ catalog: 'fails' });
-    const read = createRelationshipsRead(double.port, REQUEST);
-    read.start();
-    double.asked[0]?.resolve(one);
-    await settled();
-
-    const state = read.getSnapshot();
-    expect(state.kind === 'ready' ? state.relationships.groups[0]?.rows[0]?.kind : state).toBe('gadgets');
+    expect(problem.detail).not.toContain('\n');
+    expect(problem.detail).not.toContain('\u001b');
+    expect(problem.detail.startsWith('It failed badly xxx')).toBe(true);
+    expect(problem.detail.length).toBeLessThanOrEqual(300);
   });
 });
 
-/** A resource of a connection of another plugin, as a link of keys reaches it. */
-const faraway = (plugin: string, key: string): GraphNode => {
-  const near = node('gadgets', `${plugin}-${key}`, 1);
-  return { ...near, resource: { ...near.resource, pluginID: plugin, route: { connection: key } } };
-};
+describe('what the section says', () => {
+  it('is loading until the binding has answered, and ready with the relationships it says', async () => {
+    const loading = await read(undefined, stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' }));
+    expect(loading.state()).toEqual({ kind: 'loading' });
+    cleanup();
 
-/** The object with a link of keys to each of the resources that are given. */
-const reaching = (...ends: readonly GraphNode[]) =>
-  neighbourhood(
-    [alpha, ...ends],
-    ends.map((_, index) => link(0, index + 1, 'uses', { origin: 'keys' })),
-  );
-
-const NORTH = { pluginID: 'acme', connectionID: 'north' };
-const EAST = { pluginID: 'globex', connectionID: 'east' };
-const SOUTH = { pluginID: 'initech', connectionID: 'south' };
-
-describe('what it follows', () => {
-  it('is the connection of the object, and the connections that the links of what it has read reach once it has read them', async () => {
-    const { asked, follower } = started();
-    expect(follower.linked(), 'before it has read anything it can name only the connection').toEqual([{ target: NORTH, links: [] }]);
-
-    asked[0]?.resolve(reaching(faraway('globex', 'east'), faraway('initech', 'south')));
-    await settled();
-    expect(follower.linked()).toEqual([{ target: NORTH, links: [EAST, SOUTH] }]);
+    const ready = await read(TWO);
+    const state = ready.state();
+    expect(state.kind).toBe('ready');
+    expect(state.kind === 'ready' && state.relationships.visible).toBe(true);
+    expect(ready.view.result.current.live).toBe(true);
   });
 
-  it('is read again when a connection that its links reach changes, and by no other connection that it does not follow', async () => {
-    const { asked, follower } = started();
-    asked[0]?.resolve(reaching(faraway('globex', 'east')));
-    await settled();
+  it('is not live when the host does not keep the answer current, however it was read', async () => {
+    const stale = await read(TWO, stateOf({ freshness: 'stale' }));
+    expect(stale.view.result.current.live).toBe(false);
+    cleanup();
 
-    follower.signal({ data: true }, SOUTH);
-    expect(asked, 'a connection that no link of the answer reaches is not one it follows').toHaveLength(1);
-    follower.signal({ recording: true }, EAST);
-    expect(asked, 'and what the host records of a connection it does not follow is not its business: only its data is').toHaveLength(1);
-    follower.signal({ data: true }, EAST);
-    expect(asked).toHaveLength(2);
+    const paused = await read(TWO, stateOf({ freshness: 'paused' }));
+    expect(paused.view.result.current.live).toBe(false);
   });
 
-  it('is the connections of the answer that came last: none when it reaches no link, and what it had when a read failed', async () => {
-    const { asked, follower } = started();
-    asked[0]?.resolve(reaching(faraway('globex', 'east')));
-    await settled();
+  it('is hidden for an object that is not found when its reference names an incarnation, and for one that was replaced, and a Retry is offered for neither', async () => {
+    const named = await read(undefined, GONE, NAMED);
+    expect(named.state()).toEqual({ kind: 'missing' });
+    cleanup();
 
-    follower.signal({ data: true });
-    asked[1]?.reject(unavailable);
-    await settled();
-    expect(follower.linked(), 'a failure says nothing of what its links reach').toEqual([{ target: NORTH, links: [EAST] }]);
-
-    follower.signal({ data: true });
-    asked[2]?.resolve(one);
-    await settled();
-    expect(follower.linked()).toEqual([{ target: NORTH, links: [] }]);
+    const replaced = await read(undefined, stateOf({ phase: 'replaced', freshness: 'stale', coverage: 'unknown' }));
+    expect(replaced.state()).toEqual({ kind: 'missing' });
   });
 
-  it('begins again with the connections of the last answer it read, which it follows from the start', async () => {
-    const { asked, follower, read, stop } = started();
-    asked[0]?.resolve(reaching(faraway('globex', 'east')));
-    await settled();
+  it('is a failure with a Retry for an object that is not found when its reference names no incarnation: another read may find it', async () => {
+    const found = await read(undefined, GONE);
+    const state = found.state();
 
-    stop();
-    expect(follower.linked(), 'a section that is not drawn follows nothing').toEqual([]);
-    running.push(read.start());
-    expect(follower.linked()).toEqual([{ target: NORTH, links: [EAST] }]);
-  });
-});
-
-describe('what reads it again', () => {
-  it('is a signal that the history changed or that what the host records of the connection did, and no other', async () => {
-    const { asked, follower, read } = started();
-    asked[0]?.resolve(one);
-    await settled();
-
-    follower.signal({ record: true });
-    expect(asked).toHaveLength(1);
-    follower.signal({ data: true });
-    expect(asked).toHaveLength(2);
-    asked[1]?.resolve(one);
-    await settled();
-    follower.signal({ recording: true });
-    expect(asked).toHaveLength(3);
-    expect(read.getSnapshot().kind).toBe('ready');
+    expect(state.kind).toBe('failed');
+    expect(state.kind === 'failed' && state.problem).toMatchObject({ code: 'NOT_FOUND', retry: true });
   });
 
-  it('is one read at a time: the signals that come while a read runs are one more read after it, however many, and never a pile', async () => {
-    const { asked, follower } = started();
+  it('is a failure with the host\'s sentence for a failed read, and a Retry only where asking again can change the answer', async () => {
+    const refused = await read(undefined, stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error: { code: 'INVALID_REQUEST', message: 'Name a plugin and a connection together, or neither.' } }));
+    const refusal = refused.state();
+    expect(refusal.kind === 'failed' && refusal.problem).toEqual({ code: 'INVALID_REQUEST', detail: 'Name a plugin and a connection together, or neither.', retry: false });
+    cleanup();
 
-    follower.signal({ data: true });
-    follower.signal({ data: true });
-    follower.signal({ recording: true });
-    expect(asked).toHaveLength(1);
-    asked[0]?.resolve(one);
-    await settled();
-    expect(asked).toHaveLength(2);
-    asked[1]?.resolve(one);
-    await settled();
-    expect(asked).toHaveLength(2);
+    const down = await read(undefined, stateOf({ phase: 'unavailable', freshness: 'stale', coverage: 'unknown', error: { code: 'UNAVAILABLE', message: 'The connection is not connected.' } }));
+    const outage = down.state();
+    expect(outage.kind === 'failed' && outage.problem).toEqual({ code: 'UNAVAILABLE', detail: 'The connection is not connected.', retry: true });
   });
 
-  it('is the person\'s Refresh, which ends the read in flight and never delivers its answer', async () => {
-    const { asked, read } = started();
-    read.refresh();
+  it('is a failure that a Retry reads again, and busy until the host has taken the request', async () => {
+    const failed = await read(undefined, stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error: { code: 'INTERNAL', message: 'The read failed.' } }));
+    expect(failed.state()).toMatchObject({ kind: 'failed', busy: false });
 
-    expect(asked.map((read) => read.cancelled())).toEqual([true, false]);
-    asked[0]?.resolve(two);
-    await settled();
-    expect(read.getSnapshot()).toEqual({ kind: 'loading' });
-    asked[1]?.resolve(one);
-    await settled();
-    expect(read.getSnapshot().kind).toBe('ready');
-  });
-
-  it('is nothing at all after it was stopped, which ends the read in flight and leaves no one followed', async () => {
-    const { asked, follower, read, stop } = started();
-    stop();
-
-    expect(asked[0]?.cancelled()).toBe(true);
-    expect(follower.listening().changes).toBe(0);
-    follower.signal({ data: true });
-    read.refresh();
-    asked[0]?.resolve(one);
-    await settled();
-    expect(asked).toHaveLength(1);
-    expect(read.getSnapshot()).toEqual({ kind: 'loading' });
-  });
-
-  it('keeps what it holds, and tells nobody, for an answer that says what the last said', async () => {
-    const { asked, follower, changes } = started();
-    asked[0]?.resolve(one);
-    await settled();
-    expect(changes).toHaveLength(1);
-
-    follower.signal({ data: true });
-    asked[1]?.resolve(neighbourhood([alpha, node('gadgets', 'g', 1)], [link(0, 1, 'uses')], { historyStart: '1000000' }));
-    await settled();
-    expect(changes).toHaveLength(1);
-    follower.signal({ data: true });
-    asked[2]?.resolve(two);
-    await settled();
-    expect(changes).toHaveLength(2);
-  });
-});
-
-describe('the incarnation of the object', () => {
-  it('is asked of the hub as the object names it, which holds the read to it', () => {
-    const double = createPortDouble();
-    const read = createRelationshipsRead(double.port, { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'one' } });
-    running.push(read.start());
-
-    expect(double.asked[0]?.request.target.reference?.incarnation).toBe('one');
-  });
-});
-
-describe('a window that is hidden', () => {
-  it('reads nothing for the signals that come, and one read when it is shown, for all of them', async () => {
-    const { asked, follower } = started();
-    asked[0]?.resolve(one);
-    await settled();
-
-    setHidden(true);
-    follower.signal({ data: true });
-    follower.signal({ recording: true });
-    expect(asked).toHaveLength(1);
-    setHidden(false);
-    expect(asked).toHaveLength(2);
-    // Nothing was missed since: showing it again reads nothing.
-    setHidden(true);
-    setHidden(false);
-    expect(asked).toHaveLength(2);
-  });
-
-  it('does not read at all while it is hidden, and reads once when it is shown', () => {
-    setHidden(true);
-    const { asked, read } = started();
-
-    expect(asked).toHaveLength(0);
-    expect(read.getSnapshot()).toEqual({ kind: 'loading' });
-    setHidden(false);
-    expect(asked).toHaveLength(1);
-  });
-
-  it('holds the read that signals were waiting for the read in flight to make, until it is shown', async () => {
-    const { asked, follower } = started();
-    follower.signal({ data: true });
-    setHidden(true);
-    asked[0]?.resolve(one);
-    await settled();
-
-    expect(asked).toHaveLength(1);
-    setHidden(false);
-    expect(asked).toHaveLength(2);
-  });
-
-  it('holds the person\'s Refresh, and a section that was stopped reads nothing when it is shown', async () => {
-    const { asked, read, stop } = started();
-    asked[0]?.resolve(one);
-    await settled();
-
-    setHidden(true);
-    read.refresh();
-    expect(asked).toHaveLength(1);
-    stop();
-    setHidden(false);
-    expect(asked).toHaveLength(1);
-  });
-});
-
-describe('an answer that causes a signal', () => {
-  it('is one more read and not a loop: the read it causes finds the same, says nothing, and so causes none', async () => {
-    const { asked, follower, read } = started();
-    let told = false;
-    read.subscribe(() => {
-      if (!told) {
-        told = true;
-        follower.signal({ data: true });
-      }
+    const taken = failed.binding.holdRefresh();
+    await act(async () => {
+      failed.view.result.current.refresh();
     });
+    expect(failed.binding.refreshed()).toBe(1);
+    expect(failed.bound).toHaveLength(2);
+    expect(failed.state()).toMatchObject({ kind: 'failed', busy: true });
 
-    asked[0]?.resolve(one);
-    await settled();
-    expect(asked).toHaveLength(2);
-    asked[1]?.resolve(one);
-    await settled();
-    expect(asked).toHaveLength(2);
-    expect(read.getSnapshot().kind).toBe('ready');
+    await act(async () => {
+      taken();
+    });
+    expect(failed.state()).toMatchObject({ kind: 'failed', busy: false });
   });
 });
 
-describe('the names of the kinds', () => {
-  it('are asked once for as long as the section is drawn, and again for a Refresh and for a change of what is recorded of the connection, and not for a change of the history', async () => {
-    const { asked, follower, read, named } = started();
-    asked[0]?.resolve(one);
-    await settled();
-    expect(named()).toBe(1);
+describe('what it asks again', () => {
+  it('asks the host to read again, and the plugin for its names, when the page\'s Refresh is asked, and no longer once it is gone', async () => {
+    const drawn = await read(TWO);
+    expect(drawn.named()).toBe(1);
 
-    follower.signal({ data: true });
-    asked[1]?.resolve(one);
-    await settled();
-    expect(named()).toBe(1);
-    follower.signal({ recording: true });
-    asked[2]?.resolve(one);
-    await settled();
-    expect(named()).toBe(2);
-    read.refresh();
-    expect(named()).toBe(3);
+    await act(async () => {
+      drawn.refreshes.ask();
+    });
+    expect(drawn.binding.refreshed()).toBe(1);
+    expect(drawn.named()).toBe(2);
+
+    drawn.view.unmount();
+    await act(async () => {
+      drawn.refreshes.ask();
+    });
+    expect(drawn.binding.refreshed()).toBe(1);
+    expect(drawn.named()).toBe(2);
   });
 
-  it('are asked again when the section is drawn again, and by the next read when the catalog could not be read', async () => {
-    const double = createPortDouble({ catalog: 'fails' });
-    const read = createRelationshipsRead(double.port, REQUEST);
-    const stop = read.start();
-    double.asked[0]?.resolve(one);
-    await settled();
-    expect(double.named()).toBe(1);
+  it('asks the plugin for its names again when what the host records of the connection changes, and only then', async () => {
+    const drawn = await read(TWO);
+    const recorded = recording();
 
-    double.follower.signal({ data: true });
-    expect(double.named()).toBe(2);
-    stop();
-    running.push(read.start());
-    expect(double.named()).toBe(3);
-  });
-});
+    await act(async () => {
+      drawn.binding.sayInfo(info({ recording: recorded }));
+    });
+    expect(drawn.named(), 'the first thing the host says is what is recorded now').toBe(1);
 
-describe('a read that failed', () => {
-  it('says the host\'s sentence and that asking again can help, and a signal reads it again', async () => {
-    const { asked, follower, read } = started();
-    asked[0]?.reject(unavailable);
-    await settled();
+    await act(async () => {
+      drawn.binding.sayInfo(info({ recording: recording(), usage: { fileBytes: 5, logBytes: 0, usedBytes: 5, freeBytes: 0, historyStart: '' } }));
+    });
+    expect(drawn.named(), 'another answer that records the same').toBe(1);
 
-    const state = read.getSnapshot();
-    expect(state).toMatchObject({ kind: 'failed', busy: false, problem: { retry: true } });
-    expect(state.kind === 'failed' ? state.problem.detail : '').toContain('The connection is not connected.');
-    follower.signal({ data: true });
-    expect(asked).toHaveLength(2);
+    await act(async () => {
+      drawn.binding.sayInfo(info({ recording: recording({ connected: false }) }));
+    });
+    expect(drawn.named()).toBe(2);
+
+    await act(async () => {
+      drawn.binding.sayInfo(info({ recording: undefined }));
+    });
+    expect(drawn.named(), 'a connection that is not recorded at all is another change').toBe(3);
+    expect(drawn.binding.refreshed(), 'the names are asked again, and the answer is not read again').toBe(0);
   });
 
-  it('is busy while the person asks again, and says the relationships when the read answers', async () => {
-    const { asked, read } = started();
-    asked[0]?.reject(unavailable);
-    await settled();
-    read.refresh();
+  it('binds what the hub says of the connection by the plugin and the connection, and the neighbourhood of the object, once each', async () => {
+    const drawn = await read(TWO);
 
-    expect(read.getSnapshot()).toMatchObject({ kind: 'failed', busy: true });
-    asked[1]?.resolve(one);
-    await settled();
-    expect(read.getSnapshot().kind).toBe('ready');
-  });
-
-  it('offers no asking again for a refusal that asking again cannot change, and no signal reads it again', async () => {
-    const { asked, follower, read } = started();
-    asked[0]?.reject(invalid);
-    await settled();
-
-    expect(read.getSnapshot()).toMatchObject({ kind: 'failed', problem: { retry: false } });
-    follower.signal({ data: true });
-    follower.signal({ recording: true });
-    expect(asked).toHaveLength(1);
-  });
-
-  it('drops the signals that waited for the read that was refused for good', async () => {
-    const { asked, follower } = started();
-    follower.signal({ data: true });
-    follower.signal({ recording: true });
-    asked[0]?.reject(forbidden);
-    await settled();
-
-    expect(asked).toHaveLength(1);
-  });
-
-  it('is not busy any more when the call the person asked for ended with no answer', async () => {
-    const { asked, read } = started();
-    asked[0]?.reject(unavailable);
-    await settled();
-    read.refresh();
-    expect(read.getSnapshot()).toMatchObject({ kind: 'failed', busy: true });
-
-    asked[1]?.reject(cancelled);
-    await settled();
-    expect(read.getSnapshot()).toMatchObject({ kind: 'failed', busy: false, problem: { retry: true } });
-  });
-
-  it('is told by the class of the refusal: the request, the caller\'s reach and what the connection does not support cannot be asked again', () => {
-    const refused = (code: string) => problemOf({ code, title: 'Refused', message: 'The host\'s sentence.' }).retry;
-    expect(['INVALID_REQUEST', 'FORBIDDEN', 'UNAUTHORIZED', 'UNSUPPORTED'].map(refused)).toEqual([false, false, false, false]);
-    expect(['UNAVAILABLE', 'NOT_FOUND', 'RESET_REQUIRED', 'RESOURCE_LIMIT', 'INTERNAL'].map(refused)).toEqual([true, true, true, true, true]);
-    expect(problemOf(new Error('The binding threw.')).retry).toBe(true);
-  });
-
-  it('is not a failure when the host ended the read', async () => {
-    const { asked, read } = started();
-    asked[0]?.reject({ code: 'CANCELLED', title: 'Cancelled', message: 'The read was ended.' });
-    await settled();
-
-    expect(read.getSnapshot()).toEqual({ kind: 'loading' });
+    expect(drawn.binding.infos).toEqual([{ pluginID: 'acme', route: { connection: 'north' } }]);
+    expect(drawn.binding.asked).toEqual([{ target: { pluginID: 'acme', route: { connection: 'north' }, reference: REQUEST.reference }, up: 1, down: 1 }]);
   });
 });

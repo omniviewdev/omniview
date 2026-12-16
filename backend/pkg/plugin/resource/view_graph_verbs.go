@@ -1,0 +1,623 @@
+package resource
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The verbs of the graph arm. A graph binding names a verb of the hub and the hub's own request value for it, and the arm serves it as one row of this table: what the request names
+// (which the host admits for the reader before it is read), what the hub is asked to follow for it, how it is read, and how it is told:
+//
+//	verb           hub call        follows                                                                         told
+//	neighbourhood  Neighbourhood   the neighbourhood of the root and the connections its links reach, and the        the whole answer, again when it changes
+//	                               record of its connection; all of its connection when it follows weak links
+//	find           Find            the connection, narrowed to the type, and its record                             the whole answer, again when it changes
+//	coverage       Coverage        the connection, narrowed to the types it names, and its record                  the whole answer, again when it changes
+//	info           Info            the record of the connection, which is whether it records                        the whole answer, again when it changes
+//	path           Path            the connection and its record                                                    the whole answer, again when it changes
+//	explain        Explain         the connection and its record                                                    the whole answer, again when it changes
+//	diff           Diff            the connection and its record                                                    the whole answer, again when it changes
+//	changes        Changes         the neighbourhood of the root and the connections its links reach                the first page, then each delta of the watch
+//	history        History         the root alone                                                                   the first page, then each delta of the watch
+//
+// A read of the instant that the request names (an `at`, or the `to` of a window) is of what is already recorded and no later change can alter it: it is read once, and followed by nothing.
+// The changes of a read that follows the weak links are told as an answer, read again, and not as deltas, because the watch of the hub follows the strong links alone. A read that G4 or
+// G5b adds to the hub is one row more. A verb that is not here is refused as unsupported, with the field named. The runs of an action are not here: a view carries no detail of an action
+// run (see [graphquery.DetailFull]).
+
+// graphVerb is one row of the table.
+type graphVerb struct {
+	// operation is the operation of the hub's read, which the host admits and records the upstream's reads under.
+	operation string
+	// decode reads the request of the binding as the hub defines it, and refuses what the hub cannot hold the read to.
+	decode func(viewdata.GraphBinding) (graphRead, error)
+}
+
+// graphRead is one read of the hub that a binding names, decoded.
+type graphRead interface {
+	// targets are what the request names. It names at least one: a read that names no connection names the empty target, as a watch of the state of every history does.
+	targets() []graphquery.Target
+	// validate refuses a request whose targets are not the kind the read is about, before the host is asked anything of them, as the service that reads the graph does.
+	validate() error
+	// feed says that the read is told as a feed: the first page, and then each delta of the watch, in order. The others are told as an answer that is read again when the hub says that
+	// what it depends on changed.
+	feed() bool
+	// fixed says that the request names the instant it reads as of, so that nothing recorded later can change the answer: it is read once, and no watch follows it.
+	fixed() bool
+	// follow is what the hub is asked to tell the arm of. extra are the connections that the links of the last answer reach, which a read that follows links names after its own.
+	follow(extra []graphquery.WatchConnection) graphquery.WatchRequest
+	// smaller is the same read with the page the hub gives half as large, and false for a read that has none to give: an answer that is too large for a window is read again smaller, and the hub
+	// says in its own truncation that it was cut.
+	smaller() (graphRead, bool)
+	// read makes the read for the principal, with as much as detail allows it to tell.
+	read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, detail graphquery.Detail) (graphAnswer, error)
+}
+
+// graphAnswer is what one read gave: the answer as the hub writes it, and what the arm reads of it.
+type graphAnswer struct {
+	// value is the hub's answer as a window is told it: without the cursor of its next page, which is the hub's and sealed for the holder that read it.
+	value any
+	// identity is the answer as the arm compares it with the last: without that cursor, and without the instant the hub settled it at, which moves with every commit of the history and
+	// says no more than how recently the answer was confirmed. That is the state's asOf (see [viewdata.StateOfGraph]), and no part of what the answer says.
+	identity any
+	// observed is what the answer says of how far to trust it, in the words of [viewdata.StateOfGraph]: its coverage, its truncation, the instant it settled at, and whether it says the history
+	// cannot be served.
+	observed viewdata.GraphObservation
+	// linked are the connections that the links of the answer reach, which the watch of the read names too.
+	linked []graphquery.WatchConnection
+}
+
+// graphVerbOf is the row of the verb, and false for a verb that the arm does not serve.
+func graphVerbOf(read string) (graphVerb, bool) {
+	switch read {
+	case "neighbourhood":
+		return graphVerb{operation: graphquery.OperationNeighbourhood, decode: func(b viewdata.GraphBinding) (graphRead, error) {
+			return decodeGraphRead(b, func(r graphquery.NeighbourhoodRequest) (graphRead, error) { return neighbourhoodRead{request: r}, nil })
+		}}, true
+	case "find":
+		return graphVerb{operation: graphquery.OperationFind, decode: func(b viewdata.GraphBinding) (graphRead, error) {
+			return decodeGraphRead(b, func(r graphquery.FindRequest) (graphRead, error) { return findRead{request: r}, nil })
+		}}, true
+	case "coverage":
+		return graphVerb{operation: graphquery.OperationCoverage, decode: func(b viewdata.GraphBinding) (graphRead, error) {
+			return decodeGraphRead(b, func(r graphquery.CoverageRequest) (graphRead, error) { return coverageRead{request: r}, nil })
+		}}, true
+	case "info":
+		return graphVerb{operation: graphquery.OperationInfo, decode: func(b viewdata.GraphBinding) (graphRead, error) {
+			return decodeGraphRead(b, func(r graphquery.InfoRequest) (graphRead, error) { return infoRead{request: r}, nil })
+		}}, true
+	case "path":
+		return graphVerb{operation: graphquery.OperationPath, decode: func(b viewdata.GraphBinding) (graphRead, error) {
+			return decodeGraphRead(b, func(r graphquery.PathRequest) (graphRead, error) {
+				if err := cmp.Or(refuseIncarnation("request.from", r.From), refuseIncarnation("request.to", r.To)); err != nil {
+					return nil, err
+				}
+				return pathRead{request: r}, nil
+			})
+		}}, true
+	case "explain":
+		return graphVerb{operation: graphquery.OperationExplain, decode: func(b viewdata.GraphBinding) (graphRead, error) {
+			return decodeGraphRead(b, func(r graphquery.ExplainRequest) (graphRead, error) {
+				if err := cmp.Or(refuseIncarnation("request.from", r.From), refuseIncarnation("request.to", r.To)); err != nil {
+					return nil, err
+				}
+				return explainRead{request: r}, nil
+			})
+		}}, true
+	case "diff":
+		return graphVerb{operation: graphquery.OperationDiff, decode: func(b viewdata.GraphBinding) (graphRead, error) {
+			return decodeGraphRead(b, func(r graphquery.DiffRequest) (graphRead, error) {
+				if err := refuseIncarnation("request.target", r.Target); err != nil {
+					return nil, err
+				}
+				return diffRead{request: r}, nil
+			})
+		}}, true
+	case "changes":
+		return graphVerb{operation: graphquery.OperationChanges, decode: func(b viewdata.GraphBinding) (graphRead, error) {
+			return decodeGraphRead(b, func(r graphquery.ChangesRequest) (graphRead, error) { return changesRead{request: r}, nil })
+		}}, true
+	case "history":
+		return graphVerb{operation: graphquery.OperationHistory, decode: func(b viewdata.GraphBinding) (graphRead, error) {
+			return decodeGraphRead(b, func(r graphquery.HistoryRequest) (graphRead, error) { return historyRead{request: r}, nil })
+		}}, true
+	}
+	return graphVerb{operation: "", decode: nil}, false
+}
+
+// decodeGraphRead reads the request of the binding into the hub's request value, and makes the read of it. A request that is not the hub's is refused, naming the field.
+func decodeGraphRead[T any](b viewdata.GraphBinding, build func(T) (graphRead, error)) (graphRead, error) {
+	var request T
+	if err := b.DecodeRequest(&request); err != nil {
+		return nil, resourcev2.NewError("INVALID_REQUEST", "Binding field \"request\" is not the request that the hub defines for the read \""+b.Read+"\".")
+	}
+	read, err := build(request)
+	if err != nil {
+		return nil, err
+	}
+	if err = read.validate(); err != nil {
+		return nil, err
+	}
+	return read, nil
+}
+
+// refuseIncarnation refuses a read that names an incarnation of a resource, when the hub does not hold the read to it: the answer would be about another object than the one the binding
+// names. The hub holds a history, a neighbourhood and the changes around a resource to it, and the root of a watch.
+func refuseIncarnation(field string, target graphquery.Target) error {
+	if reference := target.Reference; reference != nil && reference.Incarnation != nil && *reference.Incarnation != "" {
+		return resourcev2.NewError("UNSUPPORTED", "Binding field \""+field+"\" names an incarnation, which the hub does not hold this read to.")
+	}
+	return nil
+}
+
+// pagedAnswer is the answer of a read whose result carries a [graphquery.Page]: what a window is told of it holds no cursor of the hub's, and what the arm compares it by holds neither that
+// nor the instant it settled at. What the page says of how far to trust it is kept for the state.
+func pagedAnswer[T any](result T, page func(*T) *graphquery.Page) graphAnswer {
+	var answer graphAnswer
+	held := page(&result)
+	answer.observed.Coverage, answer.observed.Truncation, answer.observed.Settled = held.Coverage, held.Truncation, held.Settled
+	held.Next = ""
+	answer.value = result
+	held.Settled = ""
+	answer.identity = result
+	return answer
+}
+
+// pageHalving is what a page that was too large is divided by.
+const pageHalving = 2
+
+// halved is half of the page that a request asks for, which is its default when it asks for none, and false when there is no smaller page.
+func halved(asked, byDefault int) (int, bool) {
+	if asked <= 0 {
+		asked = byDefault
+	}
+	smaller := asked / pageHalving
+	return smaller, smaller >= 1
+}
+
+// watchRoot is the watch of the neighbourhood of one resource, and of the connections that its links reach, with the record of the root's connection when state says so.
+func watchRoot(target graphquery.Target, up, down int, relationships []string, links bool, extra []graphquery.WatchConnection, state bool) graphquery.WatchRequest {
+	var request graphquery.WatchRequest
+	request.Notify = true
+	request.Changes = &graphquery.WatchChanges{
+		Connections: slices.Clone(extra),
+		Root:        &graphquery.WatchRoot{Target: target, Up: up, Down: down, Relationships: slices.Clone(relationships), Links: links},
+	}
+	if state {
+		request.State = &graphquery.WatchState{PluginID: target.PluginID, Connection: target.Route.Connection}
+	}
+	return request
+}
+
+// watchConnections is the watch of what a read of a connection depends on: the connection, narrowed to some of its types when it names a few, then the connections beyond it that the
+// links of the answer reach, as many as one watch names in all; and the record of the connection when state says so. More types than a watch names are followed as the whole connection.
+func watchConnections(plugin, connection string, types []string, extra []graphquery.WatchConnection, state bool) graphquery.WatchRequest {
+	if len(types) >= graphquery.MaxWatchTargets {
+		types = nil
+	}
+	room := graphquery.MaxWatchTargets - max(1, len(types))
+	connections := make([]graphquery.WatchConnection, 0, 1+min(room, len(extra)))
+	connections = append(connections, graphquery.WatchConnection{PluginID: plugin, Connection: connection, Types: slices.Clone(types), Scope: nil})
+	connections = append(connections, extra[:min(room, len(extra))]...)
+	var request graphquery.WatchRequest
+	request.Notify = true
+	request.Changes = &graphquery.WatchChanges{Connections: connections, Root: nil}
+	if state {
+		request.State = &graphquery.WatchState{PluginID: plugin, Connection: connection}
+	}
+	return request
+}
+
+// graphReach names a connection by its plugin and its name.
+type graphReach struct{ plugin, connection string }
+
+// graphReaches are the connections, but the root's, that the keys of an answer reach, each with the least depth at which it was reached.
+type graphReaches map[graphReach]int
+
+// note records that a resource of the connection was reached at depth, unless it is of the root's connection or names none.
+func (r graphReaches) note(root graphquery.Target, plugin, connection string, depth int) {
+	if plugin == "" || connection == "" || plugin == root.PluginID && connection == root.Route.Connection {
+		return
+	}
+	reached := graphReach{plugin: plugin, connection: connection}
+	depth = max(depth, -depth)
+	if held, ok := r[reached]; !ok || depth < held {
+		r[reached] = depth
+	}
+}
+
+// connections are the reached connections, the nearest to the root first and by name after, so that the same answer names the same connections in the same order and a bound that cuts
+// keeps the nearest: at most one less than a watch names, which the root's own connection takes the place of.
+func (r graphReaches) connections() []graphquery.WatchConnection {
+	type reach struct {
+		connection graphquery.WatchConnection
+		depth      int
+	}
+	reaches := make([]reach, 0, len(r))
+	for connection, depth := range r {
+		reaches = append(reaches, reach{connection: graphquery.WatchConnection{PluginID: connection.plugin, Connection: connection.connection, Types: nil, Scope: nil}, depth: depth})
+	}
+	slices.SortFunc(reaches, func(a, b reach) int {
+		return cmp.Or(cmp.Compare(a.depth, b.depth), cmp.Compare(a.connection.PluginID, b.connection.PluginID), cmp.Compare(a.connection.Connection, b.connection.Connection))
+	})
+	if room := graphquery.MaxWatchTargets - 1; len(reaches) > room {
+		reaches = reaches[:room]
+	}
+	linked := make([]graphquery.WatchConnection, len(reaches))
+	for i, held := range reaches {
+		linked[i] = held.connection
+	}
+	return linked
+}
+
+// linkedConnections are the connections, other than the root's, that the links of a neighbourhood reach: the ends of its edges that keys made, each once. This is the rule of the Graph
+// page's follower (ui-next/graph/core/linked.ts). A stub stands for a resource that the reader may not read and names no connection.
+func linkedConnections(result graphquery.Neighbourhood, root graphquery.Target) []graphquery.WatchConnection {
+	reached := make(graphReaches)
+	for i := range result.Edges {
+		edge := &result.Edges[i]
+		if edge.Origin != graphquery.OriginKeys {
+			continue
+		}
+		for _, end := range [...]int{edge.Source, edge.Target} {
+			if end < 0 || end >= len(result.Nodes) || result.Nodes[end].Stub != nil {
+				continue
+			}
+			node := &result.Nodes[end]
+			reached.note(root, node.Resource.PluginID, node.Resource.Route.Connection, node.Depth)
+		}
+	}
+	return reached.connections()
+}
+
+// changedConnections are the connections, other than the root's, that the links among the changes of a window reach: the ends of the edges that keys made.
+func changedConnections(result graphquery.Changes, root graphquery.Target) []graphquery.WatchConnection {
+	reached := make(graphReaches)
+	for i := range result.Edges {
+		edge := &result.Edges[i]
+		if edge.Origin != graphquery.OriginKeys {
+			continue
+		}
+		reached.note(root, edge.Source.PluginID, edge.Source.Route.Connection, edge.Depth)
+		reached.note(root, edge.Target.PluginID, edge.Target.Route.Connection, edge.Depth)
+	}
+	return reached.connections()
+}
+
+// followsLinks says that a read crosses the links that keys make, which a watch of a root follows when they are the strong ones. A request that names no mode follows the strong links.
+func followsLinks(mode graphquery.LinkMode) bool { return mode != graphquery.LinksOff }
+
+// followsWeakLinks says that a read crosses the weak links as well, which no watch of a root follows: the connections that make them are watched whole.
+func followsWeakLinks(mode graphquery.LinkMode) bool { return mode == graphquery.LinksAll }
+
+type neighbourhoodRead struct {
+	request graphquery.NeighbourhoodRequest
+}
+
+func (r neighbourhoodRead) targets() []graphquery.Target {
+	return []graphquery.Target{r.request.Target}
+}
+
+func (r neighbourhoodRead) feed() bool  { return false }
+func (r neighbourhoodRead) fixed() bool { return r.request.At != "" }
+
+func (r neighbourhoodRead) follow(extra []graphquery.WatchConnection) graphquery.WatchRequest {
+	target := r.request.Target
+	if !followsLinks(r.request.Links) {
+		return watchRoot(target, r.request.Up, r.request.Down, r.request.Relationships, false, nil, true)
+	}
+	if followsWeakLinks(r.request.Links) {
+		return watchConnections(target.PluginID, target.Route.Connection, nil, extra, true)
+	}
+	return watchRoot(target, r.request.Up, r.request.Down, r.request.Relationships, true, extra, true)
+}
+
+func (r neighbourhoodRead) smaller() (graphRead, bool) {
+	nodes, ok := halved(r.request.MaxNodes, graphquery.MaxNeighbourhoodNodes)
+	if !ok {
+		return nil, false
+	}
+	r.request.MaxNodes = nodes
+	return r, true
+}
+
+func (r neighbourhoodRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, detail graphquery.Detail) (graphAnswer, error) {
+	var options []graphquery.Option
+	if detail == graphquery.DetailFull {
+		// The links to what the reader may not read are drawn for a person's own window only.
+		options = append(options, graphquery.WithPerson(), graphquery.WithStubs())
+	}
+	result, err := q.hub.Neighbourhood(ctx, principal, r.request, options...)
+	if err != nil {
+		return graphAnswer{}, err
+	}
+	answer := pagedAnswer(result, func(n *graphquery.Neighbourhood) *graphquery.Page { return &n.Page })
+	if followsLinks(r.request.Links) {
+		answer.linked = linkedConnections(result, r.request.Target)
+	}
+	return answer, nil
+}
+
+type findRead struct{ request graphquery.FindRequest }
+
+func (r findRead) targets() []graphquery.Target { return []graphquery.Target{r.request.Target} }
+
+func (r findRead) feed() bool  { return false }
+func (r findRead) fixed() bool { return r.request.At != "" }
+
+func (r findRead) follow([]graphquery.WatchConnection) graphquery.WatchRequest {
+	var types []string
+	if r.request.Type != "" {
+		types = []string{r.request.Type}
+	}
+	return watchConnections(r.request.Target.PluginID, r.request.Target.Route.Connection, types, nil, true)
+}
+
+func (r findRead) smaller() (graphRead, bool) {
+	limit, ok := halved(r.request.Limit, graphhistory.DefaultFindResults)
+	if !ok {
+		return nil, false
+	}
+	r.request.Limit = limit
+	return r, true
+}
+
+func (r findRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, _ graphquery.Detail) (graphAnswer, error) {
+	result, err := q.hub.Find(ctx, principal, r.request)
+	if err != nil {
+		return graphAnswer{}, err
+	}
+	return pagedAnswer(result, func(m *graphquery.Matches) *graphquery.Page { return &m.Page }), nil
+}
+
+type coverageRead struct{ request graphquery.CoverageRequest }
+
+func (r coverageRead) targets() []graphquery.Target { return []graphquery.Target{r.request.Target} }
+
+func (r coverageRead) feed() bool  { return false }
+func (r coverageRead) fixed() bool { return r.request.To != "" }
+
+func (r coverageRead) follow([]graphquery.WatchConnection) graphquery.WatchRequest {
+	var types []string
+	switch {
+	case r.request.Type != "":
+		types = []string{r.request.Type}
+	default:
+		for _, unit := range r.request.Units {
+			if !slices.Contains(types, unit.Type) {
+				types = append(types, unit.Type)
+			}
+		}
+	}
+	return watchConnections(r.request.Target.PluginID, r.request.Target.Route.Connection, types, nil, true)
+}
+
+func (r coverageRead) smaller() (graphRead, bool) { return nil, false }
+
+func (r coverageRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, _ graphquery.Detail) (graphAnswer, error) {
+	result, err := q.hub.Coverage(ctx, principal, r.request)
+	if err != nil {
+		return graphAnswer{}, err
+	}
+	return pagedAnswer(result, func(c *graphquery.CoverageResult) *graphquery.Page { return &c.Page }), nil
+}
+
+type infoRead struct{ request graphquery.InfoRequest }
+
+func (r infoRead) targets() []graphquery.Target {
+	var target graphquery.Target
+	target.PluginID, target.Route = r.request.PluginID, r.request.Route
+	return []graphquery.Target{target}
+}
+
+func (r infoRead) feed() bool  { return false }
+func (r infoRead) fixed() bool { return false }
+
+// follow is the state part of a watch: what Info says of the connection (or of every connection the reader may read, when the request names none) changes when recording does.
+func (r infoRead) follow([]graphquery.WatchConnection) graphquery.WatchRequest {
+	var request graphquery.WatchRequest
+	request.Notify = true
+	request.State = &graphquery.WatchState{PluginID: r.request.PluginID, Connection: r.request.Route.Connection}
+	return request
+}
+
+func (r infoRead) smaller() (graphRead, bool) { return nil, false }
+
+// read is what the service that reads the graph answers to an info read: what the hub says of the history, and what the host records of the connection the request names. The size and the
+// usage of the history are the hub's to tell the person's own window alone, and are asked for the one that is told the full detail.
+func (r infoRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, detail graphquery.Detail) (graphAnswer, error) {
+	var options []graphquery.Option
+	if detail == graphquery.DetailFull {
+		options = append(options, graphquery.WithSize())
+	}
+	info, err := q.hub.Info(ctx, principal, r.request, options...)
+	if err != nil {
+		return graphAnswer{}, err
+	}
+	result := GraphQueryInfo{Info: info, Recording: nil}
+	if info.Available && r.request.Route.Connection != "" {
+		result.Recording = q.ingest.recording(r.request.PluginID, r.request.Route.Connection)
+	}
+	var answer graphAnswer
+	answer.value = result
+	answer.observed.Unavailable = !info.Available
+	// A connection that the request names and the hub did not read is not read for the answer either: it says so in the coverage of the state.
+	answer.observed.Coverage.Skipped = info.Skipped
+	return answer, nil
+}
+
+type pathRead struct{ request graphquery.PathRequest }
+
+func (r pathRead) targets() []graphquery.Target {
+	return []graphquery.Target{r.request.From, r.request.To}
+}
+
+func (r pathRead) feed() bool  { return false }
+func (r pathRead) fixed() bool { return r.request.At != "" }
+
+func (r pathRead) follow([]graphquery.WatchConnection) graphquery.WatchRequest {
+	return watchConnections(r.request.From.PluginID, r.request.From.Route.Connection, nil, nil, true)
+}
+
+func (r pathRead) smaller() (graphRead, bool) { return nil, false }
+
+func (r pathRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, _ graphquery.Detail) (graphAnswer, error) {
+	result, err := q.hub.Path(ctx, principal, r.request)
+	if err != nil {
+		return graphAnswer{}, err
+	}
+	return pagedAnswer(result, func(p *graphquery.Path) *graphquery.Page { return &p.Page }), nil
+}
+
+type explainRead struct{ request graphquery.ExplainRequest }
+
+func (r explainRead) targets() []graphquery.Target {
+	return []graphquery.Target{r.request.From, r.request.To}
+}
+
+func (r explainRead) feed() bool  { return false }
+func (r explainRead) fixed() bool { return r.request.At != "" }
+
+func (r explainRead) follow([]graphquery.WatchConnection) graphquery.WatchRequest {
+	return watchConnections(r.request.From.PluginID, r.request.From.Route.Connection, nil, nil, true)
+}
+
+func (r explainRead) smaller() (graphRead, bool) { return nil, false }
+
+func (r explainRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, _ graphquery.Detail) (graphAnswer, error) {
+	result, err := q.hub.Explain(ctx, principal, r.request)
+	if err != nil {
+		return graphAnswer{}, err
+	}
+	return pagedAnswer(result, func(e *graphquery.Explanation) *graphquery.Page { return &e.Page }), nil
+}
+
+type diffRead struct{ request graphquery.DiffRequest }
+
+func (r diffRead) targets() []graphquery.Target { return []graphquery.Target{r.request.Target} }
+
+func (r diffRead) feed() bool  { return false }
+func (r diffRead) fixed() bool { return r.request.To != "" }
+
+func (r diffRead) follow([]graphquery.WatchConnection) graphquery.WatchRequest {
+	return watchConnections(r.request.Target.PluginID, r.request.Target.Route.Connection, nil, nil, true)
+}
+
+func (r diffRead) smaller() (graphRead, bool) { return nil, false }
+
+func (r diffRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, _ graphquery.Detail) (graphAnswer, error) {
+	result, err := q.hub.Diff(ctx, principal, r.request)
+	if err != nil {
+		return graphAnswer{}, err
+	}
+	return pagedAnswer(result, func(c *graphquery.Changes) *graphquery.Page { return &c.Page }), nil
+}
+
+type changesRead struct{ request graphquery.ChangesRequest }
+
+func (r changesRead) targets() []graphquery.Target { return []graphquery.Target{r.request.Target} }
+
+// feed says that the changes are told as deltas, which the watch of the hub makes of the strong links: one that crosses the weak links as well is told as an answer that is read again.
+func (r changesRead) feed() bool  { return !followsWeakLinks(r.request.Links) }
+func (r changesRead) fixed() bool { return r.request.To != "" }
+
+func (r changesRead) follow(extra []graphquery.WatchConnection) graphquery.WatchRequest {
+	target := r.request.Target
+	if !followsLinks(r.request.Links) {
+		return watchRoot(target, r.request.Up, r.request.Down, r.request.Relationships, false, nil, false)
+	}
+	if followsWeakLinks(r.request.Links) {
+		return watchConnections(target.PluginID, target.Route.Connection, nil, extra, true)
+	}
+	return watchRoot(target, r.request.Up, r.request.Down, r.request.Relationships, true, extra, false)
+}
+
+func (r changesRead) smaller() (graphRead, bool) {
+	limit, ok := halved(r.request.Limit, graphhistory.DefaultChangeEntries)
+	if !ok {
+		return nil, false
+	}
+	r.request.Limit = limit
+	return r, true
+}
+
+func (r changesRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, _ graphquery.Detail) (graphAnswer, error) {
+	result, err := q.hub.Changes(ctx, principal, r.request)
+	if err != nil {
+		return graphAnswer{}, err
+	}
+	answer := pagedAnswer(result, func(c *graphquery.Changes) *graphquery.Page { return &c.Page })
+	if followsLinks(r.request.Links) {
+		answer.linked = changedConnections(result, r.request.Target)
+	}
+	return answer, nil
+}
+
+type historyRead struct{ request graphquery.HistoryRequest }
+
+func (r historyRead) targets() []graphquery.Target { return []graphquery.Target{r.request.Target} }
+
+func (r historyRead) feed() bool  { return true }
+func (r historyRead) fixed() bool { return r.request.To != "" }
+
+func (r historyRead) follow([]graphquery.WatchConnection) graphquery.WatchRequest {
+	return watchRoot(r.request.Target, 0, 0, nil, false, nil, false)
+}
+
+func (r historyRead) smaller() (graphRead, bool) {
+	limit, ok := halved(r.request.Limit, graphhistory.DefaultHistoryVersions)
+	if !ok {
+		return nil, false
+	}
+	r.request.Limit = limit
+	return r, true
+}
+
+func (r historyRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, _ graphquery.Detail) (graphAnswer, error) {
+	result, err := q.hub.History(ctx, principal, r.request)
+	if err != nil {
+		return graphAnswer{}, err
+	}
+	return pagedAnswer(result, func(h *graphquery.HistoryResult) *graphquery.Page { return &h.Page }), nil
+}
+
+// validate holds the reads to the kind of target the service that reads the graph holds them to: a resource for the neighbourhood, the history, the changes and the diff of one, a
+// connection for a find and a coverage, the connection or none for an info, and two resources of one connection for a path and an explain.
+func (r neighbourhoodRead) validate() error {
+	return graphquery.ValidateTarget(r.request.Target, graphquery.TargetResource)
+}
+
+func (r findRead) validate() error {
+	return graphquery.ValidateTarget(r.request.Target, graphquery.TargetConnection)
+}
+
+func (r coverageRead) validate() error {
+	return graphquery.ValidateTarget(r.request.Target, graphquery.TargetConnection)
+}
+
+func (r infoRead) validate() error {
+	return graphquery.ValidateTarget(r.targets()[0], graphquery.TargetOptional)
+}
+
+func (r pathRead) validate() error { return graphquery.ValidateEnds(r.request.From, r.request.To) }
+
+func (r explainRead) validate() error { return graphquery.ValidateEnds(r.request.From, r.request.To) }
+
+func (r diffRead) validate() error {
+	return graphquery.ValidateTarget(r.request.Target, graphquery.TargetResource)
+}
+
+func (r changesRead) validate() error {
+	return graphquery.ValidateTarget(r.request.Target, graphquery.TargetResource)
+}
+
+func (r historyRead) validate() error {
+	return graphquery.ValidateTarget(r.request.Target, graphquery.TargetResource)
+}
