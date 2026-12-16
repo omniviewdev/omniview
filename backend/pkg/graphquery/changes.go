@@ -255,7 +255,7 @@ func (s *changeScope) fill(ctx context.Context, query graphhistory.ChangesQuery,
 			}
 			query.Limit = graphhistory.DefaultChangeEntries
 		}
-		page, err := s.refill(ctx, query, room)
+		page, split, err := s.refill(ctx, query, room)
 		if err != nil {
 			return graphhistory.ChangesResult{}, err
 		}
@@ -270,6 +270,9 @@ func (s *changeScope) fill(ctx context.Context, query graphhistory.ChangesQuery,
 		out.Links = append(out.Links, page.Links...)
 		out.Keys = append(out.Keys, page.Keys...)
 		out.Next = next
+		if split {
+			return out, nil // The uncut batch already proved a visible successor.
+		}
 	}
 	out.Next = next
 	out.Truncation.Causes = slices.DeleteFunc(out.Truncation.Causes, func(cause graphhistory.Cause) bool { return cause == graphhistory.CauseRows })
@@ -277,80 +280,56 @@ func (s *changeScope) fill(ctx context.Context, query graphhistory.ChangesQuery,
 	return out, nil
 }
 
-// Read sparse typed feeds in batches, even for a page of one. If a batch overfills the page,
-// get the cursor for precisely the raw prefix ending at the last admitted change we keep.
-func (s *changeScope) refill(ctx context.Context, query graphhistory.ChangesQuery, room int) (graphhistory.ChangesResult, error) {
+// Read sparse typed feeds in batches, even for a page of one. A split batch
+// returns the history's cursor after exactly room visible changes.
+func (s *changeScope) refill(ctx context.Context, query graphhistory.ChangesQuery, room int) (graphhistory.ChangesResult, bool, error) {
 	if s.c.operation != OperationWatch {
 		query.Limit = max(query.Limit, graphhistory.DefaultChangeEntries)
 	}
 	page, err := s.c.readChanges(ctx, query)
 	if err != nil {
-		return graphhistory.ChangesResult{}, err
+		return graphhistory.ChangesResult{}, false, err
 	}
-	var prefix int
-	if room > 0 && len(page.Nodes)+len(page.Links) > room && s.c.operation != OperationWatch {
-		if err = s.checkEntries(ctx, &page); err != nil {
-			return graphhistory.ChangesResult{}, err
-		}
-		prefix = s.changePrefix(&page, room)
+	raw := changeCount(&page)
+	if err = s.admit(ctx, &page); err != nil {
+		return graphhistory.ChangesResult{}, false, err
 	}
-	if prefix > 0 {
-		query.Limit = prefix
-		page, err = s.c.readChanges(ctx, query)
+	visible := changeCount(&page)
+	if room > 0 && visible > room && s.c.operation != OperationWatch {
+		page, err = s.changePrefix(ctx, query, room, raw-visible)
+		return page, true, err
+	}
+	return page, false, nil
+}
+
+// The three lists lose the history's order across kinds at one instant. Search
+// prefixes of the same cursor instead: each raw row adds zero or one visible
+// change, so the cut is between room and room+hidden. Only a batch enlarged
+// to DefaultChangeEntries can split: at most 199 lengths, eight extra reads.
+func (s *changeScope) changePrefix(ctx context.Context, query graphhistory.ChangesQuery, room, hidden int) (graphhistory.ChangesResult, error) {
+	for low, high := room, room+hidden; low <= high; {
+		query.Limit = (low + high) >> 1
+		page, err := s.c.readChanges(ctx, query)
 		if err != nil {
 			return graphhistory.ChangesResult{}, err
 		}
-		if changeCount(&page) != prefix || page.Next == "" {
+		if changeCount(&page) != query.Limit || page.Next == "" {
 			return graphhistory.ChangesResult{}, errInvalidChanges()
 		}
-	}
-	if err = s.admit(ctx, &page); err != nil {
-		return graphhistory.ChangesResult{}, err
-	}
-	if room > 0 && changeCount(&page) > room && s.c.operation != OperationWatch {
-		return graphhistory.ChangesResult{}, errInvalidChanges()
-	}
-	return page, nil
-}
-
-// changePrefix merges the two ordered lists in history order (nodes, then links, then keys
-// at a tie). Keys before the cut count towards the seam cursor but never towards room.
-func (s *changeScope) changePrefix(page *graphhistory.ChangesResult, room int) int {
-	node, edge, prefix := 0, 0, 0
-	for node < len(page.Nodes) || edge < len(page.Links) {
-		var at, linked int64
-		if node < len(page.Nodes) {
-			at, _ = page.Nodes[node].At.Micros()
+		if err = s.admit(ctx, &page); err != nil {
+			return graphhistory.ChangesResult{}, err
 		}
-		if edge < len(page.Links) {
-			linked, _ = page.Links[edge].At.Micros()
-		}
-		var admitted bool
-		if edge == len(page.Links) || node < len(page.Nodes) && at <= linked {
-			admitted = s.members[page.Nodes[node].Ref]
-			node++
-		} else {
-			link := &page.Links[edge].Link
-			admitted = s.members[link.Source] && s.members[link.Target]
-			at = linked
-			edge++
-		}
-		if !admitted {
-			continue
-		}
-		if room == 0 {
-			return prefix
-		}
-		room--
-		if room == 0 {
-			keys, _ := slices.BinarySearchFunc(page.Keys, at, func(key graphhistory.KeyChange, instant int64) int {
-				micros, _ := key.At.Micros()
-				return cmp.Compare(micros, instant)
-			})
-			prefix = node + edge + keys
+		visible := changeCount(&page)
+		switch {
+		case visible < room:
+			low = query.Limit + (room - visible)
+		case visible > room:
+			high = query.Limit - (visible - room)
+		default:
+			return page, nil
 		}
 	}
-	return 0
+	return graphhistory.ChangesResult{}, errInvalidChanges()
 }
 
 func (s *changeScope) expand(ctx context.Context, q *graphhistory.ChangesQuery, page *graphhistory.ChangesResult) error {

@@ -622,6 +622,86 @@ func TestUntoldKeysDoNotTakeSlotsOrPromisePages(t *testing.T) {
 	}
 }
 
+// The history writes two changes of an edge before a refused node at the same
+// instant. Its cursor, not the three lists of a page, preserves that order.
+func tiedChangeFeed(f *fixture, before, after int) func(string, int) (graphhistory.ChangesResult, error) {
+	holder := podRef(f.env, "web-0")
+	link := storedOn(holder, nodeRef(f), "runs_on", graphhistory.SenseForward)
+	at := f.ref.Clock()
+	total := before + 3 + after
+	return func(cursor string, limit int) (graphhistory.ChangesResult, error) {
+		start := 0
+		if cursor != "" {
+			if _, err := fmt.Sscanf(cursor, "after:%d", &start); err != nil {
+				return graphhistory.ChangesResult{}, err
+			}
+		}
+		end := min(start+limit, total)
+		page := graphhistory.ChangesResult{Settled: at}
+		for i := start; i < end; i++ {
+			switch i - before {
+			case 0:
+				page.Links = append(page.Links, graphhistory.LinkChange{Link: link, At: at, Kind: graphhistory.ChangeRemoved})
+			case 1:
+				page.Links = append(page.Links, graphhistory.LinkChange{Link: link, At: at, Kind: graphhistory.ChangeAdded})
+			case 2:
+				page.Nodes = append(page.Nodes, graphhistory.NodeChange{Ref: setRef(f), At: at, Kind: graphhistory.ChangeModified})
+			default:
+				page.Keys = append(page.Keys, graphhistory.KeyChange{Ref: holder, At: at})
+			}
+		}
+		if end < total {
+			page.Next, page.Truncation = fmt.Sprintf("after:%d", end), graphhistory.Cut(graphhistory.CauseRows)
+		}
+		return page, nil
+	}
+}
+
+func TestTypedRefillsKeepTheHistoryCursorOrderAcrossTiedKinds(t *testing.T) {
+	const batch = graphhistory.DefaultChangeEntries
+	for form, build := range windowForms() {
+		for _, test := range []struct {
+			name          string
+			before, after int // untold keys around the two edges and the refused node
+		}{
+			{"edges before a refused node", 1, 0},
+			{"keys after the split", 1, batch - 3},
+			{"keys until the last two slots of the last batch", 1 + (maxFeedReads-1)*batch - 2, 0},
+		} {
+			t.Run(form+"/"+test.name, func(t *testing.T) {
+				f := newFixture(t, false)
+				f.denied[setRef(f).Name] = true
+				request := build(f)
+				request.Limit, request.Runs = 1, false
+				read := tiedChangeFeed(f, test.before, test.after)
+				reads := 0
+				f.hub.reader = &liar{
+					Reader: f.reader,
+					changes: func(q graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
+						reads++
+						return read(q.Cursor, q.Limit)
+					},
+					populationChanges: func(q graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+						reads++
+						return read(q.Cursor, q.Limit)
+					},
+				}
+				for _, want := range []ChangeKind{ChangeRemoved, ChangeAdded} {
+					reads = 0
+					page, err := f.hub.Changes(f.ctx, f.principal, request)
+					require.NoError(t, err)
+					assert.LessOrEqual(t, reads, maxFeedReads+8, "one bounded search of a split batch")
+					assert.Empty(t, page.Nodes)
+					require.Len(t, page.Edges, 1)
+					assert.Equal(t, want, page.Edges[0].Kind)
+					assert.Equal(t, want == ChangeRemoved, page.Next != "")
+					request.Cursor = page.Next
+				}
+			})
+		}
+	}
+}
+
 func TestDenseKeysDoNotHideTheNextChange(t *testing.T) {
 	f := newFixture(t, false)
 	for _, name := range []string{"web-0", "web-1"} {
