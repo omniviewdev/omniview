@@ -9,6 +9,7 @@ import type { DataState } from './state';
 
 const host = vi.hoisted(() => ({
   emit: undefined as undefined | ((event: unknown) => void),
+  listening: new Set<string>(),
   sync: vi.fn<(viewId: string) => Promise<void>>(),
   refresh: vi.fn<(viewId: string) => Promise<void>>(),
   close: vi.fn<(opened: unknown) => Promise<void>>(),
@@ -18,10 +19,12 @@ const host = vi.hoisted(() => ({
 
 vi.mock('./client', () => ({ Open: host.open, Sync: host.sync, Refresh: host.refresh, Visible: host.visible, Close: vi.fn() }));
 vi.mock('./store', () => ({
-  listenToView: (_viewId: string, _cursor: string, listener: (event: unknown) => void) => {
+  listenToView: (viewId: string, _cursor: string, listener: (event: unknown) => void) => {
     host.emit = listener;
+    host.listening.add(viewId);
     return () => {
-      host.emit = undefined;
+      host.listening.delete(viewId);
+      if (host.emit === listener) host.emit = undefined;
     };
   },
   closeHostView: host.close,
@@ -57,6 +60,7 @@ beforeEach(() => {
   sequence = 0;
   hidden = false;
   host.emit = undefined;
+  host.listening.clear();
   host.sync.mockReset().mockResolvedValue(undefined);
   host.refresh.mockReset().mockResolvedValue(undefined);
   host.close.mockReset().mockResolvedValue(undefined);
@@ -68,6 +72,7 @@ beforeEach(() => {
 afterEach(async () => {
   await Promise.all(opened.splice(0).map(async (view) => view.close()));
   Reflect.deleteProperty(document, 'hidden');
+  vi.useRealTimers();
 });
 
 describe('a graph view', () => {
@@ -150,14 +155,28 @@ describe('what the host withholds', () => {
     expect(view.getSnapshot().state.phase).toBe(state.phase);
   });
 
-  it('clears the first page and the deltas of a feed too, and starts again with what it is told next', async () => {
+  it('accepts a retained denial when the host dropped answer 1 and retired the view', async () => {
+    const view = await open('neighbourhood');
+    const late = host.emit;
+    told('status', 'g1', { state: DENIED, sequence: '2' });
+    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED });
+    expect(host.sync).toHaveBeenCalledTimes(1);
+    expect(host.listening.has('v1')).toBe(false);
+    late?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '1', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [1] } }, state: READY });
+    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED });
+  });
+
+  it('clears the first page and deltas across a gap and starts again only on an explicit refresh', async () => {
     const view = await open('changes');
     told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
     told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
-    told('status', 'g1', { state: DENIED });
-    expect(view.getSnapshot().data).toBeUndefined();
+    told('status', 'g1', { state: DENIED, sequence: '5' });
+    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED });
+    expect(host.sync).toHaveBeenCalledTimes(1);
 
-    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [{ at: '2' }] } }, state: READY });
+    host.open.mockResolvedValueOnce({ viewId: 'v2', pullCursor: 'c2' });
+    await view.refresh();
+    told('answer', 'g2', { viewId: 'v2', sequence: '1', graph: { read: 'changes', answer: { changes: [{ at: '2' }] } }, state: READY });
     expect(view.getSnapshot().data).toEqual({ first: { changes: [{ at: '2' }] }, deltas: [] });
   });
 });
@@ -181,6 +200,35 @@ describe('a view that failed', () => {
     expect(host.open).toHaveBeenCalledTimes(2);
     expect(host.close).toHaveBeenCalledTimes(1);
     expect(view.getSnapshot().state.phase).toBe('loading');
+  });
+
+  it('releases a failed replacement and its listener before retrying the open', async () => {
+    vi.useFakeTimers();
+    const view = await open('changes');
+    const failed = { viewId: 'v2', pullCursor: 'c2' };
+    const next = { viewId: 'v3', pullCursor: 'c3' };
+    host.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    host.open.mockResolvedValueOnce(failed).mockResolvedValueOnce(next);
+    host.sync.mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'Sync failed.' });
+    const { promise: closing, resolve: release } = Promise.withResolvers<void>();
+    host.close.mockResolvedValueOnce(undefined).mockReturnValueOnce(closing);
+
+    const recovering = view.refresh();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(host.listening.size).toBe(0);
+    expect(host.close).toHaveBeenLastCalledWith(failed);
+    expect(host.open).toHaveBeenCalledTimes(2);
+
+    release();
+    await vi.runAllTimersAsync();
+    await recovering;
+    expect([...host.listening]).toEqual(['v3']);
+    told('answer', 'g3', { viewId: 'v3', graph: { read: 'changes', answer: { nodes: [3] } }, state: READY });
+    expect(view.getSnapshot().data).toEqual({ first: { nodes: [3] }, deltas: [] });
+    await view.close();
+    expect(host.close).toHaveBeenLastCalledWith(next);
+    expect(host.close).toHaveBeenCalledTimes(3);
+    expect(host.listening.size).toBe(0);
   });
 
   it('is opened again by a refresh when the host no longer holds the view, and a refresh of a view that it holds reads it again', async () => {

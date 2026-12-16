@@ -306,22 +306,3 @@ func TestLinkedConnectionsAreTheOnesTheLinksOfAnAnswerReach(t *testing.T) {
 	}, linked, "the nearest first, then by name; the root's own connection, a stub and an edge that no key made reach none")
 	assert.Empty(t, linkedConnections(graphquery.Neighbourhood{Nodes: answer.Nodes, Edges: answer.Edges[6:]}, root), "an edge that a resource declared joins nothing across connections")
 }
-
-// The changes of a window reach the connections of the ends of the edges that keys made, by the same rule: each once, never the root's own, the nearest first.
-func TestChangedConnectionsAreTheOnesTheLinksAmongTheChangesReach(t *testing.T) {
-	resource := func(plugin, connection string) graphquery.Resource {
-		var r graphquery.Resource
-		r.PluginID, r.Route.Connection = plugin, connection
-		return r
-	}
-	answer := graphquery.Changes{
-		Edges: []graphquery.EdgeChange{
-			{Source: resource("acme", "c1"), Target: resource("b", "far"), Origin: graphquery.OriginKeys, Depth: 2},
-			{Source: resource("a", "near"), Target: resource("acme", "c1"), Origin: graphquery.OriginKeys, Depth: -1},
-			{Source: resource("acme", "c1"), Target: resource("c", "never"), Origin: graphquery.OriginStored, Depth: 1},
-			{Source: resource("acme", "c1"), Target: resource("b", "far"), Origin: graphquery.OriginKeys, Depth: 1},
-		},
-	}
-	root := graphquery.Target{PluginID: "acme", Route: resourcev2.AccessRoute{Connection: "c1"}}
-	assert.Equal(t, []graphquery.WatchConnection{{PluginID: "a", Connection: "near"}, {PluginID: "b", Connection: "far"}}, changedConnections(answer, root))
-}

@@ -133,7 +133,7 @@ function tellViews(events: readonly ViewDataEvent[]) {
 
 /** Whether a pull has told the view this event already: a batch that the host sends again after a lost reply is not told twice. Sequences count up within a generation. */
 function toldBefore(seat: ViewSeat, event: ViewDataEvent): boolean {
-  if (event.kind === 'schema' && event.state?.phase === 'denied') return false;
+  if (event.state?.phase === 'denied' && (event.kind === 'schema' || (event.kind === 'status' && event.state.source.owner === 'graph'))) return false;
   const { viewGeneration, sequence } = event;
   // A sequence that is not a count is the view's to judge.
   if (!/^[1-9][0-9]*$/.test(sequence)) return false;

@@ -44,6 +44,8 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   let unsubscribe: (() => void) | undefined;
   let closed = false;
   let failed = false;
+  let denied = false;
+  let closing: Promise<void> | undefined;
   /** The view waits for the first event of a generation. */
   let awaiting = true;
   let generation: string | undefined;
@@ -70,9 +72,18 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   }
 
   function fail() {
-    if (closed || failed) return;
+    if (closed || failed || denied) return;
     failed = true;
     publish();
+  }
+
+  function stopView(): Promise<void> {
+    if (unsubscribe) {
+      unsubscribe();
+      unsubscribe = undefined;
+      closing = closeHostView(opened);
+    }
+    return closing ?? Promise.resolve();
   }
 
   /** Tells the host whether the panel is shown. The host reads nothing for a window that is hidden, and reads once for all that came when it is shown. */
@@ -80,7 +91,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     const visible = typeof document === 'undefined' || !document.hidden;
     void ViewData.Visible(view.viewId, visible).catch(() => {});
   }
-  const visibilityChanged = () => { tellVisibility(opened); };
+  const visibilityChanged = () => { if (unsubscribe) tellVisibility(opened); };
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibilityChanged);
 
   function resync() {
@@ -96,14 +107,26 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     publish();
     const asked = opened;
     void ViewData.Sync(asked.viewId).catch((error: unknown) => {
-      if (closed || asked !== opened) return;
+      if (closed || denied || asked !== opened || !unsubscribe) return;
       if (parseAppError(error).code === 'NOT_FOUND') void reopen();
       else fail();
     });
   }
 
   function accept(event: ViewDataEvent) {
-    if (closed || failed || event.viewId !== opened.viewId) return;
+    if (closed || denied || event.viewId !== opened.viewId) return;
+    // The host retired this view and dropped the answers ahead of its denial, possibly including sequence 1.
+    if (event.kind === 'status' && event.state?.phase === 'denied') {
+      denied = true;
+      awaiting = failed = false;
+      hostState = event.state;
+      first = undefined;
+      deltas = [];
+      void stopView();
+      publish();
+      return;
+    }
+    if (failed) return;
     if (event.kind === 'reset') {
       awaiting = true;
       publish();
@@ -157,33 +180,38 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   }
 
   async function reopen(): Promise<void> {
-    if (closed) return;
+    if (closed || denied) return;
     recovery ??= (async () => {
-      unsubscribe?.();
-      unsubscribe = undefined;
-      void closeHostView(opened);
+      const stopped = stopView();
       failed = false;
       awaiting = true;
       resyncs = [];
       publish();
-      for (let attempt = 0; !closed; attempt++) {
+      await stopped;
+      for (let attempt = 0; !closed && !denied; attempt++) {
         try {
           const replacement = await ViewData.Open(request);
           if (closed) {
             void closeHostView(replacement);
             return;
           }
+          generation = undefined;
           listen(replacement);
           await ViewData.Sync(replacement.viewId);
           return;
         } catch (error) {
+          if (closed || denied) return;
+          // Release this listener and its window slot before attempting another open, even on the last failure.
+          await stopView();
           const delay = REOPEN_DELAYS[attempt];
           const code = parseAppError(error).code;
-          if (closed) return;
+          if (closed || denied) return;
           if (delay === undefined || (code !== 'RESOURCE_LIMIT' && code !== 'UNAVAILABLE' && code !== 'NOT_FOUND')) {
             fail();
             return;
           }
+          awaiting = true;
+          publish();
           await new Promise<void>((resolve) => { setTimeout(resolve, delay); });
         }
       }
@@ -201,11 +229,10 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     await ViewData.Sync(opened.viewId);
   } catch (error) {
     if (parseAppError(error).code === 'NOT_FOUND') await reopen();
-    else {
+    else if (!denied) {
       closed = true;
       stopListening();
-      unsubscribe?.();
-      void closeHostView(opened);
+      void stopView();
       throw error;
     }
   }
@@ -213,23 +240,24 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getSnapshot: () => snapshot,
     async refresh() {
+      denied = false;
       if (failed || recovery || !unsubscribe) return reopen();
+      const asked = opened;
       try {
-        await ViewData.Refresh(opened.viewId);
+        await ViewData.Refresh(asked.viewId);
       } catch (error) {
-        if (closed || recovery) return recovery;
+        if (closed || denied || recovery || asked !== opened) return recovery;
         if (parseAppError(error).code === 'NOT_FOUND') return reopen();
         throw error;
       }
     },
     close() {
-      if (closed && !unsubscribe) return Promise.resolve();
-      closed = true;
-      stopListening();
-      unsubscribe?.();
-      unsubscribe = undefined;
-      listeners.clear();
-      return closeHostView(opened);
+      if (!closed) {
+        closed = true;
+        stopListening();
+        listeners.clear();
+      }
+      return stopView();
     },
   };
 }

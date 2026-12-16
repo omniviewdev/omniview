@@ -85,9 +85,16 @@ func (m graphMarks) merged(o graphMarks) graphMarks {
 	return merged
 }
 
+// graphAdmission is immutable. Events from different views of the same picture share one decision at hand-off, even on a page retry.
+type graphAdmission struct {
+	up  *graphUpstream
+	far graphDisclosures
+}
+
 // graphPicture is what an upstream knows of its read, which every view tells its reader from: the answer, and for a feed the deltas since its first page; and the state. A view keeps
 // what it has told of it, and tells what is new, so that it holds no queue of its own to fill, and a reader that joins late is told what the others are.
 type graphPicture struct {
+	admission *graphAdmission
 	// answer is the canonical JSON of the last answer as a window is told it: for a feed, its first page. It is nil until the hub has answered, and again when the hub refuses the reader.
 	answer json.RawMessage
 	// identity is the digest of the answer as it is compared with the next (see graphAnswer.identity).
@@ -123,6 +130,7 @@ type graphUpstream struct {
 	binding viewdata.GraphBinding
 	verb    graphVerb
 	read    graphRead
+	targets []graphquery.Target
 	feed    bool
 	fixed   bool
 	detail  graphquery.Detail
@@ -164,11 +172,12 @@ func newGraphUpstream(
 ) *graphUpstream {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(reader))
 	u := &graphUpstream{
-		arm: arm, owner: owner, key: key, binding: b, verb: verb, read: read, feed: read.feed(), fixed: read.fixed(), detail: detail, ctx: ctx, cancel: cancel,
+		arm: arm, owner: owner, key: key, binding: b, verb: verb, read: read, targets: read.targets(), feed: read.feed(), fixed: read.fixed(), detail: detail, ctx: ctx, cancel: cancel,
 		mu: sync.Mutex{}, views: make(map[string]*graphView), shown: 0, closed: false, reading: false, owed: false, needFirst: false, unwatched: false, current: read,
 		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "",
 		deltaBytes: 0, pic: emptyPicture(),
 	}
+	u.pic.admission = &graphAdmission{up: u, far: nil}
 	u.pic.state = viewdata.StateOfGraph(key, u.observationLocked())
 	u.pic.stateVersion = 1
 	return u
@@ -184,8 +193,10 @@ func emptyPicture() graphPicture {
 func (u *graphUpstream) attach(v *graphView) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	paused := u.pausedLocked()
 	u.views[v.id] = v
 	u.shown++
+	u.visibilityLocked(paused)
 }
 
 // detach takes a reader out, and says that the upstream has none left. The arm's lock is held.
@@ -193,10 +204,12 @@ func (u *graphUpstream) detach(v *graphView) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if _, held := u.views[v.id]; held {
+		paused := u.pausedLocked()
 		delete(u.views, v.id)
 		if v.isVisible() {
 			u.shown--
 		}
+		u.visibilityLocked(paused)
 	}
 	return len(u.views) == 0
 }
@@ -208,21 +221,28 @@ func (u *graphUpstream) pausedLocked() bool { return len(u.views) > 0 && u.shown
 // is shown.
 func (u *graphUpstream) setVisible(v *graphView, visible bool) {
 	u.mu.Lock()
+	defer u.mu.Unlock()
 	if _, held := u.views[v.id]; !held || !v.markVisible(visible) {
-		u.mu.Unlock()
 		return
 	}
+	paused := u.pausedLocked()
 	if visible {
 		u.shown++
 	} else {
 		u.shown--
 	}
+	u.visibilityLocked(paused)
+}
+
+// Attaching or detaching the only visible view has the same effect as showing or hiding its panel.
+func (u *graphUpstream) visibilityLocked(wasPaused bool) {
+	if len(u.views) == 0 || wasPaused == u.pausedLocked() {
+		return
+	}
 	u.setStateLocked(false)
-	views := u.viewListLocked()
 	u.startLocked()
-	u.mu.Unlock()
-	for _, other := range views {
-		other.signal()
+	for _, v := range u.views {
+		v.signal()
 	}
 }
 
@@ -236,17 +256,16 @@ func (u *graphUpstream) anyView() *graphView {
 	return nil
 }
 
-// AdmitDelivery is the host's answer to the delivery, at hand-off, for the window that is to be told the picture: the same principal as the reader's open, asked of the boundary alone, as the
-// source sessions ask it. A reader that the host refuses is retired, with the others of its window.
-func (u *graphUpstream) AdmitDelivery(owner string) bool {
-	v := u.anyView()
-	if owner != u.owner || v == nil {
+// AdmitDelivery checks the roots and every connection the queued picture disclosed, not those of a newer watch or answer.
+func (g *graphAdmission) AdmitDelivery(owner string) bool {
+	v := g.up.anyView()
+	if owner != g.up.owner || v == nil {
 		return false
 	}
-	if u.arm.admits(v) {
+	if g.admits(v) {
 		return true
 	}
-	u.refuseViews()
+	g.up.refuseViews()
 	return false
 }
 
@@ -364,7 +383,11 @@ func (u *graphUpstream) readAnswer(first bool) {
 	encoded, err := u.readHub()
 	u.record(encoded, err, first)
 	if err == nil {
-		u.followLinks(encoded.answer.linked)
+		if changes, ok := u.read.(changesRead); ok {
+			u.followChanges(changes)
+		} else {
+			u.followLinks(encoded.answer.linked)
+		}
 	}
 }
 
@@ -451,6 +474,31 @@ func (u *graphUpstream) release(w graphWatch) {
 	}
 }
 
+// A changes page says nothing of a link that predates its window. Ask for the current walk as the same window, in its own read slot, only when there is a watch to extend.
+func (u *graphUpstream) followChanges(read changesRead) {
+	if !followsLinks(read.request.Links) || read.request.Up == 0 && read.request.Down == 0 {
+		return
+	}
+	u.mu.Lock()
+	followed := !u.closed && u.watch.token != ""
+	u.mu.Unlock()
+	if !followed {
+		return
+	}
+	q := u.arm.queries
+	var linked []graphquery.WatchConnection
+	err := q.serve(u.ctx, graphquery.OperationNeighbourhood, read.request.Target, nil, q.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error {
+		var err error
+		linked, err = read.currentLinks(ctx, q)
+		return err
+	})
+	if err != nil {
+		u.fail(err)
+		return
+	}
+	u.followLinks(linked)
+}
+
 // followLinks names, in the watch, the connections that the links of the last answer reach: a link opens or closes when keys change at either end, and the hub tells a watch only of the
 // connections it names. A set that is another takes the watch again, new before old, so that nothing is missed meanwhile; what changed in a connection that is gained is not known, so a
 // read is due once the watch is taken (a feed is read again from its first page, which tells what it holds again only if it differs). A watch that the hub refuses stays as it was, and is
@@ -531,7 +579,7 @@ func (u *graphUpstream) readHub() (graphEncoded, error) {
 // than the hub tells the window now.
 func (u *graphUpstream) readOnce(read graphRead) (graphAnswer, error) {
 	q := u.arm.queries
-	targets := read.targets()
+	targets := u.targets
 	var to *graphquery.Target
 	if len(targets) > 1 {
 		to = &targets[1]
@@ -571,6 +619,7 @@ func encodeGraphAnswer(answer graphAnswer) (graphEncoded, error) {
 // hub no longer knows, a delta that is too large for a window and a feed that holds more than an upstream keeps for a late reader make the first page due again.
 func (u *graphUpstream) readDeltas() {
 	q := u.arm.queries
+	topologyChanged := false
 	for {
 		u.mu.Lock()
 		token, cursor := u.watch.token, u.watch.cursor
@@ -605,7 +654,11 @@ func (u *graphUpstream) readDeltas() {
 		for _, v := range views {
 			v.signal()
 		}
+		topologyChanged = topologyChanged || len(delta.Keys) != 0 || len(delta.Edges) != 0
 		if !more {
+			if changes, ok := u.read.(changesRead); ok && topologyChanged && delta.Reset == nil {
+				u.followChanges(changes)
+			}
 			return
 		}
 	}
@@ -637,6 +690,7 @@ func (u *graphUpstream) keep(delta graphquery.Delta, raw json.RawMessage) (bool,
 		u.setStateLocked(false)
 		return delta.More, u.viewListLocked()
 	}
+	u.discloseDeltaLocked(&delta)
 	u.pic.deltas = append(u.pic.deltas, raw)
 	u.deltaBytes += len(raw)
 	if len(u.pic.deltas) > maxGraphDeltas || u.deltaBytes > maxGraphDeltaBytes {
@@ -645,6 +699,27 @@ func (u *graphUpstream) keep(delta graphquery.Delta, raw json.RawMessage) (bool,
 	}
 	u.setStateLocked(false)
 	return delta.More, u.viewListLocked()
+}
+
+// discloseDeltaLocked extends the first page's disclosure set without changing the one pinned to any queued event.
+func (u *graphUpstream) discloseDeltaLocked(delta *graphquery.Delta) {
+	root := u.targets[0]
+	var far graphDisclosures
+	far.changes(root, delta.Nodes, delta.Edges)
+	for i := range delta.Keys {
+		far.resource(root, delta.Keys[i].Resource)
+	}
+	for i := range delta.Runs {
+		far.run(root, delta.Runs[i].Links)
+	}
+	far.coverage(root, delta.Coverage)
+	for key := range far {
+		if _, held := u.pic.admission.far[key]; !held {
+			maps.Copy(far, u.pic.admission.far)
+			u.pic.admission = &graphAdmission{up: u, far: far}
+			return
+		}
+	}
 }
 
 func (u *graphUpstream) viewListLocked() []*graphView { return slices.Collect(maps.Values(u.views)) }
@@ -683,6 +758,9 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 		default:
 			u.first = marks
 		}
+	}
+	if changed && !maps.Equal(u.pic.admission.far, encoded.answer.far) {
+		u.pic.admission = &graphAdmission{up: u, far: encoded.answer.far}
 	}
 	u.setStateLocked(changed)
 	views := u.viewListLocked()
@@ -742,6 +820,9 @@ func (u *graphUpstream) withdrawLocked() {
 		return
 	}
 	u.pic.answer, u.pic.identity, u.pic.deltas, u.deltaBytes = nil, [sha256.Size]byte{}, nil, 0
+	if len(u.pic.admission.far) != 0 {
+		u.pic.admission = &graphAdmission{up: u, far: nil}
+	}
 	u.pic.answerVersion++
 	u.pic.epoch++
 	u.answered, u.unavailable = false, false
@@ -755,13 +836,6 @@ func (u *graphUpstream) withdrawLocked() {
 func sameGraphState(a, b viewdata.DataState) bool {
 	a.AsOf = b.AsOf
 	return reflect.DeepEqual(a, b)
-}
-
-// picture is a copy of what the upstream knows now.
-func (u *graphUpstream) picture() graphPicture {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return u.pic
 }
 
 // close ends the upstream: its watch is let go of, its nudges are no longer routed to it, and what it has in flight ends. The arm has taken it out, so no reader is left.

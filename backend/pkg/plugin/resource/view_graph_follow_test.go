@@ -65,6 +65,128 @@ func TestAReadOfAFixedInstantIsReadOnceAndFollowedByNothing(t *testing.T) {
 	})
 }
 
+func TestGraphViewFixedAnswerRechecksTheFarConnectionOnLateSync(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		rig.linkPods()
+		reader := rig.reader(11)
+		binding := rig.podNeighbourhood("busy", "", string(rig.history.Clock()))
+		first := rig.open(reader, binding)
+		require.Contains(t, viewAnswerOf(t, firstTold(reader, first)), "pod-quiet")
+		require.Empty(t, rig.upstreamOf(reader).token(), "no watch can invalidate the held answer")
+
+		rig.mu.Lock()
+		rig.refusedConnection = "quiet"
+		rig.mu.Unlock()
+		late, err := rig.openOnly(reader, binding)
+		require.NoError(t, err, "the reader may still open the root")
+		require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(rig.arm.Sync(reader.ctx, late.ViewID)))
+		synctest.Wait()
+		told := reader.window.told(late.ViewID)
+		require.Equal(t, []string{viewdata.KindStatus}, kindsOf(told))
+		assert.Equal(t, viewdata.PhaseDenied, told[0].State.Phase)
+		assert.Nil(t, told[0].Graph)
+	})
+}
+
+// Stop the worker at the delivery budget lookup. A withdrawal during this call must precede both the picture and its revision.
+type graphBudgetGate struct {
+	*viewdata.Delivery
+	entered chan struct{}
+	resume  chan struct{}
+	once    sync.Once
+}
+
+func (g *graphBudgetGate) Degraded(owner string) bool {
+	g.once.Do(func() {
+		close(g.entered)
+		<-g.resume
+	})
+	return g.Delivery.Degraded(owner)
+}
+
+func TestGraphViewRechecksTheFarConnectionAtHandOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		rig.linkPods()
+		reader := rig.reader(11)
+		gate := &graphBudgetGate{Delivery: rig.delivery, entered: make(chan struct{}), resume: make(chan struct{})}
+		rig.arm.delivery = gate
+		opened, err := rig.openOnly(reader, rig.podNeighbourhood("busy", "", string(rig.history.Clock())))
+		require.NoError(t, err)
+		synctest.Wait()
+		require.Contains(t, string(rig.upstreamOf(reader).picture().answer), "pod-quiet")
+		require.NoError(t, rig.arm.Sync(reader.ctx, opened.ViewID))
+		<-gate.entered // Sync and the worker admitted the reader. Only delivery can stop this answer now.
+		rig.mu.Lock()
+		rig.refusedConnection = "quiet"
+		rig.mu.Unlock()
+		close(gate.resume)
+		synctest.Wait()
+
+		told := reader.window.told(opened.ViewID)
+		require.Equal(t, []string{viewdata.KindStatus}, kindsOf(told))
+		assert.Equal(t, "2", told[0].Sequence)
+		assert.Equal(t, viewdata.PhaseDenied, told[0].State.Phase)
+		assert.Nil(t, told[0].Graph)
+		assert.Zero(t, rig.slotsHeld(reader.owner))
+	})
+}
+
+func TestGraphViewNeverStampsAWithdrawnAnswerWithANewRevision(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		gate := &graphBudgetGate{Delivery: rig.delivery, entered: make(chan struct{}), resume: make(chan struct{})}
+		rig.arm.delivery = gate
+		opened, err := rig.openOnly(reader, rig.podNeighbourhood("busy", "uid-busy", ""))
+		require.NoError(t, err)
+		synctest.Wait()
+		require.NotNil(t, rig.upstreamOf(reader).picture().answer)
+
+		require.NoError(t, rig.arm.Sync(reader.ctx, opened.ViewID))
+		<-gate.entered
+		rig.replacePod("busy", rig.busy, "pod-busy", "uid-busy-2")
+		rig.settle()
+		assert.Nil(t, rig.upstreamOf(reader).picture().answer)
+		close(gate.resume)
+		synctest.Wait()
+
+		told := reader.window.told(opened.ViewID)
+		require.Equal(t, []string{viewdata.KindStatus}, kindsOf(told))
+		assert.Equal(t, viewdata.PhaseNotFound, told[0].State.Phase)
+		assert.Nil(t, told[0].Graph)
+	})
+}
+
+func TestGraphViewChangesFollowALinkOlderThanTheWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		rig.linkPods()
+		reader := rig.reader(11)
+		binding := graphBindingText("changes", map[string]any{
+			"target": rig.podTarget("busy"), "from": rig.history.Clock(), "up": 1, "down": 1, "relationships": []string{"uses"},
+		})
+		opened := rig.open(reader, binding)
+		first := firstTold(reader, opened)
+		require.NotContains(t, viewAnswerOf(t, first), "pod-quiet", "the link did not change in this window")
+
+		rig.tick()
+		rig.updateLinkedPod("quiet", "new")
+		rig.settle()
+		told := reader.window.told(opened.ViewID)
+		require.Equal(t, []string{viewdata.KindAnswer, viewdata.KindDelta}, kindsOf(told))
+		assert.Contains(t, string(told[1].Graph.Delta), "pod-quiet", "only the far end changed")
+
+		rig.mu.Lock()
+		rig.refusedConnection = "quiet"
+		rig.mu.Unlock()
+		require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(rig.arm.Sync(reader.ctx, opened.ViewID)))
+		synctest.Wait()
+		assert.Equal(t, viewdata.PhaseDenied, lastTold(reader, opened).State.Phase, "the delta also discloses the far end")
+	})
+}
+
 // The changes of a window that has an end are read once as its first page, and no delta after the end is told: a feed of a fixed window has no watch.
 func TestAFeedOfAFixedWindowIsToldItsFirstPageAndNoDeltaAfterIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -232,6 +354,34 @@ func TestAHiddenWindowReadsNothingAndReadsOnceWhenAPanelIsShown(t *testing.T) {
 		told := reader.window.told(opened.ViewID)
 		assert.Contains(t, viewAnswerOf(t, told[len(told)-1]), "pod-busy-2", "what changed while it was hidden is told")
 		assert.Equal(t, viewdata.FreshnessLive, lastTold(reader, opened).State.Freshness)
+	})
+}
+
+func TestGraphViewAttachingAndDetachingTheOnlyVisibleReader(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		binding := rig.findPods("busy")
+		hidden := rig.open(reader, binding)
+		require.NoError(t, rig.arm.Visible(reader.ctx, hidden.ViewID, false))
+		rig.addPod("busy", rig.busy, "while-hidden")
+		rig.settle()
+		require.Equal(t, 1, rig.reads(graphquery.OperationFind))
+
+		shown := rig.open(reader, binding)
+		require.Equal(t, 2, rig.reads(graphquery.OperationFind), "attaching the visible reader starts the owed read")
+		assert.Contains(t, viewAnswerOf(t, lastTold(reader, shown)), "while-hidden")
+		assert.Equal(t, viewdata.FreshnessLive, lastTold(reader, hidden).State.Freshness)
+
+		require.NoError(t, rig.arm.Close(reader.ctx, shown.ViewID))
+		synctest.Wait()
+		assert.Equal(t, viewdata.FreshnessPaused, lastTold(reader, hidden).State.Freshness)
+		rig.addPod("busy", rig.busy, "after-close")
+		rig.settle()
+		assert.Equal(t, 2, rig.reads(graphquery.OperationFind), "the hidden reader alone owes a read but does not start it")
+		require.NoError(t, rig.arm.Visible(reader.ctx, hidden.ViewID, true))
+		synctest.Wait()
+		assert.Contains(t, viewAnswerOf(t, lastTold(reader, hidden)), "after-close")
 	})
 }
 

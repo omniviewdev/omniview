@@ -35,7 +35,7 @@ import (
 // nudges when one is shown.
 //
 // THE READERS. Each is admitted with its own principal when it opens its view (the boundary, and the catalog and authority of its routes), when it asks for a sync or a refresh, whenever
-// its window is to be told and at hand-off in the delivery (the boundary alone, as the source sessions ask it; the upstream is the view's Admitter). A reader whose access lapses is
+// its window is to be told and at hand-off in the delivery (the roots and the connections disclosed by the picture, without asking a plugin). A reader whose access lapses is
 // retired, with the other views of its window, and told that it was denied: the denial is a status that carries no data, and it outlives the view. What the upstream held for it is taken
 // back first, so that no view tells it and none that opens later is given it. A view belongs to the window that opened it and to no other: a foreign id answers as an absent one does.
 //
@@ -46,7 +46,7 @@ import (
 //	view.mu         one view: what it has told its reader
 type GraphViewArm struct {
 	queries  *GraphQueryService
-	delivery *viewdata.Delivery
+	delivery graphViewDelivery
 	// taps routes the hub's nudges of an owner that has no window to the upstream that holds its watch. It is nil for a host that records no graph history.
 	taps graphNudgeTaps
 	now  func() time.Time
@@ -57,6 +57,17 @@ type GraphViewArm struct {
 }
 
 var _ viewdata.Arm = (*GraphViewArm)(nil)
+
+// graphViewDelivery is the shared window delivery as used by the graph arm.
+type graphViewDelivery interface {
+	TakeView(owner string) error
+	ReleaseView(owner string)
+	Retired(owner string) bool
+	Retire(owner string)
+	Degraded(owner string) bool
+	Add(viewdata.Item)
+	Cancel(viewdata.View)
+}
 
 // graphUpstreamKey names an upstream: the window that reads it, and the binding and detail it reads.
 type graphUpstreamKey struct {
@@ -201,12 +212,27 @@ func (a *GraphViewArm) attach(
 	return opened, nil
 }
 
-// admits asks the host whether the reader of the view may still be told what the view reads: the boundary, for each target of the request, by the reader's own principal, and nothing
-// else, as the source sessions ask it whenever a window is to be told. The catalog and the authority of its routes were checked when the view opened and are checked by each read of the
-// hub: a route whose authority changed fails the read and the reader asks again, and is no reader that the host refused. It holds no lock.
-func (a *GraphViewArm) admits(v *graphView) bool {
-	for _, target := range v.up.read.targets() {
-		if _, err := a.queries.boundary.Admit(v.ctx, viewdata.OperationOpen, graphBoundaryTarget(target)); err != nil {
+// admitted checks the picture held now. Delivery checks the immutable admission pinned to the event instead: a replacement may already have dropped a connection the event discloses.
+func (v *graphView) admitted() bool {
+	v.up.mu.Lock()
+	admission := v.up.pic.admission
+	v.up.mu.Unlock()
+	return admission.admits(v)
+}
+
+// Recheck the reader's own boundary and connection permissions, not the catalog or route authority. Those are checked by the next hub read.
+func (g *graphAdmission) admits(v *graphView) bool {
+	for _, target := range g.up.targets {
+		if !v.opener.PermitsTarget(v.ctx, graphBoundaryTarget(target)) {
+			return false
+		}
+	}
+	for key := range g.far {
+		if !g.up.arm.queries.policy.Permits(v.opener.Principal(), key) || !v.opener.PermitsConnection(v.ctx, key.Plugin, key.Connection) {
+			return false
+		}
+		target := invocation.Target{Provider: key.Plugin, Connection: key.Connection, ResourceType: "", Object: "", Action: "", Scope: nil}
+		if _, err := g.up.arm.queries.boundary.Admit(v.ctx, g.up.verb.operation, target); err != nil {
 			return false
 		}
 	}
@@ -231,7 +257,7 @@ func (a *GraphViewArm) Sync(ctx context.Context, id string) error {
 		return graphViewNotFound()
 	}
 	// The reader may sync a view that it may no longer open: the host is asked, and a reader it refuses is retired.
-	if !a.admits(v) {
+	if !v.admitted() {
 		a.retire(v)
 		return graphViewNotFound()
 	}
@@ -246,7 +272,7 @@ func (a *GraphViewArm) Refresh(ctx context.Context, id string) error {
 	if v == nil {
 		return graphViewNotFound()
 	}
-	if !a.admits(v) {
+	if !v.admitted() {
 		a.retire(v)
 		return graphViewNotFound()
 	}

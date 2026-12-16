@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -72,6 +73,8 @@ type graphAnswer struct {
 	observed viewdata.GraphObservation
 	// linked are the connections that the links of the answer reach, which the watch of the read names too.
 	linked []graphquery.WatchConnection
+	// far is independent of the watch limit. A fixed or unwatched answer still discloses every connection it names.
+	far graphDisclosures
 }
 
 // graphVerbOf is the row of the verb, and false for a verb that the arm does not serve.
@@ -215,6 +218,51 @@ func watchConnections(plugin, connection string, types []string, extra []graphqu
 	return request
 }
 
+// graphDisclosures holds the connections named beyond the root. A page may name a far node or run even when the edge joining it did not change.
+type graphDisclosures map[access.Key]struct{}
+
+func (d *graphDisclosures) note(root graphquery.Target, plugin, connection string) {
+	if plugin == "" || connection == "" || plugin == root.PluginID && connection == root.Route.Connection {
+		return
+	}
+	if *d == nil {
+		*d = make(graphDisclosures)
+	}
+	(*d)[access.Key{Plugin: plugin, Connection: connection}] = struct{}{}
+}
+
+func (d *graphDisclosures) resource(root graphquery.Target, resource graphquery.Resource) {
+	d.note(root, resource.PluginID, resource.Route.Connection)
+}
+
+func (d *graphDisclosures) changes(root graphquery.Target, nodes []graphquery.NodeChange, edges []graphquery.EdgeChange) {
+	for i := range nodes {
+		d.resource(root, nodes[i].Resource)
+	}
+	for i := range edges {
+		d.resource(root, edges[i].Source)
+		d.resource(root, edges[i].Target)
+	}
+}
+
+func (d *graphDisclosures) run(root graphquery.Target, links []graphquery.RunLink) {
+	for i := range links {
+		d.resource(root, links[i].Resource)
+	}
+}
+
+func (d *graphDisclosures) coverage(root graphquery.Target, coverage graphquery.Coverage) {
+	for _, entry := range coverage.Indexing {
+		d.note(root, entry.Plugin, entry.Connection)
+	}
+	for _, entry := range coverage.KeysLeft {
+		d.note(root, entry.Plugin, entry.Connection)
+	}
+	for _, entry := range coverage.Left {
+		d.note(root, entry.Plugin, entry.Connection)
+	}
+}
+
 // graphReach names a connection by its plugin and its name.
 type graphReach struct{ plugin, connection string }
 
@@ -277,20 +325,6 @@ func linkedConnections(result graphquery.Neighbourhood, root graphquery.Target) 
 	return reached.connections()
 }
 
-// changedConnections are the connections, other than the root's, that the links among the changes of a window reach: the ends of the edges that keys made.
-func changedConnections(result graphquery.Changes, root graphquery.Target) []graphquery.WatchConnection {
-	reached := make(graphReaches)
-	for i := range result.Edges {
-		edge := &result.Edges[i]
-		if edge.Origin != graphquery.OriginKeys {
-			continue
-		}
-		reached.note(root, edge.Source.PluginID, edge.Source.Route.Connection, edge.Depth)
-		reached.note(root, edge.Target.PluginID, edge.Target.Route.Connection, edge.Depth)
-	}
-	return reached.connections()
-}
-
 // followsLinks says that a read crosses the links that keys make, which a watch of a root follows when they are the strong ones. A request that names no mode follows the strong links.
 func followsLinks(mode graphquery.LinkMode) bool { return mode != graphquery.LinksOff }
 
@@ -341,6 +375,12 @@ func (r neighbourhoodRead) read(ctx context.Context, q *GraphQueryService, princ
 	answer := pagedAnswer(result, func(n *graphquery.Neighbourhood) *graphquery.Page { return &n.Page })
 	if followsLinks(r.request.Links) {
 		answer.linked = linkedConnections(result, r.request.Target)
+		for i := range result.Nodes {
+			if node := &result.Nodes[i]; node.Stub == nil {
+				answer.far.resource(r.request.Target, node.Resource)
+			}
+		}
+		answer.far.coverage(r.request.Target, result.Coverage)
 	}
 	return answer, nil
 }
@@ -555,9 +595,25 @@ func (r changesRead) read(ctx context.Context, q *GraphQueryService, principal i
 	}
 	answer := pagedAnswer(result, func(c *graphquery.Changes) *graphquery.Page { return &c.Page })
 	if followsLinks(r.request.Links) {
-		answer.linked = changedConnections(result, r.request.Target)
+		answer.far.changes(r.request.Target, result.Nodes, result.Edges)
+		for i := range result.Runs {
+			answer.far.run(r.request.Target, result.Runs[i].Links)
+		}
+		answer.far.coverage(r.request.Target, result.Coverage)
 	}
 	return answer, nil
+}
+
+// currentLinks follows the same directions, relationships and link mode as the feed, independently of its time window and page size.
+func (r changesRead) currentLinks(ctx context.Context, q *GraphQueryService) ([]graphquery.WatchConnection, error) {
+	request := graphquery.NeighbourhoodRequest{
+		Target: r.request.Target, At: "", Up: r.request.Up, Down: r.request.Down, Relationships: r.request.Relationships, MaxNodes: graphquery.MaxNeighbourhoodNodes, Links: r.request.Links,
+	}
+	result, err := q.hub.Neighbourhood(ctx, principalOf(ctx), request)
+	if err != nil {
+		return nil, err
+	}
+	return linkedConnections(result, request.Target), nil
 }
 
 type historyRead struct{ request graphquery.HistoryRequest }

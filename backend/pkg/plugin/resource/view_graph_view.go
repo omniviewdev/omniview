@@ -33,6 +33,7 @@ type graphView struct {
 	done     chan struct{}
 
 	mu           sync.Mutex
+	admission    *graphAdmission
 	closed       bool
 	unsubscribed bool
 	visible      bool
@@ -65,7 +66,7 @@ func newGraphView(ctx context.Context, arm *GraphViewArm, up *graphUpstream, ope
 	v := &graphView{
 		id: id, owner: opener.Principal().Owner(), arm: arm, up: up, opener: opener, ctx: ctx, cursors: viewdata.Cursors{Current: cursor, Next: ""},
 		detached: atomic.Bool{}, wake: make(chan struct{}, 1), done: make(chan struct{}),
-		mu: sync.Mutex{}, closed: false, unsubscribed: false, visible: true, synced: false, again: false, refused: false, begun: false, revision: 0, generation: "", sequence: 0,
+		mu: sync.Mutex{}, admission: nil, closed: false, unsubscribed: false, visible: true, synced: false, again: false, refused: false, begun: false, revision: 0, generation: "", sequence: 0,
 		seenAnswer: 0, seenEpoch: 0, seenDeltas: 0, seenState: 0, seenDegraded: false,
 	}
 	go v.run()
@@ -91,8 +92,12 @@ func (v *graphView) Standing() viewdata.Standing {
 // Detached says that the view was taken out of its upstream. It takes no lock.
 func (v *graphView) Detached() bool { return v.detached.Load() }
 
-// Admitter is the upstream the view reads: the host is asked about the recipient there.
-func (v *graphView) Admitter() viewdata.Admitter { return v.up }
+// Admitter is pinned by Add before the view's sole worker takes another item.
+func (v *graphView) Admitter() viewdata.Admitter {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.admission
+}
 
 // signal wakes the worker: the picture moved, or the view was asked to tell something again.
 func (v *graphView) signal() {
@@ -184,7 +189,10 @@ func (v *graphView) flush() {
 	v.mu.Lock()
 	refused, synced := v.refused, v.synced
 	v.mu.Unlock()
-	if synced && (refused || !v.arm.admits(v)) {
+	if !synced {
+		return
+	}
+	if refused || !v.admitted() {
 		v.arm.retire(v)
 		return
 	}
@@ -199,13 +207,17 @@ func (v *graphView) flush() {
 
 // next makes the event that the view owes its window now, and counts it as told. It answers nothing when the window holds all that the picture does.
 func (v *graphView) next() (viewdata.Item, bool) {
-	pic := v.up.picture()
 	degraded := v.arm.delivery.Degraded(v.owner)
+	// Withdrawal takes these locks in this order too. Never stamp an earlier picture with the revision after its withdrawal.
+	v.up.mu.Lock()
+	defer v.up.mu.Unlock()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.closed || !v.synced {
 		return noItem(), false
 	}
+	pic := &v.up.pic
+	v.admission = pic.admission
 	if v.again || v.begun && pic.epoch != v.seenEpoch {
 		v.again = false
 		if v.begun {

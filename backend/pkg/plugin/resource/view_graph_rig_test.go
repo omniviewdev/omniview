@@ -12,11 +12,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -113,6 +116,7 @@ type graphArmRig struct {
 	// gate, and calls counts the admissions that were not refused, by operation: each read of the hub is one. invalid is what the host says of the catalog and the authority of a route.
 	refused           map[string]bool
 	refusedOperations map[string]bool
+	refusedConnection string
 	holds             map[string]chan struct{}
 	calls             map[string]int
 	invalid           error
@@ -165,9 +169,9 @@ func newGraphArmRigOver(t testing.TB, host *hostWindowRealm) *graphArmRig {
 }
 
 // authorize is the host's boundary for the arm: the readers that the test refuses are refused, and what a read of the hub does waits at its gate.
-func (r *graphArmRig) authorize(principal invocation.Principal, operation string, _ invocation.Target) error {
+func (r *graphArmRig) authorize(principal invocation.Principal, operation string, target invocation.Target) error {
 	r.mu.Lock()
-	refused := r.refused[principal.Owner()] || r.refusedOperations[operation]
+	refused := r.refused[principal.Owner()] || r.refusedOperations[operation] || target.Connection != "" && target.Connection == r.refusedConnection
 	gate := r.holds[operation]
 	if !refused {
 		r.calls[operation]++
@@ -292,6 +296,12 @@ func (r *graphArmRig) upstreamOf(reader *graphReader) *graphUpstream {
 	return held[0]
 }
 
+func (u *graphUpstream) picture() graphPicture {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.pic
+}
+
 // token is the token of the watch that the upstream holds.
 func (u *graphUpstream) token() string {
 	u.mu.Lock()
@@ -329,6 +339,41 @@ func (r *graphArmRig) podTarget(connection string) graphquery.Target {
 	require.NotEmpty(r.t, found.Matches)
 	resource := found.Matches[0].Resource
 	return graphquery.Target{PluginID: resource.PluginID, Route: resource.Route, Reference: resource.Reference}
+}
+
+// linkPods joins the recorded pods of busy and quiet through a strong key. The index tells the hub which connections bear keys.
+func (r *graphArmRig) linkPods() {
+	r.t.Helper()
+	index := links.New(links.DefaultLimits())
+	r.t.Cleanup(index.Close)
+	r.ingest.SetLinks(index)
+	r.ingest.ruleSet.set(ingestConnectionKey{pluginID: "p1", connection: "busy"}, &keyContribution{
+		plugin: "p1", kinds: []keyKind{{name: link.KindAWSVPCID, cardinality: link.Exclusive, strength: link.Strong}},
+		references: []keyReference{{kind: link.KindAWSVPCID, relationship: "uses"}}, holders: nil,
+	})
+	require.NoError(r.t, r.history.SetKeyLinkRules(r.t.Context(), r.ingest.ruleSet.rules()))
+	for _, connection := range []string{"busy", "quiet"} {
+		source := graphextract.KeySource{Plugin: "p1", Connection: connection, Type: "pods", Session: 1, Polled: false}
+		index.Follow(source)
+		index.Begin(source, "")
+		index.End(source, "", true, time.Unix(1, 0))
+		r.updateLinkedPod(connection, "linked")
+	}
+}
+
+func (r *graphArmRig) updateLinkedPod(connection, revision string) {
+	r.t.Helper()
+	key := graphhistory.Key{Kind: link.KindAWSVPCID, Value: "vpc-1", Relationship: ""}
+	if connection == "busy" {
+		key.Relationship = "uses"
+	}
+	var pod graphhistory.Upsert
+	pod.Name, pod.Incarnation = "pod-"+connection, "uid-"+connection
+	pod.Keys, pod.Labels = []graphhistory.Key{key}, map[string]string{"revision": revision}
+	r.history.Advance(time.Minute)
+	population := graphhistory.Population{Environment: r.sink.named(connection), Type: "pods", Scope: ""}
+	require.NoError(r.t, r.history.Update(population, []graphhistory.Upsert{pod}, nil))
+	require.True(r.t, r.history.Drain(time.Minute))
 }
 
 // addPod gives the connection another pod, and waits until the history has taken it and told the hub.
