@@ -5,8 +5,9 @@ import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sayOf } from '../core/present';
 import type { GraphModel } from '../core/model';
-import { answerRows, CONNECTION, info, PLUGIN, settle, wireEdge, wireNode, world, type World } from '../testing';
+import { answerRows, CONNECTION, edge, info, neighbourhood, PLUGIN, settle, wireEdge, wireNode, world, type World } from '../testing';
 import { Answer } from './Answer';
+import { useResultLayout } from './Results';
 
 const first = wireNode('widgets', 'one');
 const second = wireNode('widgets', 'two');
@@ -17,10 +18,11 @@ const scalar = answerRows([['count', 'integer']], [[{ int: 1 }]]);
 
 function Current({ model }: { readonly model: GraphModel }) {
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot);
-  const { view } = state.query;
+  const { view, sent, resultId } = state.query;
+  const grid = useResultLayout(sent, resultId);
   return view.kind === 'ready' ? (
     <MenuHost>
-      <Answer model={model} state={state} answer={view} say={sayOf('utc', undefined, state.now)} layout={undefined} onLayoutChange={vi.fn()} empty={null} />
+      <Answer model={model} state={state} answer={view} say={sayOf('utc', undefined, state.now)} grid={grid} empty={null} />
     </MenuHost>
   ) : null;
 }
@@ -105,7 +107,16 @@ describe('the views of one statement answer', () => {
   it('uses the paired run for Graph from Plan and never resubmits that statement', async () => {
     const made = await open();
     await run(made, links);
-    await drawing();
+    const before = await drawing();
+    fireEvent.keyDown(before, { key: 'Enter' });
+    fireEvent.keyDown(before, { key: 'Enter' });
+    await act(async () => {
+      made.host.calls.neighbourhood[0].resolve(neighbourhood([
+        { resource: first.resource, unresolved: false, state: 'live', depth: 0 },
+        { resource: wireNode('widgets', 'three').resource, unresolved: false, state: 'live', depth: 1 },
+      ], [edge(0, 1)]));
+      await settle();
+    });
     choose('Plan');
     await act(async () => {
       made.host.calls.statement[1]?.resolve(answerRows([['operation', 'string']], [[{ string: 'Scan' }]]));
@@ -113,8 +124,15 @@ describe('the views of one statement answer', () => {
     });
     expect(option('Plan')).toBeChecked();
     choose('Graph');
-    expect((await drawing()).querySelectorAll('g[data-ov-hue]')).toHaveLength(2);
+    const back = await drawing();
+    expect(back.querySelectorAll('g[data-ov-hue]')).toHaveLength(3);
+    expect(back.querySelector('g[data-ov-hue][data-ov-selected="true"]')).toHaveAttribute('data-ov-id', first.resource.addressKey);
     expect(made.host.calls.statement.map(({ request }) => request.explain)).toEqual([false, true]);
+    expect(made.host.calls.neighbourhood).toHaveLength(1);
+    await run(made, links);
+    const fresh = await drawing();
+    expect(fresh.querySelectorAll('g[data-ov-hue]')).toHaveLength(2);
+    expect(fresh.querySelector('g[data-ov-selected="true"]')).toBeNull();
     made.close();
   });
 

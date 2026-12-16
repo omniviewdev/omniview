@@ -4,11 +4,9 @@ import { useMaybeNotices } from '../../shell/notices/context';
 import { copyToClipboard } from '../../shell/panel/logs/clipboard';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import type { Say } from '../core/present';
-import type { ResultGraph } from '../core/resultGraph';
 import { cellText, type Reading, type ResultRow } from '../core/results';
 import { defaultToGraph, graphAvailable, rowFor, targetOf } from '../core/resultSelection';
 import type { StatementAnswer } from '../core/statement';
-import type { Selection } from '../core/types';
 import { STATEMENT } from '../words';
 import styles from './Page.module.css';
 import { chooserColumnsOf, Results, type ResultLayout } from './Results';
@@ -73,16 +71,14 @@ type Props = {
 
 type ResultTab = 'table' | 'graph' | 'plan' | 'raw';
 
-/** Keep the precise row when several name the same resource. Only the table needs to find a row for a canvas selection. */
-type Picked = { readonly of: Envelope; readonly row: string | undefined; readonly target: Selection };
-
 /** Raw is the envelope of the selected result. A plan by itself never runs a statement, even when switching views. */
 export function Answer({ model, state, say, answer, grid, empty }: Props) {
   const { query } = state;
   const { envelope, result } = answer;
   const { meta } = envelope;
   const read = { kindName: state.kindName, say };
-  const table = { envelope, read, link: { asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }, ...grid };
+  const { walk, setWalk, picked: held, setPicked, ...layout } = grid;
+  const table = { envelope, read, link: { asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }, ...layout };
   // A fast read can finish before React paints the running state. Raw belongs only to the answer it was opened for.
   const [rawFor, setRawFor] = useState<number>();
   const raw = rawFor === query.resultId;
@@ -94,17 +90,15 @@ export function Answer({ model, state, say, answer, grid, empty }: Props) {
   const tab = raw ? 'raw' : plan ? 'plan' : graph ? 'graph' : 'table';
   const columns = useMemo(() => tab === 'raw' || tab === 'graph' || envelope.rows.length === 0 ? undefined : chooserColumnsOf(envelope.columns), [tab, envelope]);
 
-  const [walk, setWalk] = useState<{ readonly of: Envelope; readonly graph: ResultGraph }>();
-  const [held, setHeld] = useState<Picked>();
   const picked = held?.of === envelope ? held : undefined;
   const row = useMemo(() => tab === 'table' && picked?.target !== undefined ? rowFor(envelope, picked.target, picked.row) : picked?.row, [tab, envelope, picked]);
   const selectRow = (next: ResultRow | undefined): void => {
-    setHeld(next === undefined ? undefined : { of: envelope, row: next.key, target: targetOf(envelope, next.cells) });
+    setPicked(next === undefined ? undefined : { of: envelope, row: next.key, target: targetOf(envelope, next.cells) });
   };
 
   const select = (kind: 'node' | 'edge', id: string | undefined): void => {
     // Selecting a node also asks to clear the edge, and vice versa. Clear only the requested kind.
-    setHeld((last) => id === undefined
+    setPicked((last) => id === undefined
       ? last?.target?.kind === kind ? undefined : last
       : { of: envelope, row: last?.of === envelope ? last.row : undefined, target: { kind, id } });
   };
@@ -162,7 +156,7 @@ export function Answer({ model, state, say, answer, grid, empty }: Props) {
             onValueChange={(value) => {
               setRawFor(value === 'raw' ? query.resultId : undefined);
               if (value !== 'raw') {
-                model.showStatementResult(value);
+                model.showStatementResult(value === 'plan', value === 'graph' ? 'graph' : 'table');
               }
             }}
           />

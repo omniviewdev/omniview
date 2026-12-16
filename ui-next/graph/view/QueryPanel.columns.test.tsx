@@ -215,7 +215,7 @@ describe('the columns of the answer table', () => {
     toggle('n');
     expect(headers()).toEqual(['n.name', 'n.note']);
     await click(screen.getByRole('radio', { name: 'Table' }));
-    expect(headers()).toEqual(['n.name', 'n']);
+    expect(headers()).toEqual(['', 'n.name', 'n']);
     await click(screen.getByRole('radio', { name: 'Plan' }));
     expect(headers()).toEqual(['n.name', 'n.note']);
     expect(made.history.calls.statement).toHaveLength(2);

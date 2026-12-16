@@ -210,7 +210,7 @@ describe('parameters of a run and its plan', () => {
     made.model.setStatementParam('name', '"second"');
     made.model.showStatementResult(true);
     made.model.cancelStatement();
-    expect(snapshot(made)).toMatchObject({ paired: true, changed: true, view: { kind: 'cancelled' } });
+    expect(snapshot(made)).toMatchObject({ paired: { result: NAMES }, changed: true, view: { kind: 'cancelled' } });
     made.model.retryStatement();
     expect(made.host.calls.statement[2]?.request).toMatchObject({ params: { name: 'first' }, explain: true });
     made.host.calls.statement[2]?.reject(INTERNAL);
@@ -246,12 +246,12 @@ describe('parameters of a run and its plan', () => {
     await settle();
 
     made.model.setStatementParam('name', '"second"');
-    made.model.showStatementResult('plan');
+    made.model.showStatementResult(true);
     expect(made.host.calls.statement[1]?.request).toMatchObject({ text, explain: true, params: { name: 'first' } });
     made.host.calls.statement[1]?.resolve(answerRows([['operation', 'string']], [[{ string: 'Scan' }]]));
     await settle();
     expect(snapshot(made)).toMatchObject({ changed: true, paired: { result: NAMES }, sent: { explain: true } });
-    made.model.showStatementResult('table');
+    made.model.showStatementResult(false);
     expect(snapshot(made)).toMatchObject({ changed: true, sent: { explain: false }, view: { result: NAMES } });
     expect(made.host.calls.statement).toHaveLength(2);
 
@@ -259,7 +259,7 @@ describe('parameters of a run and its plan', () => {
     expect(made.host.calls.statement[2]?.request).toMatchObject({ text, explain: true, params: { name: 'second' } });
     made.host.calls.statement[2]?.resolve(answerRows([['operation', 'string']], [[{ string: 'Filter' }]]));
     await settle();
-    made.model.showStatementResult('table');
+    made.model.showStatementResult(false);
     expect(snapshot(made)).toMatchObject({ paired: undefined, changed: false, sent: { explain: true } });
     expect(made.host.calls.statement).toHaveLength(3);
   });

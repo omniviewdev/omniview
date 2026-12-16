@@ -321,7 +321,7 @@ export type QueryState = {
   /** The last attempt's inputs have been run, not merely checked or explained. */
   readonly ran: boolean;
   /** The other answer to these inputs is held, including the table behind a failed explanation. */
-  readonly paired: boolean;
+  readonly paired: StatementAnswer | undefined;
   /** A new run or plan resets its sort; reading another page of it does not. */
   readonly resultId: number;
   readonly view: StatementView;

@@ -120,6 +120,24 @@ describe('the envelope', () => {
     expect(cellOf({ node: 2 }, 'node')).toMatchObject({ tag: 'node', node: { resource: NAMED_ONLY.resource, unresolved: true, bounds: [] } });
   });
 
+  it('resolves paths and rows to the named positions, not the first state of a repeated address', () => {
+    const newer = { ...WIDGET, from: '1794881800000000', attributes: { ready: false } };
+    const graph = {
+      nodes: [{ ...WIDGET, to: newer.from }, SPROCKET, newer],
+      edges: [edge({ to: newer.from }), edge({ source: 2, from: newer.from })],
+    };
+    const read = readEnvelope(envelope({
+      columns: [{ name: 'state', type: 'node' }, { name: 'route', type: 'path' }],
+      rows: [[{ node: 2 }, { path: { nodes: [1, 2], edges: [1] } }], [{ node: 0 }, { path: { nodes: [0, 1], edges: [0] } }]],
+      graph,
+    }));
+    expect(read?.rows).toMatchObject([
+      [{ node: { from: newer.from } }, { nodes: [{ from: SPROCKET.from }, { from: newer.from }], edges: [{ source: { from: newer.from } }] }],
+      [{ node: { from: WIDGET.from } }, { nodes: [{ from: WIDGET.from }, { from: SPROCKET.from }], edges: [{ source: { from: WIDGET.from } }] }],
+    ]);
+    expect(readEnvelope(envelope({ graph, rows: [[{ path: { nodes: [0, 1], edges: [1] } }]] }))).toBeUndefined();
+  });
+
   it('keeps the incarnation of the reference of a resource, when the history recorded one', () => {
     const named = { ...WIDGET, resource: { ...WIDGET.resource, reference: { ...WIDGET.resource.reference, incarnation: 'uid-1' } } };
 

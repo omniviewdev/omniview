@@ -249,8 +249,10 @@ export type GraphModel = {
   readonly explainStatement: () => void;
   /** Retrying an explanation of shown rows explains those same rows, not intervening edits. */
   readonly retryStatement: () => void;
-  /** Switches between the table and its plan. May ask for the shown answer's plan, never for a run. */
-  readonly showStatementResult: (explain: boolean) => void;
+  /** Return to the table (or its graph), or ask for a plan of the shown answer. Never start a run. */
+  readonly showStatementResult: (explain: boolean, view?: 'graph' | 'table') => void;
+  /** One bounded walk owned by the displayed answer, separate from Explore. */
+  readonly readResultNeighbours: HistoryPort['neighbourhood'];
   /** Ends the run in flight: nothing is delivered for it, and the page says it was cancelled. */
   readonly cancelStatement: () => void;
   /** Asks again for what failed, including an action run page. */
@@ -850,7 +852,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       text: statementText,
       parameters,
       params: drafts,
-      paired: paired !== undefined,
+      paired,
       ran: statementRan,
       resultId: statementSent?.explain ? planId : tableId,
       sent: statementSent,
@@ -2574,20 +2576,26 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         submit(statementSent?.explain === true);
       }
     },
-    showStatementResult: (explain) => {
-      if (statementSent === undefined || statementSent.explain === explain || statementView.kind === 'running') {
+    readResultNeighbours: history.neighbourhood,
+    showStatementResult: (explain, view = 'table') => {
+      if (statementSent === undefined || statementView.kind === 'running') {
         return;
       }
 
-      if (paired !== undefined) {
+      if (statementSent.explain !== explain) {
+        if (paired === undefined) {
+          if (explain && !statementAgain && statementView.kind === 'ready') {
+            send({ ...statementSent, explain }, false, statementView);
+          }
+
+          return;
+        }
+
         [statementView, paired] = [paired, statementView.kind === 'ready' ? statementView : undefined];
         statementSent = { ...statementSent, explain };
-        emit();
-      } else if (explain && !statementAgain && statementView.kind === 'ready') {
-        send({ ...statementSent, explain }, false, statementView);
       }
 
-      if (view !== 'plan' && ui.resultView !== view) {
+      if (!explain && ui.resultView !== view) {
         ui = { ...ui, resultView: view };
         remember();
       }
