@@ -49,7 +49,7 @@ const (
 	bodyReadTimeout   = 5 * time.Second
 
 	instructions = "Omniview exposes tools from installed plugins and from Omniview itself. Tool names are `<plugin>_<tool>`; " +
-		"Omniview's own are `omniview_<tool>`. Tools that take `connection_id` act on one plugin connection (one cluster, " +
+		"Omniview's own are `omniview_<area>_<verb>`. Tools that take `connection_id` act on one plugin connection (one cluster, " +
 		"one account); call `<plugin>_list_connections` first to get IDs and the tools permitted on each connection. " +
 		"A plugin's resources are reached through its `<plugin>_resource_*` tools: call `<plugin>_resource_discover` with " +
 		"operation `catalog` to learn the live operations and their arguments. " +

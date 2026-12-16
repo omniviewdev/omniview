@@ -87,7 +87,6 @@ func TestProviderCannotClaimHostActionNamespace(t *testing.T) {
 	require.Equal(t, "PROVIDER_ERROR", resourcev2.ErrorCode(err))
 	_, err = registry.Resolve(ctx, source, registryTestPlugin, request, nil)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
-	require.False(t, MCPResourceActionEligible(&fixture.list[0]))
 }
 
 func TestDeleteWithdrawalCannotExpireBeforeAnOldAdmission(t *testing.T) {

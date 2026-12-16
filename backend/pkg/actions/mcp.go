@@ -16,9 +16,10 @@ const MCPConnectionID = "connection_id"
 const mcpInputArgument = "input"
 
 // MCPEligible reports whether a descriptor can be offered to a finite MCP caller.
-// It does not authorize execution.
+// It does not authorize execution, and it looks at no id: each lane that names a
+// tool holds its ids to its own rule, so an id that breaks it is not offered.
 func MCPEligible(d *sdkaction.Descriptor) bool {
-	return d != nil && !reservedHostActionID(d.ID) && !d.Streaming && d.AgentEligible()
+	return d != nil && !d.Streaming && d.AgentEligible()
 }
 
 // MCPResourceActionEligible restricts the grouped action tool to resource scopes.

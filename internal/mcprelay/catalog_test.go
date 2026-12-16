@@ -140,7 +140,7 @@ func TestCustomCatalogReservesConnectionID(t *testing.T) {
 	} {
 		info := toolInfo("alpha", "Alpha", sdkaction.Descriptor{
 			ID: "unsafe", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: params,
-		})
+		}, pluginTool)
 		require.Equal(t, StatusInvalidSchema, info.Status)
 		require.Nil(t, info.InputSchema)
 	}
@@ -152,7 +152,7 @@ func TestCustomCatalogPreservesExactSchemaNumbers(t *testing.T) {
 	}, "n")
 	info := toolInfo("alpha", "Alpha", sdkaction.Descriptor{
 		ID: "exact", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema, OutputSchema: schema,
-	})
+	}, pluginTool)
 	require.Equal(t, StatusOK, info.Status)
 	for _, schema := range []map[string]any{info.InputSchema, info.OutputSchema} {
 		encoded, err := json.Marshal(schema)

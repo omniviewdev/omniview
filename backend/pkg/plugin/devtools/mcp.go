@@ -11,23 +11,36 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // The agent tools of the development plugins: the same service the window's
 // developer page drives, as a family of host tools the MCP relay serves beside
-// the plugins' own (`omniview_dev_<tool>`). The relay applies its policy and
+// the plugins' own. The id of each is a host id, omniview/dev.<verb>.v1, and its
+// name in MCP is omniview_dev_<verb>. The relay applies its policy and
 // consent to them, using their host-authored effects for classification.
 
 const (
-	// FamilyID names the tools in MCP and keys their switch in the relay's policy.
-	FamilyID = "omniview"
+	// FamilyID keys the tools' switch in the relay's policy: the host's reserved plugin id, which every host id is under.
+	FamilyID = ident.HostPlugin
 	// FamilyName is what a person reads for them.
 	FamilyName = "Omniview"
-	// defaultLogLines is how many lines dev_logs returns when not asked for a number.
+	// defaultLogLines is how many lines the logs tool returns when not asked for a number.
 	defaultLogLines = 200
-	// maxToolLogLines bounds one dev_logs answer: enough for a build's output.
+	// maxToolLogLines bounds one answer of the logs tool: enough for a build's output.
 	maxToolLogLines = 1000
+)
+
+// The ids of the tools. Each is named omniview_dev_<verb> in MCP, and the relay's policy overrides are keyed by that name.
+const (
+	toolPlugins  = "omniview/dev.plugins.v1"
+	toolLoad     = "omniview/dev.load.v1"
+	toolUnload   = "omniview/dev.unload.v1"
+	toolReload   = "omniview/dev.reload.v1"
+	toolRebuild  = "omniview/dev.rebuild.v1"
+	toolLogs     = "omniview/dev.logs.v1"
+	toolProblems = "omniview/dev.problems.v1"
 )
 
 // Tools is the service as a family of host tools for the MCP relay.
@@ -82,32 +95,32 @@ func (t *Tools) Tools() []actions.MCPHostTool {
 		return nil
 	}
 	return []actions.MCPHostTool{
-		t.tool("dev_plugins", "List development plugins",
+		t.tool(toolPlugins, "List development plugins",
 			"List the plugins linked for development from a checkout: their phase (ready, starting, building, failed, stopped), "+
 				"what their source builds, the stages of their lifecycle, their last build, their problems and the actions each offers now.",
 			sdkaction.EffectRead, closedArguments(nil, nil), nil, t.list),
-		t.tool("dev_load", "Load a development plugin",
+		t.tool(toolLoad, "Load a development plugin",
 			"Start a development plugin that is stopped or whose start failed: its dev server and its build, then load it. Waits until "+
 				"every stage it needs is ready and returns the plugin; a failure returns the plugin with its phase, error and problems.",
 			sdkaction.EffectWrite, pluginArgument(), nil, t.action(ActionStart)),
-		t.tool("dev_unload", "Unload a development plugin",
-			"Stop a development plugin: its dev server, its build watcher and its backend. It stays linked; dev_load starts it again.",
+		t.tool(toolUnload, "Unload a development plugin",
+			"Stop a development plugin: its dev server, its build watcher and its backend. It stays linked; omniview_dev_load starts it again.",
 			sdkaction.EffectDestructive, pluginArgument(), &sdkaction.Confirmation{
 				Title: "Unload development plugin?", Message: "This stops the development server, build watcher, and backend of the selected plugin.",
 				Label: "Unload plugin",
 			}, t.action(ActionStop)),
-		t.tool("dev_reload", "Reload a development plugin",
+		t.tool(toolReload, "Reload a development plugin",
 			"Load a running development plugin again from what is built, with no build: its backend restarts and the window loads its interface again.",
 			sdkaction.EffectWrite, pluginArgument(), nil, t.action(ActionReload)),
-		t.tool("dev_rebuild", "Rebuild a development plugin",
+		t.tool(toolRebuild, "Rebuild a development plugin",
 			"Build a development plugin's Go backend again and reload it, its dev server kept. Waits for the build and the reload and returns "+
 				"the plugin: ok is false when the build or the reload failed, and its problems say where.",
 			sdkaction.EffectWrite, pluginArgument(), nil, t.action(ActionRebuild)),
-		t.tool("dev_logs", "Read development output",
+		t.tool(toolLogs, "Read development output",
 			"Read what a development plugin's build, build watcher and dev server wrote. Without after, the last lines; with after, the lines "+
 				"after that line number (next of an earlier answer), so a caller can follow the output.",
 			sdkaction.EffectRead, logArguments(), nil, t.logs),
-		t.tool("dev_problems", "List development problems",
+		t.tool(toolProblems, "List development problems",
 			"List the problems of a development plugin's source: the Go compiler's errors and the errors of Vite's transform of its interface, "+
 				"each with its file, line and column, and why the plugin failed when it did.",
 			sdkaction.EffectRead, pluginArgument(), nil, t.problems),
@@ -158,7 +171,7 @@ func pluginArgument() sdkaction.Schema {
 	return closedArguments(map[string]sdkaction.SchemaProperty{
 		"plugin_id": {
 			Type:                 sdkaction.SchemaString,
-			Description:          "ID of a development plugin; dev_plugins lists them.",
+			Description:          "ID of a development plugin; omniview_dev_plugins lists them.",
 			Enum:                 nil,
 			Minimum:              nil,
 			Maximum:              nil,
@@ -309,7 +322,7 @@ func (t *Tools) logs(_ context.Context, arguments json.RawMessage) (actions.MCPH
 	return toolAnswer(page, sdkaction.OutcomeSucceeded)
 }
 
-// problemsResult is what dev_problems answers.
+// problemsResult is what the problems tool answers.
 type problemsResult struct {
 	Phase    Phase               `json:"phase"`
 	Error    string              `json:"error,omitempty"`

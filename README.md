@@ -109,7 +109,7 @@ The `health` operation can return `null` when the provider has no assessment. Th
 operation returns references, not resource bodies; the relay returns at most 1000 edges and
 sets `truncated` when more edges exist.
 
-Omniview's own tools are listed as `omniview_<tool>`. While at least one plugin is linked for
+Omniview's own tools are listed as `omniview_<area>_<verb>`. While at least one plugin is linked for
 development from a checkout, the relay offers the development tools `omniview_dev_plugins`,
 `omniview_dev_load`, `omniview_dev_unload`, `omniview_dev_reload`, `omniview_dev_rebuild`,
 `omniview_dev_logs` and `omniview_dev_problems`: they list the linked plugins with their state

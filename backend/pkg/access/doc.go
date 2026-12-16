@@ -79,7 +79,7 @@
 //
 // # Ports
 //
-// The package imports the standard library, [invocation], [graphhistory] and the plugin SDK's resource package, and
+// The package imports the standard library, [invocation], [graphhistory] and the plugin SDK's resource and ident packages, and
 // nothing of the host's services. The host implements the ports: [Sources] over what the history records of its
 // connections, [AgentPolicy] over the relay's policy of a session, [Windows] over the transport that authenticates a window and
 // [Approver] over the consent window. The accesstest package holds a fake of each of the first three.

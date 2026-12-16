@@ -52,18 +52,18 @@ func TestAPluginTheUserKeepsFromAgentsIsNeitherListedNorActedOn(t *testing.T) {
 	tools.SetPluginGate(func(id string) bool { return id != "b" })
 
 	var snapshot Snapshot
-	require.NoError(t, json.Unmarshal(call(t, tools, "dev_plugins", `{}`).StructuredContent, &snapshot))
+	require.NoError(t, json.Unmarshal(call(t, tools, toolPlugins, `{}`).StructuredContent, &snapshot))
 	assert.Equal(t, []string{"a"}, ids(snapshot))
 	assert.Equal(t, PhaseReady, snapshot.Worst)
 
-	for _, name := range []string{"dev_load", "dev_unload", "dev_reload", "dev_rebuild", "dev_logs", "dev_problems"} {
+	for _, name := range []string{toolLoad, toolUnload, toolReload, toolRebuild, toolLogs, toolProblems} {
 		result := call(t, tools, name, `{"plugin_id":"b"}`)
 		assert.True(t, result.IsError, name)
 		assert.Equal(t, "Cannot reach b: the user has switched this plugin off for agents.", text(result), name)
 	}
 	assert.Empty(t, host.madeCalls(), "nothing was asked of the plugin kept from agents")
 
-	reloaded := call(t, tools, "dev_reload", `{"plugin_id":"a"}`)
+	reloaded := call(t, tools, toolReload, `{"plugin_id":"a"}`)
 	assert.False(t, reloaded.IsError, text(reloaded))
 	for _, made := range host.madeCalls() {
 		assert.Contains(t, made, " a", "only the plugin agents may reach was asked for")
