@@ -1,10 +1,25 @@
 package diagnostics
 
+import "slices"
+
+const pluginDimension = "plugin"
+
+// SourceAudienceClasses is the closed set of audience labels shared by
+// source instruments and diagnostics. An audience identity is never a label.
+func SourceAudienceClasses() [4]string {
+	return [4]string{"person", pluginDimension, "agent", "automation"}
+}
+
 func safeProtocolDimension(key, value string) bool {
 	switch key {
+	case "audience":
+		classes := SourceAudienceClasses()
+		return slices.Contains(classes[:], value)
+	case "stat":
+		return value == "total" || value == "most"
 	case "domain":
 		switch value {
-		case "resource", "plugin", "wails", "other":
+		case "resource", pluginDimension, "wails", "other":
 			return true
 		}
 		return false

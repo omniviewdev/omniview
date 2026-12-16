@@ -23,7 +23,7 @@ import (
 // that was retired, and is gone from the set, is not in the ticket, so it is given nothing even while its views are still being taken out.
 //
 // Every frame that gives rows asks every owner of a view or a linked source again: the window boundary has no policy revision to cache an answer against, and a
-// clock would be a guess. The cost is one call of the authorizer for each owner, for each frame that carries rows.
+// clock would be a guess. A queued batch can outlive that answer, so each sink asks again for just the recipient at handoff.
 
 // readerSet is a set of owners.
 type readerSet map[string]struct{}
@@ -79,7 +79,7 @@ func (t readerTicket) admits(owner string) bool { return t.admitted.has(owner) }
 
 // askReaders asks the host about the owners that read the session, each by its own principal, for the operation of opening the source on the target. A frame that gives
 // no rows asks nothing. It holds no lock.
-func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool) readerTicket {
+func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, recipient string) readerTicket {
 	owners := s.owners.Load()
 	ticket := readerTicket{stamp: stamp, owners: owners, admitted: nil, search: nil, refused: nil}
 	if owners == nil || !rows {
@@ -87,11 +87,11 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool) rea
 	}
 	c := s.coordinator.ctrl
 	at := readTarget(s.pluginID, stamp.target)
-	for owner, held := range *owners {
+	ask := func(owner string, held sourceOwner) {
 		given := held.views > 0 || held.demands > 0
 		observes := searchable && held.window
 		if !given && !observes {
-			continue
+			return
 		}
 		_, err := c.boundary.Admit(context.WithoutCancel(held.ctx), observedWatchOperation, at)
 		switch {
@@ -106,6 +106,13 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool) rea
 			}
 		}
 	}
+	if recipient != "" {
+		ask(recipient, (*owners)[recipient])
+	} else {
+		for owner, held := range *owners {
+			ask(owner, held)
+		}
+	}
 	return ticket
 }
 
@@ -113,16 +120,34 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool) rea
 // applied, only if the session is still what it was when the host was asked: the same owners, target, stream and binding. If it is not, the host is asked again, under no
 // lock. It returns false, holding no lock, when the host refused every owner there was: the session is closed. The caller lets the lock go with unlockAdmitted.
 func (s *sourceSession) lockAdmitted(rows, searchable bool) bool {
+	ticket, ok := s.lockReaderTicket(rows, searchable, "")
+	if ok {
+		s.ticket = ticket
+	}
+	return ok
+}
+
+// admitDelivery uses the same principal, target, stamp validation and refusal
+// path as publication, but a batch belongs to only one window.
+func (s *sourceSession) admitDelivery(owner string) bool {
+	ticket, ok := s.lockReaderTicket(true, false, owner)
+	if !ok {
+		return false
+	}
+	defer s.mu.Unlock()
+	return !s.closed && ticket.admits(owner)
+}
+
+func (s *sourceSession) lockReaderTicket(rows, searchable bool, recipient string) (readerTicket, bool) {
 	s.mu.Lock()
 	if !rows {
-		s.ticket = readerTicket{stamp: s.stampLocked(), owners: s.owners.Load(), admitted: nil, search: nil, refused: nil}
-		return true
+		return readerTicket{stamp: s.stampLocked(), owners: s.owners.Load(), admitted: nil, search: nil, refused: nil}, true
 	}
 	var ticket readerTicket
 	for {
 		stamp := s.stampLocked()
 		s.mu.Unlock()
-		ticket = s.askReaders(stamp, rows, searchable)
+		ticket = s.askReaders(stamp, rows, searchable, recipient)
 		s.mu.Lock()
 		if s.owners.Load() == ticket.owners && s.stampLocked().same(stamp) {
 			break
@@ -131,10 +156,9 @@ func (s *sourceSession) lockAdmitted(rows, searchable bool) bool {
 	if len(ticket.refused) != 0 && s.retireRefusedLocked(ticket.refused) {
 		s.mu.Unlock()
 		s.closeWithoutJoin()
-		return false
+		return ticket, false
 	}
-	s.ticket = ticket
-	return true
+	return ticket, true
 }
 
 // unlockAdmitted lets go of the session's lock, and of the answers.

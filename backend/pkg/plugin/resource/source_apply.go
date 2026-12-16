@@ -125,11 +125,17 @@ func (l *sourceMemberLedger) releaseMembers(size, items int) {
 	l.mu.Lock()
 	l.used -= size
 	l.items -= items
-	if size > 0 && l.changed != nil {
+	if size > 0 {
+		l.notifyLocked()
+	}
+	l.mu.Unlock()
+}
+
+func (l *sourceMemberLedger) notifyLocked() {
+	if l.changed != nil {
 		close(l.changed)
 		l.changed = nil
 	}
-	l.mu.Unlock()
 }
 
 type sourceTransientLedger struct{ sourceMemberLedger }

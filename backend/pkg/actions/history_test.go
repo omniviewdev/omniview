@@ -209,7 +209,9 @@ func TestRunOriginUnchangedJournalByLane(t *testing.T) {
 				require.NoError(t, parseErr)
 				require.Len(t, history.starts, 1)
 				start := <-history.starts
-				start.RevokedOutcome = nil // A callback, not a journal member.
+				require.NotNil(t, start.Dispatched)
+				require.True(t, start.Dispatched())
+				start.RevokedOutcome, start.Dispatched = nil, nil // Callbacks, not journal members.
 				request.ExpectedDescriptor = descriptor
 				request.Input = resourcev2.Value{}
 				require.Equal(t, RunStart{

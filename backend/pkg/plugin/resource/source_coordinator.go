@@ -67,6 +67,10 @@ type HostSourceStatus struct {
 	Coverage   *resourcev2.SourceCoverage         `json:"coverage,omitempty"`
 	Count      resourcev2.Count                   `json:"count"`
 	Error      *resourcev2.ResourceOperationError `json:"error,omitempty"`
+	// Degraded says that the window of a view is told the view's events later than it would be: the window is over its budget for bytes, and the host holds events back and tells them in
+	// larger batches further apart (source_budget.go). It is set on the status that a view tells its own window and on no other. The status of a session, which every window hears of
+	// (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one window says is not for another.
+	Degraded bool `json:"degraded,omitempty"`
 }
 
 // The coordinator stores immutable source coverage. Consumers get their own
@@ -162,6 +166,11 @@ type sourceCoordinator struct {
 	// delivery tells each window the events of its views (source_delivery.go).
 	delivery *sourceDelivery
 	now      func() time.Time
+	// Completed runs share a bounded set of workers. mu guards the queue,
+	// worker count and each session's pending refresh and timer.
+	runQueue     []*sourceSession
+	runWorkers   int
+	runAfterFunc func(time.Duration, func()) func() bool
 	// Retired host-issued owners cannot regain interests through an in-flight open.
 	retiredOwners map[string]struct{}
 	// lingerSeq numbers the linger of each session that lingers, so that the one that began first is told from the rest (source_linger.go). The coordinator's lock guards it.
@@ -177,7 +186,8 @@ type sourceCoordinator struct {
 func newSourceCoordinator(c *controller) *sourceCoordinator {
 	sc := new(sourceCoordinator)
 	sc.ctrl, sc.now, sc.after, sc.linger = c, time.Now, time.After, sourceSessionLinger
-	sc.delivery = newSourceDelivery(sc.resyncOwner)
+	sc.delivery = newSourceDelivery(sc.resyncOwner, sc.announceOwner)
+	sc.runAfterFunc = realAfterFunc
 	sc.sessions = make(map[string]*sourceSession)
 	sc.views = make(map[string]*sourceView)
 	sc.interests = make(map[string]*sourceInterest)

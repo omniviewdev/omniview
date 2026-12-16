@@ -354,7 +354,7 @@ func assertPendingWindowRetirement(t *testing.T, reason string) {
 	rig := newAudienceRig(t, nil)
 	gate := rig.gate()
 	owner, ctx := rig.window(t)
-	rig.ctrl.sources.delivery = newSourceDelivery(rig.ctrl.sources.resyncOwner)
+	rig.ctrl.sources.delivery = newSourceDelivery(rig.ctrl.sources.resyncOwner, rig.ctrl.sources.announceOwner)
 	rig.ctrl.SetViewWindows(testViewWindows{emitter: rig.events})
 	view := rig.open(ctx, t)
 	open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
@@ -401,7 +401,7 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var unblock sync.Once
 	defer unblock.Do(func() { close(release) })
-	ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner)
+	ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner)
 	ctrl.SetViewWindows(testViewWindows{emitter: emitterFunc(func(topic string, data ...any) {
 		events.Emit(topic, data...)
 		if len(data) != 1 {

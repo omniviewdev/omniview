@@ -28,7 +28,7 @@ func BenchmarkFixRunPersist(b *testing.B) {
 		row.Origin = nil
 		row.Owner = fmt.Sprintf("native:fixture-%d", i/maxActiveTasksPerProducer)
 		row.Record.Source.PluginID = strings.TrimPrefix(row.Owner, "native:")
-		if i >= maxNonterminalActivities {
+		if i >= MaxNonterminalActivities {
 			row.Record.Task = new(*initial.Record.Task)
 			row.Record.Task.State, row.Record.FinishedAt = stateSucceeded, row.Record.UpdatedAt
 		}

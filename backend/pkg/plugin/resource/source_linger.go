@@ -85,6 +85,7 @@ func (sc *sourceCoordinator) stopLingerLocked(s *sourceSession) {
 // coordinator's lock, and closes the session once it holds none.
 func (sc *sourceCoordinator) removeSessionLocked(s *sourceSession) {
 	sc.stopLingerLocked(s)
+	s.cancelRunRefreshLocked()
 	if sc.sessions[s.key] == s {
 		delete(sc.sessions, s.key)
 	}

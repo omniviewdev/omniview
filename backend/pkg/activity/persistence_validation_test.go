@@ -161,7 +161,7 @@ func TestValidatePersistedStateLiveBounds(t *testing.T) {
 	}{
 		{"active tasks", maxActiveTasksPerProducer + 1, false, false, "active task limit"},
 		{"unknown alerts", maxUnresolvedAlertsPerProducer + 1, true, false, "unresolved alert limit"},
-		{"global nonterminal", maxNonterminalActivities + 1, false, true, "nonterminal limit"},
+		{"global nonterminal", MaxNonterminalActivities + 1, false, true, "nonterminal limit"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			state := persistedValidationFixture()

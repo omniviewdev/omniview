@@ -97,6 +97,19 @@ describe('source views', () => {
     view.close();
   });
 
+  it('carries the host\'s mark that the window is over its budget on the view\'s status, and drops it when the host says it is not', async () => {
+    const view = await openSourceView('plugin', request);
+    event('one', '1', 'snapshot', { records: [record('a')] });
+    event('one', '2', 'snapshotEnd', { status });
+    expect(view.getSnapshot().status?.degraded).toBeUndefined();
+    event('one', '3', 'status', { status: { ...status, degraded: true } });
+    expect(view.getSnapshot().status?.degraded).toBe(true);
+    expect([...view.getSnapshot().records.keys()]).toEqual(['a']);
+    event('one', '4', 'status', { status });
+    expect(view.getSnapshot().status?.degraded).toBeUndefined();
+    view.close();
+  });
+
   it('publishes complete selected bodies with format-only metadata and the original optimistic revision', async () => {
     const selected: HostRecord = {
       key: 'host-key', addressKey: 'host-address', targetId: 'host-target', route: { connection: 'route' },

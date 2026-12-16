@@ -40,6 +40,18 @@ func TestProductionInstrumentsNormalizeRPCMethodsBeforeSeriesBounds(t *testing.T
 	if _, err = telemetry.NewMetrics(provider); err != nil {
 		t.Fatal(err)
 	}
+	// Exercise all four audience classes, including a class with only a
+	// lingering session. Without a source, no upstreams would be observed.
+	unregister := telemetry.RegisterSourceViewState(func() telemetry.SourceViewState {
+		return telemetry.SourceViewState{
+			Upstreams: map[string]int64{"person": 3, "plugin": 1, "agent": 2},
+			Lingering: map[string]int64{"plugin": 2, "automation": 1},
+			Readers:   9, MostReaders: 3, Windows: 4, Degraded: 1,
+			HeldBytes: 50, MostHeldBytes: 30, UsedBytes: 80, MostUsedBytes: 40,
+			Coalesced: 7, Dropped: 2, Resyncs: 1,
+		}
+	})
+	defer unregister()
 	if err = otelruntime.Start(otelruntime.WithMeterProvider(provider)); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +112,7 @@ func TestProductionInstrumentsNormalizeRPCMethodsBeforeSeriesBounds(t *testing.T
 		if !snapshot.Health.Complete || snapshot.Health.Dropped != 0 {
 			t.Fatalf("production metrics rejected: %+v", snapshot.Health)
 		}
+		checkProductionSourceSeries(t, snapshot.Metrics)
 		found := false
 		for _, metric := range snapshot.Metrics {
 			if metric.Name != "rpc.client.call.duration" {
@@ -144,5 +157,28 @@ func TestProductionInstrumentsNormalizeRPCMethodsBeforeSeriesBounds(t *testing.T
 	captured, err := service.GetCapture(capture.ID)
 	if err != nil || captured.Status != "complete" || !captured.Coverage.Complete {
 		t.Fatalf("production capture stayed partial: %+v %v", captured, err)
+	}
+}
+
+func checkProductionSourceSeries(t *testing.T, metrics []diagnostics.Metric) {
+	t.Helper()
+	want := map[string]int{
+		"omniview.source.upstreams":    8, // audience × reading/lingering
+		"omniview.source.readers":      2, // total/most
+		"omniview.source.share_ratio":  1,
+		"omniview.source.windows":      2, // open/degraded
+		"omniview.source.window.bytes": 4, // held/used × total/most
+		"omniview.source.deliveries":   3, // coalesced/dropped/resync
+	}
+	for _, m := range metrics {
+		if count, ok := want[m.Name]; ok {
+			if len(m.Points) != count {
+				t.Fatalf("%s: want %d distinct series after normalization, got %+v", m.Name, count, m.Points)
+			}
+			delete(want, m.Name)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing production source measurements: %v", want)
 	}
 }

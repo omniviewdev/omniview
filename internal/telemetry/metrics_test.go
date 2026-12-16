@@ -25,4 +25,5 @@ func TestNewMetrics(t *testing.T) {
 	assert.NotNil(t, m.ResourceWatchActive)
 	assert.NotNil(t, m.WailsCallDuration)
 	assert.NotNil(t, m.WailsCalls)
+	assert.NotNil(t, m.sourceViews)
 }

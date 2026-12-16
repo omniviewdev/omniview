@@ -89,10 +89,14 @@ func (h *Hub) ShutdownActions(ctx context.Context) error {
 	}()
 	select {
 	case <-done:
-		return nil
 	case <-ctx.Done():
-		return ctx.Err()
 	}
+	if recorder, ok := h.recorder.(*nativeRecorder); ok && recorder.history != nil {
+		if joined, queued := recorder.history.RunHistory.(*joinedRunHistory); queued {
+			return joined.shutdown(ctx)
+		}
+	}
+	return ctx.Err()
 }
 
 // WaitForActionBatches drains durable parent and child outcomes after StopConsent
@@ -298,6 +302,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		}
 		return resourcev2.Value{}, false, admissionErr
 	}
+	markDispatched(recording)
 	if observation != nil {
 		stop := context.AfterFunc(ctx, func() {
 			observation.publish(ctx, actionObservationLostEvent(observation.requestID), false, ctx.Err())

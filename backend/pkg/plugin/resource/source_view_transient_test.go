@@ -3,6 +3,7 @@ package resource
 import (
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -36,6 +37,54 @@ func waitSourceViewTransient(t *testing.T, ch <-chan struct{}) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for source view event")
 	}
+}
+
+func TestSourceViewBacklogCannotConsumeAnotherWindowsScratch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		a, actx := rig.window(t)
+		b, bctx := rig.window(t)
+		d := newDeliveryUnderTest()
+		rig.ctrl.sources.delivery = d.sourceDelivery
+		window := newDeliveredWindow()
+		d.windows.reach(a.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
+		d.windows.reach(b.Principal().Owner(), window)
+		viewA, viewB := rig.open(actx, t), rig.open(bctx, t)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "row")
+		synctest.Wait()
+		d.run(t, sourceBatchInterval)
+		s := rig.sessionOf(viewA)
+		// Keep two large charges in A's unpulled outbox while B keeps up.
+		// Model the scratch cost without allocating the corresponding bodies.
+		change := func(views ...HostSourceViewOpened) {
+			t.Helper()
+			require.True(t, s.lockAdmitted(true, false))
+			defer s.unlockAdmitted()
+			for _, member := range s.members {
+				member.transient = 100 << 20
+				for _, view := range views {
+					s.views[view.ViewID].changesLocked([]sourceMember{member}, nil)
+				}
+			}
+		}
+		change(viewA)
+		synctest.Wait()
+		d.run(t, sourceBatchInterval)
+		require.False(t, s.viewTransientLedger.reserve(maxSourceTransientBytes-(100<<20)),
+			"A's outbox still counts against the session cap")
+		before := len(window.batches)
+		change(viewA, viewB)
+		synctest.Wait()
+		d.run(t, sourceBatchInterval)
+		require.Len(t, window.batches, before+1)
+		require.Len(t, window.batches[before], 1)
+		got := window.batches[before][0]
+		require.Equal(t, sourceChangesKind, got.Kind, "the backlogged window, not its neighbor, must absorb the overflow")
+		require.Len(t, got.Upserts, 1)
+	})
 }
 
 func TestSourceViewTransientReservationReleasedAfterSizing(t *testing.T) {

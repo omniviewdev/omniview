@@ -2,6 +2,23 @@
 
 Each entry names what was removed, why, and what replaces it.
 
+## Source views: a budget of bytes for each window, `degraded`, counters, and a refresh after an action run
+
+Removed: nothing.
+
+Added:
+
+- A budget of bytes for the events of a window's views (`backend/pkg/plugin/resource/source_budget.go`): 4 MiB a second, with a burst of 16 MiB. The delivery queue of a window charges it with the bytes it already measures for the pending limit of 8 MiB, so there is no second count. An event that does not fit waits for the budget and is told in the order it was made: nothing is dropped, and the limits of the queue (8 MiB pending, 32 MiB for the views of a window) and their reset on overflow are as they were.
+- The interval of a window's deliveries, 100 ms, is widened to 250 ms and then to 1 s while the budget holds a batch of `changes` back for longer than the interval. It returns to 100 ms once the queue of the window is empty and half of its burst has come back. A snapshot is paced by the budget but never widens the interval: a list of 5,000 Pods is 10.7 MiB, which the burst covers, and it is told as it was.
+- `HostSourceStatus.degraded` (optional, in `@omniviewdev/runtime` and the Wails models). It is true on the status of the views the window itself holds while its interval is widened, and the host tells the window when it changes (an advisory `status` event of the view, and the `status` of its `snapshotEnd`). The status of a session, which every window hears of (`HostSourceStateEvent`, `HostSourceStates`), never carries it: one window does not learn that another is over its budget.
+- Counters, sampled when the metrics are collected and registered with the host's telemetry (`telemetry.RegisterSourceViewState`, `omniview.source.*`): `upstreams` (by audience class and state, reading or lingering), `readers` (total and most on one upstream), `share_ratio` (readers for each reading upstream), `windows` (open and degraded), `window.bytes` (held and used, total and most), and `deliveries` (`coalesced`, `dropped`, `resync`). They name no window, view, session or caller.
+- A refresh after an action run. When the history of runs says that a run of an action ended (`actions.RunObserver.Finish`, the one signal the host has for that; nothing else was added), the resource service refreshes the sessions of the run's plugin and connection that hold the run's target and send no updates, once for each session however many windows share it, and at most once in 5 s for each session: a run that ends inside that time is refreshed when the 5 s are over, by one timer that exists only while a refresh is owed. A session that does have updates is not refreshed. The refresh is admitted as any read of the rows is (the ticket of `lockAdmitted`), and a run that was refused or skipped (`actions.Dispatched` is false) refreshes nothing. Only the runs of one resource (an instance) are followed; a run for a type, a connection or a plugin is not.
+- `actions.JoinRunHistories(histories...)`, in `backend/pkg/actions`: the recorder takes one history of runs, and the host now has two, the graph's and the resource service's (`resource.Controller.RefreshAfterRuns()`). The joined observer passes `Affected`, `Finish`, `ReserveFinish` and `BindResultReference` to each observer that has them. `main.go` joins them.
+
+Why: a window that was told more than the host could keep up with grew its queue until it was reset, and nobody could see it happen; an action that changed a resource left a list that sends no updates showing the old rows until a person refreshed it.
+
+What a plugin or the runtime changes: nothing. The runtime gains the optional `degraded` on `HostSourceStatus` and nothing in it reads that yet. A caller of `actions.NewRecorder` that passes one history changes nothing.
+
 ## Source views: sessions that linger, caps, and one batched topic for each window
 
 Removed:
