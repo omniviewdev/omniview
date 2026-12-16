@@ -133,7 +133,7 @@ function tellViews(events: readonly ViewDataEvent[]) {
 
 /** Whether a pull has told the view this event already: a batch that the host sends again after a lost reply is not told twice. Sequences count up within a generation. */
 function toldBefore(seat: ViewSeat, event: ViewDataEvent): boolean {
-  if (event.kind === 'schema' && event.state?.phase === 'denied') return false;
+  if (event.state?.phase === 'denied' && (event.kind === 'schema' || (event.kind === 'status' && event.state.source.owner === 'graph'))) return false;
   const { viewGeneration, sequence } = event;
   // A sequence that is not a count is the view's to judge.
   if (!/^[1-9][0-9]*$/.test(sequence)) return false;
@@ -318,7 +318,7 @@ if (typeof window !== 'undefined') {
 }
 
 /** Closes the host's view, and answers when the host has. A close that the host cannot take is no error: it retires the views of a window with the window, and there is nothing for the page to do. */
-function closeHostView({ viewId }: ViewDataOpened): Promise<void> {
+export function closeHostView({ viewId }: ViewDataOpened): Promise<void> {
   return ViewData.Close(viewId).catch(() => {});
 }
 

@@ -34,11 +34,35 @@ type graphWatchWindows struct {
 	clock   graphquery.Clock
 	timer   graphquery.Timer
 	pending map[string]struct{}
+	// taps are the watches that an arm of the data plane holds for its upstreams, under the principal of the window that reads them: their nudges are told to the arm, and no window is told
+	// of them (see [GraphViewArm]).
+	taps map[graphWatchTap]func(graphquery.Nudge)
 }
+
+// graphWatchTap names a watch of an owner.
+type graphWatchTap struct{ owner, token string }
 
 func newGraphWatchWindows(clock graphquery.Clock) *graphWatchWindows {
 	return &graphWatchWindows{
 		mu: sync.Mutex{}, windows: make(map[string]application.Window), retired: nil, clock: clock, timer: nil, pending: make(map[string]struct{}),
+		taps: make(map[graphWatchTap]func(graphquery.Nudge)),
+	}
+}
+
+// tap routes the nudges of the watch of an owner to tell, in place of its window, until the function it answers is called. The window's own watches are told to the window as they were: the
+// owner is the window's, and the token is the arm's.
+func (w *graphWatchWindows) tap(owner, token string, tell func(graphquery.Nudge)) func() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.taps == nil {
+		return func() {}
+	}
+	key := graphWatchTap{owner: owner, token: token}
+	w.taps[key] = tell
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		delete(w.taps, key)
 	}
 }
 
@@ -71,6 +95,11 @@ func (w *graphWatchWindows) forget(owner string) {
 // tell tells the window of an owner a nudge. An owner whose window is not known, or is gone, is told nothing.
 func (w *graphWatchWindows) tell(owner string, nudge graphquery.Nudge) {
 	w.mu.Lock()
+	if tap := w.taps[graphWatchTap{owner: owner, token: nudge.Token}]; tap != nil {
+		w.mu.Unlock()
+		tap(nudge)
+		return
+	}
 	window := w.windows[owner]
 	if invocation.IsBrowserPage(window) {
 		w.pending[owner] = struct{}{}
@@ -113,7 +142,7 @@ func (w *graphWatchWindows) close() {
 		w.timer.Stop()
 		w.timer = nil
 	}
-	w.windows, w.pending = nil, nil
+	w.windows, w.pending, w.taps = nil, nil, nil
 }
 
 // emitTo is the one way the host tells a window an event of its own, and the only place that knows how far a window can be addressed. A native window is told through its own: no other

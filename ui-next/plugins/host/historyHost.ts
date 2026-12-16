@@ -232,7 +232,7 @@ export function historyHostsOf(source: HistorySource, open: (route: { readonly c
   return {
     subscribe: source.recorded.subscribe,
     getSnapshot: source.recorded.getSnapshot,
-    relationships: { reads: source.reads, changes: source.changes, authority: source.authority, catalog: source.catalog },
+    relationships: { authority: source.authority, catalog: source.catalog },
     handleOf: (state, plugin, connection) => {
       // A build without the history provider gives no handle, whatever the setting says (`source.offered()`).
       if (connection === undefined || connection === '' || !source.offered() || state.phase !== 'ready' || !recordsConnection(state, { plugin, connection })) {

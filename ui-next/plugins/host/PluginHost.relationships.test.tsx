@@ -1,6 +1,7 @@
-import type { GraphNeighbourhood, GraphNeighbourhoodRequest } from '@omniviewdev/runtime/models';
+import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
 import type { ContextV1, DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { openResource } from '@omniviewdev/runtime/api';
+import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -15,8 +16,18 @@ import type { PluginEntry } from './pluginStore';
 import { createSourceDouble, link } from './relationships/testing';
 import type { HostRoute } from './route';
 
-// The Relationships section through the host, against an invented plugin (Acme) whose detail page reports the reference of the object it shows and contributes no extension strip: the host draws the section in the Overview all the same, reads the hub once
-// for the plugin, the connection and the object, and reads it again when the page's Refresh is asked. The hub is a fake that answers when the test says so.
+// The Relationships section through the host, against an invented plugin (Acme) whose detail page reports the reference of the object it shows and contributes no extension strip: the host draws the section in the Overview all the same, binds the
+// neighbourhood once for the plugin, the connection and the object, and asks the host to read it again when the page's Refresh is asked. The binding is a double that says what the test says: what the host does for a binding is the host's.
+
+const hub = vi.hoisted((): { use: undefined | ((binding: unknown) => unknown) } => ({ use: undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
+  const original = await importOriginal<typeof RuntimeApi>();
+  return {
+    ...original,
+    // The host's own hook is the double, whether the binding is made yet or not: a hook that was one implementation for a render and another for the next would not keep its order.
+    useGraphBinding: (binding: unknown) => (hub.use !== undefined ? hub.use(binding) : original.useGraphBinding(binding as Parameters<typeof original.useGraphBinding>[0])),
+  };
+});
 
 const REFERENCE: ResourceReference = { address: { provider: 'acme', authority: 'saved', type: 'sprockets', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } };
 
@@ -70,11 +81,12 @@ const noShells = Object.freeze([]);
 const LONG = { timeout: 8000 };
 const deep = (connection: string): HostRoute => ({ plugin: 'acme', page: 'sprocket', connection, params: { name: 'alpha', bay: 'east' } });
 
-/** The window's history over a hub that answers a neighbourhood with `around`, and keeps what it was asked. The setting records no connection: the section reads all the same. */
-function sourceOf(around: (request: GraphNeighbourhoodRequest) => GraphNeighbourhood) {
-  const { source: sources, asked, follower } = createSourceDouble(around);
+/** The window's history over a binding that says `around` of a neighbourhood, and keeps what it was asked. The setting records no connection: the section reads all the same. */
+function sourceOf(around: GraphNeighbourhood) {
+  const { source: sources, asked, double } = createSourceDouble(around);
+  hub.use = double.use as (binding: unknown) => unknown;
   const source: HistorySource = { ...sources, recorded: { getSnapshot: () => RECORDED, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
-  return { source, asked, follower };
+  return { source, asked, double };
 }
 
 /** The setting records no connection, and answers the one state each time it is read, as a store does. */
@@ -101,7 +113,7 @@ afterEach(() => {
 
 describe('the Relationships section of a detail page', () => {
   it('is drawn in the Overview for a plugin with no extension strip, read once for the plugin, the connection and the object, with the kinds named by the plugin', async () => {
-    const { source, asked } = sourceOf(() => TWO);
+    const { source, asked } = sourceOf(TWO);
     mount(plugins(REFERENCE), source);
 
     const section = await waitFor(() => {
@@ -116,21 +128,17 @@ describe('the Relationships section of a detail page', () => {
     // After the plugin's own sections.
     expect(document.querySelector('[data-detail-section="details"]')?.compareDocumentPosition(section)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(asked).toHaveLength(1);
-    expect(asked[0]?.request).toMatchObject({ target: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { ...REFERENCE.address, authority: 'current' } } }, up: 1, down: 1 });
+    expect(asked[0]).toMatchObject({ target: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { ...REFERENCE.address, authority: 'current' } } }, up: 1, down: 1 });
   });
 
-  it('is read again when the page\'s Refresh is asked, and when the host says the history of the connection changed', async () => {
-    const { source, asked, follower } = sourceOf(() => TWO);
+  it('asks the host to read again when the page\'s Refresh is asked', async () => {
+    const { source, double } = sourceOf(TWO);
     const { user } = mount(plugins(REFERENCE), source);
     await screen.findByRole('list', { name: 'Uses' }, LONG);
 
     await user.click(screen.getByRole('button', { name: 'Refresh alpha' }));
     await waitFor(() => {
-      expect(asked).toHaveLength(2);
-    }, LONG);
-    follower.signal({ data: true }, { pluginID: 'acme', connectionID: 'north' });
-    await waitFor(() => {
-      expect(asked).toHaveLength(3);
+      expect(double.refreshed()).toBe(1);
     }, LONG);
   });
 
@@ -140,7 +148,7 @@ describe('the Relationships section of a detail page', () => {
       [ALPHA, node('gadgets', 'g', 1), node('gizmos', 'x', 1), { ...abroad, resource: { ...abroad.resource, pluginID: 'other' } }],
       [link(0, 1, 'uses', { origin: 'live', from: '' }), link(0, 2, 'uses', { origin: 'live', from: '' }), link(0, 3, 'uses', { origin: 'live', from: '' })],
     );
-    const { source } = sourceOf(() => answerOf);
+    const { source } = sourceOf(answerOf);
     const { user } = mount(pluginsWithGadgets(REFERENCE), source);
 
     const list = await screen.findByRole('list', { name: 'Uses' }, LONG);
@@ -155,7 +163,7 @@ describe('the Relationships section of a detail page', () => {
   });
 
   it('says the runtime how the window opens a resource while it is drawn, so that `openResource` opens the page that shows it, and says it can not once the window is gone', async () => {
-    const { source } = sourceOf(() => TWO);
+    const { source } = sourceOf(TWO);
     const view = mount(pluginsWithGadgets(REFERENCE), source);
     await screen.findByRole('list', { name: 'Uses' }, LONG);
     const at = (plugin: string, type: string) => ({ plugin, connection: 'north', reference: { address: { provider: 'acme', type, scope: [], id: 'z' } } });
@@ -169,7 +177,7 @@ describe('the Relationships section of a detail page', () => {
   });
 
   it('is not drawn when the object has nothing related to it, and nothing is said of a page that reports no object', async () => {
-    const empty = sourceOf(() => neighbourhood([ALPHA]));
+    const empty = sourceOf(neighbourhood([ALPHA]));
     mount(plugins(REFERENCE), empty.source);
     await waitFor(() => {
       expect(empty.asked).toHaveLength(1);
@@ -178,7 +186,7 @@ describe('the Relationships section of a detail page', () => {
     expect(document.querySelector('[data-detail-section="host/relationships"]')).toBeNull();
     cleanup();
 
-    const unreported = sourceOf(() => TWO);
+    const unreported = sourceOf(TWO);
     mount(plugins(undefined), unreported.source);
     expect(await screen.findByRole('heading', { level: 1, name: 'alpha' }, LONG)).toBeInTheDocument();
     expect(unreported.asked).toHaveLength(0);

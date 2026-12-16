@@ -136,6 +136,10 @@ type Controller interface {
 	SchemaArm() *viewdata.SchemaArm
 	// ReadArm is the arm of the data plane that reads read bindings: it runs a read action, and follows what the action follows through the graph hub's watches. Native composition only.
 	ReadArm(*graphquery.Hub) *viewdata.ReadArm
+	// GraphViewArm is the arm of the data plane that reads the graph hub (the source graph): a window's views of one binding share an upstream that reads as that window. It is made over the service that
+	// reads the graph for a window, joins the arms that are told when a window is gone or missed what its views made, and tells its windows on the delivery that the source views are told on. Native composition
+	// only.
+	GraphViewArm(queries *GraphQueryService) *GraphViewArm
 	// RefreshAfterRuns is the history of action runs that refreshes the sources that read what a run changed, when the run ends (source_run_refresh.go). It is composed with the other
 	// histories of runs by actions.JoinRunHistories. Native composition only.
 	RefreshAfterRuns() actions.RunHistory

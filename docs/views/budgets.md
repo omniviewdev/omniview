@@ -47,9 +47,10 @@ Each delta is an upsert of one new record of the Pod type. Each upstream's snaps
 | Sustained bytes per window on the bridge | 4 MiB/s, 16 MiB burst | **Held**, not measured on a bridge | The budget is charged at the window's delivery queue with the bytes that the queue already counts. `backend/pkg/viewdata/budget_test.go` runs it on a clock that a test moves: a window is told no more than its burst and what the time fills. |
 | A snapshot of 5,000 Pods (10.7 MiB) | paced, never `degraded` | Told at once and at the interval: 3 chunks and the end at 0, 100 and 200 ms, with no wait for the budget, and the window is not marked | `TestASnapshotOfFiveThousandPodsFitsTheBurstAndIsToldAtTheInterval`. A snapshot of 20,000 Pods (about 43 MiB) is told in about 7 s, the burst first and the rest at 4 MiB in a second, and is not marked either (`TestASnapshotThatIsLargerThanTheBurstIsPacedAndDoesNotMarkTheWindow`). Both are clock-driven tests, not runs on a clock of the machine's. V0 measured the bytes: 11,219,045 B for 5,000 Pods. |
 | Snapshot bytes for a 5-column list of 5,000 Pods against full objects | at most 25% | Not changed here | V3's: it changes the record and its envelope. V0 measured 39.2% with today's envelope. |
-| Delay the data plane adds to graph, problems and telemetry, p95 | 20 ms | Not measurable | No data plane exists to add one. |
 | Calls for a schema made by opening a list | exactly 0 | **0** | A count (MNR-E3). `TestOpeningAListReadsNoSchema` opens a list through the controller and asserts that the plugin was asked for no schema; `TestAListOpensNoSchemaAndTheSchemaArmReadsOnlyForTheViewsThatAskForIt` asserts that the service reads nothing for a list and one schema for the view that asks. |
 | Resolutions of a schema for two readers of one binding | exactly 1 | **1** | A count. `TestTwoWindowsOfOneAudienceShareOneUpstreamAndOneRead`; a change of the catalog's revision makes one more (`TestACatalogRevisionChangeReadsAgainAndAnEqualAnswerIsToldToNobody`). |
+| Delay the data plane adds to a graph answer, p95 | 20 ms | **2.91 ms** (2.75 to 3.68) from the release of the arm's read to the dispatch to the window, p50 1.09 ms. The hub's own find of the same request is p95 0.58 ms and p50 0.24 ms, so the arm adds about 2.3 ms at the p95 and 0.85 ms at the median | `BenchmarkGraphViewDelivery` (below), 200 rounds in each of 5 samples, on a host with a load average of 27 to 33. |
+| Delay the data plane adds to problems and telemetry, p95 | 20 ms | Not measurable | No data plane exists to add one. |
 
 ## After the delivery moved into the data plane (V3, PR 3)
 
@@ -88,6 +89,26 @@ A finite query can reuse a synced list only if the calling window has a view on 
 
 A list does not cover an object when it is filtered. A dimension that the identity of an object names is compared by the values it holds. A dimension that no identity names (a selector that the plugin applies itself) must be the very constraint the object's scope has, so a list that the plugin filtered never serves an object, and an object is never told that it is gone because it left a filter. `TestAListThatIsFilteredOrNarrowerThanAnObjectNeverServesIt` and `TestAScopeCoversAnotherByTheIdentityItHoldsAndNotByASelectionOnlyDimensionItDoesNot` assert it.
 
+## The graph arm (V3, PR 6)
+
+`BenchmarkGraphViewDelivery` (`backend/pkg/plugin/resource/view_graph_bench_test.go`) holds the host's own graph hub over the reference history, the graph arm and a native window that notes when it is told. A window holds a view of a find of the pods of a connection, and each round gives the connection one more pod. The find asks for the largest page (250 resources), so that every round's pod is on it, and the answer a round tells grows from one pod to about 200 (about 70 KB) over the 200 rounds of a sample. The arm keeps an upstream for each window and key and reads the hub as that window does, so the numbers are of one window's read. The hub's nudge wakes the arm, and its read of the hub waits at the boundary's gate. The round is timed from the release of the gate to the dispatch of the answer to the window: the read of the hub, the comparison with the last answer, the event and the delivery. `p95-ns/op` and `p50-ns/op` are that time. `hub-p95-ns/op` and `hub-p50-ns/op` are the same find read straight from the hub's service with nothing held, so the delay the arm adds is the first less the second. `ns/op` is the mean round, which includes the commit of the pod to the history and is not the delay.
+
+| | |
+| --- | --- |
+| Status | Local approximation, 2-CPU container on Apple arm64, to be re-recorded on the CI runner class. |
+| Machine | The container of the V2 run above (`--cpus 2`, image `ci2-linux-arm64`, Go 1.27.4, linux/arm64) on an Apple M5 Max host. The host ran other work while the leaf ran: its load average was 32.8 (1 minute), 27.4 (5 minutes) and 26.8 (15 minutes) when the run ended. |
+| Commit | omniview `roadmap/v3-6` on `9dd9f022f`, with the working tree of the change that adds the leaf. Re-record after it merges. |
+| Date | 2026-12-16 |
+| Run | The command of the V2 run, with `-bench GraphViewDelivery -benchtime=200x -benchmem -count=5`, under the shared bench lock. |
+| Statistic | 5 samples of 200 rounds. The tables give the median of the 5 and, in brackets, the lowest and the highest. |
+
+| | p95 | p50 |
+| --- | --- | --- |
+| Arm, from the release of its read to the dispatch to the window | **2.91 ms** (2.75 to 3.68) | 1.09 ms (1.04 to 1.20) |
+| Hub, the same find read from its service | 0.58 ms (0.54 to 0.60) | 0.24 ms (0.23 to 0.24) |
+
+A round is 11,058 to 11,086 allocations and 7.5 to 7.8 MB, with the commit to the history in it and the page of up to 250 resources that the hub reads and the arm encodes. The first sample's p95 (3.68 ms) is the spread of a loaded host: the others are within 2.75 to 2.93 ms. The budget (20 ms) holds by a factor of 6. The leaf does not time the plugin, the ingest that gives the history the change, the interval of the hub's own watch (`graphquery.WatchInterval`, which a fake clock passes here), the Wails bridge and the runtime's store.
+
 ## Not measured
 
 - The Wails bridge, the runtime's listener and the store commit: the owner-change row is the Go part and the 100 ms interval.
@@ -110,6 +131,7 @@ BenchmarkViewDataDelivery/fanout/windows=4
 BenchmarkViewDataDelivery/idle/views=0
 BenchmarkViewDataDelivery/idle/views=1000
 BenchmarkViewDataDelivery/state/bindings=256
+BenchmarkGraphViewDelivery
 ```
 
 The nightly run compares `ns/op` (and allocations) between the candidate and the pin; the p95 and the memory of a leaf are read from its output (`p95-ns/op`, `retained-B`) by hand.

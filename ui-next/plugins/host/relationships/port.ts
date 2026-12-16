@@ -1,25 +1,28 @@
-import { withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryFollower, type GraphHistoryReads } from '@omniviewdev/runtime/api';
+import type { AuthorityClient, Cancellable, GraphBinding } from '@omniviewdev/runtime/api';
 import { cancellable } from '../../../graph/core/lane';
 import { createKindsPort, type KindsClient } from '../../../graph/kinds';
 import type { KindNames } from './model';
+import type { RelationshipsRequest } from './read';
 
-// What the Relationships section asks of the window: the one read of the neighbourhood of an object, the names of the kinds it is made of, and what tells it that the history of the object's connection changed. The section reads the hub, which answers a
-// connection that records from its history and one that does not from the connection as it is now, so what it asks does not depend on whether the person records the connection (a plugin's own handle, `ContextV1.history`, exists only where it does).
+// What the Relationships section asks of the window: the binding of the neighbourhood of an object, and the names of the kinds it is made of. The section reads the hub through `useBinding`, which the host keeps current with one watch of the hub for every
+// reader; what it follows is the binding's, and nothing here follows a history (a plugin's own handle, `ContextV1.history`, exists only where the person records the connection).
 
-/** What the section reads and follows. */
+/** The step the section reads each way around the object. */
+const STEPS = 1;
+
+/** The binding of a neighbourhood: the one read that the section binds. */
+export type NeighbourhoodBinding = Extract<GraphBinding, { readonly read: 'neighbourhood' }>;
+
+/** What the section reads. */
 export type RelationshipsPort = {
-  /** The resources around one resource, made with the authority that is current for its kind: a reference of another provider than the connection's plugin serves its kind under is refused before anything is read. */
-  readonly neighbourhood: GraphHistoryReads['neighbourhood'];
-  /** The names of the kinds of a connection by their type token, as its plugin gives them in its catalog. Each ask is a call into the plugin: the section asks once for as long as it is drawn (`read.ts`). */
+  /** The binding of the object's neighbourhood, made with the authority that is current for its kind: a reference that was saved under another is read under the one the plugin says now. */
+  readonly binding: (request: RelationshipsRequest) => Cancellable<NeighbourhoodBinding>;
+  /** The names of the kinds of a connection by their type token, as its plugin gives them in its catalog. Each ask is a call into the plugin: the section asks once for as long as it is drawn. */
   readonly kinds: (plugin: string, connection: string) => Cancellable<KindNames>;
-  /** What tells the section that the history of a connection changed: the window's follower, one for every page. */
-  readonly changes: GraphHistoryFollower;
 };
 
-/** What the port is made over: the window's reads of the history, its follower, the plugin's resolution of the authority that is current, and its catalog. */
+/** What the port is made over: the plugin's resolution of the authority that is current, and its catalog. */
 export type RelationshipsSource = {
-  readonly reads: GraphHistoryReads;
-  readonly changes: GraphHistoryFollower;
   readonly authority: AuthorityClient;
   /** The connection's plugin, asked for the catalog of its kinds: the runtime's `ResourceClient.Catalog`. */
   readonly catalog: KindsClient['catalog'];
@@ -34,12 +37,20 @@ export function relationshipsPortOf(source: RelationshipsSource): RelationshipsP
     return existing;
   }
 
-  const { reads, changes, authority, catalog } = source;
-  const read = withCurrentAuthority(reads, authority);
+  const { authority, catalog } = source;
   const catalogOf = createKindsPort({ catalog });
   const port: RelationshipsPort = {
-    neighbourhood: read.neighbourhood,
-    changes,
+    binding: ({ plugin, connection, reference }) => {
+      const resolving = Promise.resolve(authority.resolve(plugin, { route: { connection }, type: reference.address.type }));
+      return cancellable(
+        resolving.then(({ target }): NeighbourhoodBinding => ({
+          source: 'graph',
+          read: 'neighbourhood',
+          request: { target: { pluginID: plugin, route: { connection }, reference: { ...reference, address: { ...reference.address, authority: target.authority } } }, up: STEPS, down: STEPS },
+        })),
+        () => undefined,
+      );
+    },
     kinds: (plugin, connection) => {
       const call = catalogOf(plugin, connection);
       return cancellable(Promise.resolve(call).then(({ names }) => names), () => {

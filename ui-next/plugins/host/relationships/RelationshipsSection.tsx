@@ -1,9 +1,9 @@
 import { Badge, Button, CellView, Count, ErrorBody, Line, ListRows, ResourceRef, SectionCard, Text, type ListRow } from '@omniviewdev/kit';
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { NotLive } from '../../../shell/core/history/NotLive';
+import { useState, type ReactNode } from 'react';
+import { NotLiveMark } from '../../../shell/core/history/NotLive';
 import type { Group, Relationships, Row } from './model';
 import type { RelationshipsPort } from './port';
-import { createRelationshipsRead, type RelationshipsRequest } from './read';
+import { useRelationships, type RelationshipsRequest } from './read';
 import type { Refreshes } from './refreshes';
 import styles from './RelationshipsSection.module.css';
 import { SECTION_ID, TITLE } from './section';
@@ -12,8 +12,8 @@ import { FAILED, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS } from './words';
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
 // that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. A row is a reference to the resource
 // it names (the kit's `ResourceRef`): the mark of its kind, its kind and its name, and a link to the page that shows it, whatever plugin serves it, when the window has such a page. The window finds the page (`../resources.ts`); the section only names the resource. A resource that
-// is gone is plain text, and one that no page shows says so by a mark and opens nothing. The section follows the history of the connection by the window's follower, as every page does, and never by the clock. How it reads is `read.ts`; what it says is `model.ts`; the words are
-// `words.ts`.
+// is gone is plain text, and one that no page shows says so by a mark and opens nothing. The host keeps what the section draws current, by a watch of the hub that it holds for the window; the section follows nothing itself, and never by the clock. How it reads is
+// `read.ts`; what it says is `model.ts`; the words are `words.ts`.
 
 /** How many rows of a group show before "Show all". */
 const FIRST = 5;
@@ -27,10 +27,7 @@ type Props = {
 
 /** A section for ONE object: another object is another section (the caller keys it by the object's identity), so each reads once when it is drawn. It needs a `LinkProvider`, whose handler opens the resources its rows name. */
 export function RelationshipsSection({ port, request, refreshes }: Props) {
-  const [read] = useState(() => createRelationshipsRead(port, request));
-  useEffect(() => read.start(), [read]);
-  useEffect(() => refreshes.subscribe(read.refresh), [refreshes, read]);
-  const state = useSyncExternalStore(read.subscribe, read.getSnapshot);
+  const { state, live, refresh } = useRelationships(port, request, refreshes);
   switch (state.kind) {
     case 'loading':
     case 'missing':
@@ -41,17 +38,17 @@ export function RelationshipsSection({ port, request, refreshes }: Props) {
           <ErrorBody
             title={FAILED.title}
             message={state.problem.detail === '' ? undefined : state.problem.detail}
-            action={state.problem.retry ? { label: FAILED.retry, onSelect: read.refresh, busy: state.busy } : undefined}
+            action={state.problem.retry ? { label: FAILED.retry, onSelect: refresh, busy: state.busy } : undefined}
           />
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said relationships={state.relationships} port={port} request={request} /> : null;
+      return state.relationships.visible ? <Said relationships={state.relationships} live={live} /> : null;
   }
 }
 
 /** The marks of the section as a whole, in its heading: how it was read, how far to trust it, and whether it is told of changes. */
-function Marks({ relationships, port, request }: { readonly relationships: Relationships } & Pick<Props, 'port' | 'request'>) {
+function Marks({ relationships, live: current }: { readonly relationships: Relationships; readonly live: boolean }) {
   const { live, cut, partial, skipped, count, gone } = relationships;
   return (
     <>
@@ -62,15 +59,15 @@ function Marks({ relationships, port, request }: { readonly relationships: Relat
       {skipped.map(({ reason, connections }) => (
         <Badge key={reason} {...MARKS.skipped[reason]} tone="warning" count={connections} />
       ))}
-      <NotLive changes={port.changes} target={{ pluginID: request.plugin, connectionID: request.connection }} />
+      <NotLiveMark live={current} />
     </>
   );
 }
 
-function Said({ relationships, port, request }: { readonly relationships: Relationships } & Pick<Props, 'port' | 'request'>) {
+function Said({ relationships, live }: { readonly relationships: Relationships; readonly live: boolean }) {
   const { groups, count, exact, notRead, notReadAtLeast } = relationships;
   return (
-    <SectionCard title={TITLE} count={exact ? count : undefined} actions={<Marks relationships={relationships} port={port} request={request} />} data-detail-section={SECTION_ID}>
+    <SectionCard title={TITLE} count={exact ? count : undefined} actions={<Marks relationships={relationships} live={live} />} data-detail-section={SECTION_ID}>
       {groups.length === 0 && notRead.length === 0 ? null : (
         <div className={styles.body}>
           {groups.map((group) => (

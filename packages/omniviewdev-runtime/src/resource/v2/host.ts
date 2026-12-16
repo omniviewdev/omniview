@@ -79,7 +79,7 @@ export interface ViewDataEvent {
   viewId: string;
   viewGeneration: string;
   sequence: string;
-  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema';
+  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'answer' | 'delta';
   records?: HostRecord[];
   upserts?: HostRecord[];
   /** Native member receipts aligned with records or upserts, independent of provider data. */
@@ -93,7 +93,11 @@ export interface ViewDataEvent {
   schema?: SchemaAnswer;
   /** The answer of a `read` binding: the output of its action, told with a snapshot and with each later answer that differs from the one before. */
   read?: { value: Value };
+  /** What the graph arm tells: the answer of the read in full (`answer`), or one delta of the watch of a feed (`delta`), as the hub writes it. */
+  graph?: ViewDataGraphPayload;
 }
+/** What the graph arm tells a window. `answer` is the hub's answer, and for a feed its first page; `delta` one delta of the watch of a feed. The hub's cursors (the next page of an answer, where a watch goes on) are told to no page. */
+export interface ViewDataGraphPayload { read: string; answer?: unknown; delta?: unknown }
 /**
  * What the host tells a window of its views, on the one topic of the window: the events that its views made since it was last told, in the order they were made. A page of a browser is
  * sent the topic with no events, which says that events are held for it; it pulls its own views' events, and the answer carries the next cursor of each view whose events it holds (`cursors`),

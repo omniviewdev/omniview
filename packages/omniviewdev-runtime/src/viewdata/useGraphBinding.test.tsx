@@ -1,0 +1,306 @@
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GraphBinding } from './binding';
+import type { GraphSnapshot, GraphViewClient } from './graph';
+import { loadingState, type DataState } from './state';
+import { useGraphBinding } from './useGraphBinding';
+
+// The host's hook for a graph binding, against a client of the view that is a double: when it opens the view (once for a binding, and not for a window that is hidden), what it gives while the view is on its way, what a binding that changed or a view that went
+// away leaves behind, and how a Retry opens the view again when it could not be opened.
+
+const graph = vi.hoisted(() => ({ open: vi.fn<(request: { binding: string }, read: string) => Promise<unknown>>() }));
+vi.mock('./graph', () => ({ openGraphView: graph.open }));
+
+const READY: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'graph', key: 'k' } };
+const INFO: GraphBinding = { source: 'graph', read: 'info', request: { pluginID: 'acme' } };
+const OTHER: GraphBinding = { source: 'graph', read: 'info', request: { pluginID: 'other' } };
+
+type FakeClient = GraphViewClient & {
+  /** What the host tells the view now. */
+  readonly say: (snapshot: GraphSnapshot) => void;
+  readonly closed: () => number;
+  readonly refreshed: () => number;
+};
+
+function fakeClient(initial: GraphSnapshot = { data: undefined, state: loadingState }): FakeClient {
+  const listeners = new Set<() => void>();
+  let snapshot = initial;
+  let closed = 0;
+  let refreshed = 0;
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot: () => snapshot,
+    refresh: async () => {
+      refreshed += 1;
+    },
+    close: async () => {
+      closed += 1;
+    },
+    say: (next) => {
+      snapshot = next;
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+    closed: () => closed,
+    refreshed: () => refreshed,
+  };
+}
+
+let hidden = false;
+const show = (): void => {
+  hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+};
+
+const tick = (): Promise<void> => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  setTimeout(resolve, 0);
+  return promise;
+};
+
+/** Lets what is on its way happen: the code of the view comes by an import, and what the double answers is taken. */
+const settle = async (): Promise<void> => {
+  await act(async () => {
+    await tick();
+    await tick();
+  });
+};
+
+/** Draws the hook for `binding`, and waits until the view has been asked for `opens` times in all. */
+async function read(binding: GraphBinding | undefined, opens = 1) {
+  const view = renderHook(({ given }: { given: GraphBinding | undefined }) => useGraphBinding(given), { initialProps: { given: binding } });
+  if (opens > 0) {
+    await waitFor(() => {
+      expect(graph.open).toHaveBeenCalledTimes(opens);
+    });
+  }
+
+  await settle();
+  return view;
+}
+
+beforeAll(async () => {
+  // The hook imports the view's code lazily, on purpose, and the server resolves the first import of a module and not the later ones: this one is the hook's, made ahead so that no test waits on the server.
+  await import('./graph');
+});
+
+beforeEach(() => {
+  hidden = false;
+  graph.open.mockReset();
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+});
+
+afterEach(() => {
+  cleanup();
+  Reflect.deleteProperty(document, 'hidden');
+});
+
+describe('useGraphBinding', () => {
+  it('reads nothing for no binding, and is idle', async () => {
+    const view = await read(undefined, 0);
+
+    expect(graph.open).not.toHaveBeenCalled();
+    expect(view.result.current.state.phase).toBe('idle');
+    expect(view.result.current.data).toBeUndefined();
+  });
+
+  it('opens the view once for a binding, as text with the version of the format and the verb, and gives what the host tells, for as long as nothing changes', async () => {
+    const client = fakeClient();
+    graph.open.mockResolvedValue(client);
+    const view = await read(INFO);
+
+    expect(graph.open.mock.calls[0]?.[1]).toBe('info');
+    expect(JSON.parse(graph.open.mock.calls[0]?.[0].binding ?? '{}')).toMatchObject({ source: 'graph', read: 'info', request: { pluginID: 'acme' } });
+    expect(view.result.current.state.phase).toBe('loading');
+
+    const told: GraphSnapshot = { data: { available: true }, state: READY };
+    await act(async () => {
+      client.say(told);
+    });
+    expect(view.result.current.data).toBe(told.data);
+    expect(view.result.current.state).toBe(READY);
+
+    // The same binding again, in a new object: the same view.
+    view.rerender({ given: { ...INFO } });
+    await settle();
+    expect(graph.open).toHaveBeenCalledTimes(1);
+    expect(client.closed()).toBe(0);
+  });
+
+  it('is not drawn again for what the view tells that it told before', async () => {
+    const client = fakeClient();
+    graph.open.mockResolvedValue(client);
+    // What is committed, not what is called: React may call the hook once more for a state it then bails out of.
+    let commits = 0;
+    const view = renderHook(() => {
+      const result = useGraphBinding(INFO);
+      useEffect(() => {
+        commits += 1;
+      });
+      return result;
+    });
+    await waitFor(() => {
+      expect(graph.open).toHaveBeenCalledTimes(1);
+    });
+    await settle();
+
+    const told: GraphSnapshot = { data: { available: true }, state: READY };
+    await act(async () => {
+      client.say(told);
+    });
+    const drawn = commits;
+    await act(async () => {
+      client.say(told);
+    });
+    expect(commits).toBe(drawn);
+    expect(view.result.current.data).toBe(told.data);
+  });
+
+  it('closes the view when the panel goes away, and one that arrives after it did is closed too', async () => {
+    const client = fakeClient();
+    graph.open.mockResolvedValue(client);
+    const view = await read(INFO);
+    view.unmount();
+    expect(client.closed()).toBe(1);
+
+    const late = fakeClient();
+    const { promise, resolve } = Promise.withResolvers<unknown>();
+    graph.open.mockReturnValueOnce(promise);
+    const second = renderHook(() => useGraphBinding(OTHER));
+    await waitFor(() => {
+      expect(graph.open).toHaveBeenCalledTimes(2);
+    });
+    second.unmount();
+    await act(async () => {
+      resolve(late);
+      await tick();
+    });
+    expect(late.closed()).toBe(1);
+  });
+
+  it('opens another view for another binding, closes the one it held, and gives nothing of the old one while the new one is on its way', async () => {
+    const first = fakeClient();
+    graph.open.mockResolvedValueOnce(first);
+    const view = await read(INFO);
+    await act(async () => {
+      first.say({ data: { of: 'acme' }, state: READY });
+    });
+    expect(view.result.current.data).toEqual({ of: 'acme' });
+
+    graph.open.mockReturnValueOnce(new Promise(() => undefined));
+    view.rerender({ given: OTHER });
+    expect(view.result.current.data).toBeUndefined();
+    expect(view.result.current.state.phase).toBe('loading');
+    await waitFor(() => {
+      expect(first.closed()).toBe(1);
+    });
+  });
+
+  it('reads again by the view it holds when it is asked to refresh', async () => {
+    const client = fakeClient();
+    graph.open.mockResolvedValue(client);
+    const view = await read(INFO);
+
+    await act(async () => {
+      await view.result.current.refresh();
+    });
+    expect(client.refreshed()).toBe(1);
+    expect(graph.open).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a view that could not be opened', () => {
+  it('says why, and opens the view again when it is asked to refresh, and is no longer failed while it waits', async () => {
+    graph.open.mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: 'Limit', message: 'Too many views are open.' });
+    const view = await read(INFO);
+    expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'RESOURCE_LIMIT' } });
+
+    const client = fakeClient();
+    graph.open.mockResolvedValueOnce(client);
+    await act(async () => {
+      await view.result.current.refresh();
+    });
+    await waitFor(() => {
+      expect(graph.open).toHaveBeenCalledTimes(2);
+    });
+    await settle();
+    expect(view.result.current.state.phase).toBe('loading');
+
+    await act(async () => {
+      client.say({ data: { available: true }, state: READY });
+    });
+    expect(view.result.current.state).toBe(READY);
+  });
+
+  it('is told as a denial when the host refused the window, and a refresh asks again', async () => {
+    graph.open.mockRejectedValueOnce({ code: 'FORBIDDEN', title: 'Forbidden', message: 'Access to this data was refused.' });
+    const view = await read(INFO);
+    expect(view.result.current.state.phase).toBe('denied');
+
+    graph.open.mockResolvedValueOnce(fakeClient());
+    await act(async () => {
+      await view.result.current.refresh();
+    });
+    await waitFor(() => {
+      expect(graph.open).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('says the same of a view whose code could not be loaded: it is another attempt, as the open is', async () => {
+    graph.open.mockRejectedValueOnce(new Error('Failed to fetch dynamically imported module'));
+    const view = await read(INFO);
+    expect(view.result.current.state.phase).toBe('failed');
+
+    graph.open.mockResolvedValueOnce(fakeClient());
+    await act(async () => {
+      await view.result.current.refresh();
+    });
+    await waitFor(() => {
+      expect(graph.open).toHaveBeenCalledTimes(2);
+    });
+  });
+});
+
+describe('a window that is hidden', () => {
+  it('opens nothing for a panel that mounts while the window is hidden, and opens the view once when it is shown', async () => {
+    hidden = true;
+    graph.open.mockResolvedValue(fakeClient());
+    const view = await read(INFO, 0);
+    expect(graph.open).not.toHaveBeenCalled();
+    expect(view.result.current.state.phase).toBe('loading');
+
+    await act(async () => {
+      show();
+    });
+    await waitFor(() => {
+      expect(graph.open).toHaveBeenCalledTimes(1);
+    });
+
+    // A window that is shown again opens nothing more: the view holds its own pause.
+    await act(async () => {
+      show();
+    });
+    await settle();
+    expect(graph.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens nothing when the panel goes away while the window is hidden, and no longer hears the window', async () => {
+    hidden = true;
+    graph.open.mockResolvedValue(fakeClient());
+    const view = await read(INFO, 0);
+    view.unmount();
+
+    await act(async () => {
+      show();
+    });
+    await settle();
+    expect(graph.open).not.toHaveBeenCalled();
+  });
+});

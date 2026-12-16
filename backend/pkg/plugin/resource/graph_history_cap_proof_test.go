@@ -104,7 +104,7 @@ type capPathRig struct {
 	sessions map[string]scriptedSourceOpen
 }
 
-func newCapPathRig(t *testing.T, history graphhistory.Backend) *capPathRig {
+func newCapPathRig(t testing.TB, history graphhistory.Backend) *capPathRig {
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
 	rig := &capPathRig{
@@ -164,7 +164,7 @@ func newCapPathRig(t *testing.T, history graphhistory.Backend) *capPathRig {
 }
 
 // session waits for the host to open the session of a type of a connection, and returns it.
-func (r *capPathRig) session(t *testing.T, connection, typ string) scriptedSourceOpen {
+func (r *capPathRig) session(t testing.TB, connection, typ string) scriptedSourceOpen {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
 	for {

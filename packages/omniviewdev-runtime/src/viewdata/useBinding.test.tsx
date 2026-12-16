@@ -331,3 +331,28 @@ describe('the views it holds', () => {
     await expect(act(async () => { await view.result.current.refresh(); })).rejects.toThrow('offline');
   });
 });
+
+describe('a binding of a source that no session answers', () => {
+  // The host's own sections read the graph hub through a hook that is not public (`useGraphBinding`). What a plugin's code passes here, typed or not, is refused: its window's answer would be far more than the plugin may read of the graph.
+  const graphBinding = { source: 'graph', read: 'neighbourhood', request: { target: { pluginID: 'plugin', reference: object.subject.reference } } };
+
+  it.each([['outside any plugin', undefined], ['inside a plugin\'s page', 'owner']] as const)('is refused whoever reads it, %s: UNSUPPORTED, no data, and the host is asked nothing', async (_name, pluginId) => {
+    owner = pluginId;
+    const view = renderHook(() => useBinding(graphBinding as unknown as ObjectBinding), { wrapper });
+    await advance(50);
+
+    expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'UNSUPPORTED' } });
+    expect(view.result.current.data).toBeUndefined();
+    await expect(view.result.current.refresh()).resolves.toBeUndefined();
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.check).not.toHaveBeenCalled();
+  });
+
+  it('is one state for every reader, so that a render that has nothing new changes nothing', async () => {
+    const view = renderHook(() => useBinding(graphBinding as unknown as ObjectBinding), { wrapper });
+    const first = view.result.current.state;
+    view.rerender();
+
+    expect(view.result.current.state).toBe(first);
+  });
+});

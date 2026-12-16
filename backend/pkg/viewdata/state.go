@@ -87,6 +87,8 @@ const (
 	OwnerCatalog DataOwner = "catalog"
 	// OwnerActions is the action hub: it answers a read binding by running a read action.
 	OwnerActions DataOwner = "actions"
+	// OwnerGraph is the graph hub.
+	OwnerGraph DataOwner = "graph"
 )
 
 // DataState is what one binding reports to the reader that holds it. Every arm maps its owner's own words onto it with one table, and each table has a test: a page
