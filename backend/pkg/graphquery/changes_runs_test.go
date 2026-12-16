@@ -51,6 +51,7 @@ func linkedWindow(t *testing.T, w *hubWorld, root *linktest.Resource, request Ch
 	t.Helper()
 	principal, ctx := w.callerFor(OperationChanges, invocation.NewScope(invocation.KindWindow), root)
 	request.Target = w.target(root)
+	request.Runs = true
 	return w.changePages(ctx, principal, request)
 }
 
@@ -218,6 +219,9 @@ func TestACursorOfAWindowThatFollowsLinksGoesNowhereElse(t *testing.T) {
 	require.NotEmpty(t, first.Next)
 
 	for name, other := range map[string]ChangesRequest{
+		"a window including runs":        {Target: request.Target, Down: 1, Limit: 1, Runs: true},
+		"a window trimming runs":         {Target: request.Target, Down: 1, Limit: 1, TrimRuns: true},
+		"a different page size":          {Target: request.Target, Down: 1, Limit: 3},
 		"a window that follows no links": {Target: request.Target, Down: 1, Limit: 1, Links: LinksOff},
 		"a window of weak links":         {Target: request.Target, Down: 1, Limit: 1, Links: LinksAll},
 		"a window that goes further":     {Target: request.Target, Down: 2, Limit: 1},
@@ -232,9 +236,9 @@ func TestACursorOfAWindowThatFollowsLinksGoesNowhereElse(t *testing.T) {
 		})
 	}
 
-	request.Cursor, request.Limit = first.Next, 3
+	request.Cursor = first.Next
 	_, err = w.hub.Changes(ctx, principal, request)
-	require.NoError(t, err, "the size of a page is no part of what a cursor is bound to")
+	require.NoError(t, err)
 }
 
 // recordRunOn records a run of an action that touched resources of the fixture, a second after the last thing recorded.
@@ -257,6 +261,7 @@ func TestADiffCarriesTheRunsOfItsWindowThatTouchedItsNeighbourhood(t *testing.T)
 	f.recordRunOn("run-set", graphhistory.Ref{Environment: f.env, Type: "replicasets", Scope: namespaceDefault, Name: "rs-1"})
 	diff := func(request DiffRequest) Changes {
 		t.Helper()
+		request.Runs = true
 		answer, err := f.hub.Diff(f.ctx, f.principal, request, WithDetail(DetailFull))
 		require.NoError(t, err)
 		return answer
@@ -284,7 +289,7 @@ func TestADiffCarriesTheRunsOfItsWindowThatTouchedItsNeighbourhood(t *testing.T)
 
 	assert.Equal(t, []string{"run-c", "run-d"}, ids(between.Runs), "the runs recorded after the earlier instant and up to the later")
 
-	trimmed, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: f.pod("web-0"), From: Instant(f.began)})
+	trimmed, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: f.pod("web-0"), From: Instant(f.began), Runs: true})
 	require.NoError(t, err)
 	require.Len(t, trimmed.Runs, len(alone.Runs))
 	assert.NotEqual(t, "run-1", trimmed.Runs[0].RunID, "without a request for the whole of a run the hub names it for the caller")
@@ -298,13 +303,201 @@ func TestADiffSaysWhenItLeavesRunsOut(t *testing.T) {
 		f.recordRun(fmt.Sprintf("many-%03d", i), "web-0")
 	}
 
-	answer, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: f.pod("web-0"), From: Instant(f.began)}, WithDetail(DetailFull))
+	answer, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: f.pod("web-0"), From: Instant(f.began), Runs: true}, WithDetail(DetailFull))
 
 	require.NoError(t, err)
 	assert.Len(t, answer.Runs, MaxActionRuns)
 	assert.Equal(t, "run-1", answer.Runs[0].RunID, "the oldest are the ones it keeps")
-	assert.True(t, answer.Truncation.Truncated)
-	assert.Contains(t, answer.Truncation.Causes, CauseRows)
+	assert.False(t, answer.Truncation.Truncated)
+	require.NotNil(t, answer.RunTruncation)
+	assert.True(t, answer.RunTruncation.Truncated)
+	assert.Contains(t, answer.RunTruncation.Causes, CauseRows)
+}
+
+func TestChangeRunsRequireOptInAndAllowLessDetail(t *testing.T) {
+	f := newFixture(t, false)
+	target := f.pod("web-0")
+	changes, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: target, Links: LinksOff, Down: 2}, WithDetail(DetailFull))
+	require.NoError(t, err)
+	diff, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: target, From: Instant(f.began), Down: 2}, WithDetail(DetailFull))
+	require.NoError(t, err)
+	require.Equal(t, 2, f.reader.readCount(), "no run or neighbourhood reads")
+	for _, answer := range []Changes{changes, diff} {
+		require.NotEmpty(t, answer.Nodes)
+		assert.NotContains(t, jsonOf(t, answer), `"runs"`)
+		assert.Nil(t, answer.RunTruncation)
+	}
+
+	changes, err = f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: target, Runs: true, TrimRuns: true}, WithDetail(DetailFull))
+	require.NoError(t, err)
+	diff, err = f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: target, From: Instant(f.began), Runs: true, TrimRuns: true}, WithDetail(DetailFull))
+	require.NoError(t, err)
+	for _, answer := range []Changes{changes, diff} {
+		require.Len(t, answer.Runs, 1)
+		assert.NotEqual(t, "run-1", answer.Runs[0].RunID)
+		assert.Empty(t, answer.Runs[0].SessionLabel)
+		assert.Empty(t, answer.Runs[0].ParamsHash)
+	}
+}
+
+func TestRunReadsRecheckRevokedAuthority(t *testing.T) {
+	for _, operation := range []string{OperationChanges, OperationDiff} {
+		t.Run(operation, func(t *testing.T) {
+			f := newFixture(t, false)
+			revoked := false
+			boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+				if revoked {
+					return access.ErrNotPermitted
+				}
+				return nil
+			}))
+			scope := invocation.NewScope(invocation.KindWindow)
+			ctx, err := boundary.Admit(scope.Context(t.Context()), operation, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+			require.NoError(t, err)
+			f.hub.reader = &liar{Reader: f.reader, populationRuns: feedRuns(f, func(*graphhistory.PopulationActionRunsResult) { revoked = true })}
+			var answer Changes
+			if operation == OperationChanges {
+				answer, err = f.hub.Changes(ctx, scope.Principal(), ChangesRequest{Target: f.pod("web-0"), Runs: true})
+			} else {
+				answer, err = f.hub.Diff(ctx, scope.Principal(), DiffRequest{Target: f.pod("web-0"), From: Instant(f.began), Runs: true})
+			}
+			require.True(t, revoked)
+			require.Error(t, err)
+			assert.Empty(t, answer.Runs)
+		})
+	}
+}
+
+func TestPopulationAdmissionPrecedesPagesAndLinkCuts(t *testing.T) {
+	f := newFixture(t, false)
+	f.denied["web-1"] = true
+	f.recordRun("hidden", "web-1")
+	f.recordRun("shared", "web-1", "web-0")
+	f.recordRun("trailing", "web-1")
+	want := []string{"run-1", "shared"}
+	var ids []string
+	request := ActionRunsRequest{Target: f.connection(), Limit: 1}
+	for i, id := range want {
+		page, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailFull)
+		require.NoError(t, err)
+		require.Len(t, page.Runs, 1)
+		assert.Equal(t, id, page.Runs[0].RunID)
+		require.Len(t, page.Runs[0].Links, 1)
+		assert.Equal(t, "web-0", page.Runs[0].Links[0].Resource.Reference.Address.ID)
+		assert.Equal(t, i == 0, page.Next != "")
+		request.Cursor = page.Next
+	}
+	ask := ChangesRequest{Runs: true, Limit: 1, Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1"}}}
+	for pages := 0; ; pages++ {
+		require.Less(t, pages, 20)
+		page, err := f.hub.Changes(f.ctx, f.principal, ask, WithDetail(DetailFull))
+		require.NoError(t, err)
+		require.NotZero(t, len(page.Nodes)+len(page.Edges)+len(page.Runs))
+		assert.NotContains(t, jsonOf(t, page), "web-1")
+		for _, run := range page.Runs {
+			ids = append(ids, run.RunID)
+		}
+		if ask.Cursor = page.Next; ask.Cursor == "" {
+			break
+		}
+	}
+	assert.Equal(t, want, ids)
+}
+
+func TestUnlinkedRunWalkDoesNotCrossARefusedBridge(t *testing.T) {
+	f := newFixture(t, false)
+	pods := graphhistory.Population{Environment: f.env, Type: "pods"}
+	f.ref.Advance(time.Second)
+	require.NoError(t, f.ref.Update(pods, []graphhistory.Upsert{
+		upsertOf(namespaceDefault, "web-0", "5", "uid-web-0", edgeOf(podRef(f.env, "web-1"), "next", graphhistory.SenseForward)),
+		upsertOf(namespaceDefault, "web-1", "2", "uid-web-1", edgeOf(podRef(f.env, "web-2"), "next", graphhistory.SenseForward)),
+		upsertOf(namespaceDefault, "web-2", "1", "uid-web-2"),
+	}, nil))
+	f.recordRun("bridge", "web-1")
+	f.recordRun("child", "web-2")
+	target := f.pod("web-0")
+	read := func() []Changes {
+		t.Helper()
+		page, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: target, Down: 2, Links: LinksOff, Runs: true}, WithDetail(DetailFull))
+		require.NoError(t, err)
+		diff, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: target, From: Instant(f.began), Down: 2, Runs: true}, WithDetail(DetailFull))
+		require.NoError(t, err)
+		return []Changes{page, diff}
+	}
+	for _, answer := range read() {
+		require.Len(t, answer.Runs, 3)
+	}
+	f.denied["web-1"] = true
+	for _, answer := range read() {
+		require.Len(t, answer.Runs, 1)
+		assert.Equal(t, "run-1", answer.Runs[0].RunID)
+		assert.NotContains(t, jsonOf(t, answer), "web-2")
+		assert.Nil(t, answer.RunTruncation)
+	}
+}
+
+func TestDiffDoesNotCountARefusedSuccessor(t *testing.T) {
+	f := newFixture(t, false)
+	for i := 1; i < MaxActionRuns; i++ {
+		f.recordRun(fmt.Sprintf("visible-%03d", i), "web-0")
+	}
+	// The history still returns this successor: it shares the admitted population.
+	f.denied["web-1"] = true
+	f.recordRun("refused", "web-1")
+	request := DiffRequest{Target: f.pod("web-0"), Down: 1, From: Instant(f.began), Runs: true}
+	page, err := f.hub.Diff(f.ctx, f.principal, request)
+	require.NoError(t, err)
+	require.Len(t, page.Runs, MaxActionRuns)
+	assert.Nil(t, page.RunTruncation)
+	assert.False(t, page.Truncation.Truncated)
+	f.recordRun("more", "web-0")
+	page, err = f.hub.Diff(f.ctx, f.principal, request)
+	require.NoError(t, err)
+	require.Len(t, page.Runs, MaxActionRuns)
+	require.NotNil(t, page.RunTruncation)
+	assert.Equal(t, []Cause{CauseRows}, page.RunTruncation.Causes)
+	assert.False(t, page.Truncation.Truncated)
+}
+
+func TestPopulationRollbackNamesOnlyAnIndependentlyAdmittedRun(t *testing.T) {
+	f := newFixture(t, false)
+	f.recordRun("prior", "web-1")
+	f.ref.Advance(time.Second)
+	stamp, digest := f.ref.Clock(), strings.Repeat("a", 64)
+	require.NoError(t, f.ref.RecordActionRun(f.ctx, graphhistory.ActionRun{
+		Environment: f.env, RunID: "undo", PluginID: "kubernetes", ActionID: "undo", DescriptorDigest: digest, ParamsHash: digest,
+		ActorKind: "person", Outcome: "succeeded", Started: stamp, Finished: stamp,
+		Origin: &graphhistory.ActionOrigin{Kind: "rollback", CheckID: "fixture-check", CheckVersion: "1", FindingID: "finding-1", FixID: "repair", EvidenceHash: digest, OfRun: "prior"},
+		Links:  []graphhistory.ActionLink{{Node: podRef(f.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget}},
+	}))
+	for _, detail := range []Detail{DetailFull, DetailTrimmed} {
+		f.denied["web-1"] = false
+		request := ActionRunsRequest{Target: f.connection(), Limit: 1}
+		var prior string
+		for range 3 {
+			page, err := f.hub.ActionRuns(f.ctx, f.principal, request, detail)
+			require.NoError(t, err)
+			require.Len(t, page.Runs, 1)
+			if page.Runs[0].ActionID == "undo" {
+				require.NotNil(t, page.Runs[0].Origin)
+				assert.Equal(t, prior, page.Runs[0].Origin.OfRun)
+			}
+			prior, request.Cursor = page.Runs[0].RunID, page.Next
+		}
+		f.denied["web-1"] = true
+		for _, target := range []Target{f.connection(), f.pod("web-0")} {
+			page, err := f.hub.ActionRuns(f.ctx, f.principal, ActionRunsRequest{Target: target}, detail)
+			require.NoError(t, err)
+			require.Len(t, page.Runs, 2)
+			for _, run := range page.Runs {
+				if run.ActionID == "undo" {
+					require.NotNil(t, run.Origin)
+					assert.Equal(t, "rollback", run.Origin.Kind)
+					assert.Empty(t, run.Origin.OfRun)
+				}
+			}
+		}
+	}
 }
 
 func TestAWindowOfPopulationsThatNamesNoConnectionIsHeldToWhatItsWindowMayRead(t *testing.T) {
@@ -336,7 +529,7 @@ func TestAWindowOfPopulationsThatNamesNoConnectionIsHeldToWhatItsWindowMayRead(t
 		}))
 		ctx, err := boundary.Admit(scope.Context(t.Context()), OperationChanges, invocation.Target{})
 		require.NoError(t, err)
-		page, err := r.hub.Changes(ctx, scope.Principal(), ChangesRequest{Limit: MaxChangeEntries})
+		page, err := r.hub.Changes(ctx, scope.Principal(), ChangesRequest{Limit: MaxChangeEntries, Runs: true})
 		require.NoError(t, err)
 		return page
 	}

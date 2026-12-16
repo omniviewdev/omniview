@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
@@ -20,7 +21,7 @@ func windowAudience() access.Audience { return access.AudienceOf(windowPrincipal
 
 func keyOf(t *testing.T, audience access.Audience, b Binding) Key {
 	t.Helper()
-	key, err := KeyOf(audience, b)
+	key, err := KeyOf(audience, b, graphquery.DetailTrimmed)
 	require.NoError(t, err)
 	return key
 }
@@ -172,12 +173,12 @@ func TestTheAudienceIsPartOfTheKey(t *testing.T) {
 }
 
 func TestAnAudienceThatNamesNobodyHasNoKey(t *testing.T) {
-	_, err := KeyOf(access.Audience{}, mustDecode(t, schemaJSON))
+	_, err := KeyOf(access.Audience{}, mustDecode(t, schemaJSON), graphquery.DetailTrimmed)
 	code, message := refusal(t, err)
 	require.Equal(t, codeForbidden, code)
 	require.Equal(t, "Bindings are not opened for this caller.", message)
 	for _, invalid := range []Binding{nil, (*GraphBinding)(nil)} {
-		_, err = KeyOf(windowAudience(), invalid)
+		_, err = KeyOf(windowAudience(), invalid, graphquery.DetailTrimmed)
 		code, _ = refusal(t, err)
 		require.Equal(t, codeInvalid, code)
 	}
@@ -354,12 +355,30 @@ func TestGraphLimitsUseTheVerbsDefaultsAndExactIntegers(t *testing.T) {
 	}
 }
 
+func TestGraphKeysSeparateRunDetailAndPopulationLinks(t *testing.T) {
+	for _, read := range []string{"changes", "diff", "actionRuns"} {
+		request := `{"runs":true}`
+		if read == "actionRuns" {
+			request = `{}`
+		}
+		binding := GraphBinding{Read: read, Request: json.RawMessage(request)}
+		trimmed := keyOf(t, windowAudience(), binding)
+		full, err := KeyOf(windowAudience(), binding, graphquery.DetailFull)
+		require.NoError(t, err)
+		require.NotEqual(t, trimmed, full)
+		require.NotEqual(t, trimmed.String(), full.String())
+	}
+	plain := GraphBinding{Read: "changes", Request: json.RawMessage(`{}`)}
+	strong := GraphBinding{Read: "changes", Request: json.RawMessage(`{"links":"strong"}`)}
+	require.NotEqual(t, keyOf(t, windowAudience(), plain), keyOf(t, windowAudience(), strong))
+}
+
 func TestGraphRequestNormalizationKeepsDataAndDropsOnlyDefaults(t *testing.T) {
 	for _, tc := range []struct{ read, first, second string }{
 		{"find", `{"scope":[],"includeRemoved":false}`, `{}`},
 		{"find", `{"scope":[{"dimension":"z","value":""},{"dimension":"a","value":"v"}]}`, `{"scope":[{"dimension":"a","value":"v"},{"dimension":"z","value":""}]}`},
 		{"neighbourhood", `{"up":0,"down":1.00,"links":"strong","relationships":[]}`, `{"down":1}`},
-		{"changes", `{"up":0,"down":1.00,"links":"strong","relationships":[],"connections":[]}`, `{"down":1}`},
+		{"changes", `{"up":0,"down":1.00,"links":"strong","relationships":[],"connections":[]}`, `{"down":1,"links":"strong"}`},
 		{"changes", `{"links":"all","down":1}`, `{"down":1,"links":"all"}`},
 		{"actionRuns", `{"units":[],"limit":50}`, `{}`},
 		{"coverage", `{"units":[{"type":"widgets","scope":[]}]}`, `{"units":[{"type":"widgets"}]}`},

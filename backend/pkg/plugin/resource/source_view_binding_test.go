@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -54,7 +55,7 @@ func TestTheResourcesArmTellsTheReaderTheStateOfItsBindingWithTheStatusOfItsView
 	end := waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 	})
-	key, err := viewdata.KeyOf(access.AudienceOf(scope.Principal()), binding)
+	key, err := viewdata.KeyOf(access.AudienceOf(scope.Principal()), binding, graphquery.DetailTrimmed)
 	require.NoError(t, err)
 	require.NotNil(t, end.State)
 	require.True(t, end.State.AsOf.Equal(confirmed), "the data stands as of the end of the snapshot the session read")

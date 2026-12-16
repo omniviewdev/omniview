@@ -25,10 +25,10 @@ func (e *estate) benchChangesWindow(b *testing.B) {
 	from := graphhistory.InstantFromMicros(micros64(b, end) - 24*time.Hour.Microseconds())
 	populations := e.populationsAround(b, from, end)
 	around := func(cursor string) ChangesRequest {
-		return ChangesRequest{Target: e.resource(e.node, ""), Up: 2, From: Instant(from), To: Instant(end), Cursor: cursor}
+		return ChangesRequest{Target: e.resource(e.node, ""), Up: 2, From: Instant(from), To: Instant(end), Cursor: cursor, Runs: true}
 	}
 	of := func(cursor string) ChangesRequest {
-		return ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}, From: Instant(from), To: Instant(end), Cursor: cursor}
+		return ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}, From: Instant(from), To: Instant(end), Cursor: cursor, Runs: true}
 	}
 	b.Run("around-one-resource", func(b *testing.B) {
 		seam := func(cursor string) string {

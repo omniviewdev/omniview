@@ -8,7 +8,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // populationRuns returns the completed attempts that touched resources of the populations of a connection that the caller may read, narrowed to the units the request names, in order of the
@@ -26,42 +25,38 @@ func (h *Hub) populationRuns(ctx context.Context, principal invocation.Principal
 		for i := range request.Units {
 			f.text(request.Units[i].Type).scope(request.Units[i].Scope)
 		}
-		return f.text(string(request.From), string(request.To))
+		return f.text(string(request.From), string(request.To)).count(request.Limit).flag(request.TrimRuns)
 	}, opts)
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
-	allow := c.reach.Allow()
-	populations := populationsOf(allow, units)
-	if len(populations) == 0 {
-		return ActionRunsResult{Runs: []ActionRun{}, Next: "", Trimmed: false, Settled: "", Skipped: c.skipped()}, nil
-	}
-	query := graphhistory.PopulationActionRunsQuery{
-		Populations: populations, From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor, Allow: allow,
-	}
-	if err = query.Validate(); err != nil {
-		return ActionRunsResult{}, c.words(ctx, err)
-	}
-	environments := environmentsWhere(allow, everyPopulation)
-	cleared := h.gate.ClearedIn(environments)
-	if slices.ContainsFunc(environments, h.gate.ClearingIn) {
-		return ActionRunsResult{}, resourcev2.NewError("UNAVAILABLE", "This graph history is being cleared.")
-	}
-	out, err := h.reader.PopulationActionRuns(ctx, query)
+	guard, err := c.beginRunRead()
 	if err != nil {
-		return ActionRunsResult{}, c.words(ctx, err)
+		return ActionRunsResult{}, err
 	}
 	if request.TrimRuns {
 		detail = DetailTrimmed
 	}
-	result, err := c.projectPopulationRuns(ctx, &out, &query, h.actionDetail(ctx, principal, detail))
+	allow := c.reach.Allow()
+	populations := populationsOf(allow, units)
+	scope := c.changeScope(nil)
+	scope.members = make(map[graphhistory.Ref]bool)
+	var feed runFeed
+	if len(populations) == 0 {
+		feed.out.Settled, err = c.runWatermark(ctx, allow)
+	} else {
+		feed, err = scope.runPage(ctx, graphhistory.PopulationActionRunsQuery{
+			Populations: populations, From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor, Allow: allow,
+		}, 0)
+	}
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
-	if h.gate.ClearedIn(environments) != cleared || slices.ContainsFunc(environments, h.gate.ClearingIn) {
-		return ActionRunsResult{}, resourcev2.NewError("UNAVAILABLE", "This graph history changed while it was read.")
+	result, err := scope.projectPopulationRuns(ctx, &feed, populations, h.actionDetail(ctx, principal, detail))
+	if err != nil {
+		return ActionRunsResult{}, err
 	}
-	if err = invocation.Recheck(ctx); err != nil {
+	if err = guard.finish(ctx); err != nil {
 		return ActionRunsResult{}, err
 	}
 	return result, nil
@@ -112,15 +107,16 @@ func populationsOf(allow []graphhistory.Population, units []graphhistory.Unit) [
 	return populations
 }
 
-// projectPopulationRuns checks a page of the runs of populations against the query, and names each run and the resources of the populations that it touched in the caller's terms. What a
-// caller that is not shown the whole of a run is told of it is decided here, as for the runs of one resource.
-func (c *call) projectPopulationRuns(
-	ctx context.Context, out *graphhistory.PopulationActionRunsResult, query *graphhistory.PopulationActionRunsQuery, detail Detail,
+// projectPopulationRuns names the admitted runs and their admitted resources in the caller's terms.
+func (s *changeScope) projectPopulationRuns(
+	ctx context.Context, feed *runFeed, populations []graphhistory.Population, detail Detail,
 ) (ActionRunsResult, error) {
-	if err := out.Validate(*query); err != nil {
-		return ActionRunsResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an invalid action run page.")
+	c, out := s.c, &feed.out
+	origins, err := s.rollbackTargets(ctx, out.Runs, nil, populations)
+	if err != nil {
+		return ActionRunsResult{}, err
 	}
-	var truncation Truncation
+	truncation := feed.truncation(false)
 	told, err := c.runChangesOf(ctx, out, detail, &truncation)
 	if err != nil {
 		return ActionRunsResult{}, err
@@ -133,11 +129,11 @@ func (c *call) projectPopulationRuns(
 	for i := range told {
 		run := &out.Runs[i]
 		if run.PluginID != c.target.PluginID {
-			return ActionRunsResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an invalid action run page.")
+			return ActionRunsResult{}, invalidRunPage()
 		}
 		runs[i] = ActionRun{
 			RunID: told[i].RunID, ActionID: told[i].ActionID, ActorKind: told[i].ActorKind, SessionLabel: told[i].SessionLabel, ParamsHash: told[i].ParamsHash,
-			Origin: projectOrigin(run.Origin, names), Started: told[i].Started, Finished: told[i].Finished, Outcome: told[i].Outcome, Role: "", Disposition: "",
+			Origin: origins.project(run, names), Started: told[i].Started, Finished: told[i].Finished, Outcome: told[i].Outcome, Role: "", Disposition: "",
 			Incomplete: told[i].Incomplete, Links: told[i].Links,
 		}
 	}
@@ -145,5 +141,9 @@ func (c *call) projectPopulationRuns(
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
-	return ActionRunsResult{Runs: runs, Next: next, Trimmed: names != nil, Settled: settledOf(out.Settled), Skipped: c.skipped()}, nil
+	result := ActionRunsResult{Runs: runs, Next: next, Trimmed: names != nil, Settled: settledOf(out.Settled), Truncation: nil, Skipped: c.skipped()}
+	if truncation.Truncated {
+		result.Truncation = &truncation
+	}
+	return result, nil
 }

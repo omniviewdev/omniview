@@ -279,12 +279,14 @@ func (h *sharedHistory) Changes(_ context.Context, query graphhistory.ChangesQue
 }
 
 // PopulationChanges answers a window with no change, and says what the history is complete up to.
-func (h *sharedHistory) PopulationChanges(context.Context, graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+func (h *sharedHistory) PopulationChanges(_ context.Context, query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+	h.read("population changes", query.Allow)
 	return graphhistory.ChangesResult{Settled: "1700000000000009"}, nil
 }
 
 // PopulationActionRuns answers a window with no run: the runs that a read of changes merges in.
-func (h *sharedHistory) PopulationActionRuns(context.Context, graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+func (h *sharedHistory) PopulationActionRuns(_ context.Context, query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+	h.read("population action runs", query.Allow)
 	return graphhistory.PopulationActionRunsResult{Settled: "1700000000000009"}, nil
 }
 

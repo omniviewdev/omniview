@@ -176,13 +176,13 @@ func (s *GraphQueryService) Explain(ctx context.Context, request graphquery.Expl
 	return result, err
 }
 
-// Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one, with the runs of the actions recorded between the two that
+// Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one, optionally with the runs of the actions recorded between the two that
 // touched them. See [graphquery.Hub.Diff]. A window of the host that the transport authenticated is shown the runs as the person's own.
 func (s *GraphQueryService) Diff(ctx context.Context, request graphquery.DiffRequest) (graphquery.Changes, error) {
 	var result graphquery.Changes
 	err := s.read(ctx, graphquery.OperationDiff, request.Target, graphquery.TargetResource, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
-		result, err = s.hub.Diff(ctx, principal, request, graphquery.WithDetail(s.actionDetail(ctx)))
+		result, err = s.hub.Diff(ctx, principal, request, s.runDetail(ctx, request.Runs, request.TrimRuns)...)
 		return err
 	})
 	return result, err
@@ -199,7 +199,14 @@ func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindReq
 	return result, err
 }
 
-// Changes returns what changed in a window among one resource and its neighbours, or in the populations that the caller may read of some connections, a page at a time, with the runs
+func (s *GraphQueryService) runDetail(ctx context.Context, runs, trim bool) []graphquery.Option {
+	if !runs || trim {
+		return nil
+	}
+	return []graphquery.Option{graphquery.WithDetail(s.actionDetail(ctx))}
+}
+
+// Changes returns what changed in a window among one resource and its neighbours, or in the populations that the caller may read of some connections, a page at a time, optionally with the runs
 // of the actions that touched what the changes are of. See [graphquery.Hub.Changes]. A window of the host that the transport authenticated is shown the runs as the person's own.
 func (s *GraphQueryService) Changes(ctx context.Context, request graphquery.ChangesRequest) (graphquery.Changes, error) {
 	var result graphquery.Changes
@@ -214,7 +221,7 @@ func (s *GraphQueryService) Changes(ctx context.Context, request graphquery.Chan
 			}
 		}
 		var err error
-		result, err = s.hub.Changes(ctx, principal, request, graphquery.WithDetail(s.actionDetail(ctx)))
+		result, err = s.hub.Changes(ctx, principal, request, s.runDetail(ctx, request.Runs, request.TrimRuns)...)
 		return err
 	})
 	return result, err

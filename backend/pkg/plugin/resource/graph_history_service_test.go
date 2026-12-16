@@ -137,10 +137,16 @@ func (b *historyBackend) Diff(_ context.Context, query graphhistory.DiffQuery) (
 }
 
 func (b *historyBackend) PopulationActionRuns(ctx context.Context, query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+	b.count()
 	if b.populationRun == nil {
 		return b.Backend.PopulationActionRuns(ctx, query)
 	}
 	return b.populationRun(query)
+}
+
+func (b *historyBackend) PopulationChanges(ctx context.Context, query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+	b.count()
+	return b.Backend.PopulationChanges(ctx, query)
 }
 
 func (b *historyBackend) Coverage(_ context.Context, query graphhistory.CoverageQuery) (graphhistory.CoverageResult, error) {
@@ -591,7 +597,7 @@ func diffRunsOf(ctx context.Context, t *testing.T, fixture historyFixture) []gra
 		run.Recorded = "1700000000000005"
 		return graphhistory.PopulationActionRunsResult{Runs: []graphhistory.ActionRun{run}, Settled: "1700000000000009"}, nil
 	}
-	result, err := fixture.service.Diff(ctx, graphquery.DiffRequest{Target: historyTarget("web-0"), From: "1700000000000002"})
+	result, err := fixture.service.Diff(ctx, graphquery.DiffRequest{Target: historyTarget("web-0"), From: "1700000000000002", Runs: true})
 	require.NoError(t, err)
 	return result.Runs
 }
@@ -630,7 +636,7 @@ func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfTheRunsOfADiff(t *testing.T
 			fixture.backend.diff = authenticated.backend.diff
 			fixture.backend.populationRun = authenticated.backend.populationRun
 
-			runs, err := fixture.service.Diff(ctx, graphquery.DiffRequest{Target: historyTarget("web-0"), From: "1700000000000002"})
+			runs, err := fixture.service.Diff(ctx, graphquery.DiffRequest{Target: historyTarget("web-0"), From: "1700000000000002", Runs: true})
 
 			if err != nil {
 				assert.NotEmpty(t, codeOf(t, err), "a caller no window admits is refused, and is shown nothing")

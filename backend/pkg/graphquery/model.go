@@ -227,21 +227,17 @@ type Page struct {
 	Settled Instant `json:"settled,omitempty"`
 }
 
-// HistoryRequest asks for the versions or the action runs of one resource, newest first.
+// HistoryRequest asks for the versions of one resource, newest first.
 type HistoryRequest struct {
-	// Target names the connection and the resource. Action runs require an exact incarnation.
+	// Target names the connection and the resource.
 	Target Target `json:"target"`
-	// From is the earliest instant, inclusive, and empty for the start of the history. To is the end, exclusive, and empty for now. For action runs the window
-	// applies to the time the run finished.
+	// From is the earliest instant, inclusive, and empty for the start of the history. To is the end, exclusive, and empty for now.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
-	// Limit is the page size: 50 when zero, at most MaxHistoryVersions versions or MaxActionRuns action runs.
+	// Limit is the page size: 50 when zero, at most MaxHistoryVersions.
 	Limit int `json:"limit"`
 	// Cursor continues an answer: the next of the page before it.
 	Cursor string `json:"cursor"`
-	// TrimRuns asks for keyed run names and no private details even when the window could read them.
-	// It has no effect on versions and cannot grant access to the full view.
-	TrimRuns bool `json:"trimRuns,omitempty"`
 }
 
 // EndReason says why a version ended. A version that is still current has none.
@@ -292,7 +288,7 @@ type HistoryResult struct {
 }
 
 // ActionOrigin identifies the finding behind a fix or rollback. Only the full view includes
-// EvidenceHash. OfRun names the earlier run in the same view as the rollback.
+// EvidenceHash. OfRun names the earlier run only when it is independently admitted.
 type ActionOrigin struct {
 	Kind         string `json:"kind"`
 	CheckID      string `json:"checkID"`
@@ -303,7 +299,7 @@ type ActionOrigin struct {
 	OfRun        string `json:"ofRun,omitempty"`
 }
 
-// ActionRun describes a run only in relation to the requested incarnation.
+// ActionRun describes a run in relation to the requested incarnation or the resources it touched in the requested populations.
 type ActionRun struct {
 	// RunID names a list row. Only a full answer to an authenticated host window uses the Activity ID.
 	// Trimmed answers use a keyed name stable across reads in this process, never a key to look up a record.
@@ -326,7 +322,7 @@ type ActionRun struct {
 	Links []RunLink `json:"links,omitempty"`
 }
 
-// ActionRunsResult is a page of action runs at the requested incarnation, newest first.
+// ActionRunsResult is a page of action runs. Follow Next even after a short or empty page.
 type ActionRunsResult struct {
 	Runs []ActionRun `json:"runs"`
 	Next string      `json:"next"`
@@ -335,6 +331,8 @@ type ActionRunsResult struct {
 	// Settled is the instant up to which the answer to a read of populations is complete, for what the caller may read: a window that follows the runs reads on from it. It is empty
 	// for the runs of one resource, and when the history cannot say.
 	Settled Instant `json:"settled,omitempty"`
+	// Truncation reports a cut of the links of a run or a scan that ended early.
+	Truncation *Truncation `json:"truncation,omitempty"`
 	// Skipped lists the connections the read reached for and did not read, each with why: empty when every one was read. It is never null.
 	Skipped []Skipped `json:"skipped"`
 }
@@ -512,7 +510,7 @@ type Matches struct {
 }
 
 // ChangesRequest asks what changed in a window: among one resource and its neighbours, when its Target names a resource, and otherwise in the populations that the caller may read of
-// Connections, which are the scope a watch names (see [WatchChanges]). Either way the runs of actions that touched what the changes are of come with them (see [ChangeRun]).
+// Connections, which are the scope a watch names (see [WatchChanges]). Either form can also request action runs (see [ChangeRun]).
 type ChangesRequest struct {
 	// Target names the connection and the resource of a read of one resource's neighbourhood. A read of populations leaves it out, with Up, Down and Relationships.
 	Target Target `json:"target"`
@@ -531,6 +529,10 @@ type ChangesRequest struct {
 	// only has no history, so its links are left out, and the coverage says which types were (see [Coverage.Left]). Only a read around one resource follows links, and only for a window of the
 	// host or the host itself: a read of populations follows none, and names none, and neither does a read of a plugin, an agent, an automation or a guest.
 	Links LinkMode `json:"links,omitempty"`
+	// Runs includes action runs that touched the resources of the read. Off by default.
+	Runs bool `json:"runs,omitempty"`
+	// TrimRuns requires keyed names and no private details even in a host window.
+	TrimRuns bool `json:"trimRuns,omitempty"`
 	// Limit is the page size: 200 when zero, at most MaxChangeEntries.
 	Limit int `json:"limit"`
 	// Cursor continues an answer: the next of the page before it.
@@ -592,9 +594,12 @@ type Changes struct {
 	Nodes []NodeChange `json:"nodes"`
 	Edges []EdgeChange `json:"edges"`
 	// Runs are the action runs that touched the resources the changes are of, as a second kind of change, each at the instant the history recorded it. A run of a read around one resource
-	// is one that touched the resource or one of the resources around it that the caller is told of, and is told with the links to those alone; every run of a read of populations is told.
-	// A diff carries the first MaxActionRuns that were recorded between its two instants.
-	Runs []ChangeRun `json:"runs"`
+	// is one that touched the resource or a neighbour the caller may read. Population reads likewise include only runs with at least one admitted link, and only those links.
+	// Runs are included only on request. A diff carries at most MaxActionRuns.
+	Runs []ChangeRun `json:"runs,omitempty"`
+	// RunTruncation reports cuts of the runs or their links, separately from the changes.
+	// A scan may end early; follow Next even if a page is empty.
+	RunTruncation *Truncation `json:"runTruncation,omitempty"`
 }
 
 // Unit names a population of a connection: the resources of one type in one scope.

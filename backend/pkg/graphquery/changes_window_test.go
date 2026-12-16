@@ -135,9 +135,11 @@ func requireEachOnceInOrder(t *testing.T, pages []Changes, whole *Changes) {
 // windowForms are the two forms of a read of changes that the tests of a window loop over.
 func windowForms() map[string]func(f *fixture) ChangesRequest {
 	return map[string]func(f *fixture) ChangesRequest{
-		"around one resource": func(f *fixture) ChangesRequest { return ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1} },
+		"around one resource": func(f *fixture) ChangesRequest {
+			return ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1, Runs: true}
+		},
 		"of populations": func(*fixture) ChangesRequest {
-			return ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}}
+			return ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}, Runs: true}
 		},
 	}
 }
@@ -166,7 +168,7 @@ func TestAWindowOfChangesAndRunsPagesEachOnceAndInOrderWhateverThePageSize(t *te
 func TestTheRunsOfAWindowAroundOneResourceTellTheResourcesOfItsNeighbourhoodOnly(t *testing.T) {
 	f := busyFixture(t)
 
-	around := readWindow(t, f, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1})[0]
+	around := readWindow(t, f, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1, Runs: true})[0]
 	populations := readWindow(t, f, windowForms()["of populations"](f))[0]
 
 	assert.Len(t, populations.Runs, 7, "every run that touched a pod")
@@ -188,8 +190,8 @@ func TestARestartShowsBesideTheVersionsOfTheResource(t *testing.T) {
 	f.recordRun("run-between", "web-0")
 	f.revise("web-0", "6")
 	for form, request := range map[string]ChangesRequest{
-		"around one resource": {Target: f.pod("web-0")},
-		"of populations":      {Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: []string{"pods"}}}},
+		"around one resource": {Target: f.pod("web-0"), Runs: true},
+		"of populations":      {Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: []string{"pods"}}}, Runs: true},
 	} {
 		t.Run(form, func(t *testing.T) {
 			page := readWindow(t, f, request)[0]
@@ -324,7 +326,7 @@ func TestSettledIsTheEarlierOfTheInstantsOfTheTwoFeedsAndNeverGoesBack(t *testin
 
 func TestTheRunsOfAWindowAreShownAsTheRunsOfOneResourceAre(t *testing.T) {
 	f := newFixture(t, false)
-	request := ChangesRequest{Target: f.pod("web-0")}
+	request := ChangesRequest{Target: f.pod("web-0"), Runs: true}
 
 	trimmed, err := f.hub.Changes(f.ctx, f.principal, request)
 	require.NoError(t, err)
@@ -379,6 +381,230 @@ func TestARunThatTouchedAResourceOutsideTheReachTellsNothingOfIt(t *testing.T) {
 	for _, run := range runs.Runs {
 		require.Len(t, run.Links, 1)
 		assert.Equal(t, "pods", run.Links[0].Resource.Reference.Address.Type)
+	}
+}
+
+func TestRunPagesBindBothSizeAndTrimming(t *testing.T) {
+	f := busyFixture(t)
+	for _, target := range []Target{f.pod("web-0"), f.connection()} {
+		request := ActionRunsRequest{Target: target, Limit: 1}
+		page, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailFull)
+		require.NoError(t, err)
+		require.NotEmpty(t, page.Next)
+		for _, changed := range []ActionRunsRequest{
+			{Target: target, Cursor: page.Next, Limit: 2},
+			{Target: target, Cursor: page.Next, Limit: 1, TrimRuns: true},
+		} {
+			before := f.reader.callCount()
+			_, err = f.hub.ActionRuns(f.ctx, f.principal, changed, DetailFull)
+			assert.Equal(t, "INVALID_REQUEST", codeOf(err))
+			assert.Equal(t, before, f.reader.callCount())
+		}
+	}
+}
+
+func TestRunScanIsBoundedAndContinuesInOrder(t *testing.T) {
+	f := newFixture(t, false)
+	f.denied["web-1"] = true
+	for i := range 20 {
+		f.recordRun(fmt.Sprintf("hidden-%d", i), "web-1")
+	}
+	f.recordRun("last", "web-0")
+	reads, largest := 0, 0
+	f.hub.reader = &liar{Reader: f.reader, populationRuns: func(query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+		reads++
+		largest = max(largest, query.Limit)
+		// A history page may be short because of its byte limit.
+		query.Limit = 1
+		return f.ref.PopulationActionRuns(f.ctx, query)
+	}}
+	request := ChangesRequest{Target: f.pod("web-0"), Limit: 1, Runs: true, From: Instant(f.began)}
+	var ids []string
+	for pages := 0; ; pages++ {
+		require.Less(t, pages, 12, "a short page must advance its cursor")
+		reads = 0
+		page, err := f.hub.Changes(f.ctx, f.principal, request, WithDetail(DetailFull))
+		require.NoError(t, err)
+		assert.LessOrEqual(t, reads, 9)
+		assert.Nil(t, page.RunTruncation, "a cursor continues the scan; no admitted run has been cut")
+		for _, run := range page.Runs {
+			ids = append(ids, run.RunID)
+		}
+		if request.Cursor = page.Next; request.Cursor == "" {
+			break
+		}
+	}
+	assert.Greater(t, largest, 1, "refills must not ask for one rejected row at a time")
+	assert.Equal(t, []string{"run-1", "last"}, ids)
+}
+
+func TestRunScanRejectsARepeatedRowAcrossCursors(t *testing.T) {
+	f := busyFixture(t)
+	f.hub.reader = &liar{Reader: f.reader, populationRuns: func(q graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+		out, err := f.ref.PopulationActionRuns(f.ctx, graphhistory.PopulationActionRunsQuery{Populations: q.Populations, Limit: 1, Allow: q.Allow})
+		out.Next = q.Cursor + "x"
+		return out, err
+	}}
+	_, err := f.hub.ActionRuns(f.ctx, f.principal, ActionRunsRequest{Target: f.connection(), Limit: 1}, DetailFull)
+	assert.Equal(t, "INTERNAL", codeOf(err))
+}
+
+func TestAnUnchangedWindowDoesNotReadRuns(t *testing.T) {
+	f := newFixture(t, false)
+	target := f.pod("web-0")
+	first, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: target, Runs: true})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Settled)
+	before := f.reader.readCount()
+	page, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: target, Runs: true, From: first.Settled})
+	require.NoError(t, err)
+	diff, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: target, Runs: true, From: first.Settled})
+	require.NoError(t, err)
+	assert.Equal(t, before+2, f.reader.readCount())
+	for _, empty := range []Changes{page, diff} {
+		assert.Empty(t, empty.Runs)
+		assert.Empty(t, empty.Next)
+		assert.Equal(t, first.Settled, empty.Settled)
+	}
+}
+
+func TestMissingFirstSettledDoesNotMoveTheRunCursor(t *testing.T) {
+	f := busyFixture(t)
+	first := true
+	var ends []graphhistory.Instant
+	f.hub.reader = &liar{
+		Reader: f.reader,
+		populationChanges: feedChanges(f, func(page *graphhistory.ChangesResult) {
+			if first {
+				first = false
+				page.Settled = ""
+			}
+		}),
+		populationRuns: func(q graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+			ends = append(ends, q.To)
+			return f.ref.PopulationActionRuns(f.ctx, q)
+		},
+	}
+	request := windowForms()["of populations"](f)
+	request.Limit = 1
+	page, err := f.hub.Changes(f.ctx, f.principal, request)
+	require.NoError(t, err)
+	require.NotEmpty(t, page.Next)
+	f.recordRun("too-late", "web-0")
+	request.Cursor = page.Next
+	pages := append([]Changes{page}, readWindow(t, f, request)...)
+	require.Len(t, actionsOf(pages), 7)
+	require.NotEmpty(t, ends)
+	assert.NotEmpty(t, ends[0])
+	assert.Len(t, slices.Compact(ends), 1)
+}
+
+func TestUntoldKeysDoNotTakeSlotsOrPromisePages(t *testing.T) {
+	for name, build := range windowForms() {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, false)
+			request := build(f)
+			request.Limit, request.Runs = 1, false
+			if !request.populations() {
+				request.Links = LinksOff
+			}
+			read := func(cursor string) (graphhistory.ChangesResult, error) {
+				ref := podRef(f.env, "web-0")
+				key := graphhistory.KeyChange{Ref: ref, At: f.began}
+				switch cursor {
+				case "":
+					return graphhistory.ChangesResult{Keys: []graphhistory.KeyChange{key}, Next: "node", Truncation: graphhistory.Cut(graphhistory.CauseRows)}, nil
+				case "node":
+					return graphhistory.ChangesResult{Nodes: []graphhistory.NodeChange{{Ref: ref, At: f.began, Kind: graphhistory.ChangeAdded}}, Next: "key", Truncation: graphhistory.Cut(graphhistory.CauseRows)}, nil
+				default:
+					return graphhistory.ChangesResult{Keys: []graphhistory.KeyChange{key}}, nil
+				}
+			}
+			f.hub.reader = &liar{
+				Reader: f.reader,
+				changes: func(q graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
+					return read(q.Cursor)
+				},
+				populationChanges: func(q graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+					return read(q.Cursor)
+				},
+			}
+			page, err := f.hub.Changes(f.ctx, f.principal, request)
+			require.NoError(t, err)
+			require.Len(t, page.Nodes, 1)
+			assert.Empty(t, page.Next)
+			assert.False(t, page.Truncation.Truncated)
+		})
+	}
+}
+
+func TestDenseKeysDoNotHideTheNextChange(t *testing.T) {
+	f := newFixture(t, false)
+	for _, name := range []string{"web-0", "web-1"} {
+		f.ref.Advance(time.Second)
+		pod := upsertOf(namespaceDefault, name, "5", "uid-"+name)
+		for i := range 18 {
+			pod.Keys = append(pod.Keys, graphhistory.Key{Kind: "acme.serial", Value: fmt.Sprintf("serial-%d", i)})
+		}
+		require.NoError(t, f.ref.Update(graphhistory.Population{Environment: f.env, Type: "pods"}, []graphhistory.Upsert{pod}, nil))
+	}
+	request := windowForms()["of populations"](f)
+	request.Limit, request.Runs = 1, false
+	pages := readWindow(t, f, request)
+	for i := range pages {
+		assert.Equal(t, 1, len(pages[i].Nodes)+len(pages[i].Edges), "key-only page %d", i)
+	}
+}
+
+func TestRunsAreWithheldWhenAClearOverlapsTheRead(t *testing.T) {
+	for _, diff := range []bool{false, true} {
+		f := newFixture(t, false)
+		read := func() (Changes, error) {
+			if diff {
+				return f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: f.pod("web-0"), From: Instant(f.began), Runs: true})
+			}
+			return f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: f.pod("web-0"), Runs: true})
+		}
+		f.gate.set(func(g *scriptedGate) { g.clearing = true })
+		_, err := read()
+		require.Equal(t, "UNAVAILABLE", codeOf(err))
+		f.gate.set(func(g *scriptedGate) { g.clearing = false })
+		f.hub.reader = &liar{Reader: f.reader, populationRuns: feedRuns(f, func(*graphhistory.PopulationActionRunsResult) {
+			f.gate.set(func(g *scriptedGate) { g.cleared = f.began })
+		})}
+		answer, err := read()
+		require.Equal(t, "UNAVAILABLE", codeOf(err))
+		assert.Empty(t, answer.Runs)
+	}
+}
+
+func TestRunLinkTruncationCountsAdmittedLinksOnly(t *testing.T) {
+	f := newFixture(t, false)
+	names := make([]string, MaxWatchRunLinks+1)
+	for i := range names {
+		names[i] = fmt.Sprintf("pod-%d", i)
+	}
+	f.recordRun("wide", names...)
+	for _, refused := range []bool{true, false} {
+		f.denied[names[0]] = refused
+		runs, err := f.hub.ActionRuns(f.ctx, f.principal, ActionRunsRequest{Target: f.connection()}, DetailTrimmed)
+		require.NoError(t, err)
+		page, err := f.hub.Changes(f.ctx, f.principal, windowForms()["of populations"](f))
+		require.NoError(t, err)
+		require.Len(t, page.Runs, 2)
+		require.Len(t, runs.Runs, 2)
+		require.Len(t, page.Runs[1].Links, MaxWatchRunLinks)
+		require.Len(t, runs.Runs[1].Links, MaxWatchRunLinks)
+		assert.False(t, page.Truncation.Truncated)
+		if refused {
+			assert.Nil(t, page.RunTruncation)
+			assert.Nil(t, runs.Truncation)
+			assert.Equal(t, names[1], page.Runs[1].Links[0].Resource.Reference.Address.ID)
+		} else {
+			require.NotNil(t, page.RunTruncation)
+			assert.Contains(t, page.RunTruncation.Causes, CauseRows)
+			assert.Equal(t, page.RunTruncation, runs.Truncation)
+		}
 	}
 }
 
@@ -454,6 +680,16 @@ func TestTheRunsOfPopulationsAreNarrowedByUnitsAndAUnitOutOfReachAnswersLikeOneW
 	assert.Empty(t, elsewhere.Runs)
 	assert.Empty(t, nodes.Runs)
 	assert.Equal(t, nothing, secrets, "a type the caller may not read and a type nobody recorded answer alike")
+	assert.Equal(t, nodes, secrets)
+	readTrimmed := func(typ string) ActionRunsResult {
+		result, err := f.hub.ActionRuns(f.ctx, f.principal, ActionRunsRequest{Target: f.connection(), Units: []Unit{{Type: typ}}}, DetailTrimmed)
+		require.NoError(t, err)
+		return result
+	}
+	empty := readTrimmed("nodes")
+	assert.True(t, empty.Trimmed)
+	assert.NotEmpty(t, empty.Settled)
+	assert.Equal(t, empty, readTrimmed("secrets"))
 }
 
 func TestARequestOfRunsNamesOneResourceOrAConnectionAndKeepsToTheBounds(t *testing.T) {
@@ -484,7 +720,7 @@ func TestARequestOfRunsNamesOneResourceOrAConnectionAndKeepsToTheBounds(t *testi
 
 func askWindow(limit int, to Instant) func(*fixture) error {
 	return func(f *fixture) error {
-		_, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}, Limit: limit, To: to})
+		_, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}, Limit: limit, To: to, Runs: true})
 		return err
 	}
 }

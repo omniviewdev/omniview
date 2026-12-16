@@ -20,8 +20,7 @@ import (
 // continues, like every other.
 //
 // What the caller is told is held to what the caller may read before anything is cut, counted or paged: the changes of a read around one resource come from the same page as a read of
-// changes always was (admission before paging, the links that keys make, the check of every depth: see [call.changePage]), and the runs are held to the resources the changes are of and to
-// no others (see [runsRead]). A page is cut by what it holds and never by what it leaves out, so that a resource the caller may not read changes nothing of what a page holds or where it ends.
+// changes always was (see [changeScope.visiblePage]), and any requested runs are held to the same resources (see [changeScope.runPage]).
 
 // WithDetail says how much of an action run the host asks the runs of a read of changes, or of a diff, to tell. The whole of it is for a person at a window of the host, which the hub
 // holds every read to (see [Hub.actionDetail]) whatever is asked; without this option a run is told trimmed.
@@ -84,8 +83,7 @@ func validateChangesPage(limit int, cursor string) error {
 	return nil
 }
 
-// bindChanges adds the fields of the request that the cursors of the read are bound to: the form of the read, what it is of, the links it follows and its window. The size of a page is no
-// part of it, so that a window may read the next page with another.
+// bindChanges includes the page size and the choice of feeds and detail in the cursor.
 func (r *ChangesRequest) bindChanges(f *fields) *fields {
 	f.flag(r.populations())
 	if r.populations() {
@@ -96,7 +94,7 @@ func (r *ChangesRequest) bindChanges(f *fields) *fields {
 	} else {
 		f.target(&r.Target).count(r.Up).count(r.Down).list(r.Relationships)
 	}
-	return f.text(string(r.From), string(r.To), string(r.Links))
+	return f.text(string(r.From), string(r.To), string(r.Links)).count(r.Limit).flag(r.Runs).flag(r.TrimRuns)
 }
 
 // changesWindow is the state of one page of a read of changes.
@@ -105,8 +103,8 @@ type changesWindow struct {
 	request *ChangesRequest
 	// position is where the window stands: the cursors of its two feeds, and the end its first page fixed.
 	position watchPosition
-	// runs reads the runs of the window.
-	runs runsRead
+	scope    changeScope
+	detail   Detail
 }
 
 // openWindow starts a read of changes: the call must be the caller's and the cursor it sends is opened first, before the history or the host is asked anything, then the reach of the call
@@ -158,9 +156,11 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 	case position.reach != signature:
 		return nil, connectionChanged()
 	}
-	w := &changesWindow{c: c, request: request, position: position, runs: runsRead{c: c, around: nil, from: graphhistory.Instant(request.From), detail: h.actionDetail(ctx, principal, chosen.detail), scope: nil}}
-	if !request.populations() {
-		w.runs.around = &runsAround{root: c.root, up: request.Up, down: request.Down, relationships: request.Relationships}
+	w := &changesWindow{c: c, request: request, position: position, scope: c.changeScope(nil), detail: DetailTrimmed}
+	if !request.Runs {
+		w.position.runs = feedAfter("")
+	} else if !request.TrimRuns {
+		w.detail = h.actionDetail(ctx, principal, chosen.detail)
 	}
 	return w, nil
 }
@@ -174,17 +174,18 @@ func (w *changesWindow) end() graphhistory.Instant {
 type changeFeed struct {
 	read bool
 	out  graphhistory.ChangesResult
-	// times are the instants of the entries, in microseconds, the nodes then the links and then the keys, and last is the latest of them: zero for a page with none.
+	// times are the instants of visible entries in microseconds; last is the latest of them.
 	times []int64
 	last  int64
 }
 
-// runFeed is a page of the feed of runs, with the instant each was recorded at.
+// runFeed ends at the page limit, the scan budget, or the instant where changes must go first.
 type runFeed struct {
-	read  bool
-	out   graphhistory.PopulationActionRunsResult
-	times []int64
-	last  int64
+	read     bool
+	out      graphhistory.PopulationActionRunsResult
+	last     int64
+	deferred bool
+	scanned  bool
 }
 
 // stamp reads the instant of each entry of the page. An entry with no instant is the history's fault.
@@ -209,24 +210,6 @@ func (f *changeFeed) stamp() error {
 			return err
 		}
 	}
-	for i := range f.out.Keys {
-		if err := add(f.out.Keys[i].At); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (f *runFeed) stamp() error {
-	f.times, f.last = make([]int64, 0, len(f.out.Runs)), 0
-	for i := range f.out.Runs {
-		micros, err := f.out.Runs[i].Recorded.Micros()
-		if err != nil || micros == 0 {
-			return errInvalidChanges()
-		}
-		f.times = append(f.times, micros)
-		f.last = max(f.last, micros)
-	}
 	return nil
 }
 
@@ -245,41 +228,67 @@ func countThrough(times []int64, at int64) int {
 	return count
 }
 
-// readChangeFeed reads a page of the feed of the changes of resources, at most limit of them after the place a cursor names: those around the resource, through the page that every read
-// of them is made through (admission before paging, the links that keys make and the depth of each entry), or those of the populations of the call. What comes back is held to the bounds the
-// history was asked to keep to, and a cursor that goes nowhere or cannot be shown is its fault.
-func (w *changesWindow) readChangeFeed(ctx context.Context, limit int, cursor string) (changeFeed, error) {
-	c := w.c
-	allow := c.reach.Allow()
-	from, to := graphhistory.Instant(w.request.From), w.end()
-	var out graphhistory.ChangesResult
-	var err error
-	if w.request.populations() {
-		out, err = c.hub.reader.PopulationChanges(ctx, graphhistory.PopulationChangesQuery{Populations: allow, From: from, To: to, Limit: limit, Cursor: cursor, Allow: allow})
-		if err != nil {
-			return changeFeed{}, c.words(ctx, err)
-		}
-		if out.Next != "" && (out.Next == cursor || len(out.Next) > graphhistory.MaxCursorBytes || !utf8.ValidString(out.Next)) {
-			return changeFeed{}, resourcev2.NewError("INTERNAL", "Graph history returned an invalid change cursor.")
-		}
-		err = checkChangePage(&out, limit, allow, 0, 0)
-	} else {
-		out, err = c.changePage(ctx, graphhistory.ChangesQuery{
-			Root: c.root, Up: w.request.Up, Down: w.request.Down, Relationships: w.request.Relationships, Links: c.link != nil, Weak: c.link.weak(),
-			From: from, To: to, Limit: limit, Cursor: cursor, Allow: allow,
-		}, nil)
+func (w *changesWindow) query(limit int, cursor string) graphhistory.ChangesQuery {
+	return graphhistory.ChangesQuery{
+		Root: w.c.root, Up: w.request.Up, Down: w.request.Down, Relationships: w.request.Relationships, Links: w.c.link != nil, Weak: w.c.link.weak(),
+		From: graphhistory.Instant(w.request.From), To: w.end(), Limit: limit, Cursor: cursor, Allow: w.c.reach.Allow(),
 	}
+}
+
+func (w *changesWindow) readChangeFeed(ctx context.Context, limit int, cursor string) (changeFeed, error) {
+	query := w.query(limit, cursor)
+	out, err := w.c.readChanges(ctx, query)
+	if err != nil {
+		return changeFeed{}, err
+	}
+	if w.request.Cursor == "" && query.To == "" {
+		if out, err = w.pinEnd(ctx, query, out); err != nil {
+			return changeFeed{}, err
+		}
+	}
+	query.To = w.end()
+	out, err = w.scope.visiblePage(ctx, query, out, w.request.Runs && !emptyWindow(query.From, query.To))
 	if err != nil {
 		return changeFeed{}, err
 	}
 	feed := changeFeed{read: true, out: out, times: nil, last: 0}
-	return feed, feed.stamp()
+	if w.position.runs.state != feedDone {
+		err = feed.stamp()
+	}
+	return feed, err
 }
 
-// page reads one page of the window. It reads a page of each feed that is not read to its end, and keeps of them the stretch of the order that both are complete for: the changes of the
-// page are all of those the history returned, and the runs are those before the instant of its last change, for a change at that instant may be followed by others, which come before
-// every run of it; when the feed of runs has more, the changes are those up to the instant of its last run. What is not kept is read again by the page that follows, from the cursor the
-// feed was read from, with a page of just what was kept to get the cursor that goes on after it.
+// Only the first page may choose an end. If it lacks a watermark, get one for this
+// reach and restart the read at that explicit end before issuing either feed's cursor.
+func (w *changesWindow) pinEnd(ctx context.Context, query graphhistory.ChangesQuery, out graphhistory.ChangesResult) (graphhistory.ChangesResult, error) {
+	w.position.end = graphhistory.Instant(settledOf(out.Settled))
+	if w.position.end != "" || !w.request.Runs {
+		return out, nil
+	}
+	end, err := w.c.hub.settledFor(ctx, query.Allow)
+	if err != nil {
+		return graphhistory.ChangesResult{}, err
+	}
+	if end == "" {
+		if end, err = w.c.runWatermark(ctx, query.Allow); err != nil {
+			return graphhistory.ChangesResult{}, err
+		}
+	}
+	if end == "" {
+		return graphhistory.ChangesResult{}, resourcev2.NewError("UNAVAILABLE", "Graph history cannot fix the end of this window.")
+	}
+	w.position.end = end
+	if emptyWindow(query.From, end) {
+		out.Settled = end
+		return out, nil
+	}
+	query.To = end
+	return w.c.readChanges(ctx, query)
+}
+
+// A change at the instant of the last change of a non-final page may still follow it.
+// Hold back runs at that instant until the changes are complete. Conversely, if runs
+// fill their page first, keep changes only through the last run we can return.
 func (w *changesWindow) page(ctx context.Context) (Changes, error) {
 	pos := &w.position
 	limit := cmp.Or(w.request.Limit, graphhistory.DefaultChangeEntries)
@@ -290,37 +299,44 @@ func (w *changesWindow) page(ctx context.Context) (Changes, error) {
 		if changes, err = w.readChangeFeed(ctx, limit, pos.nodes.cursor); err != nil {
 			return Changes{}, err
 		}
-		// A window with no end of its own ends where the history says its first page is complete up to, and both feeds are read up to it from here on.
-		if w.request.To == "" && pos.end == "" {
-			pos.end = graphhistory.Instant(settledOf(changes.out.Settled))
-		}
 	}
-	if pos.runs.state != feedDone {
-		if runs, err = w.runs.page(ctx, w.end(), min(limit, MaxActionRuns), pos.runs.cursor); err != nil {
-			return Changes{}, err
-		}
+	if pos.runs.state != feedDone && emptyWindow(pos.after, w.end()) {
+		pos.runs = feedAfter("")
 	}
-	changesKept, runsKept := w.cut(&changes, &runs)
-	if changes, err = w.keepChanges(ctx, changes, changesKept, limit); err != nil {
+	if pos.runs.state == feedDone {
+		w.advanceChanges(&changes)
+		return w.answer(ctx, &changes, &runs)
+	}
+	query := w.query(limit, pos.nodes.cursor)
+	if err = w.scope.prepare(ctx, &query, &changes.out, true); err != nil {
 		return Changes{}, err
 	}
-	if runs, err = w.keepRuns(ctx, runs, runsKept); err != nil {
+	before := int64(0)
+	if changes.out.Next != "" {
+		if changes.last == 0 {
+			// The scan found no visible change. Advance it before placing any runs.
+			w.advanceChanges(&changes)
+			return w.answer(ctx, &changes, &runs)
+		}
+		before = changes.last
+	}
+	runs, err = w.scope.runPage(ctx, graphhistory.PopulationActionRunsQuery{
+		Populations: w.scope.runPopulations(), From: query.From, To: query.To, Limit: min(limit, MaxActionRuns), Cursor: pos.runs.cursor, Allow: query.Allow,
+	}, before)
+	if err != nil {
+		return Changes{}, err
+	}
+	if !runs.deferred || runs.out.Next != "" {
+		pos.runs = feedAfter(runs.out.Next)
+	}
+	keep := len(changes.times)
+	if !runs.deferred && runs.out.Next != "" {
+		keep = countThrough(changes.times, runs.last)
+	}
+	if changes, err = w.keepChanges(ctx, changes, keep, limit); err != nil {
 		return Changes{}, err
 	}
 	return w.answer(ctx, &changes, &runs)
-}
-
-// cut says how many entries of each page belong to this one.
-func (w *changesWindow) cut(changes *changeFeed, runs *runFeed) (int, int) {
-	changesKept, runsKept := len(changes.times), len(runs.times)
-	if changes.read && changes.out.Next != "" {
-		// The microsecond before the last change: a run recorded at the instant of the last change comes after the changes that are yet to come at it.
-		runsKept = countThrough(runs.times, changes.last-1)
-	}
-	if runs.read && runs.out.Next != "" && runsKept == len(runs.times) {
-		changesKept = countThrough(changes.times, runs.last)
-	}
-	return changesKept, runsKept
 }
 
 // keepChanges reduces the page of changes to its first keep entries by reading it again with that limit: the history gives the cursor that goes on after them. A page of which none is
@@ -332,7 +348,9 @@ func (w *changesWindow) keepChanges(ctx context.Context, feed changeFeed, keep, 
 		return feed, nil
 	case keep == 0:
 		// Nothing of the page is kept: the window goes on from where the page was read, which is where it stands.
-		feed.out.Nodes, feed.out.Links, feed.out.Keys, feed.out.Next = nil, nil, nil, ""
+		var empty graphhistory.ChangesResult
+		empty.Settled = feed.out.Settled
+		feed.out = empty
 		return feed, nil
 	}
 	again, err := w.readChangeFeed(ctx, min(keep, limit), w.position.nodes.cursor)
@@ -343,27 +361,6 @@ func (w *changesWindow) keepChanges(ctx context.Context, feed changeFeed, keep, 
 		return changeFeed{}, resourcev2.NewError("INTERNAL", "Graph history returned a page that is not the one it returned before.")
 	}
 	w.advanceChanges(&again)
-	return again, nil
-}
-
-// keepRuns is keepChanges for the runs.
-func (w *changesWindow) keepRuns(ctx context.Context, feed runFeed, keep int) (runFeed, error) {
-	switch {
-	case !feed.read || keep == len(feed.times):
-		w.advanceRuns(&feed)
-		return feed, nil
-	case keep == 0:
-		feed.out.Runs, feed.out.Next = nil, ""
-		return feed, nil
-	}
-	again, err := w.runs.page(ctx, w.end(), keep, w.position.runs.cursor)
-	if err != nil {
-		return runFeed{}, err
-	}
-	if len(again.times) != keep || again.out.Next == "" {
-		return runFeed{}, resourcev2.NewError("INTERNAL", "Graph history returned a page that is not the one it returned before.")
-	}
-	w.advanceRuns(&again)
 	return again, nil
 }
 
@@ -378,12 +375,6 @@ func feedAfter(next string) feedPosition {
 func (w *changesWindow) advanceChanges(feed *changeFeed) {
 	if feed.read {
 		w.position.nodes = feedAfter(feed.out.Next)
-	}
-}
-
-func (w *changesWindow) advanceRuns(feed *runFeed) {
-	if feed.read {
-		w.position.runs = feedAfter(feed.out.Next)
 	}
 }
 
@@ -429,12 +420,14 @@ func (w *changesWindow) answer(ctx context.Context, changes *changeFeed, runs *r
 	if err != nil {
 		return Changes{}, err
 	}
-	taken, err := w.runs.changeRuns(ctx, runs.out.Runs, &page.Truncation)
-	if err != nil {
-		return Changes{}, err
-	}
 	if c.link != nil && changes.read {
 		c.linkCoverage(&page.Coverage, false, true)
 	}
-	return Changes{Page: page, Nodes: nodes, Edges: edges, Runs: taken}, nil
+	answer := Changes{Page: page, Nodes: nodes, Edges: edges, Runs: nil, RunTruncation: nil}
+	if runs.read {
+		if err = c.addRuns(ctx, &answer, runs, w.detail); err != nil {
+			return Changes{}, err
+		}
+	}
+	return answer, nil
 }

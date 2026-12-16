@@ -54,7 +54,7 @@ export function Catalog(request: graphquery$0.CatalogRequest): $CancellablePromi
 }
 
 /**
- * Changes returns what changed in a window among one resource and its neighbours, or in the populations that the caller may read of some connections, a page at a time, with the runs
+ * Changes returns what changed in a window among one resource and its neighbours, or in the populations that the caller may read of some connections, a page at a time, optionally with the runs
  * of the actions that touched what the changes are of. See [graphquery.Hub.Changes]. A window of the host that the transport authenticated is shown the runs as the person's own.
  */
 export function Changes(request: graphquery$0.ChangesRequest): $CancellablePromise<graphquery$0.Changes> {
@@ -74,7 +74,7 @@ export function Coverage(request: graphquery$0.CoverageRequest): $CancellablePro
 }
 
 /**
- * Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one, with the runs of the actions recorded between the two that
+ * Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one, optionally with the runs of the actions recorded between the two that
  * touched them. See [graphquery.Hub.Diff]. A window of the host that the transport authenticated is shown the runs as the person's own.
  */
 export function Diff(request: graphquery$0.DiffRequest): $CancellablePromise<graphquery$0.Changes> {

@@ -586,7 +586,7 @@ func TestPagingAskedForTheNextPageCostsTheSameWhateverThePosition(t *testing.T) 
 		require.NoError(t, err)
 		pages++
 		if pages == 1 {
-			// A page reads the changes, and the neighbourhood that the runs of the window are held to: the runs of a page are the same read however far along the window is.
+			// A nonfinal page reads the changes and looks ahead for a visible successor.
 			perPage = f.reader.readCount() - checks
 		}
 		if changes.Next != "" {

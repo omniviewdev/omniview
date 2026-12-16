@@ -454,8 +454,10 @@ func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
 			require.True(t, pinned, "%s is bound and not pinned here: decide whether a remote window may call it", fqn)
 		}
 	}
-	runs, _ := policy.Method(queries + "ActionRuns")
-	require.Contains(t, runs.Reason, "without session labels and parameter hashes")
+	for _, name := range []string{"ActionRuns", "Changes", "Diff"} {
+		runs, _ := policy.Method(queries + name)
+		require.Contains(t, runs.Reason, "without session labels and parameter hashes", name)
+	}
 }
 
 // TestRecordingChoicesStayDeniedToARemoteWindow pins that how the host records connections is a person's choice in a window of the

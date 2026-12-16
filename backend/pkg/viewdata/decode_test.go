@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -225,7 +226,7 @@ func TestAValueBuiltInGoIsHeldToTheRulesOfTheDecoder(t *testing.T) {
 	} {
 		_, err := json.Marshal(b)
 		require.Error(t, err, "%T", b)
-		_, err = KeyOf(windowAudience(), b)
+		_, err = KeyOf(windowAudience(), b, graphquery.DetailTrimmed)
 		require.Error(t, err, "%T", b)
 	}
 }
@@ -491,9 +492,9 @@ func FuzzDecode(f *testing.F) {
 		again, err := Decode(encoded)
 		require.NoError(t, err)
 		require.Equal(t, b, again)
-		first, err := KeyOf(audience, b)
+		first, err := KeyOf(audience, b, graphquery.DetailTrimmed)
 		require.NoError(t, err)
-		second, err := KeyOf(audience, again)
+		second, err := KeyOf(audience, again, graphquery.DetailTrimmed)
 		require.NoError(t, err)
 		require.Equal(t, first, second)
 		canonical, err := again.MarshalJSON()

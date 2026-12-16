@@ -25,6 +25,7 @@ import (
 type Key struct {
 	audience access.Audience
 	digest   [sha256.Size]byte
+	fullRuns bool
 }
 
 // KeyOf makes the key of a binding for the audience of the caller that reads it, as [access.AudienceOf] says it. It refuses an audience that names nobody: nothing is
@@ -33,7 +34,9 @@ type Key struct {
 // The digest is SHA-256 over the canonical JSON of the binding's source fields: the keys of every object sorted, the entries of a scope in the order the resource
 // package gives them (by dimension, and the values of a selection sorted and without repeats), and the defaults of a collection or a known graph read resolved.
 // The resources arm must check the reader's original scope against the catalog before opening or joining a session. A key is not a grant.
-func KeyOf(audience access.Audience, binding Binding) (Key, error) {
+// For a graph binding, detail must be the host's decision for this call, not a field supplied by the reader.
+// An authenticated host window and a browser page have the same audience but must never share full run detail.
+func KeyOf(audience access.Audience, binding Binding, detail graphquery.Detail) (Key, error) {
 	var none Key
 	if audience.None() {
 		return none, resourcev2.NewError(codeForbidden, "Bindings are not opened for this caller.")
@@ -45,7 +48,7 @@ func KeyOf(audience access.Audience, binding Binding) (Key, error) {
 	if err != nil {
 		return none, err
 	}
-	return Key{audience: audience, digest: sha256.Sum256(canonical)}, nil
+	return Key{audience: audience, digest: sha256.Sum256(canonical), fullRuns: binding.Source() == SourceGraph && detail == graphquery.DetailFull}, nil
 }
 
 // Audience is the audience of the readers that share the key.
@@ -55,6 +58,9 @@ func (k Key) Audience() access.Audience { return k.audience }
 func (k Key) String() string {
 	if k.audience.None() {
 		return ""
+	}
+	if k.fullRuns {
+		return k.audience.String() + "/full/" + hex.EncodeToString(k.digest[:])
 	}
 	return k.audience.String() + "/" + hex.EncodeToString(k.digest[:])
 }
@@ -204,12 +210,12 @@ func normalizeRuns(r *graphquery.ActionRunsRequest) bool {
 	return normalizeLimit(&r.Limit, graphhistory.DefaultActionRuns, graphquery.MaxActionRuns)
 }
 
-// normalizeChanges spells a request for changes one way: no connections is none, and the mode of links that a request that names none follows is left out, as a neighbourhood's is.
+// Only a resource walk defaults to strong. Population reads reject any explicit mode.
 func normalizeChanges(r *graphquery.ChangesRequest) bool {
 	if len(r.Connections) == 0 {
 		r.Connections = nil
 	}
-	if r.Links == graphquery.LinksStrong {
+	if r.Target.Reference != nil && r.Links == graphquery.LinksStrong {
 		r.Links = ""
 	}
 	return r.Links.Valid() && normalizeLimit(&r.Limit, graphhistory.DefaultChangeEntries, graphquery.MaxChangeEntries) && normalizeWalk(r.Up, r.Down, &r.Relationships)

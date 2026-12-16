@@ -76,6 +76,16 @@ func (r *countingReader) ActionRuns(ctx context.Context, query graphhistory.Acti
 	return r.Reader.ActionRuns(ctx, query)
 }
 
+func (r *countingReader) PopulationChanges(ctx context.Context, query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+	r.count()
+	return r.Reader.PopulationChanges(ctx, query)
+}
+
+func (r *countingReader) PopulationActionRuns(ctx context.Context, query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+	r.count()
+	return r.Reader.PopulationActionRuns(ctx, query)
+}
+
 func (r *countingReader) Neighbourhood(ctx context.Context, query graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
 	r.count()
 	return r.Reader.Neighbourhood(ctx, query)
@@ -421,7 +431,7 @@ func (f *fixture) answers() map[string]string {
 	found, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Type: "pods", IncludeRemoved: true})
 	put("find", found, err)
 	// The runs are told whole to the person's own window, so that the answer is the same on every run: the name a trimmed run gets is a digest with a key that is random for the hub.
-	changes, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1}, WithDetail(DetailFull))
+	changes, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1, Runs: true}, WithDetail(DetailFull))
 	put("changes", changes, err)
 	path, err := f.hub.Path(ctx, p, PathRequest{From: f.pod("web-0"), To: f.pod("web-1"), Direction: PathAny, Hops: 2})
 	put("path", path, err)
@@ -429,13 +439,13 @@ func (f *fixture) answers() map[string]string {
 	put("explain", explanation, err)
 	unexplained, err := f.hub.Explain(ctx, p, ExplainRequest{From: f.pod("web-0"), To: f.secret("token")})
 	put("explainOutOfReach", unexplained, err)
-	diff, err := f.hub.Diff(ctx, p, DiffRequest{Target: f.pod("web-0"), Up: 1, Down: 1, From: Instant(f.began)}, WithDetail(DetailFull))
+	diff, err := f.hub.Diff(ctx, p, DiffRequest{Target: f.pod("web-0"), Up: 1, Down: 1, From: Instant(f.began), Runs: true}, WithDetail(DetailFull))
 	put("diff", diff, err)
 	filtered, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}})
 	put("findFiltered", filtered, err)
 	named, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Name: "web-1"})
 	put("findNamed", named, err)
-	populationChanges, err := f.hub.Changes(ctx, p, ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}}, WithDetail(DetailFull))
+	populationChanges, err := f.hub.Changes(ctx, p, ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}, Runs: true}, WithDetail(DetailFull))
 	put("changesPopulations", populationChanges, err)
 	populationRuns, err := f.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: f.connection()}, DetailFull)
 	put("actionRunsPopulations", populationRuns, err)

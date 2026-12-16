@@ -272,16 +272,14 @@ export type GraphHistoryTarget = {
  */
 export type GraphHistoryInfoRequest = { readonly pluginID: string; readonly route?: AccessRoute };
 
-/** Versions or action runs for one resource, newest first. Action runs require the exact incarnation. */
+/** Versions of one resource, newest first. */
 export type GraphHistoryRequest = {
   readonly target: GraphHistoryTarget;
   readonly from?: GraphHistoryInstant;
   readonly to?: GraphHistoryInstant;
-  /** At most 1000 versions or 200 action runs. The host's default applies when it is zero. */
+  /** At most 1000 versions. The host's default applies when it is zero. */
   readonly limit?: number;
   readonly cursor?: string;
-  /** Require keyed run names and omit private details, even in a host window. Does not affect versions. */
-  readonly trimRuns?: boolean;
 };
 
 /**
@@ -301,10 +299,10 @@ export type GraphHistoryPopulationRunsRequest = {
   readonly trimRuns?: boolean;
 };
 
-/** A read of action runs: of one resource (`GraphHistoryRequest`, with its exact incarnation) or of the populations of a connection. A request is one of the two. */
-export type GraphHistoryActionRunsRequest = GraphHistoryRequest | GraphHistoryPopulationRunsRequest;
+/** Action runs for one exact resource incarnation, newest first, or populations of a connection, oldest first. Only the population form accepts units. */
+export type GraphHistoryActionRunsRequest = (GraphHistoryRequest & { readonly trimRuns?: boolean }) | GraphHistoryPopulationRunsRequest;
 
-/** One terminal action run, described only in relation to the requested resource incarnation. */
+/** One terminal action run, described in relation to the requested incarnation or the resources it touched in the requested populations. */
 export type GraphActionRun = {
   /** Names a row, never a key to look up a record. Only a full host-window answer uses the Activity ID. A trimmed answer uses a keyed name stable across reads. */
   readonly runID: string;
@@ -312,7 +310,7 @@ export type GraphActionRun = {
   readonly actorKind: 'person' | 'agent' | 'automation';
   /** An eight-character session or grant label, empty for a person or in a trimmed view. */
   readonly sessionLabel: string;
-  /** Only the full view includes the evidence hash. In a trimmed view ofRun is a keyed name, like runID. */
+  /** Only the full view includes the evidence hash. A rollback names an independently admitted run only. In a trimmed view ofRun is a keyed name, like runID. */
   readonly origin?: ActionOrigin & { readonly evidenceHash?: string };
   readonly started: GraphHistoryInstant;
   readonly finished: GraphHistoryInstant;
@@ -326,7 +324,7 @@ export type GraphActionRun = {
   readonly links?: readonly GraphWatchRunLink[];
 };
 
-/** A page of action runs, newest first. Continue with `next` until it is empty. */
+/** A page of action runs. Continue with `next` until it is empty, even after a short or empty page. */
 export type GraphActionRunsResult = {
   readonly runs: GraphActionRun[];
   readonly next: string;
@@ -334,6 +332,8 @@ export type GraphActionRunsResult = {
   readonly trimmed?: boolean;
   /** The instant the answer to a read of populations is complete up to: a window that follows the runs reads on from it. Empty for the runs of one resource, and when the history cannot say. */
   readonly settled?: GraphHistoryInstant;
+  /** Set when the read cut a run's links or stopped scanning before the page was full. */
+  readonly truncation?: GraphHistoryTruncation;
   /** The connections the read reached for and did not read, each with why. Empty when every one was read. */
   readonly skipped: readonly GraphHistorySkipped[];
 };
@@ -506,8 +506,7 @@ export type GraphHistoryExplanation = {
 /**
  * What differs between the state of one resource and its neighbours at one instant and their state at a later one: the net of the changes between them, as the entries of `GraphHistoryChanges` (it has no page after it, and `next` is empty). A resource is `added`
  * when it exists at the later instant and did not at the earlier, `removed` when it existed at the earlier and does not at the later, and `modified` when it exists at both and differs; a relationship is added or removed by the same measure. What began and ended in
- * between is in no entry, and nor is what changed and changed back. The neighbours are those of the resource at either instant. The answer carries the runs of actions that were recorded between the two instants and touched the resource or one of its
- * neighbours: the first 200, oldest first, and `truncation` says when more were left out.
+ * between is in no entry, and nor is what changed and changed back. The neighbours are those of the resource at either instant. With `runs`, the answer includes up to 200 action runs, oldest first. `runTruncation` reports cuts separately.
  */
 export type GraphHistoryDiffRequest = {
   /** The connection and the resource. The resource is required. */
@@ -521,6 +520,10 @@ export type GraphHistoryDiffRequest = {
   readonly from: GraphHistoryInstant;
   /** The later instant. Empty means now. */
   readonly to?: GraphHistoryInstant;
+  /** Include runs that touched the resource or an admitted neighbour. Off by default. */
+  readonly runs?: boolean;
+  /** Require keyed run names and omit private details, even in a host window. */
+  readonly trimRuns?: boolean;
 };
 
 /**
@@ -546,20 +549,28 @@ export type GraphHistoryChangesRequest = {
    * (`via`: the kind, the rule, its strength and the kind of the second key, never a value). A resource that is live only has no history, so its links are left out of a window, and `coverage.left` names the types that were.
    */
   readonly links?: GraphHistoryLinkMode;
-  /** At most 1000 entries, nodes and edges together, and at most 200 runs. */
+  /** Include action runs for the resources of the read. Off by default. */
+  readonly runs?: boolean;
+  /** Require keyed run names and omit private details, even in a host window. */
+  readonly trimRuns?: boolean;
+  /** At most 1000 entries, nodes and edges together, and at most 200 runs when requested. */
   readonly limit?: number;
   readonly cursor?: string;
 };
 
 /**
  * What changed in the populations that the caller may read of some connections, in a window, as a watch of them names its scope: `connections`, each narrowed to some of its types when it names any, and every connection the caller may
- * read when it names none. It names no resource. The runs of the actions that touched what the changes are of come with them, in the same order.
+ * read when it names none. It names no resource. When requested, action runs come with the changes, in the same order.
  */
 export type GraphHistoryPopulationChangesRequest = {
   readonly connections?: readonly GraphWatchConnection[];
   readonly from?: GraphHistoryInstant;
   readonly to?: GraphHistoryInstant;
-  /** At most 1000 entries, nodes and edges together, and at most 200 runs. */
+  /** Include action runs for the resources of the read. Off by default. */
+  readonly runs?: boolean;
+  /** Require keyed run names and omit private details, even in a host window. */
+  readonly trimRuns?: boolean;
+  /** At most 1000 entries, nodes and edges together, and at most 200 runs when requested. */
   readonly limit?: number;
   readonly cursor?: string;
 };
@@ -851,8 +862,10 @@ export type GraphHistoryChangeRun = GraphWatchRunChange & { readonly at: GraphHi
 export type GraphHistoryChanges = {
   readonly nodes: readonly GraphHistoryNodeChange[];
   readonly edges: readonly GraphHistoryEdgeChange[];
-  /** The runs of actions that touched what the changes are of, as a second kind of change. */
+  /** The runs of actions that touched what the changes are of, when requested. */
   readonly runs?: readonly GraphHistoryChangeRun[];
+  /** A cut of the runs or their links, never a cut of the changes. Follow `next` even after an empty scan page. */
+  readonly runTruncation?: GraphHistoryTruncation;
   readonly next: string;
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;

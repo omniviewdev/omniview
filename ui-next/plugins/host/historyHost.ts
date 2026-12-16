@@ -184,7 +184,11 @@ function handleFor(plugin: string, connection: string, reads: GraphHistoryReads,
       return read.actionRuns({ target, ...pick(request, VERSIONS), trimRuns: true });
     }, options)),
     neighbourhood: async (request: HistoryNeighbourhoodRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.neighbourhood({ target: about(request.reference), ...pick(request, NEIGHBOURHOOD) }), options),
-    changes: async (request: HistoryChangesRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.changes({ target: about(request.reference), ...pick(request, CHANGES) }), options),
+    changes: async (request: HistoryChangesRequestV1, options?: HistoryReadOptionsV1) => {
+      // This call uses the window's authority. Never opt in to its runs or pass them through, even from an older host.
+      const answer = await ended(() => read.changes({ target: about(request.reference), ...pick(request, CHANGES) }), options);
+      return pick(answer, ['nodes', 'edges', 'next', 'coverage', 'truncation', 'settled']);
+    },
     coverage: async (request: HistoryCoverageRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.coverage({ target: { pluginID: plugin, route }, ...pick(request, COVERAGE) }), options),
     find: async (request: HistoryFindRequestV1, options?: HistoryReadOptionsV1) => {
       if (!isText(request.type)) {

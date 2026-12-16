@@ -71,7 +71,7 @@ export function Explain(request: GraphHistoryExplainRequest): CancellablePromise
 export function Diff(request: GraphHistoryDiffRequest): CancellablePromise<GraphHistoryChanges> {
   return Call.ByName(`${service}.Diff`, request);
 }
-/** What changed in a window, among one resource and its neighbours or in the populations of some connections, with the runs of the actions that touched them. */
+/** What changed in a window, among one resource and its neighbours or in the populations of some connections, optionally with action runs. */
 export function Changes(request: GraphHistoryChangesReadRequest): CancellablePromise<GraphHistoryChanges> {
   return Call.ByName(`${service}.Changes`, request);
 }
