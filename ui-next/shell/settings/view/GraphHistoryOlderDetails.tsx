@@ -7,7 +7,7 @@ import { runtimeConnections, type ConnectionsClient, type ListedPlugin } from '.
 import { SettingsWindowShown } from '../context';
 import { NotLive } from '../../core/history/NotLive';
 import { useCompaction } from './compaction';
-import { hostCompactionCost, type CompactionCostSource } from './compactionCost';
+import { hostCompact, hostCompactionCost, type CompactionCostSource } from './compactionCost';
 import { hostChanges } from './historySignal';
 import { CHOICE, OLDER, OLDER_PROBLEM, SECTION } from './historyWords';
 import { ORDER, rowOf } from './olderDetailsView';
@@ -58,8 +58,6 @@ const hostClient: GraphHistoryOlderDetailsClient = {
   remove: async (decision) => GraphHistoryAdminClient.RemoveOlderDetails(decision),
   keep: async (decision) => GraphHistoryAdminClient.KeepOlderDetails(decision),
 };
-
-const hostCompact = async (): Promise<void> => GraphHistoryAdminClient.Compact();
 
 /** What a choice is about: the questions the row showed, each type and the instant its details stopped being recorded from. */
 const decisionOf = (entry: GraphHistoryConnectionOlderDetails, types: readonly OlderDetails[]): GraphHistoryOlderDetailsDecision => ({

@@ -86,8 +86,8 @@ const snapshot = (pace = 'live', mode = 'all'): HostSnapshot => {
 // compacted, one cleared and compacted, one that was stopped), a record the host lost, and a connection (c3) whose access reaches no kind of its resources.
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
   // A mock factory is hoisted above the imports of the file, so a binding it uses cannot be a static import.
-  const { createFollowerDouble } = await import('../../../testing/followerDouble');
-  const follower = createFollowerDouble();
+  const { createGraphDouble } = await import('../../../testing/graphDouble');
+  const follower = createGraphDouble().changes;
   return {
     ...(await importOriginal<typeof RuntimeApi>()),
     graphHistoryFollower: () => follower.follower,

@@ -11,7 +11,6 @@ export const PAGE = 'Graph';
 export const pageTitle = (resource: string | undefined): string => (resource === undefined ? PAGE : `${PAGE} · ${resource}`);
 
 /** Why the window does not offer the page: asked of a route that names it in a build with no graph history. */
-// graph-history: remove at publication
 export const NOT_IN_THIS_BUILD = 'Resource history is not in this version of Omniview.';
 
 const plural = (count: number, one: string, many: string): string => `${String(count)} ${count === 1 ? one : many}`;
@@ -649,7 +648,6 @@ export const ACCESS = {
     description: 'History is turned off for every connection. Turn on Enabled in the Resource history settings to record how resources and their relationships change, so you can look back in time. History starts when you turn it on. Earlier changes can’t be recovered.',
   },
   file: { icon: 'triangle-alert', title: 'History unavailable', description: 'The file that holds it couldn’t be opened. Nothing was changed. Omniview tries again each time it starts.' },
-  // graph-history: remove at publication
   notInBuild: { icon: 'history', title: 'Not in this build', description: 'This version doesn’t include resource history, so there is nothing to show.' },
   notConnected: {
     icon: 'unplug',

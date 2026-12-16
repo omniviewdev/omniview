@@ -67,7 +67,7 @@ export type HostPageDefinition = {
   /**
    * Why the window does not offer the page, in a sentence, or `undefined` when it does. A page that is not offered is left out of the palette, is refused when a route opens it, and is not brought back with a saved session or a closed tab (`restore`). Asked
    * each time the palette opens and each time a route is opened or restored, so it is cheap.
-   * graph-history: remove at publication. The hook, with its uses (`availability` and `restore` in `contributions.ts`, the filter in `palette.ts`, the wait for the offer in `PluginHostScreen.tsx`), exists only because the Graph page is offered only in a build that has graph history; once every build has it the page is always offered and the hook has no user.
+   * The Graph page is the page that has one: it is offered only in a build that links the history provider, which is private, so a build without it never offers the page. The hook's uses are `availability` and `restore` in `contributions.ts`, the filter in `palette.ts` and the wait for the offer in `PluginHostScreen.tsx`.
    */
   readonly unavailable?: (() => string | undefined) | undefined;
   /**

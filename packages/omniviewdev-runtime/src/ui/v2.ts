@@ -294,7 +294,6 @@ export type {
   GraphHistoryVersions,
   GraphHistoryVia,
 } from '../resource/v2/graph-history';
-// graph-history: remove at publication
 export type { GraphHistoryBuildReason } from '../resource/v2/graph-history';
 
 // The key of an address: the bytes Go writes for it, the same text as `HostRecord.addressKey` and a hub resource's `addressKey`, or `undefined` for an address Go refuses. It is the one key function: a plugin compares resources by it and keys its own maps with it,

@@ -2903,7 +2903,6 @@ export enum Reason {
     ReasonFile = "file",
 
     /**
-     * graph-history: remove at publication
      * ReasonNotInBuild means this build of the host does not include a graph history.
      */
     ReasonNotInBuild = "notInBuild",

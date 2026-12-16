@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { installDialog } from '../../palette/testing';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { NOT_LIVE } from '../../core/history/NotLive';
-import { createFollowerDouble, type FollowerDouble } from '../../../testing/followerDouble';
+import { createGraphDouble, type FollowerDouble } from '../../../testing/graphDouble';
 import type { ConnectionsClient } from '../connectionsService';
 import { GraphHistoryOlderDetails as View, type GraphHistoryOlderDetailsClient } from './GraphHistoryOlderDetails';
 
@@ -14,7 +14,7 @@ import { GraphHistoryOlderDetails as View, type GraphHistoryOlderDetailsClient }
 beforeAll(installDialog);
 let follower: FollowerDouble;
 beforeEach(() => {
-  follower = createFollowerDouble();
+  follower = createGraphDouble().changes;
 });
 afterEach(() => {
   cleanup();

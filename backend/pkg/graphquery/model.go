@@ -20,7 +20,6 @@ const (
 	ReasonOff Reason = "off"
 	// ReasonFile means the history file cannot be used.
 	ReasonFile Reason = "file"
-	// graph-history: remove at publication
 	// ReasonNotInBuild means this build of the host does not include a graph history.
 	ReasonNotInBuild Reason = "notInBuild"
 )

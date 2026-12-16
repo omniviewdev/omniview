@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { installDialog } from '../../palette/testing';
 import { installPopover, teardown } from '../../notices/testing';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
-import { createFollowerDouble, type FollowerDouble } from '../../../testing/followerDouble';
+import { createGraphDouble, type FollowerDouble } from '../../../testing/graphDouble';
 import type { ConnectionsClient } from '../connectionsService';
 import type { RecordedClient } from '../model/recordedConnections';
 import { category, setting } from '../model/testing';
@@ -25,7 +25,7 @@ beforeAll(() => {
   installPopover();
 });
 beforeEach(() => {
-  follower = createFollowerDouble();
+  follower = createGraphDouble().changes;
 });
 afterEach(() => {
   cleanup();

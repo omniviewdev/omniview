@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deferred, type Deferred } from '../testing';
+import { deferred, type Deferred } from '../../testing/graphDouble';
 import { createLane, type Cancellable, type Outcome } from './lane';
 
 function lane() {

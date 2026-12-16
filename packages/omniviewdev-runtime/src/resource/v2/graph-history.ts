@@ -15,7 +15,6 @@ export type GraphHistoryInstant = string;
 /** Why the history cannot be served. A window chooses its words from this set, never from text. */
 export type GraphHistoryReason = 'off' | 'file' | GraphHistoryBuildReason;
 
-// graph-history: remove at publication
 /** This build of the host does not include a graph history. */
 export type GraphHistoryBuildReason = 'notInBuild';
 

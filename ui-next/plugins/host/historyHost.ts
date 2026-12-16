@@ -28,7 +28,6 @@ import type { RelationshipsSource } from './relationships/port';
 // The handle exists only where the window has a history AND records the connection (`handleOf`): in any other window, and for any other connection, `ContextV1.history` is absent, so a plugin offers no view of what is not there. Whether a connection is recorded is the person's setting, read
 // as the Settings page reads it (`recordedConnections.ts`), so a handle appears, or goes, when the person turns recording on or off. A handle is made once for each plugin and connection and given again as it was, and it and every member of it are frozen.
 
-// graph-history: remove at publication
 /** What the window knows of whether the history exists in this build: asked each time a handle is asked for. */
 export type HistoryOffered = () => boolean;
 
@@ -45,7 +44,6 @@ export type HistorySource = {
   /** The connections the window records: the store of the setting, read while something listens, and what it remembers of the notice that recording began. */
   readonly recorded: Pick<RecordedStore, 'getSnapshot' | 'subscribe' | 'markNoticed'>;
   /** Whether this build has a history at all. */
-  // graph-history: remove at publication
   readonly offered: HistoryOffered;
 };
 
@@ -232,7 +230,7 @@ export function historyHostsOf(source: HistorySource, open: (route: { readonly c
     getSnapshot: source.recorded.getSnapshot,
     relationships: { reads: source.reads, changes: source.changes, authority: source.authority, catalog: source.catalog },
     handleOf: (state, plugin, connection) => {
-      // graph-history: remove at publication (`source.offered()`): once every build has a history, only the setting decides.
+      // A build without the history provider gives no handle, whatever the setting says (`source.offered()`).
       if (connection === undefined || connection === '' || !source.offered() || state.phase !== 'ready' || !recordsConnection(state, { plugin, connection })) {
         return undefined;
       }

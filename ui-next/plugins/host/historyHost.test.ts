@@ -18,7 +18,7 @@ import { NO_REQUEST, requestOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
 import type { RecordedState } from '../../shell/settings/model/recordedConnections';
 import { recordedState } from '../../shell/settings/model/testing';
-import { createFollowerDouble } from '../../testing/followerDouble';
+import { createGraphDouble } from '../../testing/graphDouble';
 import { historyHostsOf, useHistory, type HistorySource } from './historyHost';
 
 // The plugin is invented: Acme, whose connections are `north` and `south`. What is under test is what the handle does with what a page of the plugin asks: it reads for the plugin and the connection it was made for, whatever the request carries, refuses a
@@ -125,7 +125,7 @@ function made(options: { readonly offered?: boolean; readonly provider?: string 
   const host = window('provider' in options ? options.provider : PLUGIN);
   const recorded = options.recorded ?? setting();
   const open = vi.fn(options.open ?? (() => ({ ok: true }) as const));
-  const follower = createFollowerDouble();
+  const follower = createGraphDouble().changes;
   // The names of the kinds are the Relationships section's, which these tests do not draw.
   // eslint-disable-next-line @typescript-eslint/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
   const catalog: HistorySource['catalog'] = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });

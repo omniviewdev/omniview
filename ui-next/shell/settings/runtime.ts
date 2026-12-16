@@ -6,6 +6,7 @@ import { isNativeWindow } from '../core/native';
 import { MAIN_WINDOW } from '../session/window';
 import { changeOf, SETTINGS_CHANGED } from './changes';
 import { pageClock } from './clock';
+import { createRecordedStore, type RecordedClient, type RecordedStore } from './model/recordedConnections';
 import { createSettingsSession, type SettingsSession } from './model/session';
 import type { SettingsClient, SettingsRequest, SettingsWindowClient } from './model/types';
 import { FIND_MORE_THEMES_EVENT } from './useFindMoreThemes';
@@ -44,6 +45,25 @@ export function runtimeClient(): SettingsClient {
         }
       }),
   };
+}
+
+/** The client the window's own stores read the host's settings through: made on first use. */
+let windowClient: SettingsClient | undefined;
+const recorded = new WeakMap<RecordedClient, RecordedStore>();
+
+/**
+ * The store of the connections whose history is recorded: ONE for the window, made on first use over the host's settings, which the Graph page, the history handles of a plugin's pages and the Settings list of connections read, so that what a person turns on or off in one is what the others show.
+ * Given a client (a test's, a fixture's) it is the one store of that client.
+ */
+export function recordedConnections(client?: RecordedClient): RecordedStore {
+  const over = client ?? (windowClient ??= runtimeClient());
+  let store = recorded.get(over);
+  if (store === undefined) {
+    store = createRecordedStore(over);
+    recorded.set(over, store);
+  }
+
+  return store;
 }
 
 /** The session of one opening or of the Settings window's life: over the client the host passed (a fixture's, in a probe) or the runtime's. */

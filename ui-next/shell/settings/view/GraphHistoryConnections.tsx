@@ -3,8 +3,8 @@ import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import { useContext, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { SettingsWindowShown } from '../context';
 import { runtimeConnections, type ConnectionsClient, type ListedPlugin } from '../connectionsService';
-import { createRecordedStore, recordsConnection, type RecordMode, type RecordedClient } from '../model/recordedConnections';
-import { runtimeClient } from '../runtime';
+import { recordsConnection, type RecordMode, type RecordedClient } from '../model/recordedConnections';
+import { recordedConnections } from '../runtime';
 import { NotLive } from '../../core/history/NotLive';
 import { useClearing } from './clearing';
 import type { GraphHistoryClearClient } from './clearClient';
@@ -33,7 +33,7 @@ type ListedState = { readonly phase: 'loading' } | { readonly phase: 'ready'; re
 
 export type GraphHistoryConnectionsProps = {
   readonly level: Level;
-  /** The host's settings service. Absent: the runtime's. */
+  /** The settings the list of recorded connections is read from and written to. Absent: the window's one store of them (`recordedConnections()`). */
   readonly settings?: RecordedClient | undefined;
   /** The host's list of connections. Absent: the runtime's. */
   readonly connections?: ConnectionsClient | undefined;
@@ -101,7 +101,7 @@ function Editor({
   readonly cost: CompactionCostSource;
   readonly changes: GraphHistoryFollower;
 }) {
-  const [store] = useState(() => createRecordedStore(settings ?? runtimeClient()));
+  const [store] = useState(() => recordedConnections(settings));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { phase, mode, chosen, excluded, on: historyOn } = state;
   const [listed, setListed] = useState<ListedState>({ phase: 'loading' });

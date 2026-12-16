@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { GRAPH_WATCH_MAX_TARGETS } from '@omniviewdev/runtime/api';
+import { createGraphHistoryFollower, GRAPH_WATCH_MAX_TARGETS } from '@omniviewdev/runtime/api';
 import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphWatchRequest } from '@omniviewdev/runtime/models';
-import { createFollowerHost, type FollowerHost } from '../../testing/followerHost';
+import { createFollowerHost, type FollowerHost } from '../../testing/graphDouble';
 import { address, connection, edge, keyOf, neighbourhood, node, opened, PLUGIN, resource, settle, type World } from '../testing';
 
 // What a page that shows links makes the host watch. A link opens or closes when keys change at either end of it, and the host tells the window only of the connections its follower names: the page names its own connection, and the connections that the links
@@ -47,7 +47,7 @@ async function idle(made: World, answer: GraphHistoryNeighbourhood): Promise<voi
 
 describe('a page that shows links', () => {
   it('follows its own connection from the start, and the connections that the links of what it has read reach once it has read them', async () => {
-    const host = createFollowerHost();
+    const host = createFollowerHost(createGraphHistoryFollower);
     const made = await opened({ follower: host.follower });
     expect(host.asked.map(named), 'before it has read anything it can name only its own connection').toEqual([['acme/north']]);
 
@@ -61,7 +61,7 @@ describe('a page that shows links', () => {
   });
 
   it('is told that the graph changed when a connection its links reach changes, and reads it again', async () => {
-    const host = createFollowerHost();
+    const host = createFollowerHost(createGraphHistoryFollower);
     const made = await shown(host);
     // The page reads again once the host has granted the watch that names the connections it gained: what changed in them since it read is not known.
     expect(made.host.calls.neighbourhood).toHaveLength(2);
@@ -75,14 +75,14 @@ describe('a page that shows links', () => {
   });
 
   it('names no connection that only an edge that a resource declared reaches: a link is what keys made', async () => {
-    const host = createFollowerHost();
+    const host = createFollowerHost(createGraphHistoryFollower);
     await shown(host, neighbourhood([CENTRE, NEAR, far('globex', 'east')], [edge(0, 1), edge(0, 2)]));
 
     expect(host.asked.map(named), 'a declared relationship is recorded in the history of the connection the page follows').toEqual([['acme/north']]);
   });
 
   it('takes the watch again once when the connections its links reach are others, and not when a read says what it said', async () => {
-    const host = createFollowerHost();
+    const host = createFollowerHost(createGraphHistoryFollower);
     const made = await shown(host);
     expect(host.asked).toHaveLength(2);
 
@@ -109,7 +109,7 @@ describe('a page that shows links', () => {
   });
 
   it('keeps the connections of the graph it showed while it reads another resource of the connection, and follows the ones of that graph when it comes', async () => {
-    const host = createFollowerHost();
+    const host = createFollowerHost(createGraphHistoryFollower);
     const made = await shown(host);
     made.host.calls.neighbourhood[1]?.resolve(reaching(far('globex', 'east'), far('globex', 'west')));
     await settle();
@@ -125,7 +125,7 @@ describe('a page that shows links', () => {
   });
 
   it('follows the links of what it reads in another connection, and none of what it read before', async () => {
-    const host = createFollowerHost();
+    const host = createFollowerHost(createGraphHistoryFollower);
     const made = await opened({ follower: host.follower, connections: [connection('north'), connection('south')], recorded: [{ plugin: PLUGIN, connection: 'north' }, { plugin: PLUGIN, connection: 'south' }] });
     made.host.calls.neighbourhood[0]?.resolve(reaching(far('globex', 'east')));
     await settle();
@@ -137,7 +137,7 @@ describe('a page that shows links', () => {
   });
 
   it('follows no connection that its links reach while it shows a time in the past, and again when it shows now', async () => {
-    const host = createFollowerHost();
+    const host = createFollowerHost(createGraphHistoryFollower);
     const made = await shown(host);
     const asks = host.asked.length;
 
@@ -156,7 +156,7 @@ describe('a page whose links reach more connections than a watch may name', () =
   const MANY = Array.from({ length: GRAPH_WATCH_MAX_TARGETS + 5 }, (_, index) => far('globex', `c${String(index).padStart(2, '0')}`));
 
   it('follows as many as the host takes, the nearest first, and says it is not live: what its links reach past them is not followed', async () => {
-    const host = createFollowerHost();
+    const host = createFollowerHost(createGraphHistoryFollower);
     // The farthest ones come first in the answer: the order of the watch is the nearest first, and by name.
     const answer = neighbourhood([CENTRE, NEAR, ...MANY.map((end, index) => ({ ...end, depth: index < 5 ? 3 : 1 }))], [edge(0, 1), ...MANY.map((_, index) => linked(0, index + 2))]);
     const made = await shown(host, answer);
@@ -178,7 +178,7 @@ describe('a page whose links reach more connections than a watch may name', () =
   });
 
   it('is live again when its links reach as many as a watch names', async () => {
-    const host = createFollowerHost();
+    const host = createFollowerHost(createGraphHistoryFollower);
     const made = await shown(host, neighbourhood([CENTRE, NEAR, ...MANY], [edge(0, 1), ...MANY.map((_, index) => linked(0, index + 2))]));
     expect(made.model.getSnapshot().live).toBe(false);
 
@@ -193,7 +193,7 @@ describe('a page whose links reach more connections than a watch may name', () =
 
 describe('a page whose links reach a connection that the window may not read', () => {
   it('follows its own connection alone and says it is not live, and follows the ones it reaches again when the graph reaches others', async () => {
-    const host = createFollowerHost();
+    const host = createFollowerHost(createGraphHistoryFollower);
     host.refuse((request) => (named(request).includes('globex/west') ? { code: 'FORBIDDEN' } : undefined));
     const made = await shown(host);
 

@@ -2,7 +2,7 @@ import type { GraphHistoryConnectionClear, GraphHistoryInfo, GraphHistoryRecorde
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NOT_LIVE } from '../../core/history/NotLive';
-import { createFollowerDouble } from '../../../testing/followerDouble';
+import { createGraphDouble } from '../../../testing/graphDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import type { ConnectionsClient, ListedPlugin } from '../connectionsService';
 import { RECORDED_SETTING, type RecordedClient } from '../model/recordedConnections';
@@ -390,7 +390,7 @@ describe('GraphHistoryConnections, when the window is not told of changes', () =
   it('draws the mark of a page that is not live beside the title, once the window has not been told for a while, and no sentence', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const double = createFollowerDouble();
+      const double = createGraphDouble().changes;
       double.live(false);
       const host = hostWith('[{"plugin":"acme","connection":"west"}]');
       const { container } = render(<GraphHistoryConnections level="h3" resources={counting()} settings={host.client} connections={listing(PLUGINS)} access={following} changes={double.follower} />);

@@ -1,14 +1,13 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
-import { GraphQueryClient, graphHistoryFollower, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
+import { createGraphReads, graphHistoryFollower, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
-import { createRecordedStore } from '../../shell/settings/model/recordedConnections';
-import { runtimeClient } from '../../shell/settings/runtime';
+import { recordedConnections } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
 import { openExternal } from './openExternal';
 import { ExtensionAuthority } from './extensionAuthority';
@@ -74,21 +73,11 @@ function closedId(data: unknown): string | undefined {
 }
 
 /**
- * What the window's history handles are made over (`ContextV1.history`, `historyHost.ts`): the runtime's own reads of the history and its resolution of the authority that is current, as they are, and the setting that says which connections the person records, read as the Settings page reads it.
- * The reads are called when a page asks, not when this file is loaded, and answer the client's own promise that can be cancelled: an async wrapper would drop its `cancel`.
+ * What the window's history handles are made over (`ContextV1.history`, `historyHost.ts`): the window's reads of the history (`createGraphReads`, with the authority that is current applied) and its resolution of the authority, and the setting that says which connections the person records, which is the store the Graph page and the Settings
+ * list of connections read. The reads are called when a page asks, not when this file is loaded. The handles and the Relationships port make their reads with `authority` again themselves (`historyHost.ts`, `relationships/port.ts`): that second resolution of a kind is redundant, and goes with them.
  */
 const historySource: HistorySource = {
-  reads: {
-    /* eslint-disable @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
-    info: (request) => GraphQueryClient.Info(request),
-    neighbourhood: (request) => GraphQueryClient.Neighbourhood(request),
-    changes: (request) => GraphQueryClient.Changes(request),
-    coverage: (request) => GraphQueryClient.Coverage(request),
-    history: (request) => GraphQueryClient.History(request),
-    actionRuns: (request) => GraphQueryClient.actionRuns(request),
-    find: (request) => GraphQueryClient.Find(request),
-    /* eslint-enable @typescript-eslint/promise-function-async */
-  },
+  reads: createGraphReads(),
   // The follower of the host's signal is made when a page first listens, so that nothing is asked of the page's globals when this file is loaded.
   changes: {
     onChange: (target, listener, options) => graphHistoryFollower().onChange(target, listener, options),
@@ -100,8 +89,7 @@ const historySource: HistorySource = {
   },
   // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
   catalog: (plugin, route) => ResourceClient.Catalog(plugin, { route }),
-  recorded: createRecordedStore(runtimeClient()),
-  // graph-history: remove at publication
+  recorded: recordedConnections(),
   offered: () => graphHistoryOffer.unavailable() === undefined,
 };
 
@@ -263,7 +251,6 @@ export function PluginHostScreen() {
     let current = true;
     const channels = loadAppTerminalChannels();
     // The offer of the Graph page is waited for beside them (bounded, and it never rejects): a saved tab of a page the build does not have is dropped as the tabs come back, which is when the answer is needed.
-    // graph-history: remove at publication: the wait for the offer goes with `graphHistoryOffer`.
     void Promise.all([loadWindowSession(), loadWindowNotices(), loadWindowScopes(), graphHistoryOffer.settle()]).then(([session, notices, savedScopes]) => {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all

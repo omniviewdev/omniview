@@ -37,7 +37,7 @@ function open(double: PortDouble = createPortDouble(), host = hostOf()) {
 /** Answers the read the test names, and lets what follows it be drawn. */
 async function answer(double: PortDouble, index: number, value: GraphHistoryNeighbourhood): Promise<void> {
   await act(async () => {
-    double.asked[index]?.answer(value);
+    double.asked[index]?.resolve(value);
     await Promise.resolve();
   });
 }
@@ -359,7 +359,7 @@ describe('a read that failed', () => {
     await act(async () => {
       double.follower.signal({ data: true });
       double.follower.signal({ data: true });
-      double.asked[1]?.fail(missing);
+      double.asked[1]?.reject(missing);
       await Promise.resolve();
     });
     expect(section()).toBeNull();
@@ -372,7 +372,7 @@ describe('a read that failed', () => {
   it('still offers Retry when a read by address alone is not found', async () => {
     const double = open();
     await act(async () => {
-      double.asked[0]?.fail(missing);
+      double.asked[0]?.reject(missing);
       await Promise.resolve();
     });
 
@@ -382,7 +382,7 @@ describe('a read that failed', () => {
   it('says the host\'s sentence with a Retry, which reads again', async () => {
     const double = open();
     await act(async () => {
-      double.asked[0]?.fail({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The connection is not connected.' });
+      double.asked[0]?.reject({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The connection is not connected.' });
       await Promise.resolve();
     });
 
@@ -398,7 +398,7 @@ describe('a read that failed', () => {
   it('offers no Retry for a refusal that asking again cannot help', async () => {
     const double = open();
     await act(async () => {
-      double.asked[0]?.fail({ code: 'INVALID_REQUEST', title: 'Invalid request', message: 'Name a plugin and a connection together, or neither.' });
+      double.asked[0]?.reject({ code: 'INVALID_REQUEST', title: 'Invalid request', message: 'Name a plugin and a connection together, or neither.' });
       await Promise.resolve();
     });
 
@@ -445,6 +445,6 @@ describe('when it reads', () => {
 
     double.view.unmount();
     expect(double.follower.listening().changes).toBe(0);
-    expect(double.asked[0]?.cancelled).toBe(true);
+    expect(double.asked[0]?.cancelled()).toBe(true);
   });
 });

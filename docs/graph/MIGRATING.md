@@ -751,6 +751,7 @@ no longer read.
 
 `packages/omniviewdev-runtime/src/resource/v2/testdata/address_key.json` is a copy of the SDK's `pkg/resource/v2/testdata/address_key.json`: every valid address with its exact bytes, and every address Go refuses. The runtime's tests read the copy.
 `TestAddressKeyGoldenCopyIsTheFileOfThePinnedSDK` (`backend/internal/goldens`) fails when the copy is not byte for byte the file of the SDK version in `go.mod`, so a pin that changes the file fails until the copy is copied over.
+
 ## G7 PR 2: host actions and tools are named by `ident`
 
 A tool of a host family has one id form, `omniview/<area>.<verb>.v<major>` (`ident.HostActionID`, plugin SDK v0.47.0), and one name in MCP, `omniview_<area>_<verb>`. The major is left out of the name, since one major is listed at a time. A plugin's tool keeps its name `<plugin id>_<tool id>`. The host's delete (`@host/delete`) takes the host id form in action phase P9.
@@ -804,3 +805,34 @@ The page is the one the plugin's own mapping of an address to its page names (`p
 - **Graph inspector relations** were `ResourceChip`s that went nowhere. They are `ResourceRef`s: a live resource opens its page, a removed or replaced one is struck.
 - **Statement rows.** An answer read now names resources that exist now: the node cell links to the page that shows the resource, named by provider, kind, scope and name, with no authority. The history records none, and the opener needs none. An answer as of an earlier instant still opens the Explore view at that instant: its route holds the resource as an address key, which needs an authority, so `RECORDED_AUTHORITY` stays for that route alone (the reads of the page ask the plugin for the current one, as before). The hub supplies nothing new.
 - **The `ref` cell.** `RefCell.to` is a `LinkTarget`, so a typed cell may hold a resource target. `admitCell` still admits a page target only: a cell that a plugin sends is data across a boundary, and the plugins' own link mappers are L7's.
+
+## One wiring in the window (G9 PR 4)
+
+The Graph page and the window's history source each made their own reads of the graph history. The Graph page, the Settings list of connections and the window's history source each made their own store of the recorded connections. Two views of Settings each defined the call that compacts the history again. Three
+stand-ins in the tests did the work of one. Each exists once now. Nothing is kept under the old names: no alias, no second path. Every caller moved.
+
+### Added
+
+- **`createGraphReads()` and the type `GraphReads`**, in `@omniviewdev/runtime/api` (the host's entry: not `ui/v2`, so a plugin's contract does not change). It gives the reads of the graph history a window makes (`info`, `neighbourhood`, `changes`, `coverage`, `history`, `actionRuns`, `find`, `statement`, `catalog`),
+  each the call of `GraphQueryClient` that carries its name, each answering the client's own promise that can be cancelled, and every read that names a resource made with the authority that is current (`withCurrentAuthority`). It takes no principal: the window is the caller, and the host attributes the call to the window.
+- **`recordedConnections()`**, in `ui-next/shell/settings/runtime.ts`: the window's one store of the recorded connections, made on first use over the host's settings. Given a client it is the one store of that client, which is how a test or a fixture gives its own.
+
+### Removed, and what a caller does now
+
+| Before                                                                                                                                              | Now                                                                                                                    |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| the reads written out in `ui-next/graph/index.ts` and in `historySource` of `PluginHostScreen.tsx`                                                    | `createGraphReads()`                                                                                                   |
+| `ui-next/graph/authority.ts`, a re-export of `withCurrentAuthority` and its types                                                                     | import them from `@omniviewdev/runtime/api`. `createGraphReads()` applies the decorator to the reads of the window     |
+| `createRecordedStore(runtimeClient())` in `ui-next/graph/index.ts`, `PluginHostScreen.tsx` and `GraphHistoryConnections.tsx`                          | `recordedConnections()`. `createRecordedStore(client)` stays the model's own, for the store of a given client          |
+| `hostCompact`, written again in `GraphHistoryCompaction.tsx` and `GraphHistoryOlderDetails.tsx`                                                       | `hostCompact` of `ui-next/shell/settings/view/compactionCost.ts`                                                       |
+| `createFollowerDouble`, `fakeHistory` (`ui-next/graph/testing.ts`), `createSourceDouble` and `createPortDouble` as stand-ins of their own, and `ui-next/testing/followerHost.ts` | `createGraphDouble` and `createFollowerHost` of `ui-next/testing/graphDouble.ts`: the reads, the follower of the host's signal and the host's watches under the real follower |
+
+### What changes for a test
+
+`createGraphDouble()` gives `reads` (what `createGraphReads()` gives), `calls` (each read that was asked, in order, with the means to answer it: `resolve`, `reject` and `cancelled()`), `said` and `changes` (what `createFollowerDouble` was). The Relationships section's tests use the same shape: their `asked`
+entries are calls, with `resolve`, `reject` and `cancelled()` where they had `answer`, `fail` and `cancelled`. `createGraphDouble({ neighbourhood })` answers each neighbourhood read by itself.
+
+### The markers
+
+The comment `graph-history: remove at publication` marked code for a build with no history provider, to be deleted when every build had one. The provider stays private and is linked in from outside the tree, so a build without it is permanent. The code stays and the markers are gone; the comments that said it was
+temporary say why it is there instead. The Go changes (`graphhistory`, `graphquery`, `main.go`, `history_selfcheck.go`) are comments only, and the generated `Reason` enum loses one line of its doc.

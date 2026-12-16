@@ -668,7 +668,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const { value } = info;
     if (!value.available) {
-      // graph-history: remove at publication
+      // A build without the history provider answers `notInBuild`, and any other reason is the file.
       return value.reason === 'off' ? { kind: 'off', whole: !recorded.getSnapshot().on } : { kind: 'unavailable', reason: value.reason === 'notInBuild' ? 'notInBuild' : 'file' };
     }
 
