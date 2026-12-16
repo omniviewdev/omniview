@@ -398,7 +398,24 @@ func (w *walk) admit(key Key, provider string, types []Observed) bool {
 // when it would then hold more than the history reads.
 func (w *walk) union(types []Observed) bool {
 	if w.allow == nil {
-		w.allow = make([]graphhistory.Population, 0, min(graphhistory.MaxAllow, scopesOf(types)*min(w.expected, MaxConnections)))
+		// No earlier reader can share a population with the first. Check
+		// the whole connection against the bound before allocating it.
+		n := scopesOf(types)
+		if n > graphhistory.MaxAllow {
+			return false
+		}
+		readers := max(1, min(w.expected, MaxConnections))
+		allow := make([]graphhistory.Population, n, min(graphhistory.MaxAllow, n*readers))
+		at := 0
+		for i := range types {
+			observed := &types[i]
+			for _, scope := range observed.Scopes {
+				allow[at] = graphhistory.Population{Environment: observed.Environment, Type: observed.Type, Scope: scope}
+				at++
+			}
+		}
+		w.allow = allow
+		return true
 	}
 	mark := len(w.allow)
 	var environment graphhistory.Environment
