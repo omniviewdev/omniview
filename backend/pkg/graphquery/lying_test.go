@@ -552,6 +552,12 @@ func graphLies() []lie {
 		{"changes with a link whose end is outside the list", changesAnswer(noNodeChanges, func(f *fixture) []graphhistory.LinkChange {
 			return []graphhistory.LinkChange{{Kind: graphhistory.ChangeAdded, At: "1700000000000002", Link: linkOf(podOf(f, "web-0"), outsideRef(f))}}
 		}), askChanges, internalFault},
+		{"changes of a relationship outside the filter", changesAnswer(noNodeChanges, func(f *fixture) []graphhistory.LinkChange {
+			return []graphhistory.LinkChange{{Kind: graphhistory.ChangeAdded, At: soon(f), Link: linkOf(setRef(f), podOf(f, "web-0"))}}
+		}), func(f *fixture) error {
+			_, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: f.pod("web-0"), Up: 1, Relationships: []string{"uses"}})
+			return err
+		}, internalFault},
 		{"changes further down than the walk goes", changesAnswer(modifiedAt(nodeRef, soon, 1), noLinkChanges), askChanges, internalFault},
 		{"changes further up than the walk goes", changesAnswer(noNodeChanges, func(f *fixture) []graphhistory.LinkChange {
 			return []graphhistory.LinkChange{{Kind: graphhistory.ChangeAdded, At: soon(f), Link: linkOf(setRef(f), nodeRef(f)), Depth: -2}}
@@ -713,7 +719,7 @@ func everyLie() []lie {
 	var cases []lie
 	for _, group := range [][]lie{
 		coverageLies(), graphLies(), linkLies(), findLies(), findByLies(), pathLies(), explainLies(), diffLies(), statementLies(), runLies(), windowLies(), linkedLies(), countLies(),
-		factLies(), {endedCall()},
+		factLies(), edgeAttributeLies(), {endedCall()},
 	} {
 		cases = append(cases, group...)
 	}

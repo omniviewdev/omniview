@@ -62,20 +62,21 @@ type (
 		WithheldLabels []string          `json:"withheld_labels"`
 	}
 	envEdge struct {
-		ID           string  `json:"id"`
-		Src          string  `json:"src"`
-		Dst          string  `json:"dst"`
-		SrcRef       envRef  `json:"src_ref"`
-		DstRef       envRef  `json:"dst_ref"`
-		Type         string  `json:"type"`
-		Label        string  `json:"label"`
-		Inverse      bool    `json:"inverse"`
-		Sense        string  `json:"sense"`
-		Via          *envVia `json:"via,omitempty"`
-		ValidFrom    *string `json:"valid_from,omitempty"`
-		ValidTo      *string `json:"valid_to,omitempty"`
-		ValidFromGap *string `json:"valid_from_gap,omitempty"`
-		ValidToGap   *string `json:"valid_to_gap,omitempty"`
+		ID           string          `json:"id"`
+		Src          string          `json:"src"`
+		Dst          string          `json:"dst"`
+		SrcRef       envRef          `json:"src_ref"`
+		DstRef       envRef          `json:"dst_ref"`
+		Type         string          `json:"type"`
+		Label        string          `json:"label"`
+		Inverse      bool            `json:"inverse"`
+		Sense        string          `json:"sense"`
+		Via          *envVia         `json:"via,omitempty"`
+		ValidFrom    *string         `json:"valid_from,omitempty"`
+		ValidTo      *string         `json:"valid_to,omitempty"`
+		ValidFromGap *string         `json:"valid_from_gap,omitempty"`
+		ValidToGap   *string         `json:"valid_to_gap,omitempty"`
+		Attributes   json.RawMessage `json:"attributes,omitempty"`
 	}
 	envVia struct {
 		Kind     string  `json:"kind"`
@@ -838,7 +839,11 @@ func (b *envelopeBuilder) edgeOf(position int, e *edge) envEdge {
 		ID: "e" + strconv.Itoa(position), Src: "n" + strconv.Itoa(b.nodeIndex[e.holder]), Dst: "n" + strconv.Itoa(b.nodeIndex[e.target]), SrcRef: envRefOf(e.holder),
 		DstRef: envRefOf(e.target), Type: e.relationship, Label: e.label, Inverse: e.sense == graphhistory.SenseInverse, Sense: string(e.sense), Via: nil,
 		ValidFrom: stamp(e.from), ValidTo: nil,
-		ValidFromGap: nil, ValidToGap: nil,
+		ValidFromGap: nil, ValidToGap: nil, Attributes: nil,
+	}
+	if r.is(mutEdgeAttributesInStatement) && len(e.attributes) > 0 {
+		// A reference that is broken to tell the attributes of an edge in the graph of a statement is as wide as the reads that return an edge.
+		out.Attributes = e.attributes
 	}
 	if e.via != nil && !r.is(mutStatementLinkNoVia) {
 		out.Via = &envVia{Kind: e.via.Kind, Value: e.via.Value, Rule: e.via.Rule, Strength: string(e.via.Strength), With: nil}

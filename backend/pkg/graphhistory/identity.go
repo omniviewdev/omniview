@@ -23,6 +23,10 @@ const (
 	// MaxAttributesDepth is the deepest nesting of objects and arrays in Upsert.Attributes, the object itself being at
 	// depth 1.
 	MaxAttributesDepth = 64
+	// MaxEdgeAttributeFacts is the most facts the attributes of an edge hold.
+	MaxEdgeAttributeFacts = 8
+	// MaxEdgeAttributesBytes is the longest Edge.Attributes, in bytes.
+	MaxEdgeAttributesBytes = 512
 	// MaxFingerprints is the most fingerprints an environment spec holds.
 	MaxFingerprints = 16
 	// MaxAllow is the most populations an allow list holds.

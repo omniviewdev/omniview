@@ -166,7 +166,7 @@ func (c *call) pathOf(ctx context.Context, asked *graphhistory.PathQuery, out gr
 	if err != nil {
 		return Path{}, err
 	}
-	edges, err := edgesOf(out.Links, position, nil)
+	edges, err := c.edgesOf(out.Links, position, nil)
 	if err != nil {
 		return Path{}, err
 	}

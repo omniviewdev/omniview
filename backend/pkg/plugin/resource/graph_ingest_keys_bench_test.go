@@ -29,6 +29,10 @@ func BenchmarkIngestWithKeys(b *testing.B) {
 	estate, withPods := ingestBenchKeys()
 	b.Run("estate", func(b *testing.B) { benchWithKeys(b, set, estate) })
 	b.Run("pods", func(b *testing.B) { benchWithKeys(b, set, withPods) })
+	b.Run("estateLinkFacts", func(b *testing.B) {
+		set.addLinkFacts(b)
+		benchWithKeys(b, set, estate)
+	})
 }
 
 func ingestBenchKeys() (map[string][]link.KeyField, map[string][]link.KeyField) {
@@ -125,7 +129,18 @@ func benchWithKeys(b *testing.B, set *ingestBenchSet, declared map[string][]link
 // turn, and the metric of a variant is the median over the rounds of its time against the time of the pass with no keys in the same round. Run it with -benchtime=200x for 200 rounds. A variant that is
 // unconditioned reads the same declarations with the conditions taken off, so that what the conditions add is the difference of the two.
 func BenchmarkIngestWithKeysInTurns(b *testing.B) {
+	benchInTurns(b, newIngestBenchSet(b))
+}
+
+// BenchmarkIngestWithLinkFactsInTurns measures the same paired passes while
+// both sides also project attributes from derived links.
+func BenchmarkIngestWithLinkFactsInTurns(b *testing.B) {
 	set := newIngestBenchSet(b)
+	set.addLinkFacts(b)
+	benchInTurns(b, set)
+}
+
+func benchInTurns(b *testing.B, set *ingestBenchSet) {
 	estate, withPods := ingestBenchKeys()
 	variants := []struct {
 		name     string

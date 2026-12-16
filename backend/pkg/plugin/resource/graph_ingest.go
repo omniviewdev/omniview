@@ -29,6 +29,7 @@ func (ingestSystemClock) After(delay time.Duration) <-chan time.Time { return ti
 // names to the sink. The cap is the person's size limit, which the history keeps for every environment by itself (see [graphhistory.Maintenance.SetCap]).
 type graphIngestSink interface {
 	graphhistory.Sink
+	Info(ctx context.Context) (graphhistory.Info, error)
 	SetCap(ctx context.Context, request graphhistory.CapRequest) error
 	// Find is the history's own read, which the host environment reads back through what an earlier run left in it (see [GraphIngest.liveScopes]).
 	Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error)

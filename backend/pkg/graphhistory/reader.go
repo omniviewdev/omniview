@@ -491,6 +491,12 @@ type Link struct {
 	Sense Sense `json:"sense"`
 	// Label is the label of the edge as it was sent, and empty for a link that keys made.
 	Label string `json:"label"`
+	// Attributes are the facts of the edge as it was sent with [Edge.Attributes], returned as they were sent, in the one edge that was current over the interval of this link: an edge whose attributes
+	// changed is two links. A neighbourhood, a linked read and a path return them. They are empty for a link that keys made and for an edge that was sent none, and in every link that changes, diffs and feeds
+	// tell, which are slim: the two links of a change of attributes look alike there, and the neighbourhood of the instant says which held which.
+	// Parallel edges of the same relationship, label and sense are ordered by From, then by the exact bytes of Attributes, then by To (empty first).
+	// [LinkedRoot] and a path return the first of them. This remains deterministic when [Maintenance.Redact] removes the distinguishing facts.
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 	// From is the inclusive start and To the exclusive end, empty while current. For a link that keys made these bound one piece of
 	// the overlap, split on changes of agreement keys or pair evidence as [KeyLinkRule] describes.
 	From Instant `json:"from"`
@@ -881,7 +887,7 @@ type LinkedResult struct {
 // In time, the scope is the union of two neighbourhoods of Root: the one as it was at the start of the window (at
 // From, or at the start of the history when From is empty), and the one as it was at its end (at To, or, when To is
 // empty, at the end that the first page fixed: see [PopulationChangesQuery]). Each holds at most MaxNeighbourhoodNodes resources. The result holds the changes inside the window of every
-// resource of the union, and of every link between two of them, whether or not the resource was a neighbour of Root
+// resource of the union, and of every link selected by Relationships between two of them, whether or not the resource was a neighbour of Root
 // while the change happened, and the keys that began or ended in the window of every resource of the union. A resource that was linked to Root
 // only inside the window, and is no longer linked at its
 // end, is in neither neighbourhood, so its changes may be missing: a result is not every change that touched a
@@ -950,7 +956,7 @@ type NodeChange struct {
 	Depth int `json:"depth"`
 }
 
-// LinkChange is a change of one link.
+// LinkChange is a change of one link. The link it holds is slim: it carries no [Link.Attributes], whatever the edge was sent with.
 type LinkChange struct {
 	Kind ChangeKind `json:"kind"`
 	At   Instant    `json:"at"`

@@ -192,10 +192,11 @@ type Upsert struct {
 // Edge is an outgoing edge of the resource of an [Upsert]. The host has decided which end of a relationship holds
 // it: an edge is stored once, from one resource, whichever end a source declared it from.
 //
-// An edge is told by its relationship, its label, its target and its sense: the same relationship declared again in the other sense is another
+// An edge is told by its relationship, its label, its target, its sense and its attributes: the same relationship declared again in the other sense is another
 // edge, so that a resource that declares it so closes the edge it held and opens the other, and every read that returns edges returns that sense with
 // each. The sense is stored with the edge, as a value of its own: an implementation never keeps it in the label or in the relationship, and returns
-// the label as it was sent.
+// the label as it was sent. The attributes are stored with it in the same way, so that a resource that declares the edge again with other attributes closes the edge it held and opens
+// the other, and two edges of one resource that differ in their attributes alone are two edges.
 type Edge struct {
 	// Relationship is the name under which the edge is stored. The host's table of relationships chose it, and a
 	// read returns it unchanged, so that the host can say the relationship as a source declared it.
@@ -213,6 +214,13 @@ type Edge struct {
 	Target Ref `json:"target"`
 	// Origin identifies the declaration that produced the edge. Two edges of one origin are replaced together.
 	Origin string `json:"origin"`
+	// Attributes are the facts of the relationship that the host chose to record: a JSON object of from one to MaxEdgeAttributeFacts facts, each under the name of a fact (see
+	// [ValidateEdgeAttributes]) and of at most MaxEdgeAttributesBytes bytes in all, or empty for none. They are the facts of the derived link that the relationship came from which its plugin
+	// declares the history keeps as the changes of a resource's facts are kept: a fact it declares as last known is not among them, because an edge has no state to overwrite in place, and one that
+	// it does not record, a body and a secret never are. They are part of what makes the edge that edge: an implementation compares them as they are sent, byte for byte, and the host writes the facts in
+	// the order of their names, so that the same facts are the same bytes. The host sends none for a resource whose plugin declares it sensitive. A read returns them as [Link.Attributes] in a
+	// neighbourhood, a linked read and a path, and the changes, diffs and feeds that tell an edge tell none of them: they are slim.
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 }
 
 // Remove states that a resource no longer exists.
