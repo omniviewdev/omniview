@@ -6,7 +6,7 @@ import type { Join } from '../joins';
 import { quoted } from '../names';
 import { analyse, contextAt, type Analysis, type Binding, type Context, type Spot } from './context';
 import { keywordsAfter, top, wantsValue, type Position } from './grammar';
-import { COLUMNS, EDGE_PROPERTIES, FACETS, FUNCTIONS, PREFIX, PROCEDURES, RETURN_ONLY, TESTABLE, type Callable } from './vocabulary';
+import { EDGE_PROPERTIES, FACETS, FUNCTIONS, PREFIX, PROCEDURES, RETURN_ONLY, TESTABLE, type Callable } from './vocabulary';
 
 // What the editor offers at the caret, from what the Query view already holds: the kinds of the history with the names their plugin gives them and how many there are, the types of relationships and which kinds they join, the label keys and which kinds carry
 // them, and the two instants the page knows. Nothing is read to offer it, and nothing is offered that is not in memory: a name is a name the history holds, a property is one the language has. An item is a name, a number and a glyph: no sentence. The caret says what
@@ -119,10 +119,8 @@ const propertyItem = (name: string, spot: Spot): EditorCompletionItem => ({ labe
  * The properties of what a variable stands for. A node has all of them to return and some to test in a condition; a relationship has a few to return and none to test. A variable of no pattern is a node when it is a column a procedure yields as one, a
  * relationship when it is one, and a node (the likelier) when it is neither.
  */
-function propertyItems(spot: Spot, variable: string, binding: Binding | undefined, where: boolean): EditorCompletionItem[] {
-  const column = Object.hasOwn(COLUMNS, variable) ? COLUMNS[variable] : undefined;
-  const kind = binding?.kind ?? column ?? 'node';
-  if (kind === 'rel') {
+function propertyItems(spot: Spot, binding: Binding | undefined, where: boolean): EditorCompletionItem[] {
+  if (binding?.kind === 'rel') {
     return where ? [] : EDGE_PROPERTIES.map((name) => propertyItem(name, spot));
   }
 
@@ -234,7 +232,7 @@ function itemsOf(vocabulary: Vocabulary, analysis: Analysis, context: Context): 
     case 'labelKey':
       return labelKeyItems(vocabulary, context.spot, context.label);
     case 'property':
-      return propertyItems(context.spot, context.variable, context.binding, context.where);
+      return propertyItems(context.spot, context.binding, context.where);
     case 'mapKey':
       return TESTABLE.map((name) => propertyItem(name, context.spot));
     case 'procedure':

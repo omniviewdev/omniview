@@ -36,6 +36,12 @@ describe('hover at the token, not the spelling', () => {
     expect(hoverOf(help, at('MATCH (w) RETURN w.attrs.n§ame'))).toBeUndefined();
   });
 
+  it('reads aliased columns through comments without losing their type', () => {
+    expect(hoverOf(help, at('CALL graph.neighbours($roots) YIELD edge AS e RETURN e.or§igin'))?.lines).toEqual(['origin · Return only']);
+    expect(hoverOf(help, at('CALL graph.neighbours($roots) YIELD edge /* a */ AS /* b */ `e` WHERE e /* c */ . /* d */ or§igin IS NOT NULL'))?.lines).toEqual(['origin · Testable']);
+    expect(hoverOf(help, at('CALL graph.neighbours($roots) YIELD node AS edge RETURN edge.na§me'))?.lines).toEqual(['name · Testable']);
+  });
+
   it('uses the vocabulary for functions and procedures, never text inside a comment, a string or another namespace', () => {
     expect(hoverOf(help, at('MATCH (w) RETURN ele§mentId(w)'))?.lines).toEqual(['elementId(n)']);
     expect(hoverOf(help, at('CALL graph.his§tory($n)'))?.lines).toEqual(['graph.history(node, from, to)', 'YIELD version']);
@@ -59,6 +65,7 @@ describe('signature help', () => {
 
   it('names the columns of the catalog facet including its optional sense', () => {
     expect(signatureOf(at('CALL graph.catalog({facet: \'edgeTypes\', sense: true}§)'))?.detail).toBe('YIELD type, src_kind, dst_kind, count, exact, inverse');
+    expect(signatureOf(at('CALL graph.catalog({facet /* a */ : /* b */ \'edgeTypes\', sense: /* c */ true}§)'))?.detail).toBe('YIELD type, src_kind, dst_kind, count, exact, inverse');
     expect(signatureOf(at('CALL graph.catalog({facet: \'labelKeys\'}§)'))?.detail).toBe('YIELD kind, label, count, exact');
     expect(signatureOf(at('CALL graph.catalog(§)'))?.detail).toBe('YIELD kind, scope, live, exact, covered, covered_since, last_batch_at, last_session');
   });

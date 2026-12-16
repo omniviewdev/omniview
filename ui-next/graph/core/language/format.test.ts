@@ -28,6 +28,15 @@ describe('Format', () => {
     expect(formatStatement('call graph.find({labels:{true /* key */: "x", null\n: "y"}})')).toBe('CALL graph.find({labels:{true /* key */: "x", null\n: "y"}})');
   });
 
+  it('preserves path bindings before an equals sign, including after a comma or comment', () => {
+    expect(formatStatement('match true = (w:widgets)-->(x) return `true`')).toBe('MATCH true = (w:widgets)-->(x)\nRETURN `true`');
+    expect(formatStatement('match null = (a)-->(b), false /* path */ = (b)-->(c) return *')).toBe('MATCH null = (a)-->(b), false /* path */ = (b)-->(c)\nRETURN *');
+  });
+
+  it('only treats the first DISTINCT as a modifier', () => {
+    expect(formatStatement('match (distinct:widgets) return distinct distinct.name')).toBe('MATCH (distinct:widgets)\nRETURN DISTINCT distinct.name');
+  });
+
   it('keeps a line comment intact and a multiword keyword together', () => {
     const text = 'as of now() // then\r\n  call graph.history($root, $from, $to) yield version where version.name starts with $p return version';
     expect(formatStatement(text)).toBe('AS OF now() // then\nCALL graph.history($root, $from, $to)\nYIELD version\nWHERE version.name STARTS WITH $p\nRETURN version');

@@ -124,6 +124,11 @@ const named = (position: Position, role: Role, next: string, called = false): St
 /** What a name is where the grammar expects a name, which a word and a name in backticks alike are, and never a keyword. `null`: a name is not what is expected here. */
 function nameAt(position: Position, next: string): Step | null {
   const frame = top(position);
+  // Each part of a MATCH can bind its path. Even `true = (...)` names a variable.
+  if (position.clause === 'match' && frame === undefined && next === '=') {
+    return named(position, 'variable', next);
+  }
+
   if (position.clause === 'call' && frame === undefined && (position.prev === 'clause' || position.prev === 'dot')) {
     return named(position, 'procedure', next, true);
   }
@@ -217,7 +222,8 @@ function wordAt(position: Position, text: string, next: string): Step {
   if (upper === 'DISTINCT') {
     const beforeItem = frame === undefined && position.clause === 'return' && position.prev === 'clause' && next !== '' && next !== ',' && next !== ';' && !/^[aA][sS]$/u.test(next);
     if (beforeItem || (frame === 'call' && position.prev === 'open' && position.clause !== 'call')) {
-      return keyword('clause');
+      // The expression starts here; a second `distinct` can only be a name.
+      return keyword('operator');
     }
   }
 

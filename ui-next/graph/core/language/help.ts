@@ -4,8 +4,8 @@ import { grouped, LANGUAGE, relationshipTitle, typeStateLabel } from '../../word
 import { pairsOf, type Join } from '../joins';
 import { analyse, contextAt, type Analysis } from './context';
 import { top } from './grammar';
-import { nameOf } from './lexer';
-import { COLUMNS, EDGE_PROPERTIES, FUNCTIONS, PREFIX, PROCEDURES, RETURN_ONLY, TESTABLE } from './vocabulary';
+import { adjacent, nameOf } from './lexer';
+import { EDGE_PROPERTIES, FUNCTIONS, PREFIX, PROCEDURES, RETURN_ONLY, TESTABLE } from './vocabulary';
 
 /** The columns of the host language, not of a standalone console. */
 const CHANGES = 'entity, kind, at, before, after, edge';
@@ -15,7 +15,7 @@ const YIELDS: Readonly<Record<string, string>> = {
 };
 
 type Procedure = { readonly label: string; readonly parameters: readonly string[]; readonly detail: string };
- 
+
 function procedure(analysis: Analysis, index: number): Procedure | undefined {
   const { tokens, text } = analysis;
   const token = tokens[index];
@@ -35,9 +35,14 @@ function procedure(analysis: Analysis, index: number): Procedure | undefined {
     let sense = false;
     for (let i = index + 1; i < tokens.length; i += 1) {
       const key = tokens[i];
-      const value = tokens[i + 2];
-      if (key?.role !== 'key' || key.before.frames.length !== 2 || value === undefined) {
+      if (key?.role !== 'key' || key.before.frames.length !== 2) {
         continue;
+      }
+
+      const colon = adjacent(tokens, i, 1);
+      const value = tokens[adjacent(tokens, colon, 1)];
+      if (value === undefined) {
+        break;
       }
 
       const option = nameOf(text, key);
@@ -146,7 +151,7 @@ export function hoverOf(help: Help, { text, offset }: EditorCompletionRequest) {
         return undefined;
       }
 
-      const edge = context.kind === 'property' && (context.binding?.kind ?? COLUMNS[context.variable]) === 'rel';
+      const edge = context.kind === 'property' && context.binding?.kind === 'rel';
       const testable = !edge && TESTABLE.includes(name);
       if (!testable && !(edge ? EDGE_PROPERTIES : RETURN_ONLY).includes(name)) {
         return undefined;

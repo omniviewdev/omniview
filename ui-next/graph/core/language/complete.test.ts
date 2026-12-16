@@ -153,6 +153,7 @@ describe('the properties offered after the point of a variable', () => {
     expect(labels('MATCH (n) RETURN x.§')).toEqual(NODE_RETURN);
     expect(labels('CALL graph.neighbours({}, {}) YIELD edge, node RETURN node.§')).toEqual(NODE_RETURN);
     expect(labels('CALL graph.neighbours({}, {}) YIELD edge, node RETURN edge.§')).toEqual(['label', 'origin', 'valid_from', 'valid_to']);
+    expect(labels('CALL graph.neighbours({}, {}) YIELD edge AS e, node AS n RETURN e.§')).toEqual(['label', 'origin', 'valid_from', 'valid_to']);
     expect(labels('MATCH (n) RETURN constructor.§')).toEqual(NODE_RETURN);
   });
 

@@ -176,6 +176,16 @@ export function lex(text: string, mode: LexMode = 'root'): { readonly tokens: re
   return { tokens, mode: 'root' };
 }
 
+/** The next significant token in either direction, or the index just outside the sequence. */
+export function adjacent(pieces: readonly LexToken[], index: number, step: 1 | -1): number {
+  let next = index + step;
+  while (pieces[next]?.kind === 'comment') {
+    next += step;
+  }
+
+  return next;
+}
+
 /** The token after a name, skipping comments. Formatting has the whole draft;
  * the line tokenizer can only look as far as the end of its line. */
 export function nextOf(text: string, pieces: readonly LexToken[], index: number): string {
@@ -184,12 +194,7 @@ export function nextOf(text: string, pieces: readonly LexToken[], index: number)
     return '';
   }
 
-  let next = index + 1;
-  while (pieces[next]?.kind === 'comment') {
-    next += 1;
-  }
-
-  const piece = pieces[next];
+  const piece = pieces[adjacent(pieces, index, 1)];
   return piece === undefined ? '' : text.slice(piece.start, piece.end);
 }
 
