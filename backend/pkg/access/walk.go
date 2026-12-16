@@ -386,7 +386,7 @@ func (w *walk) admit(key Key, provider string, types []Observed) bool {
 	if w.readers == nil {
 		w.readers = make([]reader, 0, min(w.expected, MaxConnections+1))
 	}
-	w.readers = append(w.readers, reader{key: key, provider: provider, types: types})
+	w.readers = append(w.readers, newReader(key, provider, types))
 	if !own {
 		w.connected++
 	}
