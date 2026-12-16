@@ -437,6 +437,10 @@ type Edge struct {
 	Via *Via `json:"via,omitempty"`
 	// Conflict is true on an edge that a rule of holders made between two resources that disagree on another exclusive key: neither is hidden. It is left out of every other edge.
 	Conflict bool `json:"conflict,omitempty"`
+	// Attributes are the facts of the edge, as they were recorded with it: a JSON object of at most [graphhistory.MaxEdgeAttributeFacts] facts in at most [graphhistory.MaxEdgeAttributesBytes] bytes, such as the
+	// path a resource is mounted at. Two edges between the same resources that differ in them alone are two edges, and a change of them is an edge that ended and one that began. They are left out of an edge that
+	// was recorded with none, of an edge that keys made, of an edge that a walk of a connection that the history holds nothing of read live, and of every edge that a read of changes tells: those are slim.
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 	// From is the instant the edge began, and To the instant it ended, empty while it is current.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`

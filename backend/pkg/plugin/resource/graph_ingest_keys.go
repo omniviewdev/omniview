@@ -373,7 +373,7 @@ func (p *ingestPlan) bearKeys(catalog resourcev2.Catalog, keys map[string]ingest
 // forKeys is the type as it is followed for its keys alone: nothing of it is recorded, so it reads no edge and holds no label and no fact.
 func (t ingestType) forKeys() ingestType {
 	t.keysOnly, t.facts, t.history = true, nil, nil
-	t.reader = graphextract.Reader{Rules: nil, Links: graphextract.Links{Relations: nil, Targets: nil}}
+	t.reader = graphextract.Reader{Rules: nil, Links: graphextract.Links{Relations: nil, Targets: nil, Facts: nil}}
 	t.selector, t.candidate = false, false
 	return t
 }

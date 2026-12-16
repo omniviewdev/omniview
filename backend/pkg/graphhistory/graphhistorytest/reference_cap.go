@@ -33,7 +33,7 @@ func versionBytes(v *version) int64 {
 }
 
 func edgeBytes(e *edge) int64 {
-	return edgeOverhead + int64(len(e.relationship)+len(e.label)+len(e.origin)) + identityBytes(e.target)
+	return edgeOverhead + int64(len(e.relationship)+len(e.label)+len(e.origin)+len(e.attributes)) + identityBytes(e.target)
 }
 
 func keyBytes(k *keyInterval) int64 {

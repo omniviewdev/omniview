@@ -72,6 +72,56 @@ func TestAnEdgeNeedsARelationshipATargetAndAnOrigin(t *testing.T) {
 	}
 }
 
+// The attributes of an edge are one object of from one to eight facts, each named once, in at most 512 bytes, or none.
+func TestAnEdgeHoldsFromOneToEightFactsInFiveHundredAndTwelveBytesAndNoOtherAttributes(t *testing.T) {
+	facts := func(count int) string {
+		parts := make([]string, count)
+		for i := range parts {
+			parts[i] = fmt.Sprintf(`"f%d":%d`, i, i)
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	}
+	oneString := func(length int) string { return `{"f":"` + strings.Repeat("x", length-len(`{"f":""}`)) + `"}` }
+	for name, attributes := range map[string]string{
+		"none":                  "",
+		"one fact":              `{"mountPath":"/etc/a"}`,
+		"the most facts":        facts(graphhistory.MaxEdgeAttributeFacts),
+		"the most bytes":        oneString(graphhistory.MaxEdgeAttributesBytes),
+		"facts of every kind":   `{"a":"s","b":["x"],"c":{"k":"v"},"d":true,"e":1.5,"f":null}`,
+		"dots and capitals":     `{"state.rank":1,"a1B2":2}`,
+		"a name of the longest": `{"` + strings.Repeat("a", graphhistory.MaxAttributeNameBytes) + `":1}`,
+	} {
+		edge := validEdge()
+		edge.Attributes = []byte(attributes)
+		require.NoError(t, edge.Validate(), name)
+		require.NoError(t, graphhistory.ValidateEdgeAttributes([]byte(attributes)), name)
+	}
+	for name, attributes := range map[string]string{
+		"one fact more":              facts(graphhistory.MaxEdgeAttributeFacts + 1),
+		"one byte more":              oneString(graphhistory.MaxEdgeAttributesBytes + 1),
+		"an object of no fact":       `{}`,
+		"text after the object":      `{"a":1} x`,
+		"a list":                     `[{"a":1}]`,
+		"a text":                     `"a"`,
+		"null":                       `null`,
+		"a number":                   `1`,
+		"an object that is cut":      `{"a":1`,
+		"a name of a capital":        `{"A":1}`,
+		"a name of a digit":          `{"1a":1}`,
+		"a name with a space":        `{"a b":1}`,
+		"a name with a dash":         `{"a-b":1}`,
+		"no name":                    `{"":1}`,
+		"a name over bound":          `{"` + strings.Repeat("a", graphhistory.MaxAttributeNameBytes+1) + `":1}`,
+		"a name that is named twice": `{"a":1,"a":2}`,
+		"a text that is not UTF-8":   "{\"a\":\"\xff\"}",
+	} {
+		edge := validEdge()
+		edge.Attributes = []byte(attributes)
+		require.ErrorIs(t, edge.Validate(), graphhistory.ErrInvalid, name)
+		require.ErrorIs(t, graphhistory.ValidateEdgeAttributes([]byte(attributes)), graphhistory.ErrInvalid, name)
+	}
+}
+
 func TestAResourceIsWithinTheBoundsAtEachLimit(t *testing.T) {
 	require.NoError(t, validUpsert().Validate())
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -14,7 +15,7 @@ import (
 // a frame it is given by the same.
 
 // Validate refuses an edge the history cannot hold: no relationship, a sense that is none of the three, a label of more than MaxEdgeLabelBytes bytes or one that
-// holds a control character (see [ValidLabelValue]), a target that is not a valid reference, or no origin. Text must be
+// holds a control character (see [ValidLabelValue]), attributes that [ValidateEdgeAttributes] refuses, a target that is not a valid reference, or no origin. Text must be
 // valid: see [ValidText].
 func (e Edge) Validate() error {
 	if e.Relationship == "" || !ValidText(e.Relationship) {
@@ -25,6 +26,9 @@ func (e Edge) Validate() error {
 	}
 	if len(e.Label) > MaxEdgeLabelBytes || !ValidLabelValue(e.Label) {
 		return fmt.Errorf("%w: the label of an edge is at most %d bytes of text the history can hold, with no control character", ErrInvalid, MaxEdgeLabelBytes)
+	}
+	if err := ValidateEdgeAttributes(e.Attributes); err != nil {
+		return err
 	}
 	if err := e.Target.Validate(); err != nil {
 		return err
@@ -160,6 +164,43 @@ func (f Fingerprint) validAmong(before []Fingerprint) error {
 		if other.Scheme == f.Scheme && (other.Value == f.Value || other.Exclusive || f.Exclusive) {
 			return fmt.Errorf("%w: a scheme has one value of a fingerprint, or two when neither is exclusive", ErrInvalid)
 		}
+	}
+	return nil
+}
+
+var errEdgeAttributes = fmt.Errorf("%w: the attributes of an edge are one JSON object of from one to %d facts, each named once by the name of a fact, within %d bytes", ErrInvalid, MaxEdgeAttributeFacts, MaxEdgeAttributesBytes)
+
+// ValidateEdgeAttributes accepts no attributes, or the attributes of an edge: one JSON object of valid UTF-8 of at most MaxEdgeAttributesBytes bytes that holds from one to MaxEdgeAttributeFacts facts,
+// each named once, by a name that a recorded fact has (see [ValidateAttributeNames]). An object of no fact is not accepted: none is empty, so that one state is one text. The host holds what it sends to it, and
+// what a history returns to it.
+func ValidateEdgeAttributes(attributes json.RawMessage) error {
+	if len(attributes) == 0 {
+		return nil
+	}
+	if len(attributes) > MaxEdgeAttributesBytes || !utf8.Valid(attributes) || !json.Valid(attributes) || !startsObject(attributes) {
+		return errEdgeAttributes
+	}
+	decoder := json.NewDecoder(bytes.NewReader(attributes))
+	if _, err := decoder.Token(); err != nil { // the brace that opens the object
+		return errEdgeAttributes
+	}
+	var names [MaxEdgeAttributeFacts]string
+	held := 0
+	for decoder.More() {
+		token, err := decoder.Token()
+		name, isName := token.(string)
+		if err != nil || !isName || held == MaxEdgeAttributeFacts || !validAttributeName(name) || slices.Contains(names[:held], name) {
+			return errEdgeAttributes
+		}
+		names[held] = name
+		held++
+		var value json.RawMessage
+		if err = decoder.Decode(&value); err != nil {
+			return errEdgeAttributes
+		}
+	}
+	if held == 0 {
+		return errEdgeAttributes
 	}
 	return nil
 }

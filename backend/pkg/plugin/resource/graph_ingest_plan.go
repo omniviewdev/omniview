@@ -437,7 +437,7 @@ func ingestTypeFor(descriptor resourcev2.ResourceType, operation resourcev2.Oper
 		history:     ingestPolicyOf(descriptor.History),
 		facts:       ingestFactsOf(descriptor),
 		details:     ingestDetailsOf(descriptor),
-		reader:      graphextract.Reader{Rules: nil, Links: graphextract.Links{Relations: nil, Targets: nil}},
+		reader:      graphextract.Reader{Rules: nil, Links: graphextract.Links{Relations: nil, Targets: nil, Facts: nil}},
 		selector:    false,
 		candidate:   false,
 		keys:        ingestKeys{owner: "", kinds: nil, fields: nil, sensitive: nil},
@@ -566,11 +566,24 @@ func ingestRulesOf(typ string, declared map[string][]resourcev2.RelationshipDesc
 	return rules
 }
 
+// ingestEdgeFactsOf lists, sorted, the facts of a type that the edges of its links hold as attributes: the facts its plugin declares and tracks as changes, because an edge that holds a fact
+// that moves would end and begin again with every move, and a fact kept as last known has no state of an edge to overwrite. A sensitive type declares none that is recorded, and a name the history
+// does not take of a fact is left out.
+func ingestEdgeFactsOf(descriptor resourcev2.ResourceType) []string {
+	var names []string
+	for _, fact := range ingestFactsOf(descriptor) {
+		if fact.changes && graphhistory.ValidateAttributeNames([]string{fact.name}) == nil {
+			names = append(names, fact.name)
+		}
+	}
+	return names
+}
+
 // ingestLinksOf says which derived links the members of a type are recorded for: the relations the type declares for its links,
-// and the types they may point at, which are the types of the plan in the environment of the type. A type that declares no
+// and the types they may point at, which are the types of the plan in the environment of the type, and the facts of a link that its edge holds. A type that declares no
 // relation records none.
 func ingestLinksOf(descriptor resourcev2.ResourceType, kept []ingestType, byType map[string]resourcev2.ResourceType) graphextract.Links {
-	none := graphextract.Links{Relations: nil, Targets: nil}
+	none := graphextract.Links{Relations: nil, Targets: nil, Facts: nil}
 	if len(descriptor.Links) == 0 {
 		return none
 	}
@@ -582,5 +595,5 @@ func ingestLinksOf(descriptor resourcev2.ResourceType, kept []ingestType, byType
 			targets[kept[i].typ] = kept[i].identity
 		}
 	}
-	return graphextract.Links{Relations: slices.Compact(relations), Targets: targets}
+	return graphextract.Links{Relations: slices.Compact(relations), Targets: targets, Facts: ingestEdgeFactsOf(descriptor)}
 }

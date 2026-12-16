@@ -109,6 +109,24 @@ describe('what a window is sent', () => {
     }
   });
 
+  it('reads the neighbourhood and the path whose edges hold attributes as the hand-written type', () => {
+    for (const name of ['neighbourhoodEdgeAttributes.json', 'pathEdgeAttributes.json']) {
+      const answer = golden(name);
+      if (name.startsWith('path')) {
+        readsAs(answer, keysOf<GraphPath>('found', 'nodes', 'edges', 'coverage', 'truncation'), keysOf<GraphPath>('settled'), ['next']);
+      } else {
+        readsAs(answer, keysOf<GraphNeighbourhood>('nodes', 'edges', 'coverage', 'truncation'), ['settled'], ['next']);
+      }
+      const edges = answer.edges as Array<{ type: string; attributes?: unknown }>;
+      for (const edge of edges) {
+        readsAs(edge, keysOf<GraphEdge>('source', 'target', 'type', 'label', 'from', 'to'), keysOf<GraphEdge>('sense', 'origin', 'via', 'attributes'));
+      }
+      const held = edges.filter((edge) => edge.attributes !== undefined);
+      expect(held, 'an edge that was recorded with none holds none, and never an empty object').toHaveLength(1);
+      expect(held[0]).toMatchObject({ type: 'runs_on', attributes: { mode: 'direct', weight: 3 } });
+    }
+  });
+
   it('reads the neighbourhood that follows links as the hand-written type', () => {
     const answer = golden('neighbourhoodLinks.json');
     readsAs(answer, keysOf<GraphNeighbourhood>('nodes', 'edges', 'coverage', 'truncation'), keysOf<GraphNeighbourhood>('linkCuts', 'settled'), ['next']);

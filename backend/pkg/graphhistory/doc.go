@@ -72,6 +72,14 @@
 // have then, and the history opens a version for each resource whose only difference from its live version is one of
 // them. An implementation opens a version when the content it is given differs from the live version's.
 //
+// # What an edge holds
+//
+// An edge holds its relationship, its label, its sense and its target, and the attributes that the host chose to record of it ([Edge.Attributes]): the facts of the derived link that the
+// relationship came from, at most [MaxEdgeAttributeFacts] of them and [MaxEdgeAttributesBytes] bytes. They are part of what makes the edge that edge, as its sense is, so that a change of them ends
+// the edge and begins another, and two edges of one resource that differ in nothing else are two. They are compared as they were sent, byte for byte. A neighbourhood, a linked read and a path return
+// them with each [Link], and the changes, diffs and feeds that tell an edge tell none of them: those are slim, and tell a change of attributes as an edge that ended and one that began. A link that keys
+// made has none. The host sends none for a resource whose plugin declares it sensitive; the history decides nothing of what an attribute says, and a name needs no catalog.
+//
 // # Projecting facts and counting without listing
 //
 // A neighbourhood, a find and a [LinkedQuery] return only the facts their Attributes name. History returns the whole

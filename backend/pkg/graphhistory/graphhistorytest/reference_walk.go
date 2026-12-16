@@ -3,6 +3,7 @@ package graphhistorytest
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -444,7 +445,7 @@ func (r *Reference) neighbourhoodLocked(spec *walkSpec, start int64, settled gra
 	}
 	seamLinks := make([]graphhistory.Link, len(links))
 	for i, e := range links {
-		seamLinks[i] = linkOf(e)
+		seamLinks[i] = r.linkOf(e)
 	}
 	beyondCut := spec.report.attachBeyond(nodes)
 	causes := (found.causes | cut | beyondCut).truncation()
@@ -553,10 +554,18 @@ func (r *Reference) populationOfLocked(ref graphhistory.Ref) graphhistory.Popula
 	return populationOfRef(ref)
 }
 
-// linkOf returns an edge as the seam names it, in the orientation it was stored.
-func linkOf(e *edge) graphhistory.Link {
-	return graphhistory.Link{
-		Source: e.holder, Target: e.target, Relationship: e.relationship, Sense: e.sense, Label: e.label, From: instant(e.from), To: instant(e.to),
+// linkOf returns an edge as the seam names it, in the orientation it was stored, with the facts it was sent with: a read that returns links returns them, and one that tells changes
+// takes them off again (see [Reference.linkEntryLocked]).
+func (r *Reference) linkOf(e *edge) graphhistory.Link {
+	link := graphhistory.Link{
+		Source: e.holder, Target: e.target, Relationship: e.relationship, Sense: e.sense, Label: e.label, Attributes: slices.Clone(e.attributes), From: instant(e.from), To: instant(e.to),
 		Via: e.via, Conflict: e.conflict,
 	}
+	switch {
+	case r.is(mutEdgeAttributesDropped):
+		link.Attributes = nil
+	case r.is(mutEdgeAttributesInvented) && len(link.Attributes) == 0:
+		link.Attributes = json.RawMessage(`{}`)
+	}
+	return link
 }

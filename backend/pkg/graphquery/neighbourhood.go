@@ -327,6 +327,9 @@ func edgesOf(in []graphhistory.Link, position map[graphhistory.Ref]int, join *jo
 		if !hasHeld || !hasTarget {
 			return nil, resourcev2.NewError("INTERNAL", "Graph history returned an edge between resources it did not return.")
 		}
+		if err := checkEdgeAttributes(link); err != nil {
+			return nil, err
+		}
 		if join != nil && link.Via != nil {
 			edge, err := join.seamEdge(link, held, target)
 			if err != nil {
@@ -342,8 +345,17 @@ func edgesOf(in []graphhistory.Link, position map[graphhistory.Ref]int, join *jo
 		source, end := edgeEnds(sense, held, target)
 		edges = append(edges, Edge{
 			Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginStored, Via: nil, Conflict: false,
-			From: Instant(link.From), To: Instant(link.To),
+			Attributes: link.Attributes, From: Instant(link.From), To: Instant(link.To),
 		})
 	}
 	return edges, nil
+}
+
+// checkEdgeAttributes refuses the attributes of a link that the history may not hold: more than an edge holds, or text that is not the facts of an edge, or any on a link that keys made, which is no edge that
+// was recorded and has nothing to say of facts. What the history returns that breaks what it holds is its fault, and nothing of the answer is shown.
+func checkEdgeAttributes(link *graphhistory.Link) error {
+	if graphhistory.ValidateEdgeAttributes(link.Attributes) != nil || (link.Via != nil && len(link.Attributes) > 0) {
+		return resourcev2.NewError("INTERNAL", "Graph history returned attributes of an edge that it does not hold.")
+	}
+	return nil
 }

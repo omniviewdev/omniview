@@ -101,8 +101,8 @@ type ingestSource struct {
 	failures int
 	// leftOut counts the members that a pass could not name to the history, and left out.
 	leftOut int
-	// cut counts the edges that a pass left out because a member holds no more than maxGraphIngestEdges.
-	cut int
+	// cut counts the edges that a pass left out because a member holds no more than maxGraphIngestEdges, and the facts of links that it left out because an edge holds no more than the history keeps of one.
+	cut ingestCut
 	// keys reads the keys of the members of the type, and is none for a type that declares none, or whose declarations the SDK refuses to read (which a catalog it admitted does not make). hasher
 	// makes the hash of a value of a sensitive kind, and is none when the host holds no key custody.
 	keys   *graphextract.KeyReader
@@ -146,7 +146,7 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		done: make(chan struct{}), relist: make(chan struct{}, 1), revisited: make(chan struct{}, 1), revisiting: sync.Mutex{}, revisits: nil, mu: sync.Mutex{}, stopReason: "",
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
-		refused: atomic.Bool{}, cut: 0, keys: nil, hasher: nil, keyReady: false, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
+		refused: atomic.Bool{}, cut: ingestCut{edges: 0, facts: 0}, keys: nil, hasher: nil, keyReady: false, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
 		session: conn.sourceSession(), listing: atomic.Bool{}, pollRetry: time.Time{}, pollDelay: 0,
 	}
 	// A polled type is listed as soon as its source runs, which is the list of its connecting.
@@ -941,7 +941,7 @@ func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMembe
 		read.Links = member.facts.Links()
 	}
 	if len(s.typ.reader.Rules) == 0 {
-		s.cut += s.typ.attach(upsert, s.env, read, s.conn.index, s.claimed)
+		s.cut.add(s.typ.attach(upsert, s.env, read, s.conn.index, s.claimed))
 		return nil
 	}
 	raw, err := body.get(s, member)
@@ -950,7 +950,7 @@ func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMembe
 	}
 	if err == nil {
 		read.Body = raw
-		s.cut += s.typ.attachDoc(upsert, s.env, read, &s.doc, s.conn.index, s.claimed)
+		s.cut.add(s.typ.attachDoc(upsert, s.env, read, &s.doc, s.conn.index, s.claimed))
 	}
 	return nil
 }
@@ -967,10 +967,15 @@ func (s *ingestSource) reportLeftOut() {
 		s.keyMu.Unlock()
 		s.passMarks = nil
 	}
-	if s.cut > 0 {
+	if s.cut.edges > 0 {
 		s.conn.ingest.log.Warnw(s.ctx, "graph history cut the edges of resources that hold more than it records", "pluginID", s.conn.key.pluginID,
-			"connectionID", s.conn.key.connection, "type", s.typ.typ, "count", s.cut, "limit", maxGraphIngestEdges)
-		s.cut = 0
+			"connectionID", s.conn.key.connection, "type", s.typ.typ, "count", s.cut.edges, "limit", maxGraphIngestEdges)
+		s.cut.edges = 0
+	}
+	if s.cut.facts > 0 {
+		s.conn.ingest.log.Warnw(s.ctx, "graph history cut the facts of edges that hold more than it records", "pluginID", s.conn.key.pluginID,
+			"connectionID", s.conn.key.connection, "type", s.typ.typ, "count", s.cut.facts, "limit", graphhistory.MaxEdgeAttributeFacts, "bytes", graphhistory.MaxEdgeAttributesBytes)
+		s.cut.facts = 0
 	}
 	if s.leftOut == 0 {
 		return

@@ -711,7 +711,7 @@ func everyLie() []lie {
 	var cases []lie
 	for _, group := range [][]lie{
 		coverageLies(), graphLies(), linkLies(), findLies(), findByLies(), pathLies(), explainLies(), diffLies(), statementLies(), runLies(), windowLies(), linkedLies(), countLies(),
-		factLies(), {endedCall()},
+		factLies(), edgeAttributeLies(), {endedCall()},
 	} {
 		cases = append(cases, group...)
 	}

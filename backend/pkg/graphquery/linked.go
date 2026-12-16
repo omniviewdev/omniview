@@ -406,7 +406,7 @@ func (c *call) linkedRootOf(ctx context.Context, root graphhistory.Ref, got *gra
 }
 
 // linkedEdge is the edge that links a resource to the root it is listed under, at the position the resource has in the list after the root: the link must join the two, and reads from its
-// Source to its Target in the sense its relationship has, whichever of the two ends the history stored it on.
+// Source to its Target in the sense its relationship has, whichever of the two ends the history stored it on. It holds the attributes the history recorded it with, as every edge that is stored does.
 func linkedEdge(link *graphhistory.Link, root, far graphhistory.Ref, position int) (Edge, error) {
 	var held, target int
 	switch {
@@ -421,8 +421,11 @@ func linkedEdge(link *graphhistory.Link, root, far graphhistory.Ref, position in
 	if err != nil {
 		return Edge{}, err
 	}
+	if err = checkEdgeAttributes(link); err != nil {
+		return Edge{}, err
+	}
 	source, end := edgeEnds(sense, held, target)
 	return Edge{
-		Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginStored, Via: nil, Conflict: false, From: Instant(link.From), To: Instant(link.To),
+		Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginStored, Via: nil, Conflict: false, Attributes: link.Attributes, From: Instant(link.From), To: Instant(link.To),
 	}, nil
 }

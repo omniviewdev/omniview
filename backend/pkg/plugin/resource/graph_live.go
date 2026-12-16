@@ -391,7 +391,7 @@ func readersOf(kept map[string]bool, byType map[string]resourcev2.ResourceType, 
 // liveLinksOf says which derived links the members of a type are read for: the relations the type declares for its links, and the types they may point at, which are the
 // types of the graph in the environment of the type.
 func liveLinksOf(descriptor resourcev2.ResourceType, kept map[string]bool, byType map[string]resourcev2.ResourceType) graphextract.Links {
-	none := graphextract.Links{Relations: nil, Targets: nil}
+	none := graphextract.Links{Relations: nil, Targets: nil, Facts: nil}
 	if len(descriptor.Links) == 0 {
 		return none
 	}
@@ -403,7 +403,7 @@ func liveLinksOf(descriptor resourcev2.ResourceType, kept map[string]bool, byTyp
 			targets[typ] = ingestDimensionNames(byType[typ].IdentityDimensions)
 		}
 	}
-	return graphextract.Links{Relations: slices.Compact(relations), Targets: targets}
+	return graphextract.Links{Relations: slices.Compact(relations), Targets: targets, Facts: nil}
 }
 
 func (w *liveWalk) close() {

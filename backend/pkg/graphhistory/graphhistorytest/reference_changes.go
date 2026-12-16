@@ -446,7 +446,7 @@ func emptyLinkChange() graphhistory.LinkChange {
 	return graphhistory.LinkChange{
 		Kind: "", At: "", AtGap: "", Link: graphhistory.Link{
 			Source: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, Target: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
-			Relationship: "", Sense: "", Label: "", From: "", To: "", Via: nil,
+			Relationship: "", Sense: "", Label: "", Attributes: nil, From: "", To: "", Via: nil,
 		},
 		Depth: 0,
 	}
@@ -473,7 +473,11 @@ func (r *Reference) linkChangesLocked(entries []changeEntry, set *edgeSet, reque
 }
 
 func (r *Reference) linkEntryLocked(e *edge, at int64, kind graphhistory.ChangeKind, request *changesRequest) changeEntry {
-	link := linkOf(e)
+	link := r.linkOf(e)
+	if !r.is(mutEdgeAttributesInChanges) {
+		// Changes, diffs and feeds are slim: they tell that an edge began or ended, and the facts it was sent with are for the reads that return the edge.
+		link.Attributes = nil
+	}
 	if r.is(mutChangesDropSense) {
 		link.Sense = graphhistory.SenseForward
 	}
