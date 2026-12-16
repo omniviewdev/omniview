@@ -249,6 +249,11 @@ export const ResourceVisuals = "resource-visuals";
 export const ResourceConnectionMetadata = "resource/connection/metadata";
 
 /**
+ * Name of the custom event "resource/estate-inventory/changed".
+ */
+export const ResourceEstateInventoryChanged = "resource/estate-inventory/changed";
+
+/**
  * Name of the custom event "resource/graph-watch/changed".
  */
 export const ResourceGraphWatchChanged = "resource/graph-watch/changed";

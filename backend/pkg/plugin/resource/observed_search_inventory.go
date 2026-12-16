@@ -519,6 +519,8 @@ func (c *controller) tryAcknowledgeInventoryWrite(ctx context.Context, run *inve
 	}
 	if revision := write.admission.Revision; revision != 0 {
 		st.inventoryProofRevision, scope.proofRevision = revision, revision
+		// The rows of this page are in the index now: a window that searches reads them.
+		st.inventoryChangedLocked(run.actor)
 	}
 	out, err := st.accountInventoryPageLocked(ctx, run, page, write)
 	return out, nil, false, err

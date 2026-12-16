@@ -315,6 +315,8 @@ func (st *observedSearchStore) retireInventoryScopeLocked(actor *observedSearchA
 	}
 	st.inventoryScopeCount--
 	st.inventoryReportVersion++
+	// Whatever the scope held no longer answers a search: the entries of a connection go this way, as do those of a scope that was replaced, expired or denied.
+	st.inventoryChangedLocked(actor)
 	if scope.latest != nil {
 		scope.latest.closeLocked()
 		scope.latest = nil

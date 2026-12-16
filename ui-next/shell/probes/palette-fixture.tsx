@@ -159,6 +159,7 @@ const observed = observedResourceSource({
     return { hits: connectionID === undefined ? hits : hits.filter((hit) => hit.connectionID === connectionID), nameWordCount: 1 };
   },
   resolve: async () => undefined,
+  changed: () => () => undefined,
 }, { read: () => undefined, kindHints: () => undefined, subscribe: () => () => undefined },
 (_plugin, id) => id === 'north' ? 'Northern lab' : id === 'south' ? 'Southern lab' : undefined);
 

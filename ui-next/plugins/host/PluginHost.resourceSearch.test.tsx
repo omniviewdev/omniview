@@ -75,11 +75,32 @@ afterAll(() => {
   }
 });
 
-function mount(transport: ObservedResourceTransport, started = false, installed: readonly PluginEntry[] | PluginStore = entries, scopes?: PluginHostProps['scopes'], windows?: PluginHostProps['windows']) {
+/** The host's event, as a test sends it: every listener that is on hears each `emit`. */
+function inventoryEvents() {
+  const listeners = new Set<() => void>();
+  return {
+    changed: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    emit: () => {
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+    listeners: () => listeners.size,
+  };
+}
+
+type TestTransport = Omit<ObservedResourceTransport, 'changed'> & Partial<Pick<ObservedResourceTransport, 'changed'>>;
+
+function mount(transport: TestTransport, started = false, installed: readonly PluginEntry[] | PluginStore = entries, scopes?: PluginHostProps['scopes'], windows?: PluginHostProps['windows']) {
   const create = vi.spyOn(palette, 'createHostPalette');
   const plugins = installed instanceof PluginStore ? installed : { getSnapshot: () => installed, subscribe: () => () => undefined };
   render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined}
-    resourceSearch={transport} session={started ? startedOn(plugins.getSnapshot()) : undefined} scopes={scopes} windows={windows} />);
+    resourceSearch={{ changed: () => () => undefined, ...transport }} session={started ? startedOn(plugins.getSnapshot()) : undefined} scopes={scopes} windows={windows} />);
   const captured = create.mock.results[0]?.value as palette.HostPalette | undefined;
   const deps = create.mock.calls[0]?.[0];
   if (captured === undefined || deps === undefined) {
@@ -254,8 +275,9 @@ describe('observed resources through the host palette', () => {
   });
 
   it('sends exact chip filters before the cap and never searches from Commands', async () => {
+    const events = inventoryEvents();
     const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer([]));
-    const { store } = mount({ search, resolve: async () => undefined });
+    const { store } = mount({ search, resolve: async () => undefined, changed: events.changed });
     const chip = { plugin: 'acme', icon: '', noun: 'scope' };
     act(() => {
       store.open({ scope: [
@@ -268,6 +290,10 @@ describe('observed resources through the host palette', () => {
     await advance(40);
     expect(search).toHaveBeenCalledWith('scope:east widget', expect.any(Number), { pluginID: 'acme', connectionID: 'north : East', resourceKey: 'catalog::v1::Widget' }, expect.any(AbortSignal));
     fireEvent.click(screen.getByRole('tab', { name: 'Commands' }));
+    expect(events.listeners()).toBe(0);
+    act(() => {
+      events.emit();
+    });
     await advance(1500);
     expect(search).toHaveBeenCalledOnce();
   });
@@ -550,7 +576,8 @@ describe('observed resources through the host palette', () => {
     const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => undefined);
     const remote = vi.fn(async () => []);
     const contribution = acme({ palette: { providers: { elsewhere: { kind: 'search', section: 'Remote', search: remote } } } });
-    const { tabs } = mount({ search, resolve }, false, [{ id: 'acme', name: 'Acme', phase: 'ready', contribution }]);
+    const events = inventoryEvents();
+    const { tabs } = mount({ search, resolve, changed: events.changed }, false, [{ id: 'acme', name: 'Acme', phase: 'ready', contribution }]);
     show();
     query('pump');
     await advance(40);
@@ -562,7 +589,10 @@ describe('observed resources through the host palette', () => {
     }
 
     item = hit('replacement', 'pump');
-    await advance(1100);
+    act(() => {
+      events.emit();
+    });
+    await advance(40);
     expect(search).toHaveBeenCalledTimes(2);
     expect(remote).toHaveBeenCalledOnce();
     const row = screen.getByRole('option', { name: /^Resource: pump,/ });
@@ -572,6 +602,7 @@ describe('observed resources through the host palette', () => {
     expect(tabs.getSnapshot().order).toEqual([]);
     fireEvent.keyDown(input(), { key: 'Escape' });
     const calls = search.mock.calls.length;
+    expect(events.listeners()).toBe(0);
     await advance(2000);
     expect(search).toHaveBeenCalledTimes(calls);
   });
@@ -582,9 +613,10 @@ describe('observed resources through the host palette', () => {
     let hits = [leading, other];
     const selected = gesture === 'Enter' ? leading : other;
     const late = deferred<unknown>();
+    const events = inventoryEvents();
     const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer(hits));
     const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => late.promise);
-    const { store } = mount({ search, resolve }, false, [nativeEntry]);
+    const { store } = mount({ search, resolve, changed: events.changed }, false, [nativeEntry]);
     show();
     query('valve');
     await advance(40);
@@ -624,7 +656,10 @@ describe('observed resources through the host palette', () => {
     expect(resolve.mock.calls.map(([ref]) => ref)).toEqual([selected.handle]);
 
     hits = [...hits].reverse();
-    await advance(1100);
+    act(() => {
+      events.emit();
+    });
+    await advance(40);
     expect(search).toHaveBeenCalledTimes(2);
     expect(picked).toHaveAttribute('data-active', '');
     expect(input()).toHaveAttribute('aria-activedescendant', picked.id);

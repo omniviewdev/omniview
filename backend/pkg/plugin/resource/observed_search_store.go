@@ -67,6 +67,10 @@ type observedSearchStore struct {
 	inventoryDeleting                                  int
 	inventoryMutationQueue                             []*inventoryMutationBatch
 	inventoryMutationWorker                            bool
+
+	// changed tells the window of an owner that the names it searches changed (see inventoryChangedLocked). It is set when the controller is made and never again. It is a leaf: it takes
+	// no lock of the controller or of the store, so the store calls it under its own.
+	changed func(owner string)
 }
 
 type observedSearchActor struct {
@@ -193,6 +197,14 @@ func (st *observedSearchStore) attach(principal invocation.Principal) *observedS
 	}
 	st.actors[principal.Owner()] = actor
 	return actor
+}
+
+// inventoryChangedLocked says that the names the actor's window searches changed: a listing landed in its inventory, or entries of its inventory went. The window is told once in an
+// interval, with nothing in the event (see [estateInventoryNotices]).
+func (st *observedSearchStore) inventoryChangedLocked(actor *observedSearchActor) {
+	if st.changed != nil {
+		st.changed(actor.principal.Owner())
+	}
 }
 
 func (st *observedSearchStore) dropActor(owner string) {
