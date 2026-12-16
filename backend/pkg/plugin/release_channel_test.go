@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
 )
@@ -51,41 +52,201 @@ func TestPluginChannelVersionValidation(t *testing.T) {
 }
 
 func TestHostChannelSyncSkipsExplicitAndRetriesFailures(t *testing.T) {
-	fail := true
-	var paths []string
+	var attempts, heads atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.URL.Path)
-		if fail {
-			http.Error(w, "unavailable", http.StatusInternalServerError)
-			return
+		switch r.URL.Path {
+		case "/v1/plugins/follow/channels":
+			switch attempts.Add(1) {
+			case 1:
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			case 2:
+				_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"archived"}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
+			}
+		case "/v1/plugins/follow/latest-version":
+			heads.Add(1)
+			assert.Equal(t, "feature-abc", r.URL.Query().Get("channel"))
+			assert.Equal(t, version.CompatibilityVersion(), r.URL.Query().Get("ide_version"))
+			assert.False(t, r.URL.Query().Has("include_incompatible"))
+			// Even a newer stable fallback is not a matching channel build.
+			_, _ = w.Write([]byte(`{"success":true,"data":{"version":"9.0.0","channel":""}}`))
+		default:
+			t.Errorf("unexpected lookup: %s", r.URL.Path)
+			http.NotFound(w, r)
 		}
-		if strings.HasSuffix(r.URL.Path, "/channels") {
-			_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
-			return
-		}
-		require.Equal(t, "feature-abc", r.URL.Query().Get("channel"))
-		_, _ = w.Write([]byte(`{"success":true,"data":[{"version":"1.0.1-feature-abc.1.1","channel":"feature-abc"}]}`))
 	}))
 	defer server.Close()
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
-	pm.records["follow"] = plugintypes.NewPluginRecord("follow", config.PluginMeta{ID: "follow", Version: "1.0.1-feature-abc.1.1"}, lifecycle.PhaseInstalled)
-	pm.records["explicit"] = plugintypes.NewPluginRecord("explicit", config.PluginMeta{ID: "explicit", Version: "1.0.0"}, lifecycle.PhaseInstalled)
-	pm.records["explicit"].ReleaseChannel = "stable"
-	pm.syncHostChannelPlugins(context.Background())
-	_, err := os.Stat(pm.stateRoot.ResolvePath("plugin-channel-sync.json"))
-	require.True(t, os.IsNotExist(err))
-	fail = false
-	paths = nil
-	pm.syncHostChannelPlugins(context.Background())
-	require.FileExists(t, pm.stateRoot.ResolvePath("plugin-channel-sync.json"))
-	require.Len(t, paths, 2)
-	for _, path := range paths {
-		require.Contains(t, path, "/follow/")
+	pm.syncHostChannelPlugins(t.Context())
+	require.Zero(t, attempts.Load(), "an empty profile needs no discovery or install")
+
+	for _, id := range []string{"follow", "stable", "pinned", "disabled", "builtin", "dev", "local", "unknown-version"} {
+		pm.records[id] = plugintypes.NewPluginRecord(id, config.PluginMeta{ID: id, Version: "1.0.0"}, lifecycle.PhaseInstalled)
 	}
-	paths = nil
-	pm.syncHostChannelPlugins(context.Background())
-	require.Empty(t, paths)
+	pm.records["stable"].ReleaseChannel = "stable"
+	pm.records["pinned"].ReleaseChannel = "feature-other"
+	pm.records["disabled"].Enabled = false
+	pm.records["builtin"].Origin = builtinPluginOrigin
+	pm.records["dev"].DevMode = true
+	pm.records["local"].ArchiveProvenance.Kind = plugintypes.ArchiveLocal
+	pm.records["unknown-version"].Metadata.Version = "not-semver"
+	for _, host := range []string{"stable", "nightly", "local"} {
+		pm.registryClient.WithHostReleaseChannel(host)
+		pm.syncHostChannelPlugins(t.Context())
+	}
+	require.Zero(t, attempts.Load())
+	pm.registryClient.WithHostReleaseChannel("feature-abc")
+	for i := int32(1); i <= 4; i++ {
+		pm.syncHostChannelPlugins(t.Context())
+		require.Equal(t, i, attempts.Load(), "one attempt per launch, even after a successful empty pass")
+		require.Equal(t, max(i-2, 0), heads.Load(), "only active streams require a release lookup")
+	}
+	require.Equal(t, "1.0.0", pm.records["follow"].Metadata.Version)
+}
+
+func TestHostChannelSyncRejectsIneligibleHeads(t *testing.T) {
+	const host = "feature-abc"
+	const next = "2.0.1-feature-abc.2.1"
+	heads := map[string]regclient.PluginVersion{
+		"older":        {Channel: host, Version: "1.0.1-feature-abc.2.1"},
+		"wrong-stream": {Channel: "feature-def", Version: "2.0.1-feature-def.2.1"},
+		"wrong-id":     {Channel: host, Version: next, PluginID: "elsewhere"},
+		"bad-tag":      {Channel: host, Version: "2.0.1-feature-def.2.1"},
+		"incompatible": {Channel: host, Version: next, MinIDEVersion: "999.0.0"},
+		"busy":         {Channel: host, Version: next},
+	}
+	var checked atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/channels"):
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/latest-version"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/plugins/"), "/latest-version")
+			checked.Add(1)
+			head := heads[id]
+			head.Artifacts = map[string]regclient.Artifact{regclient.CurrentPlatform(): {Checksum: reviewTestChecksum}}
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": head}))
+		default:
+			t.Errorf("an ineligible or busy plugin reached installation: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel(host)
+	for id := range heads {
+		pm.records[id] = plugintypes.NewPluginRecord(id, config.PluginMeta{ID: id, Version: "2.0.0"}, lifecycle.PhaseInstalled)
+	}
+
+	// An interactive operation can already be in progress when the head arrives.
+	busy := pm.installOpsLock("busy")
+	busy.Lock()
+	defer busy.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pm.syncHostChannelPlugins(t.Context())
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background discovery queued behind a manual operation")
+	}
+	require.Equal(t, int32(len(heads)), checked.Load())
+	for id := range heads {
+		require.Equal(t, "2.0.0", pm.records[id].Metadata.Version)
+	}
+}
+
+func TestHostChannelUserInstallRequiresConfirmedRelease(t *testing.T) {
+	const host = "feature-ui-next"
+	const release = "1.0.1-feature-ui-next.4.1"
+	const id = "sample"
+	data, checksum, signature, key := signedArtifact(t, extensionPackage(t, id, ""))
+	var requests, downloads atomic.Int32
+	var published atomic.Bool
+	var trusted atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		reply := func(body any) {
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": body}))
+		}
+		artifact := regclient.Artifact{Checksum: checksum, Size: int64(len(data)), Signature: signature}
+		current := regclient.PluginVersion{PluginID: id, Version: release, Channel: host,
+			Artifacts: map[string]regclient.Artifact{regclient.CurrentPlatform(): artifact}}
+		switch r.URL.Path {
+		case "/v1/plugins":
+			reply([]map[string]string{{"id": id, "latest_version": "1.0.0"}})
+		case "/v1/plugins/sample/versions":
+			assert.Equal(t, host, r.URL.Query().Get("channel"))
+			assert.Equal(t, "true", r.URL.Query().Get("summary"))
+			if !published.Load() {
+				reply([]regclient.PluginVersion{})
+				return
+			}
+			reply([]regclient.PluginVersion{current})
+		case "/v1/plugins/sample/versions/" + release:
+			assert.False(t, r.URL.Query().Has("include_incompatible"))
+			if !trusted.Load() {
+				artifact.Signature = ""
+				current.Artifacts[regclient.CurrentPlatform()] = artifact
+			}
+			reply(current)
+		case "/v1/plugins/sample/download/" + release + "/" + regclient.CurrentPlatform():
+			http.Redirect(w, r, "http://"+r.Host+"/artifact", http.StatusFound)
+		case "/artifact":
+			downloads.Add(1)
+			http.ServeContent(w, r, "plugin.tar.gz", time.Time{}, bytes.NewReader(data))
+		default:
+			t.Errorf("unexpected lookup: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel(host)
+	pm.registryClient.Configure(server.URL, key)
+	require.NoError(t, pm.stateRoot.WriteFile("plugin-channel-sync.json", []byte(`{"hostChannel":"feature-ui-next"}`), 0600))
+	pm.syncHostChannelPlugins(t.Context())
+	require.Zero(t, requests.Load())
+	catalog, err := pm.ListAvailablePlugins()
+	require.NoError(t, err)
+	require.Len(t, catalog, 1)
+	history, err := pm.GetBuiltinRegistryReleaseHistory(t.Context(), catalog[0].ID, "", 0)
+	require.NoError(t, err)
+	require.Empty(t, history.Versions)
+
+	published.Store(true)
+	history, err = pm.GetBuiltinRegistryReleaseHistory(t.Context(), id, "", 0)
+	require.NoError(t, err)
+	require.Equal(t, host, history.EffectiveChannel)
+	require.False(t, history.ShowFeatureChannels, "following the host does not require developer settings")
+	require.Len(t, history.Versions, 1)
+	pick := history.Versions[0]
+	require.True(t, pick.Compatible)
+	require.NotNil(t, pick.PlatformAvailable)
+	require.True(t, *pick.PlatformAvailable)
+	require.Equal(t, release, pick.Version)
+	require.Equal(t, host, pick.Channel)
+	require.Zero(t, downloads.Load(), "browsing never accepts an install")
+	require.Empty(t, pm.records)
+
+	selection := RegistryRelease{Version: pick.Version, Channel: pick.Channel,
+		RegistrySource: pick.RegistrySource, ArtifactChecksum: pick.ArtifactChecksum}
+	_, err = pm.InstallRegistryRelease(id, selection)
+	require.ErrorIs(t, err, regclient.ErrUnsignedArtifact)
+	require.Empty(t, pm.records)
+	trusted.Store(true)
+	_, err = pm.InstallRegistryRelease(id, selection)
+	require.NoError(t, err)
+	installed := listedPlugin(t, pm, id)
+	require.Equal(t, release, installed.Metadata.Version)
+	require.Empty(t, installed.ReleaseChannel)
+	require.Equal(t, checksum, installed.ArchiveProvenance.VerifiedSHA256)
+	require.Equal(t, plugintypes.ArchiveRegistry, installed.ArchiveProvenance.Kind)
 }
 
 func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
@@ -100,6 +261,8 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	var server *httptest.Server
 	var explicitRequests int
 	var listedChecksum atomic.Value
+	var published atomic.Bool
+	var downloads atomic.Int32
 	listedChecksum.Store(reviewTestChecksum)
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/explicit/") {
@@ -109,21 +272,26 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 		}
 		switch {
 		case r.URL.Path == "/artifact":
+			downloads.Add(1)
 			http.ServeContent(w, r, "artifact.tar.gz", time.Time{}, bytes.NewReader(data))
 		case strings.Contains(r.URL.Path, "/download/"):
 			http.Redirect(w, r, server.URL+"/artifact", http.StatusFound)
 		case strings.HasSuffix(r.URL.Path, "/channels"):
 			_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
-		case strings.HasSuffix(r.URL.Path, "/versions"):
+		case strings.HasSuffix(r.URL.Path, "/latest-version"):
 			assert.Equal(t, "feature-abc", r.URL.Query().Get("channel"))
+			if !published.Load() {
+				_, _ = w.Write([]byte(`{"success":true,"data":{"version":"1.0.0","channel":""}}`))
+				return
+			}
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
-				"data": []map[string]any{{
+				"data": map[string]any{
 					"version": version, "channel": "feature-abc",
 					"artifacts": map[string]any{
 						regclient.CurrentPlatform(): map[string]any{"checksum": listedChecksum.Load()},
 					},
-				}},
+				},
 			}))
 		default:
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
@@ -152,9 +320,13 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	previousVersion := pm.records["explicit"].Metadata.Version
 	previousRevision := pm.records["flux"].Revision
 	require.NoError(t, pm.writePluginStateJSON())
-	pm.syncHostChannelPlugins(context.Background())
+	require.NoError(t, pm.stateRoot.WriteFile("plugin-channel-sync.json", []byte(`{"hostChannel":"feature-abc"}`), 0600))
+	pm.syncHostChannelPlugins(t.Context())
+	require.Zero(t, downloads.Load(), "the stream is active, but no matching build has been published")
+	published.Store(true)
+	pm.syncHostChannelPlugins(t.Context())
+	require.Equal(t, int32(1), downloads.Load(), "a late release must be checked even with a legacy sync marker")
 	require.Equal(t, previousRevision, pm.records["flux"].Revision, "a differently published signed artifact cannot replace the install")
-	require.NoFileExists(t, pm.stateRoot.ResolvePath("plugin-channel-sync.json"), "a mismatch must leave the migration retryable")
 
 	listedChecksum.Store("")
 	candidate := hostChannelCandidate{id: "flux", version: pm.records["flux"].Metadata.Version, revision: previousRevision}
@@ -184,7 +356,10 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 			require.Empty(t, state.ReleaseChannel)
 		}
 	}
-	require.FileExists(t, pm.stateRoot.ResolvePath("plugin-channel-sync.json"))
+	revision := pm.records["flux"].Revision
+	pm.syncHostChannelPlugins(t.Context())
+	require.Equal(t, revision, pm.records["flux"].Revision, "the same release must not be reinstalled")
+	require.Equal(t, int32(2), downloads.Load(), "only the mismatched and successful downloads were needed")
 }
 
 func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
@@ -212,17 +387,17 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 			http.Redirect(w, r, server.URL+"/artifact", http.StatusFound)
 		case strings.HasSuffix(r.URL.Path, "/channels"):
 			_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
-		case strings.HasSuffix(r.URL.Path, "/versions"):
+		case strings.HasSuffix(r.URL.Path, "/latest-version"):
 			close(syncWaiting)
 			<-releaseSync
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
-				"data": []map[string]any{{
+				"data": map[string]any{
 					"version": feature, "channel": "feature-abc",
 					"artifacts": map[string]any{
 						regclient.CurrentPlatform(): map[string]string{"checksum": checksum},
 					},
-				}},
+				},
 			})
 		default:
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -263,7 +438,13 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 		defer close(syncDone)
 		pm.syncHostChannelPlugins(context.Background())
 	}()
-	<-syncWaiting
+	select {
+	case <-syncWaiting:
+	case <-syncDone:
+		t.Fatal("sync never reached the active channel's head")
+	case <-time.After(2 * time.Second):
+		t.Fatal("sync blocked before the release lookup")
+	}
 	featureDone := make(chan error, 1)
 	go func() {
 		_, installErr := pm.InstallPluginChannelVersion("flux", "feature-abc", feature)

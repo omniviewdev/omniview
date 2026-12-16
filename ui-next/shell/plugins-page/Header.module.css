@@ -41,15 +41,15 @@
     gap: var(--ov-spacing-8);
   }
 
-  /* A slot is a grid of one track, so the button in it fills it (the mock's buttons are the slot's width). */
+  /* Keep the standard slot width, but let a release button fit its full channel version. */
   .slot {
     display: grid;
     flex: 0 1 auto;
     grid-template-columns: minmax(0, 1fr);
     align-items: center;
-    inline-size: 176px;
+    inline-size: max-content;
     max-inline-size: 100%;
-    min-inline-size: 0;
+    min-inline-size: 176px;
     min-block-size: 28px;
   }
 
@@ -185,6 +185,10 @@
 
     .actions {
       flex-wrap: wrap;
+    }
+
+    .slot {
+      min-inline-size: min(176px, 100%);
     }
   }
 }

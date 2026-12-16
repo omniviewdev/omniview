@@ -1030,6 +1030,33 @@ describe('registry', () => {
     expect(pages).toEqual([0, 1, 2]);
   });
 
+  it('offers a late host-channel release on refresh but only follows it after installation is confirmed', async () => {
+    const channel = 'feature-onward';
+    const next = publishedRelease('2.0.1-feature-onward.4.1', { channel });
+    const stable = publishedRelease('2.0.0');
+    const install = vi.fn<RegistryClient['install']>().mockResolvedValue(undefined);
+    const { user } = await mount([], { entries: [], registry: registryFixture({
+      catalog: async () => [catalogEntry('berry')],
+      releases: vi.fn<RegistryClient['releases']>()
+        .mockResolvedValueOnce({ versions: [stable], effectiveChannel: channel, more: true })
+        .mockResolvedValue({ versions: [stable, next], effectiveChannel: channel, more: true }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
+    await screen.findByText('No verified recommendation. Check Versions for published packages.');
+    await user.click(screen.getByRole('button', { name: 'Refresh the registry' }));
+    const offer = await screen.findByRole('button', { name: `Install ${next.version}` });
+    await user.click(offer);
+    const review = screen.getByRole('dialog', { name: `Install Berry ${next.version}?` });
+    expect(review).toHaveTextContent(`Release channel: ${channel}`);
+    expect(review).toHaveTextContent(/automatically install newer compatible releases from feature-onward/i);
+    await user.click(within(review).getByRole('button', { name: 'Cancel' }));
+    expect(install).not.toHaveBeenCalled();
+    await user.click(offer);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Install' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith('berry', next, false, undefined);
+  });
+
   it('uses a stable fallback only after feature coverage is exhausted and preserves host channel follow', async () => {
     const stable = publishedRelease('3.0.0');
     const install = vi.fn<RegistryClient['install']>().mockResolvedValue(undefined);
@@ -1040,8 +1067,29 @@ describe('registry', () => {
     }) });
     await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
     await user.click(await screen.findByRole('button', { name: 'Install 3.0.0' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/automatically install newer compatible releases from feature-onward/i);
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Install' }));
     expect(install).toHaveBeenCalledExactlyOnceWith('berry', stable, false, undefined);
+  });
+
+  it('distinguishes choosing a stable pin in Versions from following the host by recommendation', async () => {
+    const stable = publishedRelease('3.0.0');
+    const install = vi.fn<RegistryClient['install']>().mockResolvedValue(undefined);
+    const { user } = await mount([], { entries: [], registry: registryFixture({
+      catalog: async () => [catalogEntry('berry')],
+      releases: async () => ({ versions: [stable], effectiveChannel: 'feature-onward', more: false }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    const choice = await screen.findByRole('row', { name: /3\.0\.0/ });
+    await user.click(within(choice).getByRole('button', { name: 'Install' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(/pinned to stable/i);
+    expect(dialog).not.toHaveTextContent(/automatically install/i);
+    expect(install).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Install' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith('berry', stable, true, undefined);
   });
 
   it('keeps an explicit feature pin during a recommended stable fallback', async () => {
@@ -1054,6 +1102,7 @@ describe('registry', () => {
       install,
     }) });
     await user.click(await screen.findByRole('button', { name: 'Update to 3.0.0 from Registry' }));
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/automatically install/i);
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
     expect(install).toHaveBeenCalledExactlyOnceWith('alpha', stable, false, { version: '1.0.0', channel: pin, revision: 'fixture-alpha' });
   });

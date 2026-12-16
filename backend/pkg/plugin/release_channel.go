@@ -2,12 +2,10 @@ package plugin
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/mod/semver"
 
@@ -93,6 +91,10 @@ func followsHostChannel(record *plugintypes.PluginRecord) bool {
 }
 
 func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string, plugin hostChannelCandidate) error {
+	installed := "v" + strings.TrimPrefix(plugin.version, "v")
+	if !semver.IsValid(installed) {
+		return nil // Automatic updates require a comparable installed version.
+	}
 	client, origin, err := pm.registryClientForPlugin(ctx, plugin.id)
 	if err != nil {
 		return err
@@ -103,36 +105,32 @@ func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string,
 	}) {
 		return err
 	}
-	versions, err := client.GetPluginVersions(ctx, plugin.id, host)
+	version, err := client.LatestChannelRelease(ctx, plugin.id, host)
+	if regclient.IsNotFound(err) {
+		return nil // No compatible release, not even a stable fallback.
+	}
 	if err != nil {
 		return err
 	}
-	installed := "v" + strings.TrimPrefix(plugin.version, "v")
-	if !semver.IsValid(installed) {
-		return nil // Automatic updates require a comparable installed version.
+	if version.Channel != host || !version.Compatible || !validChannelVersion(host, version.Version) ||
+		semver.Compare("v"+version.Version, installed) <= 0 {
+		return nil
 	}
-	for _, version := range versions {
-		if version.Channel != host || !version.Compatible || !validChannelVersion(host, version.Version) {
-			continue
-		}
-		if version.RegistrySource != origin.Source {
-			return registry.ErrRegistryChanged
-		}
-		if semver.Compare("v"+strings.TrimPrefix(version.Version, "v"), installed) <= 0 {
-			return nil
-		}
-		if !registry.IsArtifactChecksum(version.ArtifactChecksum) {
-			return registry.ErrRegistryChanged // Retry the newest compatible release, never a lower one.
-		}
-		return pm.installHostChannelRelease(plugin, version)
+	if version.RegistrySource != origin.Source || !registry.IsArtifactChecksum(version.ArtifactChecksum) {
+		return registry.ErrRegistryChanged // Retry the newest compatible release, never a lower one.
 	}
-	return nil
+	return pm.installHostChannelRelease(ctx, plugin, version)
 }
 
-func (pm *pluginManager) installHostChannelRelease(plugin hostChannelCandidate, version registry.VersionInfo) error {
+func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin hostChannelCandidate, version registry.VersionInfo) error {
 	installMu := pm.installOpsLock(plugin.id)
-	installMu.Lock()
+	if !installMu.TryLock() {
+		return nil // A user operation already owns this installation. Check again next launch.
+	}
 	defer installMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	pm.recordsMu.RLock()
 	current := pm.records[plugin.id]
@@ -152,19 +150,14 @@ func (pm *pluginManager) installHostChannelRelease(plugin hostChannelCandidate, 
 	return err
 }
 
+// Run once in the background after each successful startup. The old profile
+// marker cannot say which plugins were installed or which builds exist today.
 func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 	if pm.registryClient == nil {
 		return
 	}
 	host := pm.registryClient.HostReleaseChannel()
 	if !releasechannel.IsFeature(host) {
-		return
-	}
-	path := pm.stateRoot.ResolvePath("plugin-channel-sync.json")
-	var marker struct {
-		HostChannel string `json:"hostChannel"`
-	}
-	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &marker) == nil && marker.HostChannel == host {
 		return
 	}
 	pm.recordsMu.RLock()
@@ -175,32 +168,21 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 		}
 	}
 	pm.recordsMu.RUnlock()
-	failed := false
+	if len(candidates) == 0 {
+		return
+	}
+
+	// Bound discovery across the whole pass, not per plugin. A signed install
+	// already underway uses the manager lifetime and normal transaction limits.
+	const discoveryBudget = 30 * time.Second
+	ctx, cancel := context.WithTimeout(ctx, discoveryBudget)
+	defer cancel()
 	for _, plugin := range candidates {
 		if ctx.Err() != nil {
 			return
 		}
 		if err := pm.syncHostChannelPlugin(ctx, host, plugin); err != nil {
-			failed = true
 			pm.logger.Warnw(ctx, "failed to sync plugin release channel", "pluginID", plugin.id, "error", registryReadError(err))
 		}
-	}
-	if failed || ctx.Err() != nil {
-		return
-	}
-	marker.HostChannel = host
-	data, err := json.Marshal(marker)
-	if err == nil {
-		tmp := filepath.Join(filepath.Dir(path), ".plugin-channel-sync.json.tmp")
-		err = os.WriteFile(tmp, data, 0o600)
-		if err == nil {
-			err = os.Rename(tmp, path)
-		}
-		if err != nil {
-			_ = os.Remove(tmp)
-		}
-	}
-	if err != nil {
-		pm.logger.Warnw(ctx, "failed to save plugin channel sync", "error", err)
 	}
 }

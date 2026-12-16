@@ -228,7 +228,6 @@ async function cold(name, browser, base, scenario) {
 
 await mkdir(artifacts, { recursive: true });
 await mkdir(state, { recursive: true });
-await writeFile(path.join(state, 'plugin-channel-sync.json'), JSON.stringify({ hostChannel: channel }));
 const browsers = {};
 try {
   browsers.chromium = await chromium.launch();

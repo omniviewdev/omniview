@@ -517,6 +517,23 @@ func (c *Client) GetPluginReadme(ctx context.Context, pluginID string) (readme s
 	return p.Readme, nil
 }
 
+// LatestChannelRelease asks the registry for the highest compatible release
+// without paging through history. An active stream with no eligible build can
+// return stable instead; callers following a stream must check Channel.
+func (c *Client) LatestChannelRelease(ctx context.Context, pluginID, channel string) (VersionInfo, error) {
+	const maxReleaseBytes = 1 << 20
+	client, base, source := c.httpSnapshot()
+	endpoint := base + "/v1/plugins/" + url.PathEscape(pluginID) + "/latest-version?channel=" + url.QueryEscape(channel)
+	result, err := readRegistry[regclient.PluginVersion](ctx, client, endpoint, maxReleaseBytes)
+	if err != nil {
+		return VersionInfo{}, err
+	}
+	if result.Data.PluginID != "" && result.Data.PluginID != pluginID {
+		return VersionInfo{}, ErrRegistryChanged
+	}
+	return projectVersion(result.Data, source, regclient.CurrentPlatform(), false, c.HostReleaseChannel() == "nightly"), nil
+}
+
 // GetPluginVersions fetches version history for a plugin.
 //
 //nolint:nonamedreturns // Deferred telemetry records the result count and error.
