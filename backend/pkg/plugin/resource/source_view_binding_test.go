@@ -46,7 +46,7 @@ func TestTheResourcesArmTellsTheReaderTheStateOfItsBindingWithTheStatusOfItsView
 	scope, ctx := windowScope(t, ctrl)
 	binding := resourcesBindingOf(target)
 
-	opened, err := arm.Open(ctx, binding, viewdata.Reader{TargetID: "page-label"})
+	opened, err := arm.Open(ctx, binding, viewdata.Reader{TargetID: "page-label", ExpectedProvider: &target.Target.Provider, ExpectedAuthority: &target.Target.Authority})
 	require.NoError(t, err)
 	require.NoError(t, arm.Sync(ctx, opened.ViewID))
 	snapshot(sourceNextOpen(t, provider), "a")
@@ -67,6 +67,42 @@ func TestTheResourcesArmTellsTheReaderTheStateOfItsBindingWithTheStatusOfItsView
 	chunk := waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" })
 	require.Nil(t, chunk.State, "an event that carries no status is told as it is")
 	require.Equal(t, "page-label", chunk.Records[0].TargetID, "the records carry the label the reader gave")
+}
+
+func TestAViewOpenedForALabelNamesTheProviderAndAuthorityOfTheTargetItStandsFor(t *testing.T) {
+	ctrl, _, _, target := sourceTestFixture(t)
+	arm := ctrl.ViewArm()
+	_, ctx := windowScope(t, ctrl)
+	binding := resourcesBindingOf(target)
+	provider, authority := target.Target.Provider, target.Target.Authority
+
+	refused := map[string]viewdata.Reader{
+		"a label alone":            {TargetID: "page-label"},
+		"a label and a provider":   {TargetID: "page-label", ExpectedProvider: &provider},
+		"a label and an authority": {TargetID: "page-label", ExpectedAuthority: &authority},
+	}
+	for name, reader := range refused {
+		opened, err := arm.Open(ctx, binding, reader)
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), name)
+		require.Contains(t, err.Error(), "targetId", name)
+		require.Zero(t, opened, name)
+	}
+	ctrl.sources.mu.Lock()
+	require.Empty(t, ctrl.sources.views, "a refused open makes no view")
+	require.Empty(t, ctrl.sources.sessions, "and acquires no upstream")
+	ctrl.sources.mu.Unlock()
+
+	accepted := map[string]viewdata.Reader{
+		"no label and no target":     {},
+		"no label and a provider":    {ExpectedProvider: &provider},
+		"a label and the target":     {TargetID: "page-label", ExpectedProvider: &provider, ExpectedAuthority: &authority},
+		"no label and the authority": {ExpectedAuthority: &authority},
+	}
+	for name, reader := range accepted {
+		opened, err := arm.Open(ctx, binding, reader)
+		require.NoError(t, err, name)
+		require.NotEmpty(t, opened.ViewID, name)
+	}
 }
 
 func TestBindingsOfOneKeyShareAnUpstreamAndAnotherAudienceDoesNot(t *testing.T) {
@@ -463,6 +499,11 @@ func TestTheArmRefusesWhatItCannotReadAsTheFormatSaysAndAStaleAddress(t *testing
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	_, err = arm.Open(ctx, previous, viewdata.Reader{})
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+
+	unproven := widgetBinding(target)
+	_, err = arm.Open(ctx, unproven, viewdata.Reader{TargetID: "page-label"})
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "an object binding is read for a label as a resources binding is")
+	require.Contains(t, err.Error(), "targetId")
 
 	early := resourcesBindingOf(target)
 	early.First = viewdata.FirstPage

@@ -21,4 +21,13 @@ describe('what a window asks the host to open for a target it holds', () => {
       binding: resourcesBindingText('plugin', request), targetId: 'label', expectedProvider: 'api', expectedAuthority: 'authority-1',
     });
   });
+
+  it('never gives a label without the provider and authority of its target, which the host refuses, whatever the target is', () => {
+    for (const target of [request.target, { ...request.target, scope: [] }, { ...request.target, authority: '' }]) {
+      const asked = resourcesOpenRequest('plugin', { ...request, target });
+      expect(asked.targetId).toBe('label');
+      expect(asked.expectedProvider).toBe(target.provider);
+      expect(asked.expectedAuthority).toBe(target.authority);
+    }
+  });
 });

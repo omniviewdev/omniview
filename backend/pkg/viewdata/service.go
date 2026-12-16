@@ -50,7 +50,8 @@ type OpenRequest struct {
 	// TargetID is the label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with the one of its target:
 	// the runtime's useResources does. Empty lets the host make one. The label moves from each record to the view with the record's envelope, and this member goes with it.
 	TargetID string `json:"targetId,omitempty"`
-	// ExpectedProvider and ExpectedAuthority pin a previously resolved target. A mismatch requires the page to resolve it again.
+	// ExpectedProvider and ExpectedAuthority pin a previously resolved target. A mismatch requires the page to resolve it again. A reader that gives a TargetID holds a resolved target,
+	// and gives both: the host refuses the label of a target that does not say which provider and authority it was resolved for. A reader that holds no target may give neither.
 	ExpectedProvider  *string `json:"expectedProvider,omitempty"`
 	ExpectedAuthority *string `json:"expectedAuthority,omitempty"`
 }
@@ -61,7 +62,7 @@ type Reader struct {
 	Projection Projection
 	// TargetID is the label the records of the view carry. Empty lets the arm make one.
 	TargetID string
-	// The optional preconditions of a reader that already resolved its target.
+	// The preconditions of a reader that already resolved its target: the provider and authority it resolved it for. A reader that gives a TargetID gives both.
 	ExpectedProvider  *string
 	ExpectedAuthority *string
 }

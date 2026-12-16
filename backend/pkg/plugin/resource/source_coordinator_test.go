@@ -83,7 +83,9 @@ func pageViews(t *testing.T, ctrl *controller, realm *invocation.WindowRealm, ta
 	arm := ctrl.ViewArm()
 	binding, err := json.Marshal(resourcesBindingOf(target))
 	require.NoError(t, err)
-	return viewdata.NewService(invocation.NewAuthenticatedWindows(realm), arm, arm), viewdata.OpenRequest{Binding: string(binding), TargetID: target.TargetID}
+	return viewdata.NewService(invocation.NewAuthenticatedWindows(realm), arm, arm), viewdata.OpenRequest{
+		Binding: string(binding), TargetID: target.TargetID, ExpectedProvider: &target.Target.Provider, ExpectedAuthority: &target.Target.Authority,
+	}
 }
 
 func sourceTestOpen(t *testing.T, ctrl *controller, target ResolvedTarget) viewdata.Opened {

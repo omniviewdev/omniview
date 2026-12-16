@@ -14,10 +14,11 @@ vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }
 vi.mock('../../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
 import { openSourceView, type SourceViewClient } from './sourceView';
 import { resourcesOpenRequest } from '../../viewdata/binding';
+import type { OpenRequest } from '../../viewdata/client';
 import { parseAppError } from '../../errors/parseAppError';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
 
-const request = { targetId: 'target', target: {}, updates: 'ifSupported' } as HostSourceViewRequest;
+const request = { targetId: 'target', target: { provider: 'provider', authority: 'authority' }, updates: 'ifSupported' } as HostSourceViewRequest;
 /** What the view asks the host to open, for a plugin and a request: the binding that the request says, the label of its records, and the provider and authority it holds. */
 const opens = (plugin = 'plugin', asked: HostSourceViewRequest = request) => [resourcesOpenRequest(plugin, asked)];
 const status = { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } } as const;
@@ -51,6 +52,15 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+// The host refuses the label of a target that does not say which provider and authority it was resolved for: whatever a view opens, a reopen after a reconnect included, it opens with both.
+afterEach(() => {
+  for (const [asked] of mocks.open.mock.calls as Array<[OpenRequest]>) {
+    if (asked.targetId !== undefined) {
+      expect(asked.expectedProvider, 'the provider the label\'s target was resolved for').toEqual(expect.any(String));
+      expect(asked.expectedAuthority, 'the authority the label\'s target was resolved for').toEqual(expect.any(String));
+    }
+  }
+});
 
 // Fake timers would replace the stubbed requestAnimationFrame; keep the stub.
 const useTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
@@ -60,7 +70,7 @@ describe('source view spans', () => {
   it('records the initial snapshot and a sequence-gap resync with record counts', async () => {
     const records: Parameters<FrontendSpanRecorder>[] = [];
     setFrontendSpanRecorder((...args) => records.push(args));
-    const view = await openSourceView('plugin', { ...request, target: { type: 'core::v1::Pod' } } as HostSourceViewRequest);
+    const view = await openSourceView('plugin', { ...request, target: { ...request.target, type: 'core::v1::Pod' } });
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status });
     expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', records: 1, plugin_id: 'plugin', resource_type: 'core::v1::Pod', outcome: 'success' });

@@ -474,11 +474,21 @@ func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 		request := viewdata.OpenRequest{Binding: string(binding), TargetID: target.TargetID}
 		stale := "old"
 		for _, outdated := range []viewdata.OpenRequest{
-			{Binding: request.Binding, TargetID: request.TargetID, ExpectedProvider: &stale},
-			{Binding: request.Binding, TargetID: request.TargetID, ExpectedAuthority: &stale},
+			{Binding: request.Binding, TargetID: request.TargetID, ExpectedProvider: &stale, ExpectedAuthority: &target.Target.Authority},
+			{Binding: request.Binding, TargetID: request.TargetID, ExpectedProvider: &target.Target.Provider, ExpectedAuthority: &stale},
 		} {
 			got, openErr := service.Open(ctx, outdated)
 			requireCode(t, "RESET_REQUIRED", openErr)
+			require.Zero(t, got)
+		}
+		// A label is the label of a target the page holds: without the provider and authority it was resolved for, the host cannot say that it is still the route's.
+		for _, unproven := range []viewdata.OpenRequest{
+			{Binding: request.Binding, TargetID: request.TargetID},
+			{Binding: request.Binding, TargetID: request.TargetID, ExpectedProvider: &target.Target.Provider},
+			{Binding: request.Binding, TargetID: request.TargetID, ExpectedAuthority: &target.Target.Authority},
+		} {
+			got, openErr := service.Open(ctx, unproven)
+			requireCode(t, "INVALID_REQUEST", openErr)
 			require.Zero(t, got)
 		}
 		synctest.Wait()

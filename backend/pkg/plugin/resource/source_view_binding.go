@@ -29,7 +29,14 @@ func (*ViewArm) Sources() []viewdata.Source {
 }
 
 // Open resolves a resources or object binding and checks the reader's expected target before opening a view.
+//
+// A label is the label of a target that the reader holds, and the records of the view carry it. The host resolves the binding again, so a reader that gives a label says which provider
+// and authority it resolved that target for, both: a label with neither, or with one of them, could be given the rows of another authority under the label of the one it holds.
+// A reader that gives no label holds no target, and may leave them out.
 func (a *ViewArm) Open(ctx context.Context, binding viewdata.Binding, reader viewdata.Reader) (viewdata.Opened, error) {
+	if reader.TargetID != "" && (reader.ExpectedProvider == nil || reader.ExpectedAuthority == nil) {
+		return viewdata.Opened{}, resourcev2.NewError("INVALID_REQUEST", "A request that names the label of a resolved target (\"targetId\") must give its \"expectedProvider\" and \"expectedAuthority\".")
+	}
 	switch b := binding.(type) {
 	case viewdata.ResourcesBinding:
 		return a.openResources(ctx, b, reader)
