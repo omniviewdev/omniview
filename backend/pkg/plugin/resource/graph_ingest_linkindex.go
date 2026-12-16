@@ -49,6 +49,13 @@ func (g *GraphIngest) SetLinks(index *links.Index) {
 	g.SetKeyFeed(index)
 }
 
+// linksChanged is the handler of the index's changes ([links.Index.OnChange]), set by [GraphIngest.SetLinks]: the index is not bound to a window, so what its change says goes to the registry of watches as the
+// connection, the kinds of the keys that began or ended, and whether the phase of a list changed (see [GraphIngest.watchLinksChanged]), and nothing else of it. It is here, with the other code that fills the
+// index, and not in the feed of the watches, which holds no type of the index.
+func (g *GraphIngest) linksChanged(change links.Change) {
+	g.watchLinksChanged(change.Plugin, change.Connection, change.Kinds, change.State)
+}
+
 // applyLinkSwitch closes registration before forgetting the index. A planner already reading a catalog cannot issue another session
 // while the switch is off, and frames already in flight cannot repopulate the index. The planners own the final resets and cleanup.
 func (g *GraphIngest) applyLinkSwitch() {

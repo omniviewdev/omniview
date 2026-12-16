@@ -3,7 +3,6 @@ package resource
 import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
-	"github.com/omniviewdev/omniview/backend/pkg/links"
 )
 
 // What the ingest tells the hub's registry of watches: that the history committed, that what a connection observes changed, that maintenance changed what a read returns, that the live
@@ -43,12 +42,12 @@ func (g *GraphIngest) watchCommitted(event graphhistory.Event) {
 	}
 }
 
-// linksChanged tells the registry that what the live key index holds of a connection changed: it is the handler of the index's changes ([links.Index.OnChange]), set when the host gives the ingest the
-// index. It names the connection and the kinds of the keys that began or ended, and whether a list of one of its types ended or failed, and nothing of a value, a digest or a resource. The index calls it
-// from the goroutine of the source that fed it, with no lock of its own held, and the registry's input takes its own leaf lock and waits for nothing.
-func (g *GraphIngest) linksChanged(change links.Change) {
+// watchLinksChanged tells the registry that what the live key index holds of a connection changed. It is given the connection, the kinds of the keys that began or ended, and whether a list of one of its
+// types ended or failed, and nothing of a value, a digest or a resource: the index is not seen from here, and the file that fills it hands these over ([GraphIngest.linksChanged]). It is called from the
+// goroutine of the source that fed the index, with no lock of the index held, and the registry's input takes its own leaf lock and waits for nothing.
+func (g *GraphIngest) watchLinksChanged(plugin, connection string, kinds []string, state bool) {
 	if feed := g.watchFeed(); feed != nil {
-		feed.upkeep.LinksChanged(change.Plugin, change.Connection, change.Kinds, change.State)
+		feed.upkeep.LinksChanged(plugin, connection, kinds, state)
 	}
 }
 
