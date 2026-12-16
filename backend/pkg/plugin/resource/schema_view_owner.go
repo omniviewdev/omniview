@@ -86,7 +86,7 @@ type schemaViewReader struct {
 	// The owner lock protects the pin and subscriptions. The controller's pluginsMu always comes first.
 	pin              schemaAuthority
 	changed, retired func()
-	waiting          bool // retired, awaiting the first catalog of the replacement generation
+	waiting          bool // retired, awaiting confirmation of the route's authority
 }
 
 var _ viewdata.SchemaReader = (*schemaViewReader)(nil)
@@ -194,29 +194,37 @@ func schemaCoded(err error) error {
 }
 
 // The controller calls these under pluginsMu. Notifications fence a delivery or owe a read; they never call back into the controller.
-func (o *schemaViewOwner) catalogChanged(pluginID, connection string, initial bool) {
+func (o *schemaViewOwner) catalogObserved(pluginID, connection string, revisionChanged bool) {
 	if o == nil {
 		return
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for r := range o.follows[schemaRoute{pluginID: pluginID, connection: connection}] {
-		// A first read can itself establish the initial catalog. Only an upstream that outlived the old one needs that notification.
-		if !initial || r.waiting {
-			r.changed()
+		if revisionChanged || r.waiting {
+			r.rereadLocked()
 		}
 	}
 }
 
-// A durable authority write can replace one type without replacing the generation or advancing the connection epoch.
-func (o *schemaViewOwner) authoritiesChanged(pluginID, connection string) {
+// Consume the wakeup before scheduling the read: the read itself observes the catalog again.
+func (r *schemaViewReader) rereadLocked() {
+	r.waiting = false
+	r.changed()
+}
+
+// A durable authority write can recover a route without a revision change or replace one type without advancing the connection epoch.
+func (o *schemaViewOwner) authoritiesChanged(pluginID, connection string, current bool) {
 	if o == nil {
 		return
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for r := range o.follows[schemaRoute{pluginID: pluginID, connection: connection}] {
-		if r.pin.admission.generation != nil && !r.currentLocked(r.pin) {
+		switch {
+		case r.waiting && current:
+			r.rereadLocked()
+		case r.pin.admission.generation != nil && !r.currentLocked(r.pin):
 			r.invalidateLocked(true)
 		}
 	}

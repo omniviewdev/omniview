@@ -254,6 +254,53 @@ func TestSchemaViewReadsOncePerRevisionEvenWhenCatalogMovesDuringRead(t *testing
 	})
 }
 
+func TestSchemaViewResumesAfterRestartWithUnchangedCatalog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		catalog := bindingTestCatalog(t, bindingTestEpoch(t), "one", "backing")
+		catalog.Types[0].DefaultRepresentation = catalog.Types[0].Representations[0].ID
+		var calls atomic.Int32
+		registerMockPlugin(ctrl, "p1", &mockProvider{
+			CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) { return catalog, nil },
+			ResolveSchemaFunc: func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
+				if calls.Add(1) == 1 {
+					return inlineSchemaBinding(editorTestDocument), nil
+				}
+				return inlineSchemaBinding(`{"type":"boolean"}`), nil
+			},
+		})
+		read := bindingTestRequest()
+		ctx, view, pull := openSchemaPage(t, ctrl, read)
+		synctest.Wait()
+		require.NoError(t, ctrl.schemaArm.Sync(ctx, view.ViewID))
+		synctest.Wait()
+		first := pull()
+		require.Len(t, first.Events, 1)
+		require.NotNil(t, first.Events[0].Schema)
+		require.Equal(t, int32(1), calls.Load())
+
+		release, err := ctrl.fenceStoppedRoute(nil, "p1", read.Route.Connection, nil)
+		require.NoError(t, err)
+		synctest.Wait()
+		require.Equal(t, int32(1), calls.Load(), "a stopped route must not be read")
+		release()
+		// Startup observes the same catalog. Further observations must not start another read.
+		for range 2 {
+			_, err = ctrl.ResolveTarget(ctx, "p1", read)
+			require.NoError(t, err)
+			synctest.Wait()
+		}
+		require.Equal(t, int32(2), calls.Load(), "exactly one fresh resolution without Refresh or another Sync")
+		recovered := pull()
+		require.NotEmpty(t, recovered.Events)
+		last := recovered.Events[len(recovered.Events)-1]
+		require.Equal(t, viewdata.PhaseReady, last.State.Phase)
+		require.NotNil(t, last.Schema)
+		require.NotNil(t, last.Schema.Document)
+		require.Contains(t, string(last.Schema.Document.Schema), `"boolean"`)
+	})
+}
+
 func TestSchemaViewRetiresAuthorityBeforePageReplay(t *testing.T) {
 	for _, retirement := range []string{"connection", "generation", "authority"} {
 		t.Run(retirement, func(t *testing.T) {

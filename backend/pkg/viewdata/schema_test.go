@@ -3,6 +3,7 @@ package viewdata
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -418,9 +419,7 @@ func mustCount(t *testing.T, sequence string) int {
 
 func schemaKeyOf(t *testing.T, w *schemaWindow, binding SchemaBinding) string {
 	t.Helper()
-	key, err := KeyOf(access.AudienceOf(w.principal), binding)
-	require.NoError(t, err)
-	return key.String()
+	return keyOf(t, access.AudienceOf(w.principal), binding).String()
 }
 
 func TestACatalogRevisionChangeReadsAgainAndAnEqualAnswerIsToldToNobody(t *testing.T) {
@@ -632,6 +631,36 @@ func TestAReadThatMakesNoAnswerKeepsTheLastAnswerAndSaysSoUntilOneIsMade(t *test
 	})
 }
 
+func TestSchemaDeliversLargeWholeTypeDocument(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// A generated editor schema with about 200 KiB of named, documented properties.
+		var document strings.Builder
+		document.Grow(200 << 10)
+		document.WriteString(`{"$schema":"http://json-schema.org/draft-07/schema#","$ref":"#/definitions/n1","definitions":{"n1":{"type":"object","properties":{`)
+		for i := range 2048 {
+			if i != 0 {
+				document.WriteByte(',')
+			}
+			document.WriteString(`"setting` + strconv.Itoa(i) + `":{"type":"string","description":"The value of this optional configuration setting."}`)
+		}
+		document.WriteString(`}}}}`)
+		answer := widgetAnswer("whole")
+		answer.Document.Schema = json.RawMessage(document.String())
+		rig := newSchemaRig(t)
+		rig.owner.answers(func(int) (SchemaPayload, error) { return answer, nil })
+		window := rig.window(1)
+		opened := rig.open(window, acmeSchema(""))
+		synctest.Wait()
+		events := window.events(opened.ViewID)
+		require.NotEmpty(t, events)
+		last := events[len(events)-1]
+		require.Equal(t, PhaseReady, last.State.Phase)
+		require.NotNil(t, last.Schema)
+		require.NotNil(t, last.Schema.Document)
+		require.Equal(t, document.String(), string(last.Schema.Document.Schema))
+	})
+}
+
 func TestSchemaAnswerLimitIsStateOnlyAndDoesNotBlockDelivery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newSchemaRig(t)
@@ -645,7 +674,8 @@ func TestSchemaAnswerLimitIsStateOnlyAndDoesNotBlockDelivery(t *testing.T) {
 				if field == "target" {
 					answer.Target.Representation.ID = strings.Repeat("x", BatchBytes+1)
 				} else {
-					answer.Document.Schema = json.RawMessage(`"` + strings.Repeat("x", 32<<10) + `"`)
+					// The document alone fits, but its target and other metadata put the projected answer over one event.
+					answer.Document.Schema = json.RawMessage(`"` + strings.Repeat("x", BatchBytes-ControlBytes-StateBytes-2) + `"`)
 				}
 				return answer, nil
 			})
@@ -735,9 +765,7 @@ func TestTheEventsOfTheArmCarryDataOnlyWhereTheyTellSomething(t *testing.T) {
 
 func schemaKeyOfAudience(t *testing.T) Key {
 	t.Helper()
-	key, err := KeyOf(windowAudience(), acmeSchema(""))
-	require.NoError(t, err)
-	return key
+	return keyOf(t, windowAudience(), acmeSchema(""))
 }
 
 func TestAListOpensNoSchemaAndTheSchemaArmReadsOnlyForTheViewsThatAskForIt(t *testing.T) {

@@ -163,7 +163,13 @@ func (c *controller) confirmUnchangedRouteAuthorities(ctx context.Context, route
 	if route.published.Load() != base {
 		return nil, empty, errAuthorityCatalogConflict
 	}
-	state, err := c.catalogCommitState(ctx, route.key.plugin, commit, false)
+	c.pluginsMu.RLock()
+	state, err := c.catalogCommitStateLocked(ctx, route.key.plugin, commit, false)
+	if err == nil && !state.authorityWriting {
+		// A restarted route can keep both its durable authority and its catalog revision.
+		c.schemaViews.catalogObserved(route.key.plugin, route.key.connection, false)
+	}
+	c.pluginsMu.RUnlock()
 	if err != nil || commit.input.revision == "" || state.authorityWriting || state.actionInputCurrent(commit.input) {
 		return base, state, err
 	}
@@ -229,8 +235,11 @@ func (c *controller) finishCatalogAuthorityWrite(ctx context.Context, plugin str
 	defer c.pluginsMu.Unlock()
 	admission := commit.admission
 	state := admission.generation.catalogBindings[admission.epoch.Connection]
-	if succeeded && commit.input.revision != "" {
-		if _, err := c.catalogCommitStateLocked(ctx, plugin, commit, true); err == nil {
+	current := false
+	if succeeded {
+		_, err := c.catalogCommitStateLocked(ctx, plugin, commit, true)
+		current = err == nil
+		if current && commit.input.revision != "" {
 			state.admitActionInput(commit.input)
 		}
 	}
@@ -238,6 +247,6 @@ func (c *controller) finishCatalogAuthorityWrite(ctx context.Context, plugin str
 	// A failed write doesn't prove the previous binding is safe to reuse.
 	state.authorityChanges++
 	admission.generation.catalogBindings[admission.epoch.Connection] = state
-	c.schemaViews.authoritiesChanged(plugin, admission.epoch.Connection)
+	c.schemaViews.authoritiesChanged(plugin, admission.epoch.Connection, current)
 	return state
 }

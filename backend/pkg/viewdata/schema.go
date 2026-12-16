@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -31,8 +32,8 @@ const (
 	// SchemaRefreshInterval is the least time between two reads that readers ask for: a read of the upstream that began within it, and did not fail, serves a reader that asks.
 	SchemaRefreshInterval = 5 * time.Second
 
-	// MaxSchemaBytes caps the complete projected answer at 32 KiB of JSON. A single event must also fit the delivery batch with its control and state.
-	MaxSchemaBytes = min(32<<10, BatchBytes-ControlBytes-StateBytes)
+	// MaxSchemaBytes is the largest projected answer that fits one delivery batch with its control and state.
+	MaxSchemaBytes = BatchBytes - ControlBytes - StateBytes
 
 	// schemaMode is what Opened says of a view of the arm: the snapshot, and the updates that follow it.
 	schemaMode = "snapshotAndUpdates"
@@ -189,7 +190,7 @@ func (a *SchemaArm) Open(ctx context.Context, binding Binding, reader Reader) (O
 	if a.delivery.Retired(request.Principal().Owner()) {
 		return opened, schemaNotFound()
 	}
-	key, err := KeyOf(audience, b)
+	key, err := KeyOf(audience, b, graphquery.DetailTrimmed)
 	if err != nil {
 		return opened, err
 	}
