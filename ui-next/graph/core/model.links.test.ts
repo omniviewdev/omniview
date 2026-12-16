@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GRAPH_WATCH_MAX_TARGETS } from '@omniviewdev/runtime/api';
 import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphWatchRequest } from '@omniviewdev/runtime/models';
 import { createFollowerHost, type FollowerHost } from '../../testing/followerHost';
-import { addressKeyOf } from '../route';
-import { address, connection, edge, neighbourhood, node, opened, PLUGIN, resource, settle, type World } from '../testing';
+import { address, connection, edge, keyOf, neighbourhood, node, opened, PLUGIN, resource, settle, type World } from '../testing';
 
 // What a page that shows links makes the host watch. A link opens or closes when keys change at either end of it, and the host tells the window only of the connections its follower names: the page names its own connection, and the connections that the links
 // of the graph it shows reach. These tests run the page over the window's real follower and a host that keeps every watch it is asked for, so what is checked is what the host is asked, and what the page does when the host nudges it.
@@ -116,7 +115,7 @@ describe('a page that shows links', () => {
     await settle();
     const asks = host.asked.length;
 
-    made.model.setRoute({ plugin: PLUGIN, connection: 'north', resource: addressKeyOf(address('widgets', 'w2', CHECKOUT)) });
+    made.model.setRoute({ plugin: PLUGIN, connection: 'north', resource: keyOf(address('widgets', 'w2', CHECKOUT)) });
     await settle();
     expect(host.asked, 'nothing is given up and taken again while the next graph is read').toHaveLength(asks);
 
