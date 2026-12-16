@@ -92,9 +92,6 @@ export type Relationships = {
 /** How the resource the section is about is gone. */
 export type Gone = 'removed' | 'replaced';
 
-/** An answer about another incarnation of the resource than the one the section is for: nothing of it is drawn. */
-const ELSEWHERE: Relationships = { groups: [], count: 0, cut: [], live: false, notRead: [], notReadAtLeast: false, partial: false, skipped: [], gone: undefined, exact: false, visible: false };
-
 /** The names of a connection's kinds by their type token, as its plugin gives them. */
 export type KindNames = ReadonlyMap<string, string>;
 
@@ -286,15 +283,9 @@ function collect(edges: readonly GraphHistoryEdge[], nodes: readonly GraphHistor
 }
 
 /** What the hub's answer says of the neighbourhood of a resource, as the section draws it. A kind is said by the name its plugin gave it, and by its token when the plugin gave none. */
-export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNames, wanted?: string): Relationships {
+export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNames): Relationships {
   const { nodes, coverage, truncation } = answer;
   const root: GraphHistoryNode | undefined = nodes[0];
-  // The hub finds the resource by its address: after it was deleted and made again, the answer can be about the one that came after it, and what that one is related to is not what this one was.
-  const found = root?.resource.reference.incarnation ?? '';
-  if (wanted !== undefined && wanted !== '' && found !== '' && found !== wanted) {
-    return ELSEWHERE;
-  }
-
   const gone: Gone | undefined = root?.state === 'removed' ? 'removed' : root?.state === 'historical' ? 'replaced' : undefined;
   const kindName = (type: string): string => names.get(type) ?? type;
   const missing = unobservedSet(coverage.unobserved);

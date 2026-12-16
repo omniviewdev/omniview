@@ -26,9 +26,11 @@ func connectionRoute(connection string) resourcev2.AccessRoute {
 
 // Watch takes a watch for a caller, and answers its token and where it begins. It is granted whatever the history is just now: off, being cleared, or observing nothing of what the
 // watch follows, which a watch is told when it starts to; what it refuses is a caller whose rules refuse a connection it names (a watch is never held beside a connection its
-// caller may not read, or told anything of one), a caller that reads no graph, a retired owner, a request that is not valid, and, for a caller that holds as many watches as its
+// caller may not read, or told anything of one), a caller that reads no graph, a retired owner, a request that is not valid, a root whose reference names an incarnation that is not the one the
+// history records at its address (see [staleIncarnation]: a root that was never recorded is taken, and is followed once it is), and, for a caller that holds as many watches as its
 // kind may and has no older page load to let go of, or when the registry holds as many as it may, the limit. It reads the history only to learn where the watch begins, once the
-// registry holds the watch, so that a caller that is refused costs it no read and a commit that comes meanwhile is told to the watch, and reads nothing of a history that is off.
+// registry holds the watch, so that a caller that is refused costs it no read and a commit that comes meanwhile is told to the watch, and reads nothing of a history that is off; a root that names
+// an incarnation is held to it with one read of the newest version of the resource, once the place is reserved.
 // The host charges admission and the initial history read as one read. Holding the watch takes no call place.
 //
 // A caller that gives no cursor is told what changes after the moment the watch was taken. One that gives the cursor of a watch that ended, or of another watch of the same changes,
@@ -132,6 +134,9 @@ func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, ch
 		if err != nil {
 			return nil, err
 		}
+		if position.grants != c.grants {
+			return nil, refusedCursor()
+		}
 		n.start, n.base, n.resumed = position.after, position.reach, true
 	}
 	if linksFor(principal.Kind()) {
@@ -153,6 +158,11 @@ func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, ch
 		return nil, c.refusal(ctx, access.NotPermitted)
 	}
 	c.reach, n.reach = reach, reach
+	if root := changes.Root; root != nil {
+		if err = c.checkWatchRoot(ctx, root, ""); err != nil {
+			return nil, c.words(ctx, err)
+		}
+	}
 	if !n.resumed {
 		n.base = h.watches.signatureOf(reach.Allow())
 	}
@@ -228,7 +238,7 @@ func (h *Hub) settledFor(ctx context.Context, allow []graphhistory.Population) (
 // moment. A cursor is the one the watch was given, or the one the last delta gave; an empty one reads from where the watch was taken. It returns the first delta, and one that is
 // empty after wait, which is at most MaxWatchWait and zero for a read that never waits: every call that waits is woken by what marks the watch, and by nothing else but the end of
 // the watch, which it is told, and the end of its wait, when it reads once more. At most MaxWatchWaiters calls wait for one watch; one more is refused. A token that names no watch,
-// and one that another caller holds, are refused alike. A run is shown in full only if both the watch and this read allow it.
+// and one that another holder has, are refused alike: a watch is read by any call of the holder that took it (for an agent, its session), and by no other caller. A run is shown in full only if both the watch and this read allow it.
 func (h *Hub) Next(ctx context.Context, principal invocation.Principal, token, cursor string, wait time.Duration, detail Detail) (Delta, error) {
 	if err := h.admits(ctx, principal); err != nil {
 		return Delta{}, err
@@ -279,9 +289,8 @@ func (r *registry) leave(w *watch) {
 	w.waiters--
 	if w.principal.Kind() == invocation.KindAgent {
 		holder := w.principal.Holder()
-		session := r.agents[holder]
-		session.waits--
-		r.releaseAgentLocked(holder, session)
+		r.agents[holder].waits--
+		r.releaseAgentLocked(holder)
 	}
 	r.mu.Unlock()
 }
@@ -373,7 +382,7 @@ type watchRead struct {
 func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail) (Delta, bool, error) {
 	r := h.watches
 	r.mu.Lock()
-	if !w.live {
+	if !r.currentLocked(w) {
 		r.mu.Unlock()
 		return Delta{}, false, unknownWatch()
 	}
@@ -385,20 +394,26 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail) 
 	r.mu.Unlock()
 	delta := emptyDelta(cursor)
 	next := held
+	var err error
 	if w.entry != nil {
-		var err error
-		if next, err = h.deltaOf(ctx, w, cursor, held, &delta); err != nil {
-			return Delta{}, false, err
-		}
+		next, err = h.deltaOf(ctx, w, cursor, held, &delta)
 	}
 	r.mu.Lock()
-	if !w.live {
+	if !r.currentLocked(w) {
 		r.mu.Unlock()
 		return Delta{}, false, unknownWatch()
 	}
 	if w.narrowed != narrowed {
 		r.mu.Unlock()
 		return Delta{}, false, historyForbidden()
+	}
+	if err != nil {
+		if errors.Is(err, errRootReplaced) {
+			r.endEntryLocked(w.entry, EndReplaced)
+			err = unknownWatch()
+		}
+		r.mu.Unlock()
+		return Delta{}, false, err
 	}
 	w.unread &^= held.state
 	w.resets &^= held.events
@@ -446,6 +461,9 @@ func (h *Hub) deltaOf(ctx context.Context, w *watch, cursor string, held watchRe
 	if next.signature != position.reach {
 		causes |= ResetReach.bit()
 		position.reach = next.signature
+	} else if cursor != "" && position.grants != c.grants {
+		// A revocation followed by a re-grant can leave the same reach. The old position must not continue.
+		return held, refusedCursor()
 	}
 	unavailable, err := h.unavailable(ctx, c)
 	if err != nil {
@@ -470,7 +488,10 @@ func (h *Hub) deltaOf(ctx context.Context, w *watch, cursor string, held watchRe
 	}
 	switch {
 	case causes != 0:
-		return next, h.resetOf(ctx, c, causes, &position, cursor, !unavailable, out)
+		if err = h.resetOf(ctx, c, causes, &position, cursor, !unavailable, out); err != nil {
+			return held, err
+		}
+		return next, c.checkResetRoot(ctx, entry, out.Settled)
 	case next.events&resetLinks != 0 && (unavailable || len(allow) == 0):
 		return next, h.resetOf(ctx, c, resetLinks, &position, cursor, false, out)
 	case unavailable || len(allow) == 0:
@@ -647,11 +668,12 @@ func (h *Hub) readNodes(ctx context.Context, c *call, entry *entry, position *wa
 			From: position.after, To: "", Limit: limit, Cursor: cursor, Allow: allow,
 		}
 		if entry.linking && !resetting {
-			c.root, query.To = ref, position.end
+			c.root, c.target, query.To = ref, root.Target, position.end
 			c.beginLinks(LinksStrong, root.Relationships)
 			out, err := c.changePage(ctx, query, nil)
 			return out, true, err
 		}
+		c.target = root.Target
 		out, err := c.readChanges(ctx, query)
 		return out, true, err
 	}
@@ -733,6 +755,8 @@ func (h *Hub) takeRuns(ctx context.Context, win *windowRead) (bool, error) {
 // The delta it leaves holds no page: what the window read of the feed before is dropped with it.
 func (h *Hub) failedWindow(ctx context.Context, win *windowRead, err error) error {
 	switch {
+	case errors.Is(err, errRootReplaced):
+		return err
 	case errors.Is(err, graphhistory.ErrNotFound):
 		win.next.health |= healthClearing
 		if win.held&healthClearing == 0 {

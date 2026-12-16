@@ -14,14 +14,19 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // The cursors of the hub. A cursor of the seam is the seam's own: it names where the history left off, and it may hold an environment handle, which no window is
 // ever told. The hub never hands one on as it is. It seals every cursor it gives, with a key that is random for the process and an authenticated cipher whose
-// associated data is the caller the cursor was given to, the read it continues and the request it continues, and it opens every cursor it is sent, for the caller
+// associated data is the holder of the caller the cursor was given to, the read it continues and the request it continues, and it opens every cursor it is sent, for the holder
 // and the request that sends it. A cursor that does not open is not one this call gave: the one answer to a forged cursor, to a cursor of another caller, of
 // another read and of another request, so that a window learns nothing from the way a cursor fails.
+//
+// The holder, and not the owner of the principal: an agent is a new principal, with a new owner, for each of its calls, and its holder is its session (see [invocation.Principal.Holder]). A cursor
+// that an agent was given in one call opens in the next call of its session, and in no other caller's: it is a capability of the session. For every other kind the holder is the owner, and a
+// cursor opens for the principal it was given to, as it always did.
 
 const (
 	// cursorKeyBytes is the size of the key of the cipher: AES-256.
@@ -199,10 +204,13 @@ func (c *call) sealedIn(seam string, environment graphhistory.Environment) (stri
 // length, and each list with its count.
 type fields struct{ sum hash.Hash }
 
-// request starts the fields of a request with what is true of every read: the caller, who it is and what kind it is, and the operation.
+// request starts the fields of a request with what is true of every read: the holder of the caller, what kind the caller is, and the operation.
 func (c *call) request() *fields {
 	f := &fields{sum: sha256.New()}
-	f.text(c.principal.Owner(), string(c.principal.Kind()), c.operation)
+	f.text(c.principal.Holder(), string(c.principal.Kind()), c.operation)
+	if c.principal.Kind() == invocation.KindAgent {
+		f.text(strconv.FormatUint(c.grants, decimal))
+	}
 	// The connections the call names besides its target are what it reads: the answer, and so the cursor, is theirs.
 	f.count(len(c.extra))
 	for i := range c.extra {

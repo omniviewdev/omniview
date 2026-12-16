@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSection } from './RelationshipsSection';
-import { createPortDouble, incarnate, link, REQUEST, type PortDouble } from './testing';
+import { createPortDouble, link, REQUEST, type PortDouble } from './testing';
 
 // The Relationships section as a person meets it, over invented resources: what it draws for an answer, by marks and rows, and what it reads and when. Every read waits for the test to answer it.
 
@@ -320,20 +320,6 @@ describe('what it says of the resource and of how far to trust what it lists', (
     expect(within(section()!).getByRole('img', { name: 'Removed' })).toBeInTheDocument();
   });
 
-  it('draws nothing of an answer about another incarnation of the resource, and draws what the right one says', async () => {
-    const double = createPortDouble();
-    const refreshes = createRefreshes();
-    render(<RelationshipsSection port={double.port} request={{ ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'one' } }} refreshes={refreshes} />);
-
-    await answer(double, 0, neighbourhood([incarnate(alpha, 'two'), ...gadgets(1)], uses(1)));
-    expect(section()).toBeNull();
-    act(() => {
-      refreshes.ask();
-    });
-    await answer(double, 1, neighbourhood([incarnate(alpha, 'one'), ...gadgets(1)], uses(1)));
-    expect(within(screen.getByRole('list', { name: 'Uses' })).getAllByRole('listitem')).toHaveLength(1);
-  });
-
   it('says a resource that only a live read cited is only referenced, and not that it does not exist: the walk did not check', async () => {
     const double = open();
     await answer(double, 0, neighbourhood([alpha, node('gadgets', 'g', 1, 'removed', [], true)], [link(0, 1, 'uses', { origin: 'live', from: '' })]));
@@ -362,6 +348,37 @@ describe('what it says of the resource and of how far to trust what it lists', (
 });
 
 describe('a read that failed', () => {
+  const missing = { code: 'NOT_FOUND', title: 'Not found', message: 'No history was found for this request.' };
+
+  it('hides the old object’s relationships until the page changes identity, without retrying on signals', async () => {
+    const double = createPortDouble();
+    const request = { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'old' } };
+    render(<RelationshipsSection port={double.port} request={request} refreshes={createRefreshes()} />);
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    expect(section()).not.toBeNull();
+    await act(async () => {
+      double.follower.signal({ data: true });
+      double.follower.signal({ data: true });
+      double.asked[1]?.fail(missing);
+      await Promise.resolve();
+    });
+    expect(section()).toBeNull();
+    act(() => {
+      double.follower.signal({ recording: true });
+    });
+    expect(double.asked).toHaveLength(2);
+  });
+
+  it('still offers Retry when a read by address alone is not found', async () => {
+    const double = open();
+    await act(async () => {
+      double.asked[0]?.fail(missing);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
   it('says the host\'s sentence with a Retry, which reads again', async () => {
     const double = open();
     await act(async () => {

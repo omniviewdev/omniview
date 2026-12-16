@@ -1,11 +1,11 @@
 import { instantOf, parseInstant, type ChangeListRow, type GraphMark, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryChanges, GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode } from '@omniviewdev/runtime/models';
-import { idOfEdge, visualOf } from '@omniviewdev/runtime/api';
+import type { GraphHistoryChanges, GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphHistoryResource } from '@omniviewdev/runtime/models';
+import { idOfEdge, visualOf, type Scene } from '@omniviewdev/runtime/api';
 import { unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { COMPARE } from '../words';
 
 // The neighbourhood of a resource at two times, and the changes between them, as one picture: the resources and relationships of both, each marked as added (not there at the earlier time), removed (not there at the later one) or changed (there at both, with
-// a change between them). The marks say only what the reads let them say. A resource that is absent from one read because its population was not observed then is not marked: that it was not there is unknown, not known. A resource drawn without a mark
+// a change between them), or replaced (there at both, and the name holds another object at the later time, as the incarnation each read gives it says). The marks say only what the reads let them say. A resource that is absent from one read because its population was not observed then is not marked: that it was not there is unknown, not known. A resource drawn without a mark
 // is not shown to be unchanged unless the changes were read to the end (`changesCut` says they were not), and a resource that was joined to the centre only for a while between the two times is in neither read, so it is not here at all: the page says that
 // limit in its own words wherever a comparison is shown. Pure.
 
@@ -26,9 +26,14 @@ export type CompareData = {
   /** The union of the two neighbourhoods, in the shape of one, for the scene. */
   readonly read: GraphHistoryNeighbourhood;
   readonly marks: CompareMarks;
+  /**
+   * The ids of the resources that are at both times as two objects: the name held one at the earlier time and holds another at the later one, as the incarnation each read gives it says. A read that names no incarnation for a resource says nothing of it, so it is never here.
+   * The canvas has no mark of its own for them and draws the mark of a change; the page counts them as replaced and not as changed, and compares none of their versions, since what was recorded of one is not an earlier version of the other.
+   */
+  readonly replaced: ReadonlySet<string>;
   /** The ids of the resources that are in one read only and whose population was not observed at the time of the other, and of those that a read holds only because a relationship names them: they are drawn as last known, with no mark. */
   readonly unknown: ReadonlySet<string>;
-  readonly counts: { readonly added: number; readonly removed: number; readonly changed: number; readonly unknown: number };
+  readonly counts: { readonly added: number; readonly removed: number; readonly changed: number; readonly replaced: number; readonly unknown: number };
   readonly changes: readonly GraphHistoryChanges[];
   readonly changesCut: boolean;
   /** The bounds that cut the neighbourhood at each time. */
@@ -48,9 +53,23 @@ const edgesOf = (side: GraphHistoryNeighbourhood, keys: readonly string[]): Keye
     return source === undefined || target === undefined ? [] : [{ id: idOfEdge(edge, source, target), source, target, edge }];
   });
 
+/** The incarnation each node of a read has, by the key of its address: the object that held the name at the time read. Nothing is kept of a node whose read names none (a plugin that gives none, a resource that only a relationship names). */
+const objectsOf = (side: GraphHistoryNeighbourhood, keys: readonly string[]): ReadonlyMap<string, string> => {
+  const objects = new Map<string, string>();
+  side.nodes.forEach((node, index) => {
+    const incarnation = node.resource.reference.incarnation ?? '';
+    if (incarnation !== '') {
+      objects.set(keys[index] ?? '', incarnation);
+    }
+  });
+  return objects;
+};
+
 export function compareOf(read: CompareRead, ends: { readonly a: string; readonly b: string }): CompareData {
   const keysA = read.a.nodes.map((node) => node.resource.addressKey);
   const keysB = read.b.nodes.map((node) => node.resource.addressKey);
+  const objectsA = objectsOf(read.a, keysA);
+  const objectsB = objectsOf(read.b, keysB);
   // A resource is there at a time when the read of that time holds it, whatever state the read gives it: that state says how it stands now, not then. A resource that a read holds only because a relationship names it (the history holds no state of it
   // then) is not there in that sense, and is not known to be missing either: it is neither added nor removed, but unknown.
   const inA = new Set(keysA);
@@ -113,6 +132,7 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
   const missingA = unobservedSet(read.a.coverage.unobserved);
   const missingB = unobservedSet(read.b.coverage.unobserved);
   const nodes = new Map<string, GraphMark>();
+  const replaced = new Set<string>();
   const unknown = new Set<string>();
   for (const [key, node] of merged) {
     if (referredA.has(key) || referredB.has(key)) {
@@ -124,7 +144,15 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
     const earlier = inA.has(key);
     const later = inB.has(key);
     if (earlier && later) {
-      if (modified.has(key)) {
+      // Two objects held the name: what the earlier one was is not an earlier state of the later one, so the two are not compared, whatever the changes between them say. Only an incarnation each read names can say so.
+      const was = objectsA.get(key);
+      const is = objectsB.get(key);
+      const another = was !== undefined && is !== undefined && was !== is;
+      if (another) {
+        replaced.add(key);
+      }
+
+      if (another || modified.has(key)) {
         nodes.set(key, 'changed');
       }
     } else if (later) {
@@ -155,14 +183,28 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
     b: ends.b,
     read: union,
     marks: { nodes, edges },
+    replaced,
     unknown,
-    counts: { added: count('added'), removed: count('removed'), changed: count('changed'), unknown: unknown.size },
+    // A replaced resource carries the mark of a change and is counted by itself.
+    counts: { added: count('added'), removed: count('removed'), changed: count('changed') - replaced.size, replaced: replaced.size, unknown: unknown.size },
     changes: read.changes,
     changesCut: read.changesCut,
     truncation: { a: read.a.truncation.causes, b: read.b.truncation.causes },
     undated,
     beforeStart: { a: read.a.coverage.beforeHistoryStart, b: read.b.coverage.beforeHistoryStart },
   };
+}
+
+/**
+ * The scene of a comparison with the resources that were replaced called so, in the words of the list and of a screen reader: the canvas draws them with the mark of a change, which is all it has for them. What the scene already says of a node (it was replaced since
+ * the later time too) stays.
+ */
+export function sayReplaced(scene: Scene<GraphHistoryResource>, replaced: ReadonlySet<string>): Scene<GraphHistoryResource> {
+  if (replaced.size === 0) {
+    return scene;
+  }
+
+  return { ...scene, nodes: scene.nodes.map((node) => (replaced.has(node.id) && node.stateLabel === undefined ? { ...node, stateLabel: COMPARE.mark.replaced } : node)) };
 }
 
 /** The stretches of the window in which nothing was observed, from the bands of the axis, cut to the window. Not known (`undefined`) while the bands are not. */

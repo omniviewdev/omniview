@@ -1,5 +1,5 @@
 import type { Cancellable } from '@omniviewdev/runtime/api';
-import type { GraphHistoryEdge, GraphHistoryInfo, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest, GraphHistoryNode } from '@omniviewdev/runtime/models';
+import type { GraphHistoryEdge, GraphHistoryInfo, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest } from '@omniviewdev/runtime/models';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { createFollowerDouble, type FollowerDouble } from '../../../testing/followerDouble';
 import type { KindNames } from './model';
@@ -16,9 +16,6 @@ export const NAMES: KindNames = new Map([
 
 /** An edge as the hub answers it: it reads from `source` to `target`, in the sense its relationship has. */
 export const link = (source: number, target: number, type: string, over: Partial<GraphHistoryEdge> = {}): GraphHistoryEdge => ({ source, target, type, label: '', from: '1700000000000000', to: '', sense: 'forward', origin: 'stored', ...over });
-
-/** A node as the history names it when it knows which object of that name it is: the same resource, with its incarnation. */
-export const incarnate = (target: GraphHistoryNode, incarnation: string): GraphHistoryNode => ({ ...target, resource: { ...target.resource, reference: { ...target.resource.reference, incarnation } } });
 
 export const REFERENCE: ResourceReference = { address: { provider: 'acme', authority: 'saved', type: 'widgets', scope: [], id: 'alpha' } };
 

@@ -104,7 +104,7 @@ type Config struct {
 	Report Reporter
 	// Clock is the time the registry of watches reads and waits on, and the system's when it is left out.
 	Clock Clock
-	// Nudge tells the window of an owner (the principal's [invocation.Principal.Owner]) that a watch of its has something to read (see [Nudge]). It is called by a goroutine that the
+	// Nudge tells the window of an owner (the principal's [invocation.Principal.Holder], which is its [invocation.Principal.Owner] for a window) that a watch of its has something to read (see [Nudge]). It is called by a goroutine that the
 	// hub starts for each owner that has nudges to tell, one call at a time for an owner and in order, and ends when the owner has none: calls for different owners run at the same
 	// time, so it must be safe for concurrent use. The host tells the nudge to the window of the owner and to no other. A call that waits holds up the nudges of its owner and nothing
 	// else, and the hub does not wait for it when it is closed. A hub with none tells nobody: its watches are read with Next.
@@ -177,6 +177,8 @@ type call struct {
 	located map[graphhistory.Ref]Resource
 	// bound is what the cursors of the read are bound to, set by a read that pages when it opens the cursor it was sent.
 	bound binding
+	// grants is the relay's generation at the start of an agent read. A concurrent grant change must not refresh the cursors it returns.
+	grants uint64
 	// horizons and usage are what the history told of its environments when the call began (see [graphhistory.Info]): an environment that holds nothing yet has a usage and no
 	// horizon, and one that is being cleared has neither. A statement holds its rows to the handles of them, with those of the environments the reach names: a row that holds one fails the call.
 	horizons []graphhistory.Horizon
@@ -240,8 +242,12 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 	if !linksFor(principal.Kind()) {
 		chosen.person, chosen.stubs = false, false
 	}
+	var grants uint64
+	if principal.Kind() == invocation.KindAgent {
+		grants = h.watches.grantGen.Load()
+	}
 	return &call{
-		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, located: nil, bound: binding{},
+		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, located: nil, bound: binding{}, grants: grants,
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
 		horizons: nil, usage: nil, maxRows: 0, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}

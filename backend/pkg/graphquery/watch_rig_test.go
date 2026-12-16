@@ -591,6 +591,9 @@ func (r *registry) invariants() error {
 	if err := r.ownersInvariantLocked(); err != nil {
 		return err
 	}
+	if err := r.agentsInvariantLocked(); err != nil {
+		return err
+	}
 	if err := r.entriesInvariantLocked(); err != nil {
 		return err
 	}
@@ -647,6 +650,21 @@ func (r *registry) ownersInvariantLocked() error {
 	}
 	if counted != len(r.tokens) {
 		return fmt.Errorf("%d watches listed by owners but %d tokens", counted, len(r.tokens))
+	}
+	return nil
+}
+
+// agentsInvariantLocked checks the records of the sessions of agents: a session has one while it holds watches or reservations (an owner record) or a wait, and has none when it holds nothing.
+func (r *registry) agentsInvariantLocked() error {
+	for holder, session := range r.agents {
+		if r.owners[holder] == nil && session.waits == 0 {
+			return fmt.Errorf("session %s has a record and holds nothing", holder)
+		}
+	}
+	for owner, held := range r.owners {
+		if len(held.watches) > 0 && held.watches[0].principal.Kind() == invocation.KindAgent && r.agents[owner] == nil {
+			return fmt.Errorf("session %s holds watches and has no record", owner)
+		}
 	}
 	return nil
 }

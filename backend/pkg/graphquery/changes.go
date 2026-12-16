@@ -16,7 +16,8 @@ import (
 // Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a page at a time. The neighbours are those of
 // the resource as it was at the start of the window and as it was at its end: a resource linked to it only inside the window may be missing. As for a
 // neighbourhood, a resource that the connection does not observe, and a relationship that reaches one, is not among them. The cursor of a page is the hub's, sealed for
-// caller and the request it continues.
+// caller and the request it continues. The first page holds the root to the incarnation its reference names: when the history recorded another at the address as of the end of the window, the
+// read is answered as a history of a resource that was never recorded is (see [staleIncarnation]).
 //
 // A request that follows links (its mode is not off, and the host has rules that join keys) is answered with the links that keys make as it is with the edges that resources declare: a link
 // opens and closes in the window as an edge does, and says what made it (the kind of the key, the rule, its strength, and the kind of the second key of a pair, never a value). The history joins
@@ -119,7 +120,7 @@ func (c *call) changePage(ctx context.Context, query graphhistory.ChangesQuery, 
 }
 
 func (c *call) readChanges(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
-	page, err := c.hub.reader.Changes(ctx, query)
+	page, err := c.hub.rootChanges(ctx, query, c.target.Reference)
 	if err != nil {
 		return graphhistory.ChangesResult{}, c.changeError(ctx, err)
 	}

@@ -143,8 +143,8 @@ const (
 	// maxEndedPending is how many watches that were let go of are held until the registry has told their pages, which it does at once: a caller that would let go of more than
 	// this waits for the registry to tell them, and is refused for room until it has.
 	maxEndedPending = 2 * MaxWatchesHost
-	// maxPositionBytes is the longest position a cursor of a watch holds: the signature of its reach, two instants, the cursors of the two feeds of the seam, and what separates them.
-	maxPositionBytes = maxReachChars + 2*maxInstantChars + 2*graphhistory.MaxCursorBytes + positionFraming
+	// maxPositionBytes is the longest position a cursor of a watch holds: the signature of its reach, the grant generation, two instants, two feed cursors and their framing.
+	maxPositionBytes = 2*maxReachChars + 2*maxInstantChars + 2*graphhistory.MaxCursorBytes + positionFraming
 	// maxInstantChars is the most characters of an instant, maxReachChars those of the signature of a reach (a 64-bit number) with the colon that ends it, and positionFraming what a
 	// position writes besides its parts.
 	maxInstantChars = 19

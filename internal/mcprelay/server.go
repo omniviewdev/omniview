@@ -212,6 +212,7 @@ func New(o Options) *Relay {
 	r.authority.SetAudit(func(event AuditEvent) {
 		r.log.Infow(context.Background(), "MCP invocation audit", "event", event)
 	})
+	r.authority.OnSessionEnd(r.sessionEnded)
 	//nolint:exhaustruct // Unset SDK options intentionally use their defaults.
 	serverOptions := &mcp.ServerOptions{
 		Instructions:       instructions,

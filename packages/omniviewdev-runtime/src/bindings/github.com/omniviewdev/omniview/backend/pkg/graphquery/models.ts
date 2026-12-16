@@ -1258,6 +1258,11 @@ export enum EndCause {
      * EndRetired means the window that held the watch was retired.
      */
     EndRetired = "retired",
+
+    /**
+     * EndReplaced means another incarnation now holds the address of the watch's root.
+     */
+    EndReplaced = "replaced",
 };
 
 /**

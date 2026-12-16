@@ -219,7 +219,7 @@ func TestWatchAWatchThatContinuesACursorIsToldOfAReachThatChangedWhileItWasGoneA
 
 func TestWatchAPositionHoldsTheReachItWasMadeUnderAndNothingElseIsAcceptedAsOne(t *testing.T) {
 	position := watchPosition{
-		reach: math.MaxUint64, after: "1700000000000000", end: "1700000000000009",
+		reach: math.MaxUint64, grants: math.MaxUint64, after: "1700000000000000", end: "1700000000000009",
 		nodes: feedPosition{state: feedMore, cursor: "seam:1"}, runs: feedPosition{state: feedDone, cursor: ""},
 	}
 	parsed, ok := parsePosition(position.text())
@@ -239,7 +239,7 @@ func TestWatchAPositionHoldsTheReachItWasMadeUnderAndNothingElseIsAcceptedAsOne(
 	}
 
 	longest := watchPosition{
-		reach: math.MaxUint64, after: graphhistory.Instant(strings.Repeat("9", maxInstantChars)), end: graphhistory.Instant(strings.Repeat("9", maxInstantChars)),
+		reach: math.MaxUint64, grants: math.MaxUint64, after: graphhistory.Instant(strings.Repeat("9", maxInstantChars)), end: graphhistory.Instant(strings.Repeat("9", maxInstantChars)),
 		nodes: feedPosition{state: feedMore, cursor: strings.Repeat("a", graphhistory.MaxCursorBytes)}, runs: feedPosition{state: feedMore, cursor: strings.Repeat("b", graphhistory.MaxCursorBytes)},
 	}
 	assert.LessOrEqual(t, len(longest.text()), maxPositionBytes, "the longest position that a window can be given fits the bound of its cursor")
@@ -681,6 +681,8 @@ type stateAdmissionGate struct {
 	entered chan struct{}
 	release chan struct{}
 }
+
+func (*stateAdmissionGate) SessionCurrent(session string) bool { return session != "" }
 
 func (g *stateAdmissionGate) Reads(string, string, string) bool {
 	g.entered <- struct{}{}

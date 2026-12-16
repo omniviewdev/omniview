@@ -15,7 +15,7 @@ import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createFollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
-import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
+import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, incarnate, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page over a host whose every answer the test gives: what each pane draws for each state of the history, and what pressing a control does to the model and to the tab's route. The canvas, the axis and the rest are the kit's parts.
@@ -1456,6 +1456,29 @@ describe('the Graph page: the comparison of two times', () => {
     expect(pane.getByText('Earlier time')).toBeDefined();
     expect(pane.getByText('Later time')).toBeDefined();
     expect(pane.getByText('restarts')).toBeDefined();
+  });
+
+  it('says a resource whose name holds another object now is replaced, by a mark and a count, and compares none of its versions', async () => {
+    const then = neighbourhood([incarnate(node('widgets', 'w1', 0, 'historical', CHECKOUT), 'old'), node('sprockets', 's1', 1)], [edge(0, 1)]);
+    const now = neighbourhood([incarnate(node('widgets', 'w1', 0, 'live', CHECKOUT), 'new'), node('sprockets', 's2', 1)], [edge(0, 1)]);
+    const made = await comparing({ then, now });
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('option', { name: /w1/u }));
+    });
+
+    const pane = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(pane.getByRole('img', { name: 'Replaced' })).toHaveAccessibleDescription('Replaced: its name holds another object now.');
+    expect(pane.queryByText('Earlier time')).toBeNull();
+    expect(pane.queryByText('No change')).toBeNull();
+    expect(made.history.calls.history).toHaveLength(0);
+    expect(screen.getByText('1 replaced')).toBeDefined();
+    expect(screen.queryByText('1 changed')).toBeNull();
+
+    // The canvas has no mark of its own for it: it draws the mark of a change, and the list that is its text alternative says it is replaced.
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('radio', { name: 'List' }));
+    });
+    expect(within(screen.getByRole('table')).getByText('Replaced · Changed')).toBeDefined();
   });
 
   it('turns the comparison off with the same switch, which keeps the later time', async () => {

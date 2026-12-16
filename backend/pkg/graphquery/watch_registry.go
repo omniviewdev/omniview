@@ -25,6 +25,11 @@ import (
 // that follow the same thing share: the same changes, reach key and projection of action runs. Windows share only within
 // one owner, since the admitting boundary can distinguish owners. Each entry holds the reach used by the wake index.
 //
+// WHO HOLDS IT. The owner of a watch is the holder of the principal that took it (see [invocation.Principal.Holder]): the owner for every kind but an agent, whose every call is a principal of
+// its own and whose holder is its session. A token taken in one call of an agent is read, and let go of, in another call of its session and in no other caller's; the places of a session (its
+// watches, its reservations and the state admissions it has under way) are counted together; and the nudges and the retirement of an owner (see [Upkeep.RetireOwner]) are the session's. What a
+// session keeps besides its watches is [agentWatches].
+//
 // WHAT WAKES IT. Five inputs of the [Upkeep], each called from a goroutine of the sink or of a source of the ingest, or under the locks of the ingest: Committed (the sink's notice of
 // populations), ReachChanged (what a connection observes changed), Maintained (what a read returns changed, with no write), StateChanged (what the host says of the history of a connection
 // changed) and LinksChanged (what the host's live key index holds of a connection changed). Each is non-blocking, takes only the registry's lock, reads nothing of any caller and
@@ -83,7 +88,7 @@ type stateTarget struct {
 	many      map[access.Key]StateDigest
 }
 
-// watch is one interest of one principal.
+// watch is one interest of one principal. Its owner is the holder of the principal (see [invocation.Principal.Holder]), which is the principal's own owner for every kind but an agent.
 type watch struct {
 	token     string
 	principal invocation.Principal
@@ -151,6 +156,8 @@ type entry struct {
 	// marked says that the entry is on the registry's list of what was marked, dirty that it is on the list of what must have its reach computed again, and computing that a
 	// worker computes it now: an entry that is made dirty meanwhile waits for that computation and is computed once more, whatever number of times the host said that it changed.
 	marked, dirty, computing bool
+	// committed distinguishes a commit coalesced with a reset from maintenance alone, which cannot replace a root.
+	committed bool
 	// Marks from the old index are provisional. Retain their origin until we know which ones still apply.
 	deferred map[graphhistory.Population]resets
 	// Link marks keep their origin until publication, including across reach changes. They never delay a data mark.
@@ -194,7 +201,7 @@ type connIndex struct {
 	state   []*watch
 }
 
-// ownerWatches counts reservations as well as live watches. A retirement during admission remains pinned
+// ownerWatches counts reservations as well as live watches of one owner: the holder of the principals that took them. A retirement during admission remains pinned
 // here until the last reservation returns, independently of the bounded list of recent retirements.
 type ownerWatches struct {
 	watches        []*watch
@@ -203,11 +210,12 @@ type ownerWatches struct {
 	retired        bool
 }
 
-// An agent gets a new owner on each call. Keep token ownership and nudge delivery per owner,
-// but charge reservations, watches and outstanding waits to the session that issued those owners.
+// An agent is a new principal, with a new owner, on each call, and its holder is its session: its watches, reservations and state admissions are the session's, counted in its [ownerWatches]. What
+// the registry keeps of a session besides them is here. waits counts the follows of the session that wait, which a watch can outlive until its call of Next observes the wake and returns, and
+// ended fences reservations in flight when the session ended. The record is held while the session has an owner record or a wait.
 type agentWatches struct {
-	held, stateAdmitting, waits int
-	generation                  uint64
+	waits int
+	ended bool
 }
 
 // registry is the registry of watches of a hub.
@@ -281,6 +289,8 @@ type registry struct {
 	// reachGen counts the times the host said that what a connection observes changed, whether or not a watch was held then. A call that takes a watch reads it before it computes the
 	// reach, and the registry compares it when it holds the watch.
 	reachGen atomic.Uint64
+	// grantGen fences all agent cursors and reservations on a change of the relay's graph grants, including when no watch is held.
+	grantGen atomic.Uint64
 
 	// What waits to be told to a window: the nudges of each owner (an outbox counts how many of its nudges are the end of a watch, so that an owner that does not hear is refused room
 	// for what it lets go of, and no other owner is). senders counts the goroutines that tell them. Nothing waits for these goroutines but a test: a registry that is closed does not.
@@ -306,7 +316,8 @@ func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge), state StateRe
 		agents: make(map[string]*agentWatches), stopAgents: nil, retired: nil, entries: make(map[string]*entry), seq: 0,
 		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil, linking: nil,
 		linkers: atomic.Int64{}, joining: nil,
-		marked: nil, linkPending: nil, dirty: nil, pending: nil, stateMarks: nil, reaching: 0, reached: nil, reachGen: atomic.Uint64{}, outboxes: make(map[string]*outbox), senders: sync.WaitGroup{},
+		marked: nil, linkPending: nil, dirty: nil, pending: nil, stateMarks: nil, reaching: 0, reached: nil, reachGen: atomic.Uint64{}, grantGen: atomic.Uint64{},
+		outboxes: make(map[string]*outbox), senders: sync.WaitGroup{},
 		timer: nil, armed: false, armedAt: time.Time{},
 	}
 }
@@ -355,6 +366,9 @@ func (u *Upkeep) ReachChanged(plugin, connection string) {
 // AgentReachChanged retires a closed session's watches without notifying it. A change to the relay
 // settings names no session: the registry rechecks the connection rules for every agent.
 func (u *Upkeep) AgentReachChanged(session string) {
+	if session == "" {
+		u.registry.grantGen.Add(1)
+	}
 	if u.registry.listening.Load() != 0 {
 		u.registry.reachChanged(nil, session)
 	}
@@ -556,7 +570,8 @@ func (d StateDigest) changed(next StateDigest) flags {
 	return StateFlags{Recording: d.Recording != next.Recording, Record: d.Record != next.Record}.bits()
 }
 
-// RetireOwner lets go of every watch of an owner whose scope was retired, and keeps it from taking another.
+// RetireOwner lets go of every watch of an owner whose scope was retired, and keeps it from taking another. An owner is a holder (see [invocation.Principal.Holder]): the owner of a window, and the
+// session of an agent, whose watches are let go of whichever of its calls took them.
 func (u *Upkeep) RetireOwner(owner string) { u.registry.retireOwner(owner) }
 
 // Close ends the registry: its watches are let go of, its pump ends and nothing is told afterwards. A hub that is closed takes no watch. It does not wait for a nudge that is being told
@@ -645,6 +660,7 @@ func (r *registry) noticeLocked(e *entry, population graphhistory.Population, re
 // markLocked marks an entry to be produced, and puts the reset on its watches. It says whether the entry was not marked before: the pump is woken for it, and never for an entry that
 // is marked already, which waits for its interval or for the pump.
 func (r *registry) markLocked(e *entry, reset resets) bool {
+	e.committed = (e.marked && e.committed) || reset == 0 || reset&ResetOverflow.bit() != 0
 	if reset != 0 {
 		for _, w := range e.watches {
 			w.resets |= reset
@@ -792,9 +808,6 @@ func (r *registry) agentChangedLocked(ended string) bool {
 		r.endSessionLocked(ended)
 		return false
 	}
-	for _, session := range r.agents {
-		session.generation++
-	}
 	for _, w := range r.tokens {
 		if w.state != nil && w.principal.Kind() == invocation.KindAgent {
 			r.refreshAgentStateLocked(w)
@@ -814,10 +827,12 @@ func (r *registry) endSessionLocked(ended string) {
 	if session == nil {
 		return
 	}
-	session.generation++
-	for _, w := range r.tokens {
-		if w.principal.Kind() == invocation.KindAgent && w.principal.Holder() == ended {
-			r.endLocked(w, "")
+	session.ended = true
+	if held := r.owners[ended]; held != nil {
+		for _, w := range slices.Clone(held.watches) {
+			if w.principal.Kind() == invocation.KindAgent {
+				r.endLocked(w, "")
+			}
 		}
 	}
 }
@@ -844,9 +859,7 @@ func (r *registry) refreshAgentEntryLocked(e *entry) bool {
 		}
 	}
 	if allowed == 0 || (len(e.targets) > 0 && allowed != len(connections)) {
-		for len(e.watches) > 0 {
-			r.endLocked(e.watches[len(e.watches)-1], "")
-		}
+		r.endEntryLocked(e, "")
 		return false
 	}
 	if len(e.targets) > 0 {
@@ -1093,30 +1106,20 @@ func (r *registry) reserve(n *newWatchFor) error {
 }
 
 func (r *registry) reserveLocked(n *newWatchFor) error {
-	owner, kind := n.principal.Owner(), n.principal.Kind()
+	owner, kind := n.principal.Holder(), n.principal.Kind()
 	if err := r.admissionErrorLocked(owner); err != nil {
 		return err
+	}
+	if kind == invocation.KindAgent && !r.agentCurrentLocked(owner) {
+		return historyForbidden()
 	}
 	held := r.owners[owner]
 	if n.request.Changes == nil && (r.stateAdmitting >= MaxStateAdmissions || (held != nil && held.stateAdmitting >= MaxStateAdmissionsOwner)) {
 		return watchLimit()
 	}
-	if kind == invocation.KindAgent {
-		holder := n.principal.Holder()
-		session := r.agents[holder]
-		if r.held[kind] >= WatchBudget(kind) || (session != nil && (session.held >= WatchLimit(kind) ||
-			(n.request.Changes == nil && session.stateAdmitting >= MaxStateAdmissionsOwner))) {
-			return watchLimit()
-		}
-		if session == nil {
-			session = new(agentWatches)
-			r.agents[holder] = session
-		}
-		n.agentGen = session.generation
-		session.held++
-		if n.request.Changes == nil {
-			session.stateAdmitting++
-		}
+	if kind == invocation.KindAgent && (r.held[kind] >= WatchBudget(kind) || r.ownedLocked(owner) >= WatchLimit(kind)) {
+		// A session that holds as many watches as it may lets go of none of them for another: no page load of an agent replaces another's.
+		return watchLimit()
 	}
 	n.swap = r.ownedLocked(owner) >= WatchLimit(kind) || r.held[kind] >= WatchBudget(kind)
 	if n.swap {
@@ -1134,12 +1137,31 @@ func (r *registry) reserveLocked(n *newWatchFor) error {
 		held = &ownerWatches{watches: nil, admitting: 0, stateAdmitting: 0, retired: false}
 		r.owners[owner] = held
 	}
+	if kind == invocation.KindAgent {
+		if r.agents[owner] == nil {
+			r.agents[owner] = new(agentWatches)
+		}
+		n.agentGen = r.grantGen.Load()
+	}
 	if n.request.Changes == nil {
 		r.stateAdmitting++
 		held.stateAdmitting++
 	}
 	held.admitting++
 	return nil
+}
+
+// agentCurrentLocked also covers the interval before the relay's notification arrives, including state watches that name no connection.
+func (r *registry) agentCurrentLocked(session string) bool {
+	if r.hub.policy.AgentCurrent(session) {
+		return true
+	}
+	r.endSessionLocked(session)
+	return false
+}
+
+func (r *registry) currentLocked(w *watch) bool {
+	return w.live && (w.principal.Kind() != invocation.KindAgent || r.agentCurrentLocked(w.owner))
 }
 
 func (r *registry) admissionErrorLocked(owner string) error {
@@ -1154,17 +1176,11 @@ func (r *registry) admissionErrorLocked(owner string) error {
 
 // finishAdmission exchanges a reservation for a live watch, or gives it back on every refusal.
 func (r *registry) finishAdmission(n *newWatchFor, err error) (*watch, error) {
-	owner := n.principal.Owner()
+	owner := n.principal.Holder()
 	r.mu.Lock()
 	held := r.owners[owner]
-	if n.principal.Kind() == invocation.KindAgent {
-		session := r.agents[n.principal.Holder()]
-		if n.request.Changes == nil {
-			session.stateAdmitting--
-		}
-		if session.generation != n.agentGen {
-			err = historyForbidden()
-		}
+	if n.principal.Kind() == invocation.KindAgent && (r.agents[owner].ended || r.grantGen.Load() != n.agentGen || !r.agentCurrentLocked(owner)) {
+		err = historyForbidden()
 	}
 	if err == nil {
 		err = r.admissionErrorLocked(owner)
@@ -1183,12 +1199,12 @@ func (r *registry) finishAdmission(n *newWatchFor, err error) (*watch, error) {
 		held.stateAdmitting--
 	}
 	if err != nil {
-		if !n.swap {
-			r.releasePlaceLocked(n.principal)
-		}
 		r.listening.Add(-1)
 		if len(held.watches) == 0 && held.admitting == 0 {
 			delete(r.owners, owner)
+		}
+		if !n.swap {
+			r.releasePlaceLocked(n.principal)
 		}
 		r.mu.Unlock()
 		return nil, err
@@ -1209,7 +1225,7 @@ func (r *registry) finishAdmission(n *newWatchFor, err error) (*watch, error) {
 func (r *registry) started(w *watch, start graphhistory.Instant) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if w.principal.Kind() == invocation.KindAgent && (!w.live || w.narrowed != 0) {
+	if w.principal.Kind() == invocation.KindAgent && (!r.currentLocked(w) || w.narrowed != 0) {
 		r.endLocked(w, "")
 		return false
 	}
@@ -1229,7 +1245,7 @@ func (r *registry) abandon(w *watch) {
 }
 
 func (r *registry) takeLocked(n *newWatchFor, held *ownerWatches) (*watch, bool) {
-	owner, request := n.principal.Owner(), n.request
+	owner, request := n.principal.Holder(), n.request
 	r.seq++
 	w := &watch{
 		token: uuid.NewString(), principal: n.principal, owner: owner, load: request.Load, notify: request.Notify, detail: n.detail, entry: nil, state: n.state, start: n.start, base: n.base,
@@ -1271,7 +1287,7 @@ func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
 			key: key, changes: changes, targets: changes.targets(), admission: n.admission,
 			linking: linksFor(n.principal.Kind()) && (changes.Root == nil || changes.Root.Links),
 			live:    true, principal: n.principal, watches: nil, reach: n.reach, signature: r.signatureOf(n.reach.Allow()),
-			root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, rooted: false, marked: false, dirty: false, computing: false, last: time.Time{},
+			root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, rooted: false, marked: false, dirty: false, computing: false, committed: false, last: time.Time{},
 			deferred: nil, linkMarks: nil, lastLinks: time.Time{}, generation: 0, resolved: 0, applied: 0, retryAt: time.Time{}, backoff: 0, peeked: n.start, peekedAt: 0, failing: false,
 		}
 		e.root, e.rooted = e.resolveRoot(&n.reach)
@@ -1380,7 +1396,7 @@ func (r *registry) ownedLocked(owner string) int {
 // roomLocked checks where a watch can fit without ending anything. Check again at admission:
 // while the reach was computed a load might have left or been heard from.
 func (r *registry) roomLocked(n *newWatchFor, held *ownerWatches) (string, EndCause, error) {
-	owner, kind := n.principal.Owner(), n.principal.Kind()
+	owner, kind := n.principal.Holder(), n.principal.Kind()
 	request := n.request
 	if replaces := request.Replaces; replaces != "" && replaces != request.Load &&
 		slices.ContainsFunc(held.watches, func(w *watch) bool { return w.load == replaces }) {
@@ -1468,6 +1484,12 @@ func (r *registry) releaseLoadLocked(owner, load string, cause EndCause) {
 	}
 }
 
+func (r *registry) endEntryLocked(e *entry, cause EndCause) {
+	for len(e.watches) > 0 {
+		r.endLocked(e.watches[len(e.watches)-1], cause)
+	}
+}
+
 // endLocked lets go of a watch, once, and tells its page that it did when a cause is given and the watch is told of things.
 func (r *registry) endLocked(w *watch, cause EndCause) {
 	if !w.live {
@@ -1475,7 +1497,7 @@ func (r *registry) endLocked(w *watch, cause EndCause) {
 	}
 	r.removeLocked(w)
 	if cause != "" && w.notify && r.endedWaitingLocked(w.owner) < maxEndedPending {
-		r.tellLocked(w.owner, Nudge{Token: w.token, Data: false, Recording: false, Record: false, Ended: cause}, nil)
+		r.tellLocked(w, Nudge{Token: w.token, Data: false, Recording: false, Record: false, Ended: cause}, nil)
 	}
 }
 
@@ -1510,16 +1532,14 @@ func (r *registry) removeLocked(w *watch) {
 func (r *registry) releasePlaceLocked(principal invocation.Principal) {
 	r.held[principal.Kind()]--
 	if principal.Kind() == invocation.KindAgent {
-		holder := principal.Holder()
-		session := r.agents[holder]
-		session.held--
-		r.releaseAgentLocked(holder, session)
+		r.releaseAgentLocked(principal.Holder())
 	}
 }
 
-// A waiter can outlive its watch until Next observes the wake and returns.
-func (r *registry) releaseAgentLocked(holder string, session *agentWatches) {
-	if session.held == 0 && session.waits == 0 {
+// releaseAgentLocked forgets what the registry keeps of a session once it holds nothing: no watch, no reservation and no wait. A waiter can outlive its watch until Next observes the wake and
+// returns, so the wait holds the record that its call gives back.
+func (r *registry) releaseAgentLocked(holder string) {
+	if session := r.agents[holder]; session != nil && session.waits == 0 && r.owners[holder] == nil {
 		delete(r.agents, holder)
 	}
 }
@@ -1595,12 +1615,18 @@ func (r *registry) queueLocked(w *watch) {
 	}
 }
 
-// find returns the watch a principal holds under a token. A token that names none, and one that another principal holds, are the same: nothing is said of who holds what.
+// heldBy says that a principal is a holder of the watch: it has the holder of the principal that took the watch, and its kind. For every kind but an agent that is the principal that took the
+// watch; for an agent it is any call of the session that took it, and no call of another session.
+func (w *watch) heldBy(principal invocation.Principal) bool {
+	return w.owner == principal.Holder() && w.principal.Kind() == principal.Kind()
+}
+
+// find returns the watch a principal holds under a token. A token that names none, and one that another holder has, are the same: nothing is said of who holds what.
 func (r *registry) find(principal invocation.Principal, token string) (*watch, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	w := r.tokens[token]
-	if w == nil || w.principal != principal {
+	if w == nil || !w.heldBy(principal) {
 		return nil, unknownWatch()
 	}
 	return w, nil
@@ -1610,7 +1636,7 @@ func unknownWatch() error { return resourcev2.NewError("NOT_FOUND", "No such gra
 
 func watchLimit() error { return resourcev2.NewError("RESOURCE_LIMIT", "Graph watch limit reached.") }
 
-// Unwatch lets go of a watch. A token that names none, or that another caller holds, is no error and has no effect.
+// Unwatch lets go of a watch. A token that names none, or that another holder has, is no error and has no effect: a call of the session that took the watch lets go of it, as it reads it.
 func (h *Hub) Unwatch(ctx context.Context, principal invocation.Principal, token string) error {
 	if err := owned(ctx, principal); err != nil {
 		return err
@@ -1618,7 +1644,7 @@ func (h *Hub) Unwatch(ctx context.Context, principal invocation.Principal, token
 	r := h.watches
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if w := r.tokens[token]; w != nil && w.principal == principal {
+	if w := r.tokens[token]; w != nil && w.heldBy(principal) {
 		r.endLocked(w, "")
 		r.seq++
 		r.heardFromLocked(w.owner, w.load)
@@ -1638,7 +1664,11 @@ func (r *registry) retireOwner(owner string) {
 	if held := r.owners[owner]; held != nil {
 		held.retired = true
 		for _, w := range slices.Clone(held.watches) {
-			r.endLocked(w, EndRetired)
+			cause := EndRetired
+			if w.principal.Kind() == invocation.KindAgent {
+				cause = ""
+			}
+			r.endLocked(w, cause)
 		}
 	}
 }

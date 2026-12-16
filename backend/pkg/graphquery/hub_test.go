@@ -570,12 +570,14 @@ func (r clearingReader) ActionRuns(ctx context.Context, query graphhistory.Actio
 func TestPagingAskedForTheNextPageCostsOneReadWhateverThePosition(t *testing.T) {
 	f := newFixture(t, false)
 	cursor, pages := "", 0
+	// The first page holds the root to the incarnation its reference names, with one read of its own (see [Hub.checkRoot]). The pages that follow continue the answer it began and cost no such read.
+	const checks = 1
 	var reads, reaches int
 	for {
 		changes, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: f.pod("web-0"), Limit: 1, Cursor: cursor})
 		require.NoError(t, err)
 		pages++
-		assert.Equal(t, pages, f.reader.readCount(), "one read of the history for each page, however far along it is")
+		assert.Equal(t, pages+checks, f.reader.readCount(), "one read of the history for each page, however far along it is")
 		assert.Equal(t, pages, f.reaches, "one computation of the reach for each page")
 		reads, reaches = f.reader.readCount(), f.reaches
 		if changes.Next == "" {
@@ -585,7 +587,7 @@ func TestPagingAskedForTheNextPageCostsOneReadWhateverThePosition(t *testing.T) 
 		require.Less(t, pages, 50)
 	}
 	assert.Greater(t, pages, 2)
-	assert.Equal(t, reads, reaches)
+	assert.Equal(t, reads-checks, reaches)
 }
 
 func TestWordsOfAFailureCarryNoTextOfTheHistory(t *testing.T) {

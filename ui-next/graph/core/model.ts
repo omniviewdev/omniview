@@ -29,7 +29,7 @@ import type { Json, Params } from '../../shell/core/tabs/types';
 import { GRAPH_KIT } from '../kit';
 import { MAX_DEPTH, paramsOf, requestOf, sameRequest, subjectKey, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
 import { relationshipWord, SCENE_WORDS, STATEMENT, VERSION_WORDS } from '../words';
-import { changeRowsOf, compareOf, gapsIn, type ChangeRows, type CompareData, type CompareRead } from './compare';
+import { changeRowsOf, compareOf, gapsIn, sayReplaced, type ChangeRows, type CompareData, type CompareRead } from './compare';
 import { normalised } from './diagnostic';
 import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
 import { readCarriers, CARRIERS_STATEMENT, type Carrier } from './carriers';
@@ -723,7 +723,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const drawn = sceneOf(read, { hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName: namesOf(kindNames), words: SCENE_WORDS, marks });
-    const value = kept === undefined ? drawn : withGhost(drawn, kept, SCENE_WORDS);
+    const said = compareView.kind === 'ready' ? sayReplaced(drawn, compareView.data.replaced) : drawn;
+    const value = kept === undefined ? said : withGhost(said, kept, SCENE_WORDS);
     scene = { read, marks, ghost: kept, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, value };
     return value;
   };
@@ -1343,9 +1344,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     });
   };
 
-  /** The versions at the two times of a resource that the comparison marks as changed and that is selected, for the comparison of them. */
+  /** The versions at the two times of a resource that the comparison marks as changed and that is selected, for the comparison of them. A resource that was replaced is not read: its two versions are of two objects, and the page compares none. */
   const syncCompareDetail = (access: Access): void => {
-    const picked = selection?.kind === 'node' && compareView.kind === 'ready' && compareView.data.marks.nodes.get(selection.id) === 'changed' ? sceneNow()?.byId.get(selection.id) : undefined;
+    const picked = selection?.kind === 'node' && compareView.kind === 'ready' && compareView.data.marks.nodes.get(selection.id) === 'changed' && !compareView.data.replaced.has(selection.id) ? sceneNow()?.byId.get(selection.id) : undefined;
     if (picked === undefined || request.compare === undefined || access.kind !== 'ready') {
       compareDetailLane.stop();
       compareDetail = { kind: 'idle' };
@@ -1367,7 +1368,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       compareDetail = { kind: 'loading' };
     }
 
-    const target = { pluginID: request.plugin, route: { connection: request.connection }, reference: picked.resource.reference };
+    // The comparison joins by address. The selected node comes from the union and its incarnation need not stand at both instants.
+    const target = { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: picked.resource.reference.address } };
     // A read of the versions up to an instant ends just after it, as the inspector's does.
     const upTo = (instant: string): string => instantOf((parseInstant(instant) ?? 0n) + 1n);
     compareDetailLane.start(key, { at: { target, limit: 1, to: upTo(from) }, newest: to === 'live' ? { target, limit: 1 } : { target, limit: 1, to: upTo(to) } }, (outcome) => {
@@ -1555,7 +1557,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       details = { kind: 'loading' };
     }
 
-    detailsLane.start(key, { at: { target, ...(point === undefined ? {} : { to: instantOf(point + 1n) }), limit: 1 }, newest: picked.state === 'live' ? undefined : { target, limit: 1 } }, (outcome) => {
+    // Only the read at the selected instant is about that object. A different object can hold the address now.
+    const newest = picked.state === 'live' ? undefined : { target: { ...target, reference: { address: target.reference.address } }, limit: 1 };
+    detailsLane.start(key, { at: { target, ...(point === undefined ? {} : { to: instantOf(point + 1n) }), limit: 1 }, newest }, (outcome) => {
       if (!outcome.ok && !shown && closedForNow(kindStateOf(access, picked.resource.reference.address))) {
         return;
       }
@@ -1693,7 +1697,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     gone = { kind: 'loading' };
-    goneLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: centre.resource.reference }, limit: 1 }, (outcome) => {
+    goneLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: centre.resource.reference.address } }, limit: 1 }, (outcome) => {
       if (!outcome.ok && closedForNow(kindStateOf(access, centre.resource.reference.address))) {
         return;
       }

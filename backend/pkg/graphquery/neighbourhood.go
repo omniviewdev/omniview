@@ -14,7 +14,8 @@ import (
 // Neighbourhood returns the resources around one resource as of an instant, or now, and the edges between them. The first node is the resource itself. Every
 // resource of the answer is admitted again for the caller before it is returned. A resource of a type, or of a scope, that the connection does not observe is not
 // returned, and nor is a relationship that reaches one: a view draws no line to a resource it cannot be shown. A resource of a type that the connection does not
-// observe is answered as a resource of a type that was never recorded.
+// observe is answered as a resource of a type that was never recorded, and so is one whose reference names an incarnation that is not the one recorded at its address at the instant (see
+// [staleIncarnation]).
 //
 // A connection that the history holds nothing of (recording is off for it, nothing of it was recorded, or this build has no history) is walked live, as the connection shows it
 // now, when the host has a way to: every edge of such an answer says so (see [OriginLive]). Without one, and for an instant, it is answered as every other read of such a
@@ -63,6 +64,11 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	}
 	if len(out.Nodes) > 0 && out.Nodes[0].Ref != root {
 		return Neighbourhood{}, resourcev2.NewError("INTERNAL", "Graph history did not answer with the resource first.")
+	}
+	if len(out.Nodes) > 0 {
+		if err = c.checkIncarnation(ctx, request.Target.Reference, out.Nodes[0].Incarnation); err != nil {
+			return Neighbourhood{}, err
+		}
 	}
 	answer, join, err := c.neighbourhoodOf(ctx, &request, out)
 	if err != nil {

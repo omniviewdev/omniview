@@ -1340,6 +1340,8 @@ type revokingAgent struct {
 	revoke func()
 }
 
+func (*revokingAgent) SessionCurrent(session string) bool { return session != "" }
+
 func (a *revokingAgent) Reads(_, _, _ string) bool {
 	revoke := a.revoke
 	if revoke == nil {

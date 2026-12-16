@@ -40,6 +40,24 @@ type PluginGated interface {
 	SetPluginGate(allowed func(pluginID string) bool)
 }
 
+// SessionEnder is a family that keeps something for the session of an agent from one of its calls to the next: a cursor, a follow, a wait. The relay tells it, once, when a session ends, however it
+// ends: its transport closes, the listener closes it, or the relay's credential is retired or its switch, token or port changes. session is what the principals of the session's calls name as their
+// session ([invocation.Principal.Session]), which is also the holder of what the session keeps in the graph's hub ([invocation.Principal.Holder]). The call comes from a goroutine of its own after the
+// session ended, with none of the relay's locks held, so a family may take its own locks and call the hub in it. A family lets go of what it kept for the session, and of nothing else; a session that
+// made no call of the family's may be told of as well, and is nothing to it.
+type SessionEnder interface {
+	SessionEnded(session string)
+}
+
+// sessionEnded tells each family that keeps something for a session that the session ended.
+func (r *Relay) sessionEnded(session string) {
+	for _, family := range r.hostTools {
+		if ender, ok := family.(SessionEnder); ok {
+			ender.SessionEnded(session)
+		}
+	}
+}
+
 // pluginReachable says whether the user's switch for a plugin lets an agent reach it.
 func (r *Relay) pluginReachable(pluginID string) bool {
 	r.mu.Lock()

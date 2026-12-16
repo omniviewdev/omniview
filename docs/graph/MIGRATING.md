@@ -640,6 +640,38 @@ The access policy now admits an agent. It reads the connections that the relay's
 - **History status.** `Info` with no named connection reports `off` or `notInBuild` even before the first connection is readable. Other history details still require a readable population or an authenticated window of the host. A request naming a forbidden connection is refused before any switch is consulted.
 - **Test support.** `accesstest.NewAgents(session, keys...)` and `Agents.Also(session, keys...)` say which session reads which connections; a session the fake was not made with reads nothing, as an unknown session does for the relay.
 
+## G7 PR 4: the session holds cursors and watches; a stale incarnation is not found
+
+A cursor and a watch of an agent belong to its session, so a call can use what the call before it was given. A reference that names an incarnation of a resource that the history recorded
+another of is not found. No agent tool reads the hub yet. On the Graph page a person can still inspect the earlier object, and a comparison says that the name holds another object now. On an object's page the
+Relationships section disappears when the object is replaced and returns when the page names the new object.
+
+- **A cursor is the session's.** The hub seals a cursor for the holder of the caller (`invocation.Principal.Holder()`: the session for an agent, the owner for every other kind), the read and the request. A cursor that an agent was given in one call opens in the next
+  call of its session. It opens for no other session, no window, no plugin and no host: each gets the one answer to a forged cursor (`INVALID_REQUEST`, "The cursor is not one this call gave."), and the history is asked nothing. A change to the relay's graph grants
+  invalidates agent cursors, including positions used to resume a watch. Restoring a grant does not revive an old cursor. A watch that keeps part of its reach can still tell its holder to read again under the new reach.
+- **A watch is the session's.** The registry owns a watch by the holder. Any call of the session reads it with `Next` and lets it go with `Unwatch`; no other caller does, and one that tries is told what it is told of a token that names no watch. The watches, the reservations,
+  the state admissions and the waits of a session are counted together, whichever call asks (`MaxWatchesGuest` watches, `MaxStateAdmissionsOwner` admissions and `access.SessionWaits` waits for one session). `Upkeep.RetireOwner(session)` lets go of every watch of the session and refuses
+  another. The relay must still hold the session when a watch is taken and when it answers, even for a watch of global state. A session that ends is not notified.
+- **`mcprelay.SessionEnder`.** A host family may implement `SessionEnded(session string)`. The relay calls it once for each session when it ends: the transport closes, the listener closes it, the credential is retired, or the switch, the token or the port of the relay changes.
+  `Authority.OnSessionEnd` is what the relay installs. The call comes from a goroutine of its own, after the session's context ended and with no lock of the relay held. The hub's registry already hears of the same end through `access.AgentChanges`, so a family needs it only for
+  what it keeps itself (a follow, a table of cursors).
+- **A stale incarnation is not found.** The hub holds a read about one resource to the incarnation its reference names. When the history recorded another one at the address (at the instant the read is about), the read is `NOT_FOUND` ("No history was found for this request."),
+  the words of a resource that was never recorded, and nothing of what stands there is named or admitted. A reference that names no incarnation, and a resource of which the history records none, are read by their address as before.
+  - **Which reads.** `History` (the newest version before `to`), `Neighbourhood` (its first node, at its instant), `Changes` (through `to` inclusive, no later than the first page's `settled`) and the root of a `Watch`. A page after the first continues the answer its window
+    began. `ActionRuns` names an exact incarnation by design and is unchanged. A connection that the history holds nothing of is walked live, and the walk holds the root to its incarnation itself (`RESET_REQUIRED`).
+  - **A watch of one object.** When history is unavailable the watch can still be taken. Once history records another incarnation at that address, the watch ends with `replaced` rather than reporting changes to the new object. Read again by address to follow the replacement.
+  - **What it costs.** `History` and `Neighbourhood` read the incarnation from their answers. For a named incarnation, `Changes` checks the newest version of the root with a page of one. A watch checks it at registration when available and for each new changes window.
+  - **Not an oracle.** The check runs after the reach: a resource out of the caller's reach is answered as before whatever incarnation is named, and the history is asked for no data.
+  - **A difference from a root that was never recorded.** A neighbourhood and the changes of such a root have an empty answer, not an error, and a watch of one is taken. A stale root is `NOT_FOUND` in all four: a reader that holds a reference that went stale is told so, and is not told
+    that the resource has no relationships.
+- **For a window.** The inspector asks about the selected object at the selected instant. It asks what is newest by address, as do the two sides of a comparison and the check for a removal. For a reference naming an incarnation, `NOT_FOUND` hides Relationships instead of offering a retry of the old object.
+- **A comparison says when a name holds another object.** A resource that stands at both times, with a different incarnation in each of the two neighbourhood reads, is marked `Replaced` in the comparison and not compared: the canvas draws the mark of a change, its list says
+  `Replaced`, the pane says its name holds another object now, and none of its versions is read, since they are not two versions of one resource. A read that names no incarnation for it never makes it replaced.
+- **Tests.** `TestTheCursorOfAnAgentIsItsSessionsAndNotTheCallsItWasGivenIn`, `TestTheCursorOfAWatchOfAnAgentContinuesInAnotherCallOfItsSessionAndInNoOther`, `TestAWatchOfAnAgentIsHeldByItsSessionAndReadByEveryCallOfIt`, `TestTheWaitOfAFollowEndsWithItsSession`,
+  `TestRetiringASessionLetsGoOfEveryWatchOfItAndRefusesAnother`, `TestAReadThatNamesAnIncarnationThatIsNotTheRecordedOneIsRefusedAsAResourceNeverRecordedIs`,
+  `TestTheIncarnationAReferenceNamesChangesNoAnswerAboutAResourceOutOfReach`, `TestTheAuthorityTellsThatASessionEndedOnceWhateverEndsIt` and `TestAWatchOfOneCallOfARelaySessionIsReadByTheNextCallAndEndsWithTheSession`.
+  `TestPagingAskedForTheNextPageCostsOneReadWhateverThePosition` counts the one read of the check on the first page of the changes.
+
 ## G9 PR 3: the graph helpers are the runtime's
 
 No name a caller used is removed from the runtime. The Graph page's scene, version-row and refresh code moved from `ui-next/graph/core/` into `packages/omniviewdev-runtime/src/graph/`, so that the page and a plugin draw the same graph with the same code and there is one copy
