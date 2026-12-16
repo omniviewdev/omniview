@@ -432,8 +432,9 @@ func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
 		reflected[fqn] = struct{}{}
 	}
 	reads := map[string]auditgate.Decision{
-		"Info": auditgate.Allow, "History": auditgate.Allow, "ActionRuns": auditgate.Allow, "Neighbourhood": auditgate.Allow, "Find": auditgate.Allow,
-		"Changes": auditgate.Allow, "Coverage": auditgate.Allow, "Catalog": auditgate.Allow, "RefreshLinks": auditgate.Deny,
+		"Info": auditgate.Allow, "History": auditgate.Allow, "ActionRuns": auditgate.Allow, "Find": auditgate.Allow,
+		"Neighbourhood": auditgate.Allow, "Path": auditgate.Allow, "Explain": auditgate.Allow,
+		"Changes": auditgate.Allow, "Diff": auditgate.Allow, "Coverage": auditgate.Allow, "Catalog": auditgate.Allow, "RefreshLinks": auditgate.Deny,
 		"Watch": auditgate.Allow, "WatchNext": auditgate.Allow, "Unwatch": auditgate.Allow,
 		"Statement": auditgate.Deny,
 	}
