@@ -810,6 +810,7 @@ type Count = { readonly value: string; readonly label: string };
 export const RESULT_GRAPH = {
   reset: 'Reset',
   group: 'Not drawn',
+  ring: (number: number): string => `Ring ${String(number)}`,
   cut: 'Walk limited',
   select: (row: number): string => `Select row ${String(row)}`,
   count: (shown: number, total: number, name: Count): Count => shown === total ? name : { value: `${String(shown)} of ${name.value}`, label: name.label },

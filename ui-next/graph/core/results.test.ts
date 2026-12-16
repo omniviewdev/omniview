@@ -227,7 +227,7 @@ describe('the mark of a cell whose time is only a bound', () => {
   it('counts the members of a list, a map or a path that have one, and is none when none has', () => {
     expect(markOf({ list: [{ node: 0 }, { node: 1 }, { edge: 0 }] })).toMatchObject({ range: true, count: 2, label: 'Times are ranges' });
     expect(markOf({ map: { a: { node: 0 }, b: { string: 'x' } } })).toMatchObject({ count: 1 });
-    expect(markOf({ path: { nodes: [1, 0], edges: [0] } })).toMatchObject({ count: 1 });
+    expect(markOf({ path: { nodes: [1, 0], edges: [0] } })).toMatchObject({ count: 2 });
     expect(markOf({ list: [{ node: 1 }, { edge: 1 }] })).toBeUndefined();
   });
 

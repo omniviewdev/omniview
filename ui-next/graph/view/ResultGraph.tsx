@@ -1,7 +1,7 @@
 import { Button, GraphCanvas, Stack, StatusSummary, type GraphLegend, type StatusSummaryItem } from '@omniviewdev/kit';
 import type { Envelope } from '@omniviewdev/runtime/api';
 import { useLayoutEffect, useMemo, useState } from 'react';
-import { expansionLane, mergeResult, resultGraph, resultKinds, type ResultGraph } from '../core/resultGraph';
+import { drawnTarget, expansionLane, mergeResult, resultGraph, resultKinds, type ResultGraph } from '../core/resultGraph';
 import type { HistoryPort, Selection } from '../core/types';
 import { BANNER, CANVAS, LANDMARK, RESULT_GRAPH, SCHEMA, STATUS_LINE } from '../words';
 
@@ -31,6 +31,7 @@ type Props = {
 export default function GraphResult({ envelope, at, read, kindName, selection, onSelect, expanded, onExpand }: Props) {
   const original = useMemo(() => resultGraph(envelope), [envelope]);
   const graph = expanded ?? original;
+  const selected = drawnTarget(graph, selection);
   const kinds = useMemo(() => resultKinds(graph, kindName), [graph, kindName]);
   const instant = envelope.meta.asOf || at;
   const lane = useMemo(() => expansionLane(read, instant), [read, instant]);
@@ -46,7 +47,8 @@ export default function GraphResult({ envelope, at, read, kindName, selection, o
 
     setActivity({ of: envelope, id, kind: 'busy' });
     lane.start(id, node.resource, (outcome) => {
-      if (outcome.ok) {
+      // A reconnect can change a connection's authority. A walk rooted elsewhere cannot expand this answer.
+      if (outcome.ok && (outcome.answer.nodes.length === 0 || outcome.answer.nodes[0].resource.addressKey === id)) {
         onExpand(mergeResult(graph, outcome.answer));
         setActivity(undefined);
       } else {
@@ -99,8 +101,8 @@ export default function GraphResult({ envelope, at, read, kindName, selection, o
         steps={1}
         ringLabels={graph.ringLabels}
         legend={LEGEND}
-        selectedId={selection?.kind === 'node' ? selection.id : undefined}
-        selectedEdgeId={selection?.kind === 'edge' ? selection.id : undefined}
+        selectedId={selected?.kind === 'node' ? selected.id : undefined}
+        selectedEdgeId={selected?.kind === 'edge' ? selected.id : undefined}
         onSelect={(id) => {
           onSelect('node', id);
         }}

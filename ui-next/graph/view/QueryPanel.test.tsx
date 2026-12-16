@@ -751,6 +751,15 @@ describe('the cells of an answer', () => {
     expect(within(cell ?? document.body).getByRole('img', { name: 'No page' })).toBeDefined();
   });
 
+  it('open a closed version where it began, even when the history statement ran at Now', async () => {
+    const made = await inQuery();
+    const version = { ...wireNode('widgets', 'w1'), to: '1794883200000000' };
+    await ran(made, cells([['version', 'node']], [{ node: 0 }], { graph: { nodes: [version], edges: [] } }));
+    await click(result().getByRole('link', { name: 'Widget w1' }));
+    expect(made.route()).toMatchObject({ plugin: PLUGIN, connection: 'north', at: version.from });
+    expect(made.history.calls.neighbourhood[0]?.request).toMatchObject({ at: version.from, target: { reference: { address: { type: 'widgets', id: 'w1' } } } });
+  });
+
   it('open the Explore view of the Graph page on a resource, at the instant of an answer that was read as of one', async () => {
     const made = await inQuery();
     await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1')], edges: [] }, meta: { live: false, asOf: '1794787200000000' } }));
@@ -864,6 +873,15 @@ describe('the times of an answer that are only bounds', () => {
 
     const mark = within(within(result().getByRole('table')).getAllByRole('cell')[0] ?? document.body).getByRole('img');
     expect(mark.getAttribute('aria-label')).toMatch(/^Began ~ .+ – .+, Ended ~ .+ – .+$/u);
+  });
+
+  it('mark both the path and its row when only the relationship has a gap', async () => {
+    const made = await inQuery();
+    const owns = wireEdge(0, 1, { from: '1794881700000000', fromGap: GAP, to: '1794883200000000', toGap: '1794882600000000' });
+    await ran(made, answerRows([['p', 'path']], [[{ path: { nodes: [1, 0], edges: [0] } }]], { graph: { nodes: [wireNode('widgets', 'w1'), wireNode('widgets', 'w2')], edges: [owns] } }));
+    await click(screen.getByRole('radio', { name: 'Table' }));
+    expect(within(result().getByRole('table')).getByRole('img', { name: 'Times are ranges: 1' })).toBeDefined();
+    expect(within(screen.getByRole('group', { name: 'Statement result' })).getByRole('img', { name: 'Times are ranges: 1' })).toBeDefined();
   });
 
   it('count how many of the resources of a list, a map or a path were found after a gap, in one mark', async () => {

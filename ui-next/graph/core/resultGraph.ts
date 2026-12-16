@@ -1,14 +1,14 @@
 import type { CanvasEdge, CanvasNode, GraphKind } from '@omniviewdev/kit';
 import { hueOf, visualOf, type Envelope, type EnvelopeNode } from '@omniviewdev/runtime/api';
 import type { GraphEdge, GraphNeighbourhood, GraphResource } from '@omniviewdev/runtime/models';
-import { CANVAS, relationshipWord, SCHEMA, stateWords } from '../words';
+import { CANVAS, relationshipWord, RESULT_GRAPH, SCHEMA, stateWords } from '../words';
 import { createLane } from './lane';
 import { MAX_NODES } from './model';
-import { RESULT_NODES, resultEdgeId } from './resultSelection';
+import { RESULT_NODES, resultEdgeId, resultEdgeIds } from './resultSelection';
 import { placeOf } from './results';
 import { ringsOf } from './rings';
 import { RINGS_MOST, ringLabelsOf } from './schema';
-import type { HistoryPort } from './types';
+import type { HistoryPort, Selection } from './types';
 
 const RESULT_EDGES = 600;
 const MORE = '\u0000more';
@@ -39,6 +39,7 @@ type Drawing = {
   readonly edges: CanvasEdge[];
   readonly edgeIds: Set<string>;
   readonly loops: Map<string, number>;
+  shownEdges: number;
 };
 
 function addNode({ byId, hidden }: Drawing, node: Node): void {
@@ -51,36 +52,55 @@ function addNode({ byId, hidden }: Drawing, node: Node): void {
   }
 }
 
-function addEdge({ edges, edgeIds, byId, loops }: Drawing, edge: Edge, from: string, to: string): void {
-  const id = resultEdgeId(edge, from, to);
+function addEdge(drawing: Drawing, edge: Edge, from: string, to: string, id: string): void {
+  const { edges, edgeIds, byId, loops } = drawing;
   if (edgeIds.has(id)) {
     return;
   }
 
   edgeIds.add(id);
-  if (!byId.has(from) || !byId.has(to)) {
+  if (drawing.shownEdges === RESULT_EDGES || !byId.has(from) || !byId.has(to)) {
     return;
   }
 
+  drawing.shownEdges += 1;
   if (from === to) {
     // As on the kinds map, a loop the canvas cannot draw is counted on the node itself.
     loops.set(from, (loops.get(from) ?? 0) + 1);
-  } else if (edges.length < RESULT_EDGES) {
+  } else {
     edges.push({ id, from, to, label: relationshipWord(edge.type), state: 'present', directed: edge.sense !== 'symmetric' });
   }
 }
 
-function scene(drawing: Drawing, centreId: string, cut: boolean, partial: boolean): ResultGraph {
-  const { byId, edges, hidden, edgeIds, loops } = drawing;
-  let shownEdges = edges.length;
-  for (const count of loops.values()) {
-    shownEdges += count;
-  }
-
+function scene(drawing: Drawing, centreId: string, cut: boolean, partial: boolean, previous?: ResultGraph): ResultGraph {
+  const { byId, edges, hidden, edgeIds, loops, shownEdges } = drawing;
   const more = hidden.size || edgeIds.size - shownEdges;
   const positions = ringsOf(centreId, edges, byId.size + Number(more > 0), RINGS_MOST);
+  const labels = ringLabelsOf(positions);
+  let mixed: Record<number, string> | undefined;
+  // The kit retains a place only on the same ring. A shortcut or a new component can mix distances on a ring, which then says its number, not a distance.
+  const stepOf = (prior: CanvasNode | undefined, step: number): number => {
+    if (prior === undefined || prior.step === step) {
+      return step;
+    }
+
+    mixed ??= { ...labels };
+    mixed[prior.step] = RESULT_GRAPH.ring(prior.step);
+    return prior.step;
+  };
+
   const nodes: CanvasNode[] = [];
   for (const [id, { resource, unresolved }] of byId) {
+    // The map grows by appending resources; only its synthetic group ever yields a place.
+    const before = previous?.nodes[nodes.length];
+    const prior = before?.id === id ? before : undefined;
+    const step = stepOf(prior, positions.rings.get(id) ?? positions.outer);
+    const hiddenConnections = loops.get(id);
+    if (prior?.dimmed === unresolved && prior.hiddenConnections === hiddenConnections) {
+      nodes.push(prior);
+      continue;
+    }
+
     const { address } = resource.reference;
     const place = placeOf(address.scope);
     nodes.push({
@@ -88,26 +108,29 @@ function scene(drawing: Drawing, centreId: string, cut: boolean, partial: boolea
       kind: address.type,
       label: address.id,
       sublabel: place === '' ? undefined : place,
-      step: positions.rings.get(id) ?? positions.outer,
+      step,
       state: 'present',
       stateLabel: unresolved ? stateWords.unresolved : undefined,
       dimmed: unresolved,
       visual: visualOf(resource),
-      hiddenConnections: loops.get(id),
+      hiddenConnections,
       // The canvas sends activations only for live nodes. Here the action is a walk at the answer's instant, not opening a current resource.
       live: true,
     });
   }
 
   if (more > 0) {
-    nodes.push({ id: MORE, kind: MORE, state: 'group', label: SCHEMA.more(more), stateLabel: hidden.size > 0 ? CANVAS.nodes.plural : CANVAS.edges.plural, step: positions.outer });
+    const last = previous?.nodes.at(-1);
+    const step = stepOf(last?.state === 'group' ? last : undefined, positions.outer);
+    nodes.push({ id: MORE, kind: MORE, state: 'group', label: SCHEMA.more(more), stateLabel: hidden.size > 0 ? CANVAS.nodes.plural : CANVAS.edges.plural, step, hiddenConnections: more });
   }
 
-  return { ...drawing, centreId, nodes, ringLabels: ringLabelsOf(positions), totalNodes: byId.size + hidden.size, totalEdges: edgeIds.size, shownEdges, cut, partial };
+  return { ...drawing, centreId, nodes, ringLabels: mixed ?? labels, totalNodes: byId.size + hidden.size, totalEdges: edgeIds.size, cut, partial };
 }
 
 /** Rank an oversized answer before applying the bound so a hub listed last never disappears. A tie keeps the statement's order. */
-export function resultGraph({ nodes, edges }: Envelope): ResultGraph {
+export function resultGraph(envelope: Envelope): ResultGraph {
+  const { nodes, edges } = envelope;
   const degree = new Map<string, number>();
   for (const { source, target } of edges) {
     const from = source.resource.addressKey;
@@ -118,7 +141,7 @@ export function resultGraph({ nodes, edges }: Envelope): ResultGraph {
     }
   }
 
-  const drawing: Drawing = { byId: new Map(), hidden: new Set(), edges: [], edgeIds: new Set(), loops: new Map() };
+  const drawing: Drawing = { byId: new Map(), hidden: new Set(), edges: [], edgeIds: new Set(), loops: new Map(), shownEdges: 0 };
   const ordered = nodes.length > RESULT_NODES && degree.size > 0 ? [...nodes].sort((a, b) => (degree.get(b.resource.addressKey) ?? 0) - (degree.get(a.resource.addressKey) ?? 0)) : nodes;
   let centreId = '';
   let busiest = -1;
@@ -131,8 +154,8 @@ export function resultGraph({ nodes, edges }: Envelope): ResultGraph {
     }
   }
 
-  for (const edge of edges) {
-    addEdge(drawing, edge, edge.source.resource.addressKey, edge.target.resource.addressKey);
+  for (const [edge, id] of resultEdgeIds(envelope)) {
+    addEdge(drawing, edge, edge.source.resource.addressKey, edge.target.resource.addressKey, id);
   }
 
   return scene(drawing, centreId, false, false);
@@ -140,22 +163,36 @@ export function resultGraph({ nodes, edges }: Envelope): ResultGraph {
 
 /** A walk uses its own node positions. Translate them before merging, and keep the centre and the visible resources the person was looking at. */
 export function mergeResult(graph: ResultGraph, read: GraphNeighbourhood): ResultGraph {
-  const drawing: Drawing = { byId: new Map(graph.byId), hidden: new Set(graph.hidden), edges: [...graph.edges], edgeIds: new Set(graph.edgeIds), loops: new Map(graph.loops) };
+  const drawing: Drawing = { byId: new Map(graph.byId), hidden: new Set(graph.hidden), edges: [...graph.edges], edgeIds: new Set(graph.edgeIds), loops: new Map(graph.loops), shownEdges: graph.shownEdges };
   for (const node of read.nodes) {
     if (node.stub === undefined) {
       addNode(drawing, node);
     }
   }
 
+  const seen = new Map<string, number>();
   for (const edge of read.edges) {
     const source = read.nodes[edge.source];
     const target = read.nodes[edge.target];
     if (source !== undefined && source.stub === undefined && target !== undefined && target.stub === undefined) {
-      addEdge(drawing, edge, source.resource.addressKey, target.resource.addressKey);
+      const from = source.resource.addressKey;
+      const to = target.resource.addressKey;
+      addEdge(drawing, edge, from, to, resultEdgeId(edge, from, to, seen));
     }
   }
 
-  return scene(drawing, graph.centreId, graph.cut || read.truncation.truncated, graph.partial || read.coverage.partial);
+  return scene(drawing, graph.centreId, graph.cut || read.truncation.truncated, graph.partial || read.coverage.partial, graph);
+}
+
+/** The selection stays precise in the table, even when the picture has room only for its group. */
+export function drawnTarget(graph: ResultGraph, selection: Selection): Selection {
+  if (selection === undefined) {
+    return undefined;
+  }
+
+  const hidden = selection.kind === 'node' ? graph.hidden.has(selection.id)
+    : graph.totalEdges > graph.shownEdges && !graph.edges.some((edge) => edge.id === selection.id);
+  return hidden ? { kind: 'node', id: MORE } : selection;
 }
 
 export function resultKinds(graph: ResultGraph, kindName: (type: string) => string): Readonly<Record<string, GraphKind>> {

@@ -28,9 +28,13 @@ function picture(canvas: HTMLElement) {
   return { places, view };
 }
 
-function activate(canvas: HTMLElement) {
-  const view = /translate\(([^ ]+) ([^)]+)\)/.exec(picture(canvas).view)!;
-  fireEvent.doubleClick(canvas, { clientX: Number(view[1]), clientY: Number(view[2]) });
+function activate(canvas: HTMLElement, id = hub.resource.addressKey) {
+  const { view, places } = picture(canvas);
+  const translate = /translate\(([^ ]+) ([^)]+)\)/;
+  const offset = translate.exec(view)!;
+  const place = translate.exec(places.get(id)!)!;
+  const scale = Number(/scale\(([^)]+)\)/.exec(view)?.[1]);
+  fireEvent.doubleClick(canvas, { clientX: Number(offset[1]) + Number(place[1]) * scale, clientY: Number(offset[2]) + Number(place[2]) * scale });
 }
 
 beforeEach(() => {
@@ -48,26 +52,30 @@ describe('the result in the kit canvas', () => {
   it('merges twenty arrivals by the next frame without moving any node or the viewport, and Reset removes exactly those arrivals', async () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     const host = createGraphDouble();
-    const { container } = render(<Drawing envelope={answer(false)} read={host.reads.neighbourhood} />);
+    const alone = wireNode('widgets', 'isolated');
+    const envelope = readEnvelope(answerRows([], [], { graph: { nodes: [hub, leaf, alone], edges: [wireEdge(0, 1)] }, meta: { live: false } }).envelope)!;
+    const { container } = render(<Drawing envelope={envelope} read={host.reads.neighbourhood} />);
     const canvas = container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
     const before = picture(canvas);
-    expect(before.places.size).toBe(2);
+    expect(before.places.size).toBe(3);
     expect(canvas.querySelector('svg')?.getAttribute('data-ov-time')).toBe('past');
     expect(canvas.querySelector('g[data-ov-dimmed="true"]')?.getAttribute('data-ov-id')).toBe(leaf.resource.addressKey);
-    activate(canvas);
-    activate(canvas);
+    activate(canvas, leaf.resource.addressKey);
+    activate(canvas, leaf.resource.addressKey);
     expect(host.calls.neighbourhood).toHaveLength(1);
-    expect(host.calls.neighbourhood[0].request).toMatchObject({ at: WIRE_INSTANT, up: 1, down: 1, maxNodes: 250, target: { reference: hub.resource.reference } });
-    await act(async () => {
-      host.calls.neighbourhood[0].resolve(growth);
-      await settle();
-    });
+    expect(host.calls.neighbourhood[0].request).toMatchObject({ at: WIRE_INSTANT, up: 1, down: 1, maxNodes: 250, target: { reference: leaf.resource.reference } });
     let painted: typeof before | undefined;
     requestAnimationFrame(() => {
       painted = picture(canvas);
     });
+    await act(async () => {
+      // A new distance of two would move the isolated resource onto a third ring in a whole layout.
+      host.calls.neighbourhood[0].resolve({ ...growth, nodes: [{ ...growth.nodes[0], resource: leaf.resource }, ...growth.nodes.slice(1)] });
+      await settle();
+    });
     vi.advanceTimersToNextFrame();
-    expect(painted?.places.size).toBe(22);
+    expect(painted?.places.size).toBe(23);
+    expect(canvas).toHaveTextContent('Ring 2');
     for (const [id, place] of before.places) {
       expect(painted?.places.get(id)).toBe(place);
     }
@@ -100,6 +108,27 @@ describe('the result in the kit canvas', () => {
     expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
   });
 
+  it('rejects a walk from another authority after a reconnect, and retries from the original resource', async () => {
+    const host = createGraphDouble();
+    const { container } = render(<Drawing envelope={answer(true)} read={host.reads.neighbourhood} />);
+    const canvas = container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
+    const original = picture(canvas);
+    activate(canvas);
+    const moved = { ...hub.resource, addressKey: 'another-authority', reference: { address: { ...hub.resource.reference.address, authority: 'another' } } };
+    await act(async () => {
+      host.calls.neighbourhood[0].resolve({ ...growth, nodes: [{ ...growth.nodes[0], resource: moved }, ...growth.nodes.slice(1)] });
+      await settle();
+    });
+    expect(picture(canvas)).toEqual(original);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(host.calls.neighbourhood[1].request).toEqual(host.calls.neighbourhood[0].request);
+    await act(async () => {
+      host.calls.neighbourhood[1].resolve(growth);
+      await settle();
+    });
+    expect(picture(canvas).places.size).toBe(22);
+  });
+
   it('reports the resource and edge bounds separately and draws a single group', () => {
     const host = createGraphDouble();
     const nodes = Array.from({ length: 512 }, (_, i) => wireNode('widgets', String(i)));
@@ -110,5 +139,6 @@ describe('the result in the kit canvas', () => {
     expect(status).toHaveTextContent('300 of 512 resources');
     expect(status).toHaveTextContent('600 of 620 relationships');
     expect(container.querySelectorAll('svg g[data-ov-state="group"]')).toHaveLength(1);
+    expect(container.querySelector('svg g[data-ov-state="group"]')).toHaveTextContent('+212');
   });
 });

@@ -2,7 +2,7 @@ import { readEnvelope, type Envelope } from '@omniviewdev/runtime/api';
 import { describe, expect, it, vi } from 'vitest';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { answerRows, edge, neighbourhood, settle, wireEdge, wireNode, WIRE_INSTANT } from '../testing';
-import { expansionLane, mergeResult, resultGraph } from './resultGraph';
+import { drawnTarget, expansionLane, mergeResult, resultGraph } from './resultGraph';
 import { defaultToGraph, graphAvailable, rowFor, targetOf } from './resultSelection';
 
 const first = wireNode('widgets', 'one');
@@ -33,7 +33,7 @@ describe('the statement graph', () => {
     const graph = resultGraph(answer([first, second, root, distant, unresolved, first], [wireEdge(2, 0), wireEdge(2, 5), wireEdge(2, 1), wireEdge(0, 4), wireEdge(2, 4, { sense: 'symmetric' })]));
     expect(graph.centreId).toBe(id(root));
     expect(graph.nodes).toHaveLength(5);
-    expect(graph.edges).toHaveLength(4);
+    expect(graph.edges).toHaveLength(5);
     expect(graph.edges.find((line) => line.from === id(root) && line.to === id(unresolved))?.directed).toBe(false);
     expect(graph.nodes.find((node) => node.id === id(first))).toMatchObject({ step: 1, label: 'one', sublabel: 'checkout', visual: { type: 'type:acme/widgets' } });
     expect(graph.nodes.find((node) => node.id === id(second))).toMatchObject({ step: 1, sublabel: 'south' });
@@ -48,6 +48,20 @@ describe('the statement graph', () => {
     expect(graph.nodes.find((node) => node.id === id(first))?.hiddenConnections).toBe(1);
   });
 
+  it('keeps indistinguishable facts separate within one answer and walk, without counting a repeated walk twice', () => {
+    const data = answer([first, second], [wireEdge(0, 1), wireEdge(0, 1), wireEdge(1, 1)], [[{ edge: 1 }], [{ edge: 0 }], [{ edge: 2 }]]);
+    const graph = resultGraph(data);
+    expect(graph.edges).toHaveLength(2);
+    expect(rowFor(data, { kind: 'edge', id: graph.edges[1].id })).toBe('0');
+    expect(rowFor(data, { kind: 'edge', id: graph.edges[0].id })).toBe('1');
+    expect(targetOf(data, data.rows[2])).toEqual({ kind: 'node', id: id(second) });
+
+    const extra = neighbourhood([around(first), around(second, 1)], [edge(0, 1, 'uses'), edge(0, 1, 'uses')]);
+    const merged = mergeResult(graph, extra);
+    expect(merged.edges).toHaveLength(4);
+    expect(mergeResult(merged, extra).edges).toEqual(merged.edges);
+  });
+
   it('keeps the busiest resource even beyond the cutoff and gives the omitted resources one group, not dangling lines', () => {
     const nodes = widgets(512);
     const graph = resultGraph(answer(nodes, Array.from({ length: 511 }, (_, index) => wireEdge(511, index))));
@@ -56,6 +70,7 @@ describe('the statement graph', () => {
     expect(graph.totalEdges).toBe(511);
     expect(graph.byId.size).toBe(300);
     expect(graph.nodes.filter((node) => node.state === 'group')).toMatchObject([{ label: '+212' }]);
+    expect(drawnTarget(graph, { kind: 'node', id: id(nodes[510]) })).toEqual({ kind: 'node', id: graph.nodes.at(-1)?.id });
     expect(graph.edges).toHaveLength(299);
     expect(graph.edges.every((line) => graph.byId.has(line.from) && graph.byId.has(line.to))).toBe(true);
   });
@@ -63,7 +78,9 @@ describe('the statement graph', () => {
   it('groups edge overflow alone and keeps both limits when an expansion crosses the resource limit too', () => {
     const nodes = widgets(300);
     const edges = Array.from({ length: 612 }, (_, index) => wireEdge(Math.floor(index / 30), 30 + index % 30));
-    const graph = resultGraph(answer(nodes, edges));
+    const data = answer(nodes, edges, [[{ edge: 600 }]]);
+    const graph = resultGraph(data);
+    expect(drawnTarget(graph, targetOf(data, data.rows[0]))).toEqual({ kind: 'node', id: graph.nodes.at(-1)?.id });
     expect(graph.totalEdges).toBe(612);
     expect(graph.edges).toHaveLength(600);
     expect(graph.nodes.filter((node) => node.state === 'group')).toMatchObject([{ label: '+12' }]);
@@ -112,14 +129,24 @@ describe('an expansion', () => {
 });
 
 describe('one selection in both views', () => {
+  it('selects the path that crossed the picked parallel edge, even when nested in a map and list', () => {
+    const data = answer([first, second], [wireEdge(0, 1), wireEdge(0, 1, { label: 'contains' })], [
+      [{ path: { nodes: [0, 1], edges: [1] } }],
+      [{ map: { ways: { list: [{ path: { nodes: [1, 0], edges: [0] } }] } } }],
+    ]);
+    const graph = resultGraph(data);
+    expect(rowFor(data, { kind: 'edge', id: graph.edges[0].id })).toBe('1');
+    expect(rowFor(data, { kind: 'edge', id: graph.edges[1].id })).toBe('0');
+  });
+
   it('finds the selected node or edge in nested cells and preserves the chosen duplicate row', () => {
     const data = answer([first, second, root], [wireEdge(0, 1)], [
       [{ string: 'scalar' }], [{ map: { chosen: { list: [{ edge: 0 }] } } }], [{ path: { nodes: [0, 1], edges: [0] } }], [{ node: 2 }], [{ node: 2 }],
     ]);
     const graph = resultGraph(data);
-    expect(targetOf(data.rows[0])).toBeUndefined();
-    expect(targetOf(data.rows[1])).toEqual({ kind: 'edge', id: graph.edges[0]?.id });
-    expect(targetOf(data.rows[2])).toEqual({ kind: 'node', id: id(first) });
+    expect(targetOf(data, data.rows[0])).toBeUndefined();
+    expect(targetOf(data, data.rows[1])).toEqual({ kind: 'edge', id: graph.edges[0]?.id });
+    expect(targetOf(data, data.rows[2])).toEqual({ kind: 'node', id: id(first) });
     expect(rowFor(data, { kind: 'edge', id: graph.edges[0].id })).toBe('1');
     expect(rowFor(data, { kind: 'node', id: id(second) })).toBe('1');
     expect(rowFor(data, { kind: 'node', id: id(root) }, '4')).toBe('4');

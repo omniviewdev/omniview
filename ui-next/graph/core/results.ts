@@ -141,19 +141,20 @@ export function tipOf(cell: Cell): string | undefined {
 export type LinkContext = { readonly asOf: string | undefined };
 
 /**
- * Where a link to a resource of an answer goes. The node carries the resource the host names it by (its plugin, its connection and its reference), whichever connection of the call observes it. An answer that was read now names resources that exist now, and
- * the page of the plugin that serves one shows it: the link names the resource by its provider, its kind, its scope and its name and carries no authority, which the window finds the page by (`openResource`). An answer as of an earlier instant names what existed then, which a page that shows what is there now may not show, so its link goes
+ * A run at Now can still return a closed version. Open that version where it began, not the current occupant of its address.
+ * The page of the plugin shows current resources by provider, kind, scope and name, without an authority (`openResource`). A link to a historical resource goes
  * to the Explore view of the page, centred on the resource at that instant. That route holds the resource as a key, which needs an authority that does not go stale, and `RECORDED_AUTHORITY` stands in its place: the reads of the page ask the plugin for the current one.
  */
 export function linkOf(node: EnvelopeNode, context: LinkContext): LinkTarget {
   const { pluginID, route, reference } = node.resource;
   const { scope, provider, type, id } = reference.address;
-  if (context.asOf === undefined) {
+  const at = node.to !== '' && node.from !== '' ? node.from : context.asOf;
+  if (at === undefined) {
     return { resource: { plugin: pluginID, connection: route.connection, reference: { address: { provider, type, scope: [...scope], id } } } };
   }
 
   return {
     page: 'graph',
-    params: paramsOf({ plugin: pluginID, connection: route.connection, resource: { provider, authority: RECORDED_AUTHORITY, type, scope: [...scope], id }, at: context.asOf, depth: undefined, compare: undefined, view: 'explore' }),
+    params: paramsOf({ plugin: pluginID, connection: route.connection, resource: { provider, authority: RECORDED_AUTHORITY, type, scope: [...scope], id }, at, depth: undefined, compare: undefined, view: 'explore' }),
   };
 }

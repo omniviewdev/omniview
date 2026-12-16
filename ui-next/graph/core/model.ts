@@ -443,6 +443,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** The instant the person last chose to clear the history of the connection, as the host said it when this page last read what it records of it, or undefined before it read any. Another instant means that what the page drew of the history is of what was deleted. */
   let clearedSeen: string | undefined;
   let kindNames: ReadonlyMap<string, string> = new Map();
+  let kindName = namesOf(kindNames);
   let graph: GraphView = { kind: 'idle' };
   /** The connections, besides its own, that the links of the graph the page shows reach, and the answer they were taken from (`followLinks`). */
   let linked: readonly GraphHistoryFollowed[] = NO_LINKED;
@@ -748,7 +749,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return scene.value;
     }
 
-    const drawn = sceneOf(read, { hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName: namesOf(kindNames), words: SCENE_WORDS, marks });
+    const drawn = sceneOf(read, { hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName, words: SCENE_WORDS, marks });
     const said = compareView.kind === 'ready' ? sayReplaced(drawn, compareView.data.replaced) : drawn;
     const value = kept === undefined ? said : withGhost(said, kept, SCENE_WORDS);
     scene = { read, marks, ghost: kept, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, value };
@@ -757,7 +758,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   const finderOf = (access: Access): FinderView => {
     const types: FinderType[] = access.kind === 'ready'
-      ? access.recording.types.filter((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted' || type.state === 'incomplete' || type.state === 'stopped').map((type) => ({ id: type.type, label: namesOf(kindNames)(type.type), partial: type.partial })).sort((a, b) => a.label.localeCompare(b.label))
+      ? access.recording.types.filter((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted' || type.state === 'incomplete' || type.state === 'stopped').map((type) => ({ id: type.type, label: kindName(type.type), partial: type.partial })).sort((a, b) => a.label.localeCompare(b.label))
       : [];
     const chosen = ui.finderType !== undefined && types.some((type) => type.id === ui.finderType) ? ui.finderType : undefined;
     return { types, type: chosen, text: finderText, results: finderResults };
@@ -823,7 +824,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const to = data.b === 'live' ? instantNow() : data.b;
     if (compareCache?.data !== data || compareCache.names !== kindNames || compareCache.bands !== coverage.bands || compareCache.to !== to) {
       const gaps = gapsIn(coverage.bands, { from: data.a, to });
-      compareCache = { data, names: kindNames, bands: coverage.bands, to, gaps, rows: changeRowsOf({ changes: data.changes, gaps: gaps ?? [], kindName: namesOf(kindNames), relationshipName: relationshipWord }) };
+      compareCache = { data, names: kindNames, bands: coverage.bands, to, gaps, rows: changeRowsOf({ changes: data.changes, gaps: gaps ?? [], kindName, relationshipName: relationshipWord }) };
     }
 
     const { rows, gaps } = compareCache;
@@ -870,7 +871,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const schemaMap = (access: Access, held: Extract<CatalogView, { readonly kind: 'ready' }>['catalog']): SchemaMap => {
     const recording = access.kind === 'ready' ? access.recording : undefined;
     if (schemaHeld?.catalog !== held || schemaHeld.joins !== joins || schemaHeld.joinsRead !== joinsRead || schemaHeld.joinsCut !== joinsCut || schemaHeld.recording !== recording || schemaHeld.names !== kindNames || schemaHeld.provider !== kindProvider) {
-      const made = schemaOf({ catalog: held, joins: joinsRead === 'ready' ? joins : [], sensesCut: joinsRead === 'ready' && joinsCut, recording, kindName: namesOf(kindNames), provider: kindProvider });
+      const made = schemaOf({ catalog: held, joins: joinsRead === 'ready' ? joins : [], sensesCut: joinsRead === 'ready' && joinsCut, recording, kindName, provider: kindProvider });
       schemaHeld = { catalog: held, joins, joinsRead, joinsCut, recording, names: kindNames, provider: kindProvider, map: schemaHeld !== undefined && sameSchema(schemaHeld.map, made) ? schemaHeld.map : made };
     }
 
@@ -920,7 +921,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       connections: view,
       access,
       turningOn,
-      kindName: namesOf(kindNames),
+      kindName,
       graph,
       scene: now,
       axis: {
@@ -1128,6 +1129,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       // The names are for reading: a catalog that cannot be read leaves each type under its own token, and nothing else is lost.
       kindsFailed = !outcome.ok;
       kindNames = outcome.ok ? outcome.answer.names : new Map();
+      kindName = namesOf(kindNames);
       kindProvider = outcome.ok ? outcome.answer.provider : '';
       emit();
     });
@@ -1570,7 +1572,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
           coverage = shown ? coverage : { state: 'failed', bands: undefined, unitsCut: cut, base: coverageBase };
         } else {
-          const bands = observedBandsOf({ coverage: outcome.answer, range, recordStart: parseInstant(access.historyStart), kindName: namesOf(kindNames) });
+          const bands = observedBandsOf({ coverage: outcome.answer, range, recordStart: parseInstant(access.historyStart), kindName });
           coverage = bands === undefined && outcome.answer.truncation.truncated ? { state: 'too-many-gaps', bands: undefined, unitsCut: cut, base: coverageBase } : { state: 'ready', bands, unitsCut: cut, base: coverageBase };
         }
 
@@ -2028,6 +2030,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     info = { kind: 'idle' };
     clearedSeen = undefined;
     kindNames = new Map();
+    kindName = namesOf(kindNames);
     graph = { kind: 'idle' };
     graphBase = '';
     linked = NO_LINKED;

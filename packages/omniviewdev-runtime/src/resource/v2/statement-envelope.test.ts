@@ -141,10 +141,10 @@ describe('the envelope', () => {
     expect(read?.edges[0]).not.toHaveProperty('via');
   });
 
-  it('names the resources along a path, and how many relationships it crosses', () => {
-    const read = cellOf({ path: { nodes: [0, 1], edges: [0] } }, 'path');
+  it('names the resources along a path and the exact relationships it crosses, even against their sense', () => {
+    const read = cellOf({ path: { nodes: [0, 1], edges: [1] } }, 'path');
 
-    expect(read).toMatchObject({ tag: 'path', hops: 1 });
+    expect(read).toMatchObject({ tag: 'path', hops: 1, edges: [{ type: 'uses', sense: 'inverse' }] });
     expect(read?.tag === 'path' ? read.nodes.map((one) => one.resource.reference.address.id) : []).toEqual(['alpha', 'beta']);
     expect(cellOf({ path: { nodes: [1, 0, 1], edges: [0, 1] } }, 'path')).toMatchObject({ tag: 'path', hops: 2 });
   });
@@ -302,6 +302,16 @@ describe('the times of a resource and of a relationship that are only bounds', (
     );
 
     expect(read?.boundedRows).toBe(4);
+  });
+
+  it('marks a path whose relationship, but neither end, began after an observation gap', () => {
+    const read = readEnvelope(envelope({
+      columns: [{ name: 'p', type: 'path' }],
+      rows: [[{ path: { nodes: [0, 1], edges: [0] } }]],
+      graph: { nodes: [WIDGET, SPROCKET], edges: [edge({ fromGap: GAP })] },
+    }));
+
+    expect(read?.boundedRows).toBe(1);
   });
 
   it('are none in an answer whose graph holds none, and are said as a whole by the meta when a cell that is a bare instant holds one', () => {

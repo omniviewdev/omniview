@@ -99,7 +99,7 @@ export function Answer({ model, state, say, answer, layout, onLayoutChange, empt
   const picked = held?.of === envelope ? held : undefined;
   const row = useMemo(() => tab === 'table' && picked?.target !== undefined ? rowFor(envelope, picked.target, picked.row) : picked?.row, [tab, envelope, picked]);
   const selectRow = (next: ResultRow | undefined): void => {
-    setHeld(next === undefined ? undefined : { of: envelope, row: next.key, target: targetOf(next.cells) });
+    setHeld(next === undefined ? undefined : { of: envelope, row: next.key, target: targetOf(envelope, next.cells) });
   };
 
   const select = (kind: 'node' | 'edge', id: string | undefined): void => {
