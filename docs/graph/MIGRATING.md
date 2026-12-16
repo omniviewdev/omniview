@@ -836,3 +836,7 @@ entries are calls, with `resolve`, `reject` and `cancelled()` where they had `an
 
 The comment `graph-history: remove at publication` marked code for a build with no history provider, to be deleted when every build had one. The provider stays private and is linked in from outside the tree, so a build without it is permanent. The code stays and the markers are gone; the comments that said it was
 temporary say why it is there instead. The Go changes (`graphhistory`, `graphquery`, `main.go`, `history_selfcheck.go`) are comments only, and the generated `Reason` enum loses one line of its doc.
+
+### The `advanced` view value
+
+`view=advanced`, what the Query view was called, is no longer read as `query`. A saved Graph tab or a copied link that carries it opens Explore, and the page lists `view` among the parameters it ignored, as it does for any value it does not know. Nothing is migrated: the page writes `query` for the Query view, and has since the rename.

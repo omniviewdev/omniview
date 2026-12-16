@@ -53,6 +53,10 @@ const ROWS: readonly Row[] = [
   { piece: 'the call that compacts the history', pattern: /GraphHistoryAdminClient\.Compact\(/, only: ['ui-next/shell/settings/view/compactionCost.ts'], among: 'product' },
   { piece: 'the host\'s compaction of the history', pattern: /\bhostCompact\s=/, only: ['ui-next/shell/settings/view/compactionCost.ts'], among: 'product' },
   { piece: 'the stand-in for the host\'s graph history and its signal', pattern: /\bfunction createGraphDouble\b/, only: ['ui-next/testing/graphDouble.ts'] },
+  { piece: 'the opener of a resource', pattern: /\bexport function openResource\b/, only: [`${RUNTIME}/src/ui/openResource.ts`] },
+  { piece: 'the reference to a resource', pattern: /\bexport function ResourceRef\b/, only: ['packages/kit/src/components/ResourceRef/ResourceRef.tsx'] },
+  { piece: 'the target of a link', pattern: /\bexport type LinkTarget\b/, only: ['packages/kit/src/components/Link/Link.tsx'] },
+  { piece: 'the resource variant of the target of a link', pattern: /\bexport type ResourceLinkTarget\b/, only: ['packages/kit/src/components/Link/Link.tsx'] },
 ];
 
 /** The helpers the runtime exports for a window and a plugin to draw the graph with: the scene, the version rows and what a read made again does with what a page holds. */
@@ -107,6 +111,16 @@ describe('the graph\'s wiring in the new UI exists once', () => {
 
   it.each(ABSENT)('has no file for $piece', ({ file }) => {
     expect(existsSync(path.join(root, file))).toBe(false);
+  });
+
+  it('has the opener of a resource in the runtime\'s API report only, and its reference and link target in the kit\'s only', () => {
+    const plugin = report(`${RUNTIME}/api/ui-v2.api.md`);
+    const kit = report('packages/kit/api/kit.api.md');
+    const declared = (text: string, name: string): number => text.split('\n').filter((line) => new RegExp(`^export (?:function|type) ${name}\\b`).test(line)).length;
+
+    expect([declared(plugin, 'openResource'), declared(kit, 'openResource')]).toEqual([1, 0]);
+    expect([declared(plugin, 'ResourceRef'), declared(kit, 'ResourceRef')]).toEqual([0, 1]);
+    expect([declared(plugin, 'LinkTarget'), declared(kit, 'LinkTarget')]).toEqual([0, 1]);
   });
 
   it('has the key of an address once in the runtime\'s API report, and no other key function in the kit\'s or the runtime\'s', () => {
