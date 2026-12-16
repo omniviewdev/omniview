@@ -281,7 +281,7 @@ func TestACellThatIsTheHandleOfAnEnvironmentIsRefusedAndNoOtherIsChanged(t *test
 		"a map key":     {column + `,"rows":[[{"map":{"text":null}}]]`, "env-ref-1"},
 		"a document":    {column + `,"rows":[[{"json":{"a":["text"]}}]]`, "env-ref-1"},
 		"an escaped":    {column + `,"rows":[[{"string":"text"}]]`, `env\u002dref\u002d1`},
-		"a UUID handle": {column + `,"rows":[[{"string":"text"}]]`, "01951986-a66c-79b7-982a-42540a93b542"},
+		"a store ID":    {column + `,"rows":[[{"string":"text"}]]`, providerHandle},
 	} {
 		t.Run(name, func(t *testing.T) {
 			requireBrokenEnvelope(t, seamEnvelope(test.doc), seamEnvelope(strings.Replace(test.doc, "text", test.handle, 1)))
@@ -292,8 +292,18 @@ func TestACellThatIsTheHandleOfAnEnvironmentIsRefusedAndNoOtherIsChanged(t *test
 	assert.Contains(t, string(out), `"env-ref-12x"`)
 }
 
+const (
+	providerHandle = "01951986-a66c-f9b7-982a-42540a93b542"
+	nodeUUID       = "01951986-a66c-79b7-982a-42540a93b542"
+)
+
 func TestStatementUUIDResourceProjections(t *testing.T) {
-	const id = "12345678-1234-4234-9234-123456789abc"
+	for _, id := range []string{"12345678-1234-4234-9234-123456789abc", nodeUUID} {
+		t.Run(id, func(t *testing.T) { requireUUIDProjections(t, id) })
+	}
+}
+
+func requireUUIDProjections(t *testing.T, id string) {
 	ref := newReferenceOfEnvelopes(t)
 	pop := graphhistory.Population{Environment: translationEnvironment, Type: "widgets", Scope: ""}
 	listing(t, ref, pop, upsertOf("", id, "1", "i"))
@@ -339,11 +349,52 @@ func TestEnvelopeOpaqueMembersAndTypedNumbers(t *testing.T) {
 	assert.Equal(t, "9007199254740992.0", string(got.Rows[1][0].Value))
 	requireBrokenEnvelope(t, seamEnvelope(future), seamEnvelope(future, future))
 	requireBrokenEnvelope(t, seamEnvelope(future), seamEnvelope(strings.Replace(future, "1e999", "1e+", 1)))
-	for _, cell := range []string{`{"int":9007199254740992}`, `{"json":[9007199254740992]}`, `{"float":1e999}`, `{"json":[1e999]}`} {
+	for _, cell := range []string{`{"int":9007199254740992}`, `{"json":[9007199254740993]}`, `{"float":1e999}`, `{"json":[1e999]}`} {
 		broken := `"rows":[[` + cell + `]]`
 		requireBrokenEnvelope(t, seamEnvelope(column, rows), seamEnvelope(column, broken))
 		_, err = ReadEnvelope(bytes.Replace(out, []byte(rows), []byte(broken), 1))
 		require.ErrorIs(t, err, ErrEnvelope, cell)
+	}
+}
+
+func TestEnvelopeNumericFactsRoundTrip(t *testing.T) {
+	attributes, err := json.Marshal(map[string]resourcev2.FactValue{"bytes": resourcev2.NumberFact(1 << 53)})
+	require.NoError(t, err)
+	doc := func(attrs string) []byte {
+		return seamEnvelope(`"columns":[{"name":"w","type":"node"},{"name":"w.attrs","type":"any"}]`,
+			`"rows":[[{"node":0},{"json":`+attrs+`}]]`, `"graph":{"nodes":[{"ref":`+seamPod+`,"attrs":`+attrs+`}]}`)
+	}
+	out, err := translated(t, doc(string(attributes)))
+	require.NoError(t, err)
+	answer, err := ReadEnvelope(out)
+	require.NoError(t, err)
+	for _, raw := range []json.RawMessage{answer.Graph.Nodes[0].Attributes, answer.Rows[0][1].Value} {
+		var decoded map[string]json.Number
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		assert.Equal(t, json.Number("9007199254740992"), decoded["bytes"])
+	}
+	for _, n := range []string{"-9007199254740992", "9007199254740994", "1.0", "0.1", "1.50e+3", "5e-324", "1.7976931348623157e+308", "100000000000000000000"} {
+		valid, readErr := translated(t, doc(`{"bytes":`+n+`}`))
+		require.NoError(t, readErr, n)
+		_, readErr = ReadEnvelope(valid)
+		require.NoError(t, readErr, n)
+	}
+	for _, n := range []string{"9007199254740993", "-9007199254740993.0", "90071992547409930e-1", "0.10000000000000001", "1e-999", "1e999"} {
+		bad := []byte(`{"bytes":` + n + `}`)
+		// Mutate only the row, then only the graph; neither may silently round the value.
+		for source, original := range map[string][]byte{"seam": doc(string(attributes)), "hub": out} {
+			require.Equal(t, 2, bytes.Count(original, attributes))
+			for _, at := range []int{bytes.Index(original, attributes), bytes.LastIndex(original, attributes)} {
+				broken := bytes.Join([][]byte{original[:at], bad, original[at+len(attributes):]}, nil)
+				if source == "seam" {
+					_, readErr := translated(t, broken)
+					require.Error(t, readErr, n)
+				} else {
+					_, readErr := ReadEnvelope(broken)
+					require.ErrorIs(t, readErr, ErrEnvelope, n)
+				}
+			}
+		}
 	}
 }
 
@@ -453,6 +504,75 @@ func TestStatementGraphTextAndProjectionBounds(t *testing.T) {
 			require.Error(t, err)
 			assert.Equal(t, messageOf(t, envelopeBroken()), messageOf(t, err))
 		})
+	}
+}
+
+func TestStatementVersionsPreservePositionsButAdmitOneResource(t *testing.T) {
+	before := `{"id":"a","ref":` + seamPod + `,"valid_from":` + seamBefore + `,"valid_to":` + seamInstant + `,"labels":{"rev":"old"}}`
+	after := `{"id":"a","ref":` + seamPod + `,"valid_from":` + seamInstant + `,"labels":{"rev":"new"}}`
+	columns := `"columns":[{"name":"before","type":"node"},{"name":"after","type":"node"}]`
+	rows := `"rows":[[{"node":0},{"node":1}]]`
+	document := func(nodes string) []byte {
+		return seamEnvelope(columns, rows, `"graph":{"nodes":[`+nodes+`]}`)
+	}
+	versions := before + "," + after
+	c, asked := translationCall(t)
+	out, err := c.envelopeOf(t.Context(), document(versions))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"pods/web-1"}, asked.names)
+	answer, err := ReadEnvelope(out)
+	require.NoError(t, err)
+	require.Len(t, answer.Graph.Nodes, 2)
+	nodes := answer.Graph.Nodes
+	assert.Equal(t, nodes[0].Resource, nodes[1].Resource)
+	assert.Equal(t, microsOf(t, seamBefore), string(nodes[0].From))
+	assert.Equal(t, microsOf(t, seamInstant), string(nodes[1].From))
+	assert.Equal(t, nodes[0].To, nodes[1].From)
+	for i, rev := range []string{"old", "new"} {
+		at, ok := answer.Rows[0][i].Position()
+		require.True(t, ok)
+		assert.Equal(t, i, at)
+		assert.Equal(t, rev, nodes[at].Labels["rev"])
+	}
+	requireTheOracleAgrees(t, document(versions))
+	requireBrokenEnvelope(t, document(versions), document(versions+","+after))
+}
+
+func TestStatementSelfLoopUsesTheVersionNamedInThePath(t *testing.T) {
+	raw := seamEnvelope(`"graph":{"nodes":[{"ref":`+seamPod+`,"valid_from":`+seamBefore+`},{"ref":`+seamPod+`,"valid_from":`+seamInstant+`}],`+
+		`"edges":[{"src_ref":`+seamPod+`,"dst_ref":`+seamPod+`,"type":"uses"}]}`,
+		`"columns":[{"name":"p","type":"any"}],"rows":[[{"path":{"nodes":[1,1],"edges":[0]}}]]`)
+	out := requireTheOracleAgrees(t, raw)
+	require.NotNil(t, out)
+	answer, err := ReadEnvelope(out)
+	require.NoError(t, err)
+	require.Len(t, answer.Graph.Edges, 1)
+	assert.Equal(t, 1, answer.Graph.Edges[0].Source)
+	assert.Equal(t, 1, answer.Graph.Edges[0].Target)
+}
+
+func TestStatementVersionedEndpoints(t *testing.T) {
+	before := `{"ref":` + seamPod + `,"valid_from":` + seamBefore + `,"valid_to":` + seamInstant + `}`
+	after := `{"ref":` + seamPod + `,"valid_from":` + seamInstant + `}`
+	nodes := `"nodes":[` + before + `,{"ref":` + seamNode + `},` + after + `]`
+	edge := `{"src_ref":` + seamPod + `,"dst_ref":` + seamNode + `,"type":"runs_on"`
+	edges := `"edges":[` + edge + `,"valid_from":` + seamInstant + `},` + edge + `,"valid_to":` + seamInstant + `},` + edge + `}]`
+	rows := `"columns":[{"name":"path","type":"any"}],"rows":[[{"path":{"nodes":[1,2],"edges":[2]}}]]`
+	for _, graph := range []string{`"graph":{` + nodes + `,` + edges + `}`, `"graph":{` + edges + `,` + nodes + `}`} {
+		for _, raw := range [][]byte{seamEnvelope(graph, rows), seamEnvelope(rows, graph)} {
+			c, asked := translationCall(t)
+			out, err := c.envelopeOf(t.Context(), raw)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"pods/web-1", "nodes/node-1"}, asked.names)
+			answer, err := ReadEnvelope(out)
+			require.NoError(t, err)
+			require.Len(t, answer.Graph.Edges, 3)
+			for i, source := range []int{2, 0, 2} {
+				assert.Equal(t, source, answer.Graph.Edges[i].Source)
+				assert.Equal(t, 1, answer.Graph.Edges[i].Target)
+			}
+			requireTheOracleAgrees(t, raw)
+		}
 	}
 }
 
@@ -840,10 +960,36 @@ func (o *oracle) causes(raw json.RawMessage) []any {
 	return names
 }
 
-// oracleGraph is what the oracle has read of the graph so far: the nodes in the order they were listed or named, and where each reference is.
+// Compare the seam's canonical UTC timestamps directly, independently of the writer's
+// microsecond bounds. One reference can have several positions in a history or a diff.
+type oracleVersion struct {
+	at       int
+	from, to string
+}
+
 type oracleGraph struct {
 	nodes    []any
-	position map[graphhistory.Ref]int
+	position map[graphhistory.Ref][]oracleVersion
+	hops     map[int][]int
+}
+
+func (o *oracle) pathPositions(graph *oracleGraph, raw json.RawMessage) {
+	cell := o.members(raw)
+	for _, item := range o.list(cell["list"]) {
+		o.pathPositions(graph, item)
+	}
+	for _, item := range o.members(cell["map"]) {
+		o.pathPositions(graph, item)
+	}
+	path := o.members(cell["path"])
+	nodes := o.list(path["nodes"])
+	for i, edge := range o.list(path["edges"]) {
+		if i+1 >= len(nodes) {
+			o.ok = false
+			return
+		}
+		graph.hops[o.number(edge)] = []int{o.number(nodes[i]), o.number(nodes[i+1])}
+	}
 }
 
 // listedNode reads a node that the graph lists.
@@ -862,30 +1008,65 @@ func (o *oracle) listedNode(graph *oracleGraph, held map[string]json.RawMessage)
 		attributes = attrs
 	}
 	from, fromGap, to, toGap := o.instant(held["valid_from"]), o.instant(held["valid_from_gap"]), o.instant(held["valid_to"]), o.instant(held["valid_to_gap"])
-	if _, listed := graph.position[ref]; listed || fromGap != "" && (from == "" || fromGap > from && len(fromGap) >= len(from)) || toGap != "" && to == "" {
+	if fromGap != "" && (from == "" || fromGap > from && len(fromGap) >= len(from)) || toGap != "" && to == "" {
 		o.ok = false
 	}
-	graph.position[ref] = len(graph.nodes)
+	version := oracleVersion{at: len(graph.nodes), from: o.text(held["valid_from"]), to: o.text(held["valid_to"])}
+	for _, prior := range graph.position[ref] {
+		if prior.from == version.from {
+			o.ok = false
+		}
+	}
+	graph.position[ref] = append(graph.position[ref], version)
 	graph.nodes = append(graph.nodes, map[string]any{
 		"resource": o.resource(ref), "from": from, "to": to, "fromGap": fromGap, "toGap": toGap, "labels": labels, "withheldLabels": withheld, "attributes": attributes, "unresolved": from == "",
 	})
 }
 
 // endOf reads the reference at an end of a relationship: where the graph lists it, or where it is put when it does not.
-func (o *oracle) endOf(graph *oracleGraph, raw json.RawMessage) int {
+func (o *oracle) endOf(graph *oracleGraph, raw json.RawMessage, from, to string, hop []int, other int) int {
 	ref := o.ref(raw)
-	if at, listed := graph.position[ref]; listed {
-		return at
+	if versions := graph.position[ref]; len(versions) > 0 {
+		for _, v := range versions {
+			if len(hop) > 0 && (hop[0] == v.at || hop[1] == v.at) && (v.at != other || hop[0] == hop[1]) {
+				return v.at
+			}
+		}
+		return oracleEnd(versions, from, to)
 	}
-	graph.position[ref] = len(graph.nodes)
+	at := len(graph.nodes)
+	graph.position[ref] = []oracleVersion{{at: at}}
 	graph.nodes = append(graph.nodes, map[string]any{
 		"resource": o.resource(ref), "from": "", "to": "", "fromGap": "", "toGap": "", "labels": map[string]string{}, "withheldLabels": []string{}, "attributes": nil, "unresolved": true,
 	})
-	return graph.position[ref]
+	return at
+}
+
+func oracleEnd(versions []oracleVersion, from, to string) int {
+	if from == "" && to == "" {
+		return versions[0].at
+	}
+	var prior, next *oracleVersion
+	for i, v := range versions {
+		if v.from <= from {
+			if prior == nil || prior.from < v.from {
+				prior = &versions[i]
+			}
+		} else if next == nil || next.from > v.from {
+			next = &versions[i]
+		}
+	}
+	if prior != nil && (prior.to == "" || prior.to > from) {
+		return prior.at
+	}
+	if next != nil && (to == "" || next.from < to) {
+		return next.at
+	}
+	return versions[0].at
 }
 
 // edgeOf reads a relationship of the graph, in the sense its type reads.
-func (o *oracle) edgeOf(graph *oracleGraph, held map[string]json.RawMessage) map[string]any {
+func (o *oracle) edgeOf(graph *oracleGraph, held map[string]json.RawMessage, i int) map[string]any {
 	sense := Sense(o.text(held["sense"]))
 	inverse := o.flag(held["inverse"])
 	if sense == "" {
@@ -897,7 +1078,9 @@ func (o *oracle) edgeOf(graph *oracleGraph, held map[string]json.RawMessage) map
 	if _, valid := edgeSense(graphhistory.Sense(sense)); !valid || inverse != (sense == SenseInverse) || o.text(held["type"]) == "" || len(held["via"]) > 0 && string(bytes.TrimSpace(held["via"])) != "null" {
 		o.ok = false
 	}
-	src, dst := o.endOf(graph, held["src_ref"]), o.endOf(graph, held["dst_ref"])
+	from, to := o.text(held["valid_from"]), o.text(held["valid_to"])
+	src := o.endOf(graph, held["src_ref"], from, to, graph.hops[i], -1)
+	dst := o.endOf(graph, held["dst_ref"], from, to, graph.hops[i], src)
 	source, target := edgeEnds(sense, src, dst)
 	return map[string]any{
 		"source": source, "target": target, "type": o.text(held["type"]), "label": o.text(held["label"]), "sense": string(sense), "origin": "stored",
@@ -905,19 +1088,30 @@ func (o *oracle) edgeOf(graph *oracleGraph, held map[string]json.RawMessage) map
 	}
 }
 
-func (o *oracle) document(raw []byte) (map[string]any, bool) {
-	o.ok = true
-	root := o.members(raw)
-	graph := &oracleGraph{nodes: []any{}, position: map[graphhistory.Ref]int{}}
+func (o *oracle) graph(root map[string]json.RawMessage) ([]any, []any) {
+	graph := &oracleGraph{nodes: []any{}, position: map[graphhistory.Ref][]oracleVersion{}, hops: map[int][]int{}}
 	graphParts := o.members(root["graph"])
 	for _, item := range o.list(graphParts["nodes"]) {
 		o.listedNode(graph, o.members(item))
 	}
-	edges := []any{}
-	for _, item := range o.list(graphParts["edges"]) {
-		edges = append(edges, o.edgeOf(graph, o.members(item)))
+	if len(graph.nodes) != len(graph.position) {
+		for _, row := range o.list(root["rows"]) {
+			for _, cell := range o.list(row) {
+				o.pathPositions(graph, cell)
+			}
+		}
 	}
-	nodes := graph.nodes
+	edges := []any{}
+	for i, item := range o.list(graphParts["edges"]) {
+		edges = append(edges, o.edgeOf(graph, o.members(item), i))
+	}
+	return graph.nodes, edges
+}
+
+func (o *oracle) document(raw []byte) (map[string]any, bool) {
+	o.ok = true
+	root := o.members(raw)
+	nodes, edges := o.graph(root)
 	columns := []any{}
 	for _, item := range o.list(root["columns"]) {
 		held := o.members(item)
@@ -987,6 +1181,7 @@ func envelopeWords() []string {
 	words := []string{
 		`{"columns":[{"name":"x","type":"any"}],"rows":[[{"string":"an env-ref-1 text"}],[{"map":{"env-ref-12x":null}}]]}`,
 		`{"meta":{"complete":true,"unobserved_total":1},"future":9007199254740992}`,
+		`{"graph":{"nodes":[{"ref":` + seamPod + `,"valid_from":` + seamBefore + `},{"ref":` + seamPod + `,"valid_from":` + seamInstant + `}]}}`,
 		`{}`, ` {"version":1} `, `{"graph":null}`, `{"meta":null}`, `{"graph":{}}`, `{"meta":{}}`, `{"rows":[[{"string":"a"},{"int":3},{"node":0}]],"columns":[{"name":"n","type":"node"}]}`,
 		`{"graph":{"nodes":[{"ref":` + seamPod + `,"id":"n0","labels":{"a":"b","é":"\u00e9"},"withheld_labels":["w"],"valid_from":` + seamInstant + `,"attrs":{"n":[1,-2.5e+3,true,null,"s"],"o":{"a":{"b":[]}}}}]}}`,
 		`{"graph":{"nodes":[{"ref":` + seamPod + `}],"edges":[{"src_ref":` + seamPod + `,"dst_ref":` + seamNode + `,"type":"runs_on","sense":"forward","inverse":false}]}}`,
