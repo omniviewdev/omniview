@@ -19,7 +19,7 @@ type Windows interface {
 // A View is asked at hand-off, under the window's queue lock and never the other way round: the lock order is emit before the window's queue before the view's own lock, and a view
 // that is asked here takes no lock that is above the queue's.
 type View interface {
-	// ID names the view. It is what a window tells its views apart by, and the key of a page's cursors.
+	// ID is stable and unique within the window. It identifies the view for cancellation and for page cursors.
 	ID() string
 	// Owner is the window the view tells.
 	Owner() string
@@ -29,12 +29,12 @@ type View interface {
 	Standing() Standing
 	// Detached says that the view was taken out of its upstream. It takes no lock, so that a queue can ask it under its own.
 	Detached() bool
-	// Admitter answers for the recipient of the view's rows: the upstream that the view reads. A view whose events carry no rows may return nil.
+	// Admitter names the upstream of the rows. Add pins it to the item; every hand-off asks it for a fresh decision. A view without rows may return nil.
 	Admitter() Admitter
 }
 
-// Admitter asks the host whether the owner may still be told the rows that an upstream holds. The delivery asks it once for each Admitter in a hand-off, so the value that a view
-// returns for its upstream must be comparable: a pointer.
+// Admitter asks the host whether the owner may still be told the rows that an upstream holds. Its value must be comparable: items that carry the same upstream pointer share one
+// decision per hand-off.
 type Admitter interface {
 	// AdmitDelivery uses the same principal, target, stamp validation and refusal path as the publication of the rows, but a batch belongs to only one window.
 	AdmitDelivery(owner string) bool
@@ -82,7 +82,7 @@ type Item struct {
 	Event Event
 	// Bytes is what the event is taken to weigh: its estimated JSON bytes, and at least ControlBytes.
 	Bytes int
-	// Retained says that the event is told even after its view was retired or its delivery replaced: a reset or a denial, which carry no rows, and which the window must hear.
+	// Retained requests delivery of a denial even after retirement or replacement. Neither a denial nor a reset can retain rows, a count or coverage.
 	Retained bool
 	// Immediate says that the event is not to wait for the interval of the window: its arm has a rhythm of its own, and the data plane adds no second delay to it. It is told with what
 	// is pending ahead of it, in order, within the budget of the window's bytes.

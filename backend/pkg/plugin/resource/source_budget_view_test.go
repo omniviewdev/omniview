@@ -37,6 +37,19 @@ func degradedOf(statuses []viewdata.HostSourceStatus) []bool {
 	return marks
 }
 
+// exhaustBudget spends the burst on estimated bytes, then drains one change
+// at the sustained rate. The window stays degraded until half the burst returns.
+func (d *deliveryUnderTest) exhaustBudget(t *testing.T, owner string) {
+	t.Helper()
+	v := &sourceView{id: "budget", owner: owner}
+	for i := range viewdata.BurstBytes/viewdata.BatchBytes + 1 {
+		d.Add(viewdata.Item{View: v, Event: viewEventOf(v.id, viewdata.KindChanges, strconv.Itoa(i+1)), Bytes: viewdata.BatchBytes, Immediate: true})
+	}
+	d.clock.advance(viewdata.BatchBytes * time.Second / viewdata.SustainedBytes)
+	require.True(t, d.degraded(owner))
+	require.Zero(t, d.Stats().Held)
+}
+
 func TestDeliveryBudgetAnnouncementSurvivesAFullViewQueue(t *testing.T) {
 	for _, degraded := range []bool{true, false} {
 		t.Run(map[bool]string{true: "degradation", false: "recovery"}[degraded], func(t *testing.T) {
@@ -49,17 +62,18 @@ func TestDeliveryBudgetAnnouncementSurvivesAFullViewQueue(t *testing.T) {
 				window := newDeliveredWindow()
 				d.windows.reach(v.owner, window)
 				if !degraded {
-					d.SetOverBudget(v.owner, true)
+					d.exhaustBudget(t, v.owner)
 				}
 				v.syncLocked("")
 				for range sourceViewQueueItems {
 					v.statusLocked()
 				}
 				require.Len(t, v.queue, sourceViewQueueItems)
-				d.SetOverBudget(v.owner, false)
 				if degraded {
-					d.SetOverBudget(v.owner, true)
-					d.SpendBurst(v.owner)
+					d.exhaustBudget(t, v.owner)
+				} else {
+					d.clock.advance(2 * time.Second)
+					require.False(t, d.degraded(v.owner))
 				}
 				v.announceLater()
 				go v.emitLoop()
@@ -151,9 +165,7 @@ func TestAViewThatOpensWhileItsWindowIsOverItsBudgetSaysSoFromItsFirstStatus(t *
 		owner := a.Principal().Owner()
 		d.windows.reach(owner, window)
 
-		// The window is over its budget, and has used all of its burst: its delivery says so, whatever brought it there.
-		d.SpendBurst(owner)
-		d.SetOverBudget(owner, true)
+		d.exhaustBudget(t, owner)
 
 		view := rig.open(actx, t)
 		snapshot(sourceNextOpen(t, rig.provider.scriptedSourceProvider), "r0")

@@ -248,8 +248,7 @@ func (r *WindowRealm) AdmitWindow(window application.Window) (*Scope, error) {
 	scope, refusal := r.grant(key, window)
 	if refusal != nil {
 		if refusal.say && r.log != nil {
-			_, page := window.(interface{ ClientID() string })
-			fields := []any{"registry", refusal.registry, "limit", refusal.limit, "count", refusal.count, "window", key.id, "page", page}
+			fields := []any{"registry", refusal.registry, "limit", refusal.limit, "count", refusal.count, "window", key.id, "page", IsBrowserPage(window)}
 			if refusal.suppressed > 0 {
 				fields = append(fields, "suppressed", refusal.suppressed)
 			}

@@ -294,7 +294,7 @@ func (s *Service) withCatalogReset(ctx context.Context, caller invocation.Princi
 		}
 		// Server-mode Wails broadcasts events. The opaque token only matches
 		// the issuing page's retained observation and carries no action data.
-		if _, browser := window.(interface{ ClientID() string }); browser {
+		if invocation.IsBrowserPage(window) {
 			window.EmitEvent(actionCatalogResetEvent, string(token))
 		} else {
 			window.DispatchWailsEvent(&application.CustomEvent{Name: actionCatalogResetEvent, Data: string(token), Sender: ""})

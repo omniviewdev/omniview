@@ -37,7 +37,7 @@ const (
 )
 
 // Delivery tells each window the events of its views. A view makes its events on its own worker, and gives each to the delivery of its owner: the window. The delivery keeps them in the
-// order it was given them and tells the window in batches, at most one batch in an interval, and never two at once, so that a batch that is slow to leave is never overtaken by the
+// order it was given them and tells the window in batches, at most one per interval unless an immediate item waits, and never two at once, so that a slow batch is never overtaken by the
 // next. It holds no timer while a window has nothing to be told. Every arm that tells a window what a binding holds gives its events to the one delivery of the window, so that the
 // order of what the window is told and the budget of its bytes are the window's.
 //
@@ -101,7 +101,7 @@ func WithClock(now func() time.Time, afterFunc func(time.Duration, func()) func(
 // delivery.
 func NewDelivery(resync, announce func(owner string), options ...Option) *Delivery {
 	d := &Delivery{
-		interval: BatchInterval, sustained: SustainedBytes, burst: BurstBytes, now: time.Now, afterFunc: realAfterFunc, resync: resync, announce: announce,
+		interval: BatchInterval, sustained: SustainedBytes, burst: BurstBytes, now: time.Now, afterFunc: AfterFunc, resync: resync, announce: announce,
 		coalesced: atomic.Int64{}, dropped: atomic.Int64{}, rebuilds: atomic.Int64{},
 		mu: sync.Mutex{}, windows: nil, queues: make(map[string]*windowQueue), noticed: time.Time{}, notice: nil, noticePage: nil,
 	}
@@ -111,8 +111,8 @@ func NewDelivery(resync, announce func(owner string), options ...Option) *Delive
 	return d
 }
 
-// realAfterFunc is time.AfterFunc, with the way to stop it.
-func realAfterFunc(wait time.Duration, call func()) func() bool {
+// AfterFunc schedules call with time.AfterFunc and returns the timer's stop function.
+func AfterFunc(wait time.Duration, call func()) func() bool {
 	return time.AfterFunc(wait, call).Stop
 }
 
@@ -194,8 +194,11 @@ func (d *Delivery) Stats() Stats {
 // a page that stopped pulling.
 func (d *Delivery) Add(given Item) {
 	item := pendingViewEvent{
-		view: given.View, revision: given.Revision, event: given.Event, bytes: given.Bytes,
-		retained: given.Retained, immediate: given.Immediate, offered: 0, done: given.Done,
+		view: given.View, upstream: nil, revision: given.Revision, event: given.Event, bytes: given.Bytes,
+		retained: given.retainedControl(), immediate: given.Immediate, offered: 0, done: given.Done,
+	}
+	if item.hasRows() {
+		item.upstream = item.view.Admitter()
 	}
 	if item.done == nil {
 		item.done = noDone
@@ -208,9 +211,7 @@ func (d *Delivery) Add(given Item) {
 	epoch := q.expiryEpoch
 	for !q.dead && q.paused == nil && epoch == q.expiryEpoch && item.deliveryCurrent(false) {
 		if item.bytes <= pendingBytes-q.bytes {
-			q.pending = append(q.pending, item)
-			q.bytes += item.bytes
-			tell := q.armLocked(item.immediate)
+			tell := q.enqueueLocked(&item)
 			q.mu.Unlock()
 			if tell {
 				q.flush()
@@ -231,9 +232,7 @@ func (d *Delivery) Add(given Item) {
 	// A view opened after expiry may be the first thing a visible page is
 	// listening for. It needs a bare wakeup, not a new backlog.
 	if newView {
-		if window, err := d.resolve(q.owner); err == nil && invocation.IsBrowserPage(window) {
-			d.notify(window)
-		}
+		q.notifyPage()
 	}
 }
 
@@ -273,19 +272,24 @@ func (d *Delivery) Cancel(v View) {
 	if q == nil {
 		return
 	}
+	id := v.ID()
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.pending = q.discardLocked(q.pending, func(item *pendingViewEvent) bool {
-		return item.view == v && !item.deliveryCurrent(false)
+		discard := item.view.ID() == id && !item.deliveryCurrent(false)
+		if discard && item.immediate {
+			q.immediate--
+		}
+		return discard
 	})
 	q.outbox = q.discardLocked(q.outbox, func(item *pendingViewEvent) bool {
-		return item.view == v && !item.deliveryCurrent(true)
+		return item.view.ID() == id && !item.deliveryCurrent(true)
 	})
 	if len(q.outbox) == 0 {
 		q.stopExpiryLocked()
 	}
 	if q.paused != nil && v.Detached() {
-		delete(q.paused, v.ID())
+		delete(q.paused, id)
 		if len(q.paused) == 0 {
 			q.paused, q.lost = nil, false
 		}
@@ -389,7 +393,7 @@ func (q *windowQueue) readmitLocked(batch []pendingViewEvent, requested map[stri
 	for {
 		for i := range batch {
 			item := &batch[i]
-			s := item.view.Admitter()
+			s := item.upstream
 			if _, checked := answers[s]; !checked && item.needsAdmission(requested) {
 				answers[s] = false
 				ask = append(ask, s)
@@ -410,8 +414,9 @@ func (q *windowQueue) readmitLocked(batch []pendingViewEvent, requested map[stri
 		ask = ask[:0]
 	}
 	return q.discardLocked(batch, func(item *pendingViewEvent) bool {
-		allowed, checked := answers[item.view.Admitter()]
-		return !item.deliveryCurrent(page) || item.hasRows() && checked && !allowed
+		allowed, checked := answers[item.upstream]
+		// Only an unrequested page item can wait for a later admission.
+		return !item.deliveryCurrent(page) || item.hasRows() && !allowed && (!page || checked)
 	})
 }
 
@@ -462,9 +467,13 @@ func (q *windowQueue) wakePage() {
 	waiting := !q.dead && len(q.outbox) != 0
 	q.mu.Unlock()
 	if waiting {
-		if window, err := q.d.resolve(q.owner); err == nil && invocation.IsBrowserPage(window) {
-			q.d.notify(window)
-		}
+		q.notifyPage()
+	}
+}
+
+func (q *windowQueue) notifyPage() {
+	if window, err := q.d.resolve(q.owner); err == nil && invocation.IsBrowserPage(window) {
+		q.d.notify(window)
 	}
 }
 
@@ -568,6 +577,7 @@ func (d *Delivery) Timers() int {
 // pendingViewEvent keeps the ticket's recipient and the delivery it admitted.
 type pendingViewEvent struct {
 	view     View
+	upstream Admitter // The admission key and authority for these rows, pinned at Add.
 	revision uint64
 	event    Event
 	bytes    int
@@ -598,7 +608,7 @@ func (item *pendingViewEvent) deliveryCurrent(page bool) bool {
 	if !st.Closed && !st.Detached && st.Revision == item.revision {
 		return true
 	}
-	return !item.hasRows() && (item.event.Kind == KindReset || item.retained)
+	return item.retained
 }
 
 // windowQueue is the delivery of one window: the events of its views that it has not been told.
@@ -609,8 +619,9 @@ type windowQueue struct {
 	emit sync.Mutex
 	mu   sync.Mutex
 	// space wakes the views that wait for room.
-	space   *sync.Cond
-	pending []pendingViewEvent
+	space     *sync.Cond
+	pending   []pendingViewEvent
+	immediate int // Number of pending items that must not wait for the interval, even across batch boundaries.
 	// outbox includes offered but unacknowledged replies. The queue lock also
 	// protects the views' pull cursors. bytes includes in-flight native batches.
 	outbox []pendingViewEvent
@@ -679,7 +690,7 @@ func (q *windowQueue) expireOutbox() {
 		}
 		q.dropLocked(list)
 	}
-	q.outbox, q.pending = nil, nil
+	q.outbox, q.pending, q.immediate = nil, nil, 0
 	q.lost = len(q.paused) != 0
 	if !q.lost {
 		q.paused = nil
@@ -724,12 +735,16 @@ func (q *windowQueue) interval() time.Duration {
 	}
 }
 
-// armLocked sees to it that a batch is told for what is pending: now, when the window has been quiet for an interval or when the event is not to wait for one, and else when the
-// interval is over. It reports whether the caller is to tell it. An event that is not to wait takes forward the batch that waits for its timer: the timer is stopped, and the caller
-// tells the batch now, within the window's budget. When no timer waits, or it has already run, a batch is being told. The caller holds mu.
-func (q *windowQueue) armLocked(immediate bool) bool {
+// enqueueLocked charges the item and reports whether the caller must flush.
+// An immediate item takes over a scheduled flush, but never a running one.
+func (q *windowQueue) enqueueLocked(item *pendingViewEvent) bool {
+	q.pending = append(q.pending, *item)
+	q.bytes += item.bytes
+	if item.immediate {
+		q.immediate++
+	}
 	if q.armed {
-		if immediate && q.timer != nil && q.timer() {
+		if item.immediate && q.timer != nil && q.timer() {
 			q.timer = nil
 			return true
 		}
@@ -737,7 +752,7 @@ func (q *windowQueue) armLocked(immediate bool) bool {
 	}
 	q.armed = true
 	wait := q.interval() - q.d.now().Sub(q.last)
-	if wait <= 0 || immediate {
+	if wait <= 0 || item.immediate {
 		return true
 	}
 	q.timer = q.d.afterFunc(wait, q.due)
@@ -762,7 +777,7 @@ func (q *windowQueue) kill() {
 	q.timer, q.recovering = nil, nil
 	q.releaseLocked(q.pending)
 	q.releaseLocked(q.outbox)
-	q.pending, q.outbox = nil, nil
+	q.pending, q.outbox, q.immediate = nil, nil, 0
 	q.space.Broadcast()
 	q.mu.Unlock()
 	if stop != nil {
@@ -782,6 +797,9 @@ func (q *windowQueue) takeLocked(page bool) []pendingViewEvent {
 		item := &q.pending[n]
 		if item.bytes > BatchBytes-bytes || !page && q.budget.need(int64(item.bytes)) > allowed-int64(bytes) {
 			break
+		}
+		if item.immediate {
+			q.immediate--
 		}
 		bytes += item.bytes
 		n++
@@ -870,8 +888,11 @@ func (q *windowQueue) takeBatchLocked(page bool) takenBatch {
 		q.recoverLocked()
 		q.recoverSoonLocked()
 	} else {
-		held := q.budgetDelayLocked(page)
-		if wait := max(q.last.Add(q.interval()).Sub(now), held); wait > 0 {
+		wait := q.budgetDelayLocked(page)
+		if q.immediate == 0 {
+			wait = max(q.last.Add(q.interval()).Sub(now), wait)
+		}
+		if wait > 0 {
 			q.timer = q.d.afterFunc(wait, q.due)
 		} else {
 			taken.again = true

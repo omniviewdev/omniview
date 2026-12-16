@@ -82,11 +82,40 @@ func TestAnImmediateEventIsToldAtOnceWithWhatWaitsAheadOfItAndInOrder(t *testing
 	require.Zero(t, d.timers())
 }
 
+func TestDeliveryImmediateDrainsAcrossBatchBoundary(t *testing.T) {
+	for _, deficit := range []int64{0, mib / 4} {
+		t.Run(map[bool]string{true: "tokens ready", false: "short refill"}[deficit == 0], func(t *testing.T) {
+			d := newDeliveryUnderTest()
+			d.burst = ControlBytes + 5*mib - deficit
+			window := newDeliveredWindow()
+			d.windows.reach("window", window)
+			upstream := &fakeAdmitter{d: d, allow: true}
+			v := &fakeView{id: "view", owner: "window", admitter: upstream}
+			d.addFor(v, viewEventOf(v.id, "status", "1"), ControlBytes, noCharge)
+			d.addFor(v, answerOf(v.id, "2"), 3*mib, noCharge)
+			d.Add(Item{View: v, Event: answerOf(v.id, "3"), Bytes: 2 * mib, Immediate: true})
+
+			if deficit != 0 {
+				wait := time.Duration(deficit) * time.Second / SustainedBytes
+				d.clock.advance(wait - time.Nanosecond)
+				require.Equal(t, [][]string{{"view/status/1"}, {"view/answer/2"}}, window.told())
+				d.clock.advance(time.Nanosecond)
+			}
+			require.Equal(t, [][]string{{"view/status/1"}, {"view/answer/2"}, {"view/answer/3"}}, window.told())
+			require.Equal(t, 2, upstream.count(), "each batch needs its own admission")
+			require.Zero(t, d.timers())
+		})
+	}
+}
+
 func TestAnImmediateEventStillWaitsForTheBudgetOfItsWindow(t *testing.T) {
 	d := newDeliveryUnderTest()
 	window := newDeliveredWindow()
 	d.windows.reach("window", window)
-	d.SpendBurst("window")
+	q := d.queueOf("window")
+	q.mu.Lock()
+	q.budget.take(q.budget.burst)
+	q.mu.Unlock()
 
 	d.addImmediate("window", answerOf("answer", "1"), mib)
 	require.Empty(t, window.told(), "the budget holds the event back, however it is marked")
@@ -96,6 +125,46 @@ func TestAnImmediateEventStillWaitsForTheBudgetOfItsWindow(t *testing.T) {
 	d.clock.advance(time.Millisecond)
 	require.Equal(t, [][]string{{"answer/answer/1"}}, window.told())
 	require.Zero(t, d.timers())
+}
+
+// A view may wrap its upstream afresh each time. Bound lookups so a broken
+// outbox rescan fails the test instead of looping forever.
+type wrappingView struct {
+	*fakeView
+	t       *testing.T
+	lookups int
+}
+
+func (v *wrappingView) Admitter() Admitter {
+	v.lookups++
+	require.LessOrEqual(v.t, v.lookups, 2, "delivery kept resolving the same item")
+	return &struct{ Admitter }{v.admitter}
+}
+
+func TestDeliveryNativeCannotBypassFreshAdmitterDenial(t *testing.T) {
+	d := newDeliveryUnderTest()
+	window := newDeliveredWindow()
+	d.windows.reach("window", window)
+	upstream := &fakeAdmitter{d: d}
+	v := &wrappingView{fakeView: &fakeView{id: "view", owner: "window", admitter: upstream}, t: t}
+	d.Add(Item{View: v, Event: answerOf(v.id, "1"), Bytes: ControlBytes})
+	require.Empty(t, window.told())
+	require.Equal(t, 1, upstream.count())
+	require.Zero(t, d.stats().Held)
+}
+
+func TestDeliveryPageReadmitsPinnedUpstreamOnReplay(t *testing.T) {
+	d := newDeliveryUnderTest()
+	d.windows.reach("page", &deliveredPage{deliveredWindow: newDeliveredWindow()})
+	upstream := &fakeAdmitter{d: d, allow: true}
+	v := &wrappingView{fakeView: &fakeView{id: "view", owner: "page", cursors: Cursors{Current: "initial"}, admitter: upstream}, t: t}
+	d.Add(Item{View: v, Event: answerOf(v.id, "1"), Bytes: ControlBytes})
+	v.admitter = &fakeAdmitter{d: d, allow: true}
+	require.Equal(t, []string{"view/answer/1"}, eventsOf(d.pageBatch(v.owner, v.id, "initial").Events))
+	upstream.allow = false
+	require.Empty(t, d.pageBatch(v.owner, v.id, "initial"))
+	require.Equal(t, 2, upstream.count())
+	require.Zero(t, d.stats().Held)
 }
 
 // admissionViews are the views of a window over two upstreams, one that admits the window and one that refuses it, and one view that names no upstream. Each is given an answer that

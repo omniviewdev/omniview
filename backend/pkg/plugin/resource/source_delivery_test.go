@@ -426,6 +426,32 @@ func eventsOf(events []viewdata.Event) []string {
 	return told
 }
 
+func TestDeliveryPageCannotReplayRetiredSourceViewRevision(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := boundedSourceViewFixture(t, 0, 1)
+		defer v.close()
+		d := newDeliveryUnderTest()
+		v.session.coordinator.delivery = d.Delivery
+		d.windows.reach(v.owner, &deliveredPage{deliveredWindow: newDeliveredWindow()})
+		v.cursors.Current = "initial"
+		v.session.updateCount()
+		v.syncLocked("")
+		go v.emitLoop()
+		synctest.Wait()
+		d.run(t, d.interval)
+
+		offered := d.pageBatch(v.owner, v.id, "initial")
+		require.Equal(t, []string{"view/snapshot/1", "view/snapshotEnd/2"}, eventsOf(offered.Events))
+		require.Equal(t, "1", *offered.Events[1].Status.Count.Value)
+		// Lose the reply and retire the revision without purging the outbox.
+		v.mu.Lock()
+		v.retireDeliveryLocked()
+		v.mu.Unlock()
+		require.Empty(t, d.pageBatch(v.owner, v.id, "initial"))
+		require.Zero(t, d.Stats().Held)
+	})
+}
+
 func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)

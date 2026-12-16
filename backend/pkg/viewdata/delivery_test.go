@@ -552,6 +552,52 @@ func TestPagesAreToldThatEventsAreHeldByOneBareEventAtMostOnceInAnInterval(t *te
 	require.Equal(t, 3, notices())
 }
 
+func TestDeliveryCancelReleasesPendingAndOfferedEventsByViewID(t *testing.T) {
+	d := newDeliveryUnderTest()
+	d.windows.reach("page", &deliveredPage{deliveredWindow: newDeliveredWindow()})
+	type sliceView struct {
+		*fakeView
+		fields []string
+	}
+	v := sliceView{fakeView: &fakeView{id: "view", owner: "page", cursors: Cursors{Current: "initial"}}, fields: []string{"name"}}
+	released := 0
+	for _, seq := range []string{"1", "2"} {
+		d.Add(Item{View: v, Event: viewEventOf(v.id, "status", seq), Bytes: ControlBytes, Done: func() { released++ }})
+	}
+	require.Equal(t, []string{"view/status/1"}, eventsOf(d.pageBatch(v.owner, v.id, "initial").Events))
+	d.add(v.owner, viewEventOf("other", "status", "1"), ControlBytes, noCharge)
+	v.mu.Lock()
+	v.deliveryRevision++
+	v.mu.Unlock()
+	d.Cancel(v)
+	require.Equal(t, 2, released)
+	d.clock.advance(d.interval)
+	require.Equal(t, []string{"other/status/1"}, eventsOf(d.pageBatch(v.owner, "other", "initial").Events))
+}
+
+func TestDeliveryRetentionCannotKeepCountsOrCoverageAcrossRevisions(t *testing.T) {
+	count := "123"
+	for name, status := range map[string]*HostSourceStatus{
+		"count":    {Count: resourcev2.Count{Kind: "exact", Value: &count}},
+		"coverage": {Coverage: &resourcev2.SourceCoverage{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeliveryUnderTest()
+			d.windows.reach("page", &deliveredPage{deliveredWindow: newDeliveredWindow()})
+			v := &fakeView{id: "view", owner: "page", cursors: Cursors{Current: "initial"}}
+			event := viewEventOf(v.id, "status", "1")
+			event.Status = status
+			d.Add(Item{View: v, Event: event, Bytes: ControlBytes, Retained: true})
+			require.Equal(t, []Event{event}, d.pageBatch(v.owner, v.id, "initial").Events)
+			v.mu.Lock()
+			v.deliveryRevision++
+			v.mu.Unlock()
+			require.Empty(t, d.pageBatch(v.owner, v.id, "initial"))
+			require.Zero(t, d.stats().Held)
+		})
+	}
+}
+
 func TestDeliveryPageCannotReplayStaleStatus(t *testing.T) {
 	d := newDeliveryUnderTest()
 	d.windows.reach("page", &deliveredPage{deliveredWindow: newDeliveredWindow()})

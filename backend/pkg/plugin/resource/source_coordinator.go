@@ -139,16 +139,11 @@ func sourceStatusOf(state, mode string) viewdata.HostSourceStatus {
 	return viewdata.HostSourceStatus{State: state, Mode: mode, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: "", Value: nil}, Error: nil, Degraded: false}
 }
 
-// realAfterFunc is time.AfterFunc, with the way to stop it.
-func realAfterFunc(wait time.Duration, call func()) func() bool {
-	return time.AfterFunc(wait, call).Stop
-}
-
 func newSourceCoordinator(c *controller) *sourceCoordinator {
 	sc := new(sourceCoordinator)
 	sc.ctrl, sc.now, sc.after, sc.linger = c, time.Now, time.After, sourceSessionLinger
 	sc.delivery = viewdata.NewDelivery(sc.resyncOwner, sc.announceOwner)
-	sc.runAfterFunc = realAfterFunc
+	sc.runAfterFunc = viewdata.AfterFunc
 	sc.sessions = make(map[string]*sourceSession)
 	sc.views = make(map[string]*sourceView)
 	sc.interests = make(map[string]*sourceInterest)

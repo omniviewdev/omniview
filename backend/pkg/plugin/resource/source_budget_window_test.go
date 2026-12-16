@@ -32,9 +32,7 @@ func TestTwoWindowsThatReadOneSessionAreMarkedEachByItsOwnBudget(t *testing.T) {
 		d.windows.reach(ownerB, windowB)
 
 		// The first window is over its budget and has used all of its burst. The second has used none of it.
-		d.SpendBurst(ownerA)
-		d.SetOverBudget(ownerA, true)
-		d.SetOverBudget(ownerB, false)
+		d.exhaustBudget(t, ownerA)
 
 		viewA, viewB := rig.open(actx, t), rig.open(bctx, t)
 		synctest.Wait()
@@ -51,7 +49,7 @@ func TestTwoWindowsThatReadOneSessionAreMarkedEachByItsOwnBudget(t *testing.T) {
 		d.run(t, 2*time.Second)
 		require.Equal(t, []bool{true, false}, degradedOf(statusesOf(windowA, viewA.ViewID)))
 		require.Equal(t, []bool{false}, degradedOf(statusesOf(windowB, viewB.ViewID)))
-		require.Equal(t, []string{ownerA}, d.announced, "only the views of the window whose budget changed were asked to say so")
+		require.Equal(t, []string{ownerA, ownerA}, d.announced, "only the first window was notified of degradation and recovery")
 		require.Zero(t, d.Stats().Dropped)
 		require.Zero(t, d.timers())
 	})
