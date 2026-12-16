@@ -26,6 +26,34 @@ import (
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
+type readLifecycleHost struct {
+	Host
+	levels []logging.Level
+}
+
+func (h *readLifecycleHost) Log(_ context.Context, level logging.Level, message string, _ ...logging.Field) {
+	if message == "resource action lifecycle" {
+		h.levels = append(h.levels, level)
+	}
+}
+
+func TestReadBindingRunsLogAtDebugWithoutActivityRows(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	hub, _, ctx := newPipelineGuardHub(t, fixture, nil)
+	host := &readLifecycleHost{Host: hub.host}
+	hub.host = host
+	service := usePipelineGuardRecorder(t, hub)
+	request := pipelineGuardRequest(fixture)
+	for range 2 {
+		_, err := hub.Action(WithReadBinding(ctx), pipelineGuardPlugin, request)
+		require.NoError(t, err)
+	}
+	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+	require.NoError(t, err)
+	require.Equal(t, []logging.Level{logging.LevelDebug, logging.LevelDebug, logging.LevelInfo}, host.levels)
+	require.Empty(t, service.Snapshot().Records)
+}
+
 func TestActionDiagnosticDoesNotExportInputOrProviderError(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 1)
 	hub, provider, _ := newPipelineGuardHub(t, fixture, nil)

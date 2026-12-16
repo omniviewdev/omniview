@@ -1,11 +1,12 @@
 import { CancelledError, type QueryClient } from '@tanstack/react-query';
 import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
+import type { Binding } from './binding';
 import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from './limits';
 import type { SourceViewClient } from './store';
 
 /**
- * The views of one window that its hooks hold open: counted by those that observe them, kept for a linger once the last of them leaves, and bounded. `useBinding` and `useResources` hold their views here, so
- * that the linger and its bounds are one for both, and not one for each hook.
+ * The views of one window, shared by `useBinding` and `useResources`. A view that its last observer left lingers within shared bounds, unless its source failed or was denied. A `read` view never lingers: it holds a
+ * slot of the window at the host and may keep running an action, so it closes as soon as its last observer leaves.
  */
 
 /** What a hook asks the registry to hold a view for: where the view reads, which tells when it is never to be asked for again, and how it is opened. */
@@ -95,7 +96,8 @@ function stopLingering(registry: ViewRegistry, key: string, entry: ViewEntry) {
 function closeView(registry: ViewRegistry, key: string, entry: ViewEntry) {
   stopLingering(registry, key, entry);
   if (registry.views.get(key) === entry) registry.views.delete(key);
-  void entry.attempt.client.then((client) => client.close(), () => {});
+  if (entry.attempt.view) void entry.attempt.view.close();
+  else void entry.attempt.client.then((client) => client.close(), () => {});
 }
 
 /** A failed or closed source has nothing left to serve: its view is not kept once its last observer leaves, nor reused after. */
@@ -118,8 +120,14 @@ function watchLinger(registry: ViewRegistry, key: string, entry: ViewEntry) {
   check();
 }
 
-export function releaseView(registry: ViewRegistry, key: string, entry: ViewEntry) {
+export function releaseView(registry: ViewRegistry, key: string, entry: ViewEntry, source: Binding['source']) {
   if (--entry.refs !== 0) return;
+  // An action keeps a host slot and may keep running while open. Release it
+  // before the next page asks for that window's share, even if Open is pending.
+  if (source === 'read') {
+    closeView(registry, key, entry);
+    return;
+  }
   // A view that lingers is never asked for again once its connection generation has moved on. Any release finds it out,
   // and it must not count toward the cap.
   for (const [heldKey, held] of registry.lingering) {

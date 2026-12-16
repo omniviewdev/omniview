@@ -1,4 +1,4 @@
-import type { AccessRoute, Count, EnumerateRequest, GetRequest, NativeQueryRequest, QueryScope, ReadTarget, Record as ResourceRecord, Representation, ResourceReference, ScopeEntry, SourcePage } from './domain';
+import type { AccessRoute, Count, EnumerateRequest, GetRequest, NativeQueryRequest, QueryScope, ReadTarget, Record as ResourceRecord, Representation, ResourceReference, ScopeEntry, SourcePage, Value } from './domain';
 import type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState } from '../../types/source';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import type { AppError } from '../../errors/types';
@@ -91,6 +91,8 @@ export interface ViewDataEvent {
   state?: DataState;
   /** The answer of a `schema` binding, told whole with an event of the kind `schema` that has one; an event that has none tells the state only. */
   schema?: SchemaAnswer;
+  /** The answer of a `read` binding: the output of its action, told with a snapshot and with each later answer that differs from the one before. */
+  read?: { value: Value };
 }
 /**
  * What the host tells a window of its views, on the one topic of the window: the events that its views made since it was last told, in the order they were made. A page of a browser is

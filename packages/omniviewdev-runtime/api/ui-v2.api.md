@@ -273,10 +273,10 @@ export interface AuxiliarySchemaTarget {
 export const axisChangesOf: (pages: readonly ReadChanges[]) => AxisChange[];
 
 // @public
-export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding;
+export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding;
 
 // @public
-export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : undefined;
+export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
 // @public
 export type BindingDetailState = {
@@ -1819,6 +1819,29 @@ export type PreparedMetricUnit = {
 
 // @public (undocumented)
 export type QueryScope = readonly ScopeConstraint[];
+
+// @public
+export interface ReadActionTarget {
+    // (undocumented)
+    readonly reference?: ResourceReference;
+    // (undocumented)
+    readonly route?: AccessRoute;
+    // (undocumented)
+    readonly typeTarget?: TypeActionTarget;
+}
+
+// @public
+export interface ReadBinding {
+    readonly action: string;
+    // (undocumented)
+    readonly params?: Value;
+    // (undocumented)
+    readonly plugin: string;
+    // (undocumented)
+    readonly source: 'read';
+    // (undocumented)
+    readonly target: ReadActionTarget;
+}
 
 // @public
 export type ReadChange = {

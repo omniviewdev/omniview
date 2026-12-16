@@ -78,6 +78,7 @@ func (sc *sourceCoordinator) resyncOwner(owner string) {
 		v.resyncLater()
 	}
 	sc.ctrl.schemaArm.Resync(owner)
+	sc.ctrl.resyncViewOwners(owner)
 }
 
 // announceOwner asks every view of the owner to tell its window its status again: what the budget of the window says of its views changed (it is over its budget, or it is not).

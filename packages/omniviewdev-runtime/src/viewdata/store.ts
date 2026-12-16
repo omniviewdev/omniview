@@ -2,6 +2,7 @@ import { replaceEqualDeep } from '@tanstack/react-query';
 import { Events } from '@wailsio/runtime';
 import { parseAppError } from '../errors/parseAppError';
 import { onEventsReconnect } from '../eventsReconnect';
+import type { Value } from '../resource/v2/domain';
 import { CollectionRootSource } from '../resource/v2/extensionRoot';
 import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
@@ -20,6 +21,8 @@ export interface SourceViewSnapshot {
    * later snapshot repeats unchanged is the same object, so a reader can tell which records moved.
    */
   records: ReadonlyMap<string, HostRecord>;
+  /** The answer of a `read` binding: the output of its action's last run that differed from the one before. Absent for another binding, and while a read has no answer. An equal answer is the same object. */
+  read?: Value;
   status?: HostSourceStatus;
   complete: boolean;
   /** Changes relevant to consumers that invalidate derived caches. */
@@ -398,6 +401,8 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   /** The current records while no reader has received them yet: the only map a patch may edit in place. */
   let writable: Map<string, HostRecord> | undefined;
   let staging: Map<string, HostRecord> | undefined;
+  /** The answer that the snapshot in flight holds, for a `read` binding. */
+  let stagingRead: Value | undefined;
   let generation: string | undefined;
   let rejectedGeneration: string | undefined;
   let sequence = BigInt(0);
@@ -456,10 +461,13 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     const finished = status?.mode === 'snapshot' && status.state === 'finished' && !status.error;
     const healthyBoundary = kind === 'snapshotEnd' && (following || finished);
     if (healthyBoundary) membershipFailure = undefined;
+    if (status && hostState?.phase === 'not-found') patch.read = undefined;
     if (membershipFailure) {
       // Only an accepted healthy boundary can reestablish membership after access or sync loss.
       writable = undefined;
       patch.records = emptyMembers;
+      patch.read = undefined;
+      stagingRead = undefined;
       releaseHeld();
       if (status) patch.status = {
         ...status, error: failure?.statusError ?? status.error,
@@ -611,6 +619,15 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       }
       return;
     }
+    // A read denial retires its view. The host has dropped all queued answers,
+    // so even the first snapshot or the previous sequence may never arrive.
+    if (event.kind === 'status' && event.status && event.state?.source.owner === 'actions' && event.state.phase === 'denied') {
+      staging = undefined;
+      hostState = event.state;
+      update({ status: event.status });
+      endSync(undefined, 0);
+      return;
+    }
     if (awaitingGeneration) {
       if ((event.kind !== 'snapshot' && event.kind !== 'snapshotEnd') || event.sequence !== '1' ||
           !event.viewGeneration || event.viewGeneration === generation || event.viewGeneration === rejectedGeneration) return;
@@ -618,6 +635,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       rejectedGeneration = undefined;
       sequence = BigInt(0);
       staging = new Map();
+      stagingRead = undefined;
       awaitingGeneration = false;
     }
     if (!/^[1-9][0-9]*$/.test(event.sequence)) { rejectedGeneration = event.viewGeneration; resync(); return; }
@@ -631,6 +649,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     switch (event.kind) {
       case 'snapshot': {
         if (!staging) { resync(); return; }
+        if (event.read) stagingRead = event.read.value;
         const records = event.records ?? [];
         const receipts = event.memberRevisions?.length === records.length ? event.memberRevisions : undefined;
         for (let i = 0; i < records.length; i++) {
@@ -649,17 +668,22 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         const recordCount = staging.size;
         const records = staging;
         staging = undefined;
+        const read = stagingRead === undefined ? undefined : replaceEqualDeep(snapshot.read, stagingRead);
+        stagingRead = undefined;
         if (event.viewSyncFailed === true) awaitingGeneration = true;
         if (event.state) hostState = replaceEqualDeep(hostState, event.state);
         update({
-          records, viewGeneration: generation, status: replaceEqualDeep(snapshot.status, event.status), complete: true,
+          records, read, viewGeneration: generation, status: replaceEqualDeep(snapshot.status, event.status), complete: true,
         }, 'snapshotEnd', event.viewSyncFailed === true);
         endSync(undefined, recordCount);
         break;
       }
       case 'changes':
         if (staging) { resync(); return; }
-        update(membershipFailure ? {} : { records: applyChanges(event.removes ?? [], event.upserts ?? [], event.memberRevisions) }, 'changes');
+        update(membershipFailure ? {} : {
+          records: applyChanges(event.removes ?? [], event.upserts ?? [], event.memberRevisions),
+          ...(event.read ? { read: replaceEqualDeep(snapshot.read, event.read.value) } : {}),
+        }, 'changes');
         break;
       case 'status': {
         if (staging || !event.status) { resync(); return; }

@@ -14,6 +14,25 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+func TestReachNarrowIntersectsReadersAndPopulations(t *testing.T) {
+	all, err := access.New(estate()).Reach(t.Context(), window(), nil)
+	require.NoError(t, err)
+	pods := all.Narrow(func(k access.Key, typ, _ string) bool {
+		return k.Connection == "a" && typ == "pods"
+	})
+	require.Equal(t, []graphhistory.Population{population("env-1", "pods")}, pods.Allow())
+	// Connection b observes the very same population. Neither another connection
+	// nor a second filter can restore a reader that was removed.
+	second := pods.Narrow(func(k access.Key, typ, _ string) bool {
+		return k.Connection == "b" || typ == "nodes"
+	})
+	require.Empty(t, second.Allow())
+	_, found := second.Locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Name: "p"})
+	require.False(t, found)
+	require.Len(t, all.Allow(), 3)
+	require.Len(t, pods.Allow(), 1)
+}
+
 func TestEachKindReadsWhatItsRuleAllowsAndNoMore(t *testing.T) {
 	reading, idle := access.Reads, access.NeverRecorded
 	jobs := []access.Unobserved{{Type: "jobs", Reason: access.Pending}}

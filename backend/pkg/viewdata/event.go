@@ -60,8 +60,11 @@ type Event struct {
 // GraphPayload is what the graph arm tells a window.
 type GraphPayload struct{}
 
-// ReadPayload is what the read arm tells a window.
-type ReadPayload struct{}
+// ReadPayload is what the read arm tells a window: the answer of the action's last run that differs from the one before, whole.
+type ReadPayload struct {
+	// Value is the output of the action, as the tagged resource value that every action output is.
+	Value resourcev2.Value `json:"value"`
+}
 
 // HasRows reports rows, their receipts, or an arm's payload. A status without rows can still carry data.
 func (e *Event) HasRows() bool {

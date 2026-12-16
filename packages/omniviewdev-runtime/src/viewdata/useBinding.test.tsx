@@ -276,6 +276,34 @@ describe('the views it holds', () => {
     expect(mocks.close).toHaveBeenCalledWith('view');
   });
 
+  it('closes a read immediately when its last reader leaves and opens afresh on return', async () => {
+    const read = { source: 'read', plugin: 'plugin', action: 'inspect', target: { route } } as const;
+    const first = renderHook(() => useBinding(read), { wrapper });
+    const second = renderHook(() => useBinding(read), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledOnce(); });
+    first.unmount();
+    await advance(0);
+    expect(mocks.close).not.toHaveBeenCalled();
+    second.unmount();
+    await advance(0);
+    expect(mocks.close).toHaveBeenCalledWith('view');
+    expect(registryFor(client).lingering.size).toBe(0);
+    renderHook(() => useBinding(read), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+  });
+
+  it('closes a read released before its open resolves without waiting for a linger timer', async () => {
+    const pending = Promise.withResolvers<{ viewId: string; mode: string; pullCursor: string; target: typeof target }>();
+    mocks.open.mockReturnValueOnce(pending.promise);
+    const page = renderHook(() => useBinding({ source: 'read', plugin: 'plugin', action: 'inspect', target: { route } }), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledOnce(); });
+    page.unmount();
+    expect(registryFor(client).views.size).toBe(0);
+    pending.resolve({ viewId: 'late', mode: 'snapshot', pullCursor: 'cursor', target });
+    await advance(0);
+    expect(mocks.close).toHaveBeenCalledExactlyOnceWith('late');
+  });
+
   it('keeps no second view for what only the projection changes of one reader: each reader of the host asks for its own', async () => {
     renderHook(() => useBinding(binding, { fields: ['/a'] }), { wrapper });
     renderHook(() => useBinding(binding, { fields: ['/b'] }), { wrapper });

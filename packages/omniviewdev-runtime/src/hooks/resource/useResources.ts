@@ -271,7 +271,7 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
     };
     entry.listeners.add(observe);
     observe(entry.attempt);
-    return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, entry); };
+    return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, entry, 'resources'); };
   }, [registry, sourceRequest, generation, viewKey, pluginID, connectionID, queryClient, queryKey, speculative]);
 
   const currentEntry = registry?.views.get(viewKey) === activeView ? activeView : undefined;

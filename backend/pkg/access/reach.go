@@ -78,6 +78,69 @@ type reader struct {
 // nothing is answered from [Reach.Connections]. The population of an anchor is not in it: see [Reach.Anchor]. The list must not be changed.
 func (r Reach) Allow() []graphhistory.Population { return r.allow }
 
+// Narrow returns the reach with its populations cut to the scopes that keep follows. keep is asked about each scope, as the history keys it, of each type that a connection of the
+// reach reads. Keep the connection report, but narrow the readers too: two connections may name the
+// same population, and neither a later narrowing nor a lookup may restore an excluded reader.
+func (r Reach) Narrow(keep func(key Key, typ, scope string) bool) Reach {
+	if len(r.allow) == 0 {
+		return r
+	}
+	readers := make([]reader, 0, len(r.readers))
+	allow := make([]graphhistory.Population, 0, len(r.allow))
+	held := make(map[graphhistory.Population]struct{}, len(r.allow))
+	for _, from := range r.readers {
+		types := make([]Observed, 0, len(from.types))
+		for _, observed := range from.types {
+			observed.Scopes = observed.narrowedScopes(from.key, keep)
+			if len(observed.Scopes) == 0 {
+				continue
+			}
+			types = append(types, observed)
+			for _, scope := range observed.Scopes {
+				population := graphhistory.Population{Environment: observed.Environment, Type: observed.Type, Scope: scope}
+				if _, repeated := held[population]; !repeated {
+					held[population] = struct{}{}
+					allow = append(allow, population)
+				}
+			}
+		}
+		if len(types) > 0 {
+			from.types = types
+			readers = append(readers, from)
+		}
+	}
+	r.allow, r.readers = allow, readers
+	return r
+}
+
+// Share the immutable scope list until the first exclusion.
+func (o *Observed) narrowedScopes(key Key, keep func(key Key, typ, scope string) bool) []string {
+	scopes := o.Scopes
+	for i, scope := range o.Scopes {
+		if !keep(key, o.Type, scope) {
+			if len(scopes) == len(o.Scopes) {
+				scopes = make([]string, i, len(o.Scopes)-1)
+				copy(scopes, o.Scopes[:i])
+			}
+		} else if len(scopes) < len(o.Scopes) {
+			scopes = append(scopes, scope)
+		}
+	}
+	return scopes
+}
+
+// Observes reports whether at least one population of this connection and type remains in the reach.
+func (r Reach) Observes(key Key, typ string) bool {
+	for i := range r.readers {
+		if from := &r.readers[i]; from.key == key {
+			if observed := from.observed(typ); observed != nil && len(observed.Scopes) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Connections lists every connection the call asked about, or expanded when it named none, in order, each with why it
 // reads nothing when it reads nothing. The list must not be changed.
 func (r Reach) Connections() []Connection { return r.connections }

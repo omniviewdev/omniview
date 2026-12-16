@@ -37,6 +37,39 @@ func connectionRoute(connection string) resourcev2.AccessRoute {
 // is told what changed after it, and at once. How a caller is told that something changed is Notify: the host sends its window a nudge, and a caller that reads with Next and a
 // wait needs none.
 func (h *Hub) Watch(ctx context.Context, principal invocation.Principal, request WatchRequest, detail Detail) (Watch, error) {
+	return h.watch(ctx, principal, request, detail, false)
+}
+
+// ErrFollowNotCovered means an action's answer cannot be kept current by this watch.
+var ErrFollowNotCovered = errors.New("changes to a followed resource type are not being recorded")
+
+// WatchFollow holds a native change watch only if the history covers every followed type.
+// Unlike a page watching the recording state, an action cannot treat an empty watch as live.
+func (h *Hub) WatchFollow(ctx context.Context, principal invocation.Principal, changes WatchChanges) (Watch, error) {
+	request := WatchRequest{Changes: &changes, State: nil, Notify: false, Load: "", Replaces: "", Cursor: ""}
+	return h.watch(ctx, principal, request, DetailTrimmed, true)
+}
+
+func (h *Hub) coversFollow(changes *WatchChanges, reach access.Reach) bool {
+	if !h.gate.Active() || len(reach.Allow()) == 0 {
+		return false
+	}
+	for i := range changes.Connections {
+		connection := &changes.Connections[i]
+		if !h.gate.Enabled(connection.PluginID, connection.Connection) {
+			return false
+		}
+		key := access.Key{Plugin: connection.PluginID, Connection: connection.Connection}
+		for _, typ := range connection.Types {
+			if !reach.Observes(key, typ) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (h *Hub) watch(ctx context.Context, principal invocation.Principal, request WatchRequest, detail Detail, follow bool) (Watch, error) {
 	if err := h.admits(ctx, principal, OperationWatch); err != nil {
 		return Watch{}, err
 	}
@@ -61,6 +94,9 @@ func (h *Hub) Watch(ctx context.Context, principal invocation.Principal, request
 	}
 	if changes := request.Changes; changes != nil && err == nil {
 		c, err = h.beginWatch(ctx, principal, changes, &n)
+		if err == nil && follow && !h.coversFollow(changes, n.reach) {
+			err = ErrFollowNotCovered
+		}
 	}
 	w, err := h.watches.finishAdmission(&n, err)
 	if err != nil {
@@ -152,7 +188,7 @@ func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, ch
 		}
 	}
 	n.gen = h.watches.reachGen.Load()
-	reach, err := h.watchReach(ctx, principal, c.extra, n.admission)
+	reach, err := h.watchReach(ctx, principal, changes, c.extra, n.admission)
 	if err != nil {
 		return nil, c.words(ctx, err)
 	}
@@ -181,8 +217,17 @@ func deniedWatch(reach access.Reach) bool {
 	return slices.ContainsFunc(reach.Connections(), func(connection access.Connection) bool { return connection.Reason == access.NotPermitted })
 }
 
-// watchReach applies the same boundary on registration, on every refresh and on each read.
-func (h *Hub) watchReach(ctx context.Context, principal invocation.Principal, targets []invocation.Target, admission *invocation.Request) (access.Reach, error) {
+// watchReach applies the same boundary on registration, on every refresh and on each read, and narrows the reach to the scopes that the changes follow.
+func (h *Hub) watchReach(ctx context.Context, principal invocation.Principal, changes *WatchChanges, targets []invocation.Target, admission *invocation.Request) (access.Reach, error) {
+	reach, err := h.boundedReach(ctx, principal, targets, admission)
+	if err != nil {
+		return reach, err
+	}
+	return changes.narrowed(reach)
+}
+
+// boundedReach is the reach that the boundary admits for the targets, before it is narrowed to a scope.
+func (h *Hub) boundedReach(ctx context.Context, principal invocation.Principal, targets []invocation.Target, admission *invocation.Request) (access.Reach, error) {
 	if admission == nil {
 		return h.policy.Reach(ctx, principal, targets)
 	}
@@ -245,6 +290,16 @@ func (h *Hub) settledFor(ctx context.Context, allow []graphhistory.Population) (
 // the watch, which it is told, and the end of its wait, when it reads once more. At most MaxWatchWaiters calls wait for one watch; one more is refused. A token that names no watch,
 // and one that another holder has, are refused alike: a watch is read by any call of the holder that took it (for an agent, its session), and by no other caller. A run is shown in full only if both the watch and this read allow it.
 func (h *Hub) Next(ctx context.Context, principal invocation.Principal, token, cursor string, wait time.Duration, detail Detail) (Delta, error) {
+	return h.next(ctx, principal, token, cursor, wait, detail, false)
+}
+
+// NextFollow waits for a native follow until a change, loss of coverage or cancellation.
+// It shares the registry's waiter accounting and wakeups, not a page's wait deadline.
+func (h *Hub) NextFollow(ctx context.Context, principal invocation.Principal, token, cursor string) (Delta, error) {
+	return h.next(ctx, principal, token, cursor, 0, DetailTrimmed, true)
+}
+
+func (h *Hub) next(ctx context.Context, principal invocation.Principal, token, cursor string, wait time.Duration, detail Detail, follow bool) (Delta, error) {
 	if err := h.admits(ctx, principal, OperationWatch); err != nil {
 		return Delta{}, err
 	}
@@ -259,8 +314,8 @@ func (h *Hub) Next(ctx context.Context, principal invocation.Principal, token, c
 		return Delta{}, err
 	}
 	detail = h.actionDetail(ctx, principal, min(w.detail, detail))
-	if wait == 0 {
-		delta, _, readErr := h.read(ctx, w, cursor, detail)
+	if wait == 0 && !follow {
+		delta, _, readErr := h.read(ctx, w, cursor, detail, false)
 		return delta, readErr
 	}
 	return h.await(ctx, w, cursor, wait, detail)
@@ -330,11 +385,11 @@ func (h *Hub) await(ctx context.Context, w *watch, cursor string, wait time.Dura
 	over := false
 	for {
 		wake := r.listen(w)
-		delta, quiet, err := h.read(ctx, w, cursor, detail)
+		delta, quiet, err := h.read(ctx, w, cursor, detail, wait == 0)
 		if err != nil || !quiet || over {
 			return delta, err
 		}
-		if timer == nil {
+		if wait > 0 && timer == nil {
 			elapsed := make(chan struct{})
 			expired, timer = elapsed, r.clock.AfterFunc(wait, func() { close(elapsed) })
 		}
@@ -373,6 +428,7 @@ func emptyCoverageOf(c *call) Coverage {
 
 // watchRead is what a read holds of a watch while it is made: what the registry kept for the watch, and what the read found.
 type watchRead struct {
+	follow    bool
 	state     flags
 	events    resets
 	links     *linkBatch
@@ -384,7 +440,7 @@ type watchRead struct {
 }
 
 // read makes one read of a watch and says whether it told nothing.
-func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail) (Delta, bool, error) {
+func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail, follow bool) (Delta, bool, error) {
 	r := h.watches
 	r.mu.Lock()
 	if !r.currentLocked(w) {
@@ -392,7 +448,7 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail) 
 		return Delta{}, false, unknownWatch()
 	}
 	narrowed := w.narrowed
-	held := watchRead{state: w.unread, events: w.resets, links: w.links, cleared: w.cleared, health: w.health, detail: detail, signature: w.lastReach, applied: 0}
+	held := watchRead{follow: follow, state: w.unread, events: w.resets, links: w.links, cleared: w.cleared, health: w.health, detail: detail, signature: w.lastReach, applied: 0}
 	if w.entry != nil {
 		held.applied = w.entry.applied
 	}
@@ -447,11 +503,14 @@ func (h *Hub) deltaOf(ctx context.Context, w *watch, cursor string, held watchRe
 	if err != nil {
 		return held, err
 	}
-	if c.reach, err = h.watchReach(ctx, w.principal, entry.targets, entry.admission); err != nil {
+	if c.reach, err = h.watchReach(ctx, w.principal, &entry.changes, entry.targets, entry.admission); err != nil {
 		return held, c.words(ctx, err)
 	}
 	if w.principal.Kind() == invocation.KindAgent && (len(c.reach.Connections()) == 0 || deniedWatch(c.reach)) {
 		return held, c.refusal(ctx, access.NotPermitted)
+	}
+	if held.follow && !h.coversFollow(&entry.changes, c.reach) {
+		return held, ErrFollowNotCovered
 	}
 	allow := c.reach.Allow()
 	environments := environmentsWhere(allow, everyPopulation)
@@ -476,6 +535,8 @@ func (h *Hub) deltaOf(ctx context.Context, w *watch, cursor string, held watchRe
 	}
 	next.health = 0
 	switch {
+	case unavailable && held.follow:
+		return held, ErrFollowNotCovered
 	case unavailable:
 		next.health = healthUnavailable
 		if held.health&healthUnavailable == 0 {

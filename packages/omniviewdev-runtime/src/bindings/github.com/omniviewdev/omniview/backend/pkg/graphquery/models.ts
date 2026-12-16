@@ -4269,12 +4269,20 @@ export class WatchChanges {
 }
 
 /**
- * WatchConnection names a connection of a plugin, and may narrow it to some of its resource types. Each type counts as a connection against MaxWatchTargets.
+ * WatchConnection names a connection of a plugin, and may narrow it to some of its resource types, and to some of their scopes. Each type counts as a connection against MaxWatchTargets.
  */
 export class WatchConnection {
     "pluginID": string;
     "connection": string;
     "types": string[];
+
+    /**
+     * Scope narrows what the watch follows of the connection to the populations of the scope, as a read target's scope selects them: a dimension that it leaves out means any value of
+     * it, and a dimension it names with oneOf means those values. It is the scope of the resources a watcher follows, so that a change somewhere else in the connection (another
+     * namespace) is told to it no more than it would be told to a caller that does not read there. A connection that observes a type as a whole, and keys no scope for it, cannot be
+     * narrowed by oneOf: such a watch is refused. An empty scope follows every scope.
+     */
+    "scope"?: resourcev2$0.QueryScope;
 
     /** Creates a new WatchConnection instance. */
     constructor($$source: Partial<WatchConnection> = {}) {

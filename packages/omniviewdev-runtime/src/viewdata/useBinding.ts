@@ -6,9 +6,10 @@ import { parseAppError } from '../errors/parseAppError';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useInResourcePrefetchScope } from '../hooks/resource/prefetchScope';
 import { useConnectionGeneration } from '../hooks/resource/useConnectionGeneration';
+import type { Value } from '../resource/v2/domain';
 import type { HostRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import type { Binding, BindingProjection, ObjectBinding, ResourcesBinding, SchemaBinding } from './binding';
+import type { Binding, BindingProjection, ObjectBinding, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { openSourceDenial } from './failure';
 import { bindingOpenOf } from './open';
 import { acquireView, refreshView, registryFor, releaseView, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
@@ -17,11 +18,13 @@ import { failedState, idleState, loadingState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
 
 /**
- * What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, the answer (or none yet) of a `schema` binding, and nothing of no binding.
+ * What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, the answer (or none yet) of a `schema` binding, the output (or none yet) of the action of a `read`
+ * binding, and nothing of no binding.
  */
 export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[]
   : B extends ObjectBinding ? HostRecord | undefined
-    : B extends SchemaBinding ? SchemaAnswer | undefined : undefined;
+    : B extends SchemaBinding ? SchemaAnswer | undefined
+      : B extends ReadBinding ? Value | undefined : undefined;
 
 /** What a panel gets of a binding. `data` and `state` are the same objects for as long as nothing about them changes. */
 export interface BindingResult<Data> {
@@ -35,7 +38,7 @@ export interface BindingResult<Data> {
   readonly refresh: () => Promise<void>;
 }
 
-type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | undefined; readonly state: DataState };
+type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | Value | undefined; readonly state: DataState };
 type Published = Shown & { readonly key: string; readonly entry: ViewEntry };
 
 const emptyRecords: readonly HostRecord[] = [];
@@ -46,7 +49,7 @@ const specOf = (open: ViewOpen, source: Binding['source']): ViewSpec => ({
 });
 
 const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown => ({
-  data: source === 'resources' ? recordsOf(snapshot.records) : source === 'schema' ? snapshot.schema : snapshot.records.values().next().value,
+  data: source === 'resources' ? recordsOf(snapshot.records) : source === 'schema' ? snapshot.schema : source === 'read' ? snapshot.read : snapshot.records.values().next().value,
   state: snapshot.state,
 });
 
@@ -55,7 +58,8 @@ const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown
  * `idle`), so that a panel opens its data once it knows what it names. The binding opens once its connection is ready, and again when the connection is replaced. A plugin's own pages read the data of their own plugin, as `useResources`
  * does: the plugin of the page is the plugin of the binding.
  *
- * Its views are held with those of `useResources`: a view that its last reader left stays open for the same linger, within the same bounds, and a remount in that time shows the rows it already holds in its first commit.
+ * Views of `resources`, `object` and `schema` bindings linger with those of `useResources` (one whose source failed or was denied does not), so a quick remount can show what it already holds. A `read` view closes when its
+ * last reader leaves.
  * An equal delivery changes nothing: the data and the state are the same objects, and nothing renders.
  */
 export function useBinding<B extends Binding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
@@ -113,7 +117,7 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
     };
     entry.listeners.add(observe);
     observe(entry.attempt);
-    return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, entry); };
+    return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, entry, source); };
   }, [registry, open, source, generation, viewKey, pluginID, connectionID, speculative]);
 
   const entry = registry?.views.get(viewKey);

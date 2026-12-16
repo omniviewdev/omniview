@@ -71,6 +71,22 @@ describe('the curated entry as a contributor sees it', () => {
     expect(Object.getOwnPropertyDescriptor(spies.useBinding.mock.calls[0][0], 'plugin')).toMatchObject({ value: CONTRIBUTOR, writable: true });
   });
 
+  it('refuses read actions before a contributor can open a binding, even through a getter or JSON override', () => {
+    const { copy: seen, calls, spies } = copy();
+    const read = { source: 'read', action: 'inspect', target: {} };
+    const source = vi.fn(() => 'read');
+    const getter = { get source() {
+      return source();
+    } };
+    for (const binding of [read, getter, { source: 'object', toJSON: () => read }]) {
+      expect(() => seen.useBinding(binding)).toThrow('Extension views cannot open read actions.');
+    }
+
+    expect(source).toHaveBeenCalledOnce();
+    expect(calls).toMatchObject({ calls: 3, failed: 3 });
+    expect(spies.useBinding).not.toHaveBeenCalled();
+  });
+
   it('names the contributor as the owner of every metric it asks for, whatever the caller names', () => {
     const { copy: seen, spies } = copy();
     for (const name of ['useMetricCatalog', 'useMetricObservation', 'useTableMetricObservation']) {
