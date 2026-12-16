@@ -113,6 +113,7 @@ type EstateInventory struct {
 	mu                       sync.Mutex
 	windows                  map[string]*estateInventoryWindow
 	lanes                    map[observedSearchRouteKey]*estateInventoryLane
+	shared                   estateInventoryBudget
 	serial                   uint64
 	batches, scopes, running int
 	closed                   bool
@@ -142,11 +143,14 @@ type estateInventoryLane struct {
 	start          uint64
 	stopped        bool
 	catalogRefresh estateInventoryCatalogRefresh
+	// share is what the provider answered to the windows of this route in the pass that is under way.
+	share *estateInventoryShare
 }
 
 type estateInventoryBatch struct {
 	window                   *estateInventoryWindow
 	lane                     *estateInventoryLane
+	share                    *estateInventoryShare // Pinned until this batch's last dispatched job returns.
 	admission                catalogAdmission
 	rules                    []EstateInventoryRule
 	ctx                      context.Context
@@ -155,8 +159,10 @@ type estateInventoryBatch struct {
 	jobs                     []*estateInventoryJob
 	catalog                  estateInventoryCatalogLifecycle
 	refresh                  time.Time
+	timedRefresh             bool
 	replans, partial, denied int
 	scopeBudget              int
+	floor                    uint64 // The last answer of the route's pass that a scan of this window has put behind it.
 	typeTurn                 estateInventoryTypeTurn
 	cold                     estateInventoryColdCoverage
 	partitionCursors         map[string]estateInventoryPartitionCursor
@@ -419,6 +425,8 @@ func (s *EstateInventory) connectionReady(pluginID, connection string) {
 		return
 	}
 	lane.start++
+	// A page read before the start is not evidence after it, whoever asks.
+	lane.share.reset()
 	if !lane.stopped {
 		return
 	}
@@ -444,6 +452,14 @@ func (s *EstateInventory) removeBatchLocked(batch *estateInventoryBatch) {
 	batch.window.batches--
 	lane := batch.lane
 	delete(lane.batches, batch.window.principal.Owner())
+	if len(lane.batches) == 0 {
+		lane.share.close()
+	} else {
+		if len(lane.batches) == 1 {
+			lane.share.setMultiple(false)
+		}
+		s.quietLaneLocked(lane)
+	}
 	s.dropLaneLocked(lane)
 	s.counts.Canceled++
 }
@@ -451,6 +467,26 @@ func (s *EstateInventory) removeBatchLocked(batch *estateInventoryBatch) {
 func (s *EstateInventory) dropLaneLocked(lane *estateInventoryLane) {
 	if lane.active == nil && len(lane.batches) == 0 {
 		delete(s.lanes, lane.key)
+	}
+}
+
+// quietLaneLocked ends what a route's windows shared when none of them needs it any more: the planning wave when no window is planning, and the pass when none has work left, so that the next
+// one reads the provider again.
+func (s *EstateInventory) quietLaneLocked(lane *estateInventoryLane) {
+	if lane.active != nil {
+		return
+	}
+	planning, scanning := false, false
+	for _, batch := range lane.batches {
+		planning = planning || batch.planner.state == estateInventoryPending || batch.planner.state == estateInventoryRunning
+		scanning = scanning || batch.planner.state == estateInventoryIdle && batch.hasScopeWork()
+	}
+	switch {
+	case planning:
+	case scanning:
+		lane.share.endPlanning()
+	default:
+		lane.share.reset()
 	}
 }
 
@@ -595,7 +631,16 @@ func (s *EstateInventory) addBatchLocked(route estateInventoryRoute, owner strin
 		lane.batches = make(map[string]*estateInventoryBatch)
 		s.lanes[route.key] = lane
 	}
+	// A canceled job can still own the worker slot when a new window joins.
+	// It must never inherit the new window's provider lifetime.
+	switch len(lane.batches) {
+	case 0:
+		lane.share = newEstateInventoryShare(s.ctx, &s.shared)
+	case 1:
+		lane.share.setMultiple(true)
+	}
 	batch := new(estateInventoryBatch)
+	batch.share = lane.share
 	batch.window, batch.lane, batch.admission, batch.rules = w, lane, route.admission, route.rules
 	batch.ctx, batch.cancel = context.WithCancel(w.ctx)
 	lane.batches[owner] = batch
@@ -761,8 +806,30 @@ func earlierEstateInventory(current, candidate time.Time) time.Time {
 	return current
 }
 
-func (s *EstateInventory) startRefreshLocked(batch *estateInventoryBatch) {
-	batch.refresh = time.Time{}
+func (s *EstateInventory) startRefreshLocked(batch *estateInventoryBatch, now time.Time) {
+	// Continuations and retries are local. Only align ordinary scan timers;
+	// never shorten another owner's pressure or planning backoff.
+	normal := func(b *estateInventoryBatch) bool {
+		// Another timer may have queued a catalog probe in this same
+		// dispatch. A full plan subsumes the probe, but not a retry.
+		probe := b.planner.state == estateInventoryPending && b.catalogCheckPreservesPlan() && b.planner.ready.IsZero()
+		return b.timedRefresh && !b.refresh.IsZero() && (b.planner.state == estateInventoryIdle || probe) &&
+			!s.pressureUntilLocked(b.window).After(now)
+	}
+	align := normal(batch)
+	s.refreshBatchLocked(batch)
+	if align {
+		for _, other := range batch.lane.batches {
+			if normal(other) {
+				s.refreshBatchLocked(other)
+			}
+		}
+	}
+}
+
+func (s *EstateInventory) refreshBatchLocked(batch *estateInventoryBatch) {
+	batch.floor = batch.lane.share.mark()
+	batch.refresh, batch.timedRefresh = time.Time{}, false
 	batch.replans = 0
 	s.enqueuePlanLocked(batch, time.Time{})
 	s.counts.Refreshes++

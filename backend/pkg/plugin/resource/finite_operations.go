@@ -301,6 +301,7 @@ type enumerationObservation struct {
 	expected  *catalogAdmission
 	read      observedSearchRouteRead
 	catalog   observedSearchCatalog
+	shared    estateInventoryShared
 }
 
 func (c *controller) enumerate(ctx context.Context, pluginID string, input HostEnumerateRequest, inventory *inventorySearchRun, inventoryAdmission *inventoryPageAdmission) (HostSourcePage, error) {
@@ -314,12 +315,12 @@ func (c *controller) enumerate(ctx context.Context, pluginID string, input HostE
 	var err error
 	defer end(&err)
 	ctx = telemetry.WithPlugin(ctx, pluginID)
-	op := telemetry.BeginOperation(ctx, "resource", "enumerate")
-	defer func() { op.End(err) }()
 	request := input.Request
-	target := readTarget(pluginID, request.Target)
 	var search enumerationObservation
 	search.inventory = inventory
+	op := telemetry.BeginOperation(ctx, "resource", "enumerate")
+	defer func() { op.End(err) }()
+	target := readTarget(pluginID, request.Target)
 	ctx, err = c.admit(ctx, "resource.Enumerate", target)
 	if err != nil {
 		search.denyAdmission(ctx, pluginID, request.Target, target.Scope["query-scope"])
@@ -411,9 +412,18 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 		defer func() { c.searchObservations.endRouteRead(search.read) }()
 		search.catalog = c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
 	}
-	ctx, descriptor, err := c.admitEnumerationCatalog(ctx, pluginID, provider, generation, request, search.inventory)
-	if err == nil && search.inventory != nil && !slices.Equal(descriptor.IdentityDimensions, search.inventory.scope.shape.identities) {
-		err = errInventoryCatalogChanged
+	search.shared = c.sharedInventoryPage(ctx, provider, generation, search.inventory, request)
+	var descriptor resourcev2.ResourceType
+	var err error
+	if search.shared.page != nil {
+		// The page key proves the exact catalog and target. No provider
+		// descriptor needs to be retained after validating the original page.
+		ctx = resourcev2.WithCatalogRevision(ctx, search.inventory.scope.key.catalog.revision)
+	} else {
+		ctx, descriptor, err = c.admitEnumerationCatalog(ctx, pluginID, provider, generation, request, search.inventory)
+		if err == nil && search.inventory != nil && !slices.Equal(descriptor.IdentityDimensions, search.inventory.scope.shape.identities) {
+			err = errInventoryCatalogChanged
+		}
 	}
 	if err != nil {
 		search.failure(ctx, c, pluginID, generation, request.Target, err)
@@ -422,15 +432,24 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 	if err = search.beforeDispatch(ctx, c, pluginID, generation, request.Target.Route); err != nil {
 		return empty, err
 	}
-	page, err := enumerator.Enumerate(ctx, request)
+	if search.shared.page != nil {
+		return c.handOffPage(ctx, pluginID, generation, request, search, admission)
+	}
+	reach, release := search.reach(ctx, generation)
+	page, err := enumerator.Enumerate(reach, request)
+	cut := reach.Err() != nil
+	release()
 	if err != nil {
+		search.keepFailure(cut, err, false)
 		search.failure(ctx, c, pluginID, generation, request.Target, err)
 		c.checkConnectionError(pluginID, err)
 		return empty, err
 	}
 	if err = resourcev2.ValidateOperationResult(request, page, descriptor); err != nil {
+		search.keepFailure(cut, err, true)
 		return empty, err
 	}
+	search.keepPage(page)
 	if err = c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return empty, err
 	}

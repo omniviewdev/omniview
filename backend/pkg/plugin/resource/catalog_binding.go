@@ -30,10 +30,11 @@ func captureCatalogAdmission(ctx context.Context, generation *pluginState) catal
 }
 
 func (c *controller) routeCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (catalogAdmission, resourcev2.Catalog, error) {
-	return c.routeCatalogExpected(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false}, nil)
+	return c.routeCatalogExpected(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false}, nil, nil)
 }
 
-func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, request resourcev2.CatalogRequest, expected *catalogAdmission) (catalogAdmission, resourcev2.Catalog, error) {
+// Only inventory plans with equivalent provider grants can share a catalog.
+func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, request resourcev2.CatalogRequest, expected *catalogAdmission, share *estateInventoryShare) (catalogAdmission, resourcev2.Catalog, error) {
 	route := request.Route
 	if route.Connection == "" {
 		return catalogAdmission{}, resourcev2.Catalog{}, resourcev2.NewError("INVALID_REQUEST", "An explicit access route is required.")
@@ -43,7 +44,18 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}
 	defer cleanup()
-	catalog, err := provider.Catalog(ctx, request)
+	epoch, _ := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
+	var key estateInventoryCatalogKey
+	if share != nil {
+		grant, ok := estateInventoryGrant(ctx, provider, route)
+		if !ok {
+			share = nil
+		}
+		key = estateInventoryCatalogKey{generation: generation.generationID, epoch: epoch.Epoch, grant: grant}
+	}
+	catalog, err := share.readCatalog(ctx, generation.ctx, key, request.Refresh, func(ctx context.Context) (resourcev2.Catalog, error) {
+		return provider.Catalog(ctx, request)
+	})
 	if err != nil {
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}

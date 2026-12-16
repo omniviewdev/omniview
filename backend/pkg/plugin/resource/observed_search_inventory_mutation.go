@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"time"
 
@@ -12,6 +13,37 @@ import (
 )
 
 const inventoryMutationTimeout = 500 * time.Millisecond
+
+// Unlike the address journal, a hand-off can cross a gap with no active
+// reads for this owner. Remember the last affected run for each owner and
+// kind. Overflow only costs extra provider reads, never a missed mutation.
+func (st *observedSearchStore) noteInventoryMutationLocked(owner string, route observedSearchRouteKey, kind string) {
+	if st.inventorySerial == 0 {
+		return
+	}
+	if len(st.inventoryMutationRuns) >= maxObservedInventoryTotalScopes {
+		st.inventoryMutationFloor = st.inventorySerial
+		clear(st.inventoryMutationRuns)
+		return
+	}
+	if st.inventoryMutationRuns == nil {
+		st.inventoryMutationRuns = make(map[[sha256.Size]byte]uint64)
+	}
+	key := observedSearchScopeDigest(owner, kind, route.pluginID, route.connectionID)
+	st.inventoryMutationRuns[key] = st.inventorySerial
+}
+
+func (run *inventorySearchRun) mutatedSince(point estateInventoryReadPoint) bool {
+	st := run.store
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if len(st.inventoryMutationRuns) == 0 {
+		return point.run <= st.inventoryMutationFloor
+	}
+	key := run.scope.key
+	digest := observedSearchScopeDigest(run.actor.principal.Owner(), key.resourceKey, key.pluginID, key.connectionID)
+	return point.run <= max(st.inventoryMutationFloor, st.inventoryMutationRuns[digest])
+}
 
 // The caller journals and publishes an entire frame under store.mu. Only
 // inventory actors with potential receipts create conditional deletions.
@@ -424,6 +456,7 @@ func (c *controller) stageInventoryMutation(ctx context.Context, pluginID string
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	key := observedSearchRouteKey{pluginID, request.Route.Connection}
+	st.noteInventoryMutationLocked(owner, key, ref.Address.Type)
 	changes := st.inventoryChangesLocked(st.actors[owner], key)
 	if changes.store == nil {
 		return nil

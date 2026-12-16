@@ -342,6 +342,7 @@ func (st *observedSearchStore) retireContradictedClaimLocked(claim *observedReso
 	// A cursor page can refresh its receipt without reacquiring the identity.
 	// Fence older runs even when independent foreground evidence was renewed.
 	remove := observedSearchRemoval{addressKey: claim.hit.AddressKey, incarnation: claim.reference.Incarnation}
+	st.noteInventoryMutationLocked(owner, key.routeKey(), key.resourceKey)
 	st.recordRemovalThroughRunLocked(key.routeKey(), owner, remove, dispatch.inventoryRun)
 	if sameInventory {
 		changes := st.inventoryChangesLocked(actor, key.routeKey())

@@ -2,7 +2,9 @@
 
 The new shell's palette finds resources in started connections without first opening their lists. By default, background inventory follows the types and scopes registered in each connection's catalog. A type must support both enumeration and exact Get. Omniview never starts a connection for this work, and the provider must authorize every read with the connection's own credentials.
 
-Newly registered types become searchable in the background without reconnecting or adding rules. Work is bounded, so results may take time to appear. An empty search result does not prove absence.
+Each window checks the catalog every 15 seconds so newly registered types can become searchable without reconnecting or adding rules. Inventory rotates continuously through a connection's types and partitions when they do not fit in one batch. The next refresh is due two minutes after a pass ends. A planned follow-up will replace these refreshes with watch events. Work is bounded, so results may take time to appear. An empty search result does not prove absence.
+
+Windows in one Omniview instance can share matching provider reads while scanning the same connection. Each window checks its own access again for every page, keeps a private index and reports its own incomplete coverage. Windows with different provider grants or at different points in rotation may read separately. A window also reads separately when a page is too old, predates a change it observed, or did not fit in the instance's memory budget. Pages read while only one window is attached are not kept for later arrivals. Closing a window does not cancel a shared read while another window remains; closing the last window does.
 
 The index stores resource identity, names and search context, not resource bodies. Enumeration may transport bodies from a provider; the index does not keep them. Typing a search does not call the provider. Choosing a result checks that exact resource again.
 

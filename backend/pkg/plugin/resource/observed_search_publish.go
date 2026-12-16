@@ -171,6 +171,9 @@ func (c *controller) publishSearchPage(ctx context.Context, generation *pluginSt
 		}
 		return nil
 	}
+	if len(page.Records) != 0 {
+		st.noteInventoryMutationLocked(owner, key.routeKey(), key.resourceKey)
+	}
 	disk := st.inventoryChangesLocked(actor, key.routeKey())
 	for i := range page.Records {
 		row := &page.Records[i]
@@ -276,6 +279,7 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 				continue
 			}
 			st.noteSearchSuccessLocked(key, owner)
+			st.noteInventoryMutationLocked(owner, key.routeKey(), key.resourceKey)
 			changes := st.inventoryChangesLocked(st.actors[owner], key.routeKey())
 			if changes.store != nil {
 				for _, member := range s.members {
@@ -349,6 +353,9 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 func (s *sourceSession) observeSearchOwnerChangesLocked(st *observedSearchStore, key observedSearchScopeKey, owner string, upserts []sourceMember, touched map[string]*sourceMember, removes []observedSearchRemoval) {
 	actor := st.actors[owner]
 	st.noteSearchSuccessLocked(key, owner)
+	if len(upserts)+len(removes) != 0 {
+		st.noteInventoryMutationLocked(owner, key.routeKey(), key.resourceKey)
+	}
 	canObserve := actor != nil && actor == s.searchActors[owner] && len(upserts) != 0
 	changes := st.inventoryChangesLocked(actor, key.routeKey())
 	for _, remove := range removes {
