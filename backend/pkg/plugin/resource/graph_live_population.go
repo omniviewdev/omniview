@@ -23,15 +23,16 @@ const (
 )
 
 type graphPopulation struct {
-	interest  *sourceInterest
-	watermark sourceReadWatermark
-	target    resourcev2.ReadTarget
-	binding   sourceBinding
-	mode      string
-	changed   <-chan struct{}
-	ledger    *sourceMemberLedger
-	aggregate *sourceMemberLedger
-	retained  int
+	interest    *sourceInterest
+	watermark   sourceReadWatermark
+	target      resourcev2.ReadTarget
+	binding     sourceBinding
+	mode        string
+	enumeration string
+	changed     <-chan struct{}
+	ledger      *sourceMemberLedger
+	aggregate   *sourceMemberLedger
+	retained    int
 }
 
 func (p *graphPopulation) release() {
@@ -80,7 +81,10 @@ func (p *graphPopulation) consume(ctx context.Context, snapshot *sourceReadSnaps
 	if err := snapshot.err(); err != nil {
 		return err
 	}
-	if !snapshot.freshness().synchronized || snapshot.coverage().state != readCoverageComplete {
+	if snapshot.freshness().synchronized {
+		p.enumeration = snapshot.coverage().state
+	}
+	if p.enumeration != readCoverageComplete {
 		return resourcev2.NewError(sourceReadUnavailableCode, "Graph population has no complete committed boundary.")
 	}
 	s := p.interest.session

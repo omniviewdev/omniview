@@ -11,6 +11,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -27,6 +28,13 @@ const (
 	// deleteEvidenceLimited is what the review says when what it lists, or what it could not list, is not the whole of what the provider and the graph hold of the resource.
 	deleteEvidenceLimited = "Some provider deletion evidence could not be shown."
 )
+
+// A failed read can contain a resource name or a private provider diagnostic. Log only its kind, the host's reason and a bounded error class.
+func (c *controller) logDeleteGap(typ, reason string, err error) {
+	if c.logger != nil {
+		c.logger.Debugw(context.Background(), "delete review incomplete", "resourceType", typ, "reason", reason, "errorClass", telemetryutil.ErrorClass(err))
+	}
+}
 
 func deleteRepresentation(descriptor resourcev2.ResourceType) string {
 	if descriptor.DefaultRepresentation != "" {
@@ -189,12 +197,16 @@ func (r *deleteReview) record(ctx context.Context, p *deletePreview) (bool, erro
 	record, err := c.observeDeleteRecord(ctx, r.source, r.catalog, r.descriptor, *p.request)
 	switch {
 	case missingDeleteRead(ctx, err):
+		c.logDeleteGap(r.descriptor.Type, "root read refused or timed out", err)
 		p.limited = true
 	case err != nil:
 		return false, err
 	case record.SourceRevision == nil:
 		// A record without a revision cannot be taken for the selected resource.
 		p.limited = derived || graph
+		if p.limited {
+			c.logDeleteGap(r.descriptor.Type, "missing root revision", nil)
+		}
 	default:
 		c.addDerivedDeleteEvidence(ctx, r.source, r.catalog, r.descriptor, record.Derived, p)
 		p.addRepresentationFinalizers(record)
@@ -225,7 +237,8 @@ func (c *controller) addDerivedDeleteEvidence(
 	if derived == nil {
 		return
 	}
-	if resourcev2.ValidateDerivedFacts(descriptor, *derived) != nil {
+	if err := resourcev2.ValidateDerivedFacts(descriptor, *derived); err != nil {
+		c.logDeleteGap(descriptor.Type, "invalid derived facts", err)
 		preview.limited = true
 		return
 	}
@@ -305,7 +318,11 @@ func (r *deleteReview) relationships(proof, read context.Context, roots []*delet
 		walk, err = live.ownership(proof, WithObservation(read, r.observation), r.source.plugin, r.source.route, roots[0].request.Reference, deleteEvidenceItems)
 		if err == nil {
 			defer walk.close()
+		} else {
+			r.source.ctrl.logDeleteGap(r.descriptor.Type, "ownership projection", err)
 		}
+	} else {
+		r.source.ctrl.logDeleteGap(r.descriptor.Type, "ownership read unavailable", read.Err())
 	}
 	for _, p := range roots {
 		if walk == nil || proof.Err() != nil {
@@ -324,6 +341,7 @@ func (r *deleteReview) checkRoot(ctx context.Context, walk *liveWalk, p *deleteP
 	c := r.source.ctrl
 	again, err := c.observeDeleteRecord(ctx, r.source, r.catalog, r.descriptor, *p.request)
 	if missingDeleteRead(ctx, err) || (err == nil && again.SourceRevision == nil) {
+		c.logDeleteGap(r.descriptor.Type, "root recheck unavailable", err)
 		p.limited = true
 		return nil
 	}
@@ -351,6 +369,7 @@ func (c *controller) addDeleteDependent(ctx context.Context, source actionCatalo
 	}
 	key, err := resourcev2.AddressKey(reference.Address)
 	if err != nil || reference.Incarnation == nil {
+		c.logDeleteGap(reference.Address.Type, "invalid dependent identity", err)
 		preview.limited = true
 		return true
 	}
@@ -358,6 +377,7 @@ func (c *controller) addDeleteDependent(ctx context.Context, source actionCatalo
 		return true
 	}
 	if !c.admitDeleteDependent(ctx, source, catalog, reference) {
+		c.logDeleteGap(reference.Address.Type, "dependent admission", nil)
 		preview.limited = true
 		return true
 	}
