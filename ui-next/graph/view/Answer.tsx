@@ -1,5 +1,4 @@
-import { Badge, ColumnChooser, IconButton, menuTrigger, Pending, SegmentedControl, Status, tip, useMenu, WorkspaceToolbar, type DataTableLayout } from '@omniviewdev/kit';
-import type { Envelope } from '@omniviewdev/runtime/api';
+import { Badge, ColumnChooser, IconButton, menuTrigger, Pending, SegmentedControl, Status, tip, useMenu, WorkspaceToolbar } from '@omniviewdev/kit';
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { copyToClipboard } from '../../shell/panel/logs/clipboard';
@@ -12,7 +11,7 @@ import type { StatementAnswer } from '../core/statement';
 import type { Selection } from '../core/types';
 import { STATEMENT } from '../words';
 import styles from './Page.module.css';
-import { chooserColumnsOf, Results, resultOf } from './Results';
+import { chooserColumnsOf, Results, type ResultLayout } from './Results';
 
 const GraphResult = lazy(async () => import('./ResultGraph'));
 const Plan = lazy(async () => import('./Plan'));
@@ -43,7 +42,7 @@ function Copy({ answer, read }: { readonly answer: StatementAnswer; readonly rea
 
   const menu = useMenu([
     {
-      kind: 'action', id: 'tsv', label: STATEMENT.copyTSV,
+      kind: 'action', id: 'tsv', label: STATEMENT.copyTSV, metadata: STATEMENT.copyScope,
       onSelect: () => {
         copy(tsvOf(answer, read));
       },
@@ -68,8 +67,7 @@ type Props = {
   readonly state: GraphSnapshot;
   readonly say: Say;
   readonly answer: StatementAnswer;
-  readonly layout: DataTableLayout | undefined;
-  readonly onLayoutChange: (next: DataTableLayout) => void;
+  readonly grid: ResultLayout;
   readonly empty: ReactNode;
 };
 
@@ -79,13 +77,15 @@ type ResultTab = 'table' | 'graph' | 'plan' | 'raw';
 type Picked = { readonly of: Envelope; readonly row: string | undefined; readonly target: Selection };
 
 /** Raw is the envelope of the selected result. A plan by itself never runs a statement, even when switching views. */
-export function Answer({ model, state, say, answer, layout, onLayoutChange, empty }: Props) {
+export function Answer({ model, state, say, answer, grid, empty }: Props) {
   const { query } = state;
   const { envelope, result } = answer;
   const { meta } = envelope;
   const read = { kindName: state.kindName, say };
-  const table = { of: resultOf(query.sent), envelope, read, link: { asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }, layout, onLayoutChange };
-  const [raw, setRaw] = useState(false);
+  const table = { envelope, read, link: { asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }, ...grid };
+  // A fast read can finish before React paints the running state. Raw belongs only to the answer it was opened for.
+  const [rawFor, setRawFor] = useState<number>();
+  const raw = rawFor === query.resultId;
   const plan = query.sent?.explain === true;
   const run = plan ? query.paired?.envelope : envelope;
   const available = run !== undefined && graphAvailable(run);
@@ -145,7 +145,7 @@ export function Answer({ model, state, say, answer, layout, onLayoutChange, empt
           label={STATEMENT.tools}
           end={
             <>
-              {columns === undefined ? null : <ColumnChooser label={STATEMENT.columns} columns={columns} layout={layout} onLayoutChange={onLayoutChange} />}
+              {columns === undefined ? null : <ColumnChooser label={STATEMENT.columns} columns={columns} layout={grid.layout} onLayoutChange={grid.onLayoutChange} />}
               <Copy answer={answer} read={read} />
             </>
           }
@@ -160,7 +160,7 @@ export function Answer({ model, state, say, answer, layout, onLayoutChange, empt
               { value: 'raw', icon: 'code', label: STATEMENT.view.raw },
             ]}
             onValueChange={(value) => {
-              setRaw(value === 'raw');
+              setRawFor(value === 'raw' ? query.resultId : undefined);
               if (value !== 'raw') {
                 model.showStatementResult(value);
               }

@@ -13,7 +13,8 @@ export type LexMode = 'root' | 'comment' | 'single' | 'double' | 'name';
 const SPACE = /\s+/uy;
 const WORD = /[\p{L}_][\p{L}\p{Nd}_]*/uy;
 const NUMBER = /[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/uy;
-const PARAMETER = /\$[\p{L}\p{Nd}_]*/uy;
+// Unlike a word, a parameter name uses ASCII letters and digits only, and underscore.
+const PARAMETER = /\$[A-Za-z0-9_]*/uy;
 
 /** The pieces of punctuation that are two characters, which no one of its characters says alone. */
 const PAIRS: ReadonlySet<string> = new Set(['<>', '<=', '>=', '!=', '=~', '..', '->', '<-']);

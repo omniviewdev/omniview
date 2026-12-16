@@ -19,7 +19,7 @@ export type Token = { readonly kind: 'name' | 'open' | 'colon' | 'other'; readon
 const SPACE = /\s+/uy;
 const WORD = /[\p{L}_][\p{L}\p{Nd}_]*/uy;
 const NUMBER = /[0-9][\p{L}\p{Nd}_.]*/uy;
-const PARAMETER = /\$[\p{L}\p{Nd}_]*/uy;
+const PARAMETER = /\$[A-Za-z0-9_]*/uy;
 
 const matchAt = (pattern: RegExp, text: string, index: number): string | undefined => {
   pattern.lastIndex = index;
@@ -116,6 +116,16 @@ export function tokensOf(text: string): readonly Token[] {
   }
 
   return tokens;
+}
+
+/** Only a leading, unquoted EXPLAIN is a command. The lexer has already skipped comments and whitespace. */
+export function explainOf(text: string): boolean {
+  if (!/explain/iu.test(text)) {
+    return false;
+  }
+
+  const first = tokensOf(text)[0];
+  return first?.kind === 'name' && text[first.start] !== '`' && first.value.toUpperCase() === 'EXPLAIN';
 }
 
 /** The labels of the node patterns of a statement, in order: `(variable:Label …)`, the variable and what follows the label being optional. The types of relationships, the keys of a map, a string and a comment are not labels. */

@@ -586,6 +586,12 @@ describe('the line under the result', () => {
     expect((await footer({ complete: true })).start).toEqual([{ value: '1', label: 'row' }]);
   });
 
+  it('keeps the unobserved mark beside LIMIT when only the number of unobserved populations is known', async () => {
+    const line = await footer({ complete: false, partial: false, unobserved: [], unobservedTotal: 1, limitReached: true }, ONE, 'MATCH (n) RETURN n.name LIMIT 1');
+    expect(line.start).toMatchObject([{ value: '1+', label: 'rows' }, { badge: { icon: 'circle-half', tone: 'warning', label: 'Partly observed' } }]);
+    expect(line.limit).toBe('LIMIT 1');
+  });
+
   it('does not say maybe incomplete when something else says what was left out: a bound, or the statement’s own LIMIT', async () => {
     expect((await footer({ complete: false, truncated: ['scan'] })).start).toEqual([{ value: '1+', label: 'rows', tone: 'warning', detail: 'Scan limit' }]);
     expect((await footer({ complete: false, limitReached: true }, ONE, 'MATCH (n) RETURN n.name LIMIT 1')).start).toEqual([{ value: '1+', label: 'rows' }]);

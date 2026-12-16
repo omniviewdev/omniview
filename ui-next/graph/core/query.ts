@@ -202,7 +202,7 @@ export function statementNotesOf(state: GraphSnapshot): readonly StatementNote[]
     notes.push({ id: 'cut', tone: 'warning', title: limitsName(unique(meta.truncated.map(causeName))), message: unique(meta.truncated.map((cause) => STATEMENT.cut(cause, answer))).join(' ') });
   }
 
-  if (meta.partial || meta.unobserved.length > 0) {
+  if (meta.partial || meta.unobservedTotal > 0 || meta.unobserved.length > 0) {
     const kinds = unique(meta.unobserved.map((population) => state.kindName(population.type)));
     const listed = kinds.slice(0, MOST_KINDS);
     const others = kinds.length > listed.length || meta.unobservedTotal > meta.unobserved.length;
@@ -280,7 +280,7 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): StatementFoot
   end.push({ text: STATEMENT.took(view.took), tone: 'muted' });
   return {
     start: [total, ...marks.map((badge): StatusSummaryItem => ({ badge }))],
-    limit: sent === undefined ? undefined : limitOf(sent.text)?.text,
+    limit: sent === undefined || sent.explain ? undefined : limitOf(sent.text)?.text,
     size: String(size),
     sizes: STATEMENT_SIZES.filter((rows) => rowLimit === undefined || rows <= rowLimit).map((rows) => ({ value: String(rows), label: STATEMENT.pageSize.option(rows) })),
     more: moreRowsOf(view, sent, rowLimit),
@@ -297,12 +297,12 @@ export function isEdited(query: QueryState): boolean {
 
 /** Run is the main command of the toolbar while there is something new to run: text that was edited since it ran, and text that has not run yet. While a run is in flight it is the run that is the main command (Cancel is offered beside it). */
 export function runIsPrimary(query: QueryState): boolean {
-  return query.view.kind === 'running' || query.changed || query.sent?.explain === true || (query.sent === undefined && query.text.trim() !== '');
+  return query.view.kind === 'running' || query.changed || (!query.ran && query.text.trim() !== '');
 }
 
 /** Whether an example that is chosen would take the place of text that has not run: it holds something, and it was edited since it ran or has never run. The page asks before it does; text that ran is in the result beside it, and is not asked about. */
 export function replacesUnrun(query: QueryState): boolean {
-  return query.text.trim() !== '' && (query.sent === undefined || query.changed);
+  return query.text.trim() !== '' && (!query.ran || query.changed);
 }
 
 /** What the toolbar says of the time a statement names itself with an `AS OF`, in place of the control for the time: `written` is for what the page can’t read as a time (a parameter, a call), which it shows as the statement writes it. */
