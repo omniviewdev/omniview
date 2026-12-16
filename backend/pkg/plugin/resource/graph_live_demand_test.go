@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -30,7 +31,7 @@ func TestGraphLiveAggregateRetentionPressureFailsOnlyGraph(t *testing.T) {
 	record := sourceTestRecord(target.Target, "pod", "")
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
 	require.True(t, ctrl.graphRetained.reserve(maxGraphAggregateRetainedBytes))
@@ -42,7 +43,7 @@ func TestGraphLiveAggregateRetentionPressureFailsOnlyGraph(t *testing.T) {
 	require.Empty(t, edges)
 	ctrl.graphRetained.release(maxGraphAggregateRetainedBytes)
 	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(sourceTestRecord(target.Target, "next", ""))}}}}})
-	waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool { return event.Kind == "changes" && len(event.Upserts) == 1 })
+	waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool { return event.Kind == "changes" && len(event.Upserts) == 1 })
 }
 
 func TestGraphLiveNeighbourhoodPreservesCompleteNative20KCorpusAndBoundsTheAnswer(t *testing.T) {

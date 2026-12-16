@@ -17,6 +17,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -271,7 +272,7 @@ type forwardingWindow struct {
 
 func (w *forwardingWindow) DispatchWailsEvent(event *application.CustomEvent) {
 	w.deliveredWindow.DispatchWailsEvent(event)
-	batch, _ := event.Data.(HostSourceViewBatch)
+	batch, _ := event.Data.(viewdata.Batch)
 	for _, view := range batch.Events {
 		w.emitter.Emit(view.ViewID, view)
 	}
@@ -286,9 +287,9 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 		ctrl, events := newTestControllerWithEmitter(t)
 		views := &deliveryViewWindows{emitter: events, mu: sync.Mutex{}, windows: make(map[string]*deliveredWindow)}
 		if scenario.targeted {
-			ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner)
+			ctrl.sources.delivery = viewdata.NewDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner)
 		}
-		ctrl.sources.delivery.setWindows(views)
+		ctrl.sources.delivery.SetWindows(views)
 		providers := map[string]*requesterSourceProvider{"p1": newRequesterProvider("p1"), "p2": newRequesterProvider("p2")}
 		for plugin, provider := range providers {
 			registerMockPlugin(ctrl, plugin, provider)
@@ -375,7 +376,7 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 		require.NoError(t, ctrl.SyncSourceView(callerCtx, scenario.plugin, callerView.ViewID))
 		synctest.Wait()
 		if scenario.targeted {
-			time.Sleep(sourceBatchInterval)
+			time.Sleep(viewdata.BatchInterval)
 			synctest.Wait()
 			require.Positive(t, sourceViewEventCount(events, callerView.ViewID, "snapshotEnd"))
 		}
@@ -533,17 +534,17 @@ func TestDeliveryTablePageCell(t *testing.T) {
 		first, ctx := rig.window(t)
 		second, other := rig.window(t)
 		d := newDeliveryUnderTest()
-		rig.ctrl.sources.delivery = d.sourceDelivery
+		rig.ctrl.sources.delivery = d.Delivery
 		page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
 		d.windows.reach(first.Principal().Owner(), page)
 		d.windows.reach(second.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
 		view := rig.open(ctx, t)
 		snapshot(sourceNextOpen(t, rig.provider.scriptedSourceProvider), "private")
 		synctest.Wait()
-		require.Equal(t, [][]any{{HostSourceViewBatch{}}}, page.global)
+		require.Equal(t, [][]any{{viewdata.Batch{}}}, page.global)
 		d.clock.advance(d.interval)
-		require.Equal(t, []string{EventSourceViews, EventSourceViews}, page.named)
-		require.Equal(t, [][]any{{HostSourceViewBatch{}}, {HostSourceViewBatch{}}}, page.global)
+		require.Equal(t, []string{viewdata.EventViewData, viewdata.EventViewData}, page.named)
+		require.Equal(t, [][]any{{viewdata.Batch{}}, {viewdata.Batch{}}}, page.global)
 		ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
 		foreign, err := rig.ctrl.PullSourceViewEvents(other, ids, since)
 		require.NoError(t, err)

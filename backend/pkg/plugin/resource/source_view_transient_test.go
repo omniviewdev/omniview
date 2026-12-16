@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -18,7 +19,7 @@ type blockingSourceViewEmitter struct {
 }
 
 func (e *blockingSourceViewEmitter) Emit(_ string, data ...any) {
-	event, ok := data[0].(HostSourceViewEvent)
+	event, ok := data[0].(viewdata.Event)
 	if !ok {
 		return
 	}
@@ -45,7 +46,7 @@ func TestSourceViewBacklogCannotConsumeAnotherWindowsScratch(t *testing.T) {
 		a, actx := rig.window(t)
 		b, bctx := rig.window(t)
 		d := newDeliveryUnderTest()
-		rig.ctrl.sources.delivery = d.sourceDelivery
+		rig.ctrl.sources.delivery = d.Delivery
 		window := newDeliveredWindow()
 		d.windows.reach(a.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
 		d.windows.reach(b.Principal().Owner(), window)
@@ -55,7 +56,7 @@ func TestSourceViewBacklogCannotConsumeAnotherWindowsScratch(t *testing.T) {
 		require.Len(t, opens, 1)
 		snapshot(opens[0], "row")
 		synctest.Wait()
-		d.run(t, sourceBatchInterval)
+		d.run(t, viewdata.BatchInterval)
 		s := rig.sessionOf(viewA)
 		// Keep two large charges in A's unpulled outbox while B keeps up.
 		// Model the scratch cost without allocating the corresponding bodies.
@@ -72,17 +73,17 @@ func TestSourceViewBacklogCannotConsumeAnotherWindowsScratch(t *testing.T) {
 		}
 		change(viewA)
 		synctest.Wait()
-		d.run(t, sourceBatchInterval)
+		d.run(t, viewdata.BatchInterval)
 		require.False(t, s.viewTransientLedger.reserve(maxSourceTransientBytes-(100<<20)),
 			"A's outbox still counts against the session cap")
 		before := len(window.batches)
 		change(viewA, viewB)
 		synctest.Wait()
-		d.run(t, sourceBatchInterval)
+		d.run(t, viewdata.BatchInterval)
 		require.Len(t, window.batches, before+1)
 		require.Len(t, window.batches[before], 1)
 		got := window.batches[before][0]
-		require.Equal(t, sourceChangesKind, got.Kind, "the backlogged window, not its neighbor, must absorb the overflow")
+		require.Equal(t, viewdata.KindChanges, got.Kind, "the backlogged window, not its neighbor, must absorb the overflow")
 		require.Len(t, got.Upserts, 1)
 	})
 }
@@ -212,7 +213,7 @@ type blockingChangeEmitter struct {
 }
 
 func (e *blockingChangeEmitter) Emit(_ string, data ...any) {
-	event, ok := data[0].(HostSourceViewEvent)
+	event, ok := data[0].(viewdata.Event)
 	if !ok {
 		return
 	}

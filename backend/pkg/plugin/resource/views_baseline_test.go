@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -39,7 +40,7 @@ func viewsBaselineLinef(t *testing.T, format string, args ...any) {
 type baselineArrival struct {
 	topic string
 	at    time.Time
-	event HostSourceViewEvent
+	event viewdata.Event
 	bytes int
 }
 
@@ -58,7 +59,7 @@ func (e *baselineEmitter) Emit(key string, data ...any) {
 	if len(data) != 1 {
 		return
 	}
-	event, ok := data[0].(HostSourceViewEvent)
+	event, ok := data[0].(viewdata.Event)
 	if !ok {
 		return
 	}
@@ -80,7 +81,7 @@ func (e *baselineEmitter) Emit(key string, data ...any) {
 }
 
 // await returns, for each wanted topic, the first arrival from index start on that satisfies match. It fails after the deadline.
-func (e *baselineEmitter) await(t *testing.T, start int, topics []string, match func(HostSourceViewEvent) bool) map[string]baselineArrival {
+func (e *baselineEmitter) await(t *testing.T, start int, topics []string, match func(viewdata.Event) bool) map[string]baselineArrival {
 	t.Helper()
 	found := make(map[string]baselineArrival, len(topics))
 	deadline := time.After(30 * time.Second)
@@ -176,7 +177,7 @@ func viewsBaselineSettle(t *testing.T, emitter *baselineEmitter, provider *scrip
 	open := sourceNextOpen(t, provider)
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	emitter.await(t, 0, topics, func(e HostSourceViewEvent) bool {
+	emitter.await(t, 0, topics, func(e viewdata.Event) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 	})
 	return open
@@ -313,7 +314,7 @@ func TestViewsBaselineDelivery(t *testing.T) {
 			idleOpen := sourceNextOpen(t, provider)
 			sourceSend(idleOpen.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{}})
 			sourceSend(idleOpen.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-			emitter.await(t, 0, topics, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+			emitter.await(t, 0, topics, func(e viewdata.Event) bool { return e.Kind == "snapshotEnd" })
 		}
 		latencies := make([]time.Duration, 0, samples)
 		for i := range samples {
@@ -321,7 +322,7 @@ func TestViewsBaselineDelivery(t *testing.T) {
 			start := emitter.mark()
 			sentAt := time.Now()
 			sourceSend(open.stream, change(target, id))
-			arrival := emitter.await(t, start, []string{opened.ViewID}, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
+			arrival := emitter.await(t, start, []string{opened.ViewID}, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 			latencies = append(latencies, arrival[opened.ViewID].at.Sub(sentAt))
 		}
 		return latencies
@@ -355,7 +356,7 @@ func TestViewsBaselineFanout(t *testing.T) {
 		sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
 			Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(sourceTestRecord(target.Target, fmt.Sprintf("row-%d", i), ""))},
 		}}}})
-		arrivals := emitter.await(t, start, topics, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
+		arrivals := emitter.await(t, start, topics, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 		var last time.Time
 		for _, arrival := range arrivals {
 			if arrival.at.After(last) {
@@ -389,7 +390,7 @@ func TestViewsBaselineSnapshotBytes(t *testing.T) {
 		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
 	}
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	emitter.await(t, 0, []string{opened.ViewID}, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+	emitter.await(t, 0, []string{opened.ViewID}, func(e viewdata.Event) bool { return e.Kind == "snapshotEnd" })
 
 	emitter.mu.Lock()
 	events := slices.Clone(emitter.arrived)
@@ -401,7 +402,7 @@ func TestViewsBaselineSnapshotBytes(t *testing.T) {
 		}
 		full += arrival.bytes
 		reduced := arrival.event
-		reduced.Records = make([]HostRecord, len(arrival.event.Records))
+		reduced.Records = make([]viewdata.HostRecord, len(arrival.event.Records))
 		for i, record := range arrival.event.Records {
 			records++
 			reduced.Records[i] = record

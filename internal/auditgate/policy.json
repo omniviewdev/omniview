@@ -549,7 +549,7 @@
     {"match": "prefix", "name": "core/logs2/", "decision": "allow", "reason": "log viewer lines and session events, contract v2 (Q1)"},
     {"match": "prefix", "name": "core/metrics/", "decision": "allow", "reason": "metric stream data and errors (Q5)"},
     {"match": "prefix", "name": "activity/change/", "decision": "allow", "reason": "activity center feed"},
-    {"match": "exact", "name": "resource/source-views", "decision": "allow", "reason": "source view events for resource tables (Q3): a native window is told its views' batches through its own and nothing else hears them; Wails can address no page of a browser, so a page is sent this topic with no data, to say that events are held, and reads its own through PullSourceViewEvents: no row, view id or status is ever the data of this event that an audit session hears"},
+    {"match": "exact", "name": "viewdata/batch", "decision": "allow", "reason": "the events of the views of a window's bindings (V3; resource tables, Q3, are the first): a native window is told its views' batches through its own and nothing else hears them; Wails can address no page of a browser, so a page is sent this topic with no data, to say that events are held, and reads its own through PullSourceViewEvents: no row, view id or status is ever the data of this event that an audit session hears"},
     {"match": "suffix", "name": "/connection/sync", "decision": "allow", "reason": "<pluginID>/connection/sync connection list refresh"},
     {"match": "suffix", "name": "/source/STATE", "decision": "allow", "reason": "<pluginID>/<connectionID>/source/STATE; connection IDs may contain slashes, so match the suffix"}
   ]

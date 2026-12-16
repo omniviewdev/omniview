@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/namesearch"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -131,7 +132,7 @@ func (probe *inventoryFiniteProbe) load(ctx context.Context, revision uint64, pa
 	ctx, cancel := context.WithTimeout(ctx, inventoryMutationTimeout)
 	defer cancel()
 	return probe.disk.View(ctx, func(read *namesearch.DiskRead) error {
-		load := func(candidate *inventoryFiniteCandidate, row *HostRecord) error {
+		load := func(candidate *inventoryFiniteCandidate, row *viewdata.HostRecord) error {
 			proof, found, err := read.Identity(candidate.id, row.AddressKey)
 			candidate.blocked = found && proof.Revision > revision && !sameIncarnation(row.Record.Reference.Incarnation, &proof.Incarnation)
 			return err

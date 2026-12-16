@@ -7,6 +7,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -67,7 +68,7 @@ func (s *ServiceWrapper) ResolveTarget(ctx context.Context, pluginID string, req
 func (s *ServiceWrapper) ResolveReference(ctx context.Context, pluginID string, request ResolveReferenceRequest) (ResolvedReference, error) {
 	return s.Ctrl.ResolveReference(s.realmContext(ctx), pluginID, request)
 }
-func (s *ServiceWrapper) Get(ctx context.Context, pluginID string, request HostGetRequest) (HostRecord, error) {
+func (s *ServiceWrapper) Get(ctx context.Context, pluginID string, request HostGetRequest) (viewdata.HostRecord, error) {
 	return s.Ctrl.Get(s.realmContext(ctx), pluginID, request)
 }
 func (s *ServiceWrapper) Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (HostSourcePage, error) {
@@ -163,9 +164,9 @@ func (s *ServiceWrapper) OpenSourceView(ctx context.Context, pluginID string, re
 func (s *ServiceWrapper) SyncSourceView(ctx context.Context, pluginID, viewID string) error {
 	return s.Ctrl.SyncSourceView(s.realmContext(ctx), pluginID, viewID)
 }
-func (s *ServiceWrapper) PullSourceViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (HostSourceViewBatch, error) {
+func (s *ServiceWrapper) PullSourceViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (viewdata.Batch, error) {
 	if s.MutationWindows.WindowRealm == nil {
-		return HostSourceViewBatch{}, apperror.ForResource(resourcev2.NewError("FORBIDDEN", "Source view events require an authenticated window."), "")
+		return viewdata.Batch{}, apperror.ForResource(resourcev2.NewError("FORBIDDEN", "Source view events require an authenticated window."), "")
 	}
 	return s.Ctrl.PullSourceViewEvents(s.MutationWindows.Context(ctx), viewIDs, since)
 }

@@ -13,6 +13,7 @@ import (
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	hostnetworker "github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -83,7 +84,7 @@ func TestReferenceUtilitiesFailBeforeConnectionWorkWithoutAdmission(t *testing.T
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 }
 
-func nativeObservedMetricRecord(t *testing.T, fixture *nativeMetricFixture) hostresource.HostRecord {
+func nativeObservedMetricRecord(t *testing.T, fixture *nativeMetricFixture) viewdata.HostRecord {
 	t.Helper()
 	native := invocation.HostContext(context.Background())
 	target, err := fixture.resources.ResolveTarget(native, nativeMetricPluginID, hostresource.ResolveTargetRequest{Route: resourcev2.AccessRoute{Connection: nativeMetricConnectionID}, Type: nativeMetricResourceKey, Representation: "native"})

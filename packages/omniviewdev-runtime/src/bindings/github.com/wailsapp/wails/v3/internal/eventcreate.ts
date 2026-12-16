@@ -32,6 +32,9 @@ import * as resource$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin
 import * as settings$0 from "../../../../omniviewdev/omniview/backend/pkg/settings/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as viewdata$0 from "../../../../omniviewdev/omniview/backend/pkg/viewdata/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as window$0 from "../../../../omniviewdev/omniview/backend/window/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -83,10 +86,10 @@ function configure() {
         "resource/connection/metadata": $$createType27,
         "resource/graph-watch/changed": $$createType28,
         "resource/scope-values/changed": $$createType29,
-        "resource/source-views": $$createType30,
-        "settings/changed": $$createType31,
-        "settings/state": $$createType32,
-        "source/STATE": $$createType33,
+        "settings/changed": $$createType30,
+        "settings/state": $$createType31,
+        "source/STATE": $$createType32,
+        "viewdata/batch": $$createType33,
         "windows/changed": $$createType34,
         "windows/closed": $$createType35,
         "windows/drag/begin": $$createType36,
@@ -128,10 +131,10 @@ const $$createType26 = derived$0.VisualsEvent.createFrom;
 const $$createType27 = resource$0.HostConnectionMetadata.createFrom;
 const $$createType28 = graphquery$0.Nudge.createFrom;
 const $$createType29 = resource$0.ScopeValuesChangedPayload.createFrom;
-const $$createType30 = resource$0.HostSourceViewBatch.createFrom;
-const $$createType31 = settings$0.Change.createFrom;
-const $$createType32 = window$0.SettingsState.createFrom;
-const $$createType33 = resource$0.HostSourceStateEvent.createFrom;
+const $$createType30 = settings$0.Change.createFrom;
+const $$createType31 = window$0.SettingsState.createFrom;
+const $$createType32 = resource$0.HostSourceStateEvent.createFrom;
+const $$createType33 = viewdata$0.Batch.createFrom;
 const $$createType34 = window$0.WindowsChangedEvent.createFrom;
 const $$createType35 = window$0.WindowClosedEvent.createFrom;
 const $$createType36 = window$0.DragBeginEvent.createFrom;

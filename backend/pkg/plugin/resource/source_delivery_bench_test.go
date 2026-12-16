@@ -12,17 +12,18 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // The benchmarks of what the host does between an upstream's frame and the windows that read it (V2): the fan-out of a change to the windows that share a session, what views that read
 // something else cost a change, the timers a host with idle views holds, and what 256 bindings hold. Run them with
 //
-//	go test -run '^$' -bench SourceViewDelivery -benchmem ./backend/pkg/plugin/resource/
+//	go test -run '^$' -bench ViewDataDelivery -benchmem ./backend/pkg/plugin/resource/
 //
 // They time the host's work and not its waiting: the delivery tells a window at once (the interval between two batches is 0), and a window's budget is so large that it holds nothing
 // back. A benchmark sends a change as fast as it is told, for as long as the framework asks, which is far more than 4 MiB in a second and 16 MiB in all: a window with its real budget
-// is over it after a few thousand changes and is told the rest at 250 ms and then 1 s, as it should be (source_budget_test.go), and that is not what these time. Each delta is one record
+// is over it after a few thousand changes and is told the rest at 250 ms and then 1 s, as it should be (backend/pkg/viewdata/budget_test.go), and that is not what these time. Each delta is one record
 // of the Pod type, sent to a stream that a fixture provider opened. A leaf that times changes reports one delta as the time from the frame to the last window's dispatch: its p50, p95 and
 // p99 and its largest (p50-ns/op, p95-ns/op, p99-ns/op, max-ns/op), and ns/op is the mean of the round, which includes handing the answer to the benchmark.
 const (
@@ -45,10 +46,10 @@ type benchWindow struct {
 
 func (w *benchWindow) DispatchWailsEvent(event *application.CustomEvent) {
 	at := time.Now()
-	batch, _ := event.Data.(HostSourceViewBatch)
+	batch, _ := event.Data.(viewdata.Batch)
 	for i := range batch.Events {
 		switch batch.Events[i].Kind {
-		case sourceChangesKind:
+		case viewdata.KindChanges:
 			w.rig.changes <- at
 		case "snapshotEnd":
 			w.rig.ends.Add(1)
@@ -90,15 +91,12 @@ func newSourceBenchRig(b *testing.B) *sourceBenchRig {
 	}
 	registerMockPlugin(ctrl, "p1", r.provider)
 	// As the fixture of the unit tests does: tell at once, and give a window a budget that nothing uses up. The charge of the budget is still made for every batch.
-	delivery := ctrl.sources.delivery
-	delivery.interval = 0
-	delivery.sustained, delivery.burst = 1<<32, 1<<32
-	delivery.setWindows(r.windows)
-	realAfter := delivery.afterFunc
-	delivery.afterFunc = func(wait time.Duration, call func()) func() bool {
-		r.armed.Add(1)
-		return realAfter(wait, call)
-	}
+	ctrl.sources.delivery = viewdata.NewDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner, viewdata.WithInterval(0), viewdata.WithBudget(1<<32, 1<<32),
+		viewdata.WithClock(time.Now, func(wait time.Duration, call func()) func() bool {
+			r.armed.Add(1)
+			return time.AfterFunc(wait, call).Stop
+		}))
+	ctrl.sources.delivery.SetWindows(r.windows)
 	ctrl.sources.after = func(wait time.Duration) <-chan time.Time {
 		r.armed.Add(1)
 		return time.After(wait)
@@ -197,7 +195,7 @@ func (r *sourceBenchRig) deltas(open scriptedSourceOpen, target ResolvedTarget, 
 	r.b.ReportMetric(float64(took[len(took)-1]), "max-ns/op")
 }
 
-// BenchmarkSourceViewDelivery times what the host does for the windows that read a session, and what it holds for them.
+// BenchmarkViewDataDelivery times what the host does for the windows that read a session, and what it holds for them.
 //
 // fanout: one list in several windows, which is one upstream: a change is told to each window. Its leaf windows=4 is the plan's fan-out of 1,000 deltas to 4 windows.
 //
@@ -208,7 +206,7 @@ func (r *sourceBenchRig) deltas(open scriptedSourceOpen, target ResolvedTarget, 
 // state: 256 bindings, each its own upstream, in one window. The leaf reports the memory that they keep (retained-B, and retained-B/binding: the live heap and the stacks of the
 // goroutines that serve them, of which retained-stack-B is the stacks) with no row in any of them, and times one sampling of the counters of the sessions and the deliveries
 // (viewState), which is what a collection of the metrics costs.
-func BenchmarkSourceViewDelivery(b *testing.B) {
+func BenchmarkViewDataDelivery(b *testing.B) {
 	for _, windows := range []int{1, 4} {
 		b.Run("fanout/windows="+strconv.Itoa(windows), func(b *testing.B) { benchFanout(b, windows) })
 	}
@@ -250,7 +248,7 @@ func benchIdle(b *testing.B, idle int) {
 	time.Sleep(50 * time.Millisecond)
 	armed := r.armed.Load()
 	time.Sleep(benchQuiet)
-	armed, held := r.armed.Load()-armed, r.ctrl.sources.delivery.timers()
+	armed, held := r.armed.Load()-armed, r.ctrl.sources.delivery.Timers()
 	b.ReportAllocs()
 	r.deltas(open, list, 1)
 	// The first round of the loop clears what was reported before it.

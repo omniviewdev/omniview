@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -133,7 +134,7 @@ func TestActualGetEnvelopePreservesCanonicalScalars(t *testing.T) {
 	require.NoError(t, err)
 	encoded, err := json.Marshal(record)
 	require.NoError(t, err)
-	var decoded HostRecord
+	var decoded viewdata.HostRecord
 	require.NoError(t, json.Unmarshal(encoded, &decoded))
 	require.Equal(t, "-9223372036854775808", decoded.Record.Body.Map["signed"].Int)
 	require.Equal(t, "18446744073709551615", decoded.Record.Body.Map["unsigned"].Uint)

@@ -2,6 +2,27 @@
 
 Each entry names what was removed, why, and what replaces it.
 
+## Source views: the delivery of events to windows moves into the data plane (`backend/pkg/viewdata`)
+
+Removed:
+
+- The topic `resource/source-views` (`EventSourceViews`) and its rule at the audit gateway. A listener on it never hears anything now, and the gateway refuses the name like any other that no rule allows.
+- In `backend/pkg/plugin/resource`: `source_delivery.go` and `source_budget.go` (they are `delivery.go` and `budget.go` of `backend/pkg/viewdata`, the same code with the same tests), `sourceDelivery`, `ViewWindows`, `HostSourceViewBatch`, `HostSourceViewEvent`, `HostSourceStatus`, `HostSourceViewReset`, `HostRecordRemoval` and `HostRecord`. The types are the same types in the package that every arm of the data plane shares (`viewdata.Batch`, `viewdata.Event`, `viewdata.HostSourceStatus`, `viewdata.HostSourceViewReset`, `viewdata.HostRecordRemoval`, `viewdata.HostRecord`, `viewdata.Windows`), because the delivery that tells a window their values is in that package and a package below the resource service cannot name a type of the service. `HostRecord` is made with `viewdata.NewHostRecord`, and `HostSourceStatus.copyCoverage` is `CopyCoverage`.
+- `maxSourceWindowViews` (`viewdata.MaxWindowViews`: 256), and `isBrowserPage` (`invocation.IsBrowserPage`, one definition for the delivery and for the graph watch's nudge).
+- In `@omniviewdev/runtime`: the types `HostSourceViewBatch` and `HostSourceViewEvent`, which are `ViewDataBatch` and `ViewDataEvent`. Their fields are the same.
+- The benchmark `BenchmarkSourceViewDelivery`, which is `BenchmarkViewDataDelivery` with the same leaves.
+
+Added:
+
+- The topic `viewdata/batch` (`viewdata.EventViewData`) with the data `viewdata.Batch`: `events`, the events of the views that the window holds, in the order the views made them, and, in a page's pull reply, `cursors`. Everything else the topic did is as it was: one batch for each window at most every 100 ms, ordered by an emit lock, a reset, a resync, a denial, a failure and the end of a snapshot never left out, a byte budget for each window with its widening and its `degraded` mark, a bare event for a page of a browser and the page's own pull with a private cursor for each view.
+- `viewdata.Event` carries one optional payload for each arm that is not a source session (`graph`, `read`, `schema`) and the one state of the binding (`state`, `viewdata.DataState`). No arm fills them yet, and the runtime does not read them.
+- `viewdata.View`, the interface that a view implements to give its events to the delivery of its window (the view's id and owner, its pull cursors, whether it is closed, detached or replaced, and the upstream the host is asked about the recipient of its rows). The coordinator's views implement it. A view whose events carry rows and that names no upstream is refused at hand-off.
+- `viewdata.Item.Immediate`: an arm that has a rhythm of its own marks its events so that the delivery tells them at once, with what waits ahead of them, in order and within the window's budget, and adds no second delay.
+
+Why: every arm of the data plane needs the same queue and the same byte budget for a window. A second queue would break the order of what a window is told and the budget of its bytes.
+
+What a plugin changes: nothing. What a caller of the runtime changes: the topic and the two type names above. The old app's `useResources` and the runtime's `openSourceView` read the new topic and need no change. `PullSourceViewEvents` keeps its name until `ViewDataService` replaces it.
+
 ## Source views: a budget of bytes for each window, `degraded`, counters, and a refresh after an action run
 
 Removed: nothing.

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -229,7 +230,7 @@ func TestObservedSearchCatalogSupersedesBlockedRefresh(t *testing.T) {
 				require.NotEmpty(t, notifications)
 				require.Equal(t, HostSourceStateEvent{PluginID: "p1", Route: route, Type: target.Target.Type, Status: status},
 					notifications[len(notifications)-1].Data[0])
-				viewFailure := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+				viewFailure := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 					return e.Status != nil && e.Status.State == sourceStateFailed
 				})
 				require.Equal(t, status, *viewFailure.Status)

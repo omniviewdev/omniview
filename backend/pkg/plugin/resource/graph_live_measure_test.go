@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -67,7 +68,7 @@ func TestGraphLiveMeasureNeighbourhoodOfATenThousandResourceConnection(t *testin
 	}
 	sourceSend(listed["native::Pod"].stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	for _, view := range []HostSourceViewOpened{podView, peerView} {
-		waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
+		waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 		})
 	}

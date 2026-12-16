@@ -8,16 +8,17 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// What a window's budget says of its views is said on the status of those views (HostSourceStatus.Degraded), to that window, and to no other.
+// What a window's budget says of its views is said on the status of those views (viewdata.HostSourceStatus.Degraded), to that window, and to no other.
 
 // statusesOf are the statuses that the window was told of the view, in order: the status events, and the end of each snapshot.
-func statusesOf(window *deliveredWindow, view string) []HostSourceStatus {
+func statusesOf(window *deliveredWindow, view string) []viewdata.HostSourceStatus {
 	window.mu.Lock()
 	defer window.mu.Unlock()
-	var statuses []HostSourceStatus
+	var statuses []viewdata.HostSourceStatus
 	for _, batch := range window.batches {
 		for _, event := range batch {
 			if event.ViewID == view && event.Status != nil && (event.Kind == "status" || event.Kind == "snapshotEnd") {
@@ -28,7 +29,7 @@ func statusesOf(window *deliveredWindow, view string) []HostSourceStatus {
 	return statuses
 }
 
-func degradedOf(statuses []HostSourceStatus) []bool {
+func degradedOf(statuses []viewdata.HostSourceStatus) []bool {
 	marks := make([]bool, len(statuses))
 	for i, status := range statuses {
 		marks[i] = status.Degraded
@@ -44,22 +45,21 @@ func TestDeliveryBudgetAnnouncementSurvivesAFullViewQueue(t *testing.T) {
 				defer v.close()
 				v.session.views = map[string]*sourceView{v.id: v}
 				d := newDeliveryUnderTest()
-				v.session.coordinator.delivery = d.sourceDelivery
+				v.session.coordinator.delivery = d.Delivery
 				window := newDeliveredWindow()
 				d.windows.reach(v.owner, window)
-				q := d.queueOf(v.owner)
 				if !degraded {
-					q.level.Store(sourceOverBudget)
+					d.SetOverBudget(v.owner, true)
 				}
 				v.syncLocked("")
 				for range sourceViewQueueItems {
 					v.statusLocked()
 				}
 				require.Len(t, v.queue, sourceViewQueueItems)
-				q.level.Store(sourceWithinBudget)
+				d.SetOverBudget(v.owner, false)
 				if degraded {
-					q.level.Store(sourceOverBudget)
-					q.budget.take(q.budget.burst)
+					d.SetOverBudget(v.owner, true)
+					d.SpendBurst(v.owner)
 				}
 				v.announceLater()
 				go v.emitLoop()
@@ -70,7 +70,7 @@ func TestDeliveryBudgetAnnouncementSurvivesAFullViewQueue(t *testing.T) {
 				require.Equal(t, degraded, marks[len(marks)-1])
 				last := window.batches[len(window.batches)-1]
 				require.Equal(t, strconv.Itoa(sourceViewQueueItems+2), last[len(last)-1].Sequence)
-				require.Zero(t, d.rebuilds.Load())
+				require.Zero(t, d.Stats().Rebuilds)
 			})
 		})
 	}
@@ -84,15 +84,14 @@ func TestTheViewsOfAWindowOverItsBudgetSayDegradedOnTheirStatusAndTheViewsOfAnot
 		b, bctx := rig.window(t)
 
 		// The delivery of each window keeps to a small budget, so that a few changes are over it, and it asks the coordinator what the real delivery does.
-		d := newDeliveryUnderTest()
-		d.burst, d.sustained = 64<<10, 16<<10
+		d := newDeliveryUnderTest(viewdata.WithBudget(16<<10, 64<<10))
 		announce := d.announce
 		d.announce = func(owner string) {
 			announce(owner)
 			rig.ctrl.sources.announceOwner(owner)
 		}
 		d.resync = rig.ctrl.sources.resyncOwner
-		rig.ctrl.sources.delivery = d.sourceDelivery
+		rig.ctrl.sources.delivery = d.Delivery
 		windowA, windowB := newTimedWindow(d.clock), newDeliveredWindow()
 		d.windows.reach(a.Principal().Owner(), windowA)
 		d.windows.reach(b.Principal().Owner(), windowB)
@@ -134,8 +133,8 @@ func TestTheViewsOfAWindowOverItsBudgetSayDegradedOnTheirStatusAndTheViewsOfAnot
 			require.True(t, ok)
 			require.False(t, state.Status.Degraded, "the state of a session, which every window hears of, says nothing of any window's budget")
 		}
-		require.Zero(t, d.dropped.Load())
-		require.Zero(t, d.rebuilds.Load(), "no view was built again for the budget")
+		require.Zero(t, d.Stats().Dropped)
+		require.Zero(t, d.Stats().Rebuilds, "no view was built again for the budget")
 		require.Zero(t, d.timers())
 	})
 }
@@ -147,17 +146,14 @@ func TestAViewThatOpensWhileItsWindowIsOverItsBudgetSaysSoFromItsFirstStatus(t *
 		a, actx := rig.window(t)
 		d := newDeliveryUnderTest()
 		d.resync, d.announce = rig.ctrl.sources.resyncOwner, rig.ctrl.sources.announceOwner
-		rig.ctrl.sources.delivery = d.sourceDelivery
+		rig.ctrl.sources.delivery = d.Delivery
 		window := newDeliveredWindow()
 		owner := a.Principal().Owner()
 		d.windows.reach(owner, window)
 
 		// The window is over its budget, and has used all of its burst: its delivery says so, whatever brought it there.
-		q := d.queueOf(owner)
-		q.mu.Lock()
-		q.budget.take(q.budget.burst)
-		q.mu.Unlock()
-		q.level.Store(sourceOverBudget)
+		d.SpendBurst(owner)
+		d.SetOverBudget(owner, true)
 
 		view := rig.open(actx, t)
 		snapshot(sourceNextOpen(t, rig.provider.scriptedSourceProvider), "r0")

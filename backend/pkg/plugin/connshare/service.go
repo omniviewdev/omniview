@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
@@ -22,7 +23,7 @@ type Resources interface {
 	ResolveTarget(context.Context, string, resource.ResolveTargetRequest) (resource.ResolvedTarget, error)
 	ResolveSchema(context.Context, string, v2.SchemaRequest) (v2.SchemaBinding, error)
 	GetSchemaDocument(context.Context, string, v2.SchemaDocumentRequest) (v2.SchemaDocument, error)
-	Get(context.Context, string, resource.HostGetRequest) (resource.HostRecord, error)
+	Get(context.Context, string, resource.HostGetRequest) (viewdata.HostRecord, error)
 	Enumerate(context.Context, string, resource.HostEnumerateRequest) (resource.HostSourcePage, error)
 	Mutate(context.Context, string, v2.MutationRequest) (v2.Record, error)
 }

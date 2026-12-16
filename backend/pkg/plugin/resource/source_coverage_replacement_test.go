@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -24,7 +25,7 @@ func openCoverageView(ctx context.Context, t *testing.T, ctrl *controller, targe
 	return view, session
 }
 
-func finishCoverageSnapshot(t *testing.T, events *recordingEmitter, view HostSourceViewOpened, stream *scriptedSourceStream, enumeration, limitation string, observations ...resourcev2.SourceObservation) HostSourceViewEvent {
+func finishCoverageSnapshot(t *testing.T, events *recordingEmitter, view HostSourceViewOpened, stream *scriptedSourceStream, enumeration, limitation string, observations ...resourcev2.SourceObservation) viewdata.Event {
 	t.Helper()
 	if len(observations) != 0 {
 		sourceSend(stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
@@ -32,13 +33,13 @@ func finishCoverageSnapshot(t *testing.T, events *recordingEmitter, view HostSou
 	boundary := sourceBoundary(enumeration)
 	boundary.SnapshotEnd.Coverage.Limitations = []string{limitation}
 	sourceSend(stream, boundary)
-	return waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+	return waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.Coverage != nil &&
 			e.Status.Coverage.Enumeration == enumeration && len(e.Status.Coverage.Limitations) == 1 && e.Status.Coverage.Limitations[0] == limitation
 	})
 }
 
-func requireCoverageRows(t *testing.T, events *recordingEmitter, view HostSourceViewOpened, end HostSourceViewEvent, want ...string) map[string]ExtensionRootProof {
+func requireCoverageRows(t *testing.T, events *recordingEmitter, view HostSourceViewOpened, end viewdata.Event, want ...string) map[string]ExtensionRootProof {
 	t.Helper()
 	count := strconv.Itoa(len(want))
 	require.Equal(t, resourcev2.Count{Kind: "exact", Value: &count}, end.Status.Count)
@@ -172,7 +173,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	// receipts or the observation-time coverage that will become stale.
 	progress := &resourcev2.SourceCoverage{Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyBestEffort, Limitations: []string{"progress"}}
 	sourceSend(partial.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Coverage: progress}})
-	waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "changes" && e.ViewGeneration == partialEnd.ViewGeneration
 	})
 	assertCoverageGraph(ctx, t, ctrl, interest, "B", "C")
@@ -250,7 +251,7 @@ func TestSourceCoverageReplacementSparseRetiresOnlyTouchedEvidence(t *testing.T)
 	uid := "a:other"
 	mismatch.Incarnation = &uid
 	sourceSend(partial.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeRemove, Reference: &mismatch}}}})
-	firstChange := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+	firstChange := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "changes" && e.ViewGeneration == partialEnd.ViewGeneration
 	})
 	require.Empty(t, firstChange.Removes)
@@ -265,7 +266,7 @@ func TestSourceCoverageReplacementSparseRetiresOnlyTouchedEvidence(t *testing.T)
 		{Kind: resourcev2.SourceChangeRemove, Reference: &a.Record.Reference},
 		{Kind: resourcev2.SourceChangeUpsert, Observation: &fresh},
 	}}})
-	change := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
+	change := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 	require.Empty(t, change.Removes, "stale retirement cannot emit a removal of a current row")
 	require.Equal(t, "new B", change.Upserts[0].Record.Body.Map["name"].String)
 	s.mu.Lock()
@@ -292,7 +293,7 @@ func TestSourceCoverageReplacementPublishesLimitationPresence(t *testing.T) {
 	view, _ := openCoverageView(ctx, t, ctrl, target)
 	stream := sourceNextOpen(t, provider).stream
 	sourceSend(stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	end := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+	end := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshotEnd" })
 	require.Nil(t, end.Status.Coverage.Limitations)
 
 	sequence := end.Sequence
@@ -303,7 +304,7 @@ func TestSourceCoverageReplacementPublishesLimitationPresence(t *testing.T) {
 		want.Coverage = &coverage
 		start := len(events.Events())
 		sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Coverage: &coverage}})
-		change := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+		change := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 			return e.Kind == "changes" && e.Sequence != sequence
 		})
 		sequence = change.Sequence
@@ -311,7 +312,7 @@ func TestSourceCoverageReplacementPublishesLimitationPresence(t *testing.T) {
 		states, err := ctrl.GetSourceStates(ctx, "p1", target.Target.Route)
 		require.NoError(t, err)
 		require.Equal(t, want, states.Types[target.Target.Type])
-		var published []HostSourceStatus
+		var published []viewdata.HostSourceStatus
 		for _, e := range events.Events()[start:] {
 			if e.Key == EventSourceState {
 				event, ok := e.Data[0].(HostSourceStateEvent)
@@ -319,7 +320,7 @@ func TestSourceCoverageReplacementPublishesLimitationPresence(t *testing.T) {
 				published = append(published, event.Status)
 			}
 		}
-		require.Equal(t, []HostSourceStatus{want}, published)
+		require.Equal(t, []viewdata.HostSourceStatus{want}, published)
 	}
 }
 
@@ -378,7 +379,7 @@ func TestSourceCoverageReplacementRefreshesFullPopulationWithLatePin(t *testing.
 	blocked := sourceNextOpen(t, provider)
 	sourceSend(blocked.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{fresh}}})
 	sourceSend(blocked.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{b}}})
-	failure := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+	failure := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "status" && e.Status != nil && e.Status.Error != nil
 	})
 	require.Equal(t, "RESOURCE_LIMIT", failure.Status.Error.Code)
@@ -419,7 +420,7 @@ func TestSourceCoverageReplacementRejectsOversizedCommittedUnion(t *testing.T) {
 	c := coverageObservation(target.Target, "C", "c", "new-c")
 	sourceSend(refresh.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{c}}})
 	sourceSend(refresh.stream, sourceBoundary(resourcev2.EnumerationUnknown))
-	failure := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+	failure := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "status" && e.Status != nil && e.Status.Error != nil
 	})
 	require.Equal(t, "RESOURCE_LIMIT", failure.Status.Error.Code)
@@ -508,7 +509,7 @@ func TestSourceCoverageReplacementBudgetRejectsAtomicallyAndRecovers(t *testing.
 			end.SnapshotEnd.Coverage.Limitations = []string{strings.Repeat("x", 4096)}
 			sourceSend(attempt.stream, end)
 		}
-		failure := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+		failure := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 			return !seenGenerations[e.ViewGeneration] && e.Kind == "status" && e.Status != nil && e.Status.Error != nil
 		})
 		seenGenerations[failure.ViewGeneration] = true
@@ -607,7 +608,7 @@ func TestSourceCoverageReplacementCoveragePinSurvivesEmptyDelivery(t *testing.T)
 		if len(data) != 1 {
 			return
 		}
-		if view, ok := data[0].(HostSourceViewEvent); ok && view.Kind == "snapshotEnd" && view.Status.Coverage != nil {
+		if view, ok := data[0].(viewdata.Event); ok && view.Kind == "snapshotEnd" && view.Status.Coverage != nil {
 			close(entered)
 			<-block
 		}
@@ -618,7 +619,7 @@ func TestSourceCoverageReplacementCoveragePinSurvivesEmptyDelivery(t *testing.T)
 	end.SnapshotEnd.Coverage.Limitations = []string{"provider witness"}
 	sourceSend(stream, end)
 	waitSourceViewTransient(t, entered)
-	delivery := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+	delivery := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshotEnd" })
 	states, err := ctrl.GetSourceStates(ctx, "p1", target.Target.Route)
 	require.NoError(t, err)
 	end.SnapshotEnd.Coverage.Limitations[0] = "provider input changed"
@@ -688,7 +689,7 @@ func TestSourceCoverageReplacementSeparatesReloadedBindingIdentity(t *testing.T)
 
 func waitCoverageViewClosed(t *testing.T, events *recordingEmitter, view HostSourceViewOpened) {
 	t.Helper()
-	waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "reset" && e.Reset.Reason == "closed"
 	})
 }

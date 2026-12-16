@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -370,7 +371,7 @@ func checkRefreshHandoff(t *testing.T, sink string) {
 	a, actx := rig.window(t)
 	b, bctx := rig.window(t)
 	d := newDeliveryUnderTest()
-	rig.ctrl.sources.delivery = d.sourceDelivery
+	rig.ctrl.sources.delivery = d.Delivery
 	wa, wb := newDeliveredWindow(), newDeliveredWindow()
 	d.windows.reach(a.Principal().Owner(), wa)
 	if sink == "native" {
@@ -385,10 +386,10 @@ func checkRefreshHandoff(t *testing.T, sink string) {
 	require.Len(t, opens, 1)
 	snapshot(opens[0], "old")
 	synctest.Wait()
-	d.run(t, sourceBatchInterval)
+	d.run(t, viewdata.BatchInterval)
 	ids := []string{viewB.ViewID, secondB.ViewID}
 	since := map[string]string{viewB.ViewID: viewB.PullCursor, secondB.ViewID: secondB.PullCursor}
-	pull := func() HostSourceViewBatch {
+	pull := func() viewdata.Batch {
 		reply, err := rig.ctrl.PullSourceViewEvents(bctx, ids, since)
 		require.NoError(t, err)
 		return reply
@@ -406,17 +407,17 @@ func checkRefreshHandoff(t *testing.T, sink string) {
 	snapshot(again[0], "private")
 	synctest.Wait()
 	if sink != "native" {
-		d.run(t, sourceBatchInterval)
+		d.run(t, viewdata.BatchInterval)
 		if sink == "replay" {
 			require.Len(t, pull().Cursors, 2)
 		}
 	}
 	asked := len(gate.authoritiesAsked(b, observedWatchOperation))
 	gate.refuseType(b, rig.target.Target.Type)
-	var events []HostSourceViewEvent
+	var events []viewdata.Event
 	if sink == "native" {
 		before := len(wb.batches)
-		d.run(t, sourceBatchInterval)
+		d.run(t, viewdata.BatchInterval)
 		events = slices.Concat(wb.batches[before:]...)
 	} else {
 		events = pull().Events
@@ -432,7 +433,7 @@ func checkRefreshHandoff(t *testing.T, sink string) {
 	require.False(t, rig.hasView(viewB))
 	require.False(t, rig.hasView(secondB))
 	require.True(t, rig.hasView(viewA))
-	require.True(t, slices.ContainsFunc(slices.Concat(wa.batches...), func(event HostSourceViewEvent) bool {
+	require.True(t, slices.ContainsFunc(slices.Concat(wa.batches...), func(event viewdata.Event) bool {
 		return len(event.Records) == 1 && event.Records[0].Record.Reference.Address.ID == "private"
 	}))
 }

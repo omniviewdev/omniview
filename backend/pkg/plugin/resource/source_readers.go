@@ -127,9 +127,10 @@ func (s *sourceSession) lockAdmitted(rows, searchable bool) bool {
 	return ok
 }
 
-// admitDelivery uses the same principal, target, stamp validation and refusal
-// path as publication, but a batch belongs to only one window.
-func (s *sourceSession) admitDelivery(owner string) bool {
+// AdmitDelivery uses the same principal, target, stamp validation and refusal
+// path as publication, but a batch belongs to only one window. It is the session's answer
+// to the delivery of a view (viewdata.Admitter).
+func (s *sourceSession) AdmitDelivery(owner string) bool {
 	ticket, ok := s.lockReaderTicket(true, false, owner)
 	if !ok {
 		return false

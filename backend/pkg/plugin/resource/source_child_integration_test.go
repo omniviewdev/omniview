@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -54,7 +55,7 @@ func compileSourceChild(t *testing.T) string {
 }
 
 // waitSourceView observes the emitted protocol rather than the coordinator's internals.
-func waitSourceView(t *testing.T, emitter *recordingEmitter, topic string, predicate func(HostSourceViewEvent) bool) HostSourceViewEvent {
+func waitSourceView(t *testing.T, emitter *recordingEmitter, topic string, predicate func(viewdata.Event) bool) viewdata.Event {
 	t.Helper()
 	timer := time.NewTimer(10 * time.Second)
 	defer timer.Stop()
@@ -64,7 +65,7 @@ func waitSourceView(t *testing.T, emitter *recordingEmitter, topic string, predi
 		for ; seen < len(emitter.events); seen++ {
 			event := emitter.events[seen]
 			if event.Key == topic && len(event.Data) == 1 {
-				if view, ok := event.Data[0].(HostSourceViewEvent); ok && predicate(view) {
+				if view, ok := event.Data[0].(viewdata.Event); ok && predicate(view) {
 					emitter.mu.Unlock()
 					return view
 				}
@@ -76,7 +77,7 @@ func waitSourceView(t *testing.T, emitter *recordingEmitter, topic string, predi
 		case <-changed:
 		case <-timer.C:
 			t.Fatalf("timed out waiting for source view event on %s", topic)
-			return HostSourceViewEvent{}
+			return viewdata.Event{}
 		}
 	}
 }
@@ -118,14 +119,14 @@ func TestSourceChildRealSDKView(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.mode, opened.Mode)
 			require.NoError(t, ctrl.SyncSourceView(ctx, nativeChildPluginID, opened.ViewID))
-			end := waitSourceView(t, emitter, opened.ViewID, func(event HostSourceViewEvent) bool {
+			end := waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool {
 				return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == tc.state
 			})
 			require.Equal(t, "exact", end.Status.Count.Kind)
 			require.NotNil(t, end.Status.Count.Value)
 			require.Equal(t, tc.count, *end.Status.Count.Value)
 			if tc.name == "container" {
-				waitSourceView(t, emitter, opened.ViewID, func(event HostSourceViewEvent) bool {
+				waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool {
 					for _, record := range append(event.Records, event.Upserts...) {
 						if record.Record.Body.Map["state"].String == "paused" {
 							return true

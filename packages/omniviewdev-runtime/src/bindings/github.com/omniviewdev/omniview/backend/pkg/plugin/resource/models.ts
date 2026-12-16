@@ -13,9 +13,6 @@ import * as json$0 from "../../../../../../../encoding/json/models.js";
 import * as apperror$0 from "../../apperror/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as derived$0 from "../../derived/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as graphquery$0 from "../../graphquery/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -23,6 +20,9 @@ import * as query$0 from "./query/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as resourcecatalog$0 from "../../resourcecatalog/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as viewdata$0 from "../../viewdata/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../../../../plugin-sdk/pkg/resource/v2/models.js";
@@ -1899,91 +1899,8 @@ export class HostGetRequest {
     }
 }
 
-/**
- * These host envelopes add acquisition membership, never a second resource
- * identity. Source cursors remain native cursors, not host query continuations.
- * Visuals are the resource's non-default visual bindings when it is emitted.
- * The plugin's derived facts stay off the envelope (up to 512 KiB of release
- * membership a window never reads): windows get visuals, backend consumers
- * describe the record through the derived store with PluginFacts.
- */
-export class HostRecord {
-    "key": string;
-    "addressKey": string;
-    "targetId": string;
-    "record": resourcev2$0.Record;
-    "route": resourcev2$0.AccessRoute;
-    "visuals"?: derived$0.Visuals | null;
-
-    /** Creates a new HostRecord instance. */
-    constructor($$source: Partial<HostRecord> = {}) {
-        if (!("key" in $$source)) {
-            this["key"] = "";
-        }
-        if (!("addressKey" in $$source)) {
-            this["addressKey"] = "";
-        }
-        if (!("targetId" in $$source)) {
-            this["targetId"] = "";
-        }
-        if (!("record" in $$source)) {
-            this["record"] = (new resourcev2$0.Record());
-        }
-        if (!("route" in $$source)) {
-            this["route"] = (new resourcev2$0.AccessRoute());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostRecord instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostRecord {
-        const $$createField3_0 = $$createType49;
-        const $$createField4_0 = $$createType40;
-        const $$createField5_0 = $$createType51;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("record" in $$parsedSource) {
-            $$parsedSource["record"] = $$createField3_0($$parsedSource["record"]);
-        }
-        if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField4_0($$parsedSource["route"]);
-        }
-        if ("visuals" in $$parsedSource) {
-            $$parsedSource["visuals"] = $$createField5_0($$parsedSource["visuals"]);
-        }
-        return new HostRecord($$parsedSource as Partial<HostRecord>);
-    }
-}
-
-export class HostRecordRemoval {
-    "key": string;
-    "addressKey": string;
-
-    /** Creates a new HostRecordRemoval instance. */
-    constructor($$source: Partial<HostRecordRemoval> = {}) {
-        if (!("key" in $$source)) {
-            this["key"] = "";
-        }
-        if (!("addressKey" in $$source)) {
-            this["addressKey"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostRecordRemoval instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostRecordRemoval {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new HostRecordRemoval($$parsedSource as Partial<HostRecordRemoval>);
-    }
-}
-
 export class HostSourcePage {
-    "records": HostRecord[];
+    "records": viewdata$0.HostRecord[];
     "sourcePage": SourcePageMetadata;
 
     /** Creates a new HostSourcePage instance. */
@@ -2002,8 +1919,8 @@ export class HostSourcePage {
      * Creates a new HostSourcePage instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourcePage {
-        const $$createField0_0 = $$createType53;
-        const $$createField1_0 = $$createType54;
+        const $$createField0_0 = $$createType50;
+        const $$createField1_0 = $$createType51;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
@@ -2019,7 +1936,7 @@ export class HostSourceStateEvent {
     "pluginID": string;
     "route": resourcev2$0.AccessRoute;
     "type": string;
-    "status": HostSourceStatus;
+    "status": viewdata$0.HostSourceStatus;
 
     /** Creates a new HostSourceStateEvent instance. */
     constructor($$source: Partial<HostSourceStateEvent> = {}) {
@@ -2033,7 +1950,7 @@ export class HostSourceStateEvent {
             this["type"] = "";
         }
         if (!("status" in $$source)) {
-            this["status"] = (new HostSourceStatus());
+            this["status"] = (new viewdata$0.HostSourceStatus());
         }
 
         Object.assign(this, $$source);
@@ -2044,7 +1961,7 @@ export class HostSourceStateEvent {
      */
     static createFrom($$source: any = {}): HostSourceStateEvent {
         const $$createField1_0 = $$createType40;
-        const $$createField3_0 = $$createType55;
+        const $$createField3_0 = $$createType52;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -2058,7 +1975,7 @@ export class HostSourceStateEvent {
 
 export class HostSourceStates {
     "route": resourcev2$0.AccessRoute;
-    "types": { [_ in string]?: HostSourceStatus };
+    "types": { [_ in string]?: viewdata$0.HostSourceStatus };
 
     /** Creates a new HostSourceStates instance. */
     constructor($$source: Partial<HostSourceStates> = {}) {
@@ -2077,7 +1994,7 @@ export class HostSourceStates {
      */
     static createFrom($$source: any = {}): HostSourceStates {
         const $$createField0_0 = $$createType40;
-        const $$createField1_0 = $$createType56;
+        const $$createField1_0 = $$createType53;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2086,160 +2003,6 @@ export class HostSourceStates {
             $$parsedSource["types"] = $$createField1_0($$parsedSource["types"]);
         }
         return new HostSourceStates($$parsedSource as Partial<HostSourceStates>);
-    }
-}
-
-export class HostSourceStatus {
-    "state": string;
-    "mode": string;
-    "continuity"?: string;
-    "coverage"?: resourcev2$0.SourceCoverage | null;
-    "count": resourcev2$0.Count;
-    "error"?: resourcev2$0.ResourceOperationError | null;
-
-    /**
-     * Degraded says that the window of a view is told the view's events later than it would be: the window is over its budget for bytes, and the host holds events back and tells them in
-     * larger batches further apart (source_budget.go). It is set on the status that a view tells its own window and on no other. The status of a session, which every window hears of
-     * (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one window says is not for another.
-     */
-    "degraded"?: boolean;
-
-    /** Creates a new HostSourceStatus instance. */
-    constructor($$source: Partial<HostSourceStatus> = {}) {
-        if (!("state" in $$source)) {
-            this["state"] = "";
-        }
-        if (!("mode" in $$source)) {
-            this["mode"] = "";
-        }
-        if (!("count" in $$source)) {
-            this["count"] = (new resourcev2$0.Count());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostSourceStatus instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostSourceStatus {
-        const $$createField3_0 = $$createType58;
-        const $$createField4_0 = $$createType7;
-        const $$createField5_0 = $$createType60;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("coverage" in $$parsedSource) {
-            $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
-        }
-        if ("count" in $$parsedSource) {
-            $$parsedSource["count"] = $$createField4_0($$parsedSource["count"]);
-        }
-        if ("error" in $$parsedSource) {
-            $$parsedSource["error"] = $$createField5_0($$parsedSource["error"]);
-        }
-        return new HostSourceStatus($$parsedSource as Partial<HostSourceStatus>);
-    }
-}
-
-/**
- * HostSourceViewBatch carries each view's events in order. A page receives only
- * an empty notice. Its private pull reply also carries the next cursor per view.
- */
-export class HostSourceViewBatch {
-    "events"?: HostSourceViewEvent[];
-    "cursors"?: { [_ in string]?: string };
-
-    /** Creates a new HostSourceViewBatch instance. */
-    constructor($$source: Partial<HostSourceViewBatch> = {}) {
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostSourceViewBatch instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostSourceViewBatch {
-        const $$createField0_0 = $$createType62;
-        const $$createField1_0 = $$createType6;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("events" in $$parsedSource) {
-            $$parsedSource["events"] = $$createField0_0($$parsedSource["events"]);
-        }
-        if ("cursors" in $$parsedSource) {
-            $$parsedSource["cursors"] = $$createField1_0($$parsedSource["cursors"]);
-        }
-        return new HostSourceViewBatch($$parsedSource as Partial<HostSourceViewBatch>);
-    }
-}
-
-export class HostSourceViewEvent {
-    "viewId": string;
-    "viewGeneration": string;
-    "sequence": string;
-    "kind": string;
-    "records"?: HostRecord[];
-    "upserts"?: HostRecord[];
-    "removes"?: HostRecordRemoval[];
-    "status"?: HostSourceStatus | null;
-    "reset"?: HostSourceViewReset | null;
-
-    /**
-     * Aligned with Records or Upserts. These native receipts are never part of the resource.
-     */
-    "memberRevisions"?: string[];
-
-    /**
-     * ViewSyncFailed marks a host delivery failure, not a provider status.
-     */
-    "viewSyncFailed"?: boolean;
-
-    /** Creates a new HostSourceViewEvent instance. */
-    constructor($$source: Partial<HostSourceViewEvent> = {}) {
-        if (!("viewId" in $$source)) {
-            this["viewId"] = "";
-        }
-        if (!("viewGeneration" in $$source)) {
-            this["viewGeneration"] = "";
-        }
-        if (!("sequence" in $$source)) {
-            this["sequence"] = "";
-        }
-        if (!("kind" in $$source)) {
-            this["kind"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostSourceViewEvent instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostSourceViewEvent {
-        const $$createField4_0 = $$createType53;
-        const $$createField5_0 = $$createType53;
-        const $$createField6_0 = $$createType64;
-        const $$createField7_0 = $$createType65;
-        const $$createField8_0 = $$createType67;
-        const $$createField9_0 = $$createType0;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("records" in $$parsedSource) {
-            $$parsedSource["records"] = $$createField4_0($$parsedSource["records"]);
-        }
-        if ("upserts" in $$parsedSource) {
-            $$parsedSource["upserts"] = $$createField5_0($$parsedSource["upserts"]);
-        }
-        if ("removes" in $$parsedSource) {
-            $$parsedSource["removes"] = $$createField6_0($$parsedSource["removes"]);
-        }
-        if ("status" in $$parsedSource) {
-            $$parsedSource["status"] = $$createField7_0($$parsedSource["status"]);
-        }
-        if ("reset" in $$parsedSource) {
-            $$parsedSource["reset"] = $$createField8_0($$parsedSource["reset"]);
-        }
-        if ("memberRevisions" in $$parsedSource) {
-            $$parsedSource["memberRevisions"] = $$createField9_0($$parsedSource["memberRevisions"]);
-        }
-        return new HostSourceViewEvent($$parsedSource as Partial<HostSourceViewEvent>);
     }
 }
 
@@ -2300,37 +2063,12 @@ export class HostSourceViewRequest {
      * Creates a new HostSourceViewRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceViewRequest {
-        const $$createField1_0 = $$createType68;
+        const $$createField1_0 = $$createType54;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
         }
         return new HostSourceViewRequest($$parsedSource as Partial<HostSourceViewRequest>);
-    }
-}
-
-export class HostSourceViewReset {
-    "reason": string;
-    "message": string;
-
-    /** Creates a new HostSourceViewReset instance. */
-    constructor($$source: Partial<HostSourceViewReset> = {}) {
-        if (!("reason" in $$source)) {
-            this["reason"] = "";
-        }
-        if (!("message" in $$source)) {
-            this["message"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostSourceViewReset instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostSourceViewReset {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new HostSourceViewReset($$parsedSource as Partial<HostSourceViewReset>);
     }
 }
 
@@ -2542,8 +2280,8 @@ export class ObservedResourceScope {
      * Creates a new ObservedResourceScope instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceScope {
-        const $$createField4_0 = $$createType70;
-        const $$createField5_0 = $$createType72;
+        const $$createField4_0 = $$createType56;
+        const $$createField5_0 = $$createType58;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rankingContext" in $$parsedSource) {
             $$parsedSource["rankingContext"] = $$createField4_0($$parsedSource["rankingContext"]);
@@ -2596,7 +2334,7 @@ export class ObservedResourceSearchResult {
      * Creates a new ObservedResourceSearchResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceSearchResult {
-        const $$createField0_0 = $$createType74;
+        const $$createField0_0 = $$createType60;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("hits" in $$parsedSource) {
             $$parsedSource["hits"] = $$createField0_0($$parsedSource["hits"]);
@@ -2636,7 +2374,7 @@ export class ResolveReferenceRequest {
      */
     static createFrom($$source: any = {}): ResolveReferenceRequest {
         const $$createField0_0 = $$createType40;
-        const $$createField2_0 = $$createType76;
+        const $$createField2_0 = $$createType62;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2724,7 +2462,7 @@ export class ResolvedReference {
     static createFrom($$source: any = {}): ResolvedReference {
         const $$createField0_0 = $$createType18;
         const $$createField1_0 = $$createType40;
-        const $$createField6_0 = $$createType77;
+        const $$createField6_0 = $$createType63;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -2767,8 +2505,8 @@ export class ResolvedTarget {
      * Creates a new ResolvedTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedTarget {
-        const $$createField1_0 = $$createType68;
-        const $$createField2_0 = $$createType77;
+        const $$createField1_0 = $$createType54;
+        const $$createField2_0 = $$createType63;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -2803,7 +2541,7 @@ export class SchemaFieldsRequest {
      * Creates a new SchemaFieldsRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsRequest {
-        const $$createField1_0 = $$createType79;
+        const $$createField1_0 = $$createType65;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("path" in $$parsedSource) {
             $$parsedSource["path"] = $$createField1_0($$parsedSource["path"]);
@@ -2855,8 +2593,8 @@ export class SchemaFieldsResult {
      * Creates a new SchemaFieldsResult instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsResult {
-        const $$createField6_0 = $$createType80;
-        const $$createField7_0 = $$createType82;
+        const $$createField6_0 = $$createType66;
+        const $$createField7_0 = $$createType68;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("overlay" in $$parsedSource) {
             $$parsedSource["overlay"] = $$createField6_0($$parsedSource["overlay"]);
@@ -3067,37 +2805,23 @@ const $$createType45 = resourcev2$0.ConnectionMetadataSnapshot.createFrom;
 const $$createType46 = $Create.Nullable($$createType45);
 const $$createType47 = resourcev2$0.EnumerateRequest.createFrom;
 const $$createType48 = resourcev2$0.GetRequest.createFrom;
-const $$createType49 = resourcev2$0.Record.createFrom;
-const $$createType50 = derived$0.Visuals.createFrom;
-const $$createType51 = $Create.Nullable($$createType50);
-const $$createType52 = HostRecord.createFrom;
-const $$createType53 = $Create.Array($$createType52);
-const $$createType54 = SourcePageMetadata.createFrom;
-const $$createType55 = HostSourceStatus.createFrom;
-const $$createType56 = $Create.Map($Create.Any, $$createType55);
-const $$createType57 = resourcev2$0.SourceCoverage.createFrom;
-const $$createType58 = $Create.Nullable($$createType57);
-const $$createType59 = resourcev2$0.ResourceOperationError.createFrom;
-const $$createType60 = $Create.Nullable($$createType59);
-const $$createType61 = HostSourceViewEvent.createFrom;
+const $$createType49 = viewdata$0.HostRecord.createFrom;
+const $$createType50 = $Create.Array($$createType49);
+const $$createType51 = SourcePageMetadata.createFrom;
+const $$createType52 = viewdata$0.HostSourceStatus.createFrom;
+const $$createType53 = $Create.Map($Create.Any, $$createType52);
+const $$createType54 = resourcev2$0.ReadTarget.createFrom;
+const $$createType55 = ObservedResourceRankingContext.createFrom;
+const $$createType56 = $Create.Nullable($$createType55);
+const $$createType57 = ObservedResourceKindHints.createFrom;
+const $$createType58 = $Create.Map($Create.Any, $$createType57);
+const $$createType59 = ObservedResourceHit.createFrom;
+const $$createType60 = $Create.Array($$createType59);
+const $$createType61 = resourcev2$0.ScopeEntry.createFrom;
 const $$createType62 = $Create.Array($$createType61);
-const $$createType63 = HostRecordRemoval.createFrom;
-const $$createType64 = $Create.Array($$createType63);
-const $$createType65 = $Create.Nullable($$createType55);
-const $$createType66 = HostSourceViewReset.createFrom;
-const $$createType67 = $Create.Nullable($$createType66);
-const $$createType68 = resourcev2$0.ReadTarget.createFrom;
-const $$createType69 = ObservedResourceRankingContext.createFrom;
-const $$createType70 = $Create.Nullable($$createType69);
-const $$createType71 = ObservedResourceKindHints.createFrom;
-const $$createType72 = $Create.Map($Create.Any, $$createType71);
-const $$createType73 = ObservedResourceHit.createFrom;
-const $$createType74 = $Create.Array($$createType73);
-const $$createType75 = resourcev2$0.ScopeEntry.createFrom;
-const $$createType76 = $Create.Array($$createType75);
-const $$createType77 = AuthorityEvidence.createFrom;
-const $$createType78 = resourcecatalog$0.PathSegment.createFrom;
-const $$createType79 = $Create.Array($$createType78);
-const $$createType80 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType81 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType82 = $Create.Array($$createType81);
+const $$createType63 = AuthorityEvidence.createFrom;
+const $$createType64 = resourcecatalog$0.PathSegment.createFrom;
+const $$createType65 = $Create.Array($$createType64);
+const $$createType66 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType67 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType68 = $Create.Array($$createType67);

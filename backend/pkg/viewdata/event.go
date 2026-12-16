@@ -1,0 +1,109 @@
+package viewdata
+
+import (
+	"slices"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// EventViewData is the one topic a window hears the events of its views on. The events of every view the window holds come in it, as a batch, in the order the views made them; the
+// runtime tells the views apart by their ids. The topic is a constant of the host's API: there is no topic for a view, so no view is named by an event and none needs a rule of its own
+// at the audit gateway.
+//
+// A native window is told through its own, with the batch as its data, and nothing else hears it. A page of a browser cannot be addressed: what is emitted for a page reaches every page
+// and every audit session. So a page is sent the topic with no data (a batch with no events) and nothing else: it says that events are held, and the page asks for its own by pulling,
+// which is its owner's call, answered with its owner's events (delivery.go).
+const EventViewData = "viewdata/batch"
+
+// Batch carries each view's events in order. A page receives only an empty notice. Its private pull reply also carries the next cursor per view.
+type Batch struct {
+	Events  []Event           `json:"events,omitempty"`
+	Cursors map[string]string `json:"cursors,omitempty"`
+}
+
+// The kinds of event that the delivery tells apart. A view makes others (snapshot, snapshotEnd, status): the delivery treats them all alike.
+const (
+	// KindChanges is the kind of a view's event that carries a batch of changes. Only a flow of these is what puts a window over its budget: a snapshot is paced, and is never a
+	// degradation.
+	KindChanges = "changes"
+	// KindReset is the kind of the event that tells a window to build a view again, or that the view was closed.
+	KindReset = "reset"
+)
+
+// Event is what a window is told of one view. The resource fields are the events of a view of a source session; an arm that is not a source session fills the payload that is its own
+// (Graph, Read, Schema), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
+type Event struct {
+	ViewID         string               `json:"viewId"`
+	ViewGeneration string               `json:"viewGeneration"`
+	Sequence       string               `json:"sequence"`
+	Kind           string               `json:"kind"`
+	Records        []HostRecord         `json:"records,omitempty"`
+	Upserts        []HostRecord         `json:"upserts,omitempty"`
+	Removes        []HostRecordRemoval  `json:"removes,omitempty"`
+	Status         *HostSourceStatus    `json:"status,omitempty"`
+	Reset          *HostSourceViewReset `json:"reset,omitempty"`
+
+	// Aligned with Records or Upserts. These native receipts are never part of the resource.
+	MemberRevisions []string `json:"memberRevisions,omitempty"`
+
+	// ViewSyncFailed marks a host delivery failure, not a provider status.
+	ViewSyncFailed bool `json:"viewSyncFailed,omitempty"`
+
+	// Graph, Read and Schema are the payloads of the graph, read and schema arms. No arm fills one yet: each lands with its arm, with the fields that arm tells.
+	Graph  *GraphPayload  `json:"graph,omitempty"`
+	Read   *ReadPayload   `json:"read,omitempty"`
+	Schema *SchemaPayload `json:"schema,omitempty"`
+	// State is the one state of the binding that the event is of (DataState).
+	State *DataState `json:"state,omitempty"`
+}
+
+// GraphPayload is what the graph arm tells a window.
+type GraphPayload struct{}
+
+// ReadPayload is what the read arm tells a window.
+type ReadPayload struct{}
+
+// SchemaPayload is what the schema arm tells a window.
+type SchemaPayload struct{}
+
+// HasRows says that the event carries what a reader must be admitted for: the rows of a snapshot or of changes, the receipts that stand for them, or the payload of an arm. An event
+// that carries none (a status, a reset) is told whatever the host says of the reader, so that a reader that is refused can still be told that it was.
+func (e *Event) HasRows() bool {
+	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil
+}
+
+// HostRecordRemoval names a row that a view no longer holds.
+type HostRecordRemoval struct {
+	Key        string `json:"key"`
+	AddressKey string `json:"addressKey"`
+}
+
+// HostSourceViewReset says why a view is to be built again, or that it was closed.
+type HostSourceViewReset struct {
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+}
+
+// HostSourceStatus is the state of a source session, and, on the events of a view, of the view.
+type HostSourceStatus struct {
+	State      string                             `json:"state"`
+	Mode       string                             `json:"mode"`
+	Continuity string                             `json:"continuity,omitempty"`
+	Coverage   *resourcev2.SourceCoverage         `json:"coverage,omitempty"`
+	Count      resourcev2.Count                   `json:"count"`
+	Error      *resourcev2.ResourceOperationError `json:"error,omitempty"`
+	// Degraded says that the window of a view is told the view's events later than it would be: the window is over its budget for bytes, and the host holds events back and tells them in
+	// larger batches further apart (budget.go). It is set on the status that a view tells its own window and on no other. The status of a session, which every window hears of
+	// (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one window says is not for another.
+	Degraded bool `json:"degraded,omitempty"`
+}
+
+// CopyCoverage gives the caller its own mutable envelope and slice of the coverage, without copying the immutable strings: the coordinator stores immutable source coverage.
+func (s HostSourceStatus) CopyCoverage() HostSourceStatus {
+	if s.Coverage != nil {
+		coverage := *s.Coverage
+		coverage.Limitations = slices.Clone(coverage.Limitations)
+		s.Coverage = &coverage
+	}
+	return s
+}

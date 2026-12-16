@@ -19,6 +19,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
@@ -886,7 +887,7 @@ func dispatchBoundResource(ctx context.Context, service resource.Service, tool T
 		if getErr != nil {
 			return nil, getErr
 		}
-		return describeRecords(binding.Facts, binding.Descriptor, []resource.HostRecord{record})[0], nil
+		return describeRecords(binding.Facts, binding.Descriptor, []viewdata.HostRecord{record})[0], nil
 	case "resource.Enumerate", "resource.NativeQuery":
 		return collectResources(ctx, service, tool, args, target)
 	case opResourceMutate:

@@ -72,7 +72,7 @@ export interface HostSourceStatus {
 }
 export interface HostRecordRemoval { key: string; addressKey: string }
 export interface HostSourceViewReset { reason: 'overflow' | 'sourceReset' | 'resync' | 'closed'; message: string }
-export interface HostSourceViewEvent {
+export interface ViewDataEvent {
   viewId: string;
   viewGeneration: string;
   sequence: string;
@@ -90,7 +90,7 @@ export interface HostSourceViewEvent {
  * sent the topic with no events, which says that events are held for it; it pulls its own views' events, and the answer carries the next cursor of each view whose events it holds (`cursors`),
  * which the page presents with its next pull once it has told the events. An answer with no events says that none is held.
  */
-export interface HostSourceViewBatch { events?: HostSourceViewEvent[]; cursors?: Record<string, string> }
+export interface ViewDataBatch { events?: ViewDataEvent[]; cursors?: Record<string, string> }
 export interface HostSourceStates { route: AccessRoute; types: Record<string, HostSourceStatus> }
 export interface HostSourceStateEvent { pluginID: string; route: AccessRoute; type: string; status: HostSourceStatus }
 /** Native client readiness, not network health. UNKNOWN is not disconnected. */

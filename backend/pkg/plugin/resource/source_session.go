@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
@@ -88,7 +89,7 @@ type sourceSession struct {
 	viewScratch           map[string]*sourceWindowScratch // Guarded by viewTransientLedger.mu.
 	staging               map[string]sourceMember
 	stagingBytes          int
-	status                HostSourceStatus
+	status                viewdata.HostSourceStatus
 	generation            string
 	sessionID             string
 	generationCancel      context.CancelFunc
@@ -202,7 +203,7 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 			v.syncLocked("")
 			// The page might never pull again. Release the revoked generation's
 			// charges now, after the view lock has been dropped.
-			s.coordinator.delivery.cancel(v)
+			s.coordinator.delivery.Cancel(v)
 		}
 	} else if lostContinuity {
 		s.dropSearchSourceLocked()

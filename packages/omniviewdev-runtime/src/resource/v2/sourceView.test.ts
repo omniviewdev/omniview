@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostRecord, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewRequest } from './host';
+import type { HostRecord, ViewDataBatch, ViewDataEvent, HostSourceViewRequest } from './host';
 
 const mocks = vi.hoisted(() => ({
   on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), call: vi.fn(), pull: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
@@ -18,12 +18,12 @@ import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../teleme
 const request = { targetId: 'target', target: {}, updates: 'ifSupported' } as HostSourceViewRequest;
 const status = { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } } as const;
 const record = (key: string) => ({ key }) as HostRecord;
-let emit: (event: { data: HostSourceViewBatch }) => void;
+let emit: (event: { data: ViewDataBatch }) => void;
 let reconnect: () => void;
 let frame: FrameRequestCallback | undefined;
 /** What the host tells the window: one batch, the events of its views in the order they were made. */
-const tell = (events: HostSourceViewEvent[]) => { emit({ data: { events } }); };
-const event = (generation: string, sequence: string, kind: HostSourceViewEvent['kind'], extra: Partial<HostSourceViewEvent> = {}) => {
+const tell = (events: ViewDataEvent[]) => { emit({ data: { events } }); };
+const event = (generation: string, sequence: string, kind: ViewDataEvent['kind'], extra: Partial<ViewDataEvent> = {}) => {
   tell([{ viewId: 'view', viewGeneration: generation, sequence, kind, ...extra }]);
 };
 
@@ -722,7 +722,7 @@ describe('source views', () => {
       const first = await open('first');
       const second = await open('second');
       expect(mocks.on).toHaveBeenCalledOnce();
-      expect(mocks.on).toHaveBeenCalledWith('resource/source-views', expect.any(Function));
+      expect(mocks.on).toHaveBeenCalledWith('viewdata/batch', expect.any(Function));
       first.close();
       expect(mocks.off).not.toHaveBeenCalled();
       second.close();
@@ -780,19 +780,19 @@ describe('a page of a browser, which pulls the events of its own views', () => {
   const pulled = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.PullSourceViewEvents';
   const views: SourceViewClient[] = [];
 
-  /** The host's side of the pull for one page, as `source_delivery.go` keeps it: what a view makes is held until a pull presents the cursor that came with it, and a pull that presents the earlier cursor again is answered with the same events. */
+  /** The host's side of the pull for one page, as `backend/pkg/viewdata/delivery.go` keeps it: what a view makes is held until a pull presents the cursor that came with it, and a pull that presents the earlier cursor again is answered with the same events. */
   class Host {
     #issued = 0;
-    readonly #views = new Map<string, { cursor: string; next: string; offered: HostSourceViewEvent[]; held: HostSourceViewEvent[] }>();
+    readonly #views = new Map<string, { cursor: string; next: string; offered: ViewDataEvent[]; held: ViewDataEvent[] }>();
     #issue() { return `cursor-${++this.#issued}`; }
     open(viewId: string) {
       const cursor = this.#issue();
       this.#views.set(viewId, { cursor, next: '', offered: [], held: [] });
       return cursor;
     }
-    make(viewId: string, ...events: HostSourceViewEvent[]) { this.#views.get(viewId)!.held.push(...events); }
-    pull(viewIDs: string[], since: Record<string, string>): HostSourceViewBatch {
-      const answer: HostSourceViewBatch = { events: [], cursors: {} };
+    make(viewId: string, ...events: ViewDataEvent[]) { this.#views.get(viewId)!.held.push(...events); }
+    pull(viewIDs: string[], since: Record<string, string>): ViewDataBatch {
+      const answer: ViewDataBatch = { events: [], cursors: {} };
       for (const id of viewIDs) {
         const view = this.#views.get(id);
         const cursor = since[id];
@@ -814,7 +814,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
     views.push(view);
     return view;
   };
-  const made = (viewId: string, generation: string, sequence: number, kind: HostSourceViewEvent['kind'], extra: Partial<HostSourceViewEvent> = {}): HostSourceViewEvent =>
+  const made = (viewId: string, generation: string, sequence: number, kind: ViewDataEvent['kind'], extra: Partial<ViewDataEvent> = {}): ViewDataEvent =>
     ({ viewId, viewGeneration: generation, sequence: String(sequence), kind, ...extra });
   /** What a view makes first: its snapshot of the rows `keys`, and its end. */
   const snapshotOf = (viewId: string, ...keys: string[]) => [
@@ -892,7 +892,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
 
   it('tells no event twice when the host repeats a batch that was told, a reset of an earlier generation included', async () => {
     const view = await open('first', 'first-0');
-    const batch: HostSourceViewBatch = { events: [
+    const batch: ViewDataBatch = { events: [
       ...snapshotOf('first', 'a'),
       made('first', 'first-generation', 3, 'changes', { upserts: [record('b')] }),
       made('first', 'first-generation', 4, 'reset', { reset: { reason: 'resync', message: 'Source view resynchronized.' } }),
@@ -910,7 +910,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
   it('tells every event of a long run once, though its sequences grow a digit, and none twice when the host repeats the run', async () => {
     const view = await open('first', 'first-0');
     const changes = Array.from({ length: 9 }, (_, i) => made('first', 'first-generation', i + 3, 'changes', { upserts: [record(`k${i + 3}`)] }));
-    const batch: HostSourceViewBatch = { events: [...snapshotOf('first', 'a'), ...changes], cursors: { first: 'first-1' } };
+    const batch: ViewDataBatch = { events: [...snapshotOf('first', 'a'), ...changes], cursors: { first: 'first-1' } };
     mocks.pull.mockResolvedValueOnce(batch).mockResolvedValueOnce(batch).mockResolvedValueOnce({});
     await notice();
     expect(keysOf(view)).toEqual(['a', ...changes.map((_, i) => `k${i + 3}`)]);
@@ -956,7 +956,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
 
   it('lets go of what a pull brings for a view that was closed while it was asked, and asks no more', async () => {
     const view = await open('first', 'first-0');
-    const answer = Promise.withResolvers<HostSourceViewBatch>();
+    const answer = Promise.withResolvers<ViewDataBatch>();
     mocks.pull.mockReturnValueOnce(answer.promise);
     emit({ data: {} });
     view.close();
@@ -970,7 +970,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
 
   it('asks once more when a notice comes while it asks, so that no event is left, and never asks twice at once', async () => {
     await open('first', 'first-0');
-    const answer = Promise.withResolvers<HostSourceViewBatch>();
+    const answer = Promise.withResolvers<ViewDataBatch>();
     mocks.pull.mockReturnValueOnce(answer.promise);
     emit({ data: {} });
     emit({ data: {} });
@@ -1042,7 +1042,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
 
   it('tells what a pull brings when the page was hidden meanwhile, and acknowledges it when the page is shown', async () => {
     const view = await open('first', 'first-0');
-    const answer = Promise.withResolvers<HostSourceViewBatch>();
+    const answer = Promise.withResolvers<ViewDataBatch>();
     mocks.pull.mockReturnValueOnce(answer.promise);
     emit({ data: {} });
     show('hidden');

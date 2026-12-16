@@ -6,7 +6,7 @@ import { parseAppError } from '../../errors/parseAppError';
 import { resourceQueryKeys } from '../../resourceQueryKeys';
 import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
 import { useResources } from './useResources';
-import type { HostEnumerateRequest, HostRecord, HostSourceStatus, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewOpened, ResourceView } from '../../resource/v2/host';
+import type { HostEnumerateRequest, HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent, HostSourceViewOpened, ResourceView } from '../../resource/v2/host';
 import { jsonToValue, valueToJSONText } from '../../resource/v2/value';
 
 const native = vi.hoisted(() => ({
@@ -94,8 +94,8 @@ function Collection({ name = 'Collection' }: { name?: string }) {
 }
 
 let client: QueryClient;
-type NativeViewEvent = HostSourceViewEvent & { viewSyncFailed?: true };
-let hear: (event: { data: HostSourceViewBatch }) => void;
+type NativeViewEvent = ViewDataEvent & { viewSyncFailed?: true };
+let hear: (event: { data: ViewDataBatch }) => void;
 /** One event of a view, told to the window as the host tells it: in a batch. */
 const emit = ({ data }: { data: NativeViewEvent }) => { hear({ data: { events: [data] } }); };
 beforeEach(() => {
@@ -343,7 +343,7 @@ it.each([
   const limit: HostSourceStatus = {
     ...following, state: 'failed', error: { code: 'RESOURCE_LIMIT', title: '', message: 'Source limit exceeded' },
   };
-  const send = (viewGeneration: string, sequence: string, kind: HostSourceViewEvent['kind'], extra: Partial<NativeViewEvent>) =>
+  const send = (viewGeneration: string, sequence: string, kind: ViewDataEvent['kind'], extra: Partial<NativeViewEvent>) =>
     emit({ data: { viewId: 'view', viewGeneration, sequence, kind, ...extra } });
   const reset = { reset: { reason: 'resync', message: 'Source view resynchronized' } } as const;
 
@@ -412,7 +412,7 @@ it('reattaches to a lingering collection without certifying its retained replay 
   first.unmount();
 
   const unavailable = { ...following, state: 'failed' as const, error: { code: 'UNAVAILABLE', title: 'Unavailable', message: 'Source unavailable' } };
-  const publish = (viewGeneration: string, sequence: string, kind: HostSourceViewEvent['kind'], fields: Partial<HostSourceViewEvent>) =>
+  const publish = (viewGeneration: string, sequence: string, kind: ViewDataEvent['kind'], fields: Partial<ViewDataEvent>) =>
     emit({ data: { viewId: 'view', viewGeneration, sequence, kind, ...fields } });
   await act(async () => {
     publish('generation-1', '3', 'status', { status: unavailable });

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -110,11 +111,11 @@ func TestDemandOwnershipConnectionDoesNotWaitForUnrequestedRelationships(t *test
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	for _, view := range []HostSourceViewOpened{first, second} {
-		snapshot := waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
+		snapshot := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshot" && len(event.Records) == 1
 		})
 		require.Equal(t, record, snapshot.Records[0].Record)
-		boundary := waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
+		boundary := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshotEnd" && event.ViewGeneration == snapshot.ViewGeneration && event.Status != nil && event.Status.State == "following"
 		})
 		require.NotNil(t, boundary.Status.Coverage)
@@ -174,7 +175,7 @@ func TestDemandOwnershipSaturatedOptionalIndexDoesNotBlockSelectedSnapshot(t *te
 	}
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 
-	boundary := waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
+	boundary := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
 	require.NotNil(t, boundary.Status.Coverage)
@@ -182,7 +183,7 @@ func TestDemandOwnershipSaturatedOptionalIndexDoesNotBlockSelectedSnapshot(t *te
 	delivered := 0
 	for _, emitted := range events.EventsWithKey(view.ViewID) {
 		if len(emitted.Data) == 1 {
-			if event, ok := emitted.Data[0].(HostSourceViewEvent); ok && event.Kind == "snapshot" {
+			if event, ok := emitted.Data[0].(viewdata.Event); ok && event.Kind == "snapshot" {
 				delivered += len(event.Records)
 			}
 		}
@@ -217,11 +218,11 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 	require.NoError(t, err)
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
+	snapshot := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshot" && len(event.Records) == 1
 	})
 	require.Equal(t, record, snapshot.Records[0].Record)
-	boundary := waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
+	boundary := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.ViewGeneration == snapshot.ViewGeneration && event.Status != nil && event.Status.State == "following"
 	})
 	require.NotNil(t, boundary.Status.Coverage)
@@ -261,7 +262,7 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 	defer ctrl.CloseSourceView(testInvocationContext(), "p1", peerView.ViewID)
 	partial := sourceNextOpen(t, provider.scriptedSourceProvider)
 	sourceSend(partial.stream, sourceBoundary(resourcev2.EnumerationPartial))
-	partialEnd := waitSourceView(t, events, peerView.ViewID, func(event HostSourceViewEvent) bool {
+	partialEnd := waitSourceView(t, events, peerView.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
 	require.NotNil(t, partialEnd.Status.Coverage)
@@ -278,11 +279,11 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 		sourceSend(complete.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		// Refresh can replay the old committed partial snapshot in a new view
 		// generation. That replay does not prove the replacement source committed.
-		population := waitSourceView(t, events, peerView.ViewID, func(event HostSourceViewEvent) bool {
+		population := waitSourceView(t, events, peerView.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshot" && event.ViewGeneration != partialEnd.ViewGeneration && len(event.Records) == 1
 		})
 		require.Equal(t, peer, population.Records[0].Record)
-		completed := waitSourceView(t, events, peerView.ViewID, func(event HostSourceViewEvent) bool {
+		completed := waitSourceView(t, events, peerView.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshotEnd" && event.ViewGeneration == population.ViewGeneration && event.Status != nil && event.Status.State == "following"
 		})
 		require.NotNil(t, completed.Status.Coverage)

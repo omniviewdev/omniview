@@ -45,7 +45,7 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		"core/metrics/data/sub-1",
 		"core/metrics/error/sub-1",
 		"activity/change/abc123",
-		"resource/source-views",
+		"viewdata/batch",
 		// Names that embed a plugin and connection identifier.
 		"kubernetes/connection/sync",
 		"kubernetes/minikube/source/STATE",
@@ -131,6 +131,10 @@ func TestFilterEventMessageDropsUnlistedEvents(t *testing.T) {
 		"resource/source-view",
 		"resource/source-views/",
 		"resource/source-views/0f8fad5b-d9cb-469f-a165-70867728950e",
+		// The topic of the views of a window moved to the data plane: its old name is no topic, and nothing below the new one is a rule either.
+		"resource/source-views",
+		"viewdata/batch/",
+		"viewdata/batch/0f8fad5b-d9cb-469f-a165-70867728950e",
 		"custom/event",
 		// The host emits internal/log/update:<name>; the bare prefix and a
 		// different separator are not that event.

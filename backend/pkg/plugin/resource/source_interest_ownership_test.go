@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -90,7 +91,7 @@ func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T)
 	first := sourceTestOpen(t, ctrl, target)
 	oldOpen := sourceNextOpen(t, provider)
 	sourceSend(oldOpen.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "initial acquisition denied"}})
-	waitSourceView(t, events, first.ViewID, func(event HostSourceViewEvent) bool { return event.Status != nil && event.Status.State == "failed" })
+	waitSourceView(t, events, first.ViewID, func(event viewdata.Event) bool { return event.Status != nil && event.Status.State == "failed" })
 	ctrl.sources.mu.Lock()
 	view := ctrl.sources.views[first.ViewID]
 	interest := ctrl.sources.viewInterests[first.ViewID]
@@ -153,9 +154,9 @@ func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T)
 	record := sourceTestRecord(target.Target, "recovered", "fresh-incarnation")
 	sourceSend(nextOpen.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(nextOpen.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(t, events, next.ViewID, func(event HostSourceViewEvent) bool { return event.Kind == "snapshot" && len(event.Records) == 1 })
+	snapshot := waitSourceView(t, events, next.ViewID, func(event viewdata.Event) bool { return event.Kind == "snapshot" && len(event.Records) == 1 })
 	require.Equal(t, record, snapshot.Records[0].Record)
-	waitSourceView(t, events, next.ViewID, func(event HostSourceViewEvent) bool {
+	waitSourceView(t, events, next.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.ViewGeneration == snapshot.ViewGeneration && event.Status != nil && event.Status.State == "following"
 	})
 	view.session.mu.Unlock()

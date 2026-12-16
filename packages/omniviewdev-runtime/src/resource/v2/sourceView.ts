@@ -5,7 +5,7 @@ import { onEventsReconnect } from '../../eventsReconnect';
 import { classifyFrontendError, recordFrontendSpan } from '../../telemetry/frontendSpans';
 import { CloseSourceView, OpenSourceView, RefreshSourceView, SyncSourceView } from './client';
 import { CollectionRootSource } from './extensionRoot';
-import type { HostRecord, HostRecordRemoval, HostSourceStatus, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewOpened, HostSourceViewRequest } from './host';
+import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, HostSourceViewOpened, HostSourceViewRequest } from './host';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './sourceViewFailure';
 import { visualStore } from '../../visuals/host';
 
@@ -54,14 +54,14 @@ export interface SourceViewClient {
 type SyncReason = 'initial' | 'sequence_gap' | 'reset_required' | 'binding_changed' | 'reconnect' | 'exhausted' | 'other';
 
 // Private to the host event stream. The provider only controls its status.
-type NativeSourceViewEvent = HostSourceViewEvent & { viewSyncFailed?: true };
+type NativeSourceViewEvent = ViewDataEvent & { viewSyncFailed?: true };
 
 /**
  * The one topic the window hears its views on. The host tells a native window the events of every view it holds, as a batch and in the order the views made them, at most once in
  * 100 ms, and tells no other window: the views are told apart here, by the id they were opened with, and nothing here waits between one delivery and the next. A page of a browser
  * cannot be told alone, so the host sends it the topic with no events, to say that some are held, and the page pulls its own (`pullViews`).
  */
-const SOURCE_VIEWS_TOPIC = 'resource/source-views';
+const SOURCE_VIEWS_TOPIC = 'viewdata/batch';
 
 // A replacement can wait for the old socket's realm slot to retire. A pull that the host could not take waits as long.
 const reopenDelays = [100, 200, 400, 800, 1600];
@@ -103,11 +103,11 @@ const pullable = () => [...seats.values()].filter(seat => !seat.ended);
  * the host holds a batch until the next pull presents the cursor that came with it, and answers a pull that repeats the earlier cursor with the same events again (at least once).
  * That makes the pull a right of the view's opener. It is not in `client.ts`, which `@omniviewdev/runtime/api` exports whole to the plugins' UI that share the page, and nothing exports it.
  */
-const pullSourceViewEvents = (viewIDs: readonly string[], since: Readonly<Record<string, string>>): CancellablePromise<HostSourceViewBatch> =>
+const pullSourceViewEvents = (viewIDs: readonly string[], since: Readonly<Record<string, string>>): CancellablePromise<ViewDataBatch> =>
   Call.ByName('github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.PullSourceViewEvents', viewIDs, since);
 
 /** Tells a view one event. A view that fails to take it keeps neither the other views nor the pull from theirs, and the failure is not hidden. */
-function tell(seat: ViewSeat, event: HostSourceViewEvent) {
+function tell(seat: ViewSeat, event: ViewDataEvent) {
   try {
     seat.listener(event as NativeSourceViewEvent);
   } catch (error) {
@@ -116,7 +116,7 @@ function tell(seat: ViewSeat, event: HostSourceViewEvent) {
 }
 
 /** Tells each view its own events of a batch the host sent the window. The events of a view the window does not hold are let go. */
-function tellViews(events: readonly HostSourceViewEvent[]) {
+function tellViews(events: readonly ViewDataEvent[]) {
   for (const event of events) {
     const seat = seats.get(event.viewId);
     if (seat) tell(seat, event);
@@ -124,7 +124,7 @@ function tellViews(events: readonly HostSourceViewEvent[]) {
 }
 
 /** Whether a pull has told the view this event already: a batch that the host sends again after a lost reply is not told twice. Sequences count up within a generation. */
-function toldBefore(seat: ViewSeat, event: HostSourceViewEvent): boolean {
+function toldBefore(seat: ViewSeat, event: ViewDataEvent): boolean {
   const { viewGeneration, sequence } = event;
   // A sequence that is not a count is the view's to judge.
   if (!/^[1-9][0-9]*$/.test(sequence)) return false;
@@ -138,7 +138,7 @@ function toldBefore(seat: ViewSeat, event: HostSourceViewEvent): boolean {
 }
 
 /** Tells each view its own events of a pulled batch, in the order of the batch, and only then takes the cursors that came with it: what is told is what the next pull acknowledges. */
-function tellPulled({ events, cursors }: HostSourceViewBatch) {
+function tellPulled({ events, cursors }: ViewDataBatch) {
   for (const event of events ?? []) {
     const seat = seats.get(event.viewId);
     if (seat && !seat.ended && !toldBefore(seat, event)) tell(seat, event);
@@ -179,7 +179,7 @@ async function readHeld(): Promise<'dry' | 'failed' | 'more'> {
     if (asked.length === 0) return 'dry';
     const since: Record<string, string> = {};
     for (const seat of asked) since[seat.viewId] = seat.cursor;
-    let batch: HostSourceViewBatch;
+    let batch: ViewDataBatch;
     try {
       batch = await pullSourceViewEvents(asked.map(seat => seat.viewId), since);
     } catch (error) {
@@ -248,7 +248,7 @@ function resumePulling(viewId: string) {
  */
 function startListening(): () => void {
   const stopEvents = Events.On(SOURCE_VIEWS_TOPIC, ({ data }) => {
-    const events = (data as HostSourceViewBatch | null)?.events;
+    const events = (data as ViewDataBatch | null)?.events;
     if (events) tellViews(events);
     else wantPull();
   });
