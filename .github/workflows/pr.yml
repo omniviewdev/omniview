@@ -112,7 +112,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Check Homebrew cask publication
-        run: node --test build/homebrew/*.test.mjs
+        run: node --test build/homebrew/update-cask.test.mjs build/homebrew/feature-cask.test.mjs
 
       - name: Check macOS packaging shell syntax
         run: |
