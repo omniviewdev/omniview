@@ -11,8 +11,10 @@
     pointer-events: none;
   }
 
-  /* One owner of the transform, even inside a badge or a command. The window can override the OS in either direction. */
-  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-icon-motion='spin'] {
+  /* Spin one piece of artwork around its artboard. The SVG keeps its exact bounds for layout, overlays and hit testing. */
+  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-icon-motion='spin'] > * {
+    transform-box: view-box;
+    transform-origin: center;
     animation: spin 1.2s linear infinite;
   }
 
@@ -33,7 +35,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion] {
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion],
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion] > * {
       animation: none;
     }
   }

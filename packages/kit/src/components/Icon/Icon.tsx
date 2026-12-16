@@ -36,6 +36,20 @@ export function rolePaint(paint: GlyphPaint | undefined): string | undefined {
  */
 export function Icon({ name, size = 16, motion, ...rest }: IconProps) {
   const glyph = GLYPHS[name];
+  const paths = glyph.layers.map((layer, index) => (
+    <path
+      key={index}
+      d={layer.d}
+      fill={layer.fill === undefined ? 'none' : attributePaint(layer.fill)}
+      data-ov-fill={rolePaint(layer.fill)}
+      stroke={attributePaint(layer.stroke)}
+      data-ov-stroke={rolePaint(layer.stroke)}
+      strokeWidth={layer.width}
+      strokeLinecap={layer.cap}
+      strokeLinejoin={layer.join}
+      fillRule={layer.evenodd === true ? 'evenodd' : undefined}
+    />
+  ));
   return (
     <svg
       {...dataAttributes(rest)}
@@ -46,20 +60,7 @@ export function Icon({ name, size = 16, motion, ...rest }: IconProps) {
       viewBox={`0 0 ${glyph.box} ${glyph.box}`}
       aria-hidden="true"
     >
-      {glyph.layers.map((layer, index) => (
-        <path
-          key={index}
-          d={layer.d}
-          fill={layer.fill === undefined ? 'none' : attributePaint(layer.fill)}
-          data-ov-fill={rolePaint(layer.fill)}
-          stroke={attributePaint(layer.stroke)}
-          data-ov-stroke={rolePaint(layer.stroke)}
-          strokeWidth={layer.width}
-          strokeLinecap={layer.cap}
-          strokeLinejoin={layer.join}
-          fillRule={layer.evenodd === true ? 'evenodd' : undefined}
-        />
-      ))}
+      {motion === 'spin' && paths.length > 1 ? <g>{paths}</g> : paths}
     </svg>
   );
 }
