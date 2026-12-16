@@ -236,7 +236,8 @@ func (c *call) liveExplain(ctx context.Context, request *ExplainRequest) (Explan
 	out := Explanation{Page: path.Page, Related: path.Found, Reason: "", Nodes: path.Nodes, Edges: path.Edges}
 	if !out.Related {
 		out.Reason = ExplainUnrelated
-		if out.Coverage.Partial {
+		// Only depth leaves every route within the requested hops exhausted.
+		if out.Coverage.Partial || slices.ContainsFunc(out.Truncation.Causes, func(c Cause) bool { return c != CauseDepth }) {
 			out.Reason = ExplainNotRecorded
 		}
 	}

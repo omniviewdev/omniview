@@ -121,11 +121,14 @@ func (s *livePathSearch) answer(ctx context.Context, w *liveWalk, root liveNode)
 	if w.cut {
 		s.cuts |= liveCutFanOut
 	}
+	_, out.Found = s.previous[s.to]
+	if !out.Found && len(w.unread) > 0 {
+		s.cuts |= liveCutScan
+	}
 	out.Truncation, out.Coverage.Unread = s.cuts.truncation(), w.gaps()
-	if _, ok := s.previous[s.to]; !ok {
+	if !out.Found {
 		return liveDelivery(out, w.finish(ctx))
 	}
-	out.Found = true
 	var refs []graphhistory.Ref
 	for ref := s.to; ref != root.ref; ref = s.previous[ref].far {
 		refs = append(refs, ref)

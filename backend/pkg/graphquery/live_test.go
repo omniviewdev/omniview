@@ -37,6 +37,37 @@ func (l *scriptedLive) asked() []LiveRequest {
 	return append([]LiveRequest(nil), l.requests...)
 }
 
+type liveMiss struct {
+	Live
+	cuts []Cause
+}
+
+func (m liveMiss) Path(context.Context, LiveRequest, resourcev2.ResourceReference) (Path, error) {
+	return Path{Page: Page{Truncation: Truncation{Truncated: len(m.cuts) > 0, Causes: m.cuts}}}, nil
+}
+
+func TestLiveExplainOnlyRulesOutPathsAfterSearchingTheRequestedHops(t *testing.T) {
+	for _, tc := range []struct {
+		cuts []Cause
+		want ExplainReason
+	}{
+		{nil, ExplainUnrelated},
+		{[]Cause{CauseDepth}, ExplainUnrelated},
+		{[]Cause{CauseNodes}, ExplainNotRecorded},
+		{[]Cause{CauseFanOut}, ExplainNotRecorded},
+		{[]Cause{CauseDepth, CauseFanOut}, ExplainNotRecorded},
+		{[]Cause{CauseScan}, ExplainNotRecorded},
+	} {
+		f := newFixture(t, false)
+		f.allow = nil
+		f.withLive(liveMiss{cuts: tc.cuts}, nil)
+		out, err := f.hub.Explain(f.ctx, f.principal, ExplainRequest{From: f.set(), To: f.node()})
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, out.Reason, "cuts: %v", tc.cuts)
+		assert.Equal(t, len(tc.cuts) > 0, out.Truncation.Truncated)
+	}
+}
+
 // scriptedHolders says which types hold what, and what it was asked.
 type scriptedHolders struct {
 	holders map[string][]string
