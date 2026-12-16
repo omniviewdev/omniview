@@ -131,6 +131,9 @@ type Controller interface {
 	SetViewWindows(viewdata.Windows)
 	// ViewArm is the arm of the data plane that reads source sessions: the service through which a window opens data (viewdata.Service) is composed over it. Native composition only.
 	ViewArm() *ViewArm
+	// SchemaArm is the arm of the data plane that reads the schemas of the resource catalog: the bindings of the source schema. The service through which a window opens data is composed
+	// over it as well. Native composition only.
+	SchemaArm() *viewdata.SchemaArm
 	// RefreshAfterRuns is the history of action runs that refreshes the sources that read what a run changed, when the run ends (source_run_refresh.go). It is composed with the other
 	// histories of runs by actions.JoinRunHistories. Native composition only.
 	RefreshAfterRuns() actions.RunHistory
@@ -270,6 +273,10 @@ type controller struct {
 	// schemas is the authoritative schema catalog. Its mutex is a leaf lock:
 	// never call into the controller while holding it.
 	schemas *resourcecatalog.Catalog
+	// schemaViews is the owner of the schemas that the schema arm shares, and schemaArm the arm: the data plane's reader of the bindings of the source schema
+	// (schema_view_owner.go).
+	schemaViews *schemaViewOwner
+	schemaArm   *viewdata.SchemaArm
 	// authoring holds the per-document completion supersession state (P16).
 	authoring authoringState
 	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
@@ -314,12 +321,16 @@ func NewController(
 		pluginStoreFn:       pluginStoreFn,
 		lastKnown:           newLastKnownMetadata(logger.Named("ResourceController"), pluginStoreFn),
 		schemas:             resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy()),
+		schemaViews:         nil,
+		schemaArm:           nil,
 	}
 	// The names keep their file in the same store as the profiles: the function is read when it is called.
 	c.names = newConnectionNames(logger.Named("ResourceController"), func(pluginID string) (*appstate.ScopedRoot, error) {
 		return c.pluginStoreFn(pluginID)
 	})
 	c.sources = newSourceCoordinator(c)
+	c.schemaViews = newSchemaViewOwner(c)
+	c.schemaArm = viewdata.NewSchemaArm(c.schemaViews, c.sources.delivery)
 	c.scopeWatches = newScopeValuesWatches(c)
 	c.Hub = actions.New(actionHost{c}, func(id string, _ actions.ActionSnapshot) {
 		c.emitter.Emit("action/stream/" + id)
@@ -444,7 +455,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	}
 	c.pluginsMu.Lock()
 	if existing != nil {
-		c.schemas.DropPlugin(pluginID)
+		c.dropSchemasLocked(pluginID, "")
 		c.searchObservations.dropRoute(pluginID, "")
 	}
 	c.plugins[pluginID] = state
@@ -477,7 +488,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		if owned {
 			// Retain generation ownership until all of its state is retired.
 			state.provider = nil
-			c.schemas.DropPlugin(pluginID)
+			c.dropSchemasLocked(pluginID, "")
 			c.searchObservations.dropRoute(pluginID, "")
 		}
 		c.pluginsMu.Unlock()
@@ -581,7 +592,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	// Cancel first so a concurrent readiness acknowledgement cannot republish
 	// the retiring provider after invalidation.
 	c.pluginsMu.Lock()
-	c.schemas.DropPlugin(pluginID)
+	c.dropSchemasLocked(pluginID, "")
 	c.searchObservations.dropRoute(pluginID, "")
 	var retired ResourceProvider
 	// Make calls unavailable now; release ownership only after retirement.

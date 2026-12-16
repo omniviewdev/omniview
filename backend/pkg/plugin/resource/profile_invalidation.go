@@ -102,7 +102,7 @@ func (c *controller) beginSourceRetirementLocked(pluginID string, generation *pl
 		if !recoverBinding || parked {
 			delete(generation.borrowableStarts, connection)
 		}
-		c.schemas.DropConnection(pluginID, connection)
+		c.dropSchemasLocked(pluginID, connection)
 		if removeConnections {
 			generation.connectionLifecycleEpoch[connection]++
 		}

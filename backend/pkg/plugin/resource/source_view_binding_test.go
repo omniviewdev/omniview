@@ -153,10 +153,8 @@ func TestAReaderTheHostRefusesDoesNotJoinTheUpstreamAnotherWindowReads(t *testin
 
 	_, err = arm.Open(refusedCtx, binding, viewdata.Reader{})
 	require.Error(t, err, "a window that the host does not admit for the target joins nothing")
-	ctrl.sources.mu.Lock()
-	require.Zero(t, ctrl.sources.viewsOfLocked(refused.Principal().Owner()))
-	require.Equal(t, 1, ctrl.sources.viewsOfLocked(reader.Principal().Owner()))
-	ctrl.sources.mu.Unlock()
+	require.Empty(t, ctrl.sources.viewsOf(refused.Principal().Owner()))
+	require.Len(t, ctrl.sources.viewsOf(reader.Principal().Owner()), 1)
 	upserted(open, resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(sourceTestRecord(open.request.Target, "b", ""))})
 	waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 }

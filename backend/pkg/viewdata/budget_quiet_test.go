@@ -19,7 +19,7 @@ func TestAnEventThatArrivesAfterAQuietIntervalWaitsForTheBudgetToHoldIt(t *testi
 		window := newTimedWindow(d.clock)
 		d.windows.reach("window", window)
 		start := d.clock.Now()
-		q := d.queueOf("window")
+		q := d.queueOf("window", false)
 		q.mu.Lock()
 		q.budget.take(q.budget.burst)
 		q.mu.Unlock()

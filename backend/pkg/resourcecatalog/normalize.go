@@ -46,6 +46,8 @@ var (
 	unionKeywords = []string{"allOf", "anyOf", "oneOf"}
 )
 
+const patternProperties = "patternProperties"
+
 // normalizer builds one Document. It first scans every schema-valued source
 // location (budgets for depth and definitions, ref target set), then
 // normalizes roots and their reachable locations through a FIFO work queue so
@@ -217,13 +219,17 @@ func (n *normalizer) scan(pointer string, raw any, depth int) error {
 			}
 		}
 	}
-	if props, ok := m["properties"]; ok {
+	for _, keyword := range []string{"properties", patternProperties} {
+		props, present := m[keyword]
+		if !present || keyword == patternProperties && n.rules.openAPI {
+			continue
+		}
 		entries, ok := props.(map[string]any)
 		if !ok {
-			return invalidf("schema keyword \"properties\" at %q must be an object", pointer)
+			return invalidf("schema keyword %q at %q must be an object", keyword, pointer)
 		}
 		for _, name := range sortedKeys(entries) {
-			if err := n.scan(childPointer(pointer, "properties", name), entries[name], depth+1); err != nil {
+			if err := n.scan(childPointer(pointer, keyword, name), entries[name], depth+1); err != nil {
 				return err
 			}
 		}
@@ -237,6 +243,17 @@ func (n *normalizer) scan(pointer string, raw any, depth int) error {
 			}
 		default:
 			return invalidf("schema keyword \"additionalProperties\" at %q must be a boolean or a schema", pointer)
+		}
+	}
+	if value, present := m["prefixItems"]; present && n.rules.dialect == resourcev2.DialectJSONSchema202012 {
+		prefix, array := value.([]any)
+		if !array {
+			return invalidf("schema keyword prefixItems at %q must be an array", pointer)
+		}
+		for i, child := range prefix {
+			if err := n.scan(childPointer(pointer, "prefixItems", strconv.Itoa(i)), child, depth+1); err != nil {
+				return err
+			}
 		}
 	}
 	if items, ok := m["items"]; ok {
@@ -401,6 +418,16 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 			nullable = flag
 		case "properties":
 			err = b.properties(value.(map[string]any))
+		case patternProperties:
+			b.unvalidated(keyword)
+			if entries, ok := value.(map[string]any); ok && !rules.openAPI {
+				err = b.patterns(entries)
+			}
+		case "prefixItems":
+			b.unvalidated(keyword)
+			if rules.dialect == resourcev2.DialectJSONSchema202012 {
+				b.edges().prefix, err = b.branches(keyword, value)
+			}
 		case "required":
 			b.node.Required, err = parseRequired(value, b.pointer)
 		case "additionalProperties":
@@ -409,9 +436,11 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 			}
 		case "items":
 			if _, tuple := m["prefixItems"]; tuple && rules.dialect == resourcev2.DialectJSONSchema202012 {
-				// Tuple positions and their tail cannot be enforced as
-				// homogeneous items; prefixItems records the unsupported constraint.
-				continue
+				// Keep the tail navigable without enforcing it on prefix positions.
+				if _, array := value.([]any); !array {
+					b.edges().tail, err = b.n.nodeAt(childPointer(b.pointer, "items"))
+				}
+				break
 			}
 			if _, ok := value.([]any); ok {
 				b.unvalidated(keyword)
@@ -512,7 +541,7 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 			case strings.HasPrefix(keyword, "x-"):
 				// any other extension keyword is an annotation
 			default:
-				// not, if/then/else, dependentSchemas, patternProperties,
+				// not, if/then/else, dependentSchemas,
 				// contains, unevaluated*, $dynamicRef, $recursiveRef and
 				// every unknown keyword.
 				b.unvalidated(keyword)
@@ -533,6 +562,30 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 	}
 	if intOrString != "" {
 		return b.intOrString(intOrString)
+	}
+	return nil
+}
+
+func (b *nodeBuilder) edges() *pointerEdges {
+	if b.node.pointerEdges == nil {
+		b.node.pointerEdges = new(pointerEdges)
+	}
+	return b.node.pointerEdges
+}
+
+func (b *nodeBuilder) patterns(entries map[string]any) error {
+	for _, pattern := range sortedKeys(entries) {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			// As for pattern, the host cannot evaluate every expression of the source dialect.
+			continue
+		}
+		id, err := b.n.nodeAt(childPointer(b.pointer, patternProperties, pattern))
+		if err != nil {
+			return err
+		}
+		edges := b.edges()
+		edges.patterns = append(edges.patterns, patternEdge{pattern: re, node: id})
 	}
 	return nil
 }
@@ -817,6 +870,11 @@ func retainedSize(d *Document, rawBytes int) int64 {
 		}
 		if node.Pattern != nil {
 			size += int64(len(node.Pattern.String()))
+		}
+		if edges := node.pointerEdges; edges != nil {
+			for _, edge := range edges.patterns {
+				size += int64(len(edge.pattern.String()))
+			}
 		}
 		for _, value := range node.Enum {
 			size += retainedValueStrings(value)

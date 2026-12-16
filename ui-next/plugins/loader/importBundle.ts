@@ -80,26 +80,12 @@ function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { rea
 const forbidden = (what: string): Error => Object.assign(new Error(`A page can ${what} only for its own plugin.`), { code: 'FORBIDDEN', title: 'Access denied' });
 
 /**
- * The curated entry as one page load is given it: the calls that act for a plugin (a schema read, an action) run only for the plugin the page belongs to, and under the load's own signal, so that a page that was
+ * The curated entry as one page load is given it: the call that acts for a plugin (an action) runs only for the plugin the page belongs to, and under the load's own signal, so that a page that was
  * withdrawn asks nothing more and a call in flight when it is withdrawn is stopped.
  */
 async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<typeof Runtime> {
   const runtime = await SHARED_V1[UI_RUNTIME_V2]() as typeof Runtime;
   signal.throwIfAborted();
-  const resolveResourceSchema: typeof Runtime.resolveResourceSchema = async ({ pluginID: requested, target, representation, signal: requestSignal }) => {
-    signal.throwIfAborted();
-    if (requested !== pluginID) {
-      throw forbidden('resolve schemas');
-    }
-
-    const bound = underLoad(signal, requestSignal);
-    try {
-      return await runtime.resolveResourceSchema({ pluginID, target, representation, signal: bound.signal });
-    } finally {
-      bound.release();
-    }
-  };
-
   const callAction: typeof Runtime.callAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
     signal.throwIfAborted();
     if (requested !== pluginID) {
@@ -114,7 +100,7 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<type
     }
   };
 
-  return Object.freeze({ ...runtime, callAction, resolveResourceSchema });
+  return Object.freeze({ ...runtime, callAction });
 }
 
 /**

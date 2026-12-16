@@ -2,7 +2,9 @@ package viewdata
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -353,6 +355,16 @@ func TestGraphLimitsUseTheVerbsDefaultsAndExactIntegers(t *testing.T) {
 			require.NotEqual(t, omitted, with("1"))
 		})
 	}
+}
+
+func TestSchemaKeyKeepsItsCanonicalDigestRegardlessOfGraphDetail(t *testing.T) {
+	const canonical = `{"binding":"omniview.binding/v1","connection":"prod","path":"/spec/size","plugin":"acme","source":"schema","type":"widgets"}`
+	binding := mustDecode(t, schemaJSON)
+	trimmed := keyOf(t, windowAudience(), binding)
+	full, err := KeyOf(windowAudience(), binding, graphquery.DetailFull)
+	require.NoError(t, err)
+	require.Equal(t, trimmed, full)
+	require.Equal(t, fmt.Sprintf("person/%x", sha256.Sum256([]byte(canonical))), trimmed.String())
 }
 
 func TestGraphKeysSeparateRunDetailAndPopulationLinks(t *testing.T) {

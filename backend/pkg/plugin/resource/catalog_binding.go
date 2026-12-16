@@ -334,6 +334,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		generation.catalogBindings[connection] = state
 		delete(generation.routeBindings, connection)
 		c.estateInventory.Load().catalogObserved(pluginID, admission, state.stamp())
+		c.schemaViews.catalogObserved(pluginID, connection, true)
 	}
 	return state, nil
 }
@@ -456,6 +457,7 @@ func (c *controller) observeNativeCatalogBindingLocked(ctx context.Context, plug
 	generation.catalogBindings[connection] = state
 	delete(generation.routeBindings, connection)
 	if previous != "" || retireRestart {
+		c.schemaViews.catalogObserved(pluginID, connection, true)
 		return resourcev2.NewError(scopeCodeResetRequired, "Native source binding changed; acquire a fresh catalog.")
 	}
 	return nil

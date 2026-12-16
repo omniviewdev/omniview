@@ -22,7 +22,9 @@ export {
     Opened,
     Phase,
     ReadPayload,
+    SchemaDocument,
     SchemaPayload,
+    SchemaStatus,
     StateError,
     StateSource,
     Truncation

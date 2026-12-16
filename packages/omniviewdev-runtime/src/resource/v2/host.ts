@@ -5,6 +5,7 @@ import type { AppError } from '../../errors/types';
 import type { ProjectedValue } from './query-lease';
 import type { HostRecordVisuals } from '../../visuals/types';
 import type { DataState } from '../../viewdata/state';
+import type { SchemaAnswer } from './schema';
 
 /** Keys come from the host. Neither routes nor display fields mint identity. */
 export interface HostRecord {
@@ -78,7 +79,7 @@ export interface ViewDataEvent {
   viewId: string;
   viewGeneration: string;
   sequence: string;
-  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset';
+  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema';
   records?: HostRecord[];
   upserts?: HostRecord[];
   /** Native member receipts aligned with records or upserts, independent of provider data. */
@@ -88,6 +89,8 @@ export interface ViewDataEvent {
   reset?: HostSourceViewReset;
   /** The one state of the binding the event is of, told with an event that carries a status. The store reads it and a page reads the store's: never the events themselves. */
   state?: DataState;
+  /** The answer of a `schema` binding, told whole with an event of the kind `schema` that has one; an event that has none tells the state only. */
+  schema?: SchemaAnswer;
 }
 /**
  * What the host tells a window of its views, on the one topic of the window: the events that its views made since it was last told, in the order they were made. A page of a browser is

@@ -130,14 +130,3 @@ func (sc *sourceCoordinator) makeRoomLocked(pluginID, connection string) ([]*sou
 	sc.removeSessionLocked(oldest)
 	return []*sourceSession{oldest}, nil
 }
-
-// viewsOfLocked is how many views the owner holds open. The caller holds the coordinator's lock.
-func (sc *sourceCoordinator) viewsOfLocked(owner string) int {
-	held := 0
-	for _, v := range sc.views {
-		if v.owner == owner {
-			held++
-		}
-	}
-	return held
-}

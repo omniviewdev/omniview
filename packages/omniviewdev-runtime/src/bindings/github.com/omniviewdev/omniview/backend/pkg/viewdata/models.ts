@@ -7,7 +7,13 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as json$0 from "../../../../../../encoding/json/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as derived$0 from "../derived/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as resourcecatalog$0 from "../resourcecatalog/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../../../plugin-sdk/pkg/resource/v2/models.js";
@@ -85,6 +91,11 @@ export enum DataOwner {
      * OwnerSessions is the source sessions of the resource service.
      */
     OwnerSessions = "sessions",
+
+    /**
+     * OwnerCatalog is the resource catalog of the host: what each plugin says of the schemas of its types. It answers the bindings of the source schema.
+     */
+    OwnerCatalog = "catalog",
 };
 
 /**
@@ -653,12 +664,125 @@ export class ReadPayload {
 }
 
 /**
- * SchemaPayload is what the schema arm tells a window.
+ * SchemaDocument is the document of the whole type, rendered for the editor.
+ */
+export class SchemaDocument {
+    /**
+     * DocumentID is the digest of the document, hex.
+     */
+    "documentId": string;
+
+    /**
+     * Schema is the document, as JSON.
+     */
+    "schema": json$0.RawMessage;
+
+    /** Creates a new SchemaDocument instance. */
+    constructor($$source: Partial<SchemaDocument> = {}) {
+        if (!("documentId" in $$source)) {
+            this["documentId"] = "";
+        }
+        if (!("schema" in $$source)) {
+            this["schema"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SchemaDocument instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SchemaDocument {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SchemaDocument($$parsedSource as Partial<SchemaDocument>);
+    }
+}
+
+/**
+ * SchemaPayload is what the schema arm tells a window: the one answer that the binding names. A binding with no path asks for the whole type, and the answer carries the document
+ * that the editor draws; a binding with a path asks for one field, and the answer carries the field and the fields below it.
  */
 export class SchemaPayload {
+    /**
+     * Type is the resource type that the answer is of.
+     */
+    "type": string;
+
+    /**
+     * Target is the representation of the type that the schema is the schema of.
+     */
+    "target": resourcev2$0.SchemaTarget;
+
+    /**
+     * Observation names this read of the schema: two reads that find the same schema in the same state have the same observation.
+     */
+    "observation": string;
+
+    /**
+     * Status says what the catalog found.
+     */
+    "status": SchemaStatus;
+
+    /**
+     * Code is the reviewed machine code of a status that is not available.
+     */
+    "code"?: string;
+
+    /**
+     * SchemaRevision is the revision that the plugin gave the schema.
+     */
+    "schemaRevision"?: string;
+
+    /**
+     * Dialect is the dialect that the plugin wrote the schema in.
+     */
+    "dialect"?: string;
+
+    /**
+     * Root names the definition of the document that the whole type starts at. A binding with a path has none.
+     */
+    "root"?: string;
+
+    /**
+     * Document is the host-rendered draft-07 document of the whole type. A binding with a path has none.
+     */
+    "document"?: SchemaDocument | null;
+
+    /**
+     * Field describes the field that the path names, as the catalog lists it among the fields of its parent. The whole type has none.
+     */
+    "field"?: resourcecatalog$0.FieldInfo | null;
+
+    /**
+     * Fields are the fields one tier below the path. A binding with no path has none.
+     */
+    "fields"?: resourcecatalog$0.FieldInfo[];
+
+    /**
+     * Overlay says what the host can check for the type, and what the plugin declares natively. A binding with no path has none.
+     */
+    "overlay"?: resourcecatalog$0.TypeOverlay | null;
+
+    /**
+     * Truncated says that the catalog listed some of the fields below the path and not all, and TruncationReason is the bound it met.
+     */
+    "truncated"?: boolean;
+    "truncationReason"?: string;
 
     /** Creates a new SchemaPayload instance. */
     constructor($$source: Partial<SchemaPayload> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("target" in $$source)) {
+            this["target"] = null;
+        }
+        if (!("observation" in $$source)) {
+            this["observation"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = SchemaStatus.$zero;
+        }
 
         Object.assign(this, $$source);
     }
@@ -667,10 +791,69 @@ export class SchemaPayload {
      * Creates a new SchemaPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaPayload {
+        const $$createField8_0 = $$createType34;
+        const $$createField9_0 = $$createType36;
+        const $$createField10_0 = $$createType37;
+        const $$createField11_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("document" in $$parsedSource) {
+            $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
+        }
+        if ("field" in $$parsedSource) {
+            $$parsedSource["field"] = $$createField9_0($$parsedSource["field"]);
+        }
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField10_0($$parsedSource["fields"]);
+        }
+        if ("overlay" in $$parsedSource) {
+            $$parsedSource["overlay"] = $$createField11_0($$parsedSource["overlay"]);
+        }
         return new SchemaPayload($$parsedSource as Partial<SchemaPayload>);
     }
 }
+
+/**
+ * SchemaStatus says what the catalog found when it read the schema that a binding names. The words are the ones the editor's schema has always told: they say what a page
+ * may draw, and the one [DataState] of the binding says how far to trust it.
+ */
+export enum SchemaStatus {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The statuses of a schema. They are declared together, in one block of one file.
+     *
+     * SchemaAvailable means the plugin gave a schema, and the host read it.
+     */
+    SchemaAvailable = "available",
+
+    /**
+     * SchemaAbsent means the plugin says the type has no schema. It is an answer, and a complete one.
+     */
+    SchemaAbsent = "absent",
+
+    /**
+     * SchemaUnavailable means the plugin could not give the schema now, and may later.
+     */
+    SchemaUnavailable = "unavailable",
+
+    /**
+     * SchemaUnsupported means the plugin gave the schema in a form the host does not read.
+     */
+    SchemaUnsupported = "unsupported",
+
+    /**
+     * SchemaInvalid means the plugin gave a schema that is not valid, or the binding names a path that the schema does not have.
+     */
+    SchemaInvalid = "invalid",
+
+    /**
+     * SchemaLimit means the schema is over a limit of the host's.
+     */
+    SchemaLimit = "limit",
+};
 
 /**
  * StateError is the failure of a binding, in the host's own words. The code is one of the host's reviewed error codes and the sentence is the host's: text that a
@@ -801,3 +984,10 @@ const $$createType29 = resourcev2$0.Count.createFrom;
 const $$createType30 = resourcev2$0.ResourceOperationError.createFrom;
 const $$createType31 = $Create.Nullable($$createType30);
 const $$createType32 = resourcev2$0.ReadTarget.createFrom;
+const $$createType33 = SchemaDocument.createFrom;
+const $$createType34 = $Create.Nullable($$createType33);
+const $$createType35 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType36 = $Create.Nullable($$createType35);
+const $$createType37 = $Create.Array($$createType35);
+const $$createType38 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType39 = $Create.Nullable($$createType38);

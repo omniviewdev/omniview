@@ -32,7 +32,7 @@ func (c *controller) retireFatalSourceTransport(pluginID string, expected *plugi
 	backend, callback := expected.backend, c.onFatalTransport
 	c.searchObservations.dropRoute(pluginID, "")
 	expected.provider = nil
-	c.schemas.DropPlugin(pluginID)
+	c.dropSchemasLocked(pluginID, "")
 	c.pluginsMu.Unlock()
 
 	expected.cancel()

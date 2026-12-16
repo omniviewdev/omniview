@@ -83,6 +83,8 @@ type DataOwner string
 const (
 	// OwnerSessions is the source sessions of the resource service.
 	OwnerSessions DataOwner = "sessions"
+	// OwnerCatalog is the resource catalog of the host: what each plugin says of the schemas of its types. It answers the bindings of the source schema.
+	OwnerCatalog DataOwner = "catalog"
 )
 
 // DataState is what one binding reports to the reader that holds it. Every arm maps its owner's own words onto it with one table, and each table has a test: a page
@@ -213,6 +215,11 @@ func failureOf(err *resourcev2.ResourceOperationError) (Phase, *StateError) {
 	if err != nil {
 		code = resourcev2.ErrorCode(err)
 	}
+	return failureOfCode(code)
+}
+
+// failureOfCode is failureOf for the code of a failure that an owner reports in its own words: the same classes, and the same sentences of the host.
+func failureOfCode(code string) (Phase, *StateError) {
 	switch code {
 	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "DELEGATION_NOT_ACTIVE":
 		return PhaseDenied, &StateError{Code: code, Message: "Access to this data was refused."}

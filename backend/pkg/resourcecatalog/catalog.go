@@ -55,6 +55,7 @@ type Snapshot struct {
 	catalog            *Catalog
 	key                ConnectionKey
 	revision, provider string
+	version            uint64 // counts revision transitions, even if a revision later returns
 	descriptors        map[string]resourcev2.ResourceType
 	entries            map[[2]string]*Entry
 	aux                map[string]*Entry
@@ -99,6 +100,7 @@ type Entry struct {
 }
 
 type resolutionFlight struct {
+	version uint64
 	done    chan struct{}
 	cancel  context.CancelFunc
 	stopped <-chan struct{}
@@ -108,6 +110,7 @@ type resolutionFlight struct {
 }
 
 type resolutionOutcome struct {
+	version  uint64
 	result   Resolution
 	err      error
 	observed time.Time
@@ -178,6 +181,7 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 		}
 	}
 	s.entries, s.descriptors, s.revision = next, descriptors, catalog.Revision
+	s.version++
 	return s
 }
 
@@ -474,6 +478,17 @@ func (e *Entry) Current(observation string) error {
 // Resolve coalesces complete target resolution, including provider binding lookup.
 // Each caller owns a waiter; the last waiter or target retirement cancels work.
 func (e *Entry) Resolve(ctx context.Context, resolve BindingSource, fetch DocumentSource) (Resolution, error) {
+	return e.resolveObservation(ctx, resolve, fetch, false)
+}
+
+// ResolveForView follows catalog revisions. A support-only change preserves the target and other callers' outstanding work,
+// but a view needs a binding resolved under this revision. Failed reads are retryable on the next reader event.
+func (e *Entry) ResolveForView(ctx context.Context, resolve BindingSource, fetch DocumentSource) (Resolution, error) {
+	return e.resolveObservation(ctx, resolve, fetch, true)
+}
+
+func (e *Entry) resolveObservation(ctx context.Context, resolve BindingSource, fetch DocumentSource, view bool) (Resolution, error) {
+retry:
 	if ctx.Err() != nil {
 		return Resolution{}, contextError(ctx)
 	}
@@ -483,7 +498,8 @@ func (e *Entry) Resolve(ctx context.Context, resolve BindingSource, fetch Docume
 		c.mu.Unlock()
 		return Resolution{}, resetRequired()
 	}
-	if cached := e.outcome; cached != nil && time.Since(cached.observed) < Freshness {
+	version := e.snapshot.version
+	if cached := e.outcome; cached != nil && (!view || cached.version == version && cached.err == nil) && time.Since(cached.observed) < Freshness {
 		result, err := cached.result, cached.err
 		c.mu.Unlock()
 		return result, err
@@ -491,7 +507,8 @@ func (e *Entry) Resolve(ctx context.Context, resolve BindingSource, fetch Docume
 	flight := e.flight
 	if flight == nil {
 		workCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		flight = &resolutionFlight{done: make(chan struct{}), cancel: cancel, stopped: workCtx.Done()}
+		flight = new(resolutionFlight)
+		flight.version, flight.done, flight.cancel, flight.stopped = version, make(chan struct{}), cancel, workCtx.Done()
 		e.flight, e.outcome = flight, nil
 		go e.runResolution(workCtx, flight, resolve, fetch)
 	}
@@ -516,6 +533,10 @@ func (e *Entry) Resolve(ctx context.Context, resolve BindingSource, fetch Docume
 	}
 	if !active {
 		return Resolution{}, resetRequired()
+	}
+	if view && flight.version != version {
+		// Wait behind the preceding revision, then join or start exactly one new flight. Never label its result with a later revision.
+		goto retry
 	}
 	return result, err
 }
@@ -543,7 +564,7 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 		}
 		// Binding states are observations; transient provider/capacity errors are not.
 		if err == nil || result.Binding.State == schemaStateUnavailable || isDeterministic(err) {
-			e.outcome = &resolutionOutcome{result: result, err: err, observed: time.Now()}
+			e.outcome = &resolutionOutcome{version: flight.version, result: result, err: err, observed: time.Now()}
 		}
 	}
 	flight.result, flight.err = result, err

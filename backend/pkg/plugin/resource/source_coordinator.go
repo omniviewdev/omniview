@@ -123,8 +123,6 @@ type sourceCoordinator struct {
 	runQueue     []*sourceSession
 	runWorkers   int
 	runAfterFunc func(time.Duration, func()) func() bool
-	// Retired host-issued owners cannot regain interests through an in-flight open.
-	retiredOwners map[string]struct{}
 	// lingerSeq numbers the linger of each session that lingers, so that the one that began first is told from the rest (source_linger.go). The coordinator's lock guards it.
 	lingerSeq uint64
 	// linger is how long a session that lost its last reader stays: sourceSessionLinger. A test of what is not the linger sets none.
@@ -492,7 +490,7 @@ retry:
 func (sc *sourceCoordinator) registerInterest(interest *sourceInterest) error {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
-	if _, retired := sc.retiredOwners[interest.owner]; retired {
+	if sc.delivery.Retired(interest.owner) {
 		return resourcev2.NewError("NOT_FOUND", "Source owner retired.")
 	}
 	if len(sc.interests) >= maxSourceViews {
@@ -509,7 +507,7 @@ func (sc *sourceCoordinator) checkOpeningLocked(opctx context.Context, interest 
 	if err := interest.ctx.Err(); err != nil {
 		return err
 	}
-	if _, retired := sc.retiredOwners[interest.owner]; retired || interest.closed {
+	if sc.delivery.Retired(interest.owner) || interest.closed {
 		return resourcev2.NewError("NOT_FOUND", "Source owner retired.")
 	}
 	return sc.ctrl.currentGeneration(opctx, pluginID, generation)
@@ -740,7 +738,10 @@ func (sc *sourceCoordinator) closeSessions(sessions []*sourceSession) {
 // Closing the worker can wait for other locks; delivery must not wait for that close.
 func (sc *sourceCoordinator) detachViewLocked(v *sourceView) {
 	v.detached.Store(true)
-	delete(sc.views, v.id)
+	if sc.views[v.id] == v {
+		sc.delivery.ReleaseView(v.owner)
+		delete(sc.views, v.id)
+	}
 	delete(sc.viewInterests, v.id)
 }
 
@@ -821,11 +822,9 @@ func (c *controller) RetireSourceOwner(owner string) {
 		return
 	}
 	sc := c.sources
+	// Fence publication before sweeping either arm, even if admission is still in progress.
+	sc.delivery.Retire(owner)
 	sc.mu.Lock()
-	if sc.retiredOwners == nil {
-		sc.retiredOwners = make(map[string]struct{})
-	}
-	sc.retiredOwners[owner] = struct{}{}
 	c.searchObservations.dropActor(owner)
 	// The owner leaves every session it read. A session that other owners read on stays open for them; one that no owner reads is closed.
 	left := make(map[*sourceSession][]*sourceInterest)
@@ -861,8 +860,6 @@ func (c *controller) RetireSourceOwner(owner string) {
 		}
 	}
 	sc.mu.Unlock()
-	// The window is gone, and with it what it was not yet told: nothing is kept to tell it.
-	sc.delivery.Retire(owner)
 	// What a session that stays keeps for the owner goes with the owner: the reads it held, its views, its search actor and its route in the derived store.
 	for s, interests := range staying {
 		s.mu.Lock()
@@ -874,6 +871,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 	}
 	c.estateInventory.Load().retireOwner(owner)
 	c.scopeWatches.retireOwner(owner)
+	c.schemaArm.RetireOwner(owner)
 	c.graphIngest.Load().retireWatches(owner)
 	// Never acquire a session lock or join a stream while holding sc.mu.
 	sc.closeSessions(closing)
@@ -936,8 +934,7 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	s.ticket = ticket
 	searchAllowed := ticket.search.has(owner)
 	sc.mu.Lock()
-	_, retired := sc.retiredOwners[owner]
-	if err := ctx.Err(); err != nil || retired || interest.closed || len(sc.views) >= maxSourceViews || s.closed {
+	if err = ctx.Err(); err != nil || interest.closed || len(sc.views) >= maxSourceViews || s.closed {
 		sc.mu.Unlock()
 		s.unlockAdmitted()
 		sc.releaseInterest(interest)
@@ -946,11 +943,11 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 		}
 		return viewdata.Opened{}, resourcev2.NewError("RESOURCE_LIMIT", "Source view limit reached or source retired.")
 	}
-	if sc.viewsOfLocked(owner) >= viewdata.MaxWindowViews {
+	if err = sc.delivery.TakeView(owner); err != nil {
 		sc.mu.Unlock()
 		s.unlockAdmitted()
 		sc.releaseInterest(interest)
-		return viewdata.Opened{}, resourcev2.NewError("RESOURCE_LIMIT", "Window view limit reached.")
+		return viewdata.Opened{}, err
 	}
 	v, opened := sc.publishViewLocked(interest, request)
 	// Each window that reads the session keeps a search store of its own: a window that joins a session another reads is given the rows the session holds.

@@ -4,6 +4,7 @@ import { parseAppError } from '../errors/parseAppError';
 import { onEventsReconnect } from '../eventsReconnect';
 import { CollectionRootSource } from '../resource/v2/extensionRoot';
 import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened } from '../resource/v2/host';
+import type { SchemaAnswer } from '../resource/v2/schema';
 import { classifyFrontendError, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { visualStore } from '../visuals/host';
 import * as ViewData from './client';
@@ -28,6 +29,8 @@ export interface SourceViewSnapshot {
    * An equal state is the same object, so a reader that compares by identity re-renders on a change and on nothing else.
    */
   readonly state: DataState;
+  /** The answer of a `schema` binding, as the host last told it, and nothing of a binding of another source. */
+  readonly schema?: SchemaAnswer;
 }
 
 // ReadonlyMap alone does not hide a Map's mutators at run time. Never expose the native
@@ -127,6 +130,7 @@ function tellViews(events: readonly ViewDataEvent[]) {
 
 /** Whether a pull has told the view this event already: a batch that the host sends again after a lost reply is not told twice. Sequences count up within a generation. */
 function toldBefore(seat: ViewSeat, event: ViewDataEvent): boolean {
+  if (event.kind === 'schema' && event.state?.phase === 'denied') return false;
   const { viewGeneration, sequence } = event;
   // A sequence that is not a count is the view's to judge.
   if (!/^[1-9][0-9]*$/.test(sequence)) return false;
@@ -275,7 +279,7 @@ function startListening(): () => void {
 }
 
 /** Makes the view hear its own events, from the cursor of its open. The window listens for the topic once: from the first view that listens until the last that stops. */
-function listenToView(
+export function listenToView(
   viewId: string, cursor: string, listener: (event: NativeSourceViewEvent) => void, refused: (error: unknown) => void,
 ): () => void {
   const seat: ViewSeat = { viewId, listener, refused, cursor, ended: false, told: new Map() };

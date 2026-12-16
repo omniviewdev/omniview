@@ -9,20 +9,6 @@ import { SHARED_V1, UI_RUNTIME_V2 } from './shared';
 // is stood in for by a response; the browser check runs the real host.
 
 const ANSWER = 'System.register(["react"],function(e){var r;return{setters:[function(m){r=m}],execute:function(){e("answer",typeof r.useState)}}});';
-const SCHEMA = 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){e("schema",m.resolveResourceSchema)}],execute:function(){}}});';
-const schemaOptions: Runtime.ResolveResourceSchemaOptions = {
-  pluginID: 'schema-owner', representation: { id: 'native', revision: '1' },
-  target: {
-    targetId: 'not-acquired', authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: '1',
-    target: { route: { connection: 'dev' }, provider: 'native', authority: 'test', type: 'items', scope: [], representation: 'native' },
-  },
-};
-type SchemaPage = { schema: typeof Runtime.resolveResourceSchema };
-
-const absentSchema: Runtime.EditorSchemaResult = {
-  type: 'items', target: { representation: schemaOptions.representation }, observation: 'read', status: 'absent',
-};
-
 const ACTION = 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){e("act",m.callAction)}],execute:function(){}}});';
 const actionOptions: Runtime.CallActionOptions = {
   pluginID: 'action-owner',
@@ -72,65 +58,24 @@ describe('importBundle', () => {
     expect(loaded).toMatchObject({ answer: 'function' });
   });
 
-  it('binds an installed page chunk to its own resolver and retires that capability on reload', async () => {
-    const id = schemaOptions.pluginID;
-    files[entryUrl(id)] = { body: 'System.register(["./schema.js"],function(e){return{setters:[function(m){e("schema",m.schema)}],execute:function(){}}});' };
-    files[new URL('./schema.js', entryUrl(id)).href] = { body: SCHEMA };
+  it('binds an installed page chunk to its own call and retires that capability on reload', async () => {
+    const id = actionOptions.pluginID;
+    const run = vi.fn<typeof Runtime.callAction>().mockResolvedValue(touched);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ callAction: run });
+    files[entryUrl(id)] = { body: 'System.register(["./action.js"],function(e){return{setters:[function(m){e("act",m.act)}],execute:function(){}}});' };
+    files[new URL('./action.js', entryUrl(id)).href] = { body: ACTION };
     const owner = new AbortController();
     const added = vi.spyOn(owner.signal, 'addEventListener');
     const removed = vi.spyOn(owner.signal, 'removeEventListener');
-    const first = await importBundle(id, undefined, owner.signal) as SchemaPage;
-    await expect(first.schema({ ...schemaOptions, pluginID: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const first = await importBundle(id, undefined, owner.signal) as ActionPage;
+    await expect(first.act({ ...actionOptions, pluginID: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     clearBundle(id);
     expect(added).toHaveBeenCalledWith('abort', expect.any(Function), { once: true });
     expect(removed).toHaveBeenCalledWith('abort', added.mock.calls[0]?.[1]);
-    const next = await importBundle(id) as SchemaPage;
-    await expect(first.schema(schemaOptions)).rejects.toMatchObject({ name: 'AbortError' });
-    await expect(next.schema(schemaOptions)).rejects.toMatchObject({ code: 'RESET_REQUIRED' });
+    const next = await importBundle(id) as ActionPage;
+    await expect(first.act(actionOptions)).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(next.act(actionOptions)).resolves.toBe(touched);
     clearBundle(id);
-  });
-
-  it.each(['request', 'plugin'] as const)('cancels an in-flight schema read when the %s ends without AbortSignal.any', async (source) => {
-    const { pluginID } = schemaOptions;
-    const pending = Promise.withResolvers<void>();
-    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({
-      resolveResourceSchema: async ({ signal }: Runtime.ResolveResourceSchemaOptions) => {
-        await pending.promise;
-        signal?.throwIfAborted();
-        return absentSchema;
-      },
-    });
-    files[entryUrl(pluginID)] = { body: SCHEMA };
-    const owner = new AbortController();
-    const request = new AbortController();
-    const reason = new DOMException('Schema read stopped', 'AbortError');
-    try {
-      const page = await importBundle(pluginID, undefined, owner.signal) as SchemaPage;
-      const rejected = expect(page.schema({ ...schemaOptions, signal: request.signal })).rejects.toBe(reason);
-      (source === 'request' ? request : owner).abort(reason);
-      pending.resolve();
-      await rejected;
-    } finally {
-      clearBundle(pluginID);
-    }
-  });
-
-  it('detaches both abort sources when the schema read settles', async () => {
-    const { pluginID } = schemaOptions;
-    const read = vi.fn<typeof Runtime.resolveResourceSchema>().mockResolvedValue(absentSchema);
-    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ resolveResourceSchema: read });
-    files[entryUrl(pluginID)] = { body: SCHEMA };
-    const owner = new AbortController();
-    const request = new AbortController();
-    try {
-      const page = await importBundle(pluginID, undefined, owner.signal) as SchemaPage;
-      await expect(page.schema({ ...schemaOptions, signal: request.signal })).resolves.toEqual(absentSchema);
-      request.abort();
-      owner.abort();
-      expect(read.mock.lastCall?.[0].signal?.aborted).toBe(false);
-    } finally {
-      clearBundle(pluginID);
-    }
   });
 
   it('binds callAction to the plugin the page belongs to, and refuses another plugin before anything is asked', async () => {
@@ -209,17 +154,17 @@ describe('importBundle', () => {
   });
 
   it('does not link a page to assets in another loaded plugin', async () => {
-    const owner = schemaOptions.pluginID;
-    const neighbor = 'schema-neighbor';
-    files[entryUrl(owner)] = { body: SCHEMA };
-    files[entryUrl(neighbor)] = { body: SCHEMA };
-    const first = await importBundle(owner) as SchemaPage;
-    const second = await importBundle(neighbor) as SchemaPage;
-    await expect(first.schema({ ...schemaOptions, pluginID: neighbor })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    await expect(second.schema(schemaOptions)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const owner = actionOptions.pluginID;
+    const neighbor = 'action-neighbor';
+    files[entryUrl(owner)] = { body: ACTION };
+    files[entryUrl(neighbor)] = { body: ACTION };
+    const first = await importBundle(owner) as ActionPage;
+    const second = await importBundle(neighbor) as ActionPage;
+    await expect(first.act({ ...actionOptions, pluginID: neighbor })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(second.act(actionOptions)).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
     clearBundle(neighbor);
-    files[entryUrl(neighbor)] = { body: `System.register([${JSON.stringify(entryUrl(owner))}],function(e){return{setters:[function(m){e('schema',m.schema)}],execute:function(){}}}); window.__ran = true;` };
+    files[entryUrl(neighbor)] = { body: `System.register([${JSON.stringify(entryUrl(owner))}],function(e){return{setters:[function(m){e('act',m.act)}],execute:function(){}}}); window.__ran = true;` };
     await expect(importBundle(neighbor)).rejects.toBeInstanceOf(IncompatibleBundleError);
     expect(Reflect.get(window, '__ran')).toBeUndefined();
     clearBundle(owner);
@@ -330,15 +275,16 @@ describe('importDevBundle', () => {
     expect(entry).toBe(`${origin}/__omniview/page/v1/assets/entry.js`);
   });
 
-  it('withdraws the dev page resolver with the plugin load, before its files are cleared', async () => {
+  it('withdraws the dev page call with the plugin load, before its files are cleared', async () => {
     const { origin, entry } = leased();
-    files[entry] = { body: 'System.register([],function(e,c){return{execute:async function(){e("schema",(await c.import("@omniviewdev/runtime/ui/v2")).resolveResourceSchema)}}});' };
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ callAction: vi.fn<typeof Runtime.callAction>().mockResolvedValue(touched) });
+    files[entry] = { body: 'System.register([],function(e,c){return{execute:async function(){e("act",(await c.import("@omniviewdev/runtime/ui/v2")).callAction)}}});' };
     const lifetime = new AbortController();
-    const page = await importDevBundle(schemaOptions.pluginID, origin, undefined, lifetime.signal) as SchemaPage;
-    await expect(page.schema({ ...schemaOptions, pluginID: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const page = await importDevBundle(actionOptions.pluginID, origin, undefined, lifetime.signal) as ActionPage;
+    await expect(page.act({ ...actionOptions, pluginID: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     lifetime.abort();
-    await expect(page.schema(schemaOptions)).rejects.toMatchObject({ name: 'AbortError' });
-    clearBundle(schemaOptions.pluginID);
+    await expect(page.act(actionOptions)).rejects.toMatchObject({ name: 'AbortError' });
+    clearBundle(actionOptions.pluginID);
   });
 
   it('refuses a bundle that imports what the host does not serve, and runs none of it: the rule of an installed bundle', async () => {

@@ -7,15 +7,21 @@ import { useConnectionReadiness } from '../hooks/connection/useConnectionReadine
 import { useInResourcePrefetchScope } from '../hooks/resource/prefetchScope';
 import { useConnectionGeneration } from '../hooks/resource/useConnectionGeneration';
 import type { HostRecord } from '../resource/v2/host';
-import type { Binding, BindingProjection, ObjectBinding, ResourcesBinding } from './binding';
+import type { SchemaAnswer } from '../resource/v2/schema';
+import type { Binding, BindingProjection, ObjectBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { openSourceDenial } from './failure';
 import { bindingOpenOf } from './open';
 import { acquireView, refreshView, registryFor, releaseView, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
+import { openSchemaView } from './schemaView';
 import { failedState, idleState, loadingState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
 
-/** What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, and nothing of no binding. */
-export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : undefined;
+/**
+ * What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, the answer (or none yet) of a `schema` binding, and nothing of no binding.
+ */
+export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[]
+  : B extends ObjectBinding ? HostRecord | undefined
+    : B extends SchemaBinding ? SchemaAnswer | undefined : undefined;
 
 /** What a panel gets of a binding. `data` and `state` are the same objects for as long as nothing about them changes. */
 export interface BindingResult<Data> {
@@ -29,16 +35,18 @@ export interface BindingResult<Data> {
   readonly refresh: () => Promise<void>;
 }
 
-type Shown = { readonly data: readonly HostRecord[] | HostRecord | undefined; readonly state: DataState };
+type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | undefined; readonly state: DataState };
 type Published = Shown & { readonly key: string; readonly entry: ViewEntry };
 
 const emptyRecords: readonly HostRecord[] = [];
 
-/** What the shared registry holds a binding's view by. */
-const specOf = (open: ViewOpen): ViewSpec => ({ pluginID: open.pluginID, connectionID: open.connection ?? '', open: () => openView(open) });
+/** What the shared registry holds a binding's view by. A schema binding's view is the schema view's: it holds no records. */
+const specOf = (open: ViewOpen, source: Binding['source']): ViewSpec => ({
+  pluginID: open.pluginID, connectionID: open.connection ?? '', open: () => source === 'schema' ? openSchemaView(open) : openView(open),
+});
 
 const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown => ({
-  data: source === 'resources' ? recordsOf(snapshot.records) : snapshot.records.values().next().value,
+  data: source === 'resources' ? recordsOf(snapshot.records) : source === 'schema' ? snapshot.schema : snapshot.records.values().next().value,
   state: snapshot.state,
 });
 
@@ -78,7 +86,7 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
 
   React.useEffect(() => {
     if (!registry || !open || !source || generation === undefined) return;
-    const entry = acquireView(registry, viewKey, specOf(open), generation, speculative);
+    const entry = acquireView(registry, viewKey, specOf(open, source), generation, speculative);
     let active = true;
     let unsubscribe = () => {};
     const publish = (shown: Shown) => { setPublished({ key: viewKey, entry, ...shown }); };
@@ -116,10 +124,10 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
   const refresh = React.useCallback(async () => {
     const live = registry?.views.get(viewKey);
     if (!registry || !open || !live || generation === undefined) return;
-    await refreshView(registry, viewKey, live, specOf(open), generation).catch((error: unknown) => {
+    await refreshView(registry, viewKey, live, specOf(open, source), generation).catch((error: unknown) => {
       if (!(error instanceof CancelledError)) throw error;
     });
-  }, [registry, open, viewKey, generation]);
+  }, [registry, open, source, viewKey, generation]);
   return {
     data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined), state: shown?.state ?? (registry ? loadingState : idleState), refresh,
   } as BindingResult<BindingData<B>>;

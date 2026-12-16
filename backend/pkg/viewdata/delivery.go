@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const (
@@ -72,6 +73,8 @@ type Delivery struct {
 	mu      sync.Mutex
 	windows Windows
 	queues  map[string]*windowQueue
+	// slots counts all arms together, including unsynced views. A negative count permanently fences a retired window identity.
+	slots map[string]int
 	// noticed is when the pages were last told that events are held for them, notice stops the timer of the notice that is due (nil when none is), and noticePage is the page it is sent
 	// through. mu guards them.
 	noticed    time.Time
@@ -103,7 +106,7 @@ func NewDelivery(resync, announce func(owner string), options ...Option) *Delive
 	d := &Delivery{
 		interval: BatchInterval, sustained: SustainedBytes, burst: BurstBytes, now: time.Now, afterFunc: AfterFunc, resync: resync, announce: announce,
 		coalesced: atomic.Int64{}, dropped: atomic.Int64{}, rebuilds: atomic.Int64{},
-		mu: sync.Mutex{}, windows: nil, queues: make(map[string]*windowQueue), noticed: time.Time{}, notice: nil, noticePage: nil,
+		mu: sync.Mutex{}, windows: nil, queues: make(map[string]*windowQueue), slots: make(map[string]int), noticed: time.Time{}, notice: nil, noticePage: nil,
 	}
 	for _, option := range options {
 		option(d)
@@ -134,10 +137,49 @@ func (d *Delivery) resolve(owner string) (application.Window, error) {
 	return windows.WindowOf(owner)
 }
 
-// queueOf is the delivery of the owner, made when the owner is first given an event.
-func (d *Delivery) queueOf(owner string) *windowQueue {
+// TakeView reserves a window slot at publication, under the arm's lock. Retirement fences pending opens before sweeping the arms.
+func (d *Delivery) TakeView(owner string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	switch {
+	case d.slots[owner] < 0:
+		return resourcev2.NewError(codeNotFound, "Source owner retired.")
+	case d.slots[owner] >= MaxWindowViews:
+		return resourcev2.NewError(schemaCodeLimit, "Window view limit reached.")
+	}
+	d.slots[owner]++
+	return nil
+}
+
+// ReleaseView returns the slot of a view removed from its arm. A retired window cannot open again.
+func (d *Delivery) ReleaseView(owner string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch d.slots[owner] {
+	case 1:
+		delete(d.slots, owner)
+	case -1:
+		// Retirement already reclaimed every slot.
+	default:
+		d.slots[owner]--
+	}
+}
+
+// Retired reports the window retirement fence shared by all view and source interests.
+func (d *Delivery) Retired(owner string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.slots[owner] < 0
+}
+
+// queueOf is the delivery of the owner, made when the owner is first given an event.
+func (d *Delivery) queueOf(owner string, retained bool) *windowQueue {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	// A retiring native source may still owe a final denial and close control. No data may start a new queue.
+	if d.slots[owner] < 0 && !retained {
+		return nil
+	}
 	q := d.queues[owner]
 	if q == nil {
 		q = new(windowQueue)
@@ -206,7 +248,11 @@ func (d *Delivery) Add(given Item) {
 	if item.event.Kind == KindReset && item.event.Reset != nil && (item.event.Reset.Reason == resetOverflow || item.event.Reset.Reason == resetResync) {
 		d.rebuilds.Add(1)
 	}
-	q := d.queueOf(item.view.Owner())
+	q := d.queueOf(item.view.Owner(), item.retained)
+	if q == nil {
+		item.done()
+		return
+	}
 	q.mu.Lock()
 	epoch := q.expiryEpoch
 	for !q.dead && q.paused == nil && epoch == q.expiryEpoch && item.deliveryCurrent(false) {
@@ -241,6 +287,11 @@ func noDone() {}
 // Retire lets go of the delivery of an owner that was retired, with what it holds to tell: the window is gone, and so are its views.
 func (d *Delivery) Retire(owner string) {
 	d.mu.Lock()
+	if d.slots[owner] < 0 {
+		d.mu.Unlock()
+		return
+	}
+	d.slots[owner] = -1
 	q := d.queues[owner]
 	delete(d.queues, owner)
 	d.mu.Unlock()

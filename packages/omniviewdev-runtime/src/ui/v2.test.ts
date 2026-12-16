@@ -35,7 +35,6 @@ const VALUES = [
   'pluginData',
   'populationOf',
   'recordedOfVersion',
-  'resolveResourceSchema',
   'resourceVisualKey',
   'sameNeighbourhood',
   'sceneOf',
@@ -70,14 +69,13 @@ const VALUES = [
 const ONLY_HERE: readonly string[] = [
   'addressKey', 'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf',
   'versionsCompare', 'visualOf', 'withGhost',
-  'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'pluginData', 'populationOf', 'resolveResourceSchema',
+  'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'pluginData', 'populationOf',
   'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 
 describe('@omniviewdev/runtime/ui/v2', () => {
   it('exposes exactly the curated owner values', () => {
     expect(Object.keys(curated).sort()).toEqual([...VALUES]);
-    expect('resolveResourceSchema' in main).toBe(false);
     expect('extensionRootOf' in main).toBe(false);
     expectTypeOf({}).not.toMatchTypeOf<curated.ExtensionRootV1>();
     expectTypeOf(curated.extensionRootOf).returns.toEqualTypeOf<curated.ExtensionRootV1 | undefined>();

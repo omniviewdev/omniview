@@ -256,6 +256,10 @@ func (n *navigator) edgeDeclarations(p position, exp expansion, kind string, map
 }
 
 func (n *navigator) step(positions []position, segment PathSegment) ([]position, error) {
+	if segment.Kind == SegmentField || segment.Kind == SegmentItem && segment.Name != "" {
+		group := n.pointerGroup(positions, segment.Name, segment.Kind)
+		return n.positionsOf(group.decls), nil
+	}
 	var decls []declaration
 	for _, p := range positions {
 		exp := n.expand(p)
@@ -263,12 +267,6 @@ func (n *navigator) step(positions []position, segment PathSegment) ([]position,
 			return nil, nil
 		}
 		switch segment.Kind {
-		case SegmentField:
-			found := n.fieldDeclarations(p, exp, segment.Name)
-			if len(found) == 0 {
-				found = n.edgeDeclarations(p, exp, SegmentMapValue, false)
-			}
-			decls = append(decls, found...)
 		case SegmentMapValue:
 			decls = append(decls, n.edgeDeclarations(p, exp, SegmentMapValue, false)...)
 		case SegmentItem:
@@ -277,6 +275,10 @@ func (n *navigator) step(positions []position, segment PathSegment) ([]position,
 			return nil, invalidf("schema path segment kind %q is not field, mapValue or item", segment.Kind)
 		}
 	}
+	return n.positionsOf(decls), nil
+}
+
+func (n *navigator) positionsOf(decls []declaration) []position {
 	next := make([]position, 0, len(decls))
 	for _, decl := range decls {
 		p := position{
@@ -290,7 +292,7 @@ func (n *navigator) step(positions []position, segment PathSegment) ([]position,
 			next = append(next, p)
 		}
 	}
-	return next, nil
+	return next
 }
 
 // fieldGroup accumulates the declarations of one listed entry.
@@ -540,7 +542,7 @@ func hasChildren(d *Document, id NodeID) bool {
 		}
 		seen[id] = true
 		n := &d.Nodes[id]
-		if len(n.Properties) > 0 || n.Additional == AdditionalSchema || n.Items != 0 {
+		if len(n.Properties) > 0 || n.Additional == AdditionalSchema || n.Items != 0 || n.pointerEdges != nil {
 			return true
 		}
 		for _, next := range append(append(append([]NodeID{n.Ref}, n.AllOf...), n.AnyOf...), n.OneOf...) {

@@ -173,9 +173,7 @@ func (c *controller) openEstateInventoryCatalog(ctx context.Context, batch *esta
 	if !c.searchObservations.inventoryReady() {
 		return ctx, bound, errInventoryStorage
 	}
-	c.sources.mu.Lock()
-	_, retired := c.sources.retiredOwners[batch.window.principal.Owner()]
-	c.sources.mu.Unlock()
+	retired := c.sources.delivery.Retired(batch.window.principal.Owner())
 	if retired || !c.estateInventoryCurrent(batch, bound.stamp) {
 		return ctx, bound, errEstateInventoryReset
 	}
