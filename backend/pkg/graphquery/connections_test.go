@@ -255,7 +255,7 @@ func TestTwoConnectionsToOneClusterAreOneCopyOfEachResource(t *testing.T) {
 // shown as not connected: the answer holds what the rest read, and says what it left out.
 func TestAConnectionTheCallerMayNotReadOrThatIsNotConnectedIsSkippedAndSaid(t *testing.T) {
 	c := newClusters(t)
-	c.agents = accesstest.NewAgents(access.Key{Plugin: "kubernetes", Connection: "e1"}, access.Key{Plugin: "kubernetes", Connection: "gone"})
+	c.agents = accesstest.NewAgents("session-1", access.Key{Plugin: "kubernetes", Connection: "e1"}, access.Key{Plugin: "kubernetes", Connection: "gone"})
 	agent := invocation.ForAgent("session-1")
 	c.callerIn, c.caller = agent, agent.Principal()
 	c.open()
@@ -280,7 +280,7 @@ func TestAConnectionTheCallerMayNotReadOrThatIsNotConnectedIsSkippedAndSaid(t *t
 // history says of a connection, that nothing is recorded of it included, is for the callers that may read it.
 func TestAConnectionTheCallerMayNotReadIsRefusedBeforeItsRecordingIsConsulted(t *testing.T) {
 	c := newClusters(t)
-	c.agents = accesstest.NewAgents(access.Key{Plugin: "kubernetes", Connection: "w1"})
+	c.agents = accesstest.NewAgents("session-1", access.Key{Plugin: "kubernetes", Connection: "w1"})
 	agent := invocation.ForAgent("session-1")
 	c.callerIn, c.caller = agent, agent.Principal()
 	c.open()
@@ -291,6 +291,134 @@ func TestAConnectionTheCallerMayNotReadIsRefusedBeforeItsRecordingIsConsulted(t 
 
 	_, err = c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, WithTargets(alsoTarget("w1", "")))
 	assert.Equal(t, "FORBIDDEN", codeOf(err), "nor does a read of a resource of it")
+}
+
+// answersOf is what the hub tells the caller of the east cluster, through every read that names a connection or a pod of it, and through the two that name none, with the connections named
+// besides: the JSON the caller is sent, or the words of its refusal, by read, so that two worlds can be compared byte for byte.
+func (c *clusters) answersOf(named ...invocation.Target) map[string]string {
+	c.t.Helper()
+	answers := make(map[string]string)
+	put := func(read string, value any, err error) {
+		c.t.Helper()
+		if err != nil {
+			value = map[string]string{"refused": err.Error()}
+		}
+		answers[read] = string(mustJSON(c.t, value))
+	}
+	opts := []Option{WithTargets(named...)}
+	east, pod := clusterTarget("e1"), clusterPod("e1", "web-0")
+	info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: east.PluginID, Route: east.Route}, opts...)
+	put("info", info, err)
+	history, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: pod}, opts...)
+	put("history", history, err)
+	hood, err := c.hub.Neighbourhood(c.ctx, c.caller, NeighbourhoodRequest{Target: pod, Up: 1, Down: 1}, opts...)
+	put("neighbourhood", hood, err)
+	found, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: east, Type: "pods"}, opts...)
+	put("find", found, err)
+	changes, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: pod, Up: 1, Down: 1}, opts...)
+	put("changes", changes, err)
+	coverage, err := c.hub.Coverage(c.ctx, c.caller, CoverageRequest{Target: east}, opts...)
+	put("coverage", coverage, err)
+	statement, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: east, Text: "MATCH (n) RETURN n"}, opts...)
+	put("statement", statement, err)
+	catalog, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: east}, opts...)
+	put("catalog", catalog, err)
+	everyStatement, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
+	put("statement of every connection", everyStatement, err)
+	everyCatalog, err := c.hub.Catalog(c.ctx, c.caller, CatalogRequest{Target: Target{}})
+	put("catalog of every connection", everyCatalog, err)
+	return answers
+}
+
+// An agent is told the same whether or not a connection that its session may not read exists: the session reads the connections of the east cluster, and the west cluster is observed by a
+// connection in one world and by none in the other. Every read answers alike in both, for a call that names the connection it may not read and for one that does not, down to the words of a
+// refusal, and what the agent reads of the east cluster is there to be told: the pod that uses a pod of the west cluster is read, and the pod it uses is not.
+func TestAnAgentIsAnsweredTheSameWhetherOrNotAConnectionItsSessionMayNotReadExists(t *testing.T) {
+	world := func(open ...string) *clusters {
+		c := newClusters(t)
+		c.sources = slices.DeleteFunc(c.sources, func(source accesstest.Connection) bool { return !slices.Contains(open, source.Key.Connection) })
+		c.agents = accesstest.NewAgents("session-1", access.Key{Plugin: "kubernetes", Connection: "e1"}, access.Key{Plugin: "kubernetes", Connection: "e2"})
+		agent := invocation.ForAgent("session-1")
+		c.callerIn, c.caller = agent, agent.Principal()
+		return c.open()
+	}
+	with, without := world("e1", "e2", "w1"), world("e1", "e2")
+	for name, named := range map[string][]invocation.Target{
+		"naming no connection besides the one of the call": nil,
+		"also naming the connection it may not read":       {alsoTarget("w1", "")},
+		"also naming one that it may read":                 {alsoTarget("e2", "")},
+		"also naming both":                                 {alsoTarget("e2", ""), alsoTarget("w1", "")},
+		"also naming one of a type of it":                  {alsoTarget("w1", "pods")},
+		"also naming one that does not exist":              {alsoTarget("gone", "")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			present, absent := with.answersOf(named...), without.answersOf(named...)
+
+			require.Len(t, present, 10)
+			for read, answer := range present {
+				assert.JSONEq(t, withoutSettled(t, absent[read]), withoutSettled(t, answer), read)
+			}
+			assert.Contains(t, present["find"], `"web-0"`, "the agent reads the east cluster")
+			assert.NotContains(t, present["neighbourhood"], "db-0", "and nothing of the west cluster, which the pod it reads uses")
+			assert.NotContains(t, present["statement of every connection"], "db-0")
+		})
+	}
+}
+
+// Every kind of caller reads through the hub the connections that the rules of access give its kind, and no more: the host and a window read every connection, a plugin and the UI of a plugin
+// the connections of their own plugin, an agent the connections that the policy for agents lets its session read, and an automation the one connection of its grant. A call that names a connection
+// its caller may not read is refused when it names only that one, and says it left the other out when it names it besides; a caller that no rule admits (an agent that has no session, or one the
+// policy does not know) is refused for its kind or for every connection. The table is written from the rules of the access package, and the same call is made as each.
+func TestEveryKindOfCallerReadsThroughTheHubWhatTheRulesOfAccessAllowItsKind(t *testing.T) {
+	window := invocation.ForWindow(nil, "", nil)
+	grant := invocation.NewGrantHandle("grant-0001", "kubernetes", "e1")
+	everything := map[string]string{"web-0": "e1", "db-0": "w1", "other-1": "w1"}
+	east := map[string]string{"web-0": "e1"}
+	for _, tc := range []struct {
+		name   string
+		caller func() *invocation.Scope
+		// reads is what a find of the pods of e1 and w1 shows, none when the caller reads neither; skipped is what the find says it left out.
+		reads   map[string]string
+		skipped []Skipped
+	}{
+		{"the host", func() *invocation.Scope { return invocation.NewScope(invocation.KindHost) }, everything, nil},
+		{"a window", func() *invocation.Scope { return invocation.NewScope(invocation.KindWindow) }, everything, nil},
+		{"the UI of the plugin the connections are of", func() *invocation.Scope { return invocation.ForPluginUI("kubernetes", window.Principal()) }, everything, nil},
+		{"the plugin the connections are of", func() *invocation.Scope { return invocation.ForPlugin("kubernetes") }, everything, nil},
+		{"another plugin", func() *invocation.Scope { return invocation.ForPlugin("globex") }, nil, nil},
+		{"the UI of another plugin", func() *invocation.Scope { return invocation.ForPluginUI("globex", window.Principal()) }, nil, nil},
+		{"an agent whose session may read e1", func() *invocation.Scope { return invocation.ForAgent("session-1") }, east, []Skipped{{Plugin: "kubernetes", Connection: "w1", Reason: SkipNotPermitted}}},
+		{"an agent whose session may read none", func() *invocation.Scope { return invocation.ForAgent("session-2") }, nil, nil},
+		{"an agent that has no session", func() *invocation.Scope { return invocation.ForAgent("") }, nil, nil},
+		{"an automation whose grant is e1", func() *invocation.Scope { return invocation.ForAutomation(grant) }, east, []Skipped{{Plugin: "kubernetes", Connection: "w1", Reason: SkipNotPermitted}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newClusters(t)
+			c.agents = accesstest.NewAgents("session-1", access.Key{Plugin: "kubernetes", Connection: "e1"})
+			scope := tc.caller()
+			c.callerIn, c.caller = scope, scope.Principal()
+			c.open()
+
+			found, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("e1"), Type: "pods"}, WithTargets(alsoTarget("w1", "")))
+
+			if tc.reads == nil {
+				require.Error(t, err, "a caller whose rule reads neither connection is refused")
+				assert.Equal(t, "FORBIDDEN", codeOf(err))
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.reads, connectionsOf(found.Matches))
+			assert.ElementsMatch(t, tc.skipped, found.Coverage.Skipped, "what the caller may not read is said once, as not permitted")
+			only, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("w1"), Type: "pods"})
+			if tc.skipped == nil {
+				require.NoError(t, err, "a caller that may read the connection reads it alone")
+				assert.NotEmpty(t, only.Matches)
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, "FORBIDDEN", codeOf(err), "a call that names only a connection the caller may not read is refused, whether or not the host has it")
+		})
+	}
 }
 
 func mustJSON(t *testing.T, value any) []byte {
@@ -477,7 +605,7 @@ func TestAnAgentIsRefusedEveryReadWhileTheHostGivesItNoPolicy(t *testing.T) {
 // A caller that may not read a connection is refused before it is told the state of the history: not by the answer of Info, and not by the refusal of a read.
 func TestACallerThatMayNotReadAConnectionIsRefusedBeforeItIsToldWhetherTheHistoryIsOn(t *testing.T) {
 	c := newClusters(t)
-	c.agents = accesstest.NewAgents(access.Key{Plugin: "kubernetes", Connection: "e1"})
+	c.agents = accesstest.NewAgents("session-1", access.Key{Plugin: "kubernetes", Connection: "e1"})
 	agent := invocation.ForAgent("session-1")
 	c.callerIn, c.caller = agent, agent.Principal()
 	c.open()

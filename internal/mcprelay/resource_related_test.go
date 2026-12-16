@@ -66,11 +66,9 @@ func (p *countingPool) Run(ctx context.Context, run func(context.Context) error)
 	return run(ctx)
 }
 
-// newRelated is the reader of a test: it refuses a read over the limit of its session at once, as a read that waits would make the outcome of a test wait on a clock.
+// newRelated is the reader of a test, over a pool that runs what it is given.
 func newRelated(live graphquery.Live, boundary *invocation.Boundary, validate func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error) *LiveRelated {
-	reader := NewLiveRelated(live, boundary, validate, &countingPool{})
-	reader.sessions.wait = 0
-	return reader
+	return NewLiveRelated(live, boundary, validate, &countingPool{})
 }
 
 func relatedRoute() resourcev2.AccessRoute { return resourcev2.AccessRoute{Connection: "route-a"} }
@@ -554,56 +552,24 @@ func TestLiveRelatedShowsAnAgentOnlyWhatIsSafeToShow(t *testing.T) {
 	require.False(t, result.Truncated, "what is left out for it changes nothing that is said")
 }
 
-// One session of an agent reads at most what its kind may run at once, and every read draws on the pool that the services of the graph share. A read over its session's limit is refused, one of
-// another session is not held behind it, and a place that a read gives back is a place of the session again.
-func TestLiveRelatedHoldsASessionToItsLimitAndEveryReadToTheSharedPool(t *testing.T) {
-	live := &blockingLive{entered: make(chan struct{}, 8), release: make(chan struct{})}
+// Every read that is admitted runs in the pool that the services of the graph share, which holds a session of an agent to the places of its kind ([access.Calls], and the tests of the pool): the
+// reader keeps no count of sessions of its own. A read that the boundary refuses is refused before it takes a place.
+func TestLiveRelatedRunsEveryAdmittedReadInTheSharedPoolAndARefusedReadNone(t *testing.T) {
 	pool := &countingPool{}
+	var asked []string
+	live := &fakeLive{answer: relatedAnswer()}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
 	reader := NewLiveRelated(live, boundary, relatedValidate, pool)
-	reader.sessions.wait = 0
-	read := func(session string) <-chan error {
-		done := make(chan error, 1)
-		go func() {
-			_, err := reader.GetRelated(invocation.ForAgent(session).Context(context.Background()), relatedRequest("both"))
-			done <- err
-		}()
-		return done
+	for range 3 {
+		_, err := reader.GetRelated(invocation.ForAgent("session-1").Context(context.Background()), relatedRequest("both"))
+		require.NoError(t, err)
 	}
+	require.EqualValues(t, 3, pool.runs.Load(), "every read that was admitted ran in the pool")
 
-	first, second := read("session-1"), read("session-1")
-	<-live.entered
-	<-live.entered
-	_, err := reader.GetRelated(invocation.ForAgent("session-1").Context(context.Background()), relatedRequest("both"))
-	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err), "a third read of a session that holds two is refused")
-
-	other := read("session-2")
-	<-live.entered
-	close(live.release)
-	require.NoError(t, <-first)
-	require.NoError(t, <-second)
-	require.NoError(t, <-other)
-
-	_, err = reader.GetRelated(invocation.ForAgent("session-1").Context(context.Background()), relatedRequest("both"))
-	require.NoError(t, err, "the places that the reads gave back are the session's again")
-	require.EqualValues(t, 4, pool.runs.Load(), "every read that was admitted ran in the pool, and the one that was refused did not")
-	require.Empty(t, reader.sessions.held, "a session that holds nothing is not kept")
-}
-
-// blockingLive holds every walk it is asked until it is released.
-type blockingLive struct {
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (b *blockingLive) Neighbourhood(ctx context.Context, _ graphquery.LiveRequest) (graphquery.LiveNeighbourhood, error) {
-	b.entered <- struct{}{}
-	select {
-	case <-b.release:
-	case <-ctx.Done():
-		return graphquery.LiveNeighbourhood{}, ctx.Err()
-	}
-	return graphquery.LiveNeighbourhood{Nodes: []graphquery.Node{relatedNodeOf("root")}}, nil
+	refusing := NewLiveRelated(live, relatedBoundary(&asked, "root"), relatedValidate, pool)
+	_, err := refusing.GetRelated(relatedCall(), relatedRequest("both"))
+	require.Error(t, err)
+	require.EqualValues(t, 3, pool.runs.Load(), "a read that the boundary refused took no place of the pool")
 }
 
 // A limit cuts the edges that were found and says so, as does a walk that a bound cut; a limit or a direction that is not one is refused before anything is read.

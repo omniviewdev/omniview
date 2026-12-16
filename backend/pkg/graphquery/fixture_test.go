@@ -271,6 +271,22 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 	return f
 }
 
+// newAgentFixture is newFixture for an agent: the hub reads for the session of an agent that the policy for agents lets read the connection of the fixture, through the same populations and the
+// same history, and every read is made as a call of that session.
+func newAgentFixture(t *testing.T, withOutside bool) *fixture {
+	t.Helper()
+	f := newFixture(t, withOutside)
+	scope := invocation.ForAgent("session-1")
+	f.principal = scope.Principal()
+	admitAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+	var err error
+	f.ctx, err = invocation.NewBoundary(admitAll).Admit(scope.Context(context.Background()), OperationActionRuns, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+	require.NoError(t, err)
+	policy := access.New(f, access.WithAgents(accesstest.NewAgents("session-1", access.Key{Plugin: "kubernetes", Connection: "c1"})))
+	f.hub, _ = New(Config{Reader: f.reader, Policy: policy, Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
+	return f
+}
+
 // recordOutside records a type the caller may not read, and has the pods hold a relationship to one of its resources.
 func (f *fixture) recordOutside(t *testing.T) {
 	t.Helper()

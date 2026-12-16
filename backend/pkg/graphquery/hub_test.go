@@ -179,10 +179,15 @@ func TestAResourceOutsideTheAllowListIsAnsweredAsOneThatWasNeverRecorded(t *test
 }
 
 func TestAnswersWithAndWithoutAPopulationOutsideTheAllowListAreIdentical(t *testing.T) {
-	without, with := newFixture(t, false).answers(), newFixture(t, true).answers()
+	for name, build := range map[string]func(*testing.T, bool) *fixture{"a window": newFixture, "an agent whose session reads the connection": newAgentFixture} {
+		t.Run(name, func(t *testing.T) {
+			without, with := build(t, false).answers(), build(t, true).answers()
 
-	for name, answer := range without {
-		assert.JSONEq(t, withoutSettled(t, answer), withoutSettled(t, with[name]), name)
+			require.Len(t, with, len(without))
+			for read, answer := range without {
+				assert.JSONEq(t, withoutSettled(t, answer), withoutSettled(t, with[read]), read)
+			}
+		})
 	}
 }
 

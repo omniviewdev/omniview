@@ -184,6 +184,44 @@ func TestOneSessionDoesNotMakeOnePrincipal(t *testing.T) {
 	require.False(t, request.OwnedBy(second.Context(context.Background())), "a second scope of the same session does not own the call")
 }
 
+// What a caller holds from one call to the next is held by its holder: the owner of its principal for every kind, except an agent, whose every call is a principal of its own and whose holder is
+// its session. An agent that names no session holds by its own owner and so shares with no other principal.
+func TestTheHolderOfACallerIsItsOwnerExceptForTheSessionOfAnAgent(t *testing.T) {
+	newWindow := func() *Scope {
+		return ForWindow(func(string) application.Window { return nil }, "", &realmWindow{id: 1})
+	}
+	grant := NewGrantHandle("grant-0001", "plugin-a", "connection-a")
+	scopes := map[Kind]func() *Scope{
+		KindHost:       func() *Scope { return NewScope(KindHost) },
+		KindWindow:     newWindow,
+		KindPluginUI:   func() *Scope { return ForPluginUI("plugin-a", newWindow().Principal()) },
+		KindPlugin:     func() *Scope { return ForPlugin("plugin-a") },
+		KindAgent:      func() *Scope { return ForAgent("session-1") },
+		KindAutomation: func() *Scope { return ForAutomation(grant) },
+	}
+	for _, kind := range []Kind{KindHost, KindWindow, KindPluginUI, KindPlugin, KindAgent, KindAutomation} {
+		scope, found := scopes[kind]
+		require.True(t, found, "kind %q has no row: say who holds what its callers hold", kind)
+		first, second := scope().Principal(), scope().Principal()
+		require.Equal(t, kind, first.Kind())
+		require.NotEqual(t, first.Owner(), second.Owner(), "two scopes of a kind are two principals")
+		if kind != KindAgent {
+			require.Equal(t, first.Owner(), first.Holder(), "%q holds by its owner", kind)
+			require.NotEqual(t, first.Holder(), second.Holder(), "%q: two principals of one kind hold apart", kind)
+			continue
+		}
+		require.Equal(t, "session-1", first.Holder(), "an agent holds by its session")
+		require.Equal(t, first.Holder(), second.Holder(), "every call of one session has one holder, though each is a principal of its own")
+		require.NotEqual(t, ForAgent("session-2").Principal().Holder(), first.Holder(), "another session is another holder")
+	}
+	require.Len(t, scopes, 6, "every row of the table is walked above, and a kind that has none is not")
+
+	nameless, other := ForAgent("").Principal(), ForAgent("").Principal()
+	require.Equal(t, nameless.Owner(), nameless.Holder(), "an agent that names no session holds by its own owner")
+	require.NotEqual(t, nameless.Holder(), other.Holder(), "so two of them never hold together")
+	require.Empty(t, Principal{}.Holder(), "a principal that holds no owner holds nothing")
+}
+
 func TestNewScopeRefusesWhatHasNoConstructor(t *testing.T) {
 	for _, kind := range []Kind{"", "Host", KindAutomation} {
 		require.Panics(t, func() { NewScope(kind) }, "%q", kind)

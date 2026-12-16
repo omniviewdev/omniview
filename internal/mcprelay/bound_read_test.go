@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -164,9 +165,10 @@ func TestBoundReadEndsWithTheNativeSession(t *testing.T) {
 }
 
 func TestBoundReadReachAsksTheAccessPolicyWithThePrincipal(t *testing.T) {
-	a, _, _, ctx := authorityFixture(t)
+	a, config := reachFixture(t)
+	ctx := openSession(t, a).ctx
 	key := access.Key{Plugin: "plugin", Connection: "c1"}
-	sources := accesstest.NewSources(accesstest.Observing("plugin", "c1", "env-1", "widgets"))
+	sources := accesstest.NewSources(accesstest.Observing("plugin", "c1", "env-1", "widgets"), accesstest.Observing("plugin", "c2", "env-1", "widgets"))
 	target := invocation.Target{Provider: "plugin", Connection: "c1"}
 
 	_, none, err := a.BindRead(ctx, ResourcesRead, "x", "", nil)
@@ -177,15 +179,18 @@ func TestBoundReadReachAsksTheAccessPolicyWithThePrincipal(t *testing.T) {
 	_, denied, err := a.BindRead(ctx, ResourcesRead, "x", "", access.New(sources))
 	require.NoError(t, err)
 	_, err = denied.Reach(ctx, target)
-	require.ErrorIs(t, err, access.ErrDenied, "an agent reads no graph until the host gives the policy an agent port")
+	require.ErrorIs(t, err, access.ErrDenied, "an agent reads no graph while the policy has no agent port")
 
-	_, allowed, err := a.BindRead(ctx, ResourcesRead, "x", "", access.New(sources, access.WithAgents(accesstest.NewAgents(key))))
+	_, allowed, err := a.BindRead(ctx, ResourcesRead, "x", "", access.New(sources, access.WithAgents(a)))
 	require.NoError(t, err)
 	reach, err := allowed.Reach(ctx, target)
 	require.NoError(t, err)
-	require.Len(t, reach.Connections(), 1)
+	require.Equal(t, []access.Connection{{Key: key, Reason: access.Reads}}, reach.Connections(), "the relay lets the session of the read read the connection")
+
+	config.Connections["plugin"] = map[string]ConnectionPolicy{"c2": {Access: actions.AccessBlocked}}
+	a.UpdatePolicy(config)
 	refused, err := allowed.Reach(ctx, invocation.Target{Provider: "plugin", Connection: "c2"})
-	require.NoError(t, err, "a connection the port does not allow is listed as not permitted, not failed")
+	require.NoError(t, err, "a connection the relay's settings keep from the session is listed as not permitted, not failed")
 	require.Equal(t, access.NotPermitted, refused.Connections()[0].Reason)
 
 	var zero BoundRead

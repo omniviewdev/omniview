@@ -12,6 +12,7 @@ import (
 func (a *Authority) sessionLocked(server *mcp.ServerSession) *authoritySession {
 	if a.sessions == nil {
 		a.sessions = map[*mcp.ServerSession]*authoritySession{}
+		a.sessionIDs = map[string]*authoritySession{}
 	}
 	session := a.sessions[server]
 	if session != nil {
@@ -20,12 +21,16 @@ func (a *Authority) sessionLocked(server *mcp.ServerSession) *authoritySession {
 	sessionCtx, cancel := context.WithCancel(context.Background())
 	session = &authoritySession{id: uuid.NewString(), epoch: a.epoch, ctx: sessionCtx, cancel: cancel, receipt: nil}
 	a.sessions[server] = session
+	a.sessionIDs[session.id] = session
 	go func(owned *authoritySession) {
 		_ = server.Wait()
 		owned.cancel()
 		a.mu.Lock()
 		if a.sessions[server] == owned {
 			delete(a.sessions, server)
+		}
+		if a.sessionIDs[owned.id] == owned {
+			delete(a.sessionIDs, owned.id)
 		}
 		a.mu.Unlock()
 	}(session)

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -98,10 +99,14 @@ func kindsOf(t *testing.T) []invocation.Kind {
 	return kinds
 }
 
-type allowOnly map[Key]bool
+// agentSession is the session of the agent that the tables call as.
+const agentSession = "session-1"
 
-func (a allowOnly) Reads(plugin, connection string) bool {
-	return a[Key{Plugin: plugin, Connection: connection}]
+// allowOnly is the policy of a relay that lets each session it names read the connections it names, and lets every other session, and the one that has no name, read nothing.
+type allowOnly map[string]map[Key]bool
+
+func (a allowOnly) Reads(session, plugin, connection string) bool {
+	return a[session][Key{Plugin: plugin, Connection: connection}]
 }
 
 // probes are the connections the rules are asked about: two of one plugin, one of another and one that the agents'
@@ -123,7 +128,7 @@ func callerOfKind(t *testing.T, kind invocation.Kind) invocation.Principal {
 	case invocation.KindPlugin:
 		return invocation.ForPlugin("p1").Principal()
 	case invocation.KindAgent:
-		return invocation.ForAgent("session-1").Principal()
+		return invocation.ForAgent(agentSession).Principal()
 	case invocation.KindAutomation:
 		return invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "p1", "a")).Principal()
 	}
@@ -145,7 +150,7 @@ func permitted(permit rule) []Key {
 // until it has a row, and the row says what it reads: nothing is the answer of a kind that has no rule, and it is never a
 // default that a new kind falls into by being absent. The row says too whether the kind reads what the host records of itself.
 func TestEveryCallerKindHasARow(t *testing.T) {
-	agents := allowOnly{{"p1", "a"}: true, {"p2", "c"}: true}
+	agents := allowOnly{agentSession: {{"p1", "a"}: true, {"p2", "c"}: true}}
 	everything := probes()
 	rows := map[invocation.Kind]struct {
 		denied bool
@@ -199,7 +204,7 @@ func TestAKindThatIsNotOneOfTheDeclaredReadsNothing(t *testing.T) {
 	for _, kind := range []invocation.Kind{"", "Host", "window ", "root", "automation/grant"} {
 		require.Equal(t, readsNothing, extentOf(kind), "kind %q", kind)
 	}
-	_, err := ruleOf(invocation.Principal{}, allowOnly{{"p1", "a"}: true})
+	_, err := ruleOf(invocation.Principal{}, allowOnly{agentSession: {{"p1", "a"}: true}})
 	require.ErrorIs(t, err, ErrDenied, "a principal that holds no kind")
 }
 
@@ -216,7 +221,7 @@ func TestAPluginThatHasNoNameReadsNoConnectionAtAll(t *testing.T) {
 // A grant is for one connection: it reads that one among the probes, and neither another connection of its plugin, nor the same name of another plugin, nor
 // what the policy for agents allows, which the grant is given no part of.
 func TestAnAutomationReadsTheConnectionOfItsGrantAndNoOther(t *testing.T) {
-	agents := allowOnly{{"p1", "a"}: true, {"p1", "b"}: true, {"p2", "c"}: true}
+	agents := allowOnly{agentSession: {{"p1", "a"}: true, {"p1", "b"}: true, {"p2", "c"}: true}}
 	for _, tc := range []struct {
 		name  string
 		grant Key
@@ -249,8 +254,127 @@ func TestTheCountKeepsNothingForAPrincipalThatRunsNoCall(t *testing.T) {
 }
 
 func TestAnAgentWithNoPolicyIsDenied(t *testing.T) {
-	_, err := ruleOf(invocation.ForAgent("session-1").Principal(), nil)
+	_, err := ruleOf(invocation.ForAgent(agentSession).Principal(), nil)
 	require.ErrorIs(t, err, ErrDenied)
+}
+
+// The unit of an agent is its session: the policy for agents is asked of the session of the call and of nothing else, so one principal of a session reads what another principal of it reads, a
+// session that the policy does not know reads nothing, and an agent that has no session reads nothing whatever the policy says of the session that has none.
+func TestAnAgentReadsWhatThePolicyAllowsItsSessionAndNothingOfAnyOtherSession(t *testing.T) {
+	agents := allowOnly{
+		"session-1": {{"p1", "a"}: true, {"p2", "c"}: true},
+		"session-2": {{"p1", "b"}: true},
+		"":          {{"p1", "a"}: true, {"p1", "b"}: true, {"p2", "c"}: true, {"p3", "d"}: true},
+	}
+	for _, tc := range []struct {
+		name    string
+		session string
+		reads   []Key
+	}{
+		{"a session that may read two connections", "session-1", []Key{{"p1", "a"}, {"p2", "c"}}},
+		{"a second call of the same session", "session-1", []Key{{"p1", "a"}, {"p2", "c"}}},
+		{"another session that may read one of the others", "session-2", []Key{{"p1", "b"}}},
+		{"a session that the policy does not know", "session-3", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			permit, err := ruleOf(invocation.ForAgent(tc.session).Principal(), agents)
+
+			require.NoError(t, err)
+			require.Equal(t, tc.reads, permitted(permit))
+			require.False(t, permit.permits(HostKey()), "the host's own source is not a connection the policy for agents decides")
+		})
+	}
+	_, err := ruleOf(invocation.ForAgent("").Principal(), agents)
+	require.ErrorIs(t, err, ErrDenied, "an agent with no session reads nothing, though the policy allows the empty session every probe")
+}
+
+// A policy that says yes to every connection there is, the host's own source included, widens nothing a rule of this package refuses: the host's own source is for the host and the windows the
+// host made, and no agent reads it.
+func TestAPolicyThatAllowsEveryConnectionGivesAnAgentNoHostSource(t *testing.T) {
+	permit, err := ruleOf(invocation.ForAgent(agentSession).Principal(), allowEverything{})
+
+	require.NoError(t, err)
+	require.Equal(t, probes(), permitted(permit))
+	require.False(t, permit.permits(HostKey()))
+	require.False(t, permit.host)
+}
+
+type allowEverything struct{}
+
+func (allowEverything) Reads(string, string, string) bool { return true }
+
+// Every kind is admitted or denied by its own rule alone, as the table says, and the policy for agents decides nothing of it: only an agent is refused for want of one, and an agent is refused
+// for want of a session too. A kind that is not in the table fails the test that walks the kinds.
+func TestEveryCallerKindIsAdmittedOrDeniedByItsOwnRule(t *testing.T) {
+	rows := map[invocation.Kind]struct{ withoutAgents, withAgents bool }{
+		invocation.KindHost:       {withoutAgents: true, withAgents: true},
+		invocation.KindWindow:     {withoutAgents: true, withAgents: true},
+		invocation.KindPluginUI:   {withoutAgents: true, withAgents: true},
+		invocation.KindPlugin:     {withoutAgents: true, withAgents: true},
+		invocation.KindAgent:      {withoutAgents: false, withAgents: true},
+		invocation.KindAutomation: {withoutAgents: true, withAgents: true},
+	}
+	declared := kindsOf(t)
+	for _, kind := range declared {
+		row, found := rows[kind]
+		require.True(t, found, "kind %q has no admission row: give it a rule in rules.go and a row in this table", kind)
+		caller := callerOfKind(t, kind)
+		for name, policy := range map[string]*Policy{
+			"without a policy for agents": New(nil),
+			"with a policy for agents":    New(nil, WithAgents(allowOnly{})),
+		} {
+			want := row.withoutAgents
+			if name == "with a policy for agents" {
+				want = row.withAgents
+			}
+			if want {
+				require.NoError(t, policy.Admits(caller), "kind %q %s", kind, name)
+			} else {
+				require.ErrorIs(t, policy.Admits(caller), ErrDenied, "kind %q %s", kind, name)
+			}
+		}
+	}
+	for kind := range rows {
+		require.Contains(t, declared, kind, "the row of %q is for a kind the invocation package does not export", kind)
+	}
+	require.ErrorIs(t, New(nil, WithAgents(allowEverything{})).Admits(invocation.ForAgent("").Principal()), ErrDenied, "an agent with no session is refused, whatever the policy says")
+}
+
+// hostsOwnWindows is the realm of a host that made every window: none is a guest, so the table below counts the limit of each kind alone and not the share of the guests.
+type hostsOwnWindows struct{}
+
+func (hostsOwnWindows) HostWindow(invocation.Principal) bool { return true }
+
+// over is a wait that is over: a place that is not free is refused with it at once.
+func over() <-chan time.Time {
+	ended := make(chan time.Time)
+	close(ended)
+	return ended
+}
+
+// The places of a kind are counted by the holder of its calls: a principal of every kind but an agent holds the places of its own, as it did when the places were counted by principal, so a second
+// principal of the kind has the whole limit again; the calls of one agent session are one holder, and a second call of the session finds the session's places taken.
+func TestEveryCallerKindRunsTheMostCallsOfItsLimitForOneHolder(t *testing.T) {
+	for _, kind := range kindsOf(t) {
+		t.Run(string(kind), func(t *testing.T) {
+			calls := NewCalls(hostsOwnWindows{})
+			first, second := callerOfKind(t, kind), callerOfKind(t, kind)
+			require.NotEqual(t, first, second, "the callers are two principals of the kind")
+			for range CallLimit(kind) {
+				_, err := calls.Take(t.Context(), first, over())
+				require.NoError(t, err)
+			}
+
+			_, err := calls.Take(t.Context(), first, over())
+			require.ErrorIs(t, err, ErrBusy, "a holder runs no more than the limit of its kind")
+			_, err = calls.Take(t.Context(), second, over())
+			if kind == invocation.KindAgent {
+				require.ErrorIs(t, err, ErrBusy, "the second call of an agent session finds the places of the session taken")
+			} else {
+				require.NoError(t, err, "every other kind holds its places by principal: a second principal has places of its own")
+			}
+		})
+	}
 }
 
 // A kind has a limit on the calls it runs at once, or none, and the limits are the table of the decision: a window keeps
@@ -273,6 +397,7 @@ func TestEveryCallerKindHasACallLimit(t *testing.T) {
 	for kind := range limits {
 		require.Contains(t, declared, kind, "the limit of %q is for a kind the invocation package does not export", kind)
 	}
+	require.Equal(t, 2, SessionWaits, "the follows of one agent session that wait at once, which take none of the places of its calls")
 	require.Equal(t, CallPool, CallLimit(invocation.KindHost), "the host may hold the whole pool")
 	for _, kind := range []invocation.Kind{"", "Host", "root"} {
 		require.Zero(t, CallLimit(kind), "kind %q", kind)

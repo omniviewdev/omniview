@@ -5,11 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"sync"
-	"time"
 	"unicode/utf8"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -29,8 +26,6 @@ const (
 	maxRelatedLabelBytes = 256
 	// maxRelatedResultBytes is the most that an answer takes as [relatedEdgeBytes] counts it, before it is encoded: the bound the graph held every result to.
 	maxRelatedResultBytes = 8 << 20
-	// relatedSessionWait is how long a read over the limit of its session waits for one of its session's reads to end before it is refused.
-	relatedSessionWait = 250 * time.Millisecond
 )
 
 // errRelatedExcluded is what the walk is told of a resource the call may not cite: it leaves the resource out, as the hub leaves out one its caller may not see.
@@ -41,8 +36,8 @@ type ResourceGraphReader interface {
 	GetRelated(context.Context, RelatedRequest) (RelatedResult, error)
 }
 
-// RelatedPool bounds the reads of the live graph that the related tool makes by the pool that the services of the graph share: the place of the principal of the call, a slot of the pool, and
-// the deadline of a read. [resource.GraphHistoryAdmission] implements it.
+// RelatedPool bounds the reads of the live graph that the related tool makes by the pool that the services of the graph share: the place of the holder of the call (an agent's session), a slot of the
+// pool, and the deadline of a read. [resource.GraphReadPool] implements it.
 type RelatedPool interface {
 	Run(ctx context.Context, run func(context.Context) error) error
 }
@@ -101,27 +96,23 @@ func (n RelatedNode) MarshalJSON() ([]byte, error) {
 // has no history, one step from the resource. It reads for the call that was admitted and for no other: the resource the call names is admitted first, as the relay's authority requires,
 // and the walk reads and shows only what the get tool of each type would: the types its lane advertises, in the scopes of their capabilities. A resource that the call may not cite, or that
 // cannot be shown to an agent as it is, is left out of the walk before anything counts it, so that neither the edges, nor the nodes, nor what truncation says depend on it. The agent reads
-// no recorded history: the hub does not answer an agent until the host gives its policy a rule for one.
+// no recorded history through it: it reads the live graph and not the hub.
 type LiveRelated struct {
 	live     graphquery.Live
 	boundary *invocation.Boundary
 	validate func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error
 	pool     RelatedPool
-	sessions relatedSessions
 	maxBytes int
 }
 
 var _ ResourceGraphReader = (*LiveRelated)(nil)
 
 // NewLiveRelated returns the reader of the related tool over the live graph of the host. validate checks a reference against the binding of its route: the controller's
-// ValidateReference. The pool bounds the reads as the reads of the other services of the graph are bounded; one session of an agent holds no more of it than its kind may.
+// ValidateReference. The pool bounds the reads as the reads of the other services of the graph are bounded; it holds one session of an agent to no more places than its kind may.
 func NewLiveRelated(
 	live graphquery.Live, boundary *invocation.Boundary, validate func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error, pool RelatedPool,
 ) *LiveRelated {
-	return &LiveRelated{
-		live: live, boundary: boundary, validate: validate, pool: pool,
-		sessions: relatedSessions{mu: sync.Mutex{}, held: make(map[string]*sessionReads), wait: relatedSessionWait}, maxBytes: maxRelatedResultBytes,
-	}
+	return &LiveRelated{live: live, boundary: boundary, validate: validate, pool: pool, maxBytes: maxRelatedResultBytes}
 }
 
 // GetRelated reads the edges that read from the resource, to it, or both ways, one step, in at most the limit of the request.
@@ -142,12 +133,6 @@ func (r *LiveRelated) GetRelated(ctx context.Context, request RelatedRequest) (R
 	if err != nil {
 		return none, err
 	}
-	call, _ := invocation.FromContext(admitted)
-	release, err := r.sessions.take(admitted, call.Principal().Session())
-	if err != nil {
-		return none, err
-	}
-	defer release()
 	var result RelatedResult
 	err = r.pool.Run(admitted, func(ctx context.Context) error {
 		answer, walkErr := r.live.Neighbourhood(ctx, r.walk(request, reach, up, down))
@@ -352,64 +337,4 @@ func relatedNodeBytes(node RelatedNode) int {
 		bytes += relatedScopeBytesFixed + relatedRepeatedBytes*(len(entry.Dimension)+len(entry.Value))
 	}
 	return bytes
-}
-
-// relatedSessions holds the reads of one session of an agent to what its kind may run at once ([access.CallLimit]). The pool of the graph services accounts by principal, and every call of a
-// session is made as a principal of its own, so that the pool alone does not hold three calls of one session to two: a session that asks in parallel waits behind its own reads.
-type relatedSessions struct {
-	mu   sync.Mutex
-	held map[string]*sessionReads
-	// wait is how long a read over the limit waits for one of the session's reads to end; none refuses it at once.
-	wait time.Duration
-}
-
-// sessionReads are the reads of one session: its places, and how many reads hold or wait for one.
-type sessionReads struct {
-	places chan struct{}
-	users  int
-}
-
-// take takes a place of the session for one read, and answers what gives it back. A principal that is not a session of an agent has none to hold: the pool holds it.
-func (s *relatedSessions) take(ctx context.Context, session string) (func(), error) {
-	if session == "" {
-		return func() {}, nil
-	}
-	s.mu.Lock()
-	reads := s.held[session]
-	if reads == nil {
-		reads = &sessionReads{places: make(chan struct{}, access.CallLimit(invocation.KindAgent)), users: 0}
-		s.held[session] = reads
-	}
-	reads.users++
-	s.mu.Unlock()
-	leave := func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if reads.users--; reads.users == 0 {
-			delete(s.held, session)
-		}
-	}
-	release := func() {
-		<-reads.places
-		leave()
-	}
-	select {
-	case reads.places <- struct{}{}:
-		return release, nil
-	default:
-	}
-	if s.wait > 0 {
-		timer := time.NewTimer(s.wait)
-		defer timer.Stop()
-		select {
-		case reads.places <- struct{}{}:
-			return release, nil
-		case <-timer.C:
-		case <-ctx.Done():
-			leave()
-			return nil, ctx.Err()
-		}
-	}
-	leave()
-	return nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many related reads of this session are running.")
 }

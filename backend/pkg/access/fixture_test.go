@@ -43,7 +43,14 @@ func pluginUI(plugin string) invocation.Principal {
 
 func plugin(name string) invocation.Principal { return invocation.ForPlugin(name).Principal() }
 
-func agent() invocation.Principal { return invocation.ForAgent("session-1").Principal() }
+// agentSession is the session of the agent that the tests call as, and of the policy for agents that lets it read what the estate says it may.
+const agentSession = "session-1"
+
+// agent is one call of the agent session of the tests: each call of a session is a principal of its own.
+func agent() invocation.Principal { return agentOf(agentSession) }
+
+// agentOf is one call of an agent session.
+func agentOf(session string) invocation.Principal { return invocation.ForAgent(session).Principal() }
 
 // automation is an automation whose grant is for the connection of the plugin.
 func automation(plugin, connection string) invocation.Principal {
@@ -63,9 +70,9 @@ func estate() *accesstest.Sources {
 	)
 }
 
-// withAgents is the policy over the estate that lets an agent read a of p1 and c of p2.
+// withAgents is the policy over the estate that lets the agent session of the tests read a of p1 and c of p2, and no other session read any.
 func withAgents(sources access.Sources) *access.Policy {
-	return access.New(sources, access.WithAgents(accesstest.NewAgents(key("p1", "a"), key("p2", "c"))))
+	return access.New(sources, access.WithAgents(accesstest.NewAgents(agentSession, key("p1", "a"), key("p2", "c"))))
 }
 
 func reasons(reach access.Reach) map[access.Key]access.Reason {

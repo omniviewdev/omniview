@@ -83,6 +83,54 @@ func TestGraphReadPoolRefusesTheReadThatFindsTheGuestsShareTaken(t *testing.T) {
 	assert.Empty(t, fixture.admission.slots, "every slot is given back")
 }
 
+// One session of an agent runs no more reads than its kind may at once, whichever principal each read is made as, and a read of another session is not held behind it: the pool counts the places by the
+// holder of the call, which is the session for an agent. A read that finds the places of its session taken waits for one to end as long as a call of a service does, and is then refused; the places that
+// the reads give back are the session's again.
+func TestGraphReadPoolHoldsASessionToTheLimitOfItsKindAndNoOtherSessionBehindIt(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	clock := &ingestFakeClock{}
+	fixture.admission.clock = clock
+	pool := NewGraphReadPool(fixture.admission)
+	limit := access.CallLimit(invocation.KindAgent)
+	entered, release := make(chan struct{}, limit+1), make(chan struct{})
+	var running sync.WaitGroup
+	hold := func(session string) {
+		running.Go(func() {
+			assert.NoError(t, pool.Run(agentRead(t, session), func(context.Context) error {
+				entered <- struct{}{}
+				<-release
+				return nil
+			}))
+		})
+	}
+	for range limit {
+		hold("session-1")
+	}
+	for range limit {
+		<-entered
+	}
+
+	lateRead := agentRead(t, "session-1")
+	refused := make(chan error, 1)
+	go func() {
+		refused <- pool.Run(lateRead, func(context.Context) error {
+			t.Error("a read of a session that holds all its places ran")
+			return nil
+		})
+	}()
+	require.Eventually(t, func() bool { return clock.waiting() == 1 }, 10*time.Second, time.Millisecond)
+
+	hold("session-2")
+	<-entered
+	clock.fire()
+
+	assert.Equal(t, "RESOURCE_LIMIT", codeOf(t, <-refused), "no place of its session ended in the time the read may wait, though it is a principal that holds none")
+	close(release)
+	running.Wait()
+	assert.Empty(t, fixture.admission.slots, "every slot is given back")
+	require.NoError(t, pool.Run(agentRead(t, "session-1"), func(context.Context) error { return nil }), "the places that the reads gave back are the session's again")
+}
+
 // The services of the graph embed the admission they share, so that an exported method of it is a method a window could call. The admission has none: what draws on its pool for a caller that is
 // no window is a type of its own.
 func TestGraphServicesExposeNoMethodOfTheAdmissionTheyShare(t *testing.T) {

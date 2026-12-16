@@ -56,6 +56,9 @@ type authorityCall struct {
 // admission prevents dispatch. An update after admission cancels accepted work
 // and fences its result; native side effects already started cannot be undone.
 // No authority lock is held across a provider call or native resource lock.
+//
+// The authority is the port that says which connections the session of an agent may read ([access.AgentPolicy], see [Authority.Reads]). The access policy asks it for each connection of a
+// call, holding no lock of its own, so mu is a leaf for that question: nothing that holds it calls the access policy or the hub, and it is held for map lookups and a few comparisons.
 type Authority struct {
 	mu                     sync.Mutex
 	cfg                    Config
@@ -65,6 +68,9 @@ type Authority struct {
 	calls                  map[string]*authorityCall
 	audit                  func(AuditEvent)
 	sessions               map[*mcp.ServerSession]*authoritySession
+	// sessionIDs holds the same sessions by the id the host issued them, which is what an agent's principal names as its session ([access.AgentPolicy]). A session is in it from the first
+	// call it makes until the SDK says that it ended, as it is in sessions.
+	sessionIDs map[string]*authoritySession
 }
 
 func NewAuthority() *Authority {

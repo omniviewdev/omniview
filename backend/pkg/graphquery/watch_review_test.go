@@ -682,7 +682,7 @@ type stateAdmissionGate struct {
 	release chan struct{}
 }
 
-func (g *stateAdmissionGate) Reads(string, string) bool {
+func (g *stateAdmissionGate) Reads(string, string, string) bool {
 	g.entered <- struct{}{}
 	<-g.release
 	return true
