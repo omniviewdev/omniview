@@ -22,6 +22,9 @@ func (a *Authority) sessionLocked(server *mcp.ServerSession) *authoritySession {
 	session = &authoritySession{id: uuid.NewString(), epoch: a.epoch, ctx: sessionCtx, cancel: cancel, receipt: nil}
 	a.sessions[server] = session
 	a.sessionIDs[session.id] = session
+	// The end of the session's context is the end of the session, whichever way it comes (the transport, the listener's close, a retirement): the one place that says it, and says it once.
+	id := session.id
+	context.AfterFunc(sessionCtx, func() { a.sessionEnded(id) })
 	go func(owned *authoritySession) {
 		_ = server.Wait()
 		a.mu.Lock()
@@ -39,6 +42,23 @@ func (a *Authority) sessionLocked(server *mcp.ServerSession) *authoritySession {
 		a.unlockAndNotify(ended)
 	}(session)
 	return session
+}
+
+// OnSessionEnd installs the function that is told, once for each session, that the session ended: the relay tells the host families that keep something for it ([SessionEnder]). It runs on a goroutine
+// of its own after the session's context ended, with no lock of the authority held. Installing another replaces the one before.
+func (a *Authority) OnSessionEnd(end func(session string)) {
+	a.mu.Lock()
+	a.sessionEnd = end
+	a.mu.Unlock()
+}
+
+func (a *Authority) sessionEnded(session string) {
+	a.mu.Lock()
+	end := a.sessionEnd
+	a.mu.Unlock()
+	if end != nil {
+		end(session)
+	}
 }
 
 // CloseSession retires work at close START, before the transport asks the SDK

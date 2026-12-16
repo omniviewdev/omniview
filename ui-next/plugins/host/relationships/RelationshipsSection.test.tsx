@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSection } from './RelationshipsSection';
-import { createPortDouble, incarnate, link, REQUEST, type PortDouble } from './testing';
+import { createPortDouble, link, REQUEST, type PortDouble } from './testing';
 
 // The Relationships section as a person meets it, over invented resources: what it draws for an answer, by marks and rows, and what it reads and when. Every read waits for the test to answer it.
 
@@ -318,20 +318,6 @@ describe('what it says of the resource and of how far to trust what it lists', (
     await answer(double, 0, neighbourhood([node('widgets', 'alpha', 0, 'removed')]));
 
     expect(within(section()!).getByRole('img', { name: 'Removed' })).toBeInTheDocument();
-  });
-
-  it('draws nothing of an answer about another incarnation of the resource, and draws what the right one says', async () => {
-    const double = createPortDouble();
-    const refreshes = createRefreshes();
-    render(<RelationshipsSection port={double.port} request={{ ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'one' } }} refreshes={refreshes} />);
-
-    await answer(double, 0, neighbourhood([incarnate(alpha, 'two'), ...gadgets(1)], uses(1)));
-    expect(section()).toBeNull();
-    act(() => {
-      refreshes.ask();
-    });
-    await answer(double, 1, neighbourhood([incarnate(alpha, 'one'), ...gadgets(1)], uses(1)));
-    expect(within(screen.getByRole('list', { name: 'Uses' })).getAllByRole('listitem')).toHaveLength(1);
   });
 
   it('says a resource that only a live read cited is only referenced, and not that it does not exist: the walk did not check', async () => {

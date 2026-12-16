@@ -2,7 +2,6 @@ import type { GraphHistoryEdge, GraphHistoryNode } from '@omniviewdev/runtime/mo
 import { describe, expect, it } from 'vitest';
 import { COMPLETE, neighbourhood, node } from '../../../graph/testing';
 import { relationshipsOf, type Group, type KindNames } from './model';
-import { incarnate } from './testing';
 
 // The model of the Relationships section over invented resources: widgets, gadgets and sprockets. It is a function of what the hub answered, so each state of the section is a case here.
 
@@ -461,23 +460,6 @@ describe('how far to trust the answer', () => {
 });
 
 describe('the resource the section is about', () => {
-  const related = [node('gadgets', 'g', 1)];
-
-  it('is the incarnation the section is for: an answer about another incarnation of the name says nothing', () => {
-    const answer = neighbourhood([incarnate(alpha, 'two'), ...related], [link(0, 1, 'uses')]);
-
-    expect(relationshipsOf(answer, NAMES, 'one')).toMatchObject({ visible: false, count: 0, groups: [], gone: undefined });
-    expect(relationshipsOf(answer, NAMES, 'two').groups).toHaveLength(1);
-  });
-
-  it('is any incarnation when the section was not told which, or when the answer does not say', () => {
-    const answer = neighbourhood([incarnate(alpha, 'two'), ...related], [link(0, 1, 'uses')]);
-
-    expect(relationshipsOf(answer, NAMES).groups).toHaveLength(1);
-    expect(relationshipsOf(answer, NAMES, '').groups).toHaveLength(1);
-    expect(relationshipsOf(neighbourhood([alpha, ...related], [link(0, 1, 'uses')]), NAMES, 'one').groups).toHaveLength(1);
-  });
-
   it('is said gone when it was removed, or when another object holds its name, and drawn for it though nothing is related', () => {
     expect(relationshipsOf(neighbourhood([node('widgets', 'alpha', 0, 'removed')]), NAMES)).toMatchObject({ gone: 'removed', visible: true });
     expect(relationshipsOf(neighbourhood([node('widgets', 'alpha', 0, 'historical')]), NAMES)).toMatchObject({ gone: 'replaced', visible: true });

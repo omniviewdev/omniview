@@ -72,6 +72,8 @@ type Authority struct {
 	// call it makes until the SDK says that it ended, as it is in sessions.
 	sessionIDs map[string]*authoritySession
 	observers  map[access.AgentObserver]struct{}
+	// sessionEnd is told that a session ended, once for each (see [Authority.OnSessionEnd]).
+	sessionEnd func(session string)
 }
 
 func NewAuthority() *Authority {

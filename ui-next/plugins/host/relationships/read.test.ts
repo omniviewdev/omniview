@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { GraphHistoryNode } from '@omniviewdev/runtime/models';
 import { neighbourhood, node } from '../../../graph/testing';
 import { createRelationshipsRead, problemOf, type RelationshipsState } from './read';
-import { createPortDouble, incarnate, link, REQUEST } from './testing';
+import { createPortDouble, link, REQUEST } from './testing';
 
 // How the Relationships section reads, with no screen: what it asks of the hub and when, one read at a time, and what it says of a read that failed. Every read waits for the test to answer it.
 
@@ -228,20 +228,12 @@ describe('what reads it again', () => {
 });
 
 describe('the incarnation of the object', () => {
-  it('is asked of the hub as it is, and an answer about another incarnation is not drawn, where the right one is', async () => {
+  it('is asked of the hub as the object names it, which holds the read to it', () => {
     const double = createPortDouble();
     const read = createRelationshipsRead(double.port, { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'one' } });
     running.push(read.start());
 
     expect(double.asked[0]?.request.target.reference?.incarnation).toBe('one');
-    double.asked[0]?.answer(neighbourhood([incarnate(alpha, 'two'), node('gadgets', 'g', 1)], [link(0, 1, 'uses')]));
-    await settled();
-    expect(read.getSnapshot()).toMatchObject({ kind: 'ready', relationships: { visible: false, groups: [] } });
-
-    double.follower.signal({ data: true });
-    double.asked[1]?.answer(neighbourhood([incarnate(alpha, 'one'), node('gadgets', 'g', 1)], [link(0, 1, 'uses')]));
-    await settled();
-    expect(read.getSnapshot()).toMatchObject({ kind: 'ready', relationships: { visible: true, count: 1 } });
   });
 });
 

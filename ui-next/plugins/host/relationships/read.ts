@@ -11,7 +11,7 @@ import type { RelationshipsPort } from './port';
 //
 // WHAT IT READS. One read of the neighbourhood of the object, one step each way, and the names of the kinds its plugin gives (so that the rows say "Gadget" and not a token). The hub answers the first from the history of the connection when it records
 // one and from the connection as it is now when it does not, in the same model: which one is in the edges (`origin`). Nothing else is read, and nothing is read for the object's own page: a page that is hidden holds no read, and one that is shown again reads once.
-// The hub finds the object by its address, so after it was deleted and made again an answer can be about the object that came after it: the section is for one incarnation of the object, and an answer about another is not drawn (`relationshipsOf`).
+// The hub holds the read to the incarnation the object names: an object that was deleted and made again is not found, and the section says so in the host's sentence, as it does for any read that is refused.
 //
 // WHAT IT FOLLOWS. The connection of the object, and the connections that the links of what it has read reach (`linkedConnectionsOf`): a link opens or closes when keys change at either end of it, and the host tells the window only of the connections that its follower names.
 // A link to a connection that no link of the answer reaches yet is found by the next read, whatever caused it.
@@ -144,7 +144,7 @@ export function createRelationshipsRead(port: RelationshipsPort, request: Relati
         const unchanged = state.kind === 'ready' && held?.names === names && sameNeighbourhood(held.answer, answer);
         if (!unchanged) {
           held = outcome.answer;
-          say({ kind: 'ready', relationships: relationshipsOf(answer, names, request.reference.incarnation) });
+          say({ kind: 'ready', relationships: relationshipsOf(answer, names) });
         }
 
         linked = linkedConnectionsOf(answer, centre);
