@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -241,7 +242,7 @@ func TestIntegrationDemandBlockedDeclarationsCannotPublishAfterReset(t *testing.
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	record := demandRecord(t, current.Target, "pod", "peer")
 	demandSnapshot(open, record)
-	waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
 	edges, err := liveRelated(testInvocationContext(), live, relatedNode{PluginID: "p1", Reference: record.Reference, Route: current.Target.Route}, "outgoing")

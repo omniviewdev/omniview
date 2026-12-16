@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -32,7 +33,7 @@ type resourceContinuation struct {
 	expires     time.Time
 	binding     [32]byte
 	observation resource.Observation
-	pending     []resource.HostRecord
+	pending     []viewdata.HostRecord
 	next        *string
 	metadata    resource.SourcePageMetadata
 	size        int
@@ -100,7 +101,7 @@ func loadResourceCursor(token string, binding [32]byte, observation resource.Obs
 func collectResources(ctx context.Context, service resource.Service, tool ToolInfo, args resourceArguments, target resourcev2.ReadTarget) (ResourceCollection, error) {
 	result := ResourceCollection{Records: []ResourceRecord{}, Target: target, Operation: tool.Resource.Operation, SourcePages: []resource.SourcePageMetadata{},
 		Returned: 0, Truncated: false, Continuation: nil}
-	var records []resource.HostRecord
+	var records []viewdata.HostRecord
 	limit := args.Limit
 	if limit == 0 {
 		limit = 200

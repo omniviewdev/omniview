@@ -72,7 +72,7 @@ func (w *graphWatchWindows) forget(owner string) {
 func (w *graphWatchWindows) tell(owner string, nudge graphquery.Nudge) {
 	w.mu.Lock()
 	window := w.windows[owner]
-	if isBrowserPage(window) {
+	if invocation.IsBrowserPage(window) {
 		w.pending[owner] = struct{}{}
 		if w.timer == nil {
 			if w.clock == nil {
@@ -116,18 +116,12 @@ func (w *graphWatchWindows) close() {
 	w.windows, w.pending = nil, nil
 }
 
-// isBrowserPage says that a window is the page of a browser: the window that Wails makes for each connection of a page's events socket names it by a client.
-func isBrowserPage(window application.Window) bool {
-	_, page := window.(interface{ ClientID() string })
-	return page
-}
-
 // emitTo is the one way the host tells a window an event of its own, and the only place that knows how far a window can be addressed. A native window is told through its own: no other
 // window, and no listener of the event bus, hears it. A page of a browser cannot be: Wails sends what a page emits to every page and every socket, the audit gateway's included, so what
 // reaches a page by this is what every one of them hears. A caller whose event carries data a page may not share with another sends such a page nothing of the kind (see
 // [graphWatchWindows]), or accepts that the server mode, which is a development mode, is where it is heard by all.
 func emitTo(window application.Window, name string, data any) {
-	if isBrowserPage(window) {
+	if invocation.IsBrowserPage(window) {
 		window.EmitEvent(name, data)
 		return
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -104,8 +105,8 @@ func upsert(observation resourcev2.SourceObservation) resourcev2.SourceFrame {
 	return resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &observation}}}}
 }
 
-func recordsByID(records []HostRecord) map[string]HostRecord {
-	out := make(map[string]HostRecord, len(records))
+func recordsByID(records []viewdata.HostRecord) map[string]viewdata.HostRecord {
+	out := make(map[string]viewdata.HostRecord, len(records))
 	for _, record := range records {
 		out[record.Record.Reference.Address.ID] = record
 	}
@@ -132,7 +133,7 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 		tiered(target.Target, "gold", "gold", nil), hostile,
 	}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 2 })
+	snapshot := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" && len(e.Records) == 2 })
 	records := recordsByID(snapshot.Records)
 	gold := records["gold"]
 	require.NotNil(t, gold.Visuals)
@@ -149,10 +150,10 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 
 	// A change that no longer matches clears the record's visuals; matching again restores them.
 	sourceSend(open.stream, upsert(tiered(target.Target, "gold", "silver", nil)))
-	change := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
+	change := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 	require.Nil(t, change.Upserts[0].Visuals)
 	sourceSend(open.stream, upsert(tiered(target.Target, "gold", "gold", nil)))
-	change = waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+	change = waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "changes" && len(e.Upserts) == 1 && e.Upserts[0].Visuals != nil
 	})
 	require.Equal(t, "gold", change.Upserts[0].Visuals.Self.Identity)
@@ -164,7 +165,7 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 	again := nextOpenOf(t, provider, visualPodType)
 	sourceSend(again.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{tiered(target.Target, "gold", "gold", nil)}}})
 	sourceSend(again.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	refreshed := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
+	refreshed := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "snapshot" && e.ViewGeneration != snapshot.ViewGeneration && len(e.Records) == 1
 	})
 	require.NotNil(t, refreshed.Records[0].Visuals)
@@ -179,8 +180,8 @@ func controllerLink(target resourcev2.ReadTarget, id, uid string) resourcev2.Der
 }
 
 // soleRecord matches a snapshot event that lists only the member id.
-func soleRecord(id string) func(HostSourceViewEvent) bool {
-	return func(e HostSourceViewEvent) bool {
+func soleRecord(id string) func(viewdata.Event) bool {
+	return func(e viewdata.Event) bool {
 		return e.Kind == "snapshot" && len(e.Records) == 1 && e.Records[0].Record.Reference.Address.ID == id
 	}
 }
@@ -199,7 +200,7 @@ func TestVisualIncompleteSnapshotStopsHoldingUnseenMembers(t *testing.T) {
 		tiered(target.Target, "db-1", "gold", nil, controllerLink(target.Target, "db", "d2")),
 	}}})
 	sourceSend(pods.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	first := recordsByID(waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 2 }).Records)
+	first := recordsByID(waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" && len(e.Records) == 2 }).Records)
 	web, db := first["web-1"], first["db-1"]
 	opened := map[string]scriptedSourceOpen{}
 	for len(opened) < 2 {

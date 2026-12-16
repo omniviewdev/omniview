@@ -37,7 +37,14 @@ type observedSearchGetCheck struct {
 	contradicted bool
 }
 
-// The SDK rejects changed incarnations before returning a HostRecord. This
+// noteGetFailure records whether the provider said that the resource is not there, which contradicts an observation of it. A nil check notes nothing.
+func (check *observedSearchGetCheck) noteGetFailure(err error) {
+	if check != nil {
+		check.contradicted = resourcev2.ErrorCode(err) == scopeCodeNotFound
+	}
+}
+
+// The SDK rejects changed incarnations before returning a viewdata.HostRecord. This
 // is direct replacement evidence, unlike a provider or catalog reset error.
 func (check *observedSearchGetCheck) noteInvalidResult(err error, expected *string, ref resourcev2.ResourceReference) {
 	if check == nil || resourcev2.ErrorCode(err) != scopeCodeResetRequired ||

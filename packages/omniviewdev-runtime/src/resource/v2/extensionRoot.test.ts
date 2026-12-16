@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extensionRootOf, type ExtensionRootV1 } from '../../ui/v2';
 import { extensionRootProof, subscribeExtensionRoot } from '../../ui/extensions/wire';
-import type { HostRecord, HostSourceStatus, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewRequest } from './host';
+import type { HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent, HostSourceViewRequest } from './host';
 import { openSourceView, type SourceViewClient } from './sourceView';
 
 // Exercise real collection delivery, structural sharing, owner accessor and broker entry. Only the native transport is substituted.
@@ -21,9 +21,9 @@ function record(key = 'row-1', incarnation = 'uid-1', version = 'a'): HostRecord
     representation: { id: 'native', revision: '1' }, body: { kind: 'string', value: version }, coverage: { kind: 'complete', paths: [] },
   } };
 }
-let deliver: (event: { data: HostSourceViewBatch }) => void;
+let deliver: (event: { data: ViewDataBatch }) => void;
 let client: SourceViewClient;
-const send = (kind: HostSourceViewEvent['kind'], sequence: string, other: Partial<HostSourceViewEvent> = {}) =>
+const send = (kind: ViewDataEvent['kind'], sequence: string, other: Partial<ViewDataEvent> = {}) =>
   deliver({ data: { events: [{ viewId: 'view', viewGeneration: 'first', sequence, kind,
     memberRevisions: (other.records ?? other.upserts)?.map(() => sequence), ...other }] } });
 async function open(snapshotOnly = false) {

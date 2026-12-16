@@ -16,6 +16,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -418,7 +419,7 @@ func (s *hostSourceProfileStream) Close() { s.once.Do(func() { close(s.closed) }
 type hostSourceProfileResult struct {
 	records     int
 	chunks      int
-	status      HostSourceStatus
+	status      viewdata.HostSourceStatus
 	committedAt time.Time
 	completedAt time.Time
 	exampleBody resourcev2.Value
@@ -443,7 +444,7 @@ type hostSourceProfileEmitter struct {
 	closedOnce  sync.Once
 }
 
-func (e *hostSourceProfileEmitter) completeLocked(status HostSourceStatus, message string) {
+func (e *hostSourceProfileEmitter) completeLocked(status viewdata.HostSourceStatus, message string) {
 	if e.completed {
 		return
 	}
@@ -474,22 +475,22 @@ func (e *hostSourceProfileEmitter) Emit(key string, data ...any) {
 	if key != e.topic {
 		return
 	}
-	event, ok := data[0].(HostSourceViewEvent)
+	event, ok := data[0].(viewdata.Event)
 	if !ok {
-		e.completeLocked(HostSourceStatus{}, "view emitter received an unexpected payload")
+		e.completeLocked(viewdata.HostSourceStatus{}, "view emitter received an unexpected payload")
 		return
 	}
 	if event.Kind == "reset" {
 		if event.Reset != nil && event.Reset.Reason == "closed" {
 			e.closedOnce.Do(func() { close(e.closed) })
 		} else {
-			e.completeLocked(HostSourceStatus{}, fmt.Sprintf("source view reset: %+v", event.Reset))
+			e.completeLocked(viewdata.HostSourceStatus{}, fmt.Sprintf("source view reset: %+v", event.Reset))
 		}
 		return
 	}
 	sequence, err := strconv.ParseUint(event.Sequence, 10, 64)
 	if err != nil || sequence != e.sequence+1 || e.generation != "" && event.ViewGeneration != e.generation {
-		e.completeLocked(HostSourceStatus{}, "source view sequence or generation changed before snapshot completion")
+		e.completeLocked(viewdata.HostSourceStatus{}, "source view sequence or generation changed before snapshot completion")
 		return
 	}
 	e.sequence, e.generation = sequence, event.ViewGeneration
@@ -500,12 +501,12 @@ func (e *hostSourceProfileEmitter) Emit(key string, data ...any) {
 			id, hasPrefix := strings.CutPrefix(record.Record.Reference.Address.ID, "pod-")
 			index, err := strconv.Atoi(id)
 			if !hasPrefix || err != nil || index < 0 || index >= hostSourceProfilePods || record.Key == "" || record.AddressKey == "" {
-				e.completeLocked(HostSourceStatus{}, "source view emitted an invalid Pod identity")
+				e.completeLocked(viewdata.HostSourceStatus{}, "source view emitted an invalid Pod identity")
 				return
 			}
 			mask := uint64(1) << uint(index%64)
 			if e.seen[index/64]&mask != 0 {
-				e.completeLocked(HostSourceStatus{}, "source view emitted a duplicate Pod")
+				e.completeLocked(viewdata.HostSourceStatus{}, "source view emitted a duplicate Pod")
 				return
 			}
 			e.seen[index/64] |= mask
@@ -516,7 +517,7 @@ func (e *hostSourceProfileEmitter) Emit(key string, data ...any) {
 		}
 	case "snapshotEnd":
 		if event.Status == nil {
-			e.completeLocked(HostSourceStatus{}, "source snapshot ended without status")
+			e.completeLocked(viewdata.HostSourceStatus{}, "source snapshot ended without status")
 			return
 		}
 		e.completeLocked(*event.Status, "")
@@ -525,6 +526,6 @@ func (e *hostSourceProfileEmitter) Emit(key string, data ...any) {
 			e.completeLocked(*event.Status, fmt.Sprintf("source view failed: %+v", event.Status.Error))
 		}
 	default:
-		e.completeLocked(HostSourceStatus{}, "source view emitted an unexpected event before snapshot completion")
+		e.completeLocked(viewdata.HostSourceStatus{}, "source view emitted an unexpected event before snapshot completion")
 	}
 }

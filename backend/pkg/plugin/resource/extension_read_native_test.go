@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -181,7 +182,7 @@ func newBrokerFixture(t *testing.T) *brokerFixture {
 
 // follow opens a view of one family the way a list page does and feeds it the given members, so that the window observes
 // them: a read that cites one needs no Get.
-func (f *brokerFixture) follow(typ string, ids ...string) (HostSourceViewOpened, HostSourceViewEvent) {
+func (f *brokerFixture) follow(typ string, ids ...string) (HostSourceViewOpened, viewdata.Event) {
 	f.t.Helper()
 	ctx := f.realm.Context(f.window)
 	resolved, err := f.ctrl.ResolveTarget(ctx, brokerOwnerID, ResolveTargetRequest{Route: f.route, Type: typ, Scope: resourcev2.QueryScope{}, Representation: "native"})
@@ -199,8 +200,8 @@ func (f *brokerFixture) follow(typ string, ids ...string) (HostSourceViewOpened,
 		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: batch}})
 	}
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(f.t, f.emitted, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) > 0 })
-	waitSourceView(f.t, f.emitted, view.ViewID, func(e HostSourceViewEvent) bool {
+	snapshot := waitSourceView(f.t, f.emitted, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" && len(e.Records) > 0 })
+	waitSourceView(f.t, f.emitted, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 	})
 	return view, snapshot

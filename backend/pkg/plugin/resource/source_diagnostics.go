@@ -2,7 +2,7 @@ package resource
 
 import "github.com/omniviewdev/omniview/internal/telemetry"
 
-// The host's counters for source sessions and for the delivery of their events to windows: how many upstreams are open for each class of audience and how many readers each has, how
+// The host's counters for source sessions and for the delivery of their events to windows (viewdata.Delivery): how many upstreams are open for each class of audience and how many readers each has, how
 // many lingering, what windows hold and have used of their budgets, and how often the delivery coalesced, dropped or resynced. They are sampled from the state that holds them when
 // metrics are collected (internal/telemetry.RegisterSourceViewState), as the metric pipeline's are: nothing here is kept beside the sessions and the deliveries it describes, and
 // the only counts that are kept are the three that no state holds, which the delivery keeps (coalesced, dropped, rebuilds).
@@ -32,10 +32,10 @@ func (sc *sourceCoordinator) viewState() telemetry.SourceViewState {
 		}
 	}
 	sc.mu.Unlock()
-	delivery := sc.delivery.stats()
-	state.Windows, state.Degraded = delivery.windows, delivery.degraded
-	state.HeldBytes, state.MostHeldBytes, state.UsedBytes, state.MostUsedBytes = delivery.held, delivery.heldMost, delivery.used, delivery.usedMost
-	state.Coalesced, state.Dropped, state.Resyncs = delivery.coalesced, delivery.dropped, delivery.rebuilds
+	delivery := sc.delivery.Stats()
+	state.Windows, state.Degraded = delivery.Windows, delivery.Degraded
+	state.HeldBytes, state.MostHeldBytes, state.UsedBytes, state.MostUsedBytes = delivery.Held, delivery.HeldMost, delivery.Used, delivery.UsedMost
+	state.Coalesced, state.Dropped, state.Resyncs = delivery.Coalesced, delivery.Dropped, delivery.Rebuilds
 	return state
 }
 

@@ -6,6 +6,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -26,7 +27,7 @@ type Service interface {
 	Catalog(ctx context.Context, pluginID string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error)
 	ResolveTarget(ctx context.Context, pluginID string, request ResolveTargetRequest) (ResolvedTarget, error)
 	ResolveReference(ctx context.Context, pluginID string, request ResolveReferenceRequest) (ResolvedReference, error)
-	Get(ctx context.Context, pluginID string, request HostGetRequest) (HostRecord, error)
+	Get(ctx context.Context, pluginID string, request HostGetRequest) (viewdata.HostRecord, error)
 	Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (HostSourcePage, error)
 	NativeQuery(ctx context.Context, pluginID string, request HostNativeQueryRequest) (HostSourcePage, error)
 	QueryOnce(ctx context.Context, pluginID string, encoded string) (FiniteQueryResult, error)
@@ -59,8 +60,8 @@ type Service interface {
 
 	OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (HostSourceViewOpened, error)
 	SyncSourceView(ctx context.Context, pluginID, viewID string) error
-	// PullSourceViewEvents is how a page of a browser, which the host cannot address, reads the events of its own views (source_delivery.go).
-	PullSourceViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (HostSourceViewBatch, error)
+	// PullSourceViewEvents is how a page of a browser, which the host cannot address, reads the events of its own views (viewdata.Delivery.Pull).
+	PullSourceViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (viewdata.Batch, error)
 	RefreshSourceView(ctx context.Context, pluginID, viewID string) error
 	CloseSourceView(ctx context.Context, pluginID, viewID string) error
 	GetSourceStates(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (HostSourceStates, error)

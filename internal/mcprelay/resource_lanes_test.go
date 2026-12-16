@@ -11,6 +11,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hostmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
@@ -53,10 +54,10 @@ func (s *laneService) ObserveActions(
 ) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
 	return s.observer.ObserveActions(ctx, pluginID, route, resourceType)
 }
-func (s *laneService) Get(_ context.Context, _ string, request resource.HostGetRequest) (resource.HostRecord, error) {
+func (s *laneService) Get(_ context.Context, _ string, request resource.HostGetRequest) (viewdata.HostRecord, error) {
 	s.gets++
 	address := request.Request.Reference.Address
-	return resource.HostRecord{Record: generatedRecord(addressTarget(request.Request.Route, address), address.ID)}, nil
+	return viewdata.HostRecord{Record: generatedRecord(addressTarget(request.Request.Route, address), address.ID)}, nil
 }
 func (s *laneService) GetHealth(
 	_ context.Context, _ string, _ resourcev2.GetRequest, body resourcev2.Value,

@@ -1,4 +1,4 @@
-package resource
+package viewdata
 
 import (
 	"strconv"
@@ -10,7 +10,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// The budget of a window for the bytes it is told (source_budget.go), kept by the delivery of the window (source_delivery.go): what a window is told at once and in a second, how it is
+// The budget of a window for the bytes it is told (budget.go), kept by the delivery of the window (delivery.go): what a window is told at once and in a second, how it is
 // held back when it is sent more, and that nothing is dropped for it. The tests run the delivery on a clock that they move and give each event the size of what it stands for: nothing
 // here allocates the bytes.
 
@@ -36,7 +36,7 @@ func (w *timedWindow) DispatchWailsEvent(event *application.CustomEvent) {
 }
 
 // account is every event the window was told, in the order it was told, and the bytes that each batch held at the sizes that sizeOf gives its events.
-func (w *timedWindow) account(sizeOf func(HostSourceViewEvent) int) ([]string, []int) {
+func (w *timedWindow) account(sizeOf func(Event) int) ([]string, []int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var names []string
@@ -72,16 +72,16 @@ func requireWithinTheBudget(t *testing.T, start time.Time, times []time.Time, to
 	total := 0
 	for i, at := range times {
 		total += told[i]
-		allowed := sourceBurstBytes + int(int64(sourceSustainedBytes)*int64(at.Sub(start))/int64(time.Second))
+		allowed := BurstBytes + int(int64(SustainedBytes)*int64(at.Sub(start))/int64(time.Second))
 		require.LessOrEqual(t, total, allowed, "by batch %d, %s in, the window was told no more than its burst and what the time filled", i, at.Sub(start))
 	}
 }
 
 func TestTheBudgetFillsAtTheSustainedRateAndNeverHoldsMoreThanItsBurst(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	b := newSourceBudget(sourceSustainedBytes, sourceBurstBytes, now)
-	require.EqualValues(t, sourceBurstBytes, b.bytes(), "a window may be told a burst at once")
-	b.take(sourceBurstBytes)
+	b := newSourceBudget(SustainedBytes, BurstBytes, now)
+	require.EqualValues(t, BurstBytes, b.bytes(), "a window may be told a burst at once")
+	b.take(BurstBytes)
 	require.Zero(t, b.bytes())
 	require.Equal(t, time.Second, b.until(4*mib), "4 MiB take a second to come back")
 	require.Equal(t, 250*time.Millisecond, b.until(mib))
@@ -93,13 +93,13 @@ func TestTheBudgetFillsAtTheSustainedRateAndNeverHoldsMoreThanItsBurst(t *testin
 
 	// A window that was quiet for as long as a process lives holds its burst, and not more, whatever the product of the time and the rate.
 	b.fill(now.Add(100000 * time.Hour))
-	require.EqualValues(t, sourceBurstBytes, b.bytes())
+	require.EqualValues(t, BurstBytes, b.bytes())
 
 	// An event that is larger than the burst is taken from a full bucket, and leaves the window owing what it took beyond it.
-	require.Zero(t, b.until(3*sourceBurstBytes))
-	b.take(3 * sourceBurstBytes)
+	require.Zero(t, b.until(3*BurstBytes))
+	b.take(3 * BurstBytes)
 	require.Zero(t, b.bytes())
-	require.Equal(t, 12*time.Second, b.until(3*sourceBurstBytes), "and the next such event waits until the bucket is full again: 32 MiB owed and 16 MiB to fill, at 4 MiB in a second")
+	require.Equal(t, 12*time.Second, b.until(3*BurstBytes), "and the next such event waits until the bucket is full again: 32 MiB owed and 16 MiB to fill, at 4 MiB in a second")
 }
 
 func TestAWindowThatStaysWithinItsBudgetIsToldAtItsIntervalAndIsNeverMarked(t *testing.T) {
@@ -148,7 +148,7 @@ func TestAWindowOverItsBudgetIsHeldToItAndItsIntervalWidensInStepsAndNarrowsWhen
 			"the interval went from 100 ms to 250 ms to 1 s while the changes were held back, and back when the window had nothing to be told and its budget was back")
 		require.Equal(t, []string{"window", "window"}, d.announced, "the views of the window were told it was over its budget, and again that it was not")
 
-		got, told := window.account(func(HostSourceViewEvent) int { return size })
+		got, told := window.account(func(Event) int { return size })
 		var want []string
 		for i := range events {
 			want = append(want, "view/changes/"+strconv.Itoa(i+1))
@@ -169,7 +169,7 @@ func TestDeliveryBudgetWidensForBackloggedSmallChanges(t *testing.T) {
 		const size, count = 64 << 10, 640
 		go func() {
 			for i := range count {
-				d.add("window", viewEventOf("list", sourceChangesKind, strconv.Itoa(i)), size, noCharge)
+				d.add("window", viewEventOf("list", KindChanges, strconv.Itoa(i)), size, noCharge)
 			}
 		}()
 		synctest.Wait()
@@ -180,7 +180,7 @@ func TestDeliveryBudgetWidensForBackloggedSmallChanges(t *testing.T) {
 		require.Equal(t, sourceIntervalSlow, window.times[last].Sub(window.times[last-1]),
 			"the window reached the slow interval even though a single record needs only 16 ms of tokens")
 		d.run(t, 10*time.Second)
-		names, sizes := window.account(func(HostSourceViewEvent) int { return size })
+		names, sizes := window.account(func(Event) int { return size })
 		require.Len(t, names, count)
 		requireWithinTheBudget(t, start, window.times, sizes)
 		require.Equal(t, []string{"window", "window"}, d.announced)
@@ -204,15 +204,15 @@ func checkPageReplyBudget(t *testing.T, replay bool) {
 	d.windows.reach("page", page)
 	defer d.retire("page")
 	add := func(n int) {
-		d.add("page", viewEventOf("list", "snapshot", strconv.Itoa(n)), sourceBatchBytes, noCharge)
+		d.add("page", viewEventOf("list", "snapshot", strconv.Itoa(n)), BatchBytes, noCharge)
 	}
 	add(1)
 	add(2)
 	d.run(t, 5*time.Second)
-	require.Zero(t, d.stats().used)
+	require.Zero(t, d.stats().Used)
 	start := d.clock.Now()
 	cursor := "initial"
-	var first HostSourceViewBatch
+	var first Batch
 	for n := 1; n <= 4; n++ {
 		reply := d.pageBatch("page", "list", cursor)
 		require.Len(t, reply.Events, 1)
@@ -229,7 +229,7 @@ func checkPageReplyBudget(t *testing.T, replay bool) {
 			}
 		}
 		if n > 1 {
-			d.run(t, sourceBatchInterval)
+			d.run(t, BatchInterval)
 		}
 	}
 	require.Empty(t, d.pageBatch("page", "list", cursor), "the page cannot spend another 4 MiB in 300 ms")
@@ -288,19 +288,19 @@ func TestASnapshotThatIsLargerThanTheBurstIsPacedAndDoesNotMarkTheWindow(t *test
 				d.add("window", viewEventOf("list", "snapshot", strconv.Itoa(i+1)), chunk, noCharge)
 				if i == 4 {
 					// The control of another view of the window, which waits where it was given, between two chunks.
-					d.add("window", viewEventOf("other", "reset", "1"), sourceControlBytes, noCharge)
+					d.add("window", viewEventOf("other", "reset", "1"), ControlBytes, noCharge)
 				}
 			}
-			d.add("window", viewEventOf("list", "snapshotEnd", strconv.Itoa(chunks+1)), sourceControlBytes, noCharge)
+			d.add("window", viewEventOf("list", "snapshotEnd", strconv.Itoa(chunks+1)), ControlBytes, noCharge)
 		}()
 		synctest.Wait()
 		d.run(t, 30*time.Second)
 
-		got, told := window.account(func(event HostSourceViewEvent) int {
+		got, told := window.account(func(event Event) int {
 			if event.Kind == "snapshot" {
 				return chunk
 			}
-			return sourceControlBytes
+			return ControlBytes
 		})
 		var want []string
 		for i := range chunks {
@@ -332,7 +332,7 @@ func TestASnapshotOfFiveThousandPodsFitsTheBurstAndIsToldAtTheInterval(t *testin
 		for i, size := range []int{4 * mib, 4 * mib, 2*mib + 700<<10} {
 			d.add("window", viewEventOf("list", "snapshot", strconv.Itoa(i+1)), size, noCharge)
 		}
-		d.add("window", viewEventOf("list", "snapshotEnd", "4"), sourceControlBytes, noCharge)
+		d.add("window", viewEventOf("list", "snapshotEnd", "4"), ControlBytes, noCharge)
 		d.run(t, time.Second)
 		require.Equal(t, [][]string{{"list/snapshot/1"}, {"list/snapshot/2"}, {"list/snapshot/3", "list/snapshotEnd/4"}}, window.told())
 		require.Equal(t, []time.Time{start, start.Add(d.interval), start.Add(2 * d.interval)}, window.times, "no batch waited for the budget: the burst held the snapshot, and it was told at the interval")

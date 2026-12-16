@@ -3,7 +3,7 @@ package mcprelay
 import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
@@ -13,14 +13,14 @@ import (
 // derived store holds (a window reads it) carries inherited and release
 // identities too; any other record is resolved from its own facts.
 type ResourceRecord struct {
-	resource.HostRecord
+	viewdata.HostRecord
 	Derived *derived.EntityFacts `json:"derived,omitempty"`
 }
 
 // describeRecords pairs records with what the store derived of them, in one
 // bounded store read. Plugin facts that do not match the type's declaration
 // are not read.
-func describeRecords(reader ResourceFactsReader, descriptor resourcev2.ResourceType, records []resource.HostRecord) []ResourceRecord {
+func describeRecords(reader ResourceFactsReader, descriptor resourcev2.ResourceType, records []viewdata.HostRecord) []ResourceRecord {
 	out := make([]ResourceRecord, len(records))
 	for i := range records {
 		out[i].HostRecord = records[i]

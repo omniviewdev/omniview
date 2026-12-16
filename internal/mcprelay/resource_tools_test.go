@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -210,7 +211,7 @@ func TestGeneratedResourcesActualAdmissionAndContinuation(t *testing.T) {
 	require.Equal(t, "partial", first.SourcePages[0].Coverage.Kind)
 	encoded, err := json.Marshal(first.Records[0])
 	require.NoError(t, err)
-	var record resource.HostRecord
+	var record viewdata.HostRecord
 	require.NoError(t, json.Unmarshal(encoded, &record))
 	require.Equal(t, "18446744073709551615", record.Record.Body.Map["uint"].Uint)
 	require.Equal(t, "-9223372036854775808", record.Record.Body.Map["int"].Int)

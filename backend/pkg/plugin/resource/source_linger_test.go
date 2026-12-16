@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -283,7 +284,7 @@ func TestAWindowHoldsAtMostTwoHundredAndFiftySixViewsAndAnotherWindowIsNotRefuse
 		ctrl.RetireSourceOwner(other.Principal().Owner())
 	})
 	ctx := window.Context(context.Background())
-	for range maxSourceWindowViews {
+	for range viewdata.MaxWindowViews {
 		_, err := ctrl.OpenSourceView(ctx, "p1", request)
 		require.NoError(t, err)
 	}

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
-	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -18,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -60,64 +60,15 @@ type HostSourceViewOpened struct {
 	// PullCursor is private to the opener. It is never part of an event.
 	PullCursor string `json:"pullCursor"`
 }
-type HostSourceStatus struct {
-	State      string                             `json:"state"`
-	Mode       string                             `json:"mode"`
-	Continuity string                             `json:"continuity,omitempty"`
-	Coverage   *resourcev2.SourceCoverage         `json:"coverage,omitempty"`
-	Count      resourcev2.Count                   `json:"count"`
-	Error      *resourcev2.ResourceOperationError `json:"error,omitempty"`
-	// Degraded says that the window of a view is told the view's events later than it would be: the window is over its budget for bytes, and the host holds events back and tells them in
-	// larger batches further apart (source_budget.go). It is set on the status that a view tells its own window and on no other. The status of a session, which every window hears of
-	// (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one window says is not for another.
-	Degraded bool `json:"degraded,omitempty"`
-}
-
-// The coordinator stores immutable source coverage. Consumers get their own
-// mutable envelope and slice, without copying the immutable strings.
-func (s HostSourceStatus) copyCoverage() HostSourceStatus {
-	if s.Coverage != nil {
-		coverage := *s.Coverage
-		coverage.Limitations = slices.Clone(coverage.Limitations)
-		s.Coverage = &coverage
-	}
-	return s
-}
-
-type HostRecordRemoval struct {
-	Key        string `json:"key"`
-	AddressKey string `json:"addressKey"`
-}
-type HostSourceViewReset struct {
-	Reason  string `json:"reason"`
-	Message string `json:"message"`
-}
-type HostSourceViewEvent struct {
-	ViewID         string               `json:"viewId"`
-	ViewGeneration string               `json:"viewGeneration"`
-	Sequence       string               `json:"sequence"`
-	Kind           string               `json:"kind"`
-	Records        []HostRecord         `json:"records,omitempty"`
-	Upserts        []HostRecord         `json:"upserts,omitempty"`
-	Removes        []HostRecordRemoval  `json:"removes,omitempty"`
-	Status         *HostSourceStatus    `json:"status,omitempty"`
-	Reset          *HostSourceViewReset `json:"reset,omitempty"`
-
-	// Aligned with Records or Upserts. These native receipts are never part of the resource.
-	MemberRevisions []string `json:"memberRevisions,omitempty"`
-
-	// ViewSyncFailed marks a host delivery failure, not a provider status.
-	ViewSyncFailed bool `json:"viewSyncFailed,omitempty"`
-}
 type HostSourceStates struct {
-	Route resourcev2.AccessRoute      `json:"route"`
-	Types map[string]HostSourceStatus `json:"types"`
+	Route resourcev2.AccessRoute               `json:"route"`
+	Types map[string]viewdata.HostSourceStatus `json:"types"`
 }
 type HostSourceStateEvent struct {
-	PluginID string                 `json:"pluginID"`
-	Route    resourcev2.AccessRoute `json:"route"`
-	Type     string                 `json:"type"`
-	Status   HostSourceStatus       `json:"status"`
+	PluginID string                    `json:"pluginID"`
+	Route    resourcev2.AccessRoute    `json:"route"`
+	Type     string                    `json:"type"`
+	Status   viewdata.HostSourceStatus `json:"status"`
 }
 type sourceStateKey struct {
 	pluginID string
@@ -126,9 +77,9 @@ type sourceStateKey struct {
 }
 
 type sourceAggregate struct {
-	sessions map[*sourceSession]HostSourceStatus
+	sessions map[*sourceSession]viewdata.HostSourceStatus
 	selected *sourceSession
-	status   HostSourceStatus
+	status   viewdata.HostSourceStatus
 }
 
 func sourceStateRank(state string) int {
@@ -163,8 +114,8 @@ type sourceCoordinator struct {
 	readScratch         sourceMemberLedger
 	readRouteMu         sync.Mutex
 	readRoutes          map[catalogAdmission]*sourceReadRoute
-	// delivery tells each window the events of its views (source_delivery.go).
-	delivery *sourceDelivery
+	// delivery tells each window the events of its views (viewdata.Delivery).
+	delivery *viewdata.Delivery
 	now      func() time.Time
 	// Completed runs share a bounded set of workers. mu guards the queue,
 	// worker count and each session's pending refresh and timer.
@@ -180,14 +131,19 @@ type sourceCoordinator struct {
 	after          func(time.Duration) <-chan time.Time
 	stateMu        sync.Mutex
 	states         map[sourceStateKey]*sourceAggregate
-	policyFailures map[sourceStateKey]HostSourceStatus
+	policyFailures map[sourceStateKey]viewdata.HostSourceStatus
+}
+
+// sourceStatusOf is the status of a state and a mode, and nothing else.
+func sourceStatusOf(state, mode string) viewdata.HostSourceStatus {
+	return viewdata.HostSourceStatus{State: state, Mode: mode, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: "", Value: nil}, Error: nil, Degraded: false}
 }
 
 func newSourceCoordinator(c *controller) *sourceCoordinator {
 	sc := new(sourceCoordinator)
 	sc.ctrl, sc.now, sc.after, sc.linger = c, time.Now, time.After, sourceSessionLinger
-	sc.delivery = newSourceDelivery(sc.resyncOwner, sc.announceOwner)
-	sc.runAfterFunc = realAfterFunc
+	sc.delivery = viewdata.NewDelivery(sc.resyncOwner, sc.announceOwner)
+	sc.runAfterFunc = viewdata.AfterFunc
 	sc.sessions = make(map[string]*sourceSession)
 	sc.views = make(map[string]*sourceView)
 	sc.interests = make(map[string]*sourceInterest)
@@ -204,7 +160,7 @@ func (sc *sourceCoordinator) emitSourceState(s *sourceSession) {
 	}
 	aggregate := sc.states[key]
 	if aggregate == nil {
-		aggregate = &sourceAggregate{sessions: make(map[*sourceSession]HostSourceStatus)}
+		aggregate = &sourceAggregate{sessions: make(map[*sourceSession]viewdata.HostSourceStatus), selected: nil, status: sourceStatusOf("", "")}
 		sc.states[key] = aggregate
 	}
 	delete(sc.policyFailures, key)
@@ -234,7 +190,7 @@ func (sc *sourceCoordinator) emitSourceState(s *sourceSession) {
 		return
 	}
 	if emitter := sc.ctrl.emitter; emitter != nil {
-		event := HostSourceStateEvent{PluginID: key.pluginID, Route: key.route, Type: key.kind, Status: status.copyCoverage()}
+		event := HostSourceStateEvent{PluginID: key.pluginID, Route: key.route, Type: key.kind, Status: status.CopyCoverage()}
 		emitter.Emit(key.pluginID+"/"+key.route.Connection+"/source/STATE", event)
 		emitter.Emit(EventSourceState, event)
 	}
@@ -561,7 +517,7 @@ retry:
 	s.visuals, s.links = sc.ctrl.newVisualHolder(), links
 	sc.attachInterestLocked(interest, s)
 	interest.readAdmission = captureCatalogAdmission(opctx, generation)
-	s.status = HostSourceStatus{State: "opening", Mode: mode}
+	s.status = sourceStatusOf("opening", mode)
 	s.updateCount()
 	sc.sessions[key] = s
 	sc.mu.Unlock()
@@ -869,7 +825,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 	}
 	sc.mu.Unlock()
 	// The window is gone, and with it what it was not yet told: nothing is kept to tell it.
-	sc.delivery.retire(owner)
+	sc.delivery.Retire(owner)
 	// What a session that stays keeps for the owner goes with the owner: the reads it held, its views, its search actor and its route in the derived store.
 	for s, interests := range staying {
 		s.mu.Lock()
@@ -930,7 +886,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 		}
 		return HostSourceViewOpened{}, resourcev2.NewError("RESOURCE_LIMIT", "Source view limit reached or source retired.")
 	}
-	if sc.viewsOfLocked(owner) >= maxSourceWindowViews {
+	if sc.viewsOfLocked(owner) >= viewdata.MaxWindowViews {
 		sc.mu.Unlock()
 		s.unlockAdmitted()
 		sc.releaseInterest(interest)
@@ -939,7 +895,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	id := uuid.NewString()
 	v := newSourceView(s, id, owner, request.TargetID)
 	cursor := rand.Text()
-	v.pullCursor = cursor
+	v.cursors.Current = cursor
 	sc.views[id] = v
 	if sc.viewInterests == nil {
 		sc.viewInterests = make(map[string]*sourceInterest)
@@ -1069,7 +1025,7 @@ func (c *controller) GetSourceStates(
 		attribute.String("connection_id", route.Connection),
 	)
 	defer end(&retErr)
-	out := HostSourceStates{Route: route, Types: map[string]HostSourceStatus{}}
+	out := HostSourceStates{Route: route, Types: map[string]viewdata.HostSourceStatus{}}
 	ctx, err := c.admit(ctx, "resource.GetSourceStates", invocation.Target{Provider: pluginID, Connection: route.Connection})
 	if err != nil {
 		return out, err
@@ -1101,7 +1057,7 @@ func (c *controller) GetSourceStates(
 		status := s.status
 		resourceType := s.target.Type
 		if old, ok := out.Types[resourceType]; !ok || sourceStateRank(status.State) > sourceStateRank(old.State) || (sourceStateRank(status.State) == sourceStateRank(old.State) && preferred[resourceType] == s) {
-			out.Types[resourceType] = status.copyCoverage()
+			out.Types[resourceType] = status.CopyCoverage()
 		}
 		s.mu.Unlock()
 	}

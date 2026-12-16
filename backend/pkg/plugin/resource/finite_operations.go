@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -156,7 +157,7 @@ func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID st
 	return resourcev2.WithCatalogRevision(ctx, catalog.Revision), descriptor, nil
 }
 
-func (c *controller) Get(ctx context.Context, pluginID string, input HostGetRequest) (_result HostRecord, retErr error) {
+func (c *controller) Get(ctx context.Context, pluginID string, input HostGetRequest) (_ viewdata.HostRecord, retErr error) {
 	ctx, end := h3StartOperation(
 		ctx,
 		"resource.Get",
@@ -174,11 +175,11 @@ func (c *controller) Get(ctx context.Context, pluginID string, input HostGetRequ
 
 // A native caller with an observed route epoch must not dispatch Get on its replacement.
 // Keep the same catalog, authority, Get permission, provider and delivery checks as an ordinary Get.
-func (c *controller) getExpected(ctx context.Context, pluginID string, input HostGetRequest, expected *catalogAdmission) (HostRecord, error) {
+func (c *controller) getExpected(ctx context.Context, pluginID string, input HostGetRequest, expected *catalogAdmission) (viewdata.HostRecord, error) {
 	request := input.Request
 	ctx, err := c.admit(ctx, "resource.Get", referenceTarget(pluginID, request.Route, request.Reference))
 	if err != nil {
-		var noRecord HostRecord
+		var noRecord viewdata.HostRecord
 		return noRecord, err
 	}
 	result, operationErr := c.getAdmitted(ctx, pluginID, &input, expected)
@@ -186,13 +187,10 @@ func (c *controller) getExpected(ctx context.Context, pluginID string, input Hos
 	return result, operationErr
 }
 
-func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *HostGetRequest, expected *catalogAdmission) (HostRecord, error) {
-	var noRecord HostRecord
+func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *HostGetRequest, expected *catalogAdmission) (viewdata.HostRecord, error) {
+	var noRecord viewdata.HostRecord
 	request := input.Request
-	if err := validateTargetLabel(input.TargetID); err != nil {
-		return noRecord, err
-	}
-	if err := resourcev2.ValidateGetRequest(request); err != nil {
+	if err := validateGetInput(input); err != nil {
 		return noRecord, err
 	}
 	provider, generation, ctx, cleanup, err := c.operationGenerationExpected(ctx, pluginID, request.Route, expected)
@@ -226,9 +224,7 @@ func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *Ho
 	}
 	record, err := getter.Get(ctx, request)
 	if err != nil {
-		if check != nil {
-			check.contradicted = resourcev2.ErrorCode(err) == scopeCodeNotFound
-		}
+		check.noteGetFailure(err)
 		c.checkConnectionError(pluginID, err)
 		return noRecord, err
 	}
@@ -255,16 +251,31 @@ func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *Ho
 		return noRecord, err
 	}
 	out.Visuals = c.visualsOf(out.AddressKey)
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	if err = c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
+	if err = c.getStillCurrent(ctx, pluginID, request.Route, generation, record.Reference); err != nil {
 		return noRecord, err
-	}
-	if !c.referenceCurrentLocked(pluginID, request.Route, record.Reference) {
-		return noRecord, resourcev2.NewError("RESET_REQUIRED", "Resource authority retired before delivery.")
 	}
 	telemetry.RecordResourceRecords(ctx, "get", 1)
 	return out, nil
+}
+
+func validateGetInput(input *HostGetRequest) error {
+	if err := validateTargetLabel(input.TargetID); err != nil {
+		return err
+	}
+	return resourcev2.ValidateGetRequest(input.Request)
+}
+
+// getStillCurrent says that the generation and the reference that a Get read are still the plugin's current, before the record is given to the caller.
+func (c *controller) getStillCurrent(ctx context.Context, pluginID string, route resourcev2.AccessRoute, generation *pluginState, reference resourcev2.ResourceReference) error {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if err := c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
+		return err
+	}
+	if !c.referenceCurrentLocked(pluginID, route, reference) {
+		return resourcev2.NewError("RESET_REQUIRED", "Resource authority retired before delivery.")
+	}
+	return nil
 }
 
 func exactReadTarget(request resourcev2.GetRequest, descriptor resourcev2.ResourceType) (resourcev2.ReadTarget, error) {
@@ -515,7 +526,7 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 
 func (c *controller) hostPage(ctx context.Context, generation *pluginState, targetID string, target resourcev2.ReadTarget, page resourcev2.SourcePage) (HostSourcePage, error) {
 	principal, _ := invocation.FromContext(ctx)
-	out := HostSourcePage{Records: make([]HostRecord, 0, len(page.Records)), SourcePage: sourcePageMetadata(page)}
+	out := HostSourcePage{Records: make([]viewdata.HostRecord, 0, len(page.Records)), SourcePage: sourcePageMetadata(page)}
 	for _, record := range page.Records {
 		if err := ctx.Err(); err != nil {
 			return HostSourcePage{}, err

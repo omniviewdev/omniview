@@ -34,6 +34,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -77,7 +78,7 @@ func init() {
 	application.RegisterEvent[HostSourceStateEvent](EventSourceState)
 	application.RegisterEvent[ScopeValuesChangedPayload](EventScopeValuesChanged)
 	application.RegisterEvent[graphquery.Nudge](EventGraphWatchChanged)
-	application.RegisterEvent[HostSourceViewBatch](EventSourceViews)
+	application.RegisterEvent[viewdata.Batch](viewdata.EventViewData)
 }
 
 var tracer = otel.Tracer("omniview.resource")
@@ -122,7 +123,7 @@ type Controller interface {
 	// SetDerived installs the derived-metadata store every source session feeds. Native composition only.
 	SetDerived(*derived.Engine)
 	// SetViewWindows installs the windows that the events of the source views are told to: each window is told those of its own views, and no other. Native composition only.
-	SetViewWindows(ViewWindows)
+	SetViewWindows(viewdata.Windows)
 	// RefreshAfterRuns is the history of action runs that refreshes the sources that read what a run changed, when the run ends (source_run_refresh.go). It is composed with the other
 	// histories of runs by actions.JoinRunHistories. Native composition only.
 	RefreshAfterRuns() actions.RunHistory

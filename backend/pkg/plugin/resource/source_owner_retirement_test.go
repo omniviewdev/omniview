@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -43,7 +44,7 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 	}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	for _, opened := range []HostSourceViewOpened{view, otherView} {
-		waitSourceView(t, events, opened.ViewID, func(e HostSourceViewEvent) bool {
+		waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool {
 			return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 		})
 	}
@@ -88,7 +89,7 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
 		Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(otherRecord)},
 	}}}})
-	waitSourceView(t, events, otherView.ViewID, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, otherView.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "changes" && len(e.Upserts) == 1
 	})
 	// The last owner takes the session with it.
@@ -121,13 +122,13 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 func TestSourceOwnerRetirementReclaimsBoundedViewSlots(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
-	// A window holds at most maxSourceWindowViews: the views that fill the host are those of as many windows as it takes.
+	// A window holds at most viewdata.MaxWindowViews: the views that fill the host are those of as many windows as it takes.
 	var windows []string
-	for range maxSourceViews / maxSourceWindowViews {
+	for range maxSourceViews / viewdata.MaxWindowViews {
 		owner := invocation.NewScope(invocation.KindWindow)
 		windows = append(windows, owner.Principal().Owner())
 		ctx := owner.Context(context.Background())
-		for range maxSourceWindowViews {
+		for range viewdata.MaxWindowViews {
 			_, err := ctrl.OpenSourceView(ctx, "p1", request)
 			require.NoError(t, err)
 		}

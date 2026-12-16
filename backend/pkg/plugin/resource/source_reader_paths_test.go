@@ -19,7 +19,7 @@ import (
 func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 	// callee: the functions that may call it.
 	expected := map[string][]string{
-		// A view is built from the rows the session holds.
+		// A view is built from the rows the session holds. The delivery of the data plane (viewdata.Delivery) hands the events of the views to the windows.
 		"syncLocked": {
 			"(*controller).SyncSourceView",                   // lockAdmitted
 			"(*sourceSession).deliverSnapshotLocked",         // the ticket of the caller's critical section
@@ -35,10 +35,10 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		"changesLocked": {"(*sourceSession).deliverChangesLocked"},
 		// Both sinks, and the admission and cancellation of queued deliveries, check the view's revision.
 		"deliveryCurrent": {
-			"(*windowQueue).tell", "(*sourceDelivery).pull", "(*sourceDelivery).add", "(*sourceDelivery).cancel",
+			"(*windowQueue).tell", "(*Delivery).Pull", "(*Delivery).Add", "(*Delivery).Cancel",
 			"(*pendingViewEvent).needsAdmission", "(*windowQueue).readmitLocked",
 		},
-		"readmitLocked": {"(*windowQueue).tell", "(*sourceDelivery).pull"},
+		"readmitLocked": {"(*windowQueue).tell", "(*Delivery).Pull"},
 		// The session builds its views from the snapshot it holds, or from the changes it applied.
 		"deliverSnapshotLocked": {"(*sourceSession).commitSnapshotLocked", "(*sourceSession).refreshLocked", "(*sourceSession).resetLocked"},
 		"deliverChangesLocked":  {"(*sourceSession).applyLocked"},
@@ -92,11 +92,15 @@ func callSitesOf(t *testing.T, callees map[string][]string) (map[string][]string
 	return found, gates, calls
 }
 
-// productionFunctions are the functions, with their bodies, of the files of the package that are not tests.
+// productionFunctions are the functions, with their bodies, of the files of the package that are not tests, and of the data plane (backend/pkg/viewdata), which tells a window what
+// the views of this package make and asks the host again about the recipient at each hand-off.
 func productionFunctions(t *testing.T) []*ast.FuncDecl {
 	t.Helper()
 	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)
+	plane, err := filepath.Glob("../../viewdata/*.go")
+	require.NoError(t, err)
+	files = append(files, plane...)
 	var functions []*ast.FuncDecl
 	fset := token.NewFileSet()
 	for _, name := range files {

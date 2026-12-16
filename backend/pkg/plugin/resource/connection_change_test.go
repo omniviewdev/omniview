@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -74,7 +75,7 @@ func TestProfileChangeBlocksNewReadsAndRetiresInFlightGetAndCatalog(t *testing.T
 		return row, nil
 	}
 	oldGet := make(chan error, 1)
-	oldGetRecord := make(chan HostRecord, 1)
+	oldGetRecord := make(chan viewdata.HostRecord, 1)
 	go func() {
 		record, err := ctrl.Get(testInvocationContext(), "plugin", fenceGet(ref))
 		oldGetRecord <- record

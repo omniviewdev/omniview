@@ -16,6 +16,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as resourceauthoring$0 from "../../resourceauthoring/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as viewdata$0 from "../../viewdata/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../../../../plugin-sdk/pkg/resource/v2/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -65,7 +68,7 @@ export function Features(pluginID: string): $CancellablePromise<resourcev2$0.Fea
     });
 }
 
-export function Get(pluginID: string, request: $models.HostGetRequest): $CancellablePromise<$models.HostRecord> {
+export function Get(pluginID: string, request: $models.HostGetRequest): $CancellablePromise<viewdata$0.HostRecord> {
     return $Call.ByID(194970279, pluginID, request).then(($result: any) => {
         return $$createType4($result);
     });
@@ -195,7 +198,7 @@ export function OpenSourceView(pluginID: string, request: $models.HostSourceView
     });
 }
 
-export function PullSourceViewEvents(viewIDs: string[], since: { [_ in string]?: string }): $CancellablePromise<$models.HostSourceViewBatch> {
+export function PullSourceViewEvents(viewIDs: string[], since: { [_ in string]?: string }): $CancellablePromise<viewdata$0.Batch> {
     return $Call.ByID(1143200435, viewIDs, since).then(($result: any) => {
         return $$createType30($result);
     });
@@ -300,7 +303,7 @@ const $$createType0 = types$0.ConnectionStatus.createFrom;
 const $$createType1 = resourceauthoring$0.CompletionResponse.createFrom;
 const $$createType2 = $models.HostSourcePage.createFrom;
 const $$createType3 = resourcev2$0.FeatureSet.createFrom;
-const $$createType4 = $models.HostRecord.createFrom;
+const $$createType4 = viewdata$0.HostRecord.createFrom;
 const $$createType5 = $models.ConnectionState.createFrom;
 const $$createType6 = $Create.Array($$createType5);
 const $$createType7 = $Create.Map($Create.Any, $$createType6);
@@ -326,7 +329,7 @@ const $$createType26 = $Create.Array($$createType25);
 const $$createType27 = $Create.Array($Create.Any);
 const $$createType28 = resourcev2$0.Record.createFrom;
 const $$createType29 = $models.HostSourceViewOpened.createFrom;
-const $$createType30 = $models.HostSourceViewBatch.createFrom;
+const $$createType30 = viewdata$0.Batch.createFrom;
 const $$createType31 = $models.FiniteQueryResult.createFrom;
 const $$createType32 = $models.EditorSchemaResult.createFrom;
 const $$createType33 = $models.ResolvedReference.createFrom;

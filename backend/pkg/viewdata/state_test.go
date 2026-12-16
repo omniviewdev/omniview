@@ -31,44 +31,44 @@ func sessionKey(t *testing.T) Key { return keyOf(t, windowAudience(), mustDecode
 func TestTheSessionTableMapsEveryWordOfASession(t *testing.T) {
 	cases := []struct {
 		name      string
-		status    SessionStatus
+		status    HostSourceStatus
 		phase     Phase
 		freshness Freshness
 		coverage  Coverage
 		errorCode string
 	}{
-		{"opening", SessionStatus{State: "opening"}, PhaseLoading, FreshnessStale, CoverageUnknown, ""},
-		{"snapshotting", SessionStatus{State: "snapshotting"}, PhaseLoading, FreshnessStale, CoverageUnknown, ""},
-		{"following, exhausted", SessionStatus{State: "following", Coverage: exhausted()}, PhaseReady, FreshnessLive, CoverageComplete, ""},
-		{"following, partial", SessionStatus{State: "following", Coverage: coverageOfKind(resourcev2.EnumerationPartial)}, PhaseReady, FreshnessLive, CoveragePartial, ""},
-		{"following, unknown", SessionStatus{State: "following", Coverage: coverageOfKind(resourcev2.EnumerationUnknown)}, PhaseReady, FreshnessLive, CoverageUnknown, ""},
-		{"following, no coverage yet", SessionStatus{State: "following"}, PhaseReady, FreshnessLive, CoverageUnknown, ""},
-		{"following, a coverage word that is not one", SessionStatus{State: "following", Coverage: coverageOfKind("SENTINEL")}, PhaseReady, FreshnessLive, CoverageUnknown, ""},
-		{"following, over the byte budget", SessionStatus{State: "following", Coverage: exhausted(), Degraded: true}, PhaseReady, FreshnessStale, CoverageComplete, ""},
-		{"finished, exhausted", SessionStatus{State: "finished", Coverage: exhausted()}, PhaseReady, FreshnessStale, CoverageComplete, ""},
-		{"finished, partial", SessionStatus{State: "finished", Coverage: coverageOfKind(resourcev2.EnumerationPartial)}, PhaseReady, FreshnessStale, CoveragePartial, ""},
-		{"finished, no coverage", SessionStatus{State: "finished"}, PhaseReady, FreshnessStale, CoverageUnknown, ""},
-		{"reset required", SessionStatus{State: "resetRequired", Coverage: exhausted()}, PhaseLoading, FreshnessStale, CoverageUnknown, ""},
-		{"closed", SessionStatus{State: "closed", Coverage: exhausted()}, PhaseIdle, FreshnessStale, CoverageUnknown, ""},
-		{"failed, forbidden", SessionStatus{State: "failed", Error: failure("FORBIDDEN")}, PhaseDenied, FreshnessStale, CoverageUnknown, "FORBIDDEN"},
-		{"failed, permission denied", SessionStatus{State: "failed", Error: failure("PERMISSION_DENIED")}, PhaseDenied, FreshnessStale, CoverageUnknown, "PERMISSION_DENIED"},
-		{"failed, unauthorized", SessionStatus{State: "failed", Error: failure("UNAUTHORIZED")}, PhaseDenied, FreshnessStale, CoverageUnknown, "UNAUTHORIZED"},
-		{"failed, grant denied", SessionStatus{State: "failed", Error: failure("GRANT_DENIED")}, PhaseDenied, FreshnessStale, CoverageUnknown, "GRANT_DENIED"},
-		{"failed, delegation not active", SessionStatus{State: "failed", Error: failure("DELEGATION_NOT_ACTIVE")}, PhaseDenied, FreshnessStale, CoverageUnknown, "DELEGATION_NOT_ACTIVE"},
-		{"failed, unavailable", SessionStatus{State: "failed", Error: failure("UNAVAILABLE")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "UNAVAILABLE"},
-		{"failed, connection error", SessionStatus{State: "failed", Error: failure("CONNECTION_ERROR")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "CONNECTION_ERROR"},
-		{"failed, connection not started", SessionStatus{State: "failed", Error: failure("CONNECTION_NOT_STARTED")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "CONNECTION_NOT_STARTED"},
-		{"failed, owner unavailable", SessionStatus{State: "failed", Error: failure("OWNER_UNAVAILABLE")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "OWNER_UNAVAILABLE"},
-		{"failed, timeout", SessionStatus{State: "failed", Error: failure("TIMEOUT")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "TIMEOUT"},
-		{"failed, certificate", SessionStatus{State: "failed", Error: failure("CERTIFICATE_ERROR")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "CERTIFICATE_ERROR"},
-		{"failed, resource limit", SessionStatus{State: "failed", Error: failure("RESOURCE_LIMIT")}, PhaseFailed, FreshnessStale, CoverageUnknown, "RESOURCE_LIMIT"},
-		{"failed, reset required", SessionStatus{State: "failed", Error: failure("RESET_REQUIRED")}, PhaseFailed, FreshnessStale, CoverageUnknown, "RESET_REQUIRED"},
-		{"failed, internal", SessionStatus{State: "failed", Error: failure("INTERNAL")}, PhaseFailed, FreshnessStale, CoverageUnknown, "INTERNAL"},
-		{"failed, a code that is not the host's", SessionStatus{State: "failed", Error: failure("SENTINEL")}, PhaseFailed, FreshnessStale, CoverageUnknown, "INTERNAL"},
-		{"failed, no error said", SessionStatus{State: "failed"}, PhaseFailed, FreshnessStale, CoverageUnknown, "INTERNAL"},
-		{"failed, with a coverage", SessionStatus{State: "failed", Coverage: exhausted(), Error: failure("TIMEOUT")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "TIMEOUT"},
-		{"a state that is not one", SessionStatus{State: "SENTINEL", Coverage: exhausted()}, PhaseFailed, FreshnessStale, CoverageUnknown, "INTERNAL"},
-		{"no state", SessionStatus{Coverage: exhausted()}, PhaseFailed, FreshnessStale, CoverageUnknown, "INTERNAL"},
+		{"opening", HostSourceStatus{State: "opening"}, PhaseLoading, FreshnessStale, CoverageUnknown, ""},
+		{"snapshotting", HostSourceStatus{State: "snapshotting"}, PhaseLoading, FreshnessStale, CoverageUnknown, ""},
+		{"following, exhausted", HostSourceStatus{State: "following", Coverage: exhausted()}, PhaseReady, FreshnessLive, CoverageComplete, ""},
+		{"following, partial", HostSourceStatus{State: "following", Coverage: coverageOfKind(resourcev2.EnumerationPartial)}, PhaseReady, FreshnessLive, CoveragePartial, ""},
+		{"following, unknown", HostSourceStatus{State: "following", Coverage: coverageOfKind(resourcev2.EnumerationUnknown)}, PhaseReady, FreshnessLive, CoverageUnknown, ""},
+		{"following, no coverage yet", HostSourceStatus{State: "following"}, PhaseReady, FreshnessLive, CoverageUnknown, ""},
+		{"following, a coverage word that is not one", HostSourceStatus{State: "following", Coverage: coverageOfKind("SENTINEL")}, PhaseReady, FreshnessLive, CoverageUnknown, ""},
+		{"following, over the byte budget", HostSourceStatus{State: "following", Coverage: exhausted(), Degraded: true}, PhaseReady, FreshnessStale, CoverageComplete, ""},
+		{"finished, exhausted", HostSourceStatus{State: "finished", Coverage: exhausted()}, PhaseReady, FreshnessStale, CoverageComplete, ""},
+		{"finished, partial", HostSourceStatus{State: "finished", Coverage: coverageOfKind(resourcev2.EnumerationPartial)}, PhaseReady, FreshnessStale, CoveragePartial, ""},
+		{"finished, no coverage", HostSourceStatus{State: "finished"}, PhaseReady, FreshnessStale, CoverageUnknown, ""},
+		{"reset required", HostSourceStatus{State: "resetRequired", Coverage: exhausted()}, PhaseLoading, FreshnessStale, CoverageUnknown, ""},
+		{"closed", HostSourceStatus{State: "closed", Coverage: exhausted()}, PhaseIdle, FreshnessStale, CoverageUnknown, ""},
+		{"failed, forbidden", HostSourceStatus{State: "failed", Error: failure("FORBIDDEN")}, PhaseDenied, FreshnessStale, CoverageUnknown, "FORBIDDEN"},
+		{"failed, permission denied", HostSourceStatus{State: "failed", Error: failure("PERMISSION_DENIED")}, PhaseDenied, FreshnessStale, CoverageUnknown, "PERMISSION_DENIED"},
+		{"failed, unauthorized", HostSourceStatus{State: "failed", Error: failure("UNAUTHORIZED")}, PhaseDenied, FreshnessStale, CoverageUnknown, "UNAUTHORIZED"},
+		{"failed, grant denied", HostSourceStatus{State: "failed", Error: failure("GRANT_DENIED")}, PhaseDenied, FreshnessStale, CoverageUnknown, "GRANT_DENIED"},
+		{"failed, delegation not active", HostSourceStatus{State: "failed", Error: failure("DELEGATION_NOT_ACTIVE")}, PhaseDenied, FreshnessStale, CoverageUnknown, "DELEGATION_NOT_ACTIVE"},
+		{"failed, unavailable", HostSourceStatus{State: "failed", Error: failure("UNAVAILABLE")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "UNAVAILABLE"},
+		{"failed, connection error", HostSourceStatus{State: "failed", Error: failure("CONNECTION_ERROR")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "CONNECTION_ERROR"},
+		{"failed, connection not started", HostSourceStatus{State: "failed", Error: failure("CONNECTION_NOT_STARTED")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "CONNECTION_NOT_STARTED"},
+		{"failed, owner unavailable", HostSourceStatus{State: "failed", Error: failure("OWNER_UNAVAILABLE")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "OWNER_UNAVAILABLE"},
+		{"failed, timeout", HostSourceStatus{State: "failed", Error: failure("TIMEOUT")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "TIMEOUT"},
+		{"failed, certificate", HostSourceStatus{State: "failed", Error: failure("CERTIFICATE_ERROR")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "CERTIFICATE_ERROR"},
+		{"failed, resource limit", HostSourceStatus{State: "failed", Error: failure("RESOURCE_LIMIT")}, PhaseFailed, FreshnessStale, CoverageUnknown, "RESOURCE_LIMIT"},
+		{"failed, reset required", HostSourceStatus{State: "failed", Error: failure("RESET_REQUIRED")}, PhaseFailed, FreshnessStale, CoverageUnknown, "RESET_REQUIRED"},
+		{"failed, internal", HostSourceStatus{State: "failed", Error: failure("INTERNAL")}, PhaseFailed, FreshnessStale, CoverageUnknown, "INTERNAL"},
+		{"failed, a code that is not the host's", HostSourceStatus{State: "failed", Error: failure("SENTINEL")}, PhaseFailed, FreshnessStale, CoverageUnknown, "INTERNAL"},
+		{"failed, no error said", HostSourceStatus{State: "failed"}, PhaseFailed, FreshnessStale, CoverageUnknown, "INTERNAL"},
+		{"failed, with a coverage", HostSourceStatus{State: "failed", Coverage: exhausted(), Error: failure("TIMEOUT")}, PhaseUnavailable, FreshnessStale, CoverageUnknown, "TIMEOUT"},
+		{"a state that is not one", HostSourceStatus{State: "SENTINEL", Coverage: exhausted()}, PhaseFailed, FreshnessStale, CoverageUnknown, "INTERNAL"},
+		{"no state", HostSourceStatus{Coverage: exhausted()}, PhaseFailed, FreshnessStale, CoverageUnknown, "INTERNAL"},
 	}
 	key := sessionKey(t)
 	for _, c := range cases {
@@ -103,10 +103,10 @@ func TestEverySessionStateHasARowAndNoneIsTheRowOfAnUnknownWord(t *testing.T) {
 	}
 	require.Len(t, rows, 7)
 	for state, phase := range rows {
-		got := StateOfSession(sessionKey(t), SessionStatus{State: string(state), Error: failure("INTERNAL")}, time.Time{})
+		got := StateOfSession(sessionKey(t), HostSourceStatus{State: string(state), Error: failure("INTERNAL")}, time.Time{})
 		require.Equal(t, phase, got.Phase, state)
 	}
-	unknown := StateOfSession(sessionKey(t), SessionStatus{State: "Following", Coverage: exhausted()}, time.Time{})
+	unknown := StateOfSession(sessionKey(t), HostSourceStatus{State: "Following", Coverage: exhausted()}, time.Time{})
 	require.Equal(t, PhaseFailed, unknown.Phase, "a word is read exactly as the session writes it")
 }
 
@@ -126,7 +126,7 @@ func TestUnknownCoverageNeverMapsToAHealthyLook(t *testing.T) {
 		for coverageName, coverage := range coverages {
 			for errName, failed := range errs {
 				for _, degraded := range []bool{false, true} {
-					status := SessionStatus{State: state, Coverage: coverage, Error: failed, Degraded: degraded}
+					status := HostSourceStatus{State: state, Coverage: coverage, Error: failed, Degraded: degraded}
 					got := StateOfSession(sessionKey(t), status, observed())
 					label := state + "/" + coverageName + "/" + errName
 					reads := state == "following" || state == "finished"
@@ -148,7 +148,7 @@ func TestUnknownCoverageNeverMapsToAHealthyLook(t *testing.T) {
 // Text that a plugin wrote never reaches a page: not through the error of a failed session, and not through its coverage.
 func TestAFailureIsToldInTheHostsOwnWords(t *testing.T) {
 	for _, code := range []string{"FORBIDDEN", "TIMEOUT", "RESOURCE_LIMIT", "SENTINEL"} {
-		got := StateOfSession(sessionKey(t), SessionStatus{State: "failed", Coverage: coverageOfKind(resourcev2.EnumerationPartial), Error: failure(code)}, observed())
+		got := StateOfSession(sessionKey(t), HostSourceStatus{State: "failed", Coverage: coverageOfKind(resourcev2.EnumerationPartial), Error: failure(code)}, observed())
 		encoded, err := json.Marshal(got)
 		require.NoError(t, err)
 		require.NotContains(t, string(encoded), "SENTINEL title")
@@ -161,14 +161,14 @@ func TestAFailureIsToldInTheHostsOwnWords(t *testing.T) {
 		"TIMEOUT":        "This data cannot be reached right now.",
 		"PROVIDER_ERROR": "This data could not be read.",
 	} {
-		got := StateOfSession(sessionKey(t), SessionStatus{State: "failed", Error: failure(code)}, observed())
+		got := StateOfSession(sessionKey(t), HostSourceStatus{State: "failed", Error: failure(code)}, observed())
 		require.Equal(t, word, got.Error.Message, code)
 	}
 }
 
 // A page reads these names, and a member that has nothing to say is left out.
 func TestADataStateIsWrittenWithTheNamesOfThePlan(t *testing.T) {
-	following := StateOfSession(sessionKey(t), SessionStatus{State: "following", Coverage: exhausted()}, observed())
+	following := StateOfSession(sessionKey(t), HostSourceStatus{State: "following", Coverage: exhausted()}, observed())
 	encoded, err := json.Marshal(following)
 	require.NoError(t, err)
 	var fields map[string]any
@@ -178,14 +178,14 @@ func TestADataStateIsWrittenWithTheNamesOfThePlan(t *testing.T) {
 		"source": map[string]any{"owner": "sessions", "key": sessionKey(t).String()},
 	}, fields)
 
-	loading := StateOfSession(sessionKey(t), SessionStatus{State: "opening"}, time.Time{})
+	loading := StateOfSession(sessionKey(t), HostSourceStatus{State: "opening"}, time.Time{})
 	encoded, err = json.Marshal(loading)
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "asOf")
 	require.NotContains(t, string(encoded), "truncated")
 	require.NotContains(t, string(encoded), "error")
 
-	failed := StateOfSession(sessionKey(t), SessionStatus{State: "failed", Error: failure("TIMEOUT")}, observed())
+	failed := StateOfSession(sessionKey(t), HostSourceStatus{State: "failed", Error: failure("TIMEOUT")}, observed())
 	encoded, err = json.Marshal(failed)
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"error":{"code":"TIMEOUT","message":"This data cannot be reached right now."}`)

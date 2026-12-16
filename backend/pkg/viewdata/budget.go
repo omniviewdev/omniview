@@ -1,21 +1,21 @@
-package resource
+package viewdata
 
 import "time"
 
-// What a window may be told. The host tells a window the events of its views in batches (source_delivery.go), and a window that is sent more bytes than it can draw holds up what
+// What a window may be told. The host tells a window the events of its views in batches (delivery.go), and a window that is sent more bytes than it can draw holds up what
 // every view of it is told next. So each window has a budget: it may be told a burst at once, and after that a sustained number of bytes in a second. The budget is charged with
-// each event's existing estimate (pendingViewEvent.bytes) on native dispatch or on every private pull reply, including retries. A bare notice costs no tokens.
+// each event's existing estimate (Item.Bytes) on native dispatch or on every private pull reply, including retries. A bare notice costs no tokens.
 //
 // Nothing is dropped to keep a window in its budget. A batch is taken only as far as the budget holds, and what it cannot hold waits where it is: in the window's pending events,
 // which are bounded (sourcePendingBytes), and behind them in the queue of each view, which is bounded too, and whose overflow is a reset and a resync as it was.
 
 const (
-	// sourceBurstBytes is how many bytes a window may be told at once. A snapshot of 5,000 Pods is 10.7 MiB: it fits. One of 20,000 Pods is 43 MiB, and the rest of it is told at the
+	// BurstBytes is how many bytes a window may be told at once. A snapshot of 5,000 Pods is 10.7 MiB: it fits. One of 20,000 Pods is 43 MiB, and the rest of it is told at the
 	// sustained rate.
-	sourceBurstBytes = 16 << 20
-	// sourceSustainedBytes is how many bytes in a second a window is told once its burst is used. It is the bytes of one batch (sourceBatchBytes) in the widest interval
+	BurstBytes = 16 << 20
+	// SustainedBytes is how many bytes in a second a window is told once its burst is used. It is the bytes of one batch (BatchBytes) in the widest interval
 	// (sourceIntervalSlow), so a window in that interval is held to it by the size of a batch alone.
-	sourceSustainedBytes = 4 << 20
+	SustainedBytes = 4 << 20
 	// sourceIntervalWide and sourceIntervalSlow are the intervals between two batches of a window that is over its budget: after the interval of the delivery (100 ms), these.
 	sourceIntervalWide = 250 * time.Millisecond
 	sourceIntervalSlow = time.Second

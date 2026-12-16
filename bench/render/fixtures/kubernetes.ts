@@ -2,7 +2,7 @@
 import { emit, handleAll } from '../harness/backend';
 import { jsonToValue } from '@omniviewdev/runtime';
 import type {
-  EditorSchemaResult, HostEnumerateRequest, HostSourceViewEvent, HostSourceViewRequest, Representation, ResolveTargetRequest,
+  EditorSchemaResult, HostEnumerateRequest, ViewDataEvent, HostSourceViewRequest, Representation, ResolveTargetRequest,
   SchemaBinding, SchemaDocumentRequest, SchemaFieldsRequest, SchemaFieldsResult, SchemaRequest,
 } from '@omniviewdev/runtime';
 import { BENCH_CONNECTION_ID } from './defaults';
@@ -196,7 +196,7 @@ export function servePods(initial: Pod[]): PodsFixture {
   interface ViewState extends Omit<SourceViewStats, 'viewId'> { request: HostSourceViewRequest }
   const views = new Map<string, ViewState>();
   /** What the host tells the window of a view: one batch of one event, on the one topic of the window's views. */
-  const tell = (event: HostSourceViewEvent) => emit('resource/source-views', { events: [event] });
+  const tell = (event: ViewDataEvent) => emit('viewdata/batch', { events: [event] });
   const selects = (target: HostSourceViewRequest['target'], pod: Pod) => target.scope.every((entry) =>
     entry.match === 'any' || (entry.dimension === 'namespace' && entry.values.includes(pod.metadata.namespace)));
   const select = (target: HostSourceViewRequest['target']) => corpus.filter((pod) => selects(target, pod));

@@ -8,6 +8,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -178,10 +179,11 @@ func (sc *sourceCoordinator) observeConnectionPolicies(ctx context.Context, plug
 }
 
 func (sc *sourceCoordinator) connectionInterestFailure(pluginID string, route resourcev2.AccessRoute, kind string, err error) {
-	status := HostSourceStatus{State: "failed", Error: &resourcev2.ResourceOperationError{Code: resourcev2.ErrorCode(err), Message: "Explicit connection source acquisition failed."}}
+	status := sourceStatusOf(sourceStateFailed, "")
+	status.Error = &resourcev2.ResourceOperationError{Code: resourcev2.ErrorCode(err), Message: "Explicit connection source acquisition failed.", Err: nil, Title: "", Suggestions: nil}
 	sc.stateMu.Lock()
 	if sc.policyFailures == nil {
-		sc.policyFailures = make(map[sourceStateKey]HostSourceStatus)
+		sc.policyFailures = make(map[sourceStateKey]viewdata.HostSourceStatus)
 	}
 	key := sourceStateKey{pluginID: pluginID, route: route, kind: kind}
 	if _, exists := sc.policyFailures[key]; !exists && len(sc.policyFailures) >= maxSourceViews {

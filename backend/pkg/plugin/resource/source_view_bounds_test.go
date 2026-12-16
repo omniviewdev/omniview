@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"unsafe"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -54,7 +56,7 @@ func TestSourceViewSnapshotByteChunksAndSequence(t *testing.T) {
 	start := 0
 	for i, chunk := range v.snapshotChunks {
 		end := chunk.end
-		records := make([]HostRecord, 0, end-start)
+		records := make([]viewdata.HostRecord, 0, end-start)
 		for _, member := range v.snapshot[start:end] {
 			observation, err := materializeSourceMember(member)
 			require.NoError(t, err)
@@ -63,10 +65,10 @@ func TestSourceViewSnapshotByteChunksAndSequence(t *testing.T) {
 			require.NoError(t, err)
 			records = append(records, record)
 		}
-		event := HostSourceViewEvent{ViewID: v.id, ViewGeneration: v.generation, Sequence: fmt.Sprint(i + 1), Kind: "snapshot", Records: records}
+		event := viewdata.Event{ViewID: v.id, ViewGeneration: v.generation, Sequence: strconv.Itoa(i + 1), Kind: "snapshot", Records: records}
 		encoded, err := json.Marshal(event)
 		require.NoError(t, err)
-		require.LessOrEqual(t, len(encoded), sourceBatchBytes)
+		require.LessOrEqual(t, len(encoded), viewdata.BatchBytes)
 		for _, record := range event.Records {
 			require.Len(t, record.Record.Body.Map["large"].String, 1<<20)
 		}
@@ -134,7 +136,7 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 			tellViewsTo(v.session.coordinator, emitter)
 			s := v.session
 			s.mode = resourcev2.SourceModeSnapshotAndUpdates
-			s.status = HostSourceStatus{State: sourceStateFollowing, Mode: s.mode}
+			s.status = viewdata.HostSourceStatus{State: sourceStateFollowing, Mode: s.mode}
 			arrayCost := 256 + int(unsafe.Sizeof(sourceMember{})) + 32
 			member := s.members["0"]
 			oversized := member
@@ -156,7 +158,7 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 				wantCode = errorCodeForbidden
 				member.release()
 				s.members = nil
-				s.status = HostSourceStatus{
+				s.status = viewdata.HostSourceStatus{
 					State: sourceStateFailed, Mode: s.mode, Count: resourcev2.Count{Kind: sourceCountUnknown},
 					Error: &resourcev2.ResourceOperationError{Code: wantCode, Message: "Source access was lost."},
 				}
@@ -165,7 +167,7 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 
 			const topic = "view"
 			go v.emitLoop()
-			end := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
+			end := waitSourceView(t, emitter, topic, func(event viewdata.Event) bool {
 				return event.Kind == "snapshotEnd" || event.Reset != nil && event.Reset.Reason == "closed"
 			})
 			if action == "close" {
@@ -194,7 +196,7 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 			require.Equal(t, action != "access loss", boundary.ViewSyncFailed)
 
 			if action == "retry" {
-				recovered := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
+				recovered := waitSourceView(t, emitter, topic, func(event viewdata.Event) bool {
 					return event.Kind == "snapshotEnd" && event.ViewGeneration != end.ViewGeneration
 				})
 				require.NotNil(t, recovered.Status)

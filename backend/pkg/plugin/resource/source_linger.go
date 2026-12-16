@@ -27,8 +27,6 @@ const (
 	sourceSessionLinger = 30 * time.Second
 	// maxSourceSessions is how many sessions one connection of one plugin holds open at once, the ones that are read and the ones that linger together.
 	maxSourceSessions = 64
-	// maxSourceWindowViews is how many views one window holds open at once.
-	maxSourceWindowViews = 256
 )
 
 // sourceLinger is the linger of one session.

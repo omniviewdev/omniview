@@ -31,6 +31,9 @@ import type * as resource$0 from "../../../../omniviewdev/omniview/backend/pkg/p
 import type * as settings$0 from "../../../../omniviewdev/omniview/backend/pkg/settings/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as viewdata$0 from "../../../../omniviewdev/omniview/backend/pkg/viewdata/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as window$0 from "../../../../omniviewdev/omniview/backend/window/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -95,11 +98,11 @@ declare module "@wailsio/runtime" {
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
             "resource/graph-watch/changed": graphquery$0.Nudge;
             "resource/scope-values/changed": resource$0.ScopeValuesChangedPayload;
-            "resource/source-views": resource$0.HostSourceViewBatch;
             "settings/changed": settings$0.Change;
             "settings/state": window$0.SettingsState;
             "source/STATE": resource$0.HostSourceStateEvent;
             "themes/changed": string;
+            "viewdata/batch": viewdata$0.Batch;
             "windows/changed": window$0.WindowsChangedEvent;
             "windows/closed": window$0.WindowClosedEvent;
             "windows/drag/begin": window$0.DragBeginEvent;
