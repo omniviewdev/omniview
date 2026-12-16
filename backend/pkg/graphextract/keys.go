@@ -502,15 +502,18 @@ func (k *keyRun) add(item string) {
 
 func (k *keyRun) emit(value string) {
 	key := graphhistory.Key{Kind: k.field.kind.Name, Value: value, Relationship: k.field.relationship}
+	if k.keys == nil {
+		// The first key needs its own storage, but no duplicate search.
+		k.keys = make([]graphhistory.Key, 1, k.reader.hint)
+		k.keys[0] = key
+		return
+	}
 	if slices.Contains(k.keys[k.start:], key) {
 		return
 	}
 	if len(k.keys)-k.start >= link.MaxKeysPerResource {
 		k.left(KeyOverCap)
 		return
-	}
-	if k.keys == nil {
-		k.keys = make([]graphhistory.Key, 0, k.reader.hint)
 	}
 	k.keys = append(k.keys, key)
 }

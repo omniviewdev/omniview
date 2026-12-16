@@ -23,6 +23,7 @@ type pathSet struct {
 type pathNode struct {
 	name     string
 	index    int
+	plain    bool // a JSON name can match literally, without any escape
 	children []*pathNode
 	leaves   []int
 	// below includes the leaves of every child. A # opens a projection
@@ -223,6 +224,7 @@ func (n *pathNode) child(part string, last bool) *pathNode {
 	}
 	child := new(pathNode)
 	child.name, child.index = part, index
+	child.plain = !strings.Contains(part, `\`)
 	n.children = append(n.children, child)
 	return child
 }
@@ -433,9 +435,9 @@ func (d *Doc) walk(start int, nodes []*pathNode) int {
 
 func (d *Doc) object(i int, nodes []*pathNode) int {
 	body := d.body
-	var children []*pathNode
-	if len(nodes) == 1 {
-		children = nodes[0].children
+	var literal string
+	if len(nodes) == 1 && len(nodes[0].children) == 1 && nodes[0].children[0].plain {
+		literal = nodes[0].children[0].name
 	}
 	for i = space(body, i); i < len(body); i = space(body, i) {
 		if body[i] == '}' {
@@ -444,14 +446,23 @@ func (d *Doc) object(i int, nodes []*pathNode) int {
 		if body[i] != '"' {
 			return -1
 		}
-		end := skipQuoted(body, i+1)
-		if end < 0 {
-			return -1
-		}
-		key := body[i+1 : end-1]
-		// Decoding a JSON escape can only shorten a name.
-		if (len(children) != 1 || len(key) >= len(children[0].name)) && bytes.IndexByte(key, '\\') >= 0 {
-			key = []byte(gjson.Parse(string(body[i:end])).Str)
+		// When just one name can match, try it in place. The next
+		// quote must end the name, not just a matching prefix.
+		base := len(d.stack)
+		var matches []*pathNode
+		end := i + len(literal) + 1
+		if literal != "" && end < len(body) && body[end] == '"' && string(body[i+1:end]) == literal {
+			matches = nodes[0].children
+			end++
+		} else {
+			end = skipQuoted(body, i+1)
+			if end < 0 {
+				return -1
+			}
+			// An escape can only shorten the name.
+			if literal == "" || end-i-len(`""`) > len(literal) {
+				matches = d.match(nodes, body[i:end])
+			}
 		}
 		i = space(body, end)
 		if i >= len(body) || body[i] != ':' {
@@ -461,28 +472,16 @@ func (d *Doc) object(i int, nodes []*pathNode) int {
 		if i >= len(body) {
 			return -1
 		}
-		var matched bool
-		// A literal name selects one child, except that "#" can be
-		// compiled for both a count and a projection. Overlapping
-		// paths (including a numeric index alongside #) use the stack.
-		if children != nil && string(key) != "#" {
-			child := namedChild(children, key)
-			matched = child != nil
-			if matched {
-				i = d.walk(i, child)
-			} else {
-				i = skipValue(body, i)
-			}
+		if len(matches) == 0 {
+			i = skipValue(body, i)
 		} else {
-			base := len(d.stack)
-			d.match(nodes, key)
-			matched = base != len(d.stack)
-			i = d.next(i, base)
+			i = d.walk(i, matches)
+			d.stack = d.stack[:base]
 		}
 		if i < 0 || d.left == 0 {
 			return i
 		}
-		if matched && len(nodes) == 1 && d.complete(nodes[0]) {
+		if len(matches) != 0 && len(nodes) == 1 && d.complete(nodes[0]) {
 			return skipGroup(body, i)
 		}
 		i = commaEnd(body, i)
@@ -490,16 +489,24 @@ func (d *Doc) object(i int, nodes []*pathNode) int {
 	return -1
 }
 
-func namedChild(children []*pathNode, key []byte) []*pathNode {
-	for i, child := range children {
-		if child.name == string(key) {
-			return children[i : i+1]
-		}
+func (d *Doc) match(nodes []*pathNode, raw []byte) []*pathNode {
+	key := raw[1 : len(raw)-1]
+	if bytes.IndexByte(key, '\\') >= 0 {
+		key = []byte(gjson.Parse(string(raw)).Str)
 	}
-	return nil
-}
-
-func (d *Doc) match(nodes []*pathNode, key []byte) {
+	// A literal name selects one child, except that "#" can be
+	// compiled for both a count and a projection. Overlapping paths
+	// (including a numeric index alongside #) use the stack.
+	if len(nodes) == 1 && string(key) != "#" {
+		children := nodes[0].children
+		for i, child := range children {
+			if child.name == string(key) {
+				return children[i : i+1]
+			}
+		}
+		return nil
+	}
+	base := len(d.stack)
 	for _, node := range nodes {
 		for _, step := range node.children {
 			if step.name == string(key) {
@@ -507,6 +514,7 @@ func (d *Doc) match(nodes []*pathNode, key []byte) {
 			}
 		}
 	}
+	return d.stack[base:]
 }
 
 func (d *Doc) complete(node *pathNode) bool {
