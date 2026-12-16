@@ -22,12 +22,15 @@ import { crawl, violations, type ModuleGraph } from './ui-v2-graph.ts';
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.resolve(root, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist');
 
-/** What the entry may import besides its own files: React (and its compiler runtime, which every compiled hook imports), the query client, Wails. */
+/**
+ * What the entry may import besides its own files: React (and its compiler runtime, which every compiled hook imports), the query client, Wails. The kit is named by its TYPES alone (`import type`, which the source and the declarations show and the scripts do not): the graph helpers return its
+ * data types, and the kit's functions that they call are an argument (`GraphKit`). The scripts import nothing of it, since it carries a stylesheet that the stable build's `api` and a plugin's test run must not load (`scripts/ui-flavour.test.mjs`).
+ */
 const ALLOWED = {
-  // The declarations name the types of the hooks' results: the query client's, and nothing of React or Wails.
-  declarations: ['@tanstack/react-query'],
-  // The source reads Wails in the generated bindings. A bundled build folds its runtime into a chunk, so the scripts do not import it.
-  source: ['react', '@tanstack/react-query', '@wailsio/runtime'],
+  // The declarations name the types of the hooks' results: the query client's and the kit's data types, and nothing of React or Wails.
+  declarations: ['@tanstack/react-query', '@omniviewdev/kit'],
+  // The source reads Wails in the generated bindings, and the kit's types. A bundled build folds its runtime into a chunk, so the scripts do not import it.
+  source: ['react', '@tanstack/react-query', '@wailsio/runtime', '@omniviewdev/kit'],
   script: ['react', 'react/compiler-runtime', 'react/jsx-runtime', '@tanstack/react-query', '@wailsio/runtime'],
 } as const;
 

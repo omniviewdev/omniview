@@ -1,8 +1,7 @@
 import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
-import type { GraphHistorySignal } from '@omniviewdev/runtime/api';
+import { sameNeighbourhood, type GraphHistorySignal } from '@omniviewdev/runtime/api';
 import { ErrorTypes, isCancelledError, parseAppError, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { cancellable, createLane, type Cancellable } from '../../../graph/core/lane';
-import { sameNeighbourhood } from '../../../graph/core/refresh';
 import { line } from '../../../shell/core/notices/text';
 import { relationshipsOf, type KindNames, type Relationships } from './model';
 import type { RelationshipsPort } from './port';

@@ -1,6 +1,45 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { edge, neighbourhood, node } from '../testing';
-import { hueOf, sceneOf, type SceneOptions } from './scene';
+import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadPopulation, ReadResource } from './read';
+import { ghostOf, hueOf, idOfEdge, sceneOf, withGhost, type Scene, type SceneOptions, type SceneWords } from './scene';
+
+// The words of a test: what the host says, so that a scene is the one the host drew before this module moved here.
+const LINE_WORDS: Readonly<Record<string, string>> = { owns: 'owns', runs_on: 'runs on', uses: 'uses' };
+const WORDS: SceneWords = {
+  relationship: (type) => LINE_WORDS[type] ?? type.replaceAll('_', ' '),
+  stateLabel: (state, unobserved, unresolved) => {
+    if (unresolved) {
+      return 'Only referenced';
+    }
+
+    if (unobserved) {
+      return state === 'live' ? 'Last known' : 'Last known, removed';
+    }
+
+    return state === 'historical' ? 'Replaced since' : 'Removed';
+  },
+};
+
+const key = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]>): string => JSON.stringify(['omniview.address.v1', 'acme', 'north-authority', type, scope, id]);
+
+const resource = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = []): ReadResource => ({
+  pluginID: 'acme',
+  route: { connection: 'north' },
+  reference: { address: { provider: 'acme', authority: 'north-authority', type, scope: scope.map(([dimension, value]) => ({ dimension, value })), id } },
+  addressKey: key(type, id, scope),
+});
+
+const node = (type: string, id: string, depth: number, state: ReadNodeState = 'live', scope: ReadonlyArray<readonly [string, string]> = [], unresolved = false): ReadNode => ({ resource: resource(type, id, scope), depth, state, unresolved });
+
+const edge = (source: number, target: number, type = 'owns', from = '1000', to = ''): ReadEdge => ({ source, target, type, from, to });
+
+const neighbourhood = (nodes: readonly ReadNode[], edges: readonly ReadEdge[] = [], unobserved: readonly ReadPopulation[] = []): ReadNeighbourhood => ({
+  nodes,
+  edges,
+  coverage: { unobserved },
+  truncation: { truncated: false, causes: [] },
+});
 
 // A widget at the centre; the sprockets it owns below it, one of them gone now; an owner above it; a gadget it uses. Edges read from their source to their target, in the sense of their relationship.
 const OWNER = node('assemblies', 'line-1', -1);
@@ -16,7 +55,7 @@ const READ = neighbourhood(
   [edge(1, 0, 'owns'), edge(0, 2, 'owns'), edge(0, 3, 'owns', '1000', '5000'), edge(0, 4, 'owns'), edge(0, 5, 'uses'), edge(2, 6, 'owns')],
 );
 
-const options = (overrides: Partial<SceneOptions> = {}): SceneOptions => ({ hiddenKinds: new Set(), hiddenRelationships: new Set(), showRemoved: true, kindName: (type) => type.toUpperCase(), ...overrides });
+const options = (overrides: Partial<SceneOptions> = {}): SceneOptions => ({ hiddenKinds: new Set(), hiddenRelationships: new Set(), showRemoved: true, kindName: (type) => type.toUpperCase(), words: WORDS, ...overrides });
 
 describe('a neighbourhood as a scene', () => {
   const scene = sceneOf(READ, options());
@@ -69,11 +108,17 @@ describe('a neighbourhood as a scene', () => {
     expect(scene.kindFacets.map((facet) => [facet.id, facet.count])).toEqual([['assemblies', 1], ['gadgets', 1], ['sprockets', 4], ['widgets', 1]]);
     expect(scene.relationshipFacets.map((facet) => [facet.id, facet.label, facet.count])).toEqual([['owns', 'owns', 5], ['uses', 'uses', 1]]);
   });
+
+  it('says a relationship in the words it is given, and a type those words do not know as its own token', () => {
+    const said = sceneOf(neighbourhood([CENTRE, LIVE], [edge(0, 1, 'runs_on')]), options());
+    expect(said.edges[0]?.label).toBe('runs on');
+    expect(sceneOf(neighbourhood([CENTRE, LIVE], [edge(0, 1, 'hosts_for')]), options({ words: { ...WORDS, relationship: (type) => `<${type}>` } })).edges[0]?.label).toBe('<hosts_for>');
+  });
 });
 
 describe('a resource that was not observed', () => {
   it('is drawn as last seen, with its connections, whatever else is true of it', () => {
-    const read = neighbourhood([CENTRE, LIVE, GONE], [edge(0, 1), edge(0, 2)], { partial: true, unobservedTotal: 1, unobserved: [{ type: 'sprockets', scope: 'region=checkout' }] });
+    const read = neighbourhood([CENTRE, LIVE, GONE], [edge(0, 1), edge(0, 2)], [{ type: 'sprockets', scope: 'region=checkout' }]);
     const scene = sceneOf(read, options());
     const by = Object.fromEntries(scene.nodes.map((candidate) => [candidate.label, candidate]));
     expect(by.w1?.state).toBe('present');
@@ -85,7 +130,7 @@ describe('a resource that was not observed', () => {
   });
 
   it('says when the centre itself is the one that was not observed', () => {
-    const scene = sceneOf(neighbourhood([CENTRE], [], { partial: true, unobservedTotal: 1, unobserved: [{ type: 'widgets', scope: '' }] }), options());
+    const scene = sceneOf(neighbourhood([CENTRE], [], [{ type: 'widgets', scope: '' }]), options());
     expect(scene.centreUnobserved).toBe(true);
   });
 });
@@ -113,8 +158,35 @@ describe('a resource that only a relationship names', () => {
   });
 
   it('is not drawn as last seen when its population was not observed either: no state was ever read of it', () => {
-    const read = neighbourhood([CENTRE, REFERRED], [edge(0, 1)], { partial: true, unobservedTotal: 1, unobserved: [{ type: 'sprockets', scope: 'region=checkout' }] });
+    const read = neighbourhood([CENTRE, REFERRED], [edge(0, 1)], [{ type: 'sprockets', scope: 'region=checkout' }]);
     expect(sceneOf(read, options()).nodes.find((candidate) => candidate.label === 's-named')?.state).toBe('unknown');
+  });
+});
+
+describe('a node whose state the model leaves empty', () => {
+  it('is read as one that is not live', () => {
+    const unset: ReadNode = { ...LIVE, state: '' };
+    const scene = sceneOf(neighbourhood([CENTRE, unset], [edge(0, 1)]), options());
+
+    expect(scene.nodes.find((candidate) => candidate.label === 's-live')).toMatchObject({ state: 'removed', stateLabel: 'Removed', live: false });
+    expect(scene.byId.get(scene.nodes.find((candidate) => candidate.label === 's-live')?.id ?? '')?.state).toBe('removed');
+  });
+});
+
+describe('a resource the caller may not read', () => {
+  const STUB: ReadNode = { resource: { pluginID: 'other', route: { connection: '' }, addressKey: '' }, depth: 1, state: 'live', unresolved: false, stub: { plugin: 'other', type: 'gizmos' } };
+
+  it('is not a node of the scene, and neither is the relationship that reaches it', () => {
+    const scene = sceneOf(neighbourhood([CENTRE, STUB, LIVE], [edge(0, 1, 'uses'), edge(0, 2)]), options());
+    expect(scene.nodes.map((candidate) => candidate.label)).toEqual(['w1', 's-live']);
+    expect(scene.edges.map((line) => line.label)).toEqual(['owns']);
+    expect(scene.read).toEqual({ resources: 2, relationships: 1 });
+    expect(scene.byId.size).toBe(2);
+  });
+
+  it('names no resource when its node has no reference, stub or not', () => {
+    const nameless: ReadNode = { ...STUB, stub: undefined };
+    expect(sceneOf(neighbourhood([CENTRE, nameless]), options()).read).toEqual({ resources: 1, relationships: 0 });
   });
 });
 
@@ -169,5 +241,79 @@ describe('a relationship the host reads in both directions', () => {
     const scene = sceneOf(neighbourhood([CENTRE, LIVE], [edge(0, 1), edge(0, 1), edge(0, 9)]), options());
     expect(scene.edges).toHaveLength(1);
     expect(scene.read.relationships).toBe(1);
+  });
+});
+
+// The scene of a read that the host drew before this module moved out of the page (the files in `testdata/`: the read, and every scene below as that code made it). A change that makes any of them differ is a change of what the canvas draws.
+describe('the scene of a fixed neighbourhood', () => {
+  const fixture = JSON.parse(readFileSync(resolve(__dirname, 'testdata/neighbourhood.json'), 'utf8')) as ReadNeighbourhood;
+  const golden = JSON.parse(readFileSync(resolve(__dirname, 'testdata/scene.golden.json'), 'utf8')) as Record<string, unknown>;
+
+  const whole = (scene: Scene): unknown =>
+    JSON.parse(
+      JSON.stringify({
+        nodes: scene.nodes,
+        edges: scene.edges,
+        kinds: scene.kinds,
+        centreId: scene.centreId,
+        steps: scene.steps,
+        kindFacets: scene.kindFacets,
+        relationshipFacets: scene.relationshipFacets,
+        read: scene.read,
+        shown: scene.shown,
+        byId: [...scene.byId].map(([id, held]) => [id, { depth: held.depth, state: held.state, unobserved: held.unobserved, unresolved: held.unresolved, addressKey: held.resource.addressKey }]),
+        edgeById: [...scene.edgeById].map(([id, line]) => [id, { source: line.source, target: line.target, type: line.edge.type, from: line.edge.from, to: line.edge.to }]),
+        centreUnobserved: scene.centreUnobserved,
+      }),
+    );
+
+  const brief = (scene: Scene): unknown =>
+    JSON.parse(
+      JSON.stringify({
+        nodes: scene.nodes.map((drawn) => [drawn.label, drawn.step, drawn.state, drawn.stateLabel ?? null, drawn.live, drawn.mark ?? null]),
+        edges: scene.edges.map((line) => [line.from, line.to, line.label ?? null, line.state, line.mark ?? null]),
+        kinds: Object.keys(scene.kinds),
+        centreId: scene.centreId,
+        steps: scene.steps,
+        read: scene.read,
+        shown: scene.shown,
+        kindFacets: scene.kindFacets.map((facet) => [facet.id, facet.label, facet.count, facet.checked, facet.hue]),
+        relationshipFacets: scene.relationshipFacets.map((facet) => [facet.id, facet.label, facet.count, facet.checked]),
+        held: [...scene.byId.keys()].length,
+        centreUnobserved: scene.centreUnobserved,
+      }),
+    );
+
+  const all = sceneOf(fixture, options());
+  const idOf = (label: string): string => all.nodes.find((candidate) => candidate.label === label)?.id ?? '';
+  const without = (index: number): ReadNeighbourhood => ({
+    ...fixture,
+    nodes: fixture.nodes.filter((_, at) => at !== index),
+    edges: fixture.edges.filter((line) => line.source !== index && line.target !== index && line.target < fixture.nodes.length).map((line) => ({ ...line, source: line.source > index ? line.source - 1 : line.source, target: line.target > index ? line.target - 1 : line.target })),
+  });
+
+  it('is the scene the host drew, whole, and the same with a filter on, with marks, and with a ghost', () => {
+    const owner = idOf('line-1');
+    const centre = idOf('w1');
+    const marks = {
+      nodes: new Map([[centre, 'changed' as const], [idOf('s-live'), 'added' as const]]),
+      edges: new Map([[all.edges.find((line) => line.from === owner && line.to === centre)?.id ?? '', 'removed' as const]]),
+    };
+    const ghost = ghostOf(all, idOf('s-gone'));
+
+    expect(whole(all)).toEqual(golden.all);
+    expect(brief(sceneOf(fixture, options({ showRemoved: false })))).toEqual(golden.liveOnly);
+    expect(brief(sceneOf(fixture, options({ hiddenKinds: new Set(['sprockets']) })))).toEqual(golden.noSprockets);
+    expect(brief(sceneOf(fixture, options({ hiddenRelationships: new Set(['uses']) })))).toEqual(golden.noUses);
+    expect(brief(sceneOf(fixture, options({ marks })))).toEqual(golden.marked);
+    expect(ghost === undefined ? null : brief(withGhost(sceneOf(without(3), options()), ghost, WORDS))).toEqual(golden.ghosted);
+    expect(ghost === undefined ? null : brief(withGhost(all, ghost, WORDS))).toEqual(golden.ghostedAlready);
+    expect(ghostOf(all, 'not a node') ?? null).toEqual(golden.nothingToGhost);
+  });
+
+  it('gives the hue of a type, the visual of a resource and the id of a relationship as the host did', () => {
+    expect(Object.fromEntries(['widgets', 'sprockets', 'gadgets', 'assemblies', 'zzz', ''].map((type) => [type, hueOf(type)]))).toEqual(golden.hues);
+    expect(all.nodes[0]?.visual).toEqual(golden.visual);
+    expect(idOfEdge({ type: 'owns', from: '1000' }, 'a', 'b')).toBe(golden.edgeId);
   });
 });

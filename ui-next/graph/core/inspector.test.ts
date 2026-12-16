@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { edge, neighbourhood, node, version } from '../testing';
-import { attributeFacts, detailsOf, inspectEdge, inspectNode, labelsOf, MOST_DETAILS, MOST_ITEMS, versionAt } from './inspector';
+import { sceneOf } from '@omniviewdev/runtime/api';
 import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
-import { sceneOf } from './scene';
+import { describe, expect, it } from 'vitest';
+import { SCENE_WORDS } from '../words';
+import { edge, neighbourhood, node, version } from '../testing';
+import { detailsOf, inspectEdge, inspectNode } from './inspector';
 
-const options = { hiddenKinds: new Set<string>(), hiddenRelationships: new Set<string>(), showRemoved: true, kindName: (type: string) => type };
+const options = { hiddenKinds: new Set<string>(), hiddenRelationships: new Set<string>(), showRemoved: true, kindName: (type: string) => type, words: SCENE_WORDS };
 
 const OWNER = node('assemblies', 'line-1', -1);
 const CENTRE = node('widgets', 'w1', 0);
@@ -46,61 +47,6 @@ describe('the inspector of a relationship', () => {
   });
 });
 
-describe('the version of a resource at an instant', () => {
-  const list = [version('300', ''), version('200', '300'), version('100', '200')];
-
-  it('is the current one for now, and the one whose interval holds the instant for a time', () => {
-    expect(versionAt(list, undefined)?.from).toBe('300');
-    expect(versionAt(list, '250')?.from).toBe('200');
-    expect(versionAt(list, '200')?.from).toBe('200');
-    expect(versionAt(list, '300')?.from).toBe('300');
-    expect(versionAt(list, '999')?.from).toBe('300');
-  });
-
-  it('is none for a time before the first, and none for now when the newest has ended', () => {
-    expect(versionAt(list, '50')).toBeUndefined();
-    expect(versionAt([version('100', '200')], undefined)).toBeUndefined();
-  });
-});
-
-describe('what was recorded of a version', () => {
-  it('has its labels in order of key, a label with no value being the key alone', () => {
-    expect(labelsOf({ tier: 'backend', app: 'checkout' })).toEqual([{ key: 'app', value: 'checkout' }, { key: 'tier', value: 'backend' }]);
-  });
-
-  it('has a line for each key of its details, nested ones as text, and nothing recorded as a value of nothing', () => {
-    expect(attributeFacts({ phase: 'Running', restarts: 1, ready: false, owner: null, ports: [80, 443] })).toEqual({
-      facts: [
-        { id: 'phase', label: 'phase', value: 'Running', mono: true },
-        { id: 'restarts', label: 'restarts', value: '1', mono: false },
-        { id: 'ready', label: 'ready', value: 'false', mono: false },
-        { id: 'owner', label: 'owner', value: undefined, mono: false },
-        { id: 'ports', label: 'ports', value: '80, 443', mono: true, items: ['80', '443'], moreItems: 0 },
-      ],
-      more: 0,
-    });
-  });
-
-  it('is nothing when the version has no object of details: none were recorded, which is not an empty list', () => {
-    for (const attributes of [null, undefined, 'text', 5, [1, 2]]) {
-      expect(attributeFacts(attributes)).toBeUndefined();
-    }
-  });
-
-  it('lists a bounded number of details and says how many it left out', () => {
-    const many = Object.fromEntries(Array.from({ length: MOST_DETAILS + 7 }, (_, index) => [`k${String(index)}`, index]));
-    const facts = attributeFacts(many);
-    expect(facts?.facts).toHaveLength(MOST_DETAILS);
-    expect(facts?.more).toBe(7);
-  });
-
-  it('cuts a very long value', () => {
-    const value = attributeFacts({ blob: 'x'.repeat(1000) })?.facts[0]?.value;
-    expect(value).toHaveLength(240);
-    expect(value?.endsWith('…')).toBe(true);
-  });
-});
-
 describe('what the history says of a node at an instant', () => {
   it('is the version’s labels, details and the time it began, and says when and why it ended when it has', () => {
     const details = detailsOf('250', [version('300', ''), version('200', '300', { endReason: 'changed' })], undefined);
@@ -130,24 +76,6 @@ describe('what the history says of a node at an instant', () => {
     expect(none).toMatchObject({ kind: 'ready', recorded: { attributes: undefined } });
     const empty = detailsOf(undefined, [version('100', '', { attributes: {} })], undefined);
     expect(empty).toMatchObject({ kind: 'ready', recorded: { attributes: [] } });
-  });
-});
-
-describe('the details that are lists', () => {
-  it('have their items, and keep an object, a list with an object in it and an empty list as text', () => {
-    const facts = attributeFacts({ images: ['docker.io/library/busybox', 'sidecar:1'], limits: { cpu: '1' }, mixed: [1, { a: 2 }], none: [] })?.facts;
-    expect(facts?.[0]).toEqual({ id: 'images', label: 'images', value: 'docker.io/library/busybox, sidecar:1', mono: true, items: ['docker.io/library/busybox', 'sidecar:1'], moreItems: 0 });
-    expect(facts?.slice(1)).toEqual([
-      { id: 'limits', label: 'limits', value: '{"cpu":"1"}', mono: false },
-      { id: 'mixed', label: 'mixed', value: '[1,{"a":2}]', mono: false },
-      { id: 'none', label: 'none', value: '[]', mono: false },
-    ]);
-  });
-
-  it('list a dozen items at most of a long list, and say how many were left out', () => {
-    const facts = attributeFacts({ ports: Array.from({ length: MOST_ITEMS + 5 }, (_, index) => index) })?.facts;
-    expect(facts?.[0]?.items).toHaveLength(MOST_ITEMS);
-    expect(facts?.[0]?.moreItems).toBe(5);
   });
 });
 

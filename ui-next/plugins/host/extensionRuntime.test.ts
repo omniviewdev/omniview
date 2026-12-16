@@ -13,6 +13,8 @@ const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnection
 const PASSED = ['connectionVisualKey', 'coverageUnitsOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'parseAppError', 'populationOf', 'resourceKeyOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
+/** The pure helpers that draw the history's graph: they read what they are given and take no plugin ID, so the copy has the entry's own. */
+const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
 /** Owner-page capabilities that never reach a contribution. */
 const WITHHELD = ['callAction', 'createHistoryDouble', 'extensionRootOf', 'pluginData', 'resolveResourceSchema'];
 
@@ -60,14 +62,14 @@ describe('the curated entry as a contributor sees it', () => {
 
   it('holds exactly the entry’s own names, each bound, passed or copied, and withholds owner-page capabilities', () => {
     // A name that the entry gains is neither here nor in the copy: this list is written out, as the entry's own test writes its names (`ui/v2.test.ts`).
-    expect(Object.keys(real).sort()).toEqual([...BOUND, ...PASSED, ...WINDOW, 'ErrorTypes', ...WITHHELD].sort());
+    expect(Object.keys(real).sort()).toEqual([...BOUND, ...PASSED, ...GRAPH, ...WINDOW, 'ErrorTypes', ...WITHHELD].sort());
     const { copy: seen, runtime } = copy();
-    expect(Object.keys(seen).sort()).toEqual([...BOUND, ...PASSED, ...WINDOW, 'ErrorTypes'].sort());
+    expect(Object.keys(seen).sort()).toEqual([...BOUND, ...PASSED, ...GRAPH, ...WINDOW, 'ErrorTypes'].sort());
     for (const name of BOUND) {
       expect(seen[name], name).not.toBe((runtime as unknown as Record<string, unknown>)[name]);
     }
 
-    for (const name of [...PASSED, ...WINDOW]) {
+    for (const name of [...PASSED, ...GRAPH, ...WINDOW]) {
       expect(seen[name], name).toBe((real as unknown as Record<string, unknown>)[name]);
     }
   });
@@ -85,7 +87,7 @@ describe('the curated entry as a contributor sees it', () => {
     }
 
     const unbound = new Set(Object.values(real));
-    expect(Object.entries(seen).filter(([, value]) => unbound.has(value)).map(([name]) => name).sort()).toEqual([...PASSED, ...WINDOW].sort());
+    expect(Object.entries(seen).filter(([, value]) => unbound.has(value)).map(([name]) => name).sort()).toEqual([...PASSED, ...GRAPH, ...WINDOW].sort());
   });
 
   it('cannot be changed: no member replaced, added or removed, and no prototype set', () => {

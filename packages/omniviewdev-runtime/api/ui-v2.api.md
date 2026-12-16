@@ -4,10 +4,25 @@
 
 ```ts
 
+import type { AxisChange } from '@omniviewdev/kit';
+import type { DataColor } from '@omniviewdev/kit';
+import type { DiffEnd } from '@omniviewdev/kit';
+import type { DiffGroup } from '@omniviewdev/kit';
+import type { diffRecords } from '@omniviewdev/kit';
 import { FetchStatus } from '@tanstack/react-query';
+import type { GraphEdge } from '@omniviewdev/kit';
+import type { GraphKind } from '@omniviewdev/kit';
+import type { GraphMark } from '@omniviewdev/kit';
+import type { GraphNode } from '@omniviewdev/kit';
+import type { HistoryRow } from '@omniviewdev/kit';
+import type { justBefore } from '@omniviewdev/kit';
+import type { parseInstant } from '@omniviewdev/kit';
 import { QueryObserverResult } from '@tanstack/react-query';
 import { RefetchOptions } from '@tanstack/react-query';
+import type { TagItem } from '@omniviewdev/kit';
+import type { TimeSpan } from '@omniviewdev/kit';
 import { UseQueryResult } from '@tanstack/react-query';
+import type { VisualRef } from '@omniviewdev/kit';
 
 // @public (undocumented)
 export interface AccessRoute {
@@ -250,6 +265,9 @@ export interface AuxiliarySchemaTarget {
 }
 
 // @public
+export const axisChangesOf: (pages: readonly ReadChanges[]) => AxisChange[];
+
+// @public
 export function callAction(input: CallActionOptions): Promise<Value>;
 
 // @public (undocumented)
@@ -258,6 +276,13 @@ export interface CallActionOptions {
     request: ActionRequest;
     signal?: AbortSignal;
 }
+
+// @public
+export type ChangesTail = {
+    readonly entries: readonly AxisChange[];
+    readonly settled: string;
+    readonly scanCut: boolean;
+};
 
 // @public
 export class Connection {
@@ -424,6 +449,9 @@ export function coverageUnitsOf(addresses: readonly ResourceAddress[], limit?: n
 // @public
 export function createHistoryDouble(show?: (request: HistoryShowRequestV1) => HistoryShowResultV1): HistoryDouble;
 
+// @public
+export function defaultVersionRow(rows: VersionRows, versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): string | undefined;
+
 // @public (undocumented)
 export interface Dimension {
     // (undocumented)
@@ -518,6 +546,12 @@ export class ExtensionRootV1 {
 
 // @public (undocumented)
 export function folderVisualKey(pluginId: string, folderId: string): VisualKey;
+
+// @public
+export const gapSpansOf: (result: ReadCoverageResult) => readonly TimeSpan[];
+
+// @public
+export function ghostOf<Resource extends ReadResource>(scene: Scene<Resource>, id: string): SceneGhost<Resource> | undefined;
 
 // @public
 export type GraphActionRun = {
@@ -814,6 +848,13 @@ export type GraphHistoryVia = {
     readonly with?: GraphHistoryViaKey;
 };
 
+// @public (undocumented)
+export type GraphKit = {
+    readonly parseInstant: typeof parseInstant;
+    readonly justBefore: typeof justBefore;
+    readonly diffRecords: typeof diffRecords;
+};
+
 // @public
 export type HistoryChangesRequestV1 = {
     readonly reference: ResourceReference;
@@ -1032,8 +1073,23 @@ export interface HostSourceStatus {
     state: SourceSessionState;
 }
 
+// @public
+export function hueOf(type: string): DataColor;
+
+// @public (undocumented)
+export const idOfEdge: (edge: Pick<ReadEdge, "type" | "from">, source: string, target: string) => string;
+
+// @public
+export function instantOfVersionRow(entry: VersionRowEntry, kit: Pick<GraphKit, 'justBefore'>): string | undefined;
+
 // @public (undocumented)
 export function isCancelledError(error: unknown): boolean;
+
+// @public
+export function joinTail(held: readonly AxisChange[], heldSettled: string, tail: readonly ReadChanges[], cut: boolean, kit: Pick<GraphKit, 'parseInstant'>): ChangesTail | undefined;
+
+// @public
+export function joinVersions<Version extends ReadVersion>(held: readonly Version[], page: readonly Version[], whole: boolean, kit: Pick<GraphKit, 'parseInstant'>): readonly Version[];
 
 // @public
 export function jsonToValue(input: unknown): Value;
@@ -1334,6 +1390,9 @@ export interface LogStreamStats {
 }
 
 // @public
+export const membersOf: (read: ReadNeighbourhood) => string;
+
+// @public
 export interface MetricCatalog {
     // (undocumented)
     readonly max_sample_age: number;
@@ -1421,6 +1480,11 @@ export interface MetricTargetReference {
 }
 
 // @public
+export type NamedResource<Resource extends ReadResource> = Resource & {
+    readonly reference: ReadReference;
+};
+
+// @public
 export interface NativeAuthorityHint {
     // (undocumented)
     continuity: 'connectionLocal' | 'stableNative';
@@ -1439,6 +1503,9 @@ export interface NativeQueryDescriptor {
     // (undocumented)
     language: string;
 }
+
+// @public
+export const notedGroups: (groups: readonly DiffGroup[], note: string) => readonly DiffGroup[];
 
 // @public
 export function openLogSession(request: LogSessionOpenRequest, options?: LogSessionOpenOptions): LogSession;
@@ -1575,6 +1642,99 @@ export type PreparedMetricUnit = {
 // @public (undocumented)
 export type QueryScope = readonly ScopeConstraint[];
 
+// @public
+export type ReadChange = {
+    readonly at: string;
+    readonly atGap: string;
+};
+
+// @public
+export type ReadChanges = {
+    readonly nodes: readonly ReadChange[];
+    readonly edges: readonly ReadChange[];
+    readonly truncation: {
+        readonly causes: readonly string[];
+    };
+    readonly settled?: string;
+};
+
+// @public
+export type ReadCoverageResult = {
+    readonly populations: readonly {
+        readonly gaps: readonly ReadGap[];
+    }[];
+};
+
+// @public
+export type ReadDetails = 'recorded' | 'undeclared' | 'sensitive';
+
+// @public
+export type ReadEdge = {
+    readonly source: number;
+    readonly target: number;
+    readonly type: string;
+    readonly from: string;
+    readonly to: string;
+};
+
+// @public
+export type ReadEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
+
+// @public
+export type ReadGap = {
+    readonly from: string;
+    readonly to: string;
+};
+
+// @public
+export type ReadNeighbourhood<Resource extends ReadResource = ReadResource> = {
+    readonly nodes: readonly ReadNode<Resource>[];
+    readonly edges: readonly ReadEdge[];
+    readonly coverage: {
+        readonly unobserved: readonly ReadPopulation[];
+    };
+    readonly truncation: {
+        readonly truncated: boolean;
+        readonly causes: readonly string[];
+    };
+    readonly settled?: string;
+};
+
+// @public
+export type ReadNode<Resource extends ReadResource = ReadResource> = {
+    readonly resource: Resource;
+    readonly depth: number;
+    readonly state: ReadNodeState | '';
+    readonly unresolved: boolean;
+    readonly stub?: {
+        readonly plugin: string;
+        readonly type: string;
+    } | null;
+};
+
+// @public
+export type ReadNodeState = 'live' | 'historical' | 'removed';
+
+// @public
+export type ReadPopulation = {
+    readonly type: string;
+    readonly scope: string;
+};
+
+// @public
+export type ReadReference = {
+    readonly address: ResourceAddress;
+    readonly incarnation?: string | null;
+};
+
+// @public
+export type ReadResource = {
+    readonly pluginID: string;
+    readonly route: AccessRoute;
+    readonly reference?: ReadReference | null;
+    readonly addressKey: string;
+};
+
 // @public (undocumented)
 export interface ReadTarget {
     // (undocumented)
@@ -1590,6 +1750,63 @@ export interface ReadTarget {
     // (undocumented)
     type: string;
 }
+
+// @public
+export type ReadVersion = {
+    readonly from: string;
+    readonly fromGap: string;
+    readonly to: string;
+    readonly toGap: string;
+    readonly incarnation: string;
+    readonly labels: {
+        readonly [key: string]: string | undefined;
+    };
+    readonly withheldLabels: readonly string[];
+    readonly attributes: unknown;
+    readonly endReason: ReadEndReason;
+    readonly sourceRevision: string;
+    readonly eventTime: string;
+    readonly endEventTime: string;
+};
+
+// @public
+export type RecordedFact = {
+    readonly id: string;
+    readonly label: string;
+    readonly value: string | undefined;
+    readonly mono: boolean;
+    readonly items?: readonly string[];
+    readonly moreItems?: number;
+};
+
+// @public
+export function recordedOfVersion(version: ReadVersion): RecordedVersion;
+
+// @public
+export type RecordedVersion = {
+    readonly labels: readonly TagItem[];
+    readonly withheldLabels: readonly TagItem[];
+    readonly attributes: readonly RecordedFact[] | undefined;
+    readonly moreAttributes: number;
+    readonly began: RecordedWhen;
+    readonly ended: {
+        readonly when: RecordedWhen;
+        readonly reason: ReadEndReason;
+    } | undefined;
+};
+
+// @public
+export type RecordedWhen = {
+    readonly at: string;
+    readonly after: string;
+};
+
+// @public
+export type RemovalEntry = {
+    readonly kind: 'removal';
+    readonly id: string;
+    readonly last: ReadVersion;
+};
 
 // @public (undocumented)
 export interface Representation {
@@ -1727,6 +1944,97 @@ export interface ResourceView extends HostSourcePage {
 export function resourceVisualKey(addressKey: string, part?: readonly [category: string, name: string]): VisualKey;
 
 // @public
+export const sameNeighbourhood: (a: ReadNeighbourhood, b: ReadNeighbourhood) => boolean;
+
+// @public (undocumented)
+export type Scene<Resource extends ReadResource = ReadResource> = {
+    readonly nodes: readonly GraphNode[];
+    readonly edges: readonly GraphEdge[];
+    readonly kinds: Readonly<Record<string, GraphKind>>;
+    readonly centreId: string;
+    readonly steps: number;
+    readonly kindFacets: readonly SceneKindFacet[];
+    readonly relationshipFacets: readonly SceneRelationshipFacet[];
+    readonly read: {
+        readonly resources: number;
+        readonly relationships: number;
+    };
+    readonly shown: {
+        readonly resources: number;
+        readonly relationships: number;
+    };
+    readonly byId: ReadonlyMap<string, SceneNode<Resource>>;
+    readonly edgeById: ReadonlyMap<string, SceneEdge>;
+    readonly centreUnobserved: boolean;
+};
+
+// @public
+export type SceneEdge = {
+    readonly id: string;
+    readonly edge: ReadEdge;
+    readonly source: string;
+    readonly target: string;
+};
+
+// @public
+export type SceneGhost<Resource extends ReadResource = ReadResource> = {
+    readonly id: string;
+    readonly canvas: GraphNode;
+    readonly node: SceneNode<Resource>;
+    readonly kind: GraphKind | undefined;
+};
+
+// @public (undocumented)
+export type SceneKindFacet = {
+    readonly id: string;
+    readonly label: string;
+    readonly count: number;
+    readonly checked: boolean;
+    readonly hue: DataColor;
+    readonly visual: VisualRef;
+};
+
+// @public
+export type SceneNode<Resource extends ReadResource = ReadResource> = {
+    readonly id: string;
+    readonly resource: NamedResource<Resource>;
+    readonly depth: number;
+    readonly state: ReadNodeState;
+    readonly unobserved: boolean;
+    readonly unresolved: boolean;
+};
+
+// @public
+export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<Resource>, options: SceneOptions): Scene<Resource>;
+
+// @public (undocumented)
+export type SceneOptions = {
+    readonly hiddenKinds: ReadonlySet<string>;
+    readonly hiddenRelationships: ReadonlySet<string>;
+    readonly showRemoved: boolean;
+    readonly kindName: (type: string) => string;
+    readonly words: SceneWords;
+    readonly marks?: {
+        readonly nodes: ReadonlyMap<string, GraphMark>;
+        readonly edges: ReadonlyMap<string, GraphMark>;
+    } | undefined;
+};
+
+// @public (undocumented)
+export type SceneRelationshipFacet = {
+    readonly id: string;
+    readonly label: string;
+    readonly count: number;
+    readonly checked: boolean;
+};
+
+// @public
+export type SceneWords = {
+    readonly relationship: (type: string) => string;
+    readonly stateLabel: (state: ReadNodeState, unobserved: boolean, unresolved: boolean) => string;
+};
+
+// @public
 export interface Schema<Numeric extends string | number = string> {
     // (undocumented)
     additionalProperties?: boolean;
@@ -1790,6 +2098,9 @@ export interface ScopeEntry {
 
 // @public
 export function scopeKeyOf(scope: readonly ScopeEntry[]): string;
+
+// @public
+export function settledMillis(read: Pick<ReadNeighbourhood, 'settled'>, kit: Pick<GraphKit, 'parseInstant'>): number | undefined;
 
 // @public
 export function sortedScope(scope: readonly ScopeEntry[]): readonly ScopeEntry[];
@@ -2185,10 +2496,123 @@ export type Value = ActionScalar | {
 export function valueToJSON(value: Value): unknown;
 
 // @public
+export function versionAt(versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): ReadVersion | undefined;
+
+// @public
+export type VersionCause = 'first' | 'changed' | 'returned' | 'recreated' | 'unread';
+
+// @public
+export type VersionCompare = {
+    readonly kind: 'first';
+} | {
+    readonly kind: 'unread';
+} | {
+    readonly kind: 'sensitive';
+} | {
+    readonly kind: 'diff';
+    readonly before: DiffEnd;
+    readonly after: DiffEnd;
+    readonly groups: readonly DiffGroup[];
+};
+
+// @public
+export type VersionDetail = {
+    readonly entry: VersionRowEntry;
+    readonly title: string;
+    readonly recorded: RecordedVersion | undefined;
+    readonly compare: VersionCompare;
+};
+
+// @public
+export function versionDetailOf(entry: VersionRowEntry, details: ReadDetails | undefined, words: VersionWords, kit: Pick<GraphKit, 'diffRecords'>): VersionDetail;
+
+// @public
+export type VersionEntry = {
+    readonly kind: 'version';
+    readonly id: string;
+    readonly version: ReadVersion;
+    readonly previous: ReadVersion | undefined;
+    readonly cause: VersionCause;
+};
+
+// @public (undocumented)
+export type VersionRowEntry = VersionEntry | RemovalEntry;
+
+// @public
+export type VersionRows = {
+    readonly rows: readonly HistoryRow[];
+    readonly entries: ReadonlyMap<string, VersionRowEntry>;
+};
+
+// @public
+export function versionRowsOf(input: {
+    readonly versions: readonly ReadVersion[];
+    readonly complete: boolean;
+    readonly gaps: readonly TimeSpan[] | undefined;
+    readonly historyStart: string;
+    readonly words: VersionWords;
+    readonly kit: Pick<GraphKit, 'parseInstant' | 'diffRecords'>;
+}): VersionRows;
+
+// @public
+export function versionsCompare(before: ReadVersion, after: ReadVersion, ends: {
+    readonly a: string;
+    readonly b: string;
+}, details: ReadDetails | undefined, words: VersionWords, kit: Pick<GraphKit, 'diffRecords'>): VersionCompare;
+
+// @public
+export type VersionWords = {
+    readonly firstRecorded: string;
+    readonly returned: string;
+    readonly recreated: string;
+    readonly changed: string;
+    readonly removed: string;
+    readonly noLongerListed: string;
+    readonly chip: {
+        readonly added: (key: string) => string;
+        readonly removed: (key: string) => string;
+        readonly changed: (key: string, from: string, to: string) => string;
+        readonly changedKey: (key: string) => string;
+    };
+    readonly chipLabel: {
+        readonly added: (key: string) => string;
+        readonly removed: (key: string) => string;
+        readonly changedKey: (key: string) => string;
+    };
+    readonly chipLabels: (count: number) => string;
+    readonly chipByName: (count: number) => string;
+    readonly chipDetails: (count: number) => string;
+    readonly gapReason: string;
+    readonly groupDetails: string;
+    readonly groupLabels: string;
+    readonly earlierVersion: string;
+    readonly thisVersion: string;
+    readonly lastVersion: string;
+    readonly removedEnd: string;
+    readonly byNameOnly: string;
+    readonly compare: {
+        readonly endA: string;
+        readonly endB: string;
+        readonly endNow: string;
+    };
+};
+
+// @public
 export type VisualKey = string;
 
 // @public
 export type VisualMode = 'mask' | 'image';
+
+// @public
+export const visualOf: (input: {
+    readonly reference: {
+        readonly address: {
+            readonly provider: string;
+            readonly type: string;
+        };
+    };
+    readonly addressKey: string;
+}) => VisualRef;
 
 // @public
 export type VisualReader = {
@@ -2211,6 +2635,9 @@ export type VisualStyle = {
 
 // @public
 export type VisualTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+
+// @public
+export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>, ghost: SceneGhost<Resource>, words: SceneWords): Scene<Resource>;
 
 // Warnings were encountered during analysis:
 //

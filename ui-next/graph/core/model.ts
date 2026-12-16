@@ -1,23 +1,40 @@
 import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryStatementRequest, GraphHistoryTypeState, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
+import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryResource, GraphHistoryStatementRequest, GraphHistoryTypeState, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v2';
-import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
+import {
+  axisChangesOf,
+  defaultVersionRow,
+  gapSpansOf,
+  ghostOf,
+  joinTail,
+  joinVersions,
+  membersOf,
+  sameNeighbourhood,
+  sceneOf,
+  versionDetailOf,
+  versionRowsOf,
+  withGhost,
+  type GraphHistoryFollower,
+  type Scene,
+  type SceneGhost,
+  type VersionDetail,
+  type VersionRowEntry,
+  type VersionRows,
+} from '@omniviewdev/runtime/api';
 import type { PageMemory } from '../../page';
 import type { ConnectionsStore } from '../../plugins/host/connections';
 import { recordsConnection, type RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { Json, Params } from '../../shell/core/tabs/types';
+import { GRAPH_KIT } from '../kit';
 import { addressKeyOf, MAX_DEPTH, paramsOf, requestOf, sameRequest, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
-import { relationshipWord, STATEMENT } from '../words';
+import { relationshipWord, SCENE_WORDS, STATEMENT, VERSION_WORDS } from '../words';
 import { changeRowsOf, compareOf, gapsIn, type ChangeRows, type CompareData, type CompareRead } from './compare';
-import { defaultSelection, detailOf, rowsOf, spansOf, type Entry, type HistoryRows, type VersionDetail } from './history';
 import { normalised } from './diagnostic';
 import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
 import { readCarriers, CARRIERS_STATEMENT, type Carrier } from './carriers';
 import { readJoins, JOINS_STATEMENT, type Join } from './joins';
 import { cancellable, createLane, type Cancellable } from './lane';
 import { invalidatesHistoryAccess, mayBeClosed, problemOf, type Problem } from './problem';
-import { entriesOf, joinTail, joinVersions, membersOf, sameNeighbourhood } from './refresh';
-import { ghostOf, sceneOf, withGhost, type Ghost, type Scene } from './scene';
 import { answerOf, failureOf, LIST_ROWS, moreRowsOf, STATEMENT_PAGE, STATEMENT_SIZES, type Sent, type StatementView } from './statement';
 import type { ZoneMode } from './time';
 import { isStrings } from './wire';
@@ -111,7 +128,7 @@ export type GraphSnapshot = {
   readonly turningOn: { readonly busy: boolean; readonly failed: boolean };
   readonly kindName: (type: string) => string;
   readonly graph: GraphView;
-  readonly scene: Scene | undefined;
+  readonly scene: Scene<GraphHistoryResource> | undefined;
   readonly axis: AxisView;
   readonly selection: Selection;
   readonly inspector: NodeInspector | EdgeInspector | undefined;
@@ -371,7 +388,7 @@ const heldChanges = (entries: readonly AxisChange[], rest: Pick<ChangesHeld, 'cu
 };
 
 /** The changes of the axis, from the whole range that was read. */
-const wholeChanges = ({ pages, cut }: ChangesRead, range: string, read: string, retried: number, members: string): ChangesHeld => heldChanges(entriesOf(pages), { cut, scanCut: pages.some((page) => page.truncation.causes.includes('scan')), range, read, settled: cut ? '' : (pages[0]?.settled ?? ''), retried, members });
+const wholeChanges = ({ pages, cut }: ChangesRead, range: string, read: string, retried: number, members: string): ChangesHeld => heldChanges(axisChangesOf(pages), { cut, scanCut: pages.some((page) => page.truncation.causes.includes('scan')), range, read, settled: cut ? '' : (pages[0]?.settled ?? ''), retried, members });
 
 /** What the axis holds of what was observed: the state of the read, the bands, whether the units in view were cut, and what it is a read of (`base`). */
 type CoverageHeld = { readonly state: AxisView['coverage']; readonly bands: AxisView['bands']; readonly unitsCut: boolean; readonly base: string };
@@ -466,7 +483,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let updatingWait: (() => void) | undefined;
   let updatingHold: (() => void) | undefined;
   /** The resource that was selected and that what was read last no longer holds: it stays where it was, as a resource that is gone, until the person selects another. */
-  let ghost: Ghost | undefined;
+  let ghost: SceneGhost<GraphHistoryResource> | undefined;
   /** The statement in the editor: the page's own while the person types, and the tab's memory holds it when typing rests. */
   let statementText = remembered.statement;
   /** What the last run sent, what came of it, and how many runs there were: the key of the one in flight. */
@@ -677,10 +694,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   // ---- Snapshots ----
   let cached: GraphSnapshot | undefined;
-  let scene: { readonly read: unknown; readonly marks: unknown; readonly ghost: Ghost | undefined; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly value: Scene } | undefined;
+  let scene: { readonly read: unknown; readonly marks: unknown; readonly ghost: SceneGhost<GraphHistoryResource> | undefined; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly value: Scene<GraphHistoryResource> } | undefined;
 
   /** The scene of what was read, with the resource that was selected and is no longer read drawn where it was, as one that is gone, until another is selected. */
-  const sceneNow = (): Scene | undefined => {
+  const sceneNow = (): Scene<GraphHistoryResource> | undefined => {
     if (graph.kind !== 'ready') {
       return undefined;
     }
@@ -692,8 +709,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return scene.value;
     }
 
-    const drawn = sceneOf(read, { hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName: namesOf(kindNames), marks });
-    const value = kept === undefined ? drawn : withGhost(drawn, kept);
+    const drawn = sceneOf(read, { hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName: namesOf(kindNames), words: SCENE_WORDS, marks });
+    const value = kept === undefined ? drawn : withGhost(drawn, kept, SCENE_WORDS);
     scene = { read, marks, ghost: kept, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, value };
     return value;
   };
@@ -706,24 +723,24 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     return { types, type: chosen, text: finderText, results: finderResults };
   };
 
-  let listCache: { readonly versions: readonly GraphHistoryVersion[]; readonly complete: boolean; readonly gaps: GapsView; readonly start: string; readonly value: HistoryRows } | undefined;
-  let detailCache: { readonly entry: Entry; readonly details: GraphHistoryDetails | undefined; readonly value: VersionDetail } | undefined;
+  let listCache: { readonly versions: readonly GraphHistoryVersion[]; readonly complete: boolean; readonly gaps: GapsView; readonly start: string; readonly value: VersionRows } | undefined;
+  let detailCache: { readonly entry: VersionRowEntry; readonly details: GraphHistoryDetails | undefined; readonly value: VersionDetail } | undefined;
 
   /** The rows of the list of versions: made again only when the versions, the gaps or the start of the history are not what they were made of. */
-  const rowsNow = (access: Access): HistoryRows | undefined => {
+  const rowsNow = (access: Access): VersionRows | undefined => {
     if (versions.kind !== 'ready' || access.kind !== 'ready') {
       return undefined;
     }
 
     const complete = versions.more.kind === 'end';
     if (listCache?.versions !== versions.versions || listCache.complete !== complete || listCache.gaps !== gaps || listCache.start !== access.historyStart) {
-      listCache = { versions: versions.versions, complete, gaps, start: access.historyStart, value: rowsOf({ versions: versions.versions, complete, gaps: gaps.kind === 'ready' ? gaps.spans : undefined, historyStart: access.historyStart }) };
+      listCache = { versions: versions.versions, complete, gaps, start: access.historyStart, value: versionRowsOf({ versions: versions.versions, complete, gaps: gaps.kind === 'ready' ? gaps.spans : undefined, historyStart: access.historyStart, words: VERSION_WORDS, kit: GRAPH_KIT }) };
     }
 
     return listCache.value;
   };
 
-  const selectedEntryOf = (list: HistoryRows | undefined): Entry | undefined => {
+  const selectedEntryOf = (list: VersionRows | undefined): VersionRowEntry | undefined => {
     if (list === undefined || historySelected === null || versions.kind !== 'ready') {
       return undefined;
     }
@@ -733,7 +750,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return chosen;
     }
 
-    const id = defaultSelection(list, versions.versions, request.at);
+    const id = defaultVersionRow(list, versions.versions, request.at, GRAPH_KIT);
     return id === undefined ? undefined : list.entries.get(id);
   };
 
@@ -745,7 +762,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     let selected: VersionDetail | undefined;
     if (entry !== undefined) {
       if (detailCache?.entry !== entry || detailCache.details !== kind) {
-        detailCache = { entry, details: kind, value: detailOf(entry, kind) };
+        detailCache = { entry, details: kind, value: versionDetailOf(entry, kind, VERSION_WORDS, GRAPH_KIT) };
       }
 
       selected = detailCache.value;
@@ -987,7 +1004,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /** The resource that is selected and that the read just answered no longer holds stays where it was, as one that is gone, until another is selected. `before` is what was drawn before the answer. */
-  const keepSelected = (before: Scene | undefined): void => {
+  const keepSelected = (before: Scene<GraphHistoryResource> | undefined): void => {
     ghost = undefined;
     if (before === undefined || selection?.kind !== 'node') {
       return;
@@ -1440,7 +1457,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       changesLane.start(JSON.stringify([readId, turn.times]), { request: tail ? { ...asked, from: held.settled, to: '' } : asked, pages: tail ? 1 : CHANGES_PAGES }, (outcome) => {
         // A read again that fails leaves what is held: the next signal asks again.
         if (outcome.ok) {
-          const joined = tail ? joinTail(held.entries, held.settled, outcome.answer.pages, outcome.answer.cut) : undefined;
+          const joined = tail ? joinTail(held.entries, held.settled, outcome.answer.pages, outcome.answer.cut, GRAPH_KIT) : undefined;
           if (!tail) {
             changes = wholeChanges(outcome.answer, rangeId, readId, held.retried, members);
           } else if (joined === undefined) {
@@ -1722,7 +1739,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           if (outcome.ok && versions.kind === 'ready') {
             const whole = historyCursor === '';
             const page = outcome.answer;
-            const joined = joinVersions(versions.versions, page.versions, whole);
+            const joined = joinVersions(versions.versions, page.versions, whole, GRAPH_KIT);
             const more: VersionsMore = whole ? (page.next === '' ? { kind: 'end' } : { kind: 'available' }) : versions.more;
             const scanCut = versions.scanCut || page.truncation.causes.includes('scan');
             if (whole) {
@@ -1766,7 +1783,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           return;
         }
 
-        gaps = outcome.ok ? { kind: 'ready', spans: spansOf(outcome.answer), cut: outcome.answer.truncation.truncated } : shownGaps ? gaps : { kind: 'failed' };
+        gaps = outcome.ok ? { kind: 'ready', spans: gapSpansOf(outcome.answer), cut: outcome.answer.truncation.truncated } : shownGaps ? gaps : { kind: 'failed' };
         emit();
       });
     }

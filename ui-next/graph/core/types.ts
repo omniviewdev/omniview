@@ -25,10 +25,10 @@ import type {
   GraphHistoryVersions,
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
+import type { RecordedWhen, VersionDetail, VersionRows } from '@omniviewdev/runtime/api';
 import type { Carrier } from './carriers';
 import type { ChangeRows, CompareData } from './compare';
-import type { HistoryRows, VersionDetail } from './history';
-import type { Details, Gone, When } from './inspector';
+import type { Details, Gone } from './inspector';
 import type { Join } from './joins';
 import type { Cancellable } from './lane';
 import type { Problem } from './problem';
@@ -60,7 +60,7 @@ export type HistoryPort = {
  * A resource a find matched: its address, the host's key for it (what the window's visual store is keyed by) and how it stands now compared with the time that was read: `live` when it still exists. `removed`: it did not exist at the time that
  * was read and had existed before (a find that asked for the removed resources): when its last state ended, as far as the history knows (`after`: the start of the gap it ended in, when the host noticed it only after a gap).
  */
-export type Found = { readonly address: ResourceAddress; readonly addressKey: string; readonly state: GraphHistoryNodeState; readonly removed: When | undefined };
+export type Found = { readonly address: ResourceAddress; readonly addressKey: string; readonly state: GraphHistoryNodeState; readonly removed: RecordedWhen | undefined };
 
 /** What the page asks of a connection's plugin besides the history: the names of its kinds, from its catalog, by the type token the history names them with, and the provider that serves them (what the address of a resource names). */
 export type Kinds = { readonly provider: string; readonly names: ReadonlyMap<string, string> };
@@ -245,7 +245,7 @@ export type HistoryView = {
   readonly versions: VersionsView;
   readonly gaps: GapsView;
   /** The rows, once the versions are read. */
-  readonly list: HistoryRows | undefined;
+  readonly list: VersionRows | undefined;
   /** The row the details are of: the person's choice while it is in the list, else the version current at the instant the page shows, else the newest row. */
   readonly selectedId: string | undefined;
   readonly selected: VersionDetail | undefined;
