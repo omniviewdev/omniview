@@ -735,3 +735,15 @@ A tool of a host family has one id form, `omniview/<area>.<verb>.v<major>` (`ide
 - **Tool ids.** The tools controller checks the whole plugin catalog at load (`admitTools` / `sdktools.ValidateCatalog`). One invalid tool id, such as `Find`, `find-it` or `@host/delete`, fails admission for all the plugin's tools. None reaches the relay. Only a host-written id can produce an `invalid-name` row in settings. A host descriptor must fit the document limit with its original id. When two host ids write the same MCP name (two majors or an underscore in two places), both are `conflict` and neither runs.
 - **Resource actions.** The registry rejects a provider that advertises any id accepted by `ident.ParseHostActionID` or starting with `@host/`, including `@host/delete`. These ids cannot select a provider action, individually or in bulk.
 - **For the host.** `backend/pkg/access` imports `plugin-sdk/pkg/ident` (its import test lists it). The `HostTools` doc says how a family's tools are named.
+## G4 PR 7: the hub reads paths, explanations and diffs, and finds by labels, a key and a name (additive)
+
+Nothing is removed. A window reads what it read, and what it reads that is new is optional.
+
+- **Reads.** `Hub.Path`, `Hub.Explain` and `Hub.Diff`, with `OperationPath`, `OperationExplain` and `OperationDiff`, `GraphQueryService.Path`, `.Explain` and `.Diff` (audit rows: allow) and `GraphQueryClient.Path`, `.Explain` and `.Diff` in the runtime
+  (hand-written types `GraphHistoryPath*`, `GraphHistoryExplain*` and `GraphHistoryDiffRequest`; a changeset). `graphquery.Reader` gains `Path` and `Diff`, which every `graphhistory.Reader` has. A path and an explanation read two resources of one
+  connection and follow no link that keys make; `Links: false` is what the seam is asked until G5b.
+- **Find.** `FindRequest.Name`, `.Labels` (at most `MaxFindLabels`) and `.Key` (`FindKey`). `FindRequest.Type` is optional when one of them is named: the find then reads every type and every environment the caller may read, in one read of the history.
+  The runtime's `GraphHistoryFindRequest.type` is optional and the type gains `name`, `labels` and `key`.
+- **Depth.** `NodeChange.depth` and `EdgeChange.depth`, in the answer of every read that holds them: changes, diffs and the delta of a watch (`testdata/watchDelta.json` holds `"depth": 0` in each entry, a feed having no root). The runtime's
+  `GraphHistoryNodeChange`, `GraphHistoryEdgeChange` and `GraphWatchEdgeChange` gain an optional `depth`.
+- **Limits.** `MaxFindLabels`, `MaxPathHops` and `DefaultExplainHops`, in `limits.go`.

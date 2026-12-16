@@ -33,7 +33,8 @@
           }
         },
         "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"nodes\",[],\"node-1\"]"
-      }
+      },
+      "depth": 1
     },
     {
       "kind": "added",
@@ -59,7 +60,8 @@
           }
         },
         "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"replicasets\",[[\"namespace\",\"default\"]],\"rs-1\"]"
-      }
+      },
+      "depth": -1
     },
     {
       "kind": "added",
@@ -86,7 +88,8 @@
           "incarnation": "uid-web-0"
         },
         "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
-      }
+      },
+      "depth": 0
     },
     {
       "kind": "modified",
@@ -113,7 +116,8 @@
           "incarnation": "uid-web-0"
         },
         "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
-      }
+      },
+      "depth": 0
     },
     {
       "kind": "modified",
@@ -140,7 +144,8 @@
           "incarnation": "uid-web-0"
         },
         "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
-      }
+      },
+      "depth": 0
     },
     {
       "kind": "modified",
@@ -167,7 +172,8 @@
           "incarnation": "uid-web-0"
         },
         "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
-      }
+      },
+      "depth": 0
     }
   ],
   "edges": [
@@ -220,7 +226,8 @@
       "type": "owns",
       "label": "",
       "sense": "inverse",
-      "origin": "stored"
+      "origin": "stored",
+      "depth": 0
     },
     {
       "kind": "added",
@@ -266,7 +273,8 @@
       "type": "runs_on",
       "label": "",
       "sense": "forward",
-      "origin": "stored"
+      "origin": "stored",
+      "depth": 0
     }
   ]
 }

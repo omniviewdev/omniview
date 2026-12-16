@@ -7,12 +7,17 @@ import type {
   GraphHistoryChangesRequest,
   GraphHistoryCoverageRequest,
   GraphHistoryCoverageResult,
+  GraphHistoryDiffRequest,
+  GraphHistoryExplainRequest,
+  GraphHistoryExplanation,
   GraphHistoryFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
   GraphHistoryMatches,
   GraphHistoryNeighbourhood,
   GraphHistoryNeighbourhoodRequest,
+  GraphHistoryPath,
+  GraphHistoryPathRequest,
   GraphHistoryRequest,
   GraphHistoryStatementRequest,
   GraphHistoryStatementResult,
@@ -46,9 +51,24 @@ export function actionRuns(request: GraphHistoryRequest): CancellablePromise<Gra
 export function Neighbourhood(request: GraphHistoryNeighbourhoodRequest): CancellablePromise<GraphHistoryNeighbourhood> {
   return Call.ByName(`${service}.Neighbourhood`, request);
 }
-/** The resources of one type whose names begin with a prefix, as of an instant, a page at a time. Cancel the call to stop the read. */
+/**
+ * The resources of one type whose names begin with a prefix, or that carry labels, hold a key or have a name, as of an instant, a page at a time. A request that names labels, a key or a name needs no type and reads every type the caller may read.
+ * Cancel the call to stop the read.
+ */
 export function Find(request: GraphHistoryFindRequest): CancellablePromise<GraphHistoryMatches> {
   return Call.ByName(`${service}.Find`, request);
+}
+/** The shortest chain of relationships between two resources of one connection, as of an instant. */
+export function Path(request: GraphHistoryPathRequest): CancellablePromise<GraphHistoryPath> {
+  return Call.ByName(`${service}.Path`, request);
+}
+/** Whether two resources of one connection are related, how, and why not when they are not. */
+export function Explain(request: GraphHistoryExplainRequest): CancellablePromise<GraphHistoryExplanation> {
+  return Call.ByName(`${service}.Explain`, request);
+}
+/** What differs between the state of one resource and its neighbours at one instant and their state at a later one: the net of the changes between them. */
+export function Diff(request: GraphHistoryDiffRequest): CancellablePromise<GraphHistoryChanges> {
+  return Call.ByName(`${service}.Diff`, request);
 }
 /** What changed in a window, for a connection. */
 export function Changes(request: GraphHistoryChangesRequest): CancellablePromise<GraphHistoryChanges> {

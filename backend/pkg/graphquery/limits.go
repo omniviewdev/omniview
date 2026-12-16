@@ -24,6 +24,10 @@ const (
 	MaxChangeEntries = graphhistory.MaxChangeEntries
 	// MaxFindResults is the most resources one page of a find holds.
 	MaxFindResults = graphhistory.MaxFindResults
+	// MaxFindLabels is the most labels a find may name.
+	MaxFindLabels = graphhistory.MaxFindLabels
+	// MaxPathHops is the most relationships a path crosses.
+	MaxPathHops = graphhistory.MaxPathHops
 	// MaxActionRuns is the most action runs one page holds.
 	MaxActionRuns = graphhistory.MaxActionRuns
 	// MaxStatementRows is the most rows a statement returns.
@@ -52,6 +56,12 @@ const (
 const (
 	bitsPerByte      = 8
 	bitsPerCharacter = 6
+)
+
+// The limit of the explanation of how two resources are related, which the seam does not bound.
+const (
+	// DefaultExplainHops is how many relationships an explanation looks across when its request names no number of hops: whether the two are related directly.
+	DefaultExplainHops = 1
 )
 
 // The limits of the answer to a statement, which the seam states in words and does not bound in bytes. The hub holds an answer to them before it reads any of it.

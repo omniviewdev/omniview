@@ -20,10 +20,16 @@ import (
 //
 // A find of a type that the connections it reaches hold in several environments reads them in the order the history lists them, one environment after another, and a page
 // goes on in the next environment when the one before it ends: its cursor says which. Two connections to one cluster are one environment, and one read.
+//
+// A find that names labels, a key or a name matches every filter it names, and needs no type: it reads every type and every environment that the caller may read, or the one type it
+// names, in one read of the history, in order of environment, type, scope and name (see [Hub.findBy]).
 func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request FindRequest, opts ...Option) (Matches, error) {
 	unit, err := validateFind(request)
 	if err != nil {
 		return Matches{}, err
+	}
+	if request.filtered() {
+		return h.findBy(ctx, principal, request, unit, opts)
 	}
 	c, tag, cursor, err := h.openPageAt(ctx, OperationFind, principal, request.Target, request.Cursor, func(f *fields) *fields {
 		return f.target(&request.Target).scope(request.Scope).text(request.Type, request.Prefix, string(request.At)).flag(request.IncludeRemoved)
@@ -31,9 +37,7 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	if err != nil {
 		return Matches{}, err
 	}
-	environments := environmentsWhere(c.reach.Allow(), func(population graphhistory.Population) bool {
-		return population.Type == unit.Type && (unit.Scope == "" || unit.Within(population.Environment, c.reach.Allow()))
-	})
+	environments := c.environmentsOf(unit)
 	if len(environments) == 0 {
 		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
 	}
@@ -114,24 +118,35 @@ func validateFind(request FindRequest) (graphhistory.Unit, error) {
 	if err := ValidateTarget(request.Target, TargetConnection); err != nil {
 		return graphhistory.Unit{}, err
 	}
-	units, err := unitsOf([]Unit{{Type: request.Type, Scope: request.Scope}})
-	if err != nil {
-		return graphhistory.Unit{}, err
+	filtered := request.filtered()
+	var unit graphhistory.Unit
+	if request.Type != "" || !filtered {
+		units, err := unitsOf([]Unit{{Type: request.Type, Scope: request.Scope}})
+		if err != nil {
+			return graphhistory.Unit{}, err
+		}
+		unit = units[0]
+	}
+	if filtered {
+		if err := validateFindBy(&request); err != nil {
+			return graphhistory.Unit{}, err
+		}
 	}
 	if !ValidText(request.Prefix) {
 		return graphhistory.Unit{}, Invalid("A prefix is valid text of at most 512 bytes.")
 	}
-	if err = validateInstant(request.At); err != nil {
+	if err := validateInstant(request.At); err != nil {
 		return graphhistory.Unit{}, err
 	}
-	_, sealed, written := tagOfCursor(request.Cursor, true)
+	// The cursor of a find that reads the environments one after another names the one it goes on in; the cursor of a find that names a filter does not.
+	_, sealed, written := tagOfCursor(request.Cursor, !filtered)
 	if !written {
 		return graphhistory.Unit{}, refusedCursor()
 	}
-	if err = validatePage(request.Limit, MaxFindResults, sealed); err != nil {
+	if err := validatePage(request.Limit, MaxFindResults, sealed); err != nil {
 		return graphhistory.Unit{}, err
 	}
-	return units[0], nil
+	return unit, nil
 }
 
 // checkFound refuses an answer to a find that holds what was not asked about: a resource of another environment or type, outside the scope that was named, or
@@ -140,7 +155,8 @@ func checkFound(matches []graphhistory.Match, asked *graphhistory.FindQuery) err
 	for i := range matches {
 		match := &matches[i]
 		ref := match.Ref
-		if ref.Environment != asked.Environment || ref.Type != asked.Type || (asked.Scope != "" && ref.Scope != asked.Scope) || !strings.HasPrefix(ref.Name, asked.Prefix) {
+		if (asked.Environment != "" && ref.Environment != asked.Environment) || (asked.Type != "" && ref.Type != asked.Type) || (asked.Scope != "" && ref.Scope != asked.Scope) ||
+			(asked.Name != "" && ref.Name != asked.Name) || !strings.HasPrefix(ref.Name, asked.Prefix) {
 			return resourcev2.NewError("INTERNAL", "Graph history returned a resource that was not asked about.")
 		}
 		if !removalFits(match, asked) {

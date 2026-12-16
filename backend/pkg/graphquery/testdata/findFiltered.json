@@ -1,0 +1,94 @@
+{
+  "next": "",
+  "coverage": {
+    "partial": false,
+    "unobserved": [],
+    "unobservedTotal": 0,
+    "historyStart": "1700000000000001",
+    "beforeHistoryStart": false,
+    "skipped": []
+  },
+  "truncation": {
+    "truncated": false,
+    "causes": []
+  },
+  "settled": "1700000004000011",
+  "matches": [
+    {
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "nodes",
+            "scope": [],
+            "id": "node-1"
+          }
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"nodes\",[],\"node-1\"]"
+      },
+      "state": "live",
+      "removed": false,
+      "removedAt": "",
+      "removedGap": ""
+    },
+    {
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "pods",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "web-1"
+          }
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-1\"]"
+      },
+      "state": "live",
+      "removed": false,
+      "removedAt": "",
+      "removedGap": ""
+    },
+    {
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "replicasets",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "rs-1"
+          }
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"replicasets\",[[\"namespace\",\"default\"]],\"rs-1\"]"
+      },
+      "state": "live",
+      "removed": false,
+      "removedAt": "",
+      "removedGap": ""
+    }
+  ]
+}

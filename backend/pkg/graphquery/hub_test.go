@@ -50,7 +50,23 @@ func callsAs(ctx context.Context, f *fixture, p invocation.Principal) map[string
 			_, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Type: "pods"})
 			return err
 		},
-		"changes":  func() error { _, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0")}); return err },
+		"changes": func() error { _, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0")}); return err },
+		"path": func() error {
+			_, err := f.hub.Path(ctx, p, PathRequest{From: f.pod("web-0"), To: f.pod("web-1"), Direction: PathAny})
+			return err
+		},
+		"explain": func() error {
+			_, err := f.hub.Explain(ctx, p, ExplainRequest{From: f.pod("web-0"), To: f.pod("web-1")})
+			return err
+		},
+		"diff": func() error {
+			_, err := f.hub.Diff(ctx, p, DiffRequest{Target: f.pod("web-0"), From: Instant(f.began)})
+			return err
+		},
+		"findFiltered": func() error {
+			_, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}})
+			return err
+		},
 		"coverage": func() error { _, err := f.hub.Coverage(ctx, p, CoverageRequest{Target: f.connection()}); return err },
 		"statement": func() error {
 			_, err := f.hub.Statement(ctx, p, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods) RETURN p.name"})

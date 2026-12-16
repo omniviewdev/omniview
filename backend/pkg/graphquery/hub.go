@@ -19,8 +19,10 @@ type Reader interface {
 	PopulationActionRuns(ctx context.Context, query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error)
 	PopulationChanges(ctx context.Context, query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error)
 	Neighbourhood(ctx context.Context, query graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
+	Path(ctx context.Context, query graphhistory.PathQuery) (graphhistory.PathResult, error)
 	Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error)
 	Changes(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
+	Diff(ctx context.Context, query graphhistory.DiffQuery) (graphhistory.DiffResult, error)
 	Coverage(ctx context.Context, query graphhistory.CoverageQuery) (graphhistory.CoverageResult, error)
 	Statement(ctx context.Context, query graphhistory.StatementQuery) (graphhistory.StatementResult, error)
 	Catalog(ctx context.Context, query graphhistory.CatalogQuery) (graphhistory.CatalogResult, error)
@@ -521,10 +523,10 @@ func (c *call) resourceOf(ctx context.Context, ref graphhistory.Ref, incarnation
 	return known, nil
 }
 
-// namesTwice says whether the answer of the read may name a resource more than once: the changes of a window name it for each change and each edge that reaches it, and so does the
-// delta of a watch. The nodes of a neighbourhood and the matches of a find are each a resource once.
+// namesTwice says whether the answer of the read may name a resource more than once: the changes of a window and the differences between two instants name it for each change and each
+// edge that reaches it, and so does the delta of a watch. The nodes of a neighbourhood or of a path and the matches of a find are each a resource once.
 func (c *call) namesTwice() bool {
-	return c.operation == OperationChanges || c.operation == OperationWatch
+	return c.operation == OperationChanges || c.operation == OperationDiff || c.operation == OperationWatch
 }
 
 // nameOf names a resource the history returned, and admits it.

@@ -381,8 +381,8 @@ export type GraphHistoryLeftOut = { readonly plugin: string; readonly connection
 export type GraphHistoryFindRequest = {
   /** The connection. A resource is not allowed. */
   readonly target: GraphHistoryTarget;
-  /** The resource type token. Required. */
-  readonly type: string;
+  /** The resource type token. Required unless the request names `labels`, a `key` or a `name`: then it narrows the read to one type, and without it the read is of every type the caller may read. */
+  readonly type?: string;
   /** The identity dimensions of the resources, as their addresses have them. Empty means every scope of the type that the caller may read. */
   readonly scope?: readonly ScopeEntry[];
   /** What a name begins with, byte for byte: no wildcard and no folding of case. Empty lists the type. At most 512 bytes. */
@@ -399,6 +399,103 @@ export type GraphHistoryFindRequest = {
    * it is empty, and never take an empty page for the end of the list.
    */
   readonly includeRemoved?: boolean;
+  /** Matches the resources that have exactly this name, the identifier of the resource inside its type and scope, and no other. At most 512 bytes. */
+  readonly name?: string;
+  /**
+   * Matches the resources that carry every one of these labels with the value given, at most 16 of them, among the labels whose values the history holds: a label that the host withholds is not found by its value. A request that names labels, a key or a
+   * name matches every filter it names, in every type and every environment the caller may read, in one read, in order of type, scope and name.
+   */
+  readonly labels?: Readonly<Record<string, string>>;
+  /** Matches the resources that hold this key, or, with a relationship, that refer to its value under that relationship. Only its form is checked. */
+  readonly key?: GraphHistoryFindKey;
+};
+
+/** A key a find looks for: the kind of the value, the value as its kind writes it and, for a resource that refers to the value and does not hold it, the relationship of the reference (at most 512 bytes of kind and relationship together, with no slash in the relationship). */
+export type GraphHistoryFindKey = { readonly kind: string; readonly value: string; readonly relationship?: string };
+
+/** Which way a path may cross the relationships it follows: `down` crosses each in the sense it reads in (a path from an owner reaches what it owns, and one from what is owned does not reach its owner), and `any` crosses either way. */
+export type GraphHistoryPathDirection = 'down' | 'any';
+
+/**
+ * The shortest chain of relationships between two resources, as of an instant: the fewest relationships that lead from one to the other, which the resources declared (no link that keys make). The two resources are read through one
+ * connection: they name the same plugin and the same connection.
+ */
+export type GraphHistoryPathRequest = {
+  /** The two resources: each names its plugin, its connection and the resource. */
+  readonly from: GraphHistoryTarget;
+  readonly to: GraphHistoryTarget;
+  /** Required. */
+  readonly direction: GraphHistoryPathDirection;
+  /** Empty means now. */
+  readonly at?: GraphHistoryInstant;
+  /** At most 6: the host's bound, which applies when it is zero. */
+  readonly hops?: number;
+  /** At most 64 relationships. Empty means all. */
+  readonly relationships?: readonly string[];
+};
+
+/**
+ * The shortest chain of relationships between two resources, or the news that the search found none. `found` is false when no chain of at most the hops that were asked for exists: it is not shown not to exist unless `truncation` is empty. A path from a resource to itself holds that resource alone. `nodes[i]` and
+ * `nodes[i + 1]` are joined by `edges[i]`, which reads from its `source` to its `target` in the sense of its relationship, whichever way the path crossed it. The `depth` of a node is the number of edges crossed to reach it.
+ */
+export type GraphHistoryPath = {
+  readonly found: boolean;
+  readonly nodes: readonly GraphHistoryNode[];
+  readonly edges: readonly GraphHistoryEdge[];
+  readonly coverage: GraphHistoryCoverage;
+  readonly truncation: GraphHistoryTruncation;
+  /** The instant this answer is complete up to, when the history can say. See `GraphHistoryNeighbourhood.settled`. */
+  readonly settled?: GraphHistoryInstant;
+};
+
+/** Whether two resources are related, and how: the chain of relationships that joins them, and the origin, the relationship, the sense and the interval of each. */
+export type GraphHistoryExplainRequest = {
+  /** The two resources: each names its plugin, its connection and the resource. They are read through one connection. Neither is the one a relationship reads from: a chain is crossed either way. */
+  readonly from: GraphHistoryTarget;
+  readonly to: GraphHistoryTarget;
+  /** Empty means now. */
+  readonly at?: GraphHistoryInstant;
+  /** How many relationships the chain may cross, at most 6. One when it is zero: whether the two are related directly. */
+  readonly hops?: number;
+};
+
+/**
+ * Why two resources are not shown to be related. `outOfReach`: one of the two is not read by the caller or nothing of it was ever recorded, which the answer never tells apart: word it as a resource that was not recorded. `notRecorded`: the history cannot say,
+ * because a population that the answer rests on was not observed at the instant, the instant lies before the history of one, or the connection is not reading the type of one just now. `unrelated`: both were recorded and observed, and no chain of
+ * the relationships that resources declared joins them within the hops that were asked for; the truncation says when a longer chain may exist.
+ */
+export type GraphHistoryExplainReason = 'outOfReach' | 'notRecorded' | 'unrelated';
+
+/** Whether two resources are related. When they are, `nodes` and `edges` are the chain, as a path holds it; when they are not, `reason` says why and both lists are empty. */
+export type GraphHistoryExplanation = {
+  readonly related: boolean;
+  /** Left out when the two are related. */
+  readonly reason?: GraphHistoryExplainReason;
+  readonly nodes: readonly GraphHistoryNode[];
+  readonly edges: readonly GraphHistoryEdge[];
+  readonly coverage: GraphHistoryCoverage;
+  readonly truncation: GraphHistoryTruncation;
+  /** The instant this answer is complete up to, when the history can say. Left out when the answer is `outOfReach`. */
+  readonly settled?: GraphHistoryInstant;
+};
+
+/**
+ * What differs between the state of one resource and its neighbours at one instant and their state at a later one: the net of the changes between them, as the entries of `GraphHistoryChanges` (it has no page after it, and `next` is empty). A resource is `added`
+ * when it exists at the later instant and did not at the earlier, `removed` when it existed at the earlier and does not at the later, and `modified` when it exists at both and differs; a relationship is added or removed by the same measure. What began and ended in
+ * between is in no entry, and nor is what changed and changed back. The neighbours are those of the resource at either instant.
+ */
+export type GraphHistoryDiffRequest = {
+  /** The connection and the resource. The resource is required. */
+  readonly target: GraphHistoryTarget;
+  /** How far to follow the edges around the resource, as a neighbourhood follows them. At most 5 each; zero and zero is the resource alone. */
+  readonly up?: number;
+  readonly down?: number;
+  /** At most 64 relationships. Empty means all. */
+  readonly relationships?: readonly string[];
+  /** The earlier instant. Required, and before `to`. */
+  readonly from: GraphHistoryInstant;
+  /** The later instant. Empty means now. */
+  readonly to?: GraphHistoryInstant;
 };
 
 /**
@@ -674,6 +771,11 @@ export type GraphHistoryNodeChange = {
    */
   readonly atGap: GraphHistoryInstant;
   readonly resource: GraphHistoryResource;
+  /**
+   * How far the resource is from the resource the read is about, as `GraphHistoryNode.depth` says it of a node: negative for a resource that `up` reaches, positive for one that `down` reaches, zero for the resource itself, and for every change of a feed (a watch's
+   * delta), which has no root. A resource that the two walks of a window both reach is at the nearer of its two distances. The host always sets it: it is optional here because the type predates it.
+   */
+  readonly depth?: number;
 };
 
 export type GraphHistoryEdgeChange = {
@@ -691,6 +793,8 @@ export type GraphHistoryEdgeChange = {
   readonly origin?: GraphHistoryOrigin;
   /** What joined the two ends of a link that keys made, and never a value that a window may not be told. Set only for the `keys` origin. */
   readonly via?: GraphHistoryVia;
+  /** The distance of the nearer of the two ends, as `GraphHistoryNodeChange.depth` says it of a resource, with the sign of that end. The host always sets it: it is optional here because the type predates it. */
+  readonly depth?: number;
 };
 
 /** A page of changes in order of time. `next` is the cursor of the next page, empty on the last. */
@@ -798,6 +902,8 @@ export type GraphWatchEdgeChange = {
   readonly origin: GraphHistoryOrigin;
   /** Set only on an edge that keys made. */
   readonly via?: GraphHistoryVia;
+  /** Zero: a feed has no root. See `GraphHistoryNodeChange.depth`. The host always sets it: it is optional here because the type predates it. */
+  readonly depth?: number;
 };
 
 /** A resource of a watch that an action run touched: `target`, the resource the run was meant for, or `affected`, evidence that the run changed it. */

@@ -397,7 +397,7 @@ func (c *call) nodeChangesOf(ctx context.Context, in []graphhistory.NodeChange) 
 		if err != nil {
 			return nil, err
 		}
-		nodes = append(nodes, NodeChange{Kind: ChangeKind(change.Kind), At: Instant(change.At), AtGap: Instant(change.AtGap), Resource: resource})
+		nodes = append(nodes, NodeChange{Kind: ChangeKind(change.Kind), At: Instant(change.At), AtGap: Instant(change.AtGap), Resource: resource, Depth: change.Depth})
 	}
 	return nodes, nil
 }
@@ -443,6 +443,6 @@ func (c *call) edgeChangeOf(ctx context.Context, change *graphhistory.LinkChange
 	source, end := edgeEnds(sense, held, target)
 	return EdgeChange{
 		Kind: ChangeKind(change.Kind), At: Instant(change.At), AtGap: Instant(change.AtGap), Source: source, Target: end,
-		Type: change.Link.Relationship, Label: change.Link.Label, Sense: sense, Origin: origin, Via: via,
+		Type: change.Link.Relationship, Label: change.Link.Label, Sense: sense, Origin: origin, Via: via, Depth: change.Depth,
 	}, nil
 }

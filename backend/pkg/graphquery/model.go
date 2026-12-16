@@ -451,12 +451,13 @@ type Neighbourhood struct {
 	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
 }
 
-// FindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now.
+// FindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now. A request that names labels, a key or a name asks for the
+// resources that match every filter it names, in every type and every environment that the caller may read, or in the one type it names.
 type FindRequest struct {
 	// Target names the connection. A connection is required, and a resource is not allowed.
 	Target Target `json:"target"`
-	// Type is the resource type token of the plugin's catalog. It is required.
-	Type string `json:"type"`
+	// Type is the resource type token of the plugin's catalog. It is required unless the request names labels, a key or a name.
+	Type string `json:"type,omitempty"`
 	// Scope is the identity dimensions of the resources, as their addresses have them. Empty means every scope of the type that the caller may read.
 	Scope []resourcev2.ScopeEntry `json:"scope"`
 	// Prefix is what the name of a resource begins with, byte for byte: no wildcard and no folding of case. Empty lists the type.
@@ -470,6 +471,21 @@ type FindRequest struct {
 	// IncludeRemoved asks for the resources that were removed before the instant as well, each as its last state. A page may then be short, or empty, and have a
 	// cursor: follow the cursor until it is empty, and never take an empty page for the end of the list.
 	IncludeRemoved bool `json:"includeRemoved"`
+	// Name matches the resources that have exactly this name, the identifier of the resource inside its type and scope, and no other. Empty names none.
+	Name string `json:"name,omitempty"`
+	// Labels matches the resources that carry every one of these labels with the value given, at most MaxFindLabels of them, among the labels whose values the history holds: a
+	// label that the host withholds is not found by its value. Empty names none.
+	Labels map[string]string `json:"labels,omitempty"`
+	// Key matches the resources that hold this key, or that refer to its value under its relationship. Only its form is checked: the host holds no catalog of the kinds yet.
+	Key *FindKey `json:"key,omitempty"`
+}
+
+// FindKey is a key a find looks for: the kind of the value, the value as its kind writes it, and the relationship of a reference. Without a relationship it matches the resources
+// that hold the value, and with one it matches the resources that refer to it under that relationship.
+type FindKey struct {
+	Kind         string `json:"kind"`
+	Value        string `json:"value"`
+	Relationship string `json:"relationship,omitempty"`
 }
 
 // Match is one resource of a find.
@@ -532,6 +548,9 @@ type NodeChange struct {
 	// listing after a period in which the population was not observed, and it happened after AtGap and no later than At.
 	AtGap    Instant  `json:"atGap"`
 	Resource Resource `json:"resource"`
+	// Depth is how far the resource is from the root of the read, as Node.Depth says it of a node: zero for the root, negative for a resource that Up reaches and positive for one that
+	// Down reaches. A resource that the two walks of a window both reach is at the nearer of its two distances. It is zero in the changes of a feed, which has no root.
+	Depth int `json:"depth"`
 }
 
 // EdgeChange is a change of one relationship. Like Edge, it reads from Source to Target in the sense Type has.
@@ -547,6 +566,9 @@ type EdgeChange struct {
 	Sense  Sense    `json:"sense"`
 	Origin Origin   `json:"origin"`
 	Via    *Via     `json:"via,omitempty"`
+	// Depth is the distance of the nearer of the two ends of the edge, as NodeChange.Depth says it of a resource, with the sign of that end: where the read first meets the edge. It is
+	// zero in the changes of a feed.
+	Depth int `json:"depth"`
 }
 
 // Changes is a page of changes in order of time.

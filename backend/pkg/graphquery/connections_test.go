@@ -726,6 +726,22 @@ func (c *clusters) everyRead(connection, pod Target, opts ...Option) map[string]
 			_, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: pod, Up: 1, Down: 1}, opts...)
 			return err
 		},
+		"Find by labels": func() error {
+			_, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: connection, Labels: map[string]string{"rev": "1"}}, opts...)
+			return err
+		},
+		"Path": func() error {
+			_, err := c.hub.Path(c.ctx, c.caller, PathRequest{From: pod, To: sibling(pod, "web-1"), Direction: PathAny}, opts...)
+			return err
+		},
+		"Explain": func() error {
+			_, err := c.hub.Explain(c.ctx, c.caller, ExplainRequest{From: pod, To: sibling(pod, "web-1")}, opts...)
+			return err
+		},
+		"Diff": func() error {
+			_, err := c.hub.Diff(c.ctx, c.caller, DiffRequest{Target: pod, Up: 1, Down: 1, From: "1"}, opts...)
+			return err
+		},
 		"Coverage": func() error {
 			_, err := c.hub.Coverage(c.ctx, c.caller, CoverageRequest{Target: connection}, opts...)
 			return err
@@ -918,6 +934,16 @@ func TestAnswersOfTwoConnectionsAreTheSameWithAndWithoutWhatTheyMayNotRead(t *te
 		put("neighbourhood", hood, err)
 		changes, err := c.hub.Changes(c.ctx, c.caller, ChangesRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1}, both)
 		put("changes", changes, err)
+		diff, err := c.hub.Diff(c.ctx, c.caller, DiffRequest{Target: clusterPod("e1", "web-0"), Up: 1, Down: 1, From: "1"}, both)
+		put("diff", diff, err)
+		nodeTarget := clusterPod("e1", "web-0")
+		nodeTarget.Reference.Address.Type, nodeTarget.Reference.Address.Scope, nodeTarget.Reference.Address.ID = "nodes", nil, "node-1"
+		path, err := c.hub.Path(c.ctx, c.caller, PathRequest{From: clusterPod("e1", "web-0"), To: nodeTarget, Direction: PathAny}, both)
+		put("path", path, err)
+		explained, err := c.hub.Explain(c.ctx, c.caller, ExplainRequest{From: clusterPod("e1", "web-0"), To: nodeTarget}, both)
+		put("explain", explained, err)
+		labelled, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("e1"), Labels: map[string]string{"rev": "1"}}, both)
+		put("find by labels", labelled, err)
 		history, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: clusterPod("e1", "web-0")}, both)
 		put("history", history, err)
 		coverage, err := c.hub.Coverage(c.ctx, c.caller, CoverageRequest{Target: clusterTarget("e1")}, both)

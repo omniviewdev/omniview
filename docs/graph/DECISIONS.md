@@ -253,6 +253,32 @@ keys or asks about resources outside reach.
 Tested by `graphhistorytest`'s `attributes:`, `history: a count`, `count:`, `tally:`, `linked:`, `reach: a count`
 and `bounds: counts` sentences and the mutations for each. The batch sentence also checks the reference's read counter.
 
+## Paths, explanations, diffs and finds by filter in the hub: decided (G4)
+
+**Paths.** `Hub.Path` and `Hub.Explain` read two resources of one connection: both targets name the same plugin and the same connection, and a request that names two connections is refused before the host is asked
+anything. A second connection would be one that the service has not admitted as a direct read and the reach has not probed within a deadline of its own, and what joins resources of two plugins is a link, which is G5b's. The call is
+opened for the connection alone, so what the caller may read of it is computed, and the connection admitted, before either resource is looked at; each resource is then named in the history's
+terms through the reach. `Path` answers a resource that the reach cannot name as every read answers the root of a type or a scope that the connection does not read. The seam is asked with `Links: false`, and its answer
+is held to the request: the chain begins at the first resource and ends at the second, crosses at most the hops asked, crosses each relationship in the direction asked and only the relationships named, visits no
+resource twice and holds no link that keys made. The truncation is the seam's: a chain that is not found is not shown not to exist unless the truncation is empty.
+
+**Explanations.** `Explain` is a path of at most `hops` (one when none is named) with the direction `any`, and gives a reason when the two are not related. `outOfReach`: a resource that the caller may not read, one of a type or
+a scope that the connection does not read, and one that was never recorded are one answer. Its page is made from the reach alone and never from what the history said, so the two are the same bytes and an explanation is no
+way to learn what exists. `notRecorded`: the connection is not reading the type of one of them just now, or the coverage of the search says that a population it rests on was not observed at the instant or that the instant
+lies before the history starts. `unrelated`: both were observed and the search found no chain; its truncation says when a longer chain may exist. A connection that the caller may not read, or that is not open, is refused as for
+every read. The reasons for keys, and a chain that crosses links, are G5b's.
+
+**Diffs.** `Hub.Diff` answers with the type of `Changes` and no cursor: its entries are the seam's net difference, at most `MaxChangeEntries`, and the truncation says when more were left out. The answer is held to the
+request: every entry lies after `From` and, when `To` is named, no later than it; the depth of every entry is within the walk (no further up than `Up`, no further down than `Down`); a resource is added, removed or
+modified and a relationship is added or removed; no entry is a link that keys made; and the history counts none of them. The runs of actions between the two instants are PR 8's.
+
+**Depth.** Every entry of changes, of a diff and of a watch's delta carries `depth`: how far its resource (the nearer end of an edge) is from the resource of the read, as `Node.depth` says it of a node. It is zero in a feed.
+
+**Find by filter.** A find that names labels, a key or a name needs no type. The history reads every environment that the reach holds in one read, in order of environment, type, scope and name, so the cursor of a page is the
+history's own, sealed for the caller and bound to the whole request (the labels in the order of their keys), and is never the cursor of a find of a type alone. A type that the caller may read none of is not found, before the
+history is asked. A key is checked for its form and no kind is looked up: the catalog of kinds is G5b's. The answer is held to the request: a resource of another type or scope, with another name, or whose name does not
+begin with the prefix, a page of more than its limit and the cursor it was asked from each fail the call.
+
 ## Shapes chosen where the plan names only the concept
 
 | Concept                    | Shape                                                                                                                                                  |
