@@ -1,6 +1,11 @@
 package plugin
 
-import "sync"
+import (
+	"context"
+	"sync"
+
+	logging "github.com/omniviewdev/plugin-sdk/log"
+)
 
 // phaseWatch tells those that watch the plugins that the phase of a plugin changed. It holds no goroutine and no timer: a change calls each subscriber where it happened. Its zero value works.
 type phaseWatch struct {
@@ -30,7 +35,7 @@ func (w *phaseWatch) subscribe(changed func()) func() {
 }
 
 // notify calls each subscriber. No lock of the watch is held while it does, so that a subscriber may subscribe, or stop itself, in its call.
-func (w *phaseWatch) notify() {
+func (w *phaseWatch) notify(logger logging.Logger) {
 	w.mu.Lock()
 	told := make([]func(), 0, len(w.subs))
 	for _, changed := range w.subs {
@@ -38,14 +43,23 @@ func (w *phaseWatch) notify() {
 	}
 	w.mu.Unlock()
 	for _, changed := range told {
-		changed()
+		callPhaseObserver(logger, changed)
 	}
+}
+
+func callPhaseObserver(logger logging.Logger, changed func()) {
+	defer func() {
+		if recover() != nil {
+			logger.Warnw(context.Background(), "plugin phase observer panicked")
+		}
+	}()
+	changed()
 }
 
 // OnPluginPhaseChange calls changed after the phase of a plugin changed: the plugin started, stopped, failed or was replaced. It answers the function that stops the calls.
 //
 // What a plugin may borrow of the connections of another follows which plugins run, and what each declares ([pluginManager.BorrowedConnections]), so the MCP relay lists the tools of a borrowing plugin by it
-// and wants to know when it changes. changed runs where the phase changed, with the state machine of the plugin locked (see registerStateObserver): it must not read the phase of a plugin and must not wait.
+// and wants to know when it changes. The callback runs synchronously after the record and state machine locks are released.
 func (pm *pluginManager) OnPluginPhaseChange(changed func()) func() {
 	return pm.phases.subscribe(changed)
 }

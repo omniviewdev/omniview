@@ -484,14 +484,15 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 
 	// Transition state machine to Recovering and set Phase so the health
 	// checker skips this plugin (it only checks Phase == PhaseRunning).
+	var notice lifecycle.TransitionNotice
 	pm.recordsMu.Lock()
 	themesChanged := pm.retireThemeFamiliesLocked(pluginID)
 	if record, ok := pm.records[pluginID]; ok {
 		record.Phase = lifecycle.PhaseRecovering
 		if record.StateMachine != nil {
-			if transitionErr := record.StateMachine.TransitionTo(
-				lifecycle.PhaseRecovering, "crash detected",
-			); transitionErr != nil {
+			var transitionErr error
+			notice, transitionErr = record.StateMachine.CollectTransition(lifecycle.PhaseRecovering, "crash detected")
+			if transitionErr != nil {
 				pm.logger.Warnw(pm.ctx, "plugin crash state transition failed", "pluginID", pluginID,
 					"errorClass", telemetryutil.ErrorClass(transitionErr))
 			}
@@ -501,6 +502,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	if unlock != nil {
 		unlock()
 	}
+	notice.Notify()
 	pm.emitThemesChanged(pluginID, themesChanged)
 
 	// Delegate to the health checker's backoff-based recovery if available.
@@ -546,15 +548,14 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 
 // registerStateObserver records successful activation and follows subsequent
 // lifecycle transitions for diagnostics and frontend events. Call once per runtime.
-// The state machine runs its observers while it holds its own lock: nothing called from here may read a plugin's
-// phase (Phase, GetPlugin, ListPlugins), because that waits for the lock the observer is running under.
+// Phase subscribers may read the committed record and the state machine.
 func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.PluginStateMachine) {
 	pm.recordPluginActivation(pluginID)
 	sm.AddObserver(func(pluginID string, t lifecycle.Transition) {
 		pm.recordPluginTransition(pluginID, t)
 		emitStateChange(pm.emitter, pluginID, t)
 		pm.observeVisualPacks(pluginID, t)
-		pm.phases.notify()
+		pm.phases.notify(pm.logger)
 	})
 }
 

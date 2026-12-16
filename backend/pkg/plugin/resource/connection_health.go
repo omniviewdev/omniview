@@ -304,9 +304,9 @@ func (c *controller) healthObserveCheck(pluginID, connectionID string, asked *he
 //
 //nolint:gocognit // one switch over the verdicts, with the in-flight rule; splitting it would scatter the lock.
 func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEntry, finding healthFinding) {
-	announced := false
+	inventoryChanged := false
 	defer func() {
-		if announced {
+		if inventoryChanged {
 			c.notifyInventory()
 		}
 	}()
@@ -337,6 +337,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		// A loss, or failures a window's check saw that never became one, ends here: every window is told, because one may be
 		// showing the failure its own check found.
 		if entry.failures > 0 || entry.lost != nil {
+			inventoryChanged = entry.lost != nil
 			entry.failures, entry.lost, entry.since = 0, nil, time.Time{}
 			announce = &ConnectionStatusPayload{PluginID: key.plugin, ConnectionID: key.connection, Status: string(types.ConnectionStatusConnected), Name: "", Error: nil, Since: nil}
 		}
@@ -351,6 +352,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 					entry.since = m.clock()
 				}
 				entry.lost = failure
+				inventoryChanged = true
 				since := entry.since
 				announce = &ConnectionStatusPayload{
 					PluginID: key.plugin, ConnectionID: key.connection, Status: string(types.ConnectionStatusFailed), Name: "", Error: failure, Since: &since,
@@ -362,6 +364,5 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 	m.mu.Unlock()
 	if announce != nil {
 		c.emitConnectionStatus(*announce)
-		announced = true
 	}
 }

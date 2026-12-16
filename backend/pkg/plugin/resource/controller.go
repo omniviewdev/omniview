@@ -1086,25 +1086,47 @@ func (c *controller) ListAllConnections(ctx context.Context) (_result map[string
 
 }
 
-func (c *controller) GetAllConnectionStates(ctx context.Context) (_result map[string][]ConnectionState, retErr error) {
+func (c *controller) GetAllConnectionStates(ctx context.Context) (map[string][]ConnectionState, error) {
+	return c.readConnectionStates(ctx, "", false)
+}
+
+// DiscoverConnectionStates is the host's availability view, not the window's
+// all-or-error inventory. A plugin that cannot report its states contributes
+// no ready connections. A call may ask about just its own plugin.
+func (c *controller) DiscoverConnectionStates(ctx context.Context, pluginID string) (map[string][]ConnectionState, error) {
+	return c.readConnectionStates(ctx, pluginID, true)
+}
+
+func (c *controller) readConnectionStates(ctx context.Context, only string, discovery bool) (map[string][]ConnectionState, error) {
 	ctx, end := h3StartOperation(ctx, "resource.GetAllConnectionStates")
-	defer end(&retErr)
-	ctx, admissionErr := c.admit(ctx, "resource.GetAllConnectionStates", invocation.Target{})
-	if admissionErr != nil {
-		return _result, admissionErr
+	var target invocation.Target
+	ctx, err := c.admit(ctx, "resource.GetAllConnectionStates", target)
+	defer end(&err)
+	if err != nil {
+		return nil, err
 	}
-	defer finishResource(ctx, &retErr)
-	c.connsMu.RLock()
-	listed := maps.Clone(c.connections)
-	c.connsMu.RUnlock()
-	connsCopy := make(map[string][]types.Connection, len(listed))
+	states, err := c.collectConnectionStates(ctx, only, discovery)
+	finishResource(ctx, &err)
+	if err != nil {
+		return nil, err
+	}
+	return states, nil
+}
+
+func (c *controller) collectConnectionStates(ctx context.Context, only string, discovery bool) (map[string][]ConnectionState, error) {
+	var listed map[string][]types.Connection
+	if only != "" {
+		listed = map[string][]types.Connection{only: c.getConnections(only)}
+	} else {
+		c.connsMu.RLock()
+		listed = maps.Clone(c.connections)
+		c.connsMu.RUnlock()
+	}
+
+	result := make(map[string][]ConnectionState, len(listed))
+plugins:
 	for pluginID, connections := range listed {
-		connsCopy[pluginID] = c.displayed(pluginID, connections)
-	}
-
-	result := make(map[string][]ConnectionState, len(connsCopy))
-
-	for pluginID, conns := range connsCopy {
+		conns := c.displayed(pluginID, connections)
 		states := make([]ConnectionState, 0, len(conns))
 
 		// conns is listed[pluginID] with the names people gave said (displayed), index for index: where a name differs, the source's is
@@ -1112,9 +1134,12 @@ func (c *controller) GetAllConnectionStates(ctx context.Context) (_result map[st
 		for i, conn := range conns {
 			cs, err := c.connectionState(ctx, pluginID, conn)
 			if err != nil {
+				if discovery && ctx.Err() == nil {
+					continue plugins
+				}
 				return nil, err
 			}
-			if source := listed[pluginID][i].Name; source != conn.Name {
+			if source := connections[i].Name; source != conn.Name {
 				cs.SourceName = source
 			}
 
@@ -1125,7 +1150,6 @@ func (c *controller) GetAllConnectionStates(ctx context.Context) (_result map[st
 	}
 
 	return result, nil
-
 }
 
 // connectionState snapshots registration before attempting any active-source

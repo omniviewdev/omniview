@@ -70,7 +70,7 @@ func TestListConnectionsFailureLogsClassOnly(t *testing.T) {
 		}),
 		connections: &fakeConnections{stateErr: errors.New("provider said token=abc123 at https://u:pw-secret@cluster")},
 	}
-	require.Nil(t, r.allowedConnections(context.Background(), &Config{}))
+	require.Nil(t, r.readyConnections(context.Background(), "alpha"))
 	var warned bool
 	for _, rec := range sink.Records() {
 		if rec.Message == "mcp relay: list connections" {

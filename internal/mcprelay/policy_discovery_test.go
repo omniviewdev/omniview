@@ -49,8 +49,9 @@ func TestPolicyChangesProjectWhileDiscoveryIsBlocked(t *testing.T) {
 		t.Fatal("policy update waited for resource discovery")
 	}
 	require.NotContains(t, toolNames(t, session), "alpha_ping")
-	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_ping"})
-	require.True(t, err != nil || result.IsError, "retired policy must deny old handlers immediately")
+	text, failed := callText(t, session, "alpha_ping", nil)
+	require.True(t, failed)
+	require.Equal(t, "tool alpha_ping is disabled in Omniview AI Tools settings", text)
 	close(release)
 	require.Eventually(t, func() bool {
 		h.relay.mu.Lock()
@@ -220,8 +221,11 @@ func TestToolRemovalRetiresWhileResourceDiscoveryIsBlocked(t *testing.T) {
 		t.Fatal("tool retirement waited for resource discovery")
 	}
 	require.NotContains(t, toolNames(t, session), "alpha_ping")
-	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_ping"})
-	require.True(t, err != nil || result.IsError, "removed tool must stop accepting calls before discovery finishes")
+	text, failed := callText(t, session, "alpha_ping", nil)
+	require.True(t, failed)
+	require.Equal(t, "tool alpha_ping is disabled in Omniview AI Tools settings", text)
+	_, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "never_offered"})
+	require.ErrorContains(t, err, "unknown tool", "the SDK still handles names the relay never offered")
 	close(release)
 	require.Eventually(t, func() bool {
 		h.relay.mu.Lock()

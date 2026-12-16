@@ -115,67 +115,66 @@ func (sm *PluginStateMachine) Phase() PluginPhase {
 	return sm.phase
 }
 
+// TransitionNotice snapshots the observers at commit. Call Notify after
+// releasing any locks held around the transition. Its zero value is empty.
+type TransitionNotice struct {
+	pluginID   string
+	transition Transition
+	observers  []Observer
+}
+
+func (n TransitionNotice) Notify() {
+	for _, observe := range n.observers {
+		observe(n.pluginID, n.transition)
+	}
+}
+
 // TransitionTo attempts a state transition. Returns an error if the
 // transition is not valid.
 func (sm *PluginStateMachine) TransitionTo(next PluginPhase, reason string) error {
+	notice, err := sm.CollectTransition(next, reason)
+	notice.Notify()
+	return err
+}
+
+// CollectTransition commits a valid transition but leaves notification to
+// the caller so it can commit a matching plugin record under its own lock.
+func (sm *PluginStateMachine) CollectTransition(next PluginPhase, reason string) (TransitionNotice, error) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
-
 	if !IsValidTransition(sm.phase, next) {
 		if p := transitionLogger.Load(); p != nil {
 			(*p).Warnw(context.Background(), "plugin lifecycle transition rejected",
 				"pluginID", sm.pluginID, "from", string(sm.phase), "to", string(next))
 		}
-		return fmt.Errorf("invalid transition %s → %s for plugin %s", sm.phase, next, sm.pluginID)
+		return TransitionNotice{}, fmt.Errorf("invalid transition %s → %s for plugin %s", sm.phase, next, sm.pluginID)
 	}
-
-	t := Transition{
-		From:      sm.phase,
-		To:        next,
-		Reason:    reason,
-		Timestamp: time.Now(),
-	}
-
-	sm.phase = next
-
-	// Ring buffer: keep last maxHistory entries.
-	if len(sm.history) >= maxHistory {
-		sm.history = sm.history[1:]
-	}
-	sm.history = append(sm.history, t)
-	logTransition(sm.pluginID, t, false)
-
-	// Notify observers (holding lock — observers should be fast).
-	for _, obs := range sm.observers {
-		obs(sm.pluginID, t)
-	}
-
-	return nil
+	return sm.recordLocked(next, reason, false), nil
 }
 
 // ForcePhase sets the phase without validation. Use only during
 // reconciliation or initial load from persisted state.
 func (sm *PluginStateMachine) ForcePhase(phase PluginPhase, reason string) {
+	sm.CollectForcedPhase(phase, reason).Notify()
+}
+
+// CollectForcedPhase is ForcePhase with notification left to the caller.
+func (sm *PluginStateMachine) CollectForcedPhase(phase PluginPhase, reason string) TransitionNotice {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
+	return sm.recordLocked(phase, "force: "+reason, true)
+}
 
-	t := Transition{
-		From:      sm.phase,
-		To:        phase,
-		Reason:    "force: " + reason,
-		Timestamp: time.Now(),
-	}
-
+func (sm *PluginStateMachine) recordLocked(phase PluginPhase, reason string, forced bool) TransitionNotice {
+	t := Transition{From: sm.phase, To: phase, Reason: reason, Timestamp: time.Now()}
 	sm.phase = phase
 	if len(sm.history) >= maxHistory {
 		sm.history = sm.history[1:]
 	}
 	sm.history = append(sm.history, t)
-	logTransition(sm.pluginID, t, true)
-
-	for _, obs := range sm.observers {
-		obs(sm.pluginID, t)
-	}
+	logTransition(sm.pluginID, t, forced)
+	// AddObserver only appends; the captured prefix is immutable.
+	return TransitionNotice{pluginID: sm.pluginID, transition: t, observers: sm.observers}
 }
 
 // AddObserver registers a callback for state transitions.

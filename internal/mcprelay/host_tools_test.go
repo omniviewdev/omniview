@@ -242,10 +242,9 @@ func TestAHostFamilyThatWithdrawsItsToolsLeavesNoHandler(t *testing.T) {
 
 	family.offer(false)
 	require.NotContains(t, toolNames(t, session), fakeEchoName)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_, err := session.CallTool(ctx, &mcp.CallToolParams{Name: fakeEchoName, Arguments: map[string]any{"word": "late"}})
-	require.Error(t, err, "a withdrawn tool is unknown to the server")
+	text, failed := callText(t, session, fakeEchoName, map[string]any{"word": "late"})
+	require.True(t, failed)
+	require.Equal(t, "tool omniview_fixture_echo is disabled in Omniview AI Tools settings", text)
 }
 
 func TestAPluginCannotTakeAHostToolsName(t *testing.T) {

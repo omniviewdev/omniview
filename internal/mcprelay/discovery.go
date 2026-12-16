@@ -2,11 +2,16 @@ package mcprelay
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"reflect"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -35,7 +40,7 @@ import (
 // A signal that is missed does not leave the list wrong for good. Each discovery reads every input again, so any later signal repairs an input that told nobody. And no discovery is trusted for ever: each says how long of
 // the relay's clock it may be trusted without a signal, and the next tools/list or tools/call of any session after that asks for another (askWhenAged). That is a test of the time of a request and not a timer: it wakes
 // nothing, a relay that nobody asks does nothing at all, and a request waits for nothing: it is answered from the list as published, and a session is told if the new discovery changed it. A discovery that could not read the
-// connections of the host (a call failed or timed out) keeps what the last discovery read of them, which spares the list a flap that tells every session twice, and is trusted for less.
+// connections of the host is trusted for less. Only a transient failure of the states may reuse readiness, once and only for profiles the host still lists.
 const (
 	methodToolsList = "tools/list"
 	methodToolsCall = "tools/call"
@@ -74,7 +79,7 @@ func (r *Relay) listedHandler(name string) mcp.ToolHandler {
 		tool, listed := r.published[name]
 		r.mu.Unlock()
 		if !listed {
-			return errorResult("tool is not available"), nil
+			return errorResult(disabledTool(name)), nil
 		}
 		return r.handler(tool)(ctx, req)
 	}
@@ -83,32 +88,66 @@ func (r *Relay) listedHandler(name string) mcp.ToolHandler {
 // connectionInventory is what discovery read of the connections of the host: the ones each plugin lists, and the ones that are connected.
 type connectionInventory struct {
 	configured, connected map[string][]string
-	// complete says that both were read. A read that failed leaves the value that the last discovery that read it found.
-	complete bool
+	complete              bool // both were read
 }
 
-// readConnections reads the connections of the host. A read that fails (a plugin that is stopping, a call that timed out) says nothing of the connections, so it leaves what the last discovery read, and the discovery
-// is trusted for less (trustPartial).
-func (r *Relay) readConnections(ctx context.Context) connectionInventory {
-	r.mu.Lock()
-	inventory := connectionInventory{configured: orEmpty(r.configuredConnections), connected: orEmpty(r.discoveredConnections), complete: true}
-	r.mu.Unlock()
-	if profiles, err := r.connections.ListAllConnections(ctx); err == nil {
-		inventory.configured = configuredIDs(profiles)
-	} else {
-		inventory.complete = false
+// The native controller can isolate a failed plugin and limit a call's read
+// to one plugin. Other connection services offer only the strict aggregate.
+func (r *Relay) connectionStates(ctx context.Context, pluginID string) (map[string][]resource.ConnectionState, error) {
+	if source, ok := r.connections.(interface {
+		DiscoverConnectionStates(context.Context, string) (map[string][]resource.ConnectionState, error)
+	}); ok {
+		return source.DiscoverConnectionStates(ctx, pluginID)
 	}
-	if states, err := r.connections.GetAllConnectionStates(ctx); err == nil {
+	return r.connections.GetAllConnectionStates(ctx)
+}
+
+func (r *Relay) readConnections(ctx context.Context) connectionInventory {
+	var inventory connectionInventory
+	profiles, err := r.connections.ListAllConnections(ctx)
+	if err != nil {
+		return inventory // no current profiles against which to check old IDs
+	}
+	inventory.configured = configuredIDs(profiles)
+	states, err := r.connectionStates(ctx, "")
+	if err == nil {
 		inventory.connected = connectedIDs(states)
-	} else {
-		inventory.complete = false
+		inventory.complete = true
+		return inventory
+	}
+	if errors.Is(err, access.ErrDenied) || errors.Is(err, fs.ErrPermission) {
+		return inventory
+	}
+	switch apperror.ForResource(err, "").Code {
+	case codeTimeout, "UNAVAILABLE", "CONNECTION_ERROR", "PROVIDER_ERROR":
+		r.mu.Lock()
+		previous, partial := r.discoveredConnections, r.inventoryPartial
+		r.mu.Unlock()
+		if !partial {
+			inventory.connected = retainedIDs(previous, inventory.configured)
+		}
 	}
 	return inventory
 }
 
-func orEmpty(ids map[string][]string) map[string][]string {
-	if ids == nil {
-		return map[string][]string{}
+// retainedIDs intersects the last successful read with the profiles that
+// still exist. Neither input may be edited: policy projections share them.
+func retainedIDs(previous, configured map[string][]string) map[string][]string {
+	ids := make(map[string][]string)
+	for pluginID, ready := range previous {
+		current := configured[pluginID]
+		if len(current) == 0 {
+			continue
+		}
+		present := make(map[string]bool, len(current))
+		for _, id := range current {
+			present[id] = true
+		}
+		for _, id := range ready {
+			if present[id] {
+				ids[pluginID] = append(ids[pluginID], id)
+			}
+		}
 	}
 	return ids
 }
@@ -128,10 +167,16 @@ func configuredIDs(listed map[string][]sdktypes.Connection) map[string][]string 
 func connectedIDs(states map[string][]resource.ConnectionState) map[string][]string {
 	ids := make(map[string][]string, len(states))
 	for pluginID, connections := range states {
-		for _, state := range connections {
-			if state.ReadinessError == nil && state.Readiness == sdktypes.ConnectionStatusConnected {
-				ids[pluginID] = append(ids[pluginID], state.Connection.ID)
-			}
+		ids[pluginID] = readyIDs(connections)
+	}
+	return ids
+}
+
+func readyIDs(states []resource.ConnectionState) []string {
+	var ids []string
+	for _, state := range states {
+		if state.ReadinessError == nil && state.Readiness == sdktypes.ConnectionStatusConnected {
+			ids = append(ids, state.Connection.ID)
 		}
 	}
 	return ids
@@ -144,9 +189,30 @@ func (r *Relay) askWhenAged() mcp.Middleware {
 			if method == methodToolsList || method == methodToolsCall {
 				r.refreshAged()
 			}
-			return next(ctx, method, req)
+			result, err := next(ctx, method, req)
+			if err != nil && method == methodToolsCall {
+				if name, withdrawn := r.withdrawnTool(req, err); withdrawn {
+					return errorResult(disabledTool(name)), nil
+				}
+			}
+			return result, err
 		}
 	}
+}
+
+// The SDK looks up the handler after the middleware starts. If withdrawal
+// won that race, give the same refusal as a handler already in flight.
+// Never-offered names and argument errors on live tools stay SDK errors.
+func (r *Relay) withdrawnTool(req mcp.Request, err error) (string, bool) {
+	var lookup *jsonrpc.Error
+	params, ok := req.GetParams().(*mcp.CallToolParamsRaw)
+	if !ok || !errors.As(err, &lookup) || lookup.Code != jsonrpc.CodeInvalidParams {
+		return "", false
+	}
+	r.mu.Lock()
+	listed, known := r.registered[params.Name]
+	r.mu.Unlock()
+	return params.Name, known && !listed
 }
 
 // refreshAged asks for a discovery when the one that the inventory comes from is no longer trusted. Until that discovery says how long it is trusted, the request that asked is the only one that does: the next may ask

@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -146,16 +147,18 @@ type Relay struct {
 	loaded                bool
 	catalog               []ToolInfo
 	configRevision        uint64
+	toolsRevision         uint64 // orders concurrent callbacks before they read the host and plugin snapshots
 	settingsCtx           context.Context
 	settingsCancel        context.CancelFunc
 	inventoryReady        bool
+	inventoryPartial      bool // the last published discovery could not read every connection input
 	discoveryDirty        bool
 	discoveryRunning      bool
 	inventoryUntil        time.Time // the instant of the relay's clock after which a request asks for a discovery: the last one is trusted no longer (discovery.go)
 	discoveredConnections map[string][]string
 	configuredConnections map[string][]string
 	discoveredBorrowed    map[string][]string
-	registered            map[string]bool
+	registered            map[string]bool // true: listed; false: withdrawn; absent: never offered
 	published             map[string]ToolInfo
 	lists                 providerLists // the providers' lists as last asked (provider_projection.go)
 	surface               *surface      // what the server holds of them
@@ -569,29 +572,19 @@ func unauthorized(w http.ResponseWriter) {
 
 // ---- tool registration ----
 
-// allowedConnections lists, per plugin, the connection IDs the policy lets
-// the relay target.
-func (r *Relay) allowedConnections(parent context.Context, cfg *Config) map[string][]string {
+// readyConnections always reads the host. Cached readiness is for listing only.
+func (r *Relay) readyConnections(parent context.Context, pluginID string) []string {
 	if r.connections == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(invocation.HostContext(parent), 10*time.Second)
 	defer cancel()
-	all, err := r.connections.GetAllConnectionStates(ctx)
+	all, err := r.connectionStates(ctx, pluginID)
 	if err != nil {
 		r.log.Warnw(context.Background(), "mcp relay: list connections", errorLogFields(err)...)
 		return nil
 	}
-	out := make(map[string][]string, len(all))
-	for pluginID, connections := range all {
-		for _, state := range connections {
-			connection := state.Connection
-			if state.ReadinessError == nil && state.Readiness == sdktypes.ConnectionStatusConnected && cfg.ConnectionAccess(pluginID, connection.ID) {
-				out[pluginID] = append(out[pluginID], connection.ID)
-			}
-		}
-	}
-	return out
+	return readyIDs(all[pluginID])
 }
 
 // listedConnections retains configured borrowed routes even when stopped.
@@ -714,6 +707,7 @@ func (r *Relay) discover(revision uint64) {
 	r.catalog = catalog
 	r.hostCalls = hostCalls
 	r.inventoryReady = true
+	r.inventoryPartial = !complete
 	r.discoveredConnections = connected
 	r.configuredConnections = configured
 	r.discoveredBorrowed = borrowed
@@ -781,11 +775,16 @@ func withListConnections(catalog []ToolInfo) []ToolInfo {
 // unrelated resource scan runs: the grouped resource tools of the last
 // discovery are kept until the next one.
 func (r *Relay) toolsChanged() {
+	r.mu.Lock()
+	r.toolsRevision++
+	revision := r.toolsRevision
+	r.mu.Unlock()
+
 	hosted, hostCalls := hostCatalog(r.hostTools)
 	catalog := BuildCatalog(r.tools.ListAll())
 	catalog = append(catalog, hosted...)
 	r.mu.Lock()
-	if !r.loaded || r.stopped {
+	if !r.loaded || r.stopped || r.toolsRevision != revision {
 		r.mu.Unlock()
 		return
 	}
@@ -893,10 +892,10 @@ func (r *Relay) projectPolicyLocked(revision uint64, catalogChanged bool) {
 		r.published = make(map[string]ToolInfo)
 	}
 	var removed []string
-	for name := range r.registered {
+	for name := range r.published {
 		if _, ok := desired[name]; !ok {
 			removed = append(removed, name)
-			delete(r.registered, name)
+			r.registered[name] = false
 			delete(r.published, name)
 		}
 	}
@@ -1011,20 +1010,23 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 	cfg := r.cfg
 	var allowed []string
 	if tool.Group != "" {
-		allowed = append(allowed, r.configuredConnections[tool.PluginID]...)
+		allowed = r.configuredConnections[tool.PluginID]
 	}
 	r.mu.Unlock()
+	id, _ := args[connectionIDArg].(string)
 	if tool.Scope == ScopeConnection && tool.ConnectionOwner == "" && tool.Group == "" {
-		allowed = r.allowedConnections(ctx, &cfg)[tool.PluginID]
+		allowed = r.readyConnections(ctx, tool.PluginID)
+		if id != "" && !slices.Contains(allowed, id) {
+			return "", nil, unknownConnection(tool, id)
+		}
 	}
 	if !cfg.Listed(tool, r.listedConnections(ctx, &cfg, tool, allowed)) {
-		return "", nil, fmt.Sprintf("tool %s is disabled in Omniview AI Tools settings", tool.MCPName)
+		return "", nil, disabledTool(tool.MCPName)
 	}
 	if tool.Scope != ScopeConnection {
 		return "", nil, ""
 	}
-	id, ok := args[connectionIDArg].(string)
-	if !ok || id == "" {
+	if id == "" {
 		return "", nil, fmt.Sprintf("%s is required; call %s_%s", connectionIDArg, tool.PluginID, listConnectionsTool)
 	}
 	connection, refusal := r.lookupToolConnection(ctx, tool, id)
@@ -1043,22 +1045,44 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 	return id, &connection, ""
 }
 
+func disabledTool(name string) string {
+	return fmt.Sprintf("tool %s is disabled in Omniview AI Tools settings", name)
+}
+
+func unknownConnection(tool ToolInfo, id string) string {
+	return fmt.Sprintf("unknown connection %s for plugin %s", id, tool.PluginID)
+}
+
+// Consent may outlive the connection. Re-read the target, including the
+// owner's grant for borrowed tools. Groups may start a configured profile.
+func (r *Relay) recheckToolConnection(ctx context.Context, tool ToolInfo, attempt *agentAttempt) string {
+	id := attempt.connection.ID
+	if tool.Group == "" && tool.ConnectionOwner == "" && !slices.Contains(r.readyConnections(ctx, tool.PluginID), id) {
+		return unknownConnection(tool, id)
+	}
+	connection, refusal := r.lookupToolConnection(invocation.HostContext(ctx), tool, id)
+	if refusal == "" {
+		attempt.connection = &connection
+	}
+	return refusal
+}
+
 func (r *Relay) lookupToolConnection(ctx context.Context, tool ToolInfo, id string) (sdktypes.Connection, string) {
 	if tool.ConnectionOwner == "" {
 		connection, err := r.connections.GetConnection(ctx, tool.PluginID, id)
 		if err != nil {
-			return sdktypes.Connection{}, fmt.Sprintf("unknown connection %s for plugin %s", id, tool.PluginID)
+			return sdktypes.Connection{}, unknownConnection(tool, id)
 		}
 		return connection, ""
 	}
 	if r.borrowedConnections == nil {
 		return sdktypes.Connection{}, ownerUnavailable
 	}
-	configured, err := r.borrowedConnections(ctx, tool.PluginID, tool.ConnectionOwner, false)
+	ready, err := r.borrowedConnections(ctx, tool.PluginID, tool.ConnectionOwner, true)
 	if err != nil {
 		return sdktypes.Connection{}, ownerUnavailable
 	}
-	for _, connection := range configured {
+	for _, connection := range ready {
 		if connection.ID == id {
 			return connection, ""
 		}

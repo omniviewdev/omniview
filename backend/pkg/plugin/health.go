@@ -239,26 +239,21 @@ func (hc *HealthChecker) IsInCrashCycle(pluginID string) bool {
 
 // beginRecoveryAttempt records a new recovery attempt in state and returns the
 // backoff to wait and the attempt number. When the maximum number of attempts
-// has been reached it marks the plugin as failed, emits EventCrashRecoveryFailed
-// and reports false.
+// has been reached it marks the plugin as failed and returns the notice to
+// deliver after the caller releases the lifecycle lock.
 func (hc *HealthChecker) beginRecoveryAttempt(
 	pluginID string,
 	state *CrashRecoveryState,
-) (time.Duration, int, bool) {
+) (time.Duration, int, bool, lifecycle.TransitionNotice) {
 	hc.mu.Lock()
 	if state.Attempts >= maxCrashRetries {
 		hc.logger.Errorw(hc.pm.ctx, "max crash recovery attempts reached",
 			"pluginID", pluginID, "attempts", state.Attempts)
 
 		// Mark the plugin record as failed if we have one.
-		hc.markFailedLocked(pluginID, "max crash recovery attempts reached", "max retries exhausted")
-
+		notice := hc.markFailedLocked(pluginID, "max crash recovery attempts reached", "max retries exhausted")
 		hc.mu.Unlock()
-		hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{
-			PluginID: pluginID,
-			Error:    "max crash recovery attempts reached",
-		})
-		return 0, 0, false
+		return 0, 0, false, notice
 	}
 
 	backoff := state.NextBackoff
@@ -270,12 +265,11 @@ func (hc *HealthChecker) beginRecoveryAttempt(
 	}
 	attempt := state.Attempts
 	hc.mu.Unlock()
-	return backoff, attempt, true
+	return backoff, attempt, true, lifecycle.TransitionNotice{}
 }
 
 // consumeCrashBudgetLocked counts a crash against the plugin's crash budget and
-// reports whether the budget is now exhausted, in which case the plugin record
-// is marked as failed. Must be called with hc.mu held.
+// reports whether the budget is now exhausted. Must be called with hc.mu held.
 func (hc *HealthChecker) consumeCrashBudgetLocked(pluginID string) bool {
 	cb := hc.crashBudgets[pluginID]
 	if cb == nil {
@@ -294,14 +288,13 @@ func (hc *HealthChecker) consumeCrashBudgetLocked(pluginID string) bool {
 	}
 	hc.logger.Errorw(hc.pm.ctx, "crash budget exhausted — plugin keeps crashing, giving up",
 		"pluginID", pluginID, "totalCrashes", cb.count, "window", crashBudgetWindow)
-	hc.markFailedLocked(pluginID, "plugin keeps crashing (crash budget exhausted)", "crash budget exhausted")
 	return true
 }
 
 // markFailedLocked marks the plugin record (if any) as failed with lastError,
 // forcing its state machine to PhaseFailed with reason. Must be called with hc.mu
 // held; it takes pm.recordsMu itself (lock order: hc.mu, then pm.recordsMu).
-func (hc *HealthChecker) markFailedLocked(pluginID, lastError, reason string) {
+func (hc *HealthChecker) markFailedLocked(pluginID, lastError, reason string) lifecycle.TransitionNotice {
 	hc.pm.recordsMu.Lock()
 	defer hc.pm.recordsMu.Unlock()
 	if record, ok := hc.pm.records[pluginID]; ok {
@@ -317,9 +310,10 @@ func (hc *HealthChecker) markFailedLocked(pluginID, lastError, reason string) {
 		record.Phase = lifecycle.PhaseFailed
 		record.LastError = lastError
 		if record.StateMachine != nil {
-			record.StateMachine.ForcePhase(lifecycle.PhaseFailed, reason)
+			return record.StateMachine.CollectForcedPhase(lifecycle.PhaseFailed, reason)
 		}
 	}
+	return lifecycle.TransitionNotice{}
 }
 
 // HandleCrashWithBackoff handles a plugin crash with exponential backoff.
@@ -352,10 +346,12 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 	// maxCrashRetries would reset each time. The budget tracks total crashes
 	// across all cycles within a time window.
 	if hc.consumeCrashBudgetLocked(pluginID) {
+		notice := hc.markFailedLocked(pluginID, "plugin keeps crashing (crash budget exhausted)", "crash budget exhausted")
 		hc.mu.Unlock()
 		if unlock != nil {
 			unlock()
 		}
+		notice.Notify()
 		hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{
 			PluginID: pluginID,
 			Error:    "crash budget exhausted — too many crashes in a short time",
@@ -434,11 +430,16 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 				return
 			}
 		}
-		backoff, attempt, proceed := hc.beginRecoveryAttempt(pluginID, state)
+		backoff, attempt, proceed, notice := hc.beginRecoveryAttempt(pluginID, state)
 		if expected != nil {
 			unlock()
 		}
 		if !proceed {
+			notice.Notify()
+			hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{
+				PluginID: pluginID,
+				Error:    "max crash recovery attempts reached",
+			})
 			return
 		}
 

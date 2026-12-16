@@ -1,24 +1,31 @@
 package mcprelay
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"maps"
+	"reflect"
+	"runtime/pprof"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -29,13 +36,14 @@ import (
 // the states, which are the discoveries.
 type watchedConnections struct {
 	resource.Service
-	mu        sync.Mutex
-	listed    map[string][]sdktypes.Connection
-	readiness map[string]sdktypes.ConnectionStatusCode // by "plugin/connection"; a connection that is not in it is connected
-	failure   error
-	listeners map[int]func()
-	next      int
-	reads     atomic.Int32
+	mu             sync.Mutex
+	listed         map[string][]sdktypes.Connection
+	readiness      map[string]sdktypes.ConnectionStatusCode // by "plugin/connection"; a connection that is not in it is connected
+	failure        error
+	profileFailure error
+	listeners      map[int]func()
+	next           int
+	reads          atomic.Int32
 	// hook runs in each read of the states, before it answers.
 	hook func()
 }
@@ -43,11 +51,31 @@ type watchedConnections struct {
 func (w *watchedConnections) ListAllConnections(context.Context) (map[string][]sdktypes.Connection, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.profileFailure != nil {
+		return nil, w.profileFailure
+	}
 	all := make(map[string][]sdktypes.Connection, len(w.listed))
 	for pluginID, connections := range w.listed {
 		all[pluginID] = slices.Clone(connections)
 	}
 	return all, nil
+}
+
+func (w *watchedConnections) ListConnections(_ context.Context, pluginID string) ([]sdktypes.Connection, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.listed[pluginID]), nil
+}
+
+func (w *watchedConnections) GetConnection(_ context.Context, pluginID, id string) (sdktypes.Connection, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, connection := range w.listed[pluginID] {
+		if connection.ID == id {
+			return connection, nil
+		}
+	}
+	return sdktypes.Connection{}, errors.New("connection not found")
 }
 
 func (w *watchedConnections) GetAllConnectionStates(context.Context) (map[string][]resource.ConnectionState, error) {
@@ -162,10 +190,14 @@ func (g *borrowedGrant) set(granted bool) {
 type countedTools struct {
 	*fakeTools
 	lists atomic.Int32
+	hook  func()
 }
 
 func (c *countedTools) ListAll() map[string]tools.PluginTools {
 	c.lists.Add(1)
+	if c.hook != nil {
+		c.hook()
+	}
 	return c.fakeTools.ListAll()
 }
 
@@ -288,9 +320,29 @@ func (f *discoveryFixture) edit(pluginID string, edit func(entry *tools.PluginTo
 	f.pluginsChanged()
 }
 
+// An idle relay with no client has only its HTTP listener. Check creators,
+// not just the fake clock: time.NewTicker would bypass that clock entirely.
+func relayWorkers(t require.TestingT) map[string]string {
+	var dump bytes.Buffer
+	require.NoError(t, pprof.Lookup("goroutine").WriteTo(&dump, 2))
+	createdBy := "\ncreated by " + reflect.TypeFor[Relay]().PkgPath() + ".(*Relay)."
+	workers := make(map[string]string)
+	for stack := range strings.SplitSeq(dump.String(), "\n\n") {
+		_, caller, ok := strings.Cut(stack, createdBy)
+		if !ok || strings.HasPrefix(caller, "startListenerLocked ") {
+			continue
+		}
+		id, _, _ := strings.Cut(stack, " [")
+		workers[id] = caller
+	}
+	return workers
+}
+
 func TestAnIdleRelayDiscoversNothingInAnHour(t *testing.T) {
+	before := relayWorkers(t)
 	f := newDiscoveryFixture(t)
 	require.NoError(t, f.relay.ServiceStartup(t.Context(), application.ServiceOptions{}))
+	t.Cleanup(func() { require.NoError(t, f.relay.ServiceShutdown()) })
 	settle(f.relay)
 	reads, lists := f.connections.reads.Load(), f.counted.lists.Load()
 	require.NotZero(t, reads, "the service reads the host once when it starts")
@@ -303,6 +355,14 @@ func TestAnIdleRelayDiscoversNothingInAnHour(t *testing.T) {
 	require.Equal(t, reads, f.connections.reads.Load(), "no discovery ran while nothing changed")
 	require.Equal(t, lists, f.counted.lists.Load(), "and no tool of a plugin was read again")
 	require.Zero(t, f.clock.Started(), "the relay armed no timer on its clock")
+	require.Zero(t, f.clock.Armed())
+	require.EventuallyWithT(t, func(check *assert.CollectT) {
+		workers := relayWorkers(check)
+		for id := range before {
+			delete(workers, id)
+		}
+		require.Empty(check, workers, "the idle relay kept a background worker")
+	}, time.Second, 10*time.Millisecond)
 }
 
 func TestEachInputOfDiscoveryWakesItOnceAndUpdatesTheList(t *testing.T) {
@@ -473,7 +533,13 @@ func TestAHiddenConnectionsChangeTellsNoSession(t *testing.T) {
 	added, gone := spy.told()
 	require.Empty(t, added, "a connection that no session may see adds nothing to the list")
 	require.Empty(t, gone, "and takes nothing from it")
-	require.Empty(t, told, "so no session was told that the list changed")
+	// The SDK debounces list notifications for 10 ms on the wall clock.
+	// Keep the visible change below outside that window so it cannot mask one.
+	select {
+	case wire := <-told:
+		t.Fatalf("hidden changes notified the session: %s", wire)
+	case <-time.After(100 * time.Millisecond):
+	}
 
 	// The connection that the session may see changes the list, and is told.
 	f.connections.change(func(_ map[string][]sdktypes.Connection, readiness map[string]sdktypes.ConnectionStatusCode) {
@@ -547,6 +613,141 @@ func TestARequestAfterTheTrustEndedReadsTheHostAgainOnce(t *testing.T) {
 	require.Equal(t, reads+1, f.connections.reads.Load())
 }
 
+func TestDiscoveryNeverRetainsRemovedOrDeniedConnections(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		failure  error
+		profiles error
+		remove   bool
+	}{
+		{name: "last profile removed", failure: context.DeadlineExceeded, remove: true},
+		{name: "access revoked", failure: apperror.ForResource(resourcev2.NewError("FORBIDDEN", ""), "test")},
+		{name: "authentication lost", failure: resourcev2.NewError("UNAUTHORIZED", "")},
+		{name: "profiles denied", profiles: apperror.ForResource(resourcev2.NewError("FORBIDDEN", ""), "test")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDiscoveryFixture(t)
+			session := f.connect(t, nil)
+			require.Contains(t, toolNames(t, session), "kubernetes_list_namespaces")
+			f.connections.mu.Lock()
+			f.connections.failure = tc.failure
+			f.connections.profileFailure = tc.profiles
+			if tc.remove {
+				delete(f.connections.listed, "kubernetes")
+			}
+			f.connections.mu.Unlock()
+			f.connections.tell()
+			settle(f.relay)
+			names := toolNames(t, session)
+			require.NotContains(t, names, "kubernetes_list_namespaces")
+			if tc.remove || tc.profiles != nil {
+				require.NotContains(t, names, "kubernetes_resource_discover")
+			}
+		})
+	}
+}
+
+func TestDiscoveryRetainsOnlyStillConfiguredIDs(t *testing.T) {
+	f := newDiscoveryFixture(t)
+	session := f.connect(t, nil)
+	f.connections.fail(context.DeadlineExceeded)
+	f.connections.change(func(listed map[string][]sdktypes.Connection, _ map[string]sdktypes.ConnectionStatusCode) {
+		listed["kubernetes"] = listed["kubernetes"][1:]
+	})
+	settle(f.relay)
+	require.Contains(t, toolNames(t, session), "kubernetes_list_namespaces", "test is still configured")
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "test", AccessBlocked))
+	require.NotContains(t, toolNames(t, session), "kubernetes_list_namespaces", "the deleted prod profile cannot keep the tool listed")
+}
+
+func TestDiscoveryCallRequiresTheRequestedReadyConnection(t *testing.T) {
+	f := newDiscoveryFixture(t)
+	session := f.connect(t, nil)
+	require.Contains(t, toolNames(t, session), "kubernetes_list_namespaces")
+	for _, state := range []sdktypes.ConnectionStatusCode{sdktypes.ConnectionStatusDisconnected, sdktypes.ConnectionStatusFailed} {
+		// Miss the signal. The list still offers the tool, and its sibling is ready.
+		f.connections.mu.Lock()
+		f.connections.readiness["kubernetes/prod"] = state
+		f.connections.mu.Unlock()
+		text, failed := callText(t, session, "kubernetes_list_namespaces", map[string]any{"connection_id": "prod"})
+		require.True(t, failed)
+		require.Equal(t, "unknown connection prod for plugin kubernetes", text)
+	}
+	require.Empty(t, f.tools.calls)
+	require.Empty(t, f.presenter.shown)
+}
+
+func TestDiscoveryRechecksConnectionAfterConsent(t *testing.T) {
+	for _, change := range []string{"stopped", "removed"} {
+		t.Run(change, func(t *testing.T) {
+			f := newDiscoveryFixture(t)
+			require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{"kubernetes", "prod"}, PresetAll))
+			session := f.connect(t, nil)
+			done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{
+				Name: "kubernetes_delete_resource", Arguments: map[string]any{"connection_id": "prod", "name": "cm"},
+			})
+			question := f.presenter.next(t)
+			require.Equal(t, "prod", question.request.ConnectionID)
+			f.connections.change(func(listed map[string][]sdktypes.Connection, readiness map[string]sdktypes.ConnectionStatusCode) {
+				if change == "removed" {
+					listed["kubernetes"] = listed["kubernetes"][1:]
+				} else {
+					readiness["kubernetes/prod"] = sdktypes.ConnectionStatusDisconnected
+				}
+			})
+			settle(f.relay)
+			question.decide <- true
+			reply := receiveRelay(t, done)
+			text, failed := toolText(t, reply.result, reply.err)
+			require.True(t, failed)
+			require.Equal(t, "unknown connection prod for plugin kubernetes", text)
+			require.Empty(t, f.tools.calls)
+		})
+	}
+}
+
+func TestDiscoverySupersededHostSnapshotCannotRepublishHandlers(t *testing.T) {
+	f := newDiscoveryFixture(t)
+	f.family.offer(true)
+	settle(f.relay)
+	session := f.connect(t, nil)
+	require.Contains(t, toolNames(t, session), fakeEchoName)
+
+	// Hold discovery so that a subsequent pass cannot repair a stale callback.
+	scanning, finish := make(chan struct{}), make(chan struct{})
+	defer close(finish)
+	var first sync.Once
+	f.connections.hook = func() {
+		first.Do(func() {
+			close(scanning)
+			<-finish
+		})
+	}
+	f.connections.tell()
+	<-scanning
+	snapshot, release, applied := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var paused atomic.Bool
+	f.counted.hook = func() {
+		if paused.CompareAndSwap(false, true) {
+			close(snapshot)
+			<-release
+		}
+	}
+	go func() {
+		f.pluginsChanged()
+		close(applied)
+	}()
+	<-snapshot // the old callback already read the host family
+	f.family.offer(false)
+	close(release)
+	<-applied
+	require.NotContains(t, toolNames(t, session), fakeEchoName)
+	f.relay.mu.Lock()
+	_, callable := f.relay.hostCalls[fakeEchoName]
+	f.relay.mu.Unlock()
+	require.False(t, callable)
+}
+
 func TestAFailedReadKeepsTheListAndIsTrustedForLess(t *testing.T) {
 	f := newDiscoveryFixture(t)
 	session := f.connect(t, nil)
@@ -574,20 +775,17 @@ func TestAFailedReadKeepsTheListAndIsTrustedForLess(t *testing.T) {
 	_ = toolNames(t, session)
 	settle(f.relay)
 	require.Equal(t, reads+1, f.connections.reads.Load(), "the first request after the trust ended asked for a discovery")
-	_ = toolNames(t, session)
+	require.NotContains(t, toolNames(t, session), "kubernetes_list_namespaces", "a second failure must withdraw unverified readiness")
 	settle(f.relay)
 	require.Equal(t, reads+1, f.connections.reads.Load(), "and one discovery is asked for at most once in trustPartial")
 
-	// The host recovered, and its connections went while the relay was not told. The next request after trustPartial repairs the list.
+	// The next request after trustPartial repairs the list once the host recovers.
 	f.connections.fail(nil)
-	f.connections.mu.Lock()
-	delete(f.connections.listed, "kubernetes")
-	f.connections.mu.Unlock()
 	f.clock.Advance(trustPartial)
 	_ = toolNames(t, session)
 	settle(f.relay)
 	require.Equal(t, reads+2, f.connections.reads.Load())
-	require.NotContains(t, toolNames(t, session), "kubernetes_list_namespaces", "a signal that was missed does not leave the list wrong")
+	require.Contains(t, toolNames(t, session), "kubernetes_list_namespaces", "a successful read restores the tool")
 
 	// The discovery read everything, so it is trusted for trustComplete: no request asks for a discovery before that.
 	f.clock.Advance(trustComplete - time.Nanosecond)

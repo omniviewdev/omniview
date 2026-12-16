@@ -49,8 +49,7 @@ func (pm *pluginManager) visualPackSource(id string) (string, []string, bool) {
 	return location, append([]string(nil), record.Metadata.Visuals.Packs...), true
 }
 
-// observeVisualPacks follows a plugin's phase. It runs under the plugin's state
-// machine lock, so it only queues the plugin to be reconciled.
+// observeVisualPacks queues reconciliation when a plugin enters or leaves Running.
 func (pm *pluginManager) observeVisualPacks(id string, transition lifecycle.Transition) {
 	if pm.visualPacks == nil || transition.From == transition.To {
 		return
