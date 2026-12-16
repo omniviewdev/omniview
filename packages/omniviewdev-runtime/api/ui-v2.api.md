@@ -504,6 +504,7 @@ export interface Coverage {
     kind: string;
     // (undocumented)
     paths: readonly string[];
+    projectedFrom?: string;
     // (undocumented)
     reason?: string;
 }

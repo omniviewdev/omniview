@@ -146,7 +146,7 @@ describe('source views', () => {
     expect(view.getSnapshot().records.size).toBe(0);
     event('one', '2', 'snapshotEnd', { status });
     const published = view.getSnapshot().records.get(selected.key);
-    expect(published).toBe(selected);
+    expect(published?.record).toBe(selected.record);
     expect(published?.record.body).toEqual(selected.record.body);
     expect(published?.record.sourceRevision).toBe('native-optimistic-7');
     expect(Object.keys(published!.record.representation)).toEqual(['id', 'revision']);
@@ -178,17 +178,36 @@ describe('source views', () => {
       view.close();
     });
 
-    it('takes the route and the label that the end of a snapshot tells, for the records of that snapshot and the changes after it', async () => {
+    it.each([{ route: { connection: 'east' } }, { targetId: 'label-2' }])('resyncs a conflicting snapshot boundary without relabelling held records: %j', async mismatch => {
       mocks.open.mockResolvedValueOnce(openedFor('west', 'label-1'));
       const view = await openSourceView('plugin', request);
       event('one', '1', 'snapshot', { records: [wire('a')] });
-      event('one', '2', 'snapshotEnd', { status, route: { connection: 'east' }, targetId: 'label-2' });
-      event('one', '3', 'changes', { upserts: [wire('b')] });
-      const { records } = view.getSnapshot();
-      for (const key of ['a', 'b']) {
-        expect(records.get(key)?.targetId).toBe('label-2');
-        expect(records.get(key)?.route).toEqual({ connection: 'east' });
-      }
+      event('one', '2', 'snapshotEnd', { status });
+      const held = view.getSnapshot().records.get('a');
+      event('one', '3', 'reset', { reset: { reason: 'resync', message: '' } });
+      event('two', '1', 'snapshot', { records: [wire('a'), wire('b')] });
+      event('two', '2', 'snapshotEnd', { status, route: { connection: 'west' }, targetId: 'label-1', ...mismatch });
+      expect(mocks.sync.mock.calls).toEqual([['view'], ['view']]);
+      expect(held).toMatchObject({ route: { connection: 'west' }, targetId: 'label-1' });
+      expect(view.getSnapshot().records.has('b')).toBe(false);
+      expect(view.getSnapshot().readableGeneration).toBeUndefined();
+      event('three', '1', 'snapshot', { records: [wire('c')] });
+      event('three', '2', 'snapshotEnd', { status, route: { connection: 'west' }, targetId: 'label-1' });
+      expect(view.getSnapshot().readableGeneration).toBe('three');
+      view.close();
+    });
+
+    it('retains acquisition evidence with the resource record a projected action sees', async () => {
+      const view = await openSourceView('plugin', request);
+      const row = wire('a');
+      row.record.coverage = { kind: 'partial', paths: [], reason: 'Source uncertainty.' };
+      event('one', '1', 'snapshot', { records: [{ ...row, projectedFrom: 'unknown' }] });
+      event('one', '2', 'snapshotEnd', { status });
+      expect(view.getSnapshot().records.get('a')?.record.coverage).toEqual({
+        kind: 'partial', paths: [], reason: 'Source uncertainty.', projectedFrom: 'unknown',
+      });
+      event('one', '3', 'changes', { upserts: [{ ...row, projectedFrom: 'complete', record: { ...row.record, coverage: { kind: 'partial', paths: [] } } }] });
+      expect(view.getSnapshot().records.get('a')?.record.coverage).toEqual({ kind: 'partial', paths: [], projectedFrom: 'complete' });
       view.close();
     });
 
@@ -453,10 +472,10 @@ describe('source views', () => {
 
     it('keeps every unchanged record and never modifies a map a reader holds', async () => {
       const view = await openSourceView('plugin', request);
-      const [a, b, c] = [versioned('a', 1), versioned('b', 1), versioned('c', 1)];
-      event('one', '1', 'snapshot', { records: [a, b, c] });
+      event('one', '1', 'snapshot', { records: [versioned('a', 1), versioned('b', 1), versioned('c', 1)] });
       event('one', '2', 'snapshotEnd', { status });
       const first = view.getSnapshot();
+      const a = first.records.get('a'), c = first.records.get('c');
       // A delete in the middle must not disturb the records that follow it.
       event('one', '3', 'changes', { removes: [{ key: 'b', addressKey: 'b' }] });
       const second = view.getSnapshot();
@@ -505,9 +524,9 @@ describe('source views', () => {
 
     it('keeps the objects of records a new generation repeats unchanged, by key rather than by position', async () => {
       const view = await openSourceView('plugin', request);
-      const [a, b, c] = [versioned('a', 1), versioned('b', 1), versioned('c', 1)];
-      event('one', '1', 'snapshot', { records: [a, b, c] });
+      event('one', '1', 'snapshot', { records: [versioned('a', 1), versioned('b', 1), versioned('c', 1)] });
       event('one', '2', 'snapshotEnd', { status });
+      const [a, b, c] = view.getSnapshot().records.values();
       event('one', '3', 'reset', { reset: { reason: 'resync', message: 'resync' } });
       event('two', '1', 'snapshot', { records: [versioned('c', 1), versioned('a', 1), versioned('b', 2)] });
       event('two', '2', 'snapshotEnd', { status });

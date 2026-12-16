@@ -26,7 +26,7 @@ type queuedSourceViewEvent struct {
 	// fields and projection are what the view's reader takes of each record (see sourceView.projection). The worker sets them when it takes the event off the queue.
 	fields     sourceFieldMask
 	projection viewdata.Projection
-	// sensitive says that the type of the session is one its plugin declares sensitive, as the session knows it when the worker builds the event.
+	// Capture sensitivity with the binding under the session lock so sizing and delivery agree.
 	sensitive  bool
 	bytes      int
 	transient  int
@@ -64,6 +64,7 @@ type sourceView struct {
 	queue               []queuedSourceViewEvent
 	bytes               int
 	control             *viewdata.Event
+	reopened            *viewdata.Opened
 	generation          string
 	sequence            uint64
 	deliveryRevision    uint64
@@ -81,6 +82,7 @@ type sourceView struct {
 	snapshotStatus      *sourceViewSnapshotStatus
 	snapshotTarget      resourcev2.ReadTarget
 	snapshotBinding     resourcev2.Representation
+	snapshotSensitive   bool
 	snapshotGeneration  string
 	retryCancel         chan struct{}
 	snapshotMode        string
@@ -367,7 +369,7 @@ func sourceViewSize(value any, limit int) (int, bool) {
 		return true
 	}
 	text := func(n int) bool {
-		return n <= (limit-size)/6 && add(n*6+2)
+		return n <= (limit-size)/jsonByteExpansion && add(n*jsonByteExpansion+len(`""`))
 	}
 	var walk func(reflect.Value, int) bool
 	walk = func(v reflect.Value, depth int) bool {
@@ -472,7 +474,7 @@ func (v *sourceView) appendReservedLocked(event viewdata.Event, transient int) b
 	if _, ok := sourceViewSize(event, sourceViewQueueBytes-v.bytes); !ok {
 		return false
 	}
-	b, err := json.Marshal(event)
+	size, err := sourceJSONSize(event)
 	if err != nil {
 		if v.ctrl != nil && v.ctrl.logger != nil {
 			v.ctrl.logger.Warnw(
@@ -486,11 +488,13 @@ func (v *sourceView) appendReservedLocked(event viewdata.Event, transient int) b
 		}
 		return false
 	}
-	if len(b) > sourceViewQueueBytes-v.bytes || len(b) > viewdata.BatchBytes {
+	if size > sourceViewQueueBytes-v.bytes || size > viewdata.BatchBytes {
 		return false
 	}
-	v.queue = append(v.queue, queuedSourceViewEvent{event: event, bytes: len(b), transient: transient})
-	v.bytes += len(b)
+	var control queuedSourceViewEvent
+	control.event, control.bytes, control.transient = event, size, transient
+	v.queue = append(v.queue, control)
+	v.bytes += size
 	v.signal()
 	return true
 }
@@ -579,14 +583,20 @@ func (mask sourceFieldMask) keep(value *resourcev2.Value) bool {
 	}
 }
 
-func sourceViewCoverage(coverage resourcev2.Coverage, projected bool) resourcev2.Coverage {
-	if projected {
-		if coverage.Kind == readCoverageComplete {
-			coverage.Kind = readCoveragePartial
-		}
-		coverage.Paths, coverage.Reason = []string{}, "Reader projection."
+// Count the encoder's output without retaining a second copy of the value.
+type sourceJSONBytes int
+
+func (n *sourceJSONBytes) Write(p []byte) (int, error) {
+	*n += sourceJSONBytes(len(p))
+	return len(p), nil
+}
+
+func sourceJSONSize(value any) (int, error) {
+	var encoded sourceJSONBytes
+	if err := json.NewEncoder(&encoded).Encode(value); err != nil {
+		return 0, err
 	}
-	return coverage
+	return int(encoded) - 1, nil // Encode appends one newline.
 }
 
 // Only the delivery worker materializes bodies. Captured immutable handles and
@@ -614,7 +624,7 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 		item.fields.keep(&record.Body)
 		row, err := item.viewRecord(owner, targetID, member, resourcev2.Record{
 			Reference: record.Reference, Body: record.Body, Representation: item.binding,
-			Coverage: sourceViewCoverage(record.Coverage, item.fields != nil), SourceRevision: record.SourceRevision, Derived: nil,
+			Coverage: record.Coverage, SourceRevision: record.SourceRevision, Derived: nil,
 		})
 		if err != nil {
 			return event, err
@@ -630,18 +640,20 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 	} else {
 		event.Upserts = records
 	}
-	// Only an indivisible record can exceed the batch estimate. Strings are
-	// budgeted at six bytes per byte; check that record's actual encoding
-	// before refusing it, while the worker still holds its scratch charge.
-	if item.bytes > viewdata.BatchBytes {
-		encoded, err := json.Marshal(event)
+	// A projection pays for the event it actually receives. Check an indivisible record whose reservation
+	// exceeded a batch the same way, while the worker still holds its scratch charge.
+	if item.fields != nil || item.bytes > viewdata.BatchBytes {
+		size, err := sourceJSONSize(event)
 		if err != nil {
 			return event, err
 		}
-		if len(encoded) > viewdata.BatchBytes-viewdata.ControlBytes {
+		if item.bytes > viewdata.BatchBytes {
+			size += viewdata.ControlBytes
+		}
+		if size > viewdata.BatchBytes {
 			return event, resourcev2.NewError(scopeCodeResourceLimit, "Source view record exceeds the delivery limit.")
 		}
-		item.bytes = len(encoded) + viewdata.ControlBytes
+		item.bytes = size
 	}
 	return event, nil
 }
@@ -742,6 +754,21 @@ func (v *sourceView) retirementPendingLocked() bool {
 	return status != nil && (status.syncFailed || sourceStatusDenied(&status.HostSourceStatus))
 }
 
+// The session admitted the reader for a new authority. Keep its view and private pull cursor, but never reuse a label pinned to the old authority.
+// Repeat the new identity on later resets too: the original reset may have been replaced or lost while the window was away.
+func (v *sourceView) reopenLocked(target resourcev2.ReadTarget, mode string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.closed {
+		return
+	}
+	v.targetID = uuid.NewString()
+	v.reopened = &viewdata.Opened{ViewID: v.id, Mode: mode, PullCursor: "", Target: target, TargetID: v.targetID}
+	if !v.retirementPendingLocked() {
+		v.queueResetLocked("sourceReset", "Source binding changed.")
+	}
+}
+
 func (v *sourceView) resetLocked(reason, message string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -767,7 +794,11 @@ func (v *sourceView) queueResetLocked(reason, message string) {
 		v.generation = uuid.NewString()
 	}
 	event := v.nextLocked(viewdata.KindReset)
-	event.Reset = &viewdata.HostSourceViewReset{Reason: reason, Message: message}
+	event.Reset = &viewdata.HostSourceViewReset{Reason: reason, Message: message, Provider: "", Authority: "", Mode: ""}
+	if opened := v.reopened; opened != nil {
+		event.Route, event.TargetID = &opened.Target.Route, opened.TargetID
+		event.Reset.Provider, event.Reset.Authority, event.Reset.Mode = opened.Target.Provider, opened.Target.Authority, opened.Mode
+	}
 	v.releaseQueueLocked()
 	v.releaseSnapshotLocked()
 	v.snapshotBinding = resourcev2.Representation{}
@@ -832,10 +863,20 @@ func (v *sourceView) snapshotMemberTransient(member sourceMember) (int, bool) {
 
 func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev2.Representation, limit int) (int, bool) {
 	h := member.header
-	if h == nil || member.bodyOutput < 0 || member.bodyOutput > limit {
+	if h == nil {
 		return 0, false
 	}
 	output := member.bodyOutput
+	if v.fields != nil {
+		var ok bool
+		output, ok = v.fields.projectedBound(member.body, 0)
+		if !ok {
+			return 0, false
+		}
+	}
+	if output < 0 || output > limit {
+		return 0, false
+	}
 	if h.memberRevision != "" {
 		stampBytes := len(h.memberRevision) + len(`"",`) // Decimal digits, quotes and array separator.
 		if stampBytes > limit-output {
@@ -858,15 +899,13 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 	// once; no body reconstruction or view-specific key is needed for sizing.
 	record := viewdata.ViewRecord{
 		Key:        "row:" + "0000000000000000000000000000000000000000000000000000000000000000",
-		AddressKey: h.key, Visuals: nil, DisplayName: "", Facts: nil,
+		AddressKey: h.key, Visuals: nil, DisplayName: "", Facts: nil, ProjectedFrom: "",
 		Record: resourcev2.Record{
 			Reference: h.reference, Representation: binding,
-			Coverage: sourceViewCoverage(h.coverage, v.fields != nil), SourceRevision: h.sourceRevision,
+			Coverage: h.coverage, SourceRevision: h.sourceRevision,
 		},
 	}
-	if h.displayName != nil && v.projection.TakesDisplayName() {
-		record.DisplayName = *h.displayName
-	}
+	projectRecordHeader(&record, h, v.projection, v.session.searchSensitive)
 	size, ok := sourceViewSize(record, limit-output)
 	return size + output, ok
 }
@@ -952,6 +991,7 @@ func (v *sourceView) syncLocked(reason string) {
 	}
 	v.snapshot = make([]sourceMember, 0, count)
 	v.snapshotTarget = v.session.target
+	v.snapshotSensitive = v.session.searchSensitive
 	v.snapshotGeneration = v.session.pluginGeneration.generationID
 	if len(v.session.members) > 0 {
 		v.snapshotBinding = v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
@@ -1182,7 +1222,10 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 			}
 			event.Removes = append(event.Removes, viewdata.HostRecordRemoval{Key: key, AddressKey: address})
 		}
-		size, ok := v.changeOutputSize(event, members)
+		size := input
+		if len(refs) > 0 {
+			size, ok = v.changeOutputSize(event, members)
+		}
 		if !ok || len(v.queue) >= sourceViewQueueItems || size > sourceViewQueueBytes-v.bytes {
 			return true
 		}
@@ -1191,7 +1234,7 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 			member.retain()
 		}
 		v.queue = append(v.queue, queuedSourceViewEvent{
-			event: event, bytes: size, transient: transient, members: owned,
+			event: event, bytes: size, transient: transient, members: owned, sensitive: v.session.searchSensitive,
 			target: v.session.target, binding: v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation,
 			generation: v.session.pluginGeneration.generationID,
 		})
@@ -1309,6 +1352,7 @@ func (v *sourceView) emitLoop() {
 					item.event.Kind = "snapshot"
 					item.transient, item.bytes = chunk.transient, chunk.bytes
 					item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
+					item.sensitive = v.snapshotSensitive
 					// Transfer references into a bounded chunk. A concurrent reset
 					// cannot release these handles or retain the full snapshot array.
 					members := v.snapshot[v.snapshotOffset:chunk.end]
@@ -1352,16 +1396,13 @@ func (v *sourceView) emitLoop() {
 				}
 				break drain
 			}
-			revision := v.deliveryRevision
+			revision, targetID := v.deliveryRevision, v.targetID
 			item.fields, item.projection = v.fields, v.projection
 			v.mu.Unlock()
 			func() {
 				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
 				release := func() { item.release(v.transientLedger) }
-				if len(item.members) != 0 {
-					item.sensitive = v.session.sensitive()
-				}
-				event, err := item.materialize(v.ctrl, v.owner, v.targetID)
+				event, err := item.materialize(v.ctrl, v.owner, targetID)
 				if err != nil {
 					v.logError("materialize", err)
 				}

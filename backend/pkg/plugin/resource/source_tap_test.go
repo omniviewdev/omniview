@@ -678,6 +678,49 @@ func TestTapReservesLargeDerivedFactsOnSnapshotAndChanges(t *testing.T) {
 	})
 }
 
+func TestTapRefreshWithEqualRevisionUpdatesProjectedDetail(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := factsRig(t, false)
+		_, ctx := rig.window(t)
+		list := rig.open(ctx, t)
+		send := func(name, tier, score string) {
+			open := nextOpenOf(t, rig.provider.scriptedSourceProvider, visualPodType)
+			row := podRow(open.request.Target, "a", score, true, "1")
+			row.Record.Reference.Incarnation = new("uid")
+			row.DisplayName = &name
+			row.Derived = tiered(open.request.Target, "a", tier, nil).Derived
+			sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+			sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+			synctest.Wait()
+		}
+		send("Alpha", "gold", "1")
+		detail := openReader(ctx, t, rig, objectBindingOf(rig.target, "a", "uid"), viewdata.Reader{
+			Projection: viewdata.Projection{Fields: []string{"/score"}, Facts: []string{"tier"}, DisplayName: true},
+		})
+		synctest.Wait()
+		require.Equal(t, []string{"a"}, rig.delivered(t, detail))
+		for _, update := range []struct{ name, tier, score string }{
+			{"Beta", "gold", "1"},
+			{"Beta", "silver", "1"},
+			{"Beta", "silver", "2"},
+		} {
+			require.NoError(t, rig.ctrl.refreshView(ctx, "p1", list.ViewID))
+			send(update.name, update.tier, update.score)
+			row := toldRows(t, rig, detail)["a"]
+			require.Equal(t, update.name, row.DisplayName)
+			tier, ok := row.Facts["tier"]
+			require.True(t, ok)
+			encoded, err := tier.MarshalJSON()
+			require.NoError(t, err)
+			require.JSONEq(t, `"`+update.tier+`"`, string(encoded))
+			require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: update.score}}, row.Record.Body.Map)
+		}
+		require.NoError(t, rig.ctrl.refreshView(ctx, "p1", list.ViewID))
+		send("Beta", "silver", "2")
+		require.Equal(t, []string{"a", "a", "a", "a"}, rig.delivered(t, detail), "only an equal observation is suppressed")
+	})
+}
+
 func TestTapReaderProjectionIsAppliedPerViewAtBothBoundaries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)

@@ -97,6 +97,10 @@ type HostRecordRemoval struct {
 type HostSourceViewReset struct {
 	Reason  string `json:"reason"`
 	Message string `json:"message"`
+	// A rebound source renews these values from Opened alongside Event.Route and Event.TargetID. The private cursor stays with the opener.
+	Provider  string `json:"provider,omitempty"`
+	Authority string `json:"authority,omitempty"`
+	Mode      string `json:"mode,omitempty"`
 }
 
 // HostSourceStatus is what a source session says of itself and, on the events of a view, what the view tells its window. It is the one status type: State is a

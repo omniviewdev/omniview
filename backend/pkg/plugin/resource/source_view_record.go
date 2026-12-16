@@ -1,19 +1,24 @@
 package resource
 
 import (
-	"encoding/json"
-
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// sensitive says that the type of the session is one that its plugin declares sensitive for the history, as the session last read it from the declaration of the type. It is what the host's
-// search reads to name a record: the name of such a type is its id.
-func (s *sourceSession) sensitive() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.searchSensitive
+// Sizing and delivery must apply the same disclosure policy. A cut never replaces the provider's reason or limited paths.
+func projectRecordHeader(row *viewdata.ViewRecord, header *sourceMemberHeader, projection viewdata.Projection, sensitive bool) {
+	if len(projection.Fields) != 0 {
+		row.ProjectedFrom = row.Record.Coverage.Kind
+		if row.ProjectedFrom == readCoverageComplete {
+			// The SDK requires a reason for partial coverage. Never overwrite an acquisition limitation.
+			row.Record.Coverage.Reason = "Reader projection."
+		}
+		row.Record.Coverage.Kind = readCoveragePartial
+	}
+	if header.displayName != nil && !sensitive && projection.TakesDisplayName() {
+		row.DisplayName = *header.displayName
+	}
 }
 
 // viewRecord is the record that a view tells its window for one member of its session: the key of the row the view holds and the address key, the record as the reader's projection
@@ -30,10 +35,8 @@ func (item *queuedSourceViewEvent) viewRecord(owner, targetID string, member sou
 	if err != nil {
 		return viewdata.ViewRecord{}, err
 	}
-	row := viewdata.ViewRecord{Key: key, AddressKey: addressKey, Record: record, Visuals: nil, DisplayName: "", Facts: factsOf(member.facts, item.projection.Facts)}
-	if name := member.header.displayName; name != nil && item.projection.TakesDisplayName() && !item.sensitive {
-		row.DisplayName = *name
-	}
+	row := viewdata.ViewRecord{Key: key, AddressKey: addressKey, Record: record, Visuals: nil, DisplayName: "", Facts: factsOf(member.facts, item.projection.Facts), ProjectedFrom: ""}
+	projectRecordHeader(&row, member.header, item.projection, item.sensitive)
 	return row, nil
 }
 
@@ -67,8 +70,8 @@ func factBytes(facts *derived.FactSet, names []string) int {
 			continue
 		}
 		// A value that cannot be written is not told, and adds nothing.
-		if encoded, err := json.Marshal(value); err == nil {
-			size += len(name) + len(encoded) + len(`"":,`)
+		if encoded, err := sourceJSONSize(value); err == nil {
+			size += len(name) + encoded + len(`"":,`)
 		}
 	}
 	if size > 0 {

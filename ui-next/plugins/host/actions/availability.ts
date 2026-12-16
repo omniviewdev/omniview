@@ -55,15 +55,22 @@ export function actionDisabledReason(availability: ActionAvailability | undefine
     return EVIDENCE_UNAVAILABLE;
   }
 
-  const { kind, paths } = record.coverage;
-  if (kind !== 'complete' && paths.length === 0) {
+  const { kind, paths, projectedFrom } = record.coverage;
+  const acquisition = projectedFrom ?? kind;
+  if (acquisition !== 'complete' && paths.length === 0) {
     return EVIDENCE_UNAVAILABLE;
   }
 
   let incomplete = false;
   for (const condition of availability.when) {
     const value = fieldValue(record.body, condition.field);
-    if (kind !== 'complete') {
+    // The host retains only selected fields. A missing field may have been cut, but an explicit null was delivered.
+    if (projectedFrom && value === undefined) {
+      incomplete = true;
+      continue;
+    }
+
+    if (acquisition !== 'complete') {
       // Coverage paths name limited subtrees, not the fields that were acquired.
       const pointer = '/' + condition.field.map((key) => key.replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
       if (paths.some((path) => path === pointer || pointer.startsWith(path + '/') ||

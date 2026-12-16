@@ -45,4 +45,6 @@ type ViewRecord struct {
 	Visuals     *derived.Visuals         `json:"visuals,omitempty"`
 	DisplayName string                   `json:"displayName,omitempty"`
 	Facts       map[string]derived.Value `json:"facts,omitempty"`
+	// ProjectedFrom is the acquisition coverage kind before a field cut. Its reason and limited paths remain in Record.Coverage.
+	ProjectedFrom string `json:"projectedFrom,omitempty"`
 }

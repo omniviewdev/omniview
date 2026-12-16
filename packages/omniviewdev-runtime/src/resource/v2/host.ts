@@ -32,7 +32,7 @@ export interface HostRecord {
  * A record as the host tells it in the events of a view: a `HostRecord` without the route and the target label, which every record of a view shares and the view tells once (`ViewDataOpened`, and the event that
  * ends a snapshot). The binding store gives each record the two before a page reads it, so a page never meets this shape.
  */
-export type ViewDataRecord = Omit<HostRecord, 'route' | 'targetId'>;
+export type ViewDataRecord = Omit<HostRecord, 'route' | 'targetId'> & { projectedFrom?: string };
 export interface HostSourcePage { records: readonly HostRecord[]; sourcePage: Omit<SourcePage, 'records'> }
 export interface FiniteQueryResult {
   rows: readonly {
@@ -97,7 +97,14 @@ export interface HostSourceStatus {
   degraded?: boolean;
 }
 export interface HostRecordRemoval { key: string; addressKey: string }
-export interface HostSourceViewReset { reason: 'overflow' | 'sourceReset' | 'resync' | 'closed'; message: string }
+export interface HostSourceViewReset {
+  reason: 'overflow' | 'sourceReset' | 'resync' | 'closed';
+  message: string;
+  /** New opened identity on authority replacement, with the event's route and targetId. */
+  provider?: string;
+  authority?: string;
+  mode?: SourceMode;
+}
 export interface ViewDataEvent {
   viewId: string;
   viewGeneration: string;

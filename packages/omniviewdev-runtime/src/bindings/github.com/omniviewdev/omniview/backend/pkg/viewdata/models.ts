@@ -511,6 +511,13 @@ export class HostSourceViewReset {
     "reason": string;
     "message": string;
 
+    /**
+     * A rebound source renews these values from Opened alongside Event.Route and Event.TargetID. The private cursor stays with the opener.
+     */
+    "provider"?: string;
+    "authority"?: string;
+    "mode"?: string;
+
     /** Creates a new HostSourceViewReset instance. */
     constructor($$source: Partial<HostSourceViewReset> = {}) {
         if (!("reason" in $$source)) {
@@ -1025,6 +1032,11 @@ export class ViewRecord {
     "visuals"?: derived$0.Visuals | null;
     "displayName"?: string;
     "facts"?: { [_ in string]?: derived$0.Value };
+
+    /**
+     * ProjectedFrom is the acquisition coverage kind before a field cut. Its reason and limited paths remain in Record.Coverage.
+     */
+    "projectedFrom"?: string;
 
     /** Creates a new ViewRecord instance. */
     constructor($$source: Partial<ViewRecord> = {}) {

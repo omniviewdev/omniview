@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -16,13 +17,18 @@ import (
 type snapshotBytes struct{ total, records, envelope int }
 
 // Section 12.2 after the record changed (V3, PR 9): bytes of a snapshot of 5,000 Pods, as the bridge carries it (the JSON of each view event), for a reader that takes whole records and for a reader
-// whose projection names five columns, which is cut in Go. Both read one upstream. It prints the bytes and asserts nothing about them: TestViewsBaselineSnapshotBytes is the baseline before the
-// projection, with the columns cut by the test, and runs under the same variable.
+// whose projection names five columns, which is cut in Go. Both read one upstream. TestViewsBaselineSnapshotBytes cuts the columns in the test instead.
 func TestViewsBaselineProjectedSnapshotBytes(t *testing.T) {
 	viewsBaselineOnly(t)
 	const pods = 5000
 	ctrl, emitter, provider := viewsBaselineFixture(t)
 	emitter.sized = true
+	// Keep a single window's bucket from refilling. Its increase in Used across each snapshot is the actual charge,
+	// including the control events. Enlarge it so measuring a long snapshot never waits for tokens.
+	now := time.Now()
+	ctrl.sources.delivery = viewdata.NewDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner,
+		viewdata.WithInterval(0), viewdata.WithBudget(1<<32, 1<<32), viewdata.WithClock(func() time.Time { return now }, viewdata.AfterFunc))
+	ctrl.sources.delivery.SetWindows(testViewWindows{emitter: emitter})
 	window := invocation.NewScope(invocation.KindWindow)
 	ctx := window.Context(context.Background())
 	defer ctrl.RetireSourceOwner(window.Principal().Owner())
@@ -35,7 +41,7 @@ func TestViewsBaselineProjectedSnapshotBytes(t *testing.T) {
 	}
 	// The five values a Pods table draws first, as pointers into the body of a Pod: name, namespace, node, IP and the Ready condition.
 	columns := []string{"/metadata/name", "/metadata/namespace", "/spec/nodeName", "/status/podIP", "/status/conditions/0/status"}
-	whole, projected := open(viewdata.Projection{}), open(viewdata.Projection{Fields: columns})
+	whole := open(viewdata.Projection{})
 	upstream := sourceNextOpen(t, provider)
 	for start := 0; start < pods; start += defaultSourceMaxBatchItems {
 		count := min(defaultSourceMaxBatchItems, pods-start)
@@ -46,7 +52,12 @@ func TestViewsBaselineProjectedSnapshotBytes(t *testing.T) {
 		sourceSend(upstream.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
 	}
 	sourceSend(upstream.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	emitter.await(t, 0, []string{whole.ViewID, projected.ViewID}, func(e viewdata.Event) bool { return e.Kind == "snapshotEnd" })
+	end := func(e viewdata.Event) bool { return e.Kind == "snapshotEnd" }
+	emitter.await(t, 0, []string{whole.ViewID}, end)
+	wholeCharge := ctrl.sources.delivery.Stats().Used
+	projected := open(viewdata.Projection{Fields: columns})
+	emitter.await(t, 0, []string{projected.ViewID}, end)
+	projectedCharge := ctrl.sources.delivery.Stats().Used - wholeCharge
 
 	emitter.mu.Lock()
 	events := append([]baselineArrival(nil), emitter.arrived...)
@@ -72,6 +83,11 @@ func TestViewsBaselineProjectedSnapshotBytes(t *testing.T) {
 	full, cut := measure(whole), measure(projected)
 	require.Equal(t, pods, full.records)
 	require.Equal(t, pods, cut.records)
+	viewsBaselineLinef(t, "12.2 window charges for %d Pods: whole %d bytes, five columns %d bytes", pods, wholeCharge, projectedCharge)
+	require.GreaterOrEqual(t, wholeCharge, int64(full.total))
+	require.GreaterOrEqual(t, projectedCharge, int64(cut.total))
+	require.Less(t, projectedCharge, wholeCharge)
+	require.LessOrEqual(t, projectedCharge, int64(viewdata.BurstBytes), "the five-column snapshot fits the burst")
 	viewsBaselineLinef(t, "12.2 snapshot of %d Pods through the host's view events: whole records %d bytes (%.0f B per Pod, %.0f B of it the record without its body); five columns cut in Go %d bytes (%.0f B per Pod, %.0f B of it the record without its body); ratio %.3f",
 		pods, full.total, float64(full.total)/pods, float64(full.envelope)/pods, cut.total, float64(cut.total)/pods, float64(cut.envelope)/pods, float64(cut.total)/float64(full.total))
 	for _, arrival := range events {

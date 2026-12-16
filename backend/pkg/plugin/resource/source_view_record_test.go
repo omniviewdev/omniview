@@ -88,6 +88,8 @@ func TestAReaderThatNamesFieldsIsToldThemAndNothingElseOfTheBodyAndNoOtherReader
 				narrowRow, wholeRow := toldRows(t, rig, narrow)["a"], toldRows(t, rig, whole)["a"]
 				require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: "4"}}, narrowRow.Record.Body.Map, "the fields the reader named, in the snapshot and in the change after it, and no other")
 				require.Equal(t, "partial", narrowRow.Record.Coverage.Kind, "and the record says that it is not the whole object")
+				require.Equal(t, "complete", narrowRow.ProjectedFrom)
+				require.Empty(t, wholeRow.ProjectedFrom)
 				require.Equal(t, "2", *narrowRow.Record.SourceRevision, "the revision of the record is the reader's too")
 				require.Equal(t, "kept", wholeRow.Record.Body.Map["outside"].String, "a reader that names no field is told the whole body")
 				require.Equal(t, "complete", wholeRow.Record.Coverage.Kind)
@@ -103,6 +105,34 @@ func TestAReaderThatNamesFieldsIsToldThemAndNothingElseOfTheBodyAndNoOtherReader
 			})
 		})
 	}
+}
+
+func TestViewProjectionKeepsAcquisitionUncertainty(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		_, ctx := rig.window(t)
+		binding := resourcesBindingOf(rig.target)
+		cut := openReader(ctx, t, rig, binding, viewdata.Reader{Projection: viewdata.Projection{Fields: []string{"/score"}}})
+		whole := openReader(ctx, t, rig, binding, viewdata.Reader{})
+		open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		row := podRow(open.request.Target, "a", "3", true, "1")
+		row.Record.Coverage = resourcev2.Coverage{Kind: "unknown", Paths: []string{}, Reason: "Source uncertainty."}
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		check := func(want resourcev2.Coverage) {
+			t.Helper()
+			synctest.Wait()
+			projected := toldRows(t, rig, cut)["a"]
+			require.Equal(t, want.Kind, projected.ProjectedFrom)
+			require.Equal(t, want, toldRows(t, rig, whole)["a"].Record.Coverage)
+			want.Kind = "partial"
+			require.Equal(t, want, projected.Record.Coverage, "a cut never replaces the acquisition paths or reason")
+		}
+		check(row.Record.Coverage)
+		row.Record.Coverage = resourcev2.Coverage{Kind: "partial", Paths: []string{"/score"}, Reason: "Incomplete score."}
+		upserted(open, row)
+		check(row.Record.Coverage)
+	})
 }
 
 func TestNoRecordOfAViewCarriesItsRouteOrItsLabelAndTheViewTellsBothOnce(t *testing.T) {
@@ -195,6 +225,47 @@ func TestADisplayNameOfASensitiveTypeIsNeverToldAsTheSearchNamesItByItsID(t *tes
 			require.Equal(t, "a", told.Record.Reference.Address.ID, reader)
 			require.Empty(t, told.DisplayName, "%s: the type is sensitive", reader)
 		}
+	})
+}
+
+func TestViewProjectedChangesDoNotChargeUnselectedBodies(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		_, ctx := rig.window(t)
+		view := openReader(ctx, t, rig, resourcesBindingOf(rig.target), viewdata.Reader{Projection: viewdata.Projection{Fields: []string{"/score"}}})
+		open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		snapshot(open, "a")
+		synctest.Wait()
+		row := podRow(open.request.Target, "a", "4", true, "2")
+		row.Record.Body.Map["outside"] = resourcev2.Value{Kind: "string", String: strings.Repeat("x", 700<<10)}
+		upserted(open, row)
+		synctest.Wait()
+		events := rig.events.EventsWithKey(view.ViewID)
+		change := requireSourceViewEvent(t, events[len(events)-1])
+		require.Equal(t, viewdata.KindChanges, change.Kind, "a cut field cannot overflow a change and force a resnapshot")
+		require.Len(t, change.Upserts, 1)
+		require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: "4"}}, change.Upserts[0].Record.Body.Map)
+	})
+}
+
+func TestViewChangesDoNotChargeWithheldSensitiveNames(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := factsRig(t, true)
+		_, ctx := rig.window(t)
+		view := openReader(ctx, t, rig, resourcesBindingOf(rig.target), viewdata.Reader{Projection: viewdata.Projection{Fields: []string{"/score"}, DisplayName: true}})
+		open := nextOpenOf(t, rig.provider.scriptedSourceProvider, visualPodType)
+		snapshot(open, "a")
+		synctest.Wait()
+		row := podRow(open.request.Target, "a", "4", true, "2")
+		row.DisplayName = new(strings.Repeat("x", 700<<10))
+		upserted(open, row)
+		synctest.Wait()
+		events := rig.events.EventsWithKey(view.ViewID)
+		change := requireSourceViewEvent(t, events[len(events)-1])
+		require.Equal(t, viewdata.KindChanges, change.Kind, "a withheld name cannot overflow a change and force a resnapshot")
+		require.Len(t, change.Upserts, 1)
+		require.Empty(t, change.Upserts[0].DisplayName)
+		require.Equal(t, "4", change.Upserts[0].Record.Body.Map["score"].Int)
 	})
 }
 
