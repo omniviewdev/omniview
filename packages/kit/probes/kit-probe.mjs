@@ -496,7 +496,8 @@ async function busy(browser, url, viewport, where) {
   const { timeline, timers } = await page.evaluate(() => window.__busy);
   const wrong = judgeLoader({ timeline, timers });
   if (wrong !== undefined) fail(where, wrong);
-  const spinning = await page.evaluate(() => getComputedStyle(document.querySelector('[data-example="Button/Busy"] svg')).animationName);
+  // The artwork turns inside a fixed box: a rotated outer SVG would report a different size at every angle.
+  const spinning = await page.evaluate(() => getComputedStyle(document.querySelector('[data-example="Button/Busy"] svg > :first-child')).animationName);
   if (spinning === 'none') fail(where, 'the loader does not turn');
   const ariaBusy = await page.evaluate(() => document.querySelector('[data-example="Button/Busy"] button').getAttribute('aria-busy'));
   if (ariaBusy !== 'true') fail(where, 'aria-busy is not true');
@@ -507,10 +508,10 @@ async function busy(browser, url, viewport, where) {
   await quiet.goto(url, { waitUntil: 'load' });
   // Wait for the loader's state and not for a fixed time: its second starts when the whole page has committed, which a heavier page does later (polled, at most 3 s; the check below still fails when it never comes).
   await quiet.waitForFunction(() => document.querySelector('[data-example="Button/Busy"] svg')?.getAttribute('data-ov-glyph') === 'loader', null, { timeout: 3000, polling: 50 }).catch(() => undefined);
-  const reduced = await quiet.evaluate(() => ({ glyph: document.querySelector('[data-example="Button/Busy"] svg').getAttribute('data-ov-glyph'), animation: getComputedStyle(document.querySelector('[data-example="Button/Busy"] svg')).animationName }));
+  const reduced = await quiet.evaluate(() => ({ glyph: document.querySelector('[data-example="Button/Busy"] svg').getAttribute('data-ov-glyph'), animation: getComputedStyle(document.querySelector('[data-example="Button/Busy"] svg > :first-child')).animationName }));
   if (reduced.glyph !== 'loader' || reduced.animation !== 'none') fail(where, `reduced motion: ${JSON.stringify(reduced)}, expected a still loader`);
   // This parts page has no settings service. Exercise the kit's document contract on its real loader; the settings seam drives the same attribute from the control in a running host.
-  const motionName = (preference) => quiet.locator('[data-example="Button/Busy"] svg').evaluate((glyph, value) => {
+  const motionName = (preference) => quiet.locator('[data-example="Button/Busy"] svg > :first-child').evaluate((glyph, value) => {
     if (value !== undefined) document.documentElement.setAttribute('data-ov-motion', value);
     return getComputedStyle(glyph).animationName;
   }, preference);

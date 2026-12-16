@@ -19,12 +19,13 @@ describe('Icon', () => {
     for (const motion of ['spin', 'pulse'] as const) {
       rerender(<Icon name="loader-circle" motion={motion} />);
       expect(svg.getAttribute('data-ov-icon-motion')).toBe(motion);
-      const target = `.root[data-ov-icon-motion='${motion}']`;
+      const target = motion === 'spin' ? ".root[data-ov-icon-motion='spin'] > *" : ".root[data-ov-icon-motion='pulse']";
       const animation = declarationsOf(css, `:where(:root:not([data-ov-motion='reduced'])) ${target}`).animation;
       expect(animation?.includes('infinite')).toBe(motion === 'spin');
     }
 
-    expect(declarationsOf(css, ':where(:root:not([data-ov-motion=\'normal\'])) .root[data-ov-icon-motion]', 'prefers-reduced-motion: reduce').animation).toBe('none');
+    const system = ":where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion]";
+    expect(declarationsOf(css, `${system}, ${system} > *`, 'prefers-reduced-motion: reduce').animation).toBe('none');
   });
 
   it('is a decorative svg: hidden from assistive technology, no role, no name, no title', () => {
