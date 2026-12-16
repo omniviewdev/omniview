@@ -128,16 +128,14 @@ func (r Reader) ReadDoc(environment graphhistory.Environment, member Member, doc
 			}
 		}
 	}
-	if len(member.Links) > 0 {
-		// A repeated name in one declaration is still one edge. Fold those
-		// copies before attaching facts so no duplicate is left bare.
-		if len(r.Links.Facts) != 0 && len(edges) > 1 {
-			edges = uniqueEdges(edges)
-		}
-		edges = r.Links.edges(environment, member, edges, &result.FactsCut)
-	}
 	if len(edges) > 1 {
-		edges = uniqueEdges(edges)
+		edges = uniqueDeclarations(edges)
+		if len(r.Rules) > 1 {
+			slices.SortFunc(edges, compareEdges)
+		}
+	}
+	if len(member.Links) > 0 {
+		edges = r.Links.edges(environment, member, edges, &result.FactsCut)
 	}
 	if len(edges) > limit {
 		result.Cut += len(edges) - limit
@@ -147,19 +145,24 @@ func (r Reader) ReadDoc(environment graphhistory.Environment, member Member, doc
 	return result
 }
 
-func uniqueEdges(edges []graphhistory.Edge) []graphhistory.Edge {
-	slices.SortFunc(edges, compareEdges)
+// Different paths may declare the same edge. Keep the least origin for each
+// identity before a link adds facts, so no bare copy survives enrichment.
+func uniqueDeclarations(edges []graphhistory.Edge) []graphhistory.Edge {
+	slices.SortFunc(edges, func(a, b graphhistory.Edge) int {
+		return cmp.Or(cmp.Compare(a.Relationship, b.Relationship), compareTargets(a, b), cmp.Compare(a.Label, b.Label), cmp.Compare(a.Origin, b.Origin))
+	})
 	return slices.CompactFunc(edges, func(a, b graphhistory.Edge) bool {
-		return a.Origin == b.Origin && a.Target == b.Target && a.Sense == b.Sense && bytes.Equal(a.Attributes, b.Attributes)
+		return a.Relationship == b.Relationship && a.Target == b.Target && a.Sense == b.Sense && a.Label == b.Label
 	})
 }
 
+func compareTargets(a, b graphhistory.Edge) int {
+	return cmp.Or(cmp.Compare(a.Target.Scope, b.Target.Scope), cmp.Compare(a.Target.Name, b.Target.Name),
+		cmp.Compare(a.Target.Type, b.Target.Type), cmp.Compare(a.Sense, b.Sense))
+}
+
 func compareEdges(a, b graphhistory.Edge) int {
-	return cmp.Or(
-		cmp.Compare(a.Origin, b.Origin), cmp.Compare(a.Target.Scope, b.Target.Scope), cmp.Compare(a.Target.Name, b.Target.Name),
-		cmp.Compare(a.Target.Type, b.Target.Type), cmp.Compare(a.Sense, b.Sense),
-		bytes.Compare(a.Attributes, b.Attributes),
-	)
+	return cmp.Or(cmp.Compare(a.Origin, b.Origin), compareTargets(a, b), cmp.Compare(a.Label, b.Label), bytes.Compare(a.Attributes, b.Attributes))
 }
 
 func (r *Rule) edge(target graphhistory.Ref) graphhistory.Edge {
@@ -256,37 +259,41 @@ func (l *Links) edges(environment graphhistory.Environment, member Member, into 
 		}
 		into = append(into, edge)
 	}
-	if declared == 0 || declared == len(into) {
+	if declared == len(into) {
 		return into
 	}
-	return foldLinks(into, declared, len(l.Facts) != 0)
+	links := into[declared:]
+	if len(links) > 1 {
+		slices.SortFunc(links, compareEdges)
+		links = slices.CompactFunc(links, func(a, b graphhistory.Edge) bool {
+			return a.Relationship == b.Relationship && a.Target == b.Target && a.Sense == b.Sense && bytes.Equal(a.Attributes, b.Attributes)
+		})
+	}
+	if declared == 0 {
+		return links
+	}
+	return foldLinks(into[:declared], links)
 }
 
 // foldLinks keeps the declaration's origin and label for the first distinct
 // projection, leaving further projections to their derived link origins.
-func foldLinks(into []graphhistory.Edge, declared int, attributed bool) []graphhistory.Edge {
-	links := into[declared:]
-	if attributed && len(links) > 1 {
-		slices.SortFunc(links, compareEdges)
-	}
-	// A bare link folds into its declaration without claiming the fact slot.
-	// Equal targets, relations and senses are adjacent in the sorted links.
-	claimed := -1
-	kept := into[:declared]
+func foldLinks(declared, links []graphhistory.Edge) []graphhistory.Edge {
+	kept := declared
 	for _, link := range links {
-		match := slices.IndexFunc(into[:declared], func(held graphhistory.Edge) bool {
+		match := slices.IndexFunc(declared, func(held graphhistory.Edge) bool {
 			return held.Relationship == link.Relationship && held.Sense == link.Sense && held.Target == link.Target
 		})
 		if match >= 0 {
-			if len(link.Attributes) == 0 || bytes.Equal(into[match].Attributes, link.Attributes) {
-				continue
-			}
-			if claimed != match {
-				claimed, into[match].Attributes = match, link.Attributes
+			// A bare link folds into its declaration without claiming the fact slot.
+			if len(declared[match].Attributes) == 0 {
+				declared[match].Attributes = link.Attributes
 				continue
 			}
 		}
 		kept = append(kept, link)
+	}
+	if len(kept) > len(declared) {
+		slices.SortFunc(kept, compareEdges)
 	}
 	return kept
 }

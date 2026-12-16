@@ -186,6 +186,13 @@ func (c *call) readChanges(ctx context.Context, query graphhistory.ChangesQuery)
 	if page.Next != "" && (page.Next == query.Cursor || len(page.Next) > graphhistory.MaxCursorBytes || !utf8.ValidString(page.Next)) {
 		return graphhistory.ChangesResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an invalid change cursor.")
 	}
+	if len(query.Relationships) != 0 {
+		for i := range page.Links {
+			if !slices.Contains(query.Relationships, page.Links[i].Link.Relationship) {
+				return graphhistory.ChangesResult{}, answeredWrongly("Graph history returned a relationship outside the requested walk.")
+			}
+		}
+	}
 	return page, checkChangePage(&page, query.Limit, query.Allow, query.Up, query.Down)
 }
 

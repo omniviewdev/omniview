@@ -307,7 +307,17 @@ The ingest-with-keys target is less than 5% extra time. The extra fixture gives 
 
 The separate leaves without link facts exceed 5%; neither paired measurement does. The new fixture meets the target in both comparisons.
 
-**One-scope count.** The history provider through its glue, SQLite layout 13 (PR 13 working tree at `b31b535` with review changes, paired with the host above), took **9.53 ms p95, 9.23 ms mean** over five reads of `BenchmarkCountedReads/count_of_twenty_types_in_one_scope`, 20 types of 2,000 resources each. This is below the 100 ms target. This checks only one scope; the figures for reads across scopes are unchanged.
+**Sidebar counts.** Local approximation, 2-CPU container on Apple arm64, SQLite layout 13 through the history provider, host `a38b50122`. `BenchmarkCountedReads` records 20 types of 2,000 resources each in a single namespace. Each number is the median of five sample p95s, five reads per sample. This compares selectors on the same synthetic data, not the Large dataset or a cluster under churn.
+
+| Selector | Before (`e51646e0`) | After (`3c662165`) | Budget |
+| --- | ---: | ---: | ---: |
+| One scope | 10.47 ms | 16.47 ms | 100 ms |
+| Every scope | 211.69 ms | 16.55 ms | 100 ms |
+
+The all-scope read counts live rows directly only when the caller can read the whole kind, all identities fit the scan bound and all were already live at the requested instant. It still reads the scopes for coverage. Otherwise it uses the ordinary walk. The one-scope path did not change; its spread between runs illustrates the noise of this local comparison.
+
+On `e51646e0` the same fixture measured 19.38 ms for 50 linked roots, 1.47 ms for a projection of 1,000 versions, 0.25/2.69 ms for tally at depth 1/3 and 0.54/0.52 ms for a neighbourhood without/with facts.
+
 ## Run them
 
 ```sh

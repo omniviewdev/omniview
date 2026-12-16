@@ -87,6 +87,31 @@ func TestANeighbourhoodAPathAndAnExplanationTellTheAttributesOfTheirEdgesAndAnEd
 	assert.Equal(t, []string{"runs_on web-0>node-1 " + directMount, "runs_on web-1>node-1 "}, factsOfEdges(explained.Nodes, explained.Edges), "the chain of an explanation is the chain of a path")
 }
 
+func TestAnAnchoredWalkOrdersParallelEdgesByFactsBeforeTheirEnd(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	uses := edgeOf(podRef(w.env, "web-0"), "uses", graphhistory.SenseForward)
+	a, b := withEdgeFacts(uses, `{"path":"/a"}`), withEdgeFacts(uses, `{"path":"/b"}`)
+	record := func(edges ...graphhistory.Edge) {
+		t.Helper()
+		require.NoError(t, w.ref.Update(graphhistory.Population{Environment: w.env, Type: "gadgets"}, []graphhistory.Upsert{
+			upsertOf("", "gadget-1", "2", "uid-gadget-1", edges...),
+		}, nil))
+	}
+	record(b, a)
+	at := Instant(w.ref.Clock())
+	w.ref.Advance(time.Second)
+	record(b)
+
+	hood, err := w.neighbourhood(w.ui("acme"), NeighbourhoodRequest{Target: w.pod("web-0"), Up: 1, At: at})
+	require.NoError(t, err)
+	require.Len(t, hood.Edges, 2)
+	assert.Equal(t, hood.Edges[0].From, hood.Edges[1].From)
+	assert.Equal(t, a.Attributes, hood.Edges[0].Attributes)
+	assert.NotEmpty(t, hood.Edges[0].To)
+	assert.Equal(t, b.Attributes, hood.Edges[1].Attributes)
+	assert.Empty(t, hood.Edges[1].To)
+}
+
 func TestAChangeOfTheAttributesOfAnEdgeIsToldAsAnEdgeThatEndedAndOneThatBeganWithNoAttributes(t *testing.T) {
 	f := newFixture(t, false)
 	f.recordEdgeFacts(t, directMount)

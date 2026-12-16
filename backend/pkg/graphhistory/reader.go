@@ -887,7 +887,7 @@ type LinkedResult struct {
 // In time, the scope is the union of two neighbourhoods of Root: the one as it was at the start of the window (at
 // From, or at the start of the history when From is empty), and the one as it was at its end (at To, or, when To is
 // empty, at the end that the first page fixed: see [PopulationChangesQuery]). Each holds at most MaxNeighbourhoodNodes resources. The result holds the changes inside the window of every
-// resource of the union, and of every link between two of them, whether or not the resource was a neighbour of Root
+// resource of the union, and of every link selected by Relationships between two of them, whether or not the resource was a neighbour of Root
 // while the change happened, and the keys that began or ended in the window of every resource of the union. A resource that was linked to Root
 // only inside the window, and is no longer linked at its
 // end, is in neither neighbourhood, so its changes may be missing: a result is not every change that touched a
