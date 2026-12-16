@@ -90,23 +90,23 @@ type Puller interface {
 	Pull(ctx context.Context, ids []string, since map[string]string) (Batch, error)
 }
 
-// ViewDataService is the one Wails service through which a window opens data: every method of it is bound to the page. A binding is a value, and its arm answers it.
+// Service is the one Wails service through which a window opens data: every method of it is bound to the page. A binding is a value, and its arm answers it.
 //
 // The window is the one the call came from: the realm issues the principal that every arm admits, and a view belongs to the window that opened it and to no other. A page of a
 // browser (server mode) reads its own events by pulling, as an authenticated window only.
-type ViewDataService struct {
+type Service struct {
 	windows invocation.AuthenticatedWindows
 	puller  Puller
 	arms    []Arm
 }
 
-// NewViewDataService makes the service over the arms of the data plane. Every call must come from an authenticated window.
-func NewViewDataService(windows invocation.AuthenticatedWindows, puller Puller, arms ...Arm) *ViewDataService {
-	return &ViewDataService{windows: windows, puller: puller, arms: slices.Clone(arms)}
+// NewService makes the service over the arms of the data plane. Every call must come from an authenticated window.
+func NewService(windows invocation.AuthenticatedWindows, puller Puller, arms ...Arm) *Service {
+	return &Service{windows: windows, puller: puller, arms: slices.Clone(arms)}
 }
 
 // Authenticate before decoding a request or looking up a view, even when no arm holds it.
-func (s *ViewDataService) windowContext(ctx context.Context) (context.Context, error) {
+func (s *Service) windowContext(ctx context.Context) (context.Context, error) {
 	if s.windows.WindowRealm != nil {
 		_, scope, err := s.windows.AdmitCaller(ctx)
 		switch {
@@ -122,7 +122,7 @@ func (s *ViewDataService) windowContext(ctx context.Context) (context.Context, e
 }
 
 // armOf is the arm that serves the source, or nil when none does.
-func (s *ViewDataService) armOf(source Source) Arm {
+func (s *Service) armOf(source Source) Arm {
 	for _, arm := range s.arms {
 		if slices.Contains(arm.Sources(), source) {
 			return arm
@@ -134,7 +134,7 @@ func (s *ViewDataService) armOf(source Source) Arm {
 // Open opens one view of a binding for the calling window. The binding is read strictly: a member it does not define, a member of another source, a value over a cap is refused as
 // INVALID_REQUEST naming the field, and a source that no arm serves (or that the format only reserves) is refused as UNSUPPORTED. A projection that names fields for a source that
 // delivers no records is refused too.
-func (s *ViewDataService) Open(ctx context.Context, request OpenRequest) (Opened, error) {
+func (s *Service) Open(ctx context.Context, request OpenRequest) (Opened, error) {
 	ctx, err := s.windowContext(ctx)
 	if err != nil {
 		return Opened{}, err
@@ -163,22 +163,22 @@ func (s *ViewDataService) Open(ctx context.Context, request OpenRequest) (Opened
 }
 
 // Sync tells the window the snapshot of one of its views again. It is how a view that is new, that lost the sequence of its events or that was reset is made whole.
-func (s *ViewDataService) Sync(ctx context.Context, id string) error {
+func (s *Service) Sync(ctx context.Context, id string) error {
 	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Sync(ctx, id) })
 }
 
 // Refresh reads the upstream of one of the window's views again. Every reader of the upstream is told the new snapshot: one read serves them all.
-func (s *ViewDataService) Refresh(ctx context.Context, id string) error {
+func (s *Service) Refresh(ctx context.Context, id string) error {
 	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Refresh(ctx, id) })
 }
 
 // Visible tells the host that the panel of one of the window's views is shown or hidden.
-func (s *ViewDataService) Visible(ctx context.Context, id string, visible bool) error {
+func (s *Service) Visible(ctx context.Context, id string, visible bool) error {
 	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Visible(ctx, id, visible) })
 }
 
 // Close closes one of the window's views. An id that is none, or another window's, is no error and no effect.
-func (s *ViewDataService) Close(ctx context.Context, id string) error {
+func (s *Service) Close(ctx context.Context, id string) error {
 	ctx, err := s.windowContext(ctx)
 	if err != nil {
 		return err
@@ -193,7 +193,7 @@ func (s *ViewDataService) Close(ctx context.Context, id string) error {
 
 // Pull is how a page of a browser, which the host cannot address, reads the events of its own views: it names its views and the private cursor of each, and is answered with its own
 // events and no other's ([Delivery.Pull] says how the cursors work). Only an authenticated window may pull.
-func (s *ViewDataService) Pull(ctx context.Context, ids []string, since map[string]string) (Batch, error) {
+func (s *Service) Pull(ctx context.Context, ids []string, since map[string]string) (Batch, error) {
 	ctx, err := s.windowContext(ctx)
 	if err != nil {
 		return Batch{}, err
@@ -202,7 +202,7 @@ func (s *ViewDataService) Pull(ctx context.Context, ids []string, since map[stri
 }
 
 // ownerOf asks each arm in turn to do what it is asked for a view, until one does not say that the view is not its own. A view that no arm holds is not found.
-func (s *ViewDataService) ownerOf(ctx context.Context, call func(context.Context, Arm) error) error {
+func (s *Service) ownerOf(ctx context.Context, call func(context.Context, Arm) error) error {
 	ctx, err := s.windowContext(ctx)
 	if err != nil {
 		return err

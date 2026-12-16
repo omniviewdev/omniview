@@ -352,7 +352,8 @@ export function servePods(initial: Pod[]): PodsFixture {
     'resource/servicewrapper.GetSourceStates': (_plugin: string, route: unknown) => ({
       route, types: { [type]: { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count } },
     }),
-    'viewdata/viewdataservice.Open': ({ binding, targetId }: { binding: string; targetId?: string }) => {
+    // The runtime's client of the data service is hand-written (`Call.ByName`), so its handlers are named by the end of the Go method, as `actions.Service.Run` is.
+    'viewdata.Service.Open': ({ binding, targetId }: { binding: string; targetId?: string }) => {
       const bound = JSON.parse(binding) as Pick<HostSourceViewRequest, 'updates'> & { connection: string; type: string; scope: HostSourceViewRequest['target']['scope']; representation: string };
       if (bound.type !== type) throw new Error(`Unsupported benchmark resource type: ${bound.type}`);
       const viewId = `bench-${++nextView}`;
@@ -365,11 +366,11 @@ export function servePods(initial: Pod[]): PodsFixture {
         request, mode, generation: 0, sequence: 0, complete: false, following: false,
         snapshotBatches: 0, snapshotRecords: 0, snapshotEnds: 0, changeEvents: 0, upserts: 0, removes: 0, resets: 0,
       });
-      return { viewId, mode };
+      return { viewId, mode, target: request.target };
     },
-    'viewdata/viewdataservice.Sync': (viewId: string) => sync(viewId),
-    'viewdata/viewdataservice.Refresh': (viewId: string) => sync(viewId),
-    'viewdata/viewdataservice.Close': (viewId: string) => {
+    'viewdata.Service.Sync': (viewId: string) => sync(viewId),
+    'viewdata.Service.Refresh': (viewId: string) => sync(viewId),
+    'viewdata.Service.Close': (viewId: string) => {
       const view = views.get(viewId);
       if (view) {
         view.following = false;

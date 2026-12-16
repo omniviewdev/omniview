@@ -13,12 +13,13 @@ vi.mock('../../viewdata/client', async importOriginal => ({ ...(await importOrig
 vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
 import { openSourceView, type SourceViewClient } from './sourceView';
-import { resourcesBindingText } from '../../viewdata/binding';
+import { resourcesOpenRequest } from '../../viewdata/binding';
+import { parseAppError } from '../../errors/parseAppError';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
 
 const request = { targetId: 'target', target: {}, updates: 'ifSupported' } as HostSourceViewRequest;
-/** What the view asks the host to open, for a plugin and a request: the binding that the request says, and the label of its records. */
-const opens = (plugin = 'plugin', asked: HostSourceViewRequest = request) => [{ binding: resourcesBindingText(plugin, asked), targetId: asked.targetId }];
+/** What the view asks the host to open, for a plugin and a request: the binding that the request says, the label of its records, and the provider and authority it holds. */
+const opens = (plugin = 'plugin', asked: HostSourceViewRequest = request) => [resourcesOpenRequest(plugin, asked)];
 const status = { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } } as const;
 const record = (key: string) => ({ key }) as HostRecord;
 let emit: (event: { data: ViewDataBatch }) => void;
@@ -33,11 +34,11 @@ const event = (generation: string, sequence: string, kind: ViewDataEvent['kind']
 beforeEach(() => {
   vi.clearAllMocks();
   frame = undefined;
-  mocks.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' });
+  mocks.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target });
   mocks.sync.mockResolvedValue(undefined);
   // What the host answers a pull is `mocks.pull`, which takes the call's arguments: the views asked for and the cursors presented.
   mocks.call.mockImplementation((method: string, ...args: unknown[]) => {
-    if (!method.endsWith('.ViewDataService.Pull')) throw new Error(`The view made a call it does not make: ${method}`);
+    if (!method.endsWith('viewdata.Service.Pull')) throw new Error(`The view made a call it does not make: ${method}`);
     return mocks.pull(...args);
   });
   mocks.pull.mockReset();
@@ -370,7 +371,7 @@ describe('source views', () => {
   });
 
   it('certifies a healthy finite empty snapshot, not a status-only empty set', async () => {
-    mocks.open.mockResolvedValueOnce({ viewId: 'view', mode: 'snapshot', pullCursor: 'cursor' });
+    mocks.open.mockResolvedValueOnce({ viewId: 'view', mode: 'snapshot', pullCursor: 'cursor', target: request.target });
     const view = await openSourceView('plugin', request);
     const finished = { state: 'finished', mode: 'snapshot', count: { kind: 'exact', value: '0' } } as const;
     event('finite', '1', 'status', { status: finished });
@@ -508,7 +509,7 @@ describe('source views', () => {
     event('old', '2', 'snapshotEnd', { status });
     mocks.open
       .mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: 'Resource limit', message: 'No free window slot' })
-      .mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor' });
+      .mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor', target: request.target });
 
     reconnect();
     expect(view.getSnapshot().readableGeneration).toBeUndefined();
@@ -532,7 +533,7 @@ describe('source views', () => {
   it('reopens a missing view when a manual refresh discovers its retirement', async () => {
     const view = await openSourceView('plugin', request);
     mocks.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
-    mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor' });
+    mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor', target: request.target });
 
     await view.refresh();
     event('reopened', '1', 'snapshotEnd', { viewId: 'new-view', status });
@@ -559,22 +560,104 @@ describe('source views', () => {
   it('disposes replacement opens that finish after another reconnect or after close', async () => {
     useTimers();
     const view = await openSourceView('plugin', request);
-    type Opened = { viewId: string; mode: 'snapshotAndUpdates'; pullCursor: string };
+    type Opened = { viewId: string; mode: 'snapshotAndUpdates'; pullCursor: string; target: HostSourceViewRequest['target'] };
     const first = Promise.withResolvers<Opened>();
     const latest = Promise.withResolvers<Opened>();
     mocks.open.mockReturnValueOnce(first.promise).mockReturnValueOnce(latest.promise);
 
     reconnect();
     reconnect();
-    first.resolve({ viewId: 'superseded', mode: 'snapshotAndUpdates', pullCursor: 'superseded-cursor' });
+    first.resolve({ viewId: 'superseded', mode: 'snapshotAndUpdates', pullCursor: 'superseded-cursor', target: request.target });
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.open).toHaveBeenCalledTimes(3);
     view.close();
-    latest.resolve({ viewId: 'disposed', mode: 'snapshotAndUpdates', pullCursor: 'disposed-cursor' });
+    latest.resolve({ viewId: 'disposed', mode: 'snapshotAndUpdates', pullCursor: 'disposed-cursor', target: request.target });
     await vi.advanceTimersByTimeAsync(0);
 
     expect(mocks.sync.mock.calls).toEqual([['view']]);
     expect(mocks.close.mock.calls).toEqual([['view'], ['superseded'], ['disposed']]);
+  });
+
+  describe('the target a view is opened for', () => {
+    // The page resolved its target while one authority served the route. The host reads the binding, which names no authority, and resolves it again when it opens the view.
+    const held = { route: { connection: 'west' }, provider: 'api', authority: 'old-authority', type: 'core::v1::Pod', scope: [], representation: 'native' };
+    const stale: HostSourceViewRequest = { targetId: 'held-target', target: held, updates: 'ifSupported' };
+    const hostView = (viewId: string, authority: string) => ({ viewId, mode: 'snapshotAndUpdates' as const, pullCursor: `${viewId}-cursor`, target: { ...held, authority } });
+
+    it('asks the host to open it for the provider and authority the page resolved, on the first open and on the reopen after a reconnect', async () => {
+      useTimers();
+      mocks.open.mockResolvedValueOnce(hostView('view', 'old-authority')).mockResolvedValueOnce(hostView('reopened', 'old-authority'));
+      const view = await openSourceView('plugin', stale);
+      reconnect();
+      await vi.advanceTimersByTimeAsync(0);
+      const asked = {
+        binding: JSON.stringify({ binding: 'omniview.binding/v1', source: 'resources', plugin: 'plugin', connection: 'west', type: 'core::v1::Pod', scope: [], representation: 'native', updates: 'ifSupported' }),
+        targetId: 'held-target', expectedProvider: 'api', expectedAuthority: 'old-authority',
+      };
+      expect(mocks.open.mock.calls).toEqual([[asked], [asked]]);
+      expect(mocks.sync.mock.calls).toEqual([['view'], ['reopened']]);
+      await view.close();
+    });
+
+    it('refuses a view that the host opened for another authority, closes it, and reads nothing from it: the page resolves its target again', async () => {
+      mocks.open.mockResolvedValueOnce(hostView('replaced-view', 'new-authority'));
+      const refusal = await openSourceView('plugin', stale).then(() => undefined, (error: unknown) => error);
+      expect(parseAppError(refusal).code).toBe('RESET_REQUIRED');
+      expect(mocks.close.mock.calls).toEqual([['replaced-view']]);
+      expect(mocks.sync).not.toHaveBeenCalled();
+      expect(mocks.on).not.toHaveBeenCalled();
+    });
+
+    it('passes the host\'s own refusal of a target that is no longer current on as it is, so that the page resolves its target again', async () => {
+      const refusal = { code: 'RESET_REQUIRED', title: 'Resource target changed', message: 'The resolved target is no longer current for this route.' };
+      mocks.open.mockRejectedValueOnce(refusal);
+      await expect(openSourceView('plugin', stale)).rejects.toBe(refusal);
+      expect(mocks.close).not.toHaveBeenCalled();
+    });
+
+    it('lists no row of the authority that replaced the page\'s when a reopen after a reconnect is answered for it: the view fails and the other authority\'s view is closed', async () => {
+      useTimers();
+      mocks.open.mockResolvedValueOnce(hostView('view', 'old-authority'));
+      const view = await openSourceView('plugin', stale);
+      event('old', '1', 'snapshot', { records: [record('held')] });
+      event('old', '2', 'snapshotEnd', { status });
+      mocks.open.mockResolvedValueOnce(hostView('stranger', 'new-authority'));
+
+      reconnect();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mocks.open).toHaveBeenCalledTimes(2);
+      expect(mocks.close.mock.calls).toEqual([['view'], ['stranger']]);
+      expect(mocks.sync.mock.calls).toEqual([['view']]);
+      expect(view.getSnapshot().status?.state).toBe('failed');
+      expect(view.getSnapshot().records.size).toBe(0);
+      await view.close();
+    });
+  });
+
+  describe('closing a view', () => {
+    it('answers once the host has closed it, and a second close answers with the same promise', async () => {
+      useTimers();
+      const hostClosed = Promise.withResolvers<void>();
+      mocks.close.mockReturnValueOnce(hostClosed.promise);
+      const view = await openSourceView('plugin', request);
+      let answered = false;
+      const closing = view.close();
+      void closing.then(() => { answered = true; });
+      expect(view.close()).toBe(closing);
+      // Let every promise that is ready run: a close that does not wait for the host would have answered by now.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answered).toBe(false);
+      hostClosed.resolve();
+      await closing;
+      expect(answered).toBe(true);
+      expect(mocks.close.mock.calls).toEqual([['view']]);
+    });
+
+    it('answers when the host cannot take the close: it retires the views of a window with the window, and the page has nothing to do about it', async () => {
+      mocks.close.mockRejectedValueOnce(new Error('the window is gone'));
+      const view = await openSourceView('plugin', request);
+      await expect(view.close()).resolves.toBeUndefined();
+    });
   });
 
   describe('delivery coalescing', () => {
@@ -715,7 +798,7 @@ describe('source views', () => {
   });
 
   describe('the window\'s listener', () => {
-    const opened = (viewId: string) => ({ viewId, mode: 'snapshotAndUpdates' as const, pullCursor: `${viewId}-cursor` });
+    const opened = (viewId: string) => ({ viewId, mode: 'snapshotAndUpdates' as const, pullCursor: `${viewId}-cursor`, target: request.target });
     const open = async (viewId: string) => {
       mocks.open.mockResolvedValueOnce(opened(viewId));
       return openSourceView('plugin', request);
@@ -780,7 +863,7 @@ describe('source views', () => {
 });
 
 describe('a page of a browser, which pulls the events of its own views', () => {
-  const pulled = 'github.com/omniviewdev/omniview/backend/pkg/viewdata.ViewDataService.Pull';
+  const pulled = 'github.com/omniviewdev/omniview/backend/pkg/viewdata.Service.Pull';
   const views: SourceViewClient[] = [];
 
   /** The host's side of the pull for one page, as `backend/pkg/viewdata/delivery.go` keeps it: what a view makes is held until a pull presents the cursor that came with it, and a pull that presents the earlier cursor again is answered with the same events. */
@@ -812,7 +895,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
   }
 
   const open = async (viewId: string, pullCursor = `${viewId}-0`) => {
-    mocks.open.mockResolvedValueOnce({ viewId, mode: 'snapshotAndUpdates', pullCursor });
+    mocks.open.mockResolvedValueOnce({ viewId, mode: 'snapshotAndUpdates', pullCursor, target: request.target });
     const view = await openSourceView('plugin', request);
     views.push(view);
     return view;
@@ -1145,7 +1228,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
     await notice();
     expect(view.getSnapshot().status?.state).toBe('following');
 
-    mocks.open.mockResolvedValueOnce({ viewId: 'new', mode: 'snapshotAndUpdates', pullCursor: 'new-0' });
+    mocks.open.mockResolvedValueOnce({ viewId: 'new', mode: 'snapshotAndUpdates', pullCursor: 'new-0', target: request.target });
     reconnect();
     await vi.advanceTimersByTimeAsync(0);
     expect(view.getSnapshot().status?.state).toBe('snapshotting');

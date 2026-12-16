@@ -2,10 +2,10 @@ import { Call, type CancellablePromise } from '@wailsio/runtime';
 import type { ViewDataBatch, ViewDataOpened } from '../resource/v2/host';
 
 /**
- * The calls of the host's one service for the data of a window's panels (`viewdata.ViewDataService`). Nothing exports this module: `@omniviewdev/runtime/api` shares `resource/v2/client` with the
+ * The calls of the host's one service for the data of a window's panels (`viewdata.Service`). Nothing exports this module: `@omniviewdev/runtime/api` shares `resource/v2/client` with the
  * plugins' UI, and the pull of a page of a browser is the right of the view's opener alone, so the binding store (`openSourceView`, for now) is the only caller.
  */
-const service = 'github.com/omniviewdev/omniview/backend/pkg/viewdata.ViewDataService';
+const service = 'github.com/omniviewdev/omniview/backend/pkg/viewdata.Service';
 
 function invoke<T>(method: string, ...args: unknown[]): CancellablePromise<T> {
   return Call.ByName(`${service}.${method}`, ...args);
@@ -22,6 +22,13 @@ export interface OpenRequest {
    * host make one. The label moves from each record to the view with the record's envelope, and this member goes with it.
    */
   targetId?: string;
+  /**
+   * The provider and authority of the target that the reader resolved, for a reader that holds one. The binding names neither, and the host resolves it again when it opens the view: a view that
+   * the host would open for another provider or authority is refused as `RESET_REQUIRED`, so that the reader resolves its target again and never reads one authority's rows under the label of a
+   * target of another.
+   */
+  expectedProvider?: string;
+  expectedAuthority?: string;
 }
 
 /** Opens a view of a binding. The events of the view come on the window's topic, once it is asked to sync. */

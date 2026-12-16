@@ -10,16 +10,16 @@ Removed:
 - The type `HostSourceViewOpened` (it is `viewdata.Opened`) and the operation names `resource.OpenSourceView`, `resource.SyncSourceView`, `resource.RefreshSourceView`, `resource.CloseSourceView` and `resource.PullSourceViewEvents` (they are `viewdata.OperationOpen`, `OperationSync`, `OperationRefresh`, `OperationClose` and `OperationPull`). `HostSourceViewRequest` is no longer a wire type: the controller takes it from the source arm.
 - In `@omniviewdev/runtime`: the functions `OpenSourceView`, `SyncSourceView`, `RefreshSourceView` and `CloseSourceView` of the client that `@omniviewdev/runtime/api` exports as `ResourceClient`, and the type `HostSourceViewOpened` (it is `ViewDataOpened`). The pull was never exported.
 
-Added: `viewdata.ViewDataService`, the one Wails service through which a window opens data. Every method has a row at the audit gateway.
+Added: `viewdata.Service`, the one Wails service through which a window opens data. Every method has a row at the audit gateway.
 
 | Removed | Replacement |
 | --- | --- |
-| `OpenSourceView(pluginID, { targetId, target, updates })` | `ViewDataService.Open({ binding, projection, targetId })`. `binding` is the text of a `resources` binding (`{"binding":"omniview.binding/v1","source":"resources","plugin":…,"connection":…,"type":…,"scope":…,"representation":…,"updates":…}`) or of an `object` binding. It names no provider and no authority: the host resolves the target itself, as `ResolveTarget` does for a page, and refuses what the catalog of the route does not hold. `targetId` is the label that the records carry, for a reader that holds a resolved target (`useResources` does); it goes when the label moves from each record to the view. |
-| `SyncSourceView(pluginID, viewId)` | `ViewDataService.Sync(viewId)` |
-| `RefreshSourceView(pluginID, viewId)` | `ViewDataService.Refresh(viewId)`. A read of the upstream that began within the last 5 s, and has not failed, serves the reader; a failed upstream is read again whenever a reader asks. |
-| `CloseSourceView(pluginID, viewId)` | `ViewDataService.Close(viewId)` |
-| `PullSourceViewEvents(viewIds, since)` | `ViewDataService.Pull(viewIds, since)`. Only an authenticated window may pull. |
-| (new) | `ViewDataService.Visible(viewId, visible)`. The host records whether the panel of a view is shown; it does nothing with it until the hidden pause lands. |
+| `OpenSourceView(pluginID, { targetId, target, updates })` | `viewdata.Service.Open({ binding, projection, targetId, expectedProvider, expectedAuthority })`. `binding` is the text of a `resources` binding (`{"binding":"omniview.binding/v1","source":"resources","plugin":…,"connection":…,"type":…,"scope":…,"representation":…,"updates":…}`) or of an `object` binding. It names no provider and no authority: the host resolves the target itself, as `ResolveTarget` does for a page, and refuses what the catalog of the route does not hold. A reader that holds a target it resolved sends its `expectedProvider` and `expectedAuthority` (the runtime does on every open, a reconnect's included): the host answers `RESET_REQUIRED` when its own resolution is of another, so the reader resolves again and never reads one authority's rows under the label of a target of another. The reply carries the `target` the host resolved, and the runtime compares it with the one it holds. `targetId` is the label that the records carry, for a reader that holds a resolved target (`useResources` does); it goes when the label moves from each record to the view. |
+| `SyncSourceView(pluginID, viewId)` | `viewdata.Service.Sync(viewId)` |
+| `RefreshSourceView(pluginID, viewId)` | `viewdata.Service.Refresh(viewId)`. A read of the upstream that began within the last 5 s, and has not failed, serves the reader; a failed upstream is read again whenever a reader asks. |
+| `CloseSourceView(pluginID, viewId)` | `viewdata.Service.Close(viewId)` |
+| `PullSourceViewEvents(viewIds, since)` | `viewdata.Service.Pull(viewIds, since)`. Only an authenticated window may pull. |
+| (new) | `viewdata.Service.Visible(viewId, visible)`. The host records whether the panel of a view is shown; it does nothing with it until the hidden pause lands. |
 
 The id of a view names it to the window that opened it and to no other: `Sync`, `Refresh` and `Visible` of another window's view find none, and `Close` of it is no error and no effect. The plugin is no longer named by these calls: the view says whose session it reads.
 
@@ -27,7 +27,7 @@ What the data plane tells a window changed in one place: an event that carries a
 
 What an arm refuses: a `resources` binding with `first: "page"` (the host gives no early page yet, so it does not say it does), an `object` binding that names a part (`subject.part`), and the sources that no arm reads yet (`graph`, `read`, `schema`): `UNSUPPORTED`, naming the field. An `object` binding opens the collection that holds the one object: every query dimension that is also an identity dimension of the type takes the value of the reference, and the one query dimension that no identity dimension names (a name, in a catalog that selects by name) takes the reference's id; a type that declares no such dimension is read through the collection its identity gives.
 
-What a plugin changes: nothing. `useResources` keeps its signature and its behaviour, and reads through the same transport. A plugin UI that called `ResourceClient.OpenSourceView` and its three siblings reads through `useResources`, or, for a view that outlives a component, through the runtime's `openSourceView`.
+What a plugin changes: nothing. `useResources` keeps its signature and its behaviour, and reads through the same transport. A plugin UI that called `ResourceClient.OpenSourceView` and its three siblings reads through `useResources`, or, for a view that outlives a component, through the runtime's `openSourceView`. The `close()` of the view that `openSourceView` returns now answers a promise, which resolves once the host has answered the close and never rejects (the host retires the views of a window with the window, and a page can do nothing about a close that fails): a caller that ignores it is unchanged, and one that measures the host after a close waits for it.
 
 Why: a binding is a value that any arm answers, and one service opens it. Open, sync, refresh, close and pull were five methods of the resource service that only a source session answered, and the arms that follow (a graph read, a read action, a schema) would each have added five of their own.
 
@@ -51,7 +51,7 @@ Added:
 
 Why: every arm of the data plane needs the same queue and the same byte budget for a window. A second queue would break the order of what a window is told and the budget of its bytes.
 
-What a plugin changes: nothing. What a caller of the runtime changes: the topic and the two type names above. The old app's `useResources` and the runtime's `openSourceView` read the new topic and need no change. `PullSourceViewEvents` is replaced by `ViewDataService.Pull` (part 1, above).
+What a plugin changes: nothing. What a caller of the runtime changes: the topic and the two type names above. The old app's `useResources` and the runtime's `openSourceView` read the new topic and need no change. `PullSourceViewEvents` is replaced by `viewdata.Service.Pull` (part 1, above).
 
 ## Source views: a budget of bytes for each window, `degraded`, counters, and a refresh after an action run
 

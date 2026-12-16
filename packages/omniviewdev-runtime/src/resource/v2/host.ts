@@ -55,9 +55,9 @@ export interface ResourceView extends HostSourcePage {
 export interface HostSourceViewRequest { targetId: string; target: ReadTarget; updates: 'none' | 'ifSupported' }
 /**
  * What opening a view returns. `pullCursor` is private to the one that opened the view: it is the right to read the view's events from a page of a browser, which the host cannot address, and it is never part of
- * an event. `openSourceView` keeps it; nothing else should hold it.
+ * an event. `openSourceView` keeps it; nothing else should hold it. `target` is the target the host resolved for the binding: a reader that holds a target compares it with its own before it reads a row of the view.
  */
-export interface ViewDataOpened { viewId: string; mode: SourceMode; pullCursor: string }
+export interface ViewDataOpened { viewId: string; mode: SourceMode; pullCursor: string; target: ReadTarget }
 export interface HostSourceStatus {
   state: SourceSessionState;
   mode: SourceMode;

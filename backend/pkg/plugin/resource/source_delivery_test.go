@@ -464,7 +464,7 @@ func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 			return nil
 		}, time.Second))
 		arm := ctrl.ViewArm()
-		service := viewdata.NewViewDataService(invocation.NewAuthenticatedWindows(realm), arm, arm)
+		service := viewdata.NewService(invocation.NewAuthenticatedWindows(realm), arm, arm)
 		ctrl.sources.delivery = viewdata.NewDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner)
 		ctrl.SetViewWindows(realm)
 		direct := context.WithValue(t.Context(), application.WindowKey, page)

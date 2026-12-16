@@ -77,7 +77,7 @@ describe('benchmark schema fixture through the current resource client', () => {
 
 describe('benchmark source view fixture', () => {
   const open = () => {
-    const handler = native.handlers.get('viewdata/viewdataservice.Open') as
+    const handler = native.handlers.get('viewdata.Service.Open') as
       (request: { binding: string; targetId?: string }) => { viewId: string };
     return handler({ binding: JSON.stringify({ binding: 'omniview.binding/v1', source: 'resources', plugin: 'kubernetes', connection: 'bench', type: 'k8s:/pods', scope: [], updates: 'none' }), targetId: 'bench' });
   };

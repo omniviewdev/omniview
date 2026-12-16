@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
   Enumerate: vi.fn(),
   ResolveTarget: vi.fn(),
 }));
-// The diagnostic's own view is the runtime's: `open` is `openSourceView`, and `close` records the close of the view it returned.
+// The diagnostic's own view is the runtime's: `open` is `openSourceView`, and `close` records the close of the view it returned, which answers once the host has closed it.
 const views = vi.hoisted(() => ({ open: vi.fn(), close: vi.fn() }));
 vi.mock("@omniviewdev/runtime/api", () => ({ ResourceClient: api }));
 vi.mock("@omniviewdev/runtime", () => ({
@@ -78,7 +78,7 @@ beforeEach(() => {
   views.open.mockImplementation(async (_plugin, request) => {
     const connection = request.target.route.connection;
     watches.add(connection);
-    return { close: () => { watches.delete(connection); views.close(connection); } };
+    return { close: async () => { watches.delete(connection); views.close(connection); } };
   });
   api.Enumerate.mockImplementation(async (_plugin, { targetId, request }) => ({
     records: request.cursor === "p02:metrics" ? [{
@@ -230,7 +230,7 @@ describe("P02 root ownership versus table-only retention", () => {
       await open.promise;
       const connection = request.target.route.connection;
       watches.add(connection);
-      return { close: () => { watches.delete(connection); views.close(connection); } };
+      return { close: async () => { watches.delete(connection); views.close(connection); } };
     });
     const mounted = mount();
     fireEvent.click(mounted.getByText("Mount container event diagnostic"));

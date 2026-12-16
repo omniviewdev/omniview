@@ -28,7 +28,7 @@ export function connectionStart(sent) {
 function podCollectionCall(sent) {
   if (sent.method() !== 'POST' || new URL(sent.url()).pathname !== '/wails/runtime') return null;
   const call = sent.postDataJSON()?.args;
-  if (call?.methodName?.endsWith('.ViewDataService.Open')) {
+  if (call?.methodName?.endsWith('viewdata.Service.Open')) {
     // The one service that opens data takes a binding as text, and names the plugin in it.
     let bound;
     try { bound = JSON.parse(call.args?.[0]?.binding); } catch { return null; }

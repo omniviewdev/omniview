@@ -97,7 +97,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.clearAllMocks();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  native.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' });
+  native.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target });
   native.on.mockImplementation((_topic: string, listener: typeof hear) => {
     hear = listener;
     return () => {};
@@ -233,10 +233,10 @@ it('shares one collection across page hints and retires it without revoking othe
   expect(native.open).toHaveBeenCalledTimes(1);
 
   // The window tells its views apart by id, as the host issues them: one each.
-  native.open.mockResolvedValueOnce({ viewId: 'scoped-view', mode: 'snapshotAndUpdates', pullCursor: 'scoped-cursor' });
+  native.open.mockResolvedValueOnce({ viewId: 'scoped-view', mode: 'snapshotAndUpdates', pullCursor: 'scoped-cursor', target: scopedRequest.request.target });
   const scoped = renderHook(() => useCollection(scopedRequest), { wrapper });
   await waitFor(() => expect(scoped.result.current.acquired?.page.records).toEqual([row]));
-  native.open.mockResolvedValueOnce({ viewId: 'finite-view', mode: 'snapshot', pullCursor: 'finite-cursor' });
+  native.open.mockResolvedValueOnce({ viewId: 'finite-view', mode: 'snapshot', pullCursor: 'finite-cursor', target: request.request.target });
   native.sync.mockImplementationOnce(async () => {
     emit({ data: { viewId: 'finite-view', viewGeneration: 'finite', sequence: '1', kind: 'snapshot', records: [row] } });
     emit({ data: {
@@ -436,7 +436,7 @@ it('reattaches to a lingering collection without certifying its retained replay 
 });
 
 it('reattaches every mounted observer to one pending Retry, then refreshes the recovered view', async () => {
-  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' };
+  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target };
   const pending = Promise.withResolvers<ViewDataOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },
@@ -492,7 +492,7 @@ it('reattaches every mounted observer to one pending Retry, then refreshes the r
 });
 
 it('keeps a shared pending Retry alive when its initiating observer unmounts', async () => {
-  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' };
+  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target };
   const pending = Promise.withResolvers<ViewDataOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },
@@ -569,4 +569,17 @@ it('renders the rows of a view kept open in the first commit of a remount, witho
     await reset;
   });
   expect(screen.queryByRole('listitem')).toBeNull();
+});
+
+it('lists no row of another authority under the label of the target the page holds: the open that the host answered for it is refused as RESET_REQUIRED and closed', async () => {
+  // The page resolved its target while 'authority' served the route; the host has since resolved the binding again, for 'new-authority'.
+  native.open.mockResolvedValueOnce({
+    viewId: 'stranger', mode: 'snapshotAndUpdates', pullCursor: 'stranger-cursor', target: { ...request.request.target, authority: 'new-authority' },
+  });
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
+  const { result } = renderHook(() => useResources({ pluginID: 'provider', request, collection: true }), { wrapper });
+  await waitFor(() => expect(parseAppError(result.current.resources.error).code).toBe('RESET_REQUIRED'));
+  expect(result.current.acquired?.page.records ?? []).toEqual([]);
+  expect(native.close).toHaveBeenCalledWith('stranger');
+  expect(native.sync).not.toHaveBeenCalled();
 });

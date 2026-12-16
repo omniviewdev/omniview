@@ -78,12 +78,12 @@ func sourceTestFixture(t *testing.T, configure ...func(*scriptedSourceProvider))
 	return ctrl, events, provider, admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 }
 
-func pageViews(t *testing.T, ctrl *controller, realm *invocation.WindowRealm, target ResolvedTarget) (*viewdata.ViewDataService, viewdata.OpenRequest) {
+func pageViews(t *testing.T, ctrl *controller, realm *invocation.WindowRealm, target ResolvedTarget) (*viewdata.Service, viewdata.OpenRequest) {
 	t.Helper()
 	arm := ctrl.ViewArm()
 	binding, err := json.Marshal(resourcesBindingOf(target))
 	require.NoError(t, err)
-	return viewdata.NewViewDataService(invocation.NewAuthenticatedWindows(realm), arm, arm), viewdata.OpenRequest{Binding: string(binding), TargetID: target.TargetID}
+	return viewdata.NewService(invocation.NewAuthenticatedWindows(realm), arm, arm), viewdata.OpenRequest{Binding: string(binding), TargetID: target.TargetID}
 }
 
 func sourceTestOpen(t *testing.T, ctrl *controller, target ResolvedTarget) viewdata.Opened {

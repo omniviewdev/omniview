@@ -7,7 +7,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// ViewArm is the arm of the data plane (viewdata.ViewDataService) that reads source sessions: the bindings of the sources resources and object. A binding becomes the target and
+// ViewArm is the arm of the data plane (viewdata.Service) that reads source sessions: the bindings of the sources resources and object. A binding becomes the target and
 // the update mode that the coordinator keys its sessions by, and a view of it is a view of the coordinator, so that every rule of the sessions holds for it as it held for a view
 // that a window opened with a resolved target: one session for each audience and target, a reader admitted with its own principal at attach and at every frame that gives rows,
 // a reader whose access lapses retired alone, and a view that belongs to the window that opened it and to no other.

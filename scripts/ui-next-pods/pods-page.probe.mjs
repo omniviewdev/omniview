@@ -671,7 +671,7 @@ async function structured(page, _engine, scope) {
     // Sidebar count refreshes enumerate one row of other kinds independently of the open Pods list.
     const read = call.args?.[1]?.request;
     if (name.endsWith('.Enumerate') && read?.pageSize === 1 && read.target?.type !== 'k8s:/pods') return;
-    return /\.(ViewDataService\.Open|Enumerate|NativeQuery|ViewDataService\.Refresh|Get|CompletePredicate)$/.test(name) ? name : undefined;
+    return /(\.(Enumerate|NativeQuery|Get|CompletePredicate)|viewdata\.Service\.(Open|Refresh))$/.test(name) ? name : undefined;
   };
   const observe = (request) => {
     const name = acquisition(request);

@@ -185,7 +185,7 @@ test('calls and events are those between the click and the settled page and 500 
   const names = { 11: 'resource/servicewrapper.Catalog' };
   const calls = [
     { t: 500, name: 'a/b/resource/servicewrapper.Catalog', reqBytes: 1, resBytes: 1 },
-    { t: 1010, name: 'github.com/x/viewdata.ViewDataService.Open', reqBytes: 10, resBytes: 100 },
+    { t: 1010, name: 'github.com/x/viewdata.Service.Open', reqBytes: 10, resBytes: 100 },
     { t: 1020, name: '#11', reqBytes: 20, resBytes: 200 },
     { t: 1030, name: '#11', reqBytes: 20, resBytes: 200 },
     { t: 1590, name: 'github.com/x/connection.Service.CheckConnection', reqBytes: 5, resBytes: 50 },
@@ -195,12 +195,12 @@ test('calls and events are those between the click and the settled page and 500 
   const metrics = analysed(CLEAN, {}, { calls, events });
   assert.equal(metrics.calls.total, 4, 'the call before the click and the one after settled + 500 ms are not the step\'s');
   const named = analyzeStep(step(), recorded(CLEAN, calls, events), { names });
-  assert.deepEqual(named.calls.byMethod, { 'x/viewdata.ViewDataService.Open': 1, 'resource/servicewrapper.Catalog': 2, 'x/connection.Service.CheckConnection': 1 });
+  assert.deepEqual(named.calls.byMethod, { 'x/viewdata.Service.Open': 1, 'resource/servicewrapper.Catalog': 2, 'x/connection.Service.CheckConnection': 1 });
   assert.equal(named.calls.bytesIn, 550);
   assert.equal(named.calls.bytesOut, 55);
   assert.deepEqual(named.events, { count: 2, bytes: 100 });
   assert.equal(callsOf(named, 'Catalog'), 2);
-  assert.equal(callsOf(named, 'ViewDataService.Open'), 1);
+  assert.equal(callsOf(named, 'viewdata.Service.Open'), 1);
   assert.equal(callsOf(named, 'CheckConnection'), 1);
   assert.equal(callsOf(named, 'ResolveTarget'), 0);
 });

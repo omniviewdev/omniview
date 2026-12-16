@@ -27,7 +27,7 @@ const send = (kind: ViewDataEvent['kind'], sequence: string, other: Partial<View
   deliver({ data: { events: [{ viewId: 'view', viewGeneration: 'first', sequence, kind,
     memberRevisions: (other.records ?? other.upserts)?.map(() => sequence), ...other }] } });
 async function open(snapshotOnly = false) {
-  io.open.mockResolvedValue({ viewId: 'view', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates', pullCursor: 'cursor' });
+  io.open.mockResolvedValue({ viewId: 'view', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target });
   client = await openSourceView('owner', request);
   return client;
 }

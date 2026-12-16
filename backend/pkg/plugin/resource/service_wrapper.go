@@ -20,7 +20,7 @@ type ServiceWrapper struct {
 	Ctrl  Controller
 	Realm invocation.ContextScope
 
-	// Mutations and private page pulls cannot use the read-only gateway's fallback window.
+	// Mutations cannot use the read-only gateway's fallback window; neither can the private pull of a page's views (viewdata.Service.Pull).
 	MutationWindows invocation.AuthenticatedWindows
 }
 

@@ -339,7 +339,7 @@ export function ResourceBenchmark() {
         if (profile === "container-bundled-events") {
           try {
             if (eventView) {
-              eventView.close();
+              await eventView.close();
               eventView = undefined;
             }
             const diagnostic = bodiesOf(await list(profile, "p02:metrics"))[0] as

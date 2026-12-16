@@ -51,7 +51,7 @@ func serviceCaller(t *testing.T) (invocation.AuthenticatedWindows, context.Conte
 func TestViewServiceRefusesUnstampedFallbackForEveryMethod(t *testing.T) {
 	windows, ctx := serviceCaller(t)
 	arm, puller := newFakeArm(SourceResources), &fakePuller{}
-	service := NewViewDataService(windows, puller, arm)
+	service := NewService(windows, puller, arm)
 	request := OpenRequest{Binding: encode(t, resourcesBinding())}
 	opened, err := service.Open(ctx, request)
 	require.NoError(t, err)
@@ -144,7 +144,7 @@ func graphBinding() GraphBinding {
 func TestOpenHandsTheDecodedBindingAndTheReadersChoicesToTheArmThatServesTheSource(t *testing.T) {
 	resources, schemas := newFakeArm(SourceResources, SourceObject), newFakeArm(SourceSchema)
 	windows, ctx := serviceCaller(t)
-	service := NewViewDataService(windows, &fakePuller{}, resources, schemas)
+	service := NewService(windows, &fakePuller{}, resources, schemas)
 
 	provider, authority := "acme", "cluster-1"
 	opened, err := service.Open(ctx, OpenRequest{
@@ -177,7 +177,7 @@ func TestOpenHandsTheDecodedBindingAndTheReadersChoicesToTheArmThatServesTheSour
 func TestOpenRefusesWhatNoArmReadsAndWhatTheFormatRefusesBeforeAnyArmIsAsked(t *testing.T) {
 	resources := newFakeArm(SourceResources, SourceObject)
 	windows, ctx := serviceCaller(t)
-	service := NewViewDataService(windows, &fakePuller{}, resources)
+	service := NewService(windows, &fakePuller{}, resources)
 	reservedGraph := encode(t, graphBinding())
 	cases := map[string]struct {
 		request OpenRequest
@@ -202,7 +202,7 @@ func TestOpenRefusesWhatNoArmReadsAndWhatTheFormatRefusesBeforeAnyArmIsAsked(t *
 	}
 
 	graphs := newFakeArm(SourceGraph)
-	withGraphs := NewViewDataService(windows, &fakePuller{}, resources, graphs)
+	withGraphs := NewService(windows, &fakePuller{}, resources, graphs)
 	_, err := withGraphs.Open(ctx, OpenRequest{Binding: reservedGraph, Projection: `{"fields":["/spec"]}`})
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "a source that delivers no records is not given a projection")
 	require.Empty(t, graphs.calls)
@@ -211,7 +211,7 @@ func TestOpenRefusesWhatNoArmReadsAndWhatTheFormatRefusesBeforeAnyArmIsAsked(t *
 func TestAViewCallGoesToTheArmThatHoldsTheViewAndNotFoundIsOnlyWhatNoArmHolds(t *testing.T) {
 	resources, schemas := newFakeArm(SourceResources), newFakeArm(SourceSchema)
 	windows, ctx := serviceCaller(t)
-	service := NewViewDataService(windows, &fakePuller{}, resources, schemas)
+	service := NewService(windows, &fakePuller{}, resources, schemas)
 	_, err := service.Open(ctx, OpenRequest{Binding: encode(t, schemaBinding())})
 	require.NoError(t, err)
 
@@ -238,7 +238,7 @@ func TestARefusalThatIsNotNotFoundEndsTheSearchForTheView(t *testing.T) {
 	refusing, owner := newFakeArm(SourceResources), newFakeArm(SourceSchema)
 	refusing.err = resourcev2.NewError("FORBIDDEN", "Access denied.")
 	windows, ctx := serviceCaller(t)
-	service := NewViewDataService(windows, &fakePuller{}, refusing, owner)
+	service := NewService(windows, &fakePuller{}, refusing, owner)
 	owner.owns["schema-view"] = true
 
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(service.Sync(ctx, "schema-view")))
@@ -247,7 +247,7 @@ func TestARefusalThatIsNotNotFoundEndsTheSearchForTheView(t *testing.T) {
 
 func TestPullIsAnsweredOnlyForAnAuthenticatedWindow(t *testing.T) {
 	puller := &fakePuller{}
-	service := NewViewDataService(invocation.AuthenticatedWindows{}, puller)
+	service := NewService(invocation.AuthenticatedWindows{}, puller)
 
 	_, err := service.Pull(t.Context(), []string{"view"}, map[string]string{"view": "cursor"})
 	require.Error(t, err)

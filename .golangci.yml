@@ -181,12 +181,6 @@ linters:
       - linters:
           - gocritic
         source: //noinspection
-      # The plan's decision names the one service that opens the data of a window `viewdata.ViewDataService`: the Wails service name that the audit policy rows and the generated
-      # bindings carry. The package prefix in the name is the name, not an accident.
-      - linters:
-          - revive
-        path: backend/pkg/viewdata/service\.go
-        text: type name will be used as viewdata\.ViewDataService by other packages, and that stutters
       - linters:
           - bodyclose
           - dupl
