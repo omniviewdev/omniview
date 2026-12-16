@@ -4,6 +4,8 @@ Goal: test reusable activity, pipeline, timeline and graph feedback in the deskt
 
 ## Progress
 
+- 2026-12-16 · Rebased the shared promotion branch `wip/kit-live-runs` onto `origin/main` at `97b50e95a` in the same dedicated worktree. Original `wip/run-visuals` retained as the comparison. Load 4.30/5.13/5.46. Next: isolate selection work, exercise the public API in a data-driven example and check admission.
+
 - 2026-12-16 · Inspected existing motion, status roles, graph time and timeline labels. Next: test active versus static evidence, interaction and reduced motion. No production feed attached.
 - 2026-12-16 · Shared icon motion between busy commands, badges, plugin indicators and status words. Progress can be held still on historical surfaces. Next: integrate the phase path, graph and timing selection.
 - 2026-12-16 · Replaced the lab's hand-drawn phase bands and duplicate timing tree with controlled Kit parts. The inspector, tree, lanes and graph share one observation prefix. Next: browser proof for pause, interrupted coverage, live changes and motion preferences.
@@ -36,6 +38,13 @@ Selection remains a measured tradeoff. The real-clock preview retained all stage
 - Passed: the production reference generated and typechecked 942 example bundles, 38 focused reference tests passed, and the site, 127 routes, 238 thumbnails and Storybook built. The private scenario tour covered both engines and desktop sizes. The delayed-font baseline probe passed (load 8.49/6.10/4.59).
 - Not green: the unfiltered delayed-font parts probe reported 348 differences (load 5.03/4.04/3.51). A separate archived `61de38264` build reproduced the sampled border, danger ink, empty copied names, missing example image and WebKit busy timing failure. The focused WebKit busy probe passed on this branch (loads 14.99/9.44/6.20 and 13.38/9.28/6.18; paired page checks 12.55/9.18/6.16). Do not assign all differences to main: lane and sticky-column reports have not been independently classified. No reference or tolerance was changed.
 - Before publication: agree on the tracker row, inspect graph selection and compare the remaining probe failures on the intended CI platform. Run the full repository and Kit gates in rule 17, including the seam check. Use a real, independent provider in a native host to qualify observation, recovery and notifications separately. No tracker row, pull request or release has been opened.
+
+## Shared selection and library review
+
+- 2026-12-16 · On eight changes between two non-centre nodes the earlier build replaced the running arc and its animation eight times in each browser. With stable bodies and a foreground label layer the count was zero. Five hub-selection passes: median 0.178 → 0.133 ms Chromium and 0.325 → 0.250 ms WebKit (loads 14.49/7.88/6.38 and 11.69/7.74/6.38). Next: check the same workloads after integration.
+- 2026-12-16 · Kept cursor ownership outside the widgets. An optional selection hook pairs with FollowLive. Selection waits to scroll while keyboard focus stays in another part of the outline. The guides distinguish selection, playback and observation. Next: exercise these contracts through the public entry.
+
+- 2026-12-16 · Added the runnable Follow Selection example and an opt-in Live Playground to the existing development entry. The same data drives Pipeline, PipelineTree, Timeline and GraphCanvas; only the example interprets dependencies and simulates time. Edge labels now use the drawn positions for picking. Next: test the packed entry and the built gallery in both engines.
 
 ## Dev tools
 

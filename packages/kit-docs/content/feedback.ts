@@ -15,8 +15,9 @@ export const entries = {
     guidance: [
       'Give each stage a stable, unique id, a label, the current status in the source’s words and a role. Use elapsed only for a measured duration. Progress with queued is waiting, not work in flight.',
       'Put independent peers in a column. Omit from to depend on the entire preceding column, name specific ids there for a branch, or pass an empty array for an independent stage. Use GraphCanvas for arbitrary dependencies and Timeline for actual overlap.',
-      'Keep the selection in the caller. Arrows explore a branch without selecting it. Activation calls onSelect. Share the id with a detail pane or map it to the matching PipelineTree row.',
-      'Set live only for current observations. At most three active loaders turn, in reading order. A single change briefly highlights its stage. Pause, history and gaps must remain still. Keep unchanged columns and callbacks stable across ticks.',
+      'Try Live playground to edit data and play the run. Arrows explore a branch. Activate a stage to pin it, then use Follow live to return to the latest stage. Pinning selection does not stop updates.',
+      'Pass selectedId and onSelect from your own state, or call usePipelineSelection(currentId) once above Pipeline, PipelineTree and Timeline. Pass following and onFollowingChange to FollowLive. Key the owner by run ID so a pin cannot leak into another run.',
+      'The caller owns the clock. Set live only for current observations, never for pause, history or gaps. Up to three active loaders turn. Update only changed stages and their columns. Keep other references and callbacks stable.',
     ],
   },
   ProgressBar: {
@@ -80,6 +81,7 @@ export const entries = {
       'Give the timeline a caption to name a group of rows in the empty cell of the axis row, left of the ticks and on their line (“Start”, “Run”, “Stop”): it is for the eye and is not read, so give the label the same words. Stack timelines with a gap of 16 px, so that each axis is nearer its own rows than the rows above it.',
       'Give every span, mark and cadence words: they name the row with its label. A row is an image unless you pass onSelect, when each becomes a button. Use selectedId for the chosen row. The now line has its own label.',
       'Use visual and depth to locate a row, value and status for its verdict, and duration for elapsed time. Set live for a current observation: only one open progress glyph turns. Keep unchanged rows stable and advance now without rescaling on every update.',
+      'See Live playground under Pipeline for a shared selection. Use the same IDs in each view. Durations describe observations, not dependency order: spans can overlap even when the stages occupy separate columns.',
       'The chip and the value columns are drawn only when some row has one. Nothing is drawn outside the lane: a span or a mark outside the domain is cut to it.',
     ],
   },

@@ -214,10 +214,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   }
 
   const { scene } = drawing;
-  const hit = useMemo(() => buildHitIndex(placed), [placed]);
   const rows = useMemo(() => view === 'list' ? buildRows(model, placed, kinds, slots) : [], [view, model, placed, kinds, slots]);
   const rowAt = useMemo(() => keyboardRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
-  const edgeIds = useMemo(() => new Set(model.edges.map((edge) => edge.id)), [model.edges]);
   const edgesSelectable = onSelectEdge !== undefined;
 
   // The box, its size, and the viewport: fitted when the box first has a size and when the centre or the layout changes, then what the person made of it (or the caller's).
@@ -259,8 +257,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const viewport = viewportProp ?? held?.viewport ?? IDENTITY;
   const compact = measured && size.width < COMPACT_WIDTH;
   const labels: GraphEngineFrame['labels'] = crowded || viewport.k < LABEL_MIN_SCALE ? 'emphasised' : 'all';
-  const wordsDrawn = (k: number): boolean => !crowded && !compact && k >= EDGE_LABEL_MIN_SCALE;
-  const edgeLabels = wordsDrawn(viewport.k);
+  const edgeLabels = !crowded && !compact && viewport.k >= EDGE_LABEL_MIN_SCALE;
   const sublabels = !crowded && viewport.k >= SUBLABEL_MIN_SCALE;
   const detail = !crowded || viewport.k >= DETAIL_MIN_SCALE;
 
@@ -274,7 +271,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const home = model.centre?.id ?? placed.nodes[0]?.id;
   const focusId = focusState !== undefined && model.byId.has(focusState) ? focusState : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : home;
   const [focusEdge, setFocusEdge] = useState<string | undefined>(undefined);
-  const focusedEdge = edgesSelectable && focusEdge !== undefined && edgeIds.has(focusEdge) ? focusEdge : undefined;
+  const focusedEdge = useMemo(() => edgesSelectable && focusEdge !== undefined && model.edges.some((edge) => edge.id === focusEdge) ? focusEdge : undefined, [edgesSelectable, focusEdge, model.edges]);
   const [ring, setRing] = useState(false);
   const [hover, setHover] = useState<GraphTarget | undefined>(undefined);
   const hoveredId = hover?.kind === 'edge' ? undefined : hover?.id;
@@ -285,6 +282,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const [failed, setFailed] = useState<typeof engine>(undefined);
   const engineOn = engine !== undefined && engine !== failed;
   const partInput = !engineOn || engine.input !== 'engine';
+  const pickableEdges = edgesSelectable && partInput && view === 'graph' ? scene.edges : undefined;
+  const hit = useMemo(() => buildHitIndex(placed.nodes, pickableEdges), [placed.nodes, pickableEdges]);
+  const hitWords = pickableEdges !== undefined && edgeLabels ? { selectedId, selectedEdgeId, hoveredEdgeId } : undefined;
 
   // The key opens by itself only where it would cover no node of the graph as it is fitted.
   const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured ? keyCovers(placed.nodes, fitContent(scene.content, size, !crowded), keyRect(legend.entries, size)) : false), [legend, measured, placed, scene.content, size, crowded]);
@@ -317,10 +317,13 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
   };
 
-  const activate = (id: string) => {
-    if (model.byId.get(id)?.live === true) {
-      onActivate?.(id);
+  const activate = (id: string): boolean => {
+    if (onActivate === undefined || model.byId.get(id)?.live !== true) {
+      return false;
     }
+
+    onActivate(id);
+    return true;
   };
 
   const expand = (id: string) => {
@@ -402,9 +405,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
   };
 
-  const targetAt = (point: GraphPoint, from: GraphViewport): GraphTarget | undefined => {
-    const world = toWorld(from, point);
-    return hit.at(world.x, world.y, from.k, { edges: edgesSelectable, words: wordsDrawn(from.k) });
+  const targetAt = (point: GraphPoint): GraphTarget | undefined => {
+    const world = toWorld(viewport, point);
+    return hit.at(world.x, world.y, viewport.k, hitWords);
   };
 
   const reveal = (around: GraphRect) => {
@@ -514,7 +517,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
-    gesture.current = { kind: 'pan', pointerId: event.pointerId, from: point, start: viewport, moved: false, last: viewport, target: targetAt(point, viewport) };
+    gesture.current = { kind: 'pan', pointerId: event.pointerId, from: point, start: viewport, moved: false, last: viewport, target: targetAt(point) };
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -553,7 +556,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     if (event.pointerType === 'mouse') {
-      const target = targetAt(point, viewport);
+      const target = targetAt(point);
       setHover((before) => (sameTarget(before, target) ? before : target));
     }
   };
@@ -598,7 +601,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   };
 
   const onDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    const target = targetAt(pointOf(event), viewport);
+    const target = targetAt(pointOf(event));
     if (target?.kind === 'node') {
       activate(target.id);
     }
@@ -651,9 +654,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       if (focusedEdge !== undefined) {
         selectEdge(focusedEdge);
       } else if (focusId !== undefined) {
-        if (key === 'Enter' && focusId === selectedId) {
-          activate(focusId);
-        } else {
+        const opened = key === 'Enter' && focusId === selectedId && activate(focusId);
+        if (!opened) {
           select(focusId);
         }
       }

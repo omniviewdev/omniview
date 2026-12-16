@@ -68,7 +68,7 @@ export type GraphSceneEdge = {
   readonly label: string | undefined;
   /** Where the word is centred: the middle of the line, or the nearest place along it that is clear of every name, slot and other word. */
   readonly labelAt: GraphPoint;
-  /** Whether the word is drawn at rest. A connection with no clear place along its line has none, and is named only while it is hovered, selected or focused, as a node with no room for its name is. */
+  /** Whether the word has room at rest. Otherwise it appears on hover, selection or selection of either endpoint, when edge labels are enabled. */
   readonly labelled: boolean;
   readonly state: GraphEdgeState;
   readonly mark: GraphMark | undefined;

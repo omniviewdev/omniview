@@ -55,25 +55,27 @@ describe('rings', () => {
 });
 
 describe('connections under a point', () => {
-  const { layout } = laid(neighbourhoodGraph(), 'rings');
-  const index = buildHitIndex(layout);
+  const { model, layout } = laid(neighbourhoodGraph(), 'rings');
+  const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), String);
+  const index = buildHitIndex(layout.nodes, scene.edges);
   const edge = first(layout.edges);
   const middle = edge.route.labelAt;
 
   it('are found only where the caller can pick them, on the line or on its word', () => {
-    expect(index.at(middle.x, middle.y, 1)).toBeUndefined();
-    expect(index.at(middle.x, middle.y, 1, { edges: true, words: true })?.kind).toBe('edge');
-    expect(index.at(middle.x + 5000, middle.y + 5000, 1, { edges: true, words: true })).toBeUndefined();
+    const words = { selectedId: undefined, selectedEdgeId: undefined, hoveredEdgeId: undefined };
+    expect(buildHitIndex(layout.nodes).at(middle.x, middle.y, 1, words)).toBeUndefined();
+    expect(index.at(middle.x, middle.y, 1, words)?.kind).toBe('edge');
+    expect(index.at(middle.x + 5000, middle.y + 5000, 1, words)).toBeUndefined();
   });
 
   it('are found within six pixels of the line at any zoom, and a node beside the line wins', () => {
     for (const k of [0.25, 1, 4]) {
-      const at = index.at(middle.x, middle.y + 4 / k, k, { edges: true });
+      const at = index.at(middle.x, middle.y + 4 / k, k);
       expect(at?.kind).toBe('edge');
     }
 
     const centre = first(layout.nodes);
-    expect(index.at(centre.x, centre.y, 1, { edges: true })).toEqual({ kind: 'node', id: centre.id });
+    expect(index.at(centre.x, centre.y, 1)).toEqual({ kind: 'node', id: centre.id });
   });
 });
 

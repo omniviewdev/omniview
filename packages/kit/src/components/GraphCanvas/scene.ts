@@ -94,7 +94,7 @@ function pointAlong(line: Line, share: number): GraphPoint {
 
 /**
  * The place on a connection for its word: the middle (`middle`) when nothing is there, else the nearest stop along the line where nothing is, clear of the room of every node (body, name and pill), every slot and every word already placed; or none. A connection with no
- * place has no word at rest, and is named while it is hovered, selected or focused, as a node with no room for its name is: the word is still its label, in the list and in what a screen reader hears.
+ * place is named on hover, selection or selection of either endpoint. Its name stays in the list and in what a screen reader hears.
  */
 export function placeEdgeWord(line: Line, middle: GraphPoint, label: string, taken: readonly GraphRect[]): GraphPoint | undefined {
   const clear = (at: GraphPoint): boolean => {
