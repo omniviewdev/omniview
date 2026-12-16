@@ -35,6 +35,7 @@ export function CompareCounts({ state, say }: { readonly state: GraphSnapshot; r
       {counts.added === 0 ? null : <Chip tone="neutral">{COMPARE.counts.added(counts.added)}</Chip>}
       {counts.removed === 0 ? null : <Chip tone="neutral">{COMPARE.counts.removed(counts.removed)}</Chip>}
       {counts.changed === 0 ? null : <Chip tone="neutral">{COMPARE.counts.changed(counts.changed)}</Chip>}
+      {counts.replaced === 0 ? null : <Chip tone="neutral">{COMPARE.counts.replaced(counts.replaced)}</Chip>}
       <Marks marks={compareMarksOf(state, say)} />
     </>
   );
@@ -134,11 +135,18 @@ export function RangeAxis({ model, state, timeZone }: { readonly model: GraphMod
   );
 }
 
-/** What a mark of a node says, as a mark and its tip: a resource without one says that none was found, and one that could not be marked says that it is not known. A node that changed has its status and the two versions, and no mark. */
+/**
+ * What a mark of a node says, as a mark and its tip: a resource without one says that none was found, and one that could not be marked says that it is not known. A node that changed has its status and the two versions, and no mark; one that was replaced has its status
+ * and a mark that says its name holds another object now, and no versions, since what was recorded of the earlier object is not an earlier version of the later one.
+ */
 function markOf(state: GraphSnapshot, id: string): BadgeProps | undefined {
   const { view } = state.compare;
   if (view.kind !== 'ready') {
     return undefined;
+  }
+
+  if (view.data.replaced.has(id)) {
+    return { icon: 'repeat', label: COMPARE.mark.replaced, description: COMPARE.pane.replaced };
   }
 
   const mark = view.data.marks.nodes.get(id);
@@ -221,14 +229,16 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
     const { node } = inspector;
     const { address } = node.resource.reference;
     const rows: InspectorPanelRow[] = [{ label: INSPECTOR.kind, value: state.kindName(address.type) }, ...address.scope.map((entry) => ({ label: dimensionLabel(entry.dimension), value: entry.value }))];
-    const mark = state.compare.view.kind === 'ready' ? state.compare.view.data.marks.nodes.get(node.id) : undefined;
+    const { view } = state.compare;
+    const mark = view.kind === 'ready' ? view.data.marks.nodes.get(node.id) : undefined;
+    const replaced = view.kind === 'ready' && view.data.replaced.has(node.id);
     const shown = markOf(state, node.id);
     return (
       <InspectorPanel
         title={address.id}
         visual={inspector.visual}
         meta={state.kindName(address.type)}
-        status={mark === undefined ? undefined : { role: mark === 'added' ? 'healthy' : mark === 'removed' ? 'stopped' : 'attention', label: COMPARE.mark[mark] }}
+        status={mark === undefined ? undefined : { role: mark === 'added' ? 'healthy' : mark === 'removed' ? 'stopped' : 'attention', label: replaced ? COMPARE.mark.replaced : COMPARE.mark[mark] }}
         rows={rows}
         onClose={() => {
           model.deselect('node');

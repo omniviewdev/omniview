@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { address, changePage, edge, keyOf, neighbourhood, node, nodeChange, resource } from '../testing';
+import { address, changePage, edge, incarnate, keyOf, neighbourhood, node, nodeChange, resource } from '../testing';
 import { COMPARE } from '../words';
 import { changeRowsOf, compareOf, gapsIn, type CompareRead } from './compare';
 
@@ -17,7 +17,7 @@ describe('the marks of a comparison', () => {
     const data = compareOf(read(A, B, [changePage([nodeChange('modified', '150', 'sprockets', 's3')])]), ENDS);
 
     expect(Object.fromEntries(data.marks.nodes)).toEqual({ [key('sprockets', 's2')]: 'added', [key('sprockets', 's1')]: 'removed', [key('sprockets', 's3')]: 'changed' });
-    expect(data.counts).toEqual({ added: 1, removed: 1, changed: 1, unknown: 0 });
+    expect(data.counts).toEqual({ added: 1, removed: 1, changed: 1, replaced: 0, unknown: 0 });
     expect(data.read.nodes.map((held) => held.resource.reference.address.id)).toEqual(['w1', 's2', 's3', 's1']);
     expect(data.read.edges).toHaveLength(3);
     expect([...data.marks.edges.values()].sort()).toEqual(['added', 'removed']);
@@ -45,7 +45,7 @@ describe('the marks of a comparison', () => {
 
     expect(data.marks.nodes.size).toBe(0);
     expect(data.marks.edges.size).toBe(0);
-    expect(data.counts).toEqual({ added: 0, removed: 0, changed: 0, unknown: 3 });
+    expect(data.counts).toEqual({ added: 0, removed: 0, changed: 0, replaced: 0, unknown: 3 });
     expect(data.beforeStart).toEqual({ a: true, b: false });
   });
 
@@ -64,7 +64,7 @@ describe('the marks of a comparison', () => {
     for (const data of [compareOf(read(named, recorded), ENDS), compareOf(read(recorded, named), ENDS), compareOf(read(named, named), ENDS)]) {
       expect(data.marks.nodes.get(key('sprockets', 's2'))).toBeUndefined();
       expect(data.unknown.has(key('sprockets', 's2'))).toBe(true);
-      expect(data.counts).toEqual({ added: 0, removed: 0, changed: 0, unknown: 1 });
+      expect(data.counts).toEqual({ added: 0, removed: 0, changed: 0, replaced: 0, unknown: 1 });
       expect(data.marks.edges.size).toBe(0);
     }
 
@@ -79,6 +79,47 @@ describe('the marks of a comparison', () => {
     expect(data.undated).toBe(true);
     expect(data.changesCut).toBe(true);
     expect(data.truncation).toEqual({ a: ['depth'], b: [] });
+  });
+});
+
+describe('a resource whose name holds another object at the later time', () => {
+  /** The neighbourhood of the widget as a read gives it: the widget names the object that holds its name, or none. */
+  const around = (incarnation: string | undefined) => {
+    const widget = node('widgets', 'w1', 0);
+    return neighbourhood([incarnation === undefined ? widget : incarnate(widget, incarnation), node('sprockets', 's1', 1), node('sprockets', 's3', 1)], [edge(0, 1), edge(0, 2)]);
+  };
+
+  it('is marked as replaced, with the mark of a change even when the changes say nothing of it, and counted by itself and not as changed', () => {
+    const data = compareOf(read(around('old'), around('new')), ENDS);
+
+    expect([...data.replaced]).toEqual([key('widgets', 'w1')]);
+    expect(Object.fromEntries(data.marks.nodes)).toEqual({ [key('widgets', 'w1')]: 'changed' });
+    expect(data.counts).toEqual({ added: 0, removed: 0, changed: 0, replaced: 1, unknown: 0 });
+  });
+
+  it('is counted as replaced and not as changed when the changes say it was modified too, and what else changed is counted as it was', () => {
+    const later = neighbourhood([incarnate(node('widgets', 'w1', 0), 'new'), node('sprockets', 's2', 1), node('sprockets', 's3', 1)], [edge(0, 1), edge(0, 2)]);
+    const data = compareOf(read(around('old'), later, [changePage([nodeChange('modified', '150', 'widgets', 'w1'), nodeChange('modified', '160', 'sprockets', 's3')])]), ENDS);
+
+    expect([...data.replaced]).toEqual([key('widgets', 'w1')]);
+    expect(data.marks.nodes.get(key('widgets', 'w1'))).toBe('changed');
+    expect(data.marks.nodes.get(key('sprockets', 's3'))).toBe('changed');
+    expect(data.counts).toEqual({ added: 1, removed: 1, changed: 1, replaced: 1, unknown: 0 });
+  });
+
+  it('is not replaced while the same object holds the name at both times: it is changed only when the changes say so', () => {
+    expect(compareOf(read(around('same'), around('same')), ENDS).marks.nodes.size).toBe(0);
+
+    const data = compareOf(read(around('same'), around('same'), [changePage([nodeChange('modified', '150', 'widgets', 'w1')])]), ENDS);
+    expect(data.replaced.size).toBe(0);
+    expect(data.counts).toEqual({ added: 0, removed: 0, changed: 1, replaced: 0, unknown: 0 });
+  });
+
+  it('is not called replaced when a read names no incarnation for it: nothing says the object is another', () => {
+    for (const data of [compareOf(read(around(undefined), around('new')), ENDS), compareOf(read(around('old'), around(undefined)), ENDS), compareOf(read(around(undefined), around(undefined)), ENDS)]) {
+      expect(data.replaced.size).toBe(0);
+      expect(data.marks.nodes.size).toBe(0);
+    }
   });
 });
 

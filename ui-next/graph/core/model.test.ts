@@ -1381,18 +1381,20 @@ describe('the comparison of two times', () => {
     expect(made.model.getSnapshot().compare.detail).toMatchObject({ kind: 'ready' });
   });
 
-  it.each(['live', B])('compares both objects at the same address across a recreation up to %s', async (compare) => {
+  it.each(['live', B])('marks a resource whose name holds another object at the later time as replaced, draws it so and compares none of its versions, up to %s', async (compare) => {
     const made = await opened({ params: { ...ROUTE, compare } });
     made.host.calls.neighbourhood[0]?.resolve(centreWith('old', 'historical'));
     made.host.calls.neighbourhood[1]?.resolve(centreWith('new', 'live'));
     windowOf(made)?.resolve(changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT)]));
     await settle();
     made.model.select({ kind: 'node', id: keyOf(CENTRE) });
-    answerAcrossRecreation(made);
     await settle();
 
-    expect(made.model.getSnapshot().compare.detail).toMatchObject({ kind: 'ready', before: { incarnation: 'old' }, after: { incarnation: 'new' } });
-    expect(made.host.calls.history[1]?.request.target.reference).toEqual({ address: CENTRE });
+    const { compare: compared, scene } = made.model.getSnapshot();
+    expect(compared.view.kind === 'ready' ? { replaced: [...compared.view.data.replaced], counts: compared.view.data.counts } : undefined).toEqual({ replaced: [keyOf(CENTRE)], counts: { added: 0, removed: 0, changed: 0, replaced: 1, unknown: 0 } });
+    expect(scene?.nodes).toMatchObject([{ id: keyOf(CENTRE), mark: 'changed', stateLabel: 'Replaced' }]);
+    expect(compared.detail).toEqual({ kind: 'idle' });
+    expect(made.host.calls.history).toHaveLength(0);
   });
 
   it('selects on the graph what a row of the list of changes stands for, and the row of what is selected is the one that stands for it', async () => {

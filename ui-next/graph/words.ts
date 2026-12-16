@@ -274,14 +274,15 @@ export const COMPARE = {
   endA: 'Earlier time',
   endB: 'Later time',
   endNow: 'Later time: now',
-  /** What a mark says of the resource it is on, in a word. */
-  mark: { added: 'Added', removed: 'Removed', changed: 'Changed' },
+  /** What a mark says of the resource it is on, in a word. `replaced` is for a resource whose name held one object at the earlier time and holds another at the later one: the canvas has no mark of its own for it and draws the mark of a change. */
+  mark: { added: 'Added', removed: 'Removed', changed: 'Changed', replaced: 'Replaced' },
   /** The sentence behind the mark that says a time is before the history starts, for assistive technology. */
   beforeStart: 'A time before the history starts is a time nothing is known of: what is at the other time only is not marked as added or removed.',
   counts: {
     added: (count: number): string => `${String(count)} added`,
     removed: (count: number): string => `${String(count)} removed`,
     changed: (count: number): string => `${String(count)} changed`,
+    replaced: (count: number): string => `${String(count)} replaced`,
   },
   /** What the key says of the marks of a comparison: their names. */
   legend: { added: 'Added', removed: 'Removed', changed: 'Changed' },
@@ -307,6 +308,7 @@ export const COMPARE = {
     added: 'Added: it was not there at the earlier time.',
     removed: 'Removed: it was not there at the later time.',
     changed: 'Changed between the two times.',
+    replaced: 'Replaced: its name holds another object now.',
     unchanged: 'No change to it was found between the two times.',
     unchangedLabel: 'No change',
     unknown: 'Not marked: what it is was not observed or not recorded at one of the two times, so whether it was there is unknown.',

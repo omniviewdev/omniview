@@ -67,6 +67,9 @@ export const resource = (type: string, id: string, scope: ReadonlyArray<readonly
 /** A neighbourhood node: the resource, how far it is from the centre, and how it stands. One the history holds a state of at the instant: `unresolved` is for a resource that only a relationship names. */
 export const node = (type: string, id: string, depth: number, state: GraphHistoryNodeState = 'live', scope: ReadonlyArray<readonly [string, string]> = [], unresolved = false): GraphHistoryNode => ({ resource: resource(type, id, scope), depth, state, unresolved });
 
+/** A node as the history gives it when it records which object held the name at the time read: the same node, with the incarnation of that object. */
+export const incarnate = (held: GraphHistoryNode, incarnation: string): GraphHistoryNode => ({ ...held, resource: { ...held.resource, reference: { ...held.resource.reference, incarnation } } });
+
 export const edge = (source: number, target: number, type = 'owns', from = '1000', to = ''): GraphHistoryEdge => ({ source, target, type, label: '', from, to });
 
 export const COMPLETE: GraphHistoryCoverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1000000', beforeHistoryStart: false, skipped: [] };

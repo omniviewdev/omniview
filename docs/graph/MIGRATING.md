@@ -643,7 +643,7 @@ The access policy now admits an agent. It reads the connections that the relay's
 ## G7 PR 4: the session holds cursors and watches; a stale incarnation is not found
 
 A cursor and a watch of an agent belong to its session, so a call can use what the call before it was given. A reference that names an incarnation of a resource that the history recorded
-another of is not found. No agent tool reads the hub yet. On the Graph page a person can still inspect the earlier object and compare it with its replacement. On an object's page the
+another of is not found. No agent tool reads the hub yet. On the Graph page a person can still inspect the earlier object, and a comparison says that the name holds another object now. On an object's page the
 Relationships section disappears when the object is replaced and returns when the page names the new object.
 
 - **A cursor is the session's.** The hub seals a cursor for the holder of the caller (`invocation.Principal.Holder()`: the session for an agent, the owner for every other kind), the read and the request. A cursor that an agent was given in one call opens in the next
@@ -665,6 +665,8 @@ Relationships section disappears when the object is replaced and returns when th
   - **A difference from a root that was never recorded.** A neighbourhood and the changes of such a root have an empty answer, not an error, and a watch of one is taken. A stale root is `NOT_FOUND` in all four: a reader that holds a reference that went stale is told so, and is not told
     that the resource has no relationships.
 - **For a window.** The inspector asks about the selected object at the selected instant. It asks what is newest by address, as do the two sides of a comparison and the check for a removal. For a reference naming an incarnation, `NOT_FOUND` hides Relationships instead of offering a retry of the old object.
+- **A comparison says when a name holds another object.** A resource that stands at both times, with a different incarnation in each of the two neighbourhood reads, is marked `Replaced` in the comparison and not compared: the canvas draws the mark of a change, its list says
+  `Replaced`, the pane says its name holds another object now, and none of its versions is read, since they are not two versions of one resource. A read that names no incarnation for it never makes it replaced.
 - **Tests.** `TestTheCursorOfAnAgentIsItsSessionsAndNotTheCallsItWasGivenIn`, `TestTheCursorOfAWatchOfAnAgentContinuesInAnotherCallOfItsSessionAndInNoOther`, `TestAWatchOfAnAgentIsHeldByItsSessionAndReadByEveryCallOfIt`, `TestTheWaitOfAFollowEndsWithItsSession`,
   `TestRetiringASessionLetsGoOfEveryWatchOfItAndRefusesAnother`, `TestAReadThatNamesAnIncarnationThatIsNotTheRecordedOneIsRefusedAsAResourceNeverRecordedIs`,
   `TestTheIncarnationAReferenceNamesChangesNoAnswerAboutAResourceOutOfReach`, `TestTheAuthorityTellsThatASessionEndedOnceWhateverEndsIt` and `TestAWatchOfOneCallOfARelaySessionIsReadByTheNextCallAndEndsWithTheSession`.
