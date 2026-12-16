@@ -2,11 +2,11 @@
  * Run after the build: the curated entry `@omniviewdev/runtime/ui/v2` must be what its manifest says, and nothing of the previous UI library may be
  * reachable from it, in any form a plugin meets it in:
  *
- *   - `exports["./ui/v2"]` names its three targets, and each exists
+ *   - `exports["./ui/v2"]` names its two targets (it has no CommonJS file: it imports the kit, which has none), and each exists
  *   - source: `src/ui/v2.ts` and every file it imports
  *   - declarations: `dist/ui-v2/ui/v2.d.ts` (what a plugin's type check reads) and everything it imports; the main program's own `dist/ui/v2.d.ts`,
  *     which would name the main barrel, is not written
- *   - scripts: `dist/ui/v2.js` and `dist/ui/v2.cjs` with the chunks they import (what a plugin's test run loads)
+ *   - scripts: `dist/ui/v2.js` with the chunks it imports (what a plugin's test run loads)
  *
  * Each form may import React, the data client's own dependencies and nothing else (`ALLOWED`), so a new dependency of the entry is a decision made
  * here. `ui-v2-graph.ts` holds the crawler and its own tests, among them the probe that this check fails on the whole barrel.
@@ -22,19 +22,19 @@ import { crawl, violations, type ModuleGraph } from './ui-v2-graph.ts';
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.resolve(root, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist');
 
-/** What the entry may import besides its own files: React (and its compiler runtime, which every compiled hook imports), the query client, Wails. */
+/** What the entry may import besides its own files: React (and its compiler runtime, which every compiled hook imports), the query client, Wails, and the kit, whose data types the graph helpers return and whose time and diff functions they read. */
 const ALLOWED = {
-  // The declarations name the types of the hooks' results: the query client's, and nothing of React or Wails.
-  declarations: ['@tanstack/react-query'],
+  // The declarations name the types of the hooks' results: the query client's and the kit's, and nothing of React or Wails.
+  declarations: ['@tanstack/react-query', '@omniviewdev/kit'],
   // The source reads Wails in the generated bindings. A bundled build folds its runtime into a chunk, so the scripts do not import it.
-  source: ['react', '@tanstack/react-query', '@wailsio/runtime'],
-  script: ['react', 'react/compiler-runtime', 'react/jsx-runtime', '@tanstack/react-query', '@wailsio/runtime'],
+  source: ['react', '@tanstack/react-query', '@wailsio/runtime', '@omniviewdev/kit'],
+  script: ['react', 'react/compiler-runtime', 'react/jsx-runtime', '@tanstack/react-query', '@wailsio/runtime', '@omniviewdev/kit'],
 } as const;
 
 const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { exports: Record<string, Record<string, string> | undefined> };
 const entry = manifest.exports['./ui/v2'];
 assert.ok(entry !== undefined, 'package.json has no exports["./ui/v2"]');
-assert.deepEqual(entry, { types: './dist/ui-v2/ui/v2.d.ts', import: './dist/ui/v2.js', require: './dist/ui/v2.cjs' }, 'exports["./ui/v2"] names the declarations, the module and the CommonJS file');
+assert.deepEqual(entry, { types: './dist/ui-v2/ui/v2.d.ts', import: './dist/ui/v2.js' }, 'exports["./ui/v2"] names the declarations and the module, and no CommonJS file');
 assert.ok(!Object.hasOwn(manifest.exports, './ui/v1'), 'package.json must not export the previous curated entry');
 
 /** `./dist/x` in the manifest is `x` in the directory this build wrote to. */
@@ -46,6 +46,10 @@ for (const target of Object.values(entry)) {
   }
 }
 
+if (existsSync(path.join(dist, 'ui/v2.cjs'))) {
+  problems.push('dist/ui/v2.cjs exists, and it would require the kit, which has no CommonJS file');
+}
+
 if (existsSync(path.join(dist, 'ui/v2.d.ts'))) {
   problems.push('dist/ui/v2.d.ts exists: the main program emitted it, and its declarations may name the main barrel (tsconfig.ui-v2.json emits the entry\'s)');
 }
@@ -54,7 +58,6 @@ const forms: ReadonlyArray<{ readonly name: string; readonly entry: string; read
   { name: 'source', entry: path.join(root, 'src/ui/v2.ts'), allowed: ALLOWED.source },
   { name: 'declarations', entry: inDist(entry.types ?? ''), allowed: ALLOWED.declarations },
   { name: 'module', entry: inDist(entry.import ?? ''), allowed: ALLOWED.script },
-  { name: 'CommonJS', entry: inDist(entry.require ?? ''), allowed: ALLOWED.script },
 ];
 
 const bytes = (graph: ModuleGraph): { readonly raw: number; readonly gzip: number } =>

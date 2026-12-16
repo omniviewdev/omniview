@@ -31,8 +31,8 @@ const externals = [
   "@omniviewdev/kit",
 ]
 
-// The entries written as a module only. The test entry imports the kit, which has an ES module and no CommonJS file: a `.cjs` of the entry would `require` a package that cannot be required, so none is written (its `exports` has no `require`).
-const moduleOnly: Record<string, true> = { "ui/testing": true };
+// The entries written as a module only. Each imports the kit (the test entry for its names, the host's `api` and the curated `ui/v2` for the helpers that draw the history's graph), which has an ES module and no CommonJS file: a `.cjs` of the entry would `require` a package that cannot be required, so none is written (its `exports` has no `require`).
+const moduleOnly: Record<string, true> = { api: true, "ui/v2": true, "ui/testing": true };
 
 // https://vitejs.dev/config/
 export default defineConfig({

@@ -19,6 +19,8 @@ export type {
   GraphHistorySignal,
   GraphHistoryWatcher,
 } from './resource/v2/graph-history-changes';
+// What a window and a plugin share of drawing the history's graph: the scene of a neighbourhood, the rows and comparisons of the versions of a resource, and what a read made again does with what a page holds. The names `@omniviewdev/runtime/ui/v2` serves a plugin.
+export * from './graph';
 export * as SettingsService from './bindings/github.com/omniviewdev/omniview/backend/pkg/settings/binding';
 export type { AppearanceSnapshot, ConnectionResult } from './bindings/github.com/omniviewdev/omniview/backend/pkg/settings/models';
 export * as HostProfiling from './bindings/github.com/omniviewdev/omniview/internal/profiling/servicewrapper';

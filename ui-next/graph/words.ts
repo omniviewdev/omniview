@@ -1,3 +1,4 @@
+import type { SceneWords, VersionWords } from '@omniviewdev/runtime/api';
 import type { GraphHistoryDetails, GraphHistoryEndReason, GraphHistoryNodeState, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
 
 // The Graph page's words (docs/ui-next/AGENTS.md: strings live in `words.ts` per area). Plain sentences in sentence case. Time is "found after a gap", "not observed", "history starts", and never a storage term. A failed read is said in the
@@ -783,6 +784,15 @@ export const stateWords = {
   /** What a resource that only a relationship names says in the same two places: the history holds no state of it at the time shown. */
   unresolved: 'Only referenced',
 } as const;
+
+/** What a scene of the page says in words. The runtime draws the scene and says none. */
+export const SCENE_WORDS: SceneWords = {
+  relationship: relationshipWord,
+  stateLabel: (state, unobserved, unresolved) => (unresolved ? stateWords.unresolved : stateWords.label(state, unobserved)),
+};
+
+/** What the rows and the comparisons of versions say in words. The runtime makes them and says none. */
+export const VERSION_WORDS: VersionWords = { ...HISTORY, compare: COMPARE };
 
 /** The name of an identity dimension as a label: `region` is `Region`. */
 export const dimensionLabel = (dimension: string): string => `${dimension.charAt(0).toUpperCase()}${dimension.slice(1)}`;

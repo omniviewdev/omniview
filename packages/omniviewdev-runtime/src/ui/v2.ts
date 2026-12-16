@@ -15,7 +15,7 @@
 //      meaning. It lands in this file, the report and the list of names in `v2.test.ts` together. Plugins that need a new name state which host
 //      version first serves it.
 //
-// The values are the owner's data accessors and helpers, the log session store, a plugin's own saved data, the one-shot action call and the opaque native-root accessor. No component, no router, no raw RPC.
+// The values are the owner's data accessors and helpers, the log session store, a plugin's own saved data, the one-shot action call, the opaque native-root accessor and the helpers that draw the history's graph. No component, no router, no raw RPC.
 // The TYPES are the closure of their signatures: every type a hook's parameters or results mention is exported here, so the API report holds the
 // whole shape a plugin compiles against and a change to any of them shows in its diff (the build fails on a type that is mentioned and not exported).
 
@@ -138,6 +138,70 @@ export type { EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus } fro
 // A contributor is given no copy of it (`ui-next/plugins/host/extensionRuntime.ts`), and a plugin's own page is given one that runs only for its own plugin (`ui-next/plugins/loader/importBundle.ts`).
 export { callAction } from './callAction';
 export type { CallActionOptions } from './callAction';
+
+// What a window and a plugin share of drawing the history's graph: the scene of a neighbourhood as the kit's canvas draws it, the rows and the comparisons of the versions of one resource as the kit's list and diff draw them, and what a read made again does with what a page
+// holds. Each is pure, reads the hub's answers as plain data (the `Read*` types, which the generated model satisfies) and says no word: the caller's words are an argument (`SceneWords`, `VersionWords`), so that the host and each plugin say their own. They return the kit's data
+// types and read its time and diff functions, which is why this entry may import the kit (`scripts/check-ui-v2.ts`). A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
+export {
+  axisChangesOf,
+  defaultVersionRow,
+  gapSpansOf,
+  ghostOf,
+  hueOf,
+  idOfEdge,
+  instantOfVersionRow,
+  joinTail,
+  joinVersions,
+  membersOf,
+  notedGroups,
+  recordedOfVersion,
+  sameNeighbourhood,
+  sceneOf,
+  settledMillis,
+  versionAt,
+  versionDetailOf,
+  versionRowsOf,
+  versionsCompare,
+  visualOf,
+  withGhost,
+} from '../graph';
+export type {
+  ChangesTail,
+  NamedResource,
+  ReadChange,
+  ReadChanges,
+  ReadCoverageResult,
+  ReadDetails,
+  ReadEdge,
+  ReadEndReason,
+  ReadGap,
+  ReadNeighbourhood,
+  ReadNode,
+  ReadNodeState,
+  ReadPopulation,
+  ReadReference,
+  ReadResource,
+  ReadVersion,
+  RecordedFact,
+  RecordedVersion,
+  RecordedWhen,
+  RemovalEntry,
+  Scene,
+  SceneEdge,
+  SceneGhost,
+  SceneKindFacet,
+  SceneNode,
+  SceneOptions,
+  SceneRelationshipFacet,
+  SceneWords,
+  VersionCause,
+  VersionCompare,
+  VersionDetail,
+  VersionEntry,
+  VersionRowEntry,
+  VersionRows,
+  VersionWords,
+} from '../graph';
 
 // The visuals the host resolved (packs, user rules and inheritance are the host's; nothing here evaluates one), by key: a resource or one of its
 // parts, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);

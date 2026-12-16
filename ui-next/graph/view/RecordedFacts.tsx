@@ -1,6 +1,6 @@
 import { Badge, KeyValue, TagList, Text } from '@omniviewdev/kit';
 import type { GraphHistoryDetails } from '@omniviewdev/runtime/models';
-import type { Recorded } from '../core/inspector';
+import type { RecordedVersion } from '@omniviewdev/runtime/api';
 import { INSPECTOR } from '../words';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
@@ -9,7 +9,7 @@ import styles from './Page.module.css';
 // sensitive is a shield, labels held by name only are a lock, details as of the last change are a half circle, and each has its name as its tip.
 
 /** `kindDetails`: what the history records of this kind. A kind recorded with no labels or facts has no such section, and a kind that is sensitive has a shield and nothing else. */
-export function RecordedFacts({ recorded, kindDetails }: { readonly recorded: Recorded; readonly kindDetails: GraphHistoryDetails | undefined }) {
+export function RecordedFacts({ recorded, kindDetails }: { readonly recorded: RecordedVersion; readonly kindDetails: GraphHistoryDetails | undefined }) {
   if (kindDetails === 'sensitive') {
     return <Marks marks={[{ icon: 'shield', ...INSPECTOR.marks.sensitive }]} />;
   }

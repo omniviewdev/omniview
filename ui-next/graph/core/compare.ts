@@ -1,8 +1,8 @@
 import { instantOf, parseInstant, type ChangeListRow, type GraphMark, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphHistoryChanges, GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode } from '@omniviewdev/runtime/models';
+import { idOfEdge, visualOf } from '@omniviewdev/runtime/api';
 import { resourceKeyOf, unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { COMPARE } from '../words';
-import { idOfEdge, visualOf } from './scene';
 
 // The neighbourhood of a resource at two times, and the changes between them, as one picture: the resources and relationships of both, each marked as added (not there at the earlier time), removed (not there at the later one) or changed (there at both, with
 // a change between them). The marks say only what the reads let them say. A resource that is absent from one read because its population was not observed then is not marked: that it was not there is unknown, not known. A resource drawn without a mark

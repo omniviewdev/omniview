@@ -1,12 +1,12 @@
 import type { GraphEdge, GraphKind, GraphNode, GraphNodeState, StatusSummaryItem } from '@omniviewdev/kit';
 import type { GraphHistoryCatalog, GraphHistoryRecording, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
+import { hueOf } from '@omniviewdev/runtime/api';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { BANNER, FAILURE, relationshipWord, SCHEMA, typeStateLabel } from '../words';
 import type { Carrier } from './carriers';
 import { pairsOf, type Join } from './joins';
 import { problemLine, recordedKinds, type Banner } from './present';
 import type { Problem } from './problem';
-import { hueOf } from './scene';
 import type { Recent } from './windowMemory';
 
 // The first open of Explore, as data the views draw: the map of the kinds of a connection (a node for each kind the history holds or the host is about to record, a line for each way two kinds are joined) and what the pane beside it says of the connection and of

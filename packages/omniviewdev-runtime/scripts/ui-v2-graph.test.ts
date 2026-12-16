@@ -125,7 +125,7 @@ describe('the crawler', () => {
 });
 
 describe('the curated entry', () => {
-  const allowed = ['react', '@tanstack/react-query', '@wailsio/runtime'];
+  const allowed = ['react', '@tanstack/react-query', '@wailsio/runtime', '@omniviewdev/kit'];
 
   it('reaches nothing of the previous UI library in source', () => {
     const graph = crawl(path.join(packageRoot, 'src/ui/v2.ts'));

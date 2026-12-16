@@ -5,7 +5,7 @@ import type { GraphSnapshot } from './model';
 import { agoLong, agoShort, momentText, spanText, type ZoneMode } from './time';
 import type { Problem } from './problem';
 import type { FinderResults, Found, GraphData } from './types';
-import type { When } from './inspector';
+import type { RecordedWhen } from '@omniviewdev/runtime/api';
 
 // What the page says about its state, as data the views draw: the one banner over the canvas, what the canvas itself is (loading, empty and why, failed, ready), the status line, and what a time is in terms of what was observed. All pure: a
 // snapshot and the page's way of saying a time give the same plan every time, so every state of screen 06 is a case here and is tested here. No sentence is drawn from here: a state is a mark (a glyph or a count with a name, and a sentence that is its tip), and a banner holds a
@@ -532,10 +532,10 @@ export function typeDetailsOf(state: GraphSnapshot, type: string): GraphHistoryD
 export const connectionName = (state: GraphSnapshot): string => (state.connections.kind === 'ready' ? (state.connections.current?.name ?? ACCESS.unnamed) : ACCESS.unnamed);
 
 /** What decides the mark of the inspector: the history holds no state of the resource at the time shown (a relationship only names it), its population was not observed, or the resource was removed (when). */
-export type InspectorNoticeInput = { readonly unresolved: boolean; readonly unobserved: boolean; readonly removed: When | undefined };
+export type InspectorNoticeInput = { readonly unresolved: boolean; readonly unobserved: boolean; readonly removed: RecordedWhen | undefined };
 
 /** A time of the history as the page says it, in a row (`row`) or in a sentence: the moment, or, when the host noticed it only after a gap in what it observed, the stretch it lies in. */
-export function whenText(when: When, say: Say, place: 'row' | 'sentence'): string {
+export function whenText(when: RecordedWhen, say: Say, place: 'row' | 'sentence'): string {
   if (when.after === '') {
     return say.moment(when.at);
   }

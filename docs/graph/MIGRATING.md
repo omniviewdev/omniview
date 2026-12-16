@@ -639,3 +639,34 @@ The access policy now admits an agent. It reads the connections that the relay's
 - **Removed.** `mcprelay.relatedSessions` and `sessionReads`, with their 250 ms wait: the pool counts a session's reads. A third parallel `related` read of one session is refused immediately with `RESOURCE_LIMIT` ("Too many graph history requests are running.").
 - **History status.** `Info` with no named connection reports `off` or `notInBuild` even before the first connection is readable. Other history details still require a readable population or an authenticated window of the host. A request naming a forbidden connection is refused before any switch is consulted.
 - **Test support.** `accesstest.NewAgents(session, keys...)` and `Agents.Also(session, keys...)` say which session reads which connections; a session the fake was not made with reads nothing, as an unknown session does for the relay.
+
+## G9 PR 3: the graph helpers are the runtime's
+
+No name a caller used is removed from the runtime; two of its entries lose their CommonJS file (below). The Graph page's scene, version-row and refresh code moved from `ui-next/graph/core/` into `packages/omniviewdev-runtime/src/graph/`, so that the page and a plugin
+draw the same graph with the same code and there is one copy of it.
+
+- **Added** to `@omniviewdev/runtime/ui/v2` (a MINOR addition, rule 4) and to `@omniviewdev/runtime/api`, by the same names: `sceneOf`, `ghostOf`, `withGhost`, `hueOf`, `visualOf`, `idOfEdge`, `sameNeighbourhood`, `membersOf`, `axisChangesOf`, `joinTail`,
+  `joinVersions`, `settledMillis`, `versionRowsOf`, `versionDetailOf`, `versionsCompare`, `defaultVersionRow`, `instantOfVersionRow`, `gapSpansOf`, `notedGroups`, `recordedOfVersion` and `versionAt`, with the types they mention (`Scene*`, `Version*`,
+  `Recorded*`, `Read*`, `ChangesTail`, `NamedResource`).
+- **Moved**, with a name made specific where the old one was too general for one flat entry:
+
+  | Before (`ui-next/graph/core/`)                                                                                    | Now (the runtime)                                                                                                                    |
+  | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+  | `scene.ts`: `sceneOf`, `ghostOf`, `withGhost`, `hueOf`, `visualOf`, `idOfEdge`; `Ghost`, `KindFacet`, `RelationshipFacet` | the same names; `SceneGhost`, `SceneKindFacet`, `SceneRelationshipFacet`                                                            |
+  | `refresh.ts`: `sameNeighbourhood`, `membersOf`, `joinTail`, `joinVersions`; `entriesOf`; `Tail`                  | the same names; `axisChangesOf`; `ChangesTail`                                                                                      |
+  | `history.ts`: `rowsOf`, `detailOf`, `defaultSelection`, `spansOf`, `instantOfEntry`, `versionsCompare`, `notedGroups` | `versionRowsOf`, `versionDetailOf`, `defaultVersionRow`, `gapSpansOf`, `instantOfVersionRow`; `versionsCompare` and `notedGroups` keep their names |
+  | `history.ts`: `Cause`, `Entry`, `HistoryRows`, `Compare`                                                          | `VersionCause`, `VersionRowEntry`, `VersionRows`, `VersionCompare`                                                                   |
+  | `inspector.ts`: `versionAt`, `recordedOfVersion`; `Recorded`, `Fact`, `When`                                       | `versionAt`, `recordedOfVersion`; `RecordedVersion`, `RecordedFact`, `RecordedWhen`                                                 |
+
+- **Words are an argument.** The runtime says none. `sceneOf` takes `words` (`SceneWords`) in its options, `withGhost` takes them as its third argument, and `versionRowsOf`, `versionDetailOf` and `versionsCompare` take `VersionWords`. The host's are
+  `SCENE_WORDS` and `VERSION_WORDS` in `ui-next/graph/words.ts`; a plugin gives its own.
+- **Types.** The helpers read the hub's answers as plain data (`Read*`, `packages/omniviewdev-runtime/src/graph/read.ts`). The classes of the generated `graphquery` model satisfy them, which `read.test.ts` checks at compile time, and so do the hand-written
+  types a window holds of the same answers. `Scene`, `SceneNode` and `SceneGhost` carry the type of resource the read held, so the host's page uses `Scene<GraphHistoryResource>` until its code reads the generated model.
+- **What is new.** `settledMillis`, the instant an answer is complete up to in milliseconds, which only the Kubernetes plugin's copy of `refresh.ts` had. A node that is a stub has no reference and stands for no resource: a scene leaves it out, with the
+  relationships that reach it, and `membersOf` leaves it out of the members (the page read `reference.address` of every node). `membersOf` writes its members with the runtime's key (`resourceKeyOf`) where the page used its own `addressKeyOf`: the text
+  differs, and only its equality is used.
+- **The entries reach the kit, and lose their CommonJS file.** The helpers return the kit's data types and read `parseInstant`, `diffRecords` and `justBefore`, so `scripts/check-ui-v2.ts` allows `@omniviewdev/kit` in the source, the declarations and the scripts of `ui/v2`. The kit is an ES
+  module only: `@omniviewdev/runtime/api` and `@omniviewdev/runtime/ui/v2` are written as modules only (`vite.config.ts`, `moduleOnly`) and their `exports` name no `require`, as `@omniviewdev/runtime/ui/testing`'s never did. `require` of either failed once they imported the kit
+  (`ERR_PACKAGE_PATH_NOT_EXPORTED`); a CommonJS consumer imports them.
+- **For the Kubernetes plugin** (G8's pull request, not this one): `ui/src/history/topology.ts`, `ui/src/history/versions.ts` and `ui/src/history/refresh.ts` each have a runtime counterpart (`sceneOf` and the scene it returns; `versionRowsOf`,
+  `versionDetailOf` and `versionsCompare`; `sameNeighbourhood` and `settledMillis`) and can go. The plugin's words are the `words` argument of each.

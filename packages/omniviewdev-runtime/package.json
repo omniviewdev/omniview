@@ -14,8 +14,7 @@
       "require": "./dist/index.cjs"
     },
     "./api": {
-      "import": "./dist/api.js",
-      "require": "./dist/api.cjs"
+      "import": "./dist/api.js"
     },
     "./models": {
       "import": "./dist/models.js",
@@ -27,8 +26,7 @@
     },
     "./ui/v2": {
       "types": "./dist/ui-v2/ui/v2.d.ts",
-      "import": "./dist/ui/v2.js",
-      "require": "./dist/ui/v2.cjs"
+      "import": "./dist/ui/v2.js"
     },
     "./ui/extensions/v1": {
       "types": "./dist/ui-v2/ui/extensions/v1.d.ts",
