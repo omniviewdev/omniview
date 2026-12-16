@@ -88,3 +88,58 @@ export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasE
 
   return { nodes: ordered, byId, edges: kept, centre, rings, outgoing, incoming };
 }
+
+/** The last immutable input and its model. The layout and icon lookup need only the model from the last change to their inputs. */
+export type GraphObservation = {
+  readonly nodes: readonly CanvasNode[];
+  readonly edges: readonly CanvasEdge[];
+  readonly centreId: string | undefined;
+  readonly pick: boolean;
+  readonly model: GraphModel;
+  readonly basis: GraphModel;
+};
+
+/**
+ * A new observation can change activity, state, mark, dimming and permission to open without changing order, adjacency, measurements or visuals. Compare only replaced nodes. A different edge, a reorder or a duplicate node id takes the usual path,
+ * including its first-id-wins rule. `byId` is in model order; replacing a value in the copy keeps that order.
+ */
+function updateNodes(before: GraphObservation, nodes: readonly CanvasNode[], edges: readonly CanvasEdge[]): GraphModel | undefined {
+  const { model } = before;
+  if (nodes.length !== model.nodes.length || nodes.length !== before.nodes.length || (edges !== before.edges && (edges.length !== before.edges.length || !edges.every((edge, index) => edge === before.edges[index])))) {
+    return undefined;
+  }
+
+  let byId: Map<string, CanvasNode> | undefined;
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes.at(i)!;
+    const old = before.nodes.at(i)!;
+    if (node === old) {
+      continue;
+    }
+
+    if (node.id !== old.id || node.step !== old.step || node.kind !== old.kind || node.label !== old.label || node.sublabel !== old.sublabel || node.hiddenConnections !== old.hiddenConnections || node.rank !== old.rank || node.groupId !== old.groupId || node.visual !== old.visual) {
+      return undefined;
+    }
+
+    byId ??= new Map(model.byId);
+    byId.set(node.id, node);
+  }
+
+  return byId === undefined ? model : { ...model, byId, nodes: [...byId.values()], centre: model.centre === undefined ? undefined : byId.get(model.centre.id) };
+}
+
+export function observeGraph(before: GraphObservation | undefined, nodes: readonly CanvasNode[], edges: readonly CanvasEdge[], centreId: string | undefined, pick: boolean): GraphObservation {
+  if (before !== undefined && before.centreId === centreId && before.pick === pick) {
+    if (before.nodes === nodes && before.edges === edges) {
+      return before;
+    }
+
+    const model = updateNodes(before, nodes, edges);
+    if (model !== undefined) {
+      return { ...before, nodes, edges, model };
+    }
+  }
+
+  const model = buildModel(nodes, edges, centreId, pick);
+  return { nodes, edges, centreId, pick, model, basis: model };
+}

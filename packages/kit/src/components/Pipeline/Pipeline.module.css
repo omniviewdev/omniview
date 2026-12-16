@@ -119,15 +119,25 @@
     background-color: inherit;
     opacity: 0;
     pointer-events: none;
+    animation: signal 0s var(--ov-easing-standard);
   }
 
   :where(:root:not([data-ov-motion='reduced'])) .change {
-    animation: signal 480ms var(--ov-easing-standard);
+    animation-duration: 480ms;
+  }
+
+  /* Ease only verdict ink. Focus, selection and the stop on pause stay immediate. */
+  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-live='true'] .connections path {
+    transition: stroke var(--ov-duration-short) var(--ov-easing-standard);
   }
 
   @media (prefers-reduced-motion: reduce) {
     :where(:root:not([data-ov-motion='normal'])) .change {
-      animation: none;
+      animation-duration: 0s;
+    }
+
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-live='true'] .connections path {
+      transition: none;
     }
   }
 

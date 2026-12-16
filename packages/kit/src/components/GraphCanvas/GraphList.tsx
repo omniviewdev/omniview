@@ -7,7 +7,7 @@ import { RovingGroup } from '../RovingGroup';
 import { Status } from '../Status';
 import type { GraphRow } from './describe';
 import styles from './GraphList.module.css';
-import { kindOf } from './scene';
+import { kindOf, progressLimit } from './scene';
 import type { GraphKind, GraphNouns, GraphTime } from './types';
 import { wordsFor } from './words';
 
@@ -47,6 +47,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId
   const words = wordsFor(nouns);
   const connections = rows.reduce((sum, row) => sum + row.connections.filter((connection) => connection.direction === 'out').length, 0);
   const grouped = rows.some((row) => row.group !== undefined);
+  const limit = progressLimit(rows, (row) => row.node);
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="list">
       <p className={styles.summary}>{words.listSummary(rows.length, connections)}</p>
@@ -62,7 +63,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {rows.map((row, index) => {
               const { node } = row;
               const kind = kindOf(kinds, node.kind);
               const fallback = node.visual?.fallback !== undefined && isIconName(node.visual.fallback) ? node.visual.fallback : kind.glyph;
@@ -86,7 +87,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId
                   {grouped ? <td>{row.group ?? ''}</td> : null}
                   <td>
                     {node.activity === undefined ? row.state : (
-                      <Status role={node.activity} motion={time === 'live' && node.state === 'present' ? 'auto' : 'still'}>
+                      <Status role={node.activity} motion={time === 'live' && node.state === 'present' && index <= limit ? 'auto' : 'still'}>
                         {row.state}
                       </Status>
                     )}

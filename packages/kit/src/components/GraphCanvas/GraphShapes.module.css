@@ -200,6 +200,9 @@
   .activityChange {
     fill: var(--_hue);
     opacity: 0;
+
+    /* A silent change must still finish and remove its circle. With animation: none it would play much later, when motion is restored. */
+    animation: activityChange 0s var(--ov-easing-standard);
   }
 
   :where(:root:not([data-ov-motion='reduced'])) .activityArc[data-ov-spin] {
@@ -207,7 +210,7 @@
   }
 
   :where(:root:not([data-ov-motion='reduced'])) .activityChange {
-    animation: activityChange 480ms var(--ov-easing-standard);
+    animation-duration: 480ms;
   }
 
   @keyframes activityTurn {
@@ -223,9 +226,12 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .activityArc[data-ov-spin],
-    :where(:root:not([data-ov-motion='normal'])) .activityChange {
+    :where(:root:not([data-ov-motion='normal'])) .activityArc[data-ov-spin] {
       animation: none;
+    }
+
+    :where(:root:not([data-ov-motion='normal'])) .activityChange {
+      animation-duration: 0s;
     }
   }
 

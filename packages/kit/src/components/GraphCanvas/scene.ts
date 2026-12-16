@@ -2,7 +2,7 @@ import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneIcon,
 import { CHAR_WIDTH, onEllipse, overlaps, unite } from './geometry';
 import type { GraphLayout, PlacedRing } from './layout';
 import type { GraphModel } from './model';
-import type { GraphKind, GraphSlot } from './types';
+import type { CanvasNode, GraphKind, GraphSlot } from './types';
 
 // The scene: the laid-out graph with every decision about how a node and a connection look already made, as plain data. The baseline draws it and an engine is given it, so both draw the same thing. It does not hold what
 // changes often (the selection, the focus, the hover, the viewport): those come beside it, so that moving the pointer never builds a scene.
@@ -120,6 +120,38 @@ export function placeEdgeWord(line: Line, middle: GraphPoint, label: string, tak
 
 export function kindOf(kinds: Readonly<Record<string, GraphKind>>, key: string): GraphKind {
   return kinds[key] ?? UNKNOWN_KIND;
+}
+
+/** Give the first three present, working nodes in reading order a turning arc. Selection and hover change paint order, not reading order. */
+export function progressLimit<T>(items: readonly T[], nodeOf: (item: T) => Pick<CanvasNode, 'state' | 'activity'>): number {
+  let remaining = 3;
+  for (let i = 0; i < items.length; i += 1) {
+    const node = nodeOf(items.at(i)!);
+    if (node.state === 'present' && node.activity === 'progress') {
+      remaining -= 1;
+      if (remaining === 0) {
+        return i;
+      }
+    }
+  }
+
+  return items.length;
+}
+
+/** The same layout, kinds, icons, rings and slots. Only copy the nodes whose paint changed, never mutating a frame an engine can still hold. */
+export function repaintNodes(scene: GraphScene, model: GraphModel): GraphScene {
+  let nodes: GraphSceneNode[] | undefined;
+  for (let i = 0; i < scene.nodes.length; i += 1) {
+    const drawn = scene.nodes.at(i)!;
+    const node = model.byId.get(drawn.id)!;
+    const dimmed = node.dimmed === true;
+    if (drawn.state !== node.state || drawn.activity !== node.activity || drawn.mark !== node.mark || drawn.dimmed !== dimmed) {
+      nodes ??= scene.nodes.slice();
+      nodes[i] = { ...drawn, state: node.state, activity: node.activity, mark: node.mark, dimmed };
+    }
+  }
+
+  return nodes === undefined ? scene : { ...scene, nodes };
 }
 
 /**

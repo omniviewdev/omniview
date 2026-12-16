@@ -15,7 +15,7 @@ type StatusGlyphProps = {
 };
 
 /** The only glyph for this meaning. A refinement can change its ink, not its shape or the contrasting mark. */
-export function StatusGlyph({ role, size, queued, motion = 'auto' }: StatusGlyphProps) {
+export function StatusGlyph({ role, size, queued, motion = 'still' }: StatusGlyphProps) {
   const waiting = queued === true && role === 'progress';
   const spin = !waiting && (motion === 'spin' || (motion === 'auto' && role === 'progress'));
   return <Icon name={waiting ? QUEUED_GLYPH : STATUS_GLYPHS[role]} size={size} motion={spin ? 'spin' : undefined} data-ov-status-glyph="" />;

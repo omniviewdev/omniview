@@ -4,8 +4,8 @@ import { Button } from '../Button';
 import { EmptyState } from '../EmptyState';
 import { Notice } from '../Notice';
 import { ProgressBar } from '../ProgressBar';
-import { buildRows, describeConnection, describeRow } from './describe';
-import type { GraphEngineFrame, GraphPoint, GraphRect, GraphSize } from './engine';
+import { buildRows, describeConnection, describeRow, type GraphRow } from './describe';
+import type { GraphEngineFrame, GraphPoint, GraphRect, GraphScene, GraphSceneIcon, GraphSize } from './engine';
 import { EngineSurface } from './EngineSurface';
 import { LABELLED_NODE_LIMIT, overlaps } from './geometry';
 import styles from './GraphCanvas.module.css';
@@ -15,9 +15,9 @@ import { GraphList } from './GraphList';
 import { GraphSceneView } from './GraphSceneView';
 import { buildHitIndex, type GraphTarget } from './hit';
 import { layoutGraph, type FlowOptions, type GraphLayout, type PlacedNode } from './layout';
-import { buildModel, type GraphModel } from './model';
+import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
-import { buildScene } from './scene';
+import { buildScene, repaintNodes } from './scene';
 import type { GraphCanvasProps, GraphLegendEntry, GraphViewport } from './types';
 import { useNodeIcons } from './useNodeIcons';
 import { fitContent, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
@@ -75,7 +75,10 @@ const focusVisible = (element: Element): boolean => {
   }
 };
 
-const prefersReducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function prefersReducedMotion(): boolean {
+  const choice = document.documentElement.dataset.ovMotion;
+  return choice === 'reduced' || (choice !== 'normal' && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
 
 /** Whether two hover targets are the same thing (the compiler does not lower an optional chain at the end of the left side of `&&`, so the comparison is here). */
 const sameTarget = (a: GraphTarget | undefined, b: GraphTarget | undefined): boolean => a?.id === b?.id && a?.kind === b?.kind;
@@ -150,6 +153,27 @@ function LoadingBody({ label }: { readonly label: string }) {
   );
 }
 
+type Drawing = {
+  readonly graph: GraphObservation;
+  readonly key: string;
+  readonly layout: GraphLayout;
+  readonly flow: FlowOptions;
+  readonly kinds: ReadyProps['kinds'];
+  readonly icons: ReadonlyMap<string, GraphSceneIcon>;
+  readonly ringLabels: ReadyProps['ringLabels'];
+  readonly slots: ReadyProps['slots'];
+  readonly scene: GraphScene;
+};
+
+/** Only keyboard travel and focus need the spoken rows in graph view. Build the index on the first such event for this observation, not on each live update. */
+function keyboardRows(model: GraphModel, layout: GraphLayout, kinds: ReadyProps['kinds'], slots: ReadyProps['slots']) {
+  let index: ReadonlyMap<string, GraphRow> | undefined;
+  return (id: string) => {
+    index ??= new Map(buildRows(model, layout, kinds, slots).map((row) => [row.node.id, row] as const));
+    return index.get(id);
+  };
+}
+
 function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly label: string }) {
   const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, steps = 2, fit: fitCause, ringLabels, legend, view = 'graph', animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onViewChange, onViewportChange, onEngineFailure } = canvas;
   const time = canvas.time ?? 'live';
@@ -160,27 +184,40 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const edgeNoun = nouns.edge.noun;
   const edgePlural = nouns.edge.plural;
   const words = useMemo(() => wordsFor({ node: { noun: nodeNoun, plural: nodePlural }, edge: { noun: edgeNoun, plural: edgePlural } }), [nodeNoun, nodePlural, edgeNoun, edgePlural]);
-  const model = useMemo(() => buildModel(nodes, edges, centreId, layout !== 'flow'), [nodes, edges, centreId, layout]);
+  const [laid, setLaid] = useState<Drawing>();
+  const graph = observeGraph(laid?.graph, nodes, edges, centreId, layout !== 'flow');
+  const { model, basis } = graph;
   const flow = useMemo((): FlowOptions => ({ direction: direction ?? 'right', groups: groups ?? [] }), [direction, groups]);
   // The layout is made whole when the graph is first drawn, when its centre, layout, steps or `fit` key change, and when the person asks for it with the fit tool. Otherwise it is made from the layout before it (see `layoutGraph`): the nodes that stay keep their places, new ones
   // go beside what they hang from, and the ones that left leave a gap, so that a graph that changes a little changes only a little.
   const fitKey = `${model.centre?.id ?? ''}|${layout}|${direction ?? ''}|${fitCause ?? ''}`;
   const layoutKey = `${fitKey}|${steps}`;
-  const [laid, setLaid] = useState<{ readonly model: GraphModel; readonly key: string; readonly layout: GraphLayout; readonly flow: FlowOptions } | undefined>(undefined);
-  let placed: GraphLayout;
-  if (laid?.model === model && laid.key === layoutKey && laid.flow === flow) {
-    placed = laid.layout;
-  } else {
-    placed = layoutGraph(model, layout, steps, laid?.key === layoutKey ? laid.layout : undefined, flow);
-    setLaid({ model, key: layoutKey, layout: placed, flow });
+  const seed = laid?.key === layoutKey ? laid.layout : undefined;
+  const placed = seed !== undefined && laid?.graph.basis === basis && laid.flow === flow ? seed : layoutGraph(model, layout, steps, seed, flow);
+  const { icons, onImageError } = useNodeIcons(basis, kinds);
+  const draw = (next: GraphLayout): Drawing => {
+    if (laid?.layout === next && laid.kinds === kinds && laid.icons === icons && laid.ringLabels === ringLabels && laid.slots === slots) {
+      if (laid.graph === graph) {
+        return laid;
+      }
+
+      return { ...laid, graph, scene: laid.graph.model === model ? laid.scene : repaintNodes(laid.scene, model) };
+    }
+
+    const scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots);
+    return { graph, key: layoutKey, layout: next, flow, kinds, icons, ringLabels, slots, scene };
+  };
+
+  const drawing = draw(placed);
+  if (drawing !== laid) {
+    setLaid(drawing);
   }
 
-  const { icons, onImageError } = useNodeIcons(model, kinds);
-  const scene = useMemo(() => buildScene(model, placed, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots), [model, placed, kinds, icons, ringLabels, slots]);
+  const { scene } = drawing;
   const hit = useMemo(() => buildHitIndex(placed), [placed]);
-  const rows = useMemo(() => buildRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
-  const rowsById = useMemo(() => new Map(rows.map((row) => [row.node.id, row] as const)), [rows]);
-  const edgeIds = useMemo(() => new Set(model.edges.map((edge) => edge.id)), [model]);
+  const rows = useMemo(() => view === 'list' ? buildRows(model, placed, kinds, slots) : [], [view, model, placed, kinds, slots]);
+  const rowAt = useMemo(() => keyboardRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
+  const edgeIds = useMemo(() => new Set(model.edges.map((edge) => edge.id)), [model.edges]);
   const edgesSelectable = onSelectEdge !== undefined;
 
   // The box, its size, and the viewport: fitted when the box first has a size and when the centre or the layout changes, then what the person made of it (or the caller's).
@@ -213,8 +250,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   // A rings layout stays as it is when the graph changes, and so does the view: it is fitted when the box first has a size, when `fitKey` changes and, while the person has not moved it, when the steps change, and not when nodes come or go. A layered layout is made whole each time,
   // and the view is fitted again for it, while the person has not moved it, whenever its nodes change.
   const stays = layout === 'rings';
-  const nodeIds = useMemo(() => model.nodes.map((node) => node.id).join('\u0000'), [model]);
-  const shape = stays ? String(steps) : nodeIds;
+  const shape = useMemo(() => stays ? String(steps) : basis.nodes.map((node) => node.id).join('\u0000'), [stays, steps, basis]);
   const [held, setHeld] = useState<{ readonly key: string; readonly shape: string; readonly moved: boolean; readonly viewport: GraphViewport } | undefined>(undefined);
   if (measured && (held?.key !== fitKey || (!held.moved && held.shape !== shape))) {
     setHeld({ key: fitKey, shape, moved: false, viewport: fitContent(scene.content, size, !crowded) });
@@ -251,7 +287,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const partInput = !engineOn || engine.input !== 'engine';
 
   // The key opens by itself only where it would cover no node of the graph as it is fitted.
-  const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured ? keyCovers(placed.nodes, fitContent(scene.content, size, !crowded), keyRect(legend.entries, size)) : false), [legend, measured, placed, scene, size, crowded]);
+  const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured ? keyCovers(placed.nodes, fitContent(scene.content, size, !crowded), keyRect(legend.entries, size)) : false), [legend, measured, placed, scene.content, size, crowded]);
   const keyOpen = keyChoice ?? (legend?.defaultOpen === true && !keyCovered);
 
   const select = (id: string | undefined) => {
@@ -294,7 +330,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   };
 
   const announce = (id: string | undefined) => {
-    const row = id === undefined ? undefined : rowsById.get(id);
+    const row = id === undefined ? undefined : rowAt(id);
     if (row !== undefined) {
       setAnnouncement(describeRow(row, words, row.node.id === selectedId));
     }
@@ -356,9 +392,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     // The tool tidies as well as fits: the layout is made whole again, and the view shows all of it.
-    const whole = layoutGraph(model, layout, steps, undefined, flow);
-    setLaid({ model, key: layoutKey, layout: whole, flow });
-    glide(fitContent(buildScene(model, whole, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots).content, size, false), false);
+    const whole = draw(layoutGraph(model, layout, steps, undefined, flow));
+    setLaid(whole);
+    glide(fitContent(whole.scene.content, size, false), false);
   };
 
   const pointOf = (event: { readonly clientX: number; readonly clientY: number }): GraphPoint => {
@@ -404,7 +440,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
     setFocusEdge(id);
     setRing(true);
-    const connection = rowsById.get(focusId)?.connections.find((candidate) => candidate.edge.id === id);
+    const connection = rowAt(focusId)?.connections.find((candidate) => candidate.edge.id === id);
     if (connection !== undefined) {
       setAnnouncement(describeConnection(connection, words, id === selectedEdgeId));
     }
@@ -607,7 +643,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
         return;
       }
 
-      const own = (rowsById.get(focusId)?.connections ?? []).map((connection) => connection.edge.id);
+      const own = (rowAt(focusId)?.connections ?? []).map((connection) => connection.edge.id);
       moveFocusToEdge(stepThrough(own, focusedEdge, event.shiftKey ? -1 : 1));
     } else if (key === 'Home') {
       moveFocus(home);

@@ -23,7 +23,7 @@ export type StatusProps = StatusWord & StatusIndicator;
  * @category Status & feedback
  * @icon circle-check
  */
-export function Status({ role, children, queued, refinement, motion, ...rest }: StatusProps) {
+export function Status({ role, children, queued, refinement, motion = 'auto', ...rest }: StatusProps) {
   if (!hasStatusGlyph(children)) {
     return children;
   }

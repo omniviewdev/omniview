@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, memo, useMemo } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { DataColor } from '../../theme/dataColor';
@@ -104,21 +104,26 @@ const round = (value: number) => Math.round(value * 1000) / 1000;
 
 type Scale = (value: number) => number;
 
-/** A value as a position on the axis, 0 to 100. A domain that is not a range, and a value that is not a number, are at 0. */
-function scaleOf([from, to]: readonly [number, number]): Scale {
-  const range = to - from;
-  if (!(range > 0) || !Number.isFinite(range)) {
-    return () => 0;
-  }
+type Axis = {
+  readonly start: number;
+  readonly end: number;
+  readonly scale: Scale;
+  readonly ticks: readonly number[];
+};
 
-  return (value) => (Number.isNaN(value) ? 0 : Math.min(100, Math.max(0, ((value - from) / range) * 100)));
+/** A value as a position on the axis, 0 to 100. A domain that is not a range, and a value that is not a number, are at 0. */
+function axisOf(start: number, end: number): Axis {
+  const range = end - start;
+  const scale: Scale = range > 0 && Number.isFinite(range)
+    ? (value) => (Number.isNaN(value) ? 0 : Math.min(100, Math.max(0, ((value - start) / range) * 100)))
+    : () => 0;
+  return { start, end, scale, ticks: niceTicks(start, end) };
 }
 
 type Cadence = { readonly from: number; readonly size: number; readonly gaps: number };
 
 /** The box that repeats a tick: where it starts, how long it is, and how many gaps between its ticks. Nothing when no tick fits. */
-function cadenceOf(cadence: TimelineCadence, domain: readonly [number, number], scale: Scale): Cadence | undefined {
-  const [start, end] = domain;
+function cadenceOf(cadence: TimelineCadence, { start, end, scale }: Axis): Cadence | undefined {
   const { every } = cadence;
   if (!(end > start) || !(every > 0) || !Number.isFinite(every) || !Number.isFinite(cadence.from)) {
     return undefined;
@@ -147,11 +152,14 @@ type Ends = { readonly caps: ReadonlyArray<Cap | undefined>; readonly edges: rea
  * What stands at the end of each window (`bracket`) of a row: the window's cap, the larger of the marks at its end, and for each mark whether it is at the end of a window. A place is compared on the axis, after the cut
  * to the domain, so that a window and a mark that the domain cuts to its end are at one place; a window's end is its later side whichever is given first.
  */
-function endsOf(row: TimelineRow, scale: Scale): Ends {
-  const marks = row.marks ?? [];
+function endsOf({ marks, spans }: TimelineRow, scale: Scale): Ends | undefined {
+  if (!marks?.length || !spans?.some((span) => span.shape === 'bracket')) {
+    return undefined;
+  }
+
   const at = marks.map((mark) => scale(mark.at));
   const edges = marks.map(() => false);
-  const caps = (row.spans ?? []).map((span) => {
+  const caps = spans.map((span) => {
     if (span.shape !== 'bracket') {
       return undefined;
     }
@@ -182,7 +190,21 @@ const STATUS_WORDS: Readonly<Record<StatusRole, string>> = {
 /** What a screen reader says for a row: its label and chip, then each thing it draws, then its value, state and duration. */
 function nameOf(row: TimelineRow, status: string | undefined): string {
   const head = row.meta === undefined ? row.label : `${row.label}, ${row.meta}`;
-  const words = [...(row.spans ?? []).map((span) => span.label), ...(row.cadence === undefined ? [] : [row.cadence.label]), ...(row.marks ?? []).map((mark) => mark.label), ...(row.value === undefined ? [] : [row.value])];
+  const words = row.spans?.map((span) => span.label) ?? [];
+  if (row.cadence !== undefined) {
+    words.push(row.cadence.label);
+  }
+
+  if (row.marks !== undefined) {
+    for (const mark of row.marks) {
+      words.push(mark.label);
+    }
+  }
+
+  if (row.value !== undefined) {
+    words.push(row.value);
+  }
+
   if (status !== undefined && !words.includes(status)) {
     words.push(status);
   }
@@ -194,6 +216,115 @@ function nameOf(row: TimelineRow, status: string | undefined): string {
   return words.length === 0 ? head : `${head}: ${words.join('; ')}`;
 }
 
+type LaneProps = {
+  readonly row: TimelineRow;
+  readonly axis: Axis;
+  readonly hasMeta: boolean;
+  readonly hasValue: boolean;
+  readonly interactive: boolean;
+  readonly selected: boolean;
+  readonly moving: boolean;
+};
+
+// A new list can reuse all but one row. Selection and motion reach only the rows that gain or lose them.
+const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, selected, moving }: LaneProps) {
+  const { scale } = axis;
+  const cadence = row.cadence === undefined ? undefined : cadenceOf(row.cadence, axis);
+  const ends = endsOf(row, scale);
+  const status = row.status === undefined ? undefined : row.status === 'progress' && row.queued ? 'Queued' : STATUS_WORDS[row.status];
+  const text = <span className={styles.label} data-ov-part="label" data-ov-clip="">{row.label}</span>;
+  const Row = interactive ? 'button' : 'div';
+  return (
+    <Row
+      className={styles.row}
+      role={interactive ? undefined : 'img'}
+      type={interactive ? 'button' : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      aria-label={nameOf(row, status)}
+      aria-current={!interactive && selected ? 'true' : undefined}
+      aria-pressed={interactive ? selected : undefined}
+      data-ov-part="row"
+      data-ov-row={row.id}
+      data-ov-selected={selected ? 'true' : undefined}
+      data-ov-depth={row.depth !== undefined && row.depth >= 1 ? (row.depth >= 2 ? 2 : 1) : undefined}
+    >
+      {row.visual === undefined ? text : (
+        <span className={styles.identity}>
+          <ResourceGlyph data-ov-part="visual" visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} size={16} label={row.label} />
+          {text}
+        </span>
+      )}
+      {hasMeta ? (
+        <span className={styles.meta}>
+          {row.meta === undefined ? null : (
+            <Chip size="small" mono tip={row.meta} data-ov-part="meta">
+              {row.meta}
+            </Chip>
+          )}
+        </span>
+      ) : null}
+      <span className={styles.plot} data-ov-part="plot">
+        <span className={styles.lane}>
+          {cadence === undefined ? null : (
+            <span
+              {...dataAttributes(tip(row.cadence?.label))}
+              className={styles.cadence}
+              data-ov-part="cadence"
+              data-ov-single={cadence.gaps === 0 ? 'true' : undefined}
+              style={{ '--_from': round(cadence.from), '--_size': round(cadence.size), '--_gaps': cadence.gaps }}
+            />
+          )}
+          {row.spans?.map((span, index) => {
+            const start = scale(Math.min(span.from, span.to));
+            const end = scale(Math.max(span.from, span.to));
+            return (
+              <Fragment key={index}>
+                <span
+                  {...dataAttributes(tip(span.label))}
+                  className={styles.span}
+                  data-ov-part="span"
+                  data-ov-shape={span.shape ?? 'bar'}
+                  data-ov-tone={span.tone}
+                  data-ov-open={span.open === true ? 'true' : undefined}
+                  data-ov-capped={ends?.caps[index]}
+                  style={{ '--_from': round(start), '--_size': round(end - start) }}
+                />
+                {span.open === true && end < 100 ? (
+                  <span className={styles.tail} data-ov-part="tail" data-ov-tone={span.tone} style={{ '--_from': round(end), '--_size': round(100 - end) }} />
+                ) : null}
+              </Fragment>
+            );
+          })}
+          {row.marks?.map((mark, index) => (
+            <span key={index} {...dataAttributes(tip(mark.label))} className={styles.mark} data-ov-part="mark" data-ov-tone={mark.tone} data-ov-edge={ends?.edges[index] ? 'end' : undefined} style={{ '--_at': round(scale(mark.at)) }}>
+              {mark.icon === undefined ? null : <Icon name={mark.icon} size={12} />}
+            </span>
+          ))}
+        </span>
+      </span>
+      {hasValue ? (
+        <span className={styles.valueCell}>
+          {row.value === undefined ? null : (
+            <span className={styles.value} data-ov-part="value" data-ov-clip="">
+              {row.value}
+            </span>
+          )}
+          {row.status === undefined ? null : (
+            <span {...dataAttributes(tip(status))} className={statusPaintClass(styles.status, row.status, true)} data-ov-part="status" data-ov-role={row.status}>
+              <StatusGlyph role={row.status} queued={row.queued} motion={moving ? 'auto' : 'still'} />
+            </span>
+          )}
+        </span>
+      ) : null}
+      {row.duration === undefined ? null : (
+        <span className={styles.duration} data-ov-part="duration" data-ov-clip="">
+          {row.duration}
+        </span>
+      )}
+    </Row>
+  );
+});
+
 /**
  * Rows of spans, ticks at a cadence and marks on one axis: a duration drawn as a bar, a wait as stripes, a window as a line with a wall at each end, a repeating check as a line of ticks. The axis is the domain's, with three to five ticks on 1, 2 and 5 times a power of ten,
  * the caller's number for each and the unit once, after the last; every row shares it, and the columns of the labels, the chips and the values. A row is an image, or one button with `onSelect`, named by its label and everything it draws. Nothing outside the domain is
@@ -203,15 +334,16 @@ function nameOf(row: TimelineRow, status: string | undefined): string {
  * @icon calendar-clock
  */
 export function Timeline({ label, caption, domain, format, unit, rows, now, live = false, selectedId, onSelect, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
-  const scale = scaleOf(domain);
-  const ticks = niceTicks(domain[0], domain[1]);
+  const [start, end] = domain;
+  const axis = useMemo(() => axisOf(start, end), [start, end]);
+  const { scale, ticks } = axis;
   const hasMeta = rows.some((row) => row.meta !== undefined);
   const hasStatus = rows.some((row) => row.status !== undefined);
   const hasValue = hasStatus || rows.some((row) => row.value !== undefined);
   const hasDuration = rows.some((row) => row.duration !== undefined);
   // One moving cue for the whole timeline. Changing selection must not move it to another row.
   const movingId = live && hasStatus ? rows.find((row) => row.status === 'progress' && !row.queued && row.spans?.some((span) => span.open))?.id : undefined;
-  const Row = onSelect === undefined ? 'div' : 'button';
+  const interactive = onSelect !== undefined;
 
   return (
     <div
@@ -226,8 +358,14 @@ export function Timeline({ label, caption, domain, format, unit, rows, now, live
       data-ov-value={hasValue ? 'true' : undefined}
       data-ov-status={hasStatus ? 'true' : undefined}
       data-ov-duration={hasDuration ? 'true' : undefined}
-      data-ov-interactive={onSelect === undefined ? undefined : 'true'}
+      data-ov-interactive={interactive ? 'true' : undefined}
       data-ov-live={live ? 'true' : undefined}
+      onClick={onSelect === undefined ? undefined : (event) => {
+        const button = event.target instanceof Element ? event.target.closest('button[data-ov-row]') : null;
+        if (button?.parentElement === event.currentTarget) {
+          onSelect(button.getAttribute('data-ov-row')!);
+        }
+      }}
     >
       <div className={styles.grid} data-ov-part="grid" aria-hidden="true">
         <span className={styles.lane}>
@@ -253,106 +391,18 @@ export function Timeline({ label, caption, domain, format, unit, rows, now, live
           })}
         </span>
       </div>
-      {rows.map((row) => {
-        const cadence = row.cadence === undefined ? undefined : cadenceOf(row.cadence, domain, scale);
-        const { caps, edges } = endsOf(row, scale);
-        const selected = row.id === selectedId;
-        const status = row.status === undefined ? undefined : row.status === 'progress' && row.queued ? 'Queued' : STATUS_WORDS[row.status];
-        const text = <span className={styles.label} data-ov-part="label" data-ov-clip="">{row.label}</span>;
-        return (
-          <Row
-            key={row.id}
-            className={styles.row}
-            role={onSelect === undefined ? 'img' : undefined}
-            type={onSelect === undefined ? undefined : 'button'}
-            tabIndex={onSelect === undefined ? undefined : 0}
-            aria-label={nameOf(row, status)}
-            aria-current={onSelect === undefined && selected ? 'true' : undefined}
-            aria-pressed={onSelect === undefined ? undefined : selected}
-            data-ov-part="row"
-            data-ov-row={row.id}
-            data-ov-selected={selected ? 'true' : undefined}
-            data-ov-depth={row.depth !== undefined && row.depth >= 1 ? (row.depth >= 2 ? 2 : 1) : undefined}
-            onClick={onSelect === undefined ? undefined : () => {
-              onSelect(row.id); 
-            }}
-          >
-            {row.visual === undefined ? text : (
-              <span className={styles.identity}>
-                <ResourceGlyph data-ov-part="visual" visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} size={16} label={row.label} />
-                {text}
-              </span>
-            )}
-            {hasMeta ? (
-              <span className={styles.meta}>
-                {row.meta === undefined ? null : (
-                  <Chip size="small" mono tip={row.meta} data-ov-part="meta">
-                    {row.meta}
-                  </Chip>
-                )}
-              </span>
-            ) : null}
-            <span className={styles.plot} data-ov-part="plot">
-              <span className={styles.lane}>
-                {cadence === undefined ? null : (
-                  <span
-                    {...dataAttributes(tip(row.cadence?.label))}
-                    className={styles.cadence}
-                    data-ov-part="cadence"
-                    data-ov-single={cadence.gaps === 0 ? 'true' : undefined}
-                    style={{ '--_from': round(cadence.from), '--_size': round(cadence.size), '--_gaps': cadence.gaps }}
-                  />
-                )}
-                {row.spans?.map((span, index) => {
-                  const start = scale(Math.min(span.from, span.to));
-                  const end = scale(Math.max(span.from, span.to));
-                  return (
-                    <Fragment key={index}>
-                      <span
-                        {...dataAttributes(tip(span.label))}
-                        className={styles.span}
-                        data-ov-part="span"
-                        data-ov-shape={span.shape ?? 'bar'}
-                        data-ov-tone={span.tone}
-                        data-ov-open={span.open === true ? 'true' : undefined}
-                        data-ov-capped={caps[index]}
-                        style={{ '--_from': round(start), '--_size': round(end - start) }}
-                      />
-                      {span.open === true && end < 100 ? (
-                        <span className={styles.tail} data-ov-part="tail" data-ov-tone={span.tone} style={{ '--_from': round(end), '--_size': round(100 - end) }} />
-                      ) : null}
-                    </Fragment>
-                  );
-                })}
-                {row.marks?.map((mark, index) => (
-                  <span key={index} {...dataAttributes(tip(mark.label))} className={styles.mark} data-ov-part="mark" data-ov-tone={mark.tone} data-ov-edge={edges[index] ? 'end' : undefined} style={{ '--_at': round(scale(mark.at)) }}>
-                    {mark.icon === undefined ? null : <Icon name={mark.icon} size={12} />}
-                  </span>
-                ))}
-              </span>
-            </span>
-            {hasValue ? (
-              <span className={styles.valueCell}>
-                {row.value === undefined ? null : (
-                  <span className={styles.value} data-ov-part="value" data-ov-clip="">
-                    {row.value}
-                  </span>
-                )}
-                {row.status === undefined ? null : (
-                  <span {...dataAttributes(tip(status))} className={statusPaintClass(styles.status, row.status, true)} data-ov-part="status" data-ov-role={row.status}>
-                    <StatusGlyph role={row.status} queued={row.queued} motion={row.id === movingId ? 'auto' : 'still'} />
-                  </span>
-                )}
-              </span>
-            ) : null}
-            {row.duration === undefined ? null : (
-              <span className={styles.duration} data-ov-part="duration" data-ov-clip="">
-                {row.duration}
-              </span>
-            )}
-          </Row>
-        );
-      })}
+      {rows.map((row) => (
+        <Lane
+          key={row.id}
+          row={row}
+          axis={axis}
+          hasMeta={hasMeta}
+          hasValue={hasValue}
+          interactive={interactive}
+          selected={row.id === selectedId}
+          moving={row.id === movingId}
+        />
+      ))}
       {now === undefined ? null : (
         <div className={styles.over} data-ov-part="over">
           <span className={styles.lane}>

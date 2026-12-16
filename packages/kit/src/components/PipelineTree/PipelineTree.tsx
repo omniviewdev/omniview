@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactElement } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactElement, type RefObject } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { restoreFocus } from '../../shared/restoreFocus';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { Icon } from '../Icon';
 import type { PipelineStage } from '../Pipeline';
@@ -28,51 +29,163 @@ export type PipelineTreeProps = {
   readonly live?: boolean | undefined;
 } & DataAttributes;
 
-type Line = {
-  readonly row: PipelineTreeRow;
-  readonly parent?: string | undefined;
-  readonly level: number;
-  readonly index: number;
-  readonly siblings: number;
-  open?: boolean;
-  hidden: number;
+type Rows = PipelineTreeProps['rows'];
+type Closed = ReadonlySet<string> | undefined;
+type Outline = {
+  readonly parents: ReadonlyMap<string, string | undefined>;
+  readonly folded: Rows;
 };
 
-// A collapsed branch still contributes issues. Keep only the visible lines for keyboard navigation.
-function outline(rows: readonly PipelineTreeRow[], collapsed: readonly string[], selected: string) {
-  const lines: Line[] = [];
-  const closed = new Set(collapsed);
-  let stop = 0;
-  function visit(items: readonly PipelineTreeRow[], level: number, parent?: string) {
-    let issues = 0;
-    for (const [index, row] of items.entries()) {
-      const at = lines.length;
-      if (row.id === selected) {
-        stop = at;
-      }
-
-      const line: Line = { row, parent, level, index, siblings: items.length, hidden: 0 };
-      lines.push(line);
-      if (row.issue) {
-        issues++;
-      }
-
+// Index visible IDs once, not on each keystroke. A folded branch costs one entry regardless of its depth.
+function outline(rows: Rows, closed: Closed): Outline {
+  const parents = new Map<string, string | undefined>();
+  const folded: PipelineTreeRow[] = [];
+  function visit(items: Rows, parent?: string) {
+    for (const row of items) {
+      parents.set(row.id, parent);
       if (row.children?.length) {
-        const below = visit(row.children, level + 1, row.id);
-        issues += below;
-        line.open = !closed.has(row.id) || stop > at;
-        if (!line.open) {
-          line.hidden = below;
-          lines.length = at + 1;
+        if (closed?.has(row.id)) {
+          folded.push(row);
+        } else {
+          visit(row.children, row.id);
         }
       }
     }
-
-    return issues;
   }
 
-  visit(rows, 1);
-  return { lines, stop };
+  visit(rows);
+  return { parents, folded };
+}
+
+// Only a selection outside the visible index needs to search below folds. Allocate just its path.
+function selectionPath({ parents, folded }: Outline, selected: string) {
+  const path: string[] = [];
+  function includesSelection(row: PipelineTreeRow): boolean {
+    if (row.id === selected || row.children?.some(includesSelection)) {
+      path.push(row.id);
+      return true;
+    }
+
+    return false;
+  }
+
+  if (parents.has(selected)) {
+    path.push(selected);
+  } else {
+    folded.some(includesSelection);
+  }
+
+  let id = path.at(-1);
+  while (id !== undefined) {
+    id = parents.get(id);
+    if (id !== undefined) {
+      path.push(id);
+    }
+  }
+
+  return path.reverse();
+}
+
+function countIssues(rows: Rows): number {
+  let count = 0;
+  for (const row of rows) {
+    if (row.issue) {
+      count++;
+    }
+
+    if (row.children) {
+      count += countIssues(row.children);
+    }
+  }
+
+  return count;
+}
+
+type ItemProps = {
+  readonly row: PipelineTreeRow;
+  readonly level: number;
+  readonly index: number;
+  readonly siblings: number;
+  readonly open: boolean | undefined;
+  readonly selected: boolean;
+  readonly live: boolean;
+  readonly stop: RefObject<HTMLButtonElement | null> | undefined;
+};
+
+const Item = memo(function Item({ row, level, index, siblings, open, selected, live, stop }: ItemProps) {
+  const hidden = open === false && row.children ? countIssues(row.children) : 0;
+  return (
+    <button type="button" role="treeitem" ref={stop} tabIndex={stop ? 0 : -1}
+      data-ov-id={row.id} aria-level={level} aria-setsize={siblings} aria-posinset={index + 1}
+      aria-selected={selected} aria-expanded={open} className={styles.row}>
+      <span className={styles.indent} style={{ '--_depth': level - 1 }} />
+      <span className={styles.arrow}>{open === undefined ? null : <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />}</span>
+      <ResourceGlyph visual={row.visual?.visual} type={row.visual?.type} fallback={row.visual ? fallbackOf(row.visual) : 'workflow'}
+        size={20} tone={level === 1 ? 'blue' : 'neutral'} label={row.label} />
+      <span className={styles.name} data-ov-clip="">{row.label}</span>
+      {hidden ? <span className={styles.issues}>{hidden} {hidden === 1 ? 'issue' : 'issues'}</span> : null}
+      <span className={statusPaintClass(styles.status, row.role)} data-ov-role={row.role}>
+        <StatusGlyph role={row.role} queued={row.queued} motion={live ? 'auto' : 'still'} />
+        {row.status}
+      </span>
+      {row.elapsed === undefined ? null : <span className={styles.time}>{row.elapsed}</span>}
+    </button>
+  );
+});
+
+type GroupProps = {
+  readonly rows: Rows;
+  readonly level: number;
+  readonly closed: Closed;
+  readonly path: readonly string[] | undefined;
+  readonly live: boolean;
+  readonly preferred: RefObject<HTMLButtonElement | null>;
+};
+
+// Keep one flat list of buttons for keyboard navigation, but pass the selection only down its own branch.
+const Group = memo(function TreeGroup({ rows, level, closed, path, live, preferred }: GroupProps): ReactElement[] {
+  const next = path?.[level - 1];
+  return rows.map((row, index) => {
+    const selected = row.id === next && path?.length === level;
+    const below = row.id === next && !selected;
+    const open = row.children?.length ? below || !closed?.has(row.id) : undefined;
+    const stop = selected || (level === 1 && index === 0 && path?.length === 0);
+    return (
+      <Fragment key={row.id}>
+        <Item row={row} index={index} level={level} siblings={rows.length} selected={selected} live={selected && live}
+          open={open} stop={stop ? preferred : undefined} />
+        {open && row.children ? (
+          <Group rows={row.children} level={level + 1} closed={closed} path={below ? path : undefined} live={below && live} preferred={preferred} />
+        ) : null}
+      </Fragment>
+    );
+  });
+});
+
+function moveStop(from: HTMLElement | null, to: HTMLElement | null) {
+  if (from && from !== to && from.tabIndex === 0) {
+    from.tabIndex = -1;
+  }
+
+  if (to && to.tabIndex !== 0) {
+    to.tabIndex = 0;
+  }
+}
+
+// Reveal only the clipped edge, and only in this scrollport. Scrolling an ancestor can move the other views.
+function reveal(row: HTMLElement) {
+  const viewport = row.parentElement;
+  if (!viewport || viewport.scrollHeight <= viewport.clientHeight) {
+    return;
+  }
+
+  const top = row.offsetTop;
+  const bottom = top + row.offsetHeight;
+  if (top < viewport.scrollTop) {
+    viewport.scrollTop = top;
+  } else if (bottom > viewport.scrollTop + viewport.clientHeight) {
+    viewport.scrollTop = bottom - viewport.clientHeight;
+  }
 }
 
 /**
@@ -82,55 +195,86 @@ function outline(rows: readonly PipelineTreeRow[], collapsed: readonly string[],
  * @icon folder-tree
  */
 export function PipelineTree({ label, rows, selectedId, onSelect, collapsedIds, onCollapsedIdsChange, live, ...rest }: PipelineTreeProps): ReactElement {
-  const { lines, stop } = outline(rows, collapsedIds, selectedId);
-  const tree = useRef<HTMLDivElement>(null);
+  const closed = useMemo(() => collapsedIds.length ? new Set(collapsedIds) : undefined, [collapsedIds]);
+  const index = useMemo(() => outline(rows, closed), [rows, closed]);
+  const path = useMemo(() => selectionPath(index, selectedId), [index, selectedId]);
+  const found = path.length > 0;
+  const preferred = useRef<HTMLButtonElement>(null);
+  const focused = useRef<HTMLElement>(null);
+
+  // An external selection must not steal focus or put a second step in the Tab sequence. If a live change
+  // removed the focused button, recover on the new selection (or the first step while selection is absent).
   useLayoutEffect(() => {
-    const viewport = tree.current;
-    const row = viewport?.children[stop];
-    if (!viewport || !row) {
+    const current = focused.current;
+    if (current?.isConnected) {
+      moveStop(preferred.current, current);
+    } else if (current) {
+      focused.current = null;
+      restoreFocus(current.ownerDocument, preferred.current);
+      if (preferred.current && preferred.current === current.ownerDocument.activeElement) {
+        reveal(preferred.current);
+      }
+    }
+  });
+
+  useEffect(() => {
+    if (found && preferred.current && !focused.current) {
+      reveal(preferred.current);
+    }
+  }, [found, selectedId]);
+
+  function toggle(button: HTMLButtonElement) {
+    const id = button.dataset.ovId;
+    if (id === undefined) {
       return;
     }
 
-    const y = row.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-    if (y < 0 || y + row.clientHeight > viewport.clientHeight) {
-      viewport.scrollTop += y - viewport.clientHeight / 2;
-    }
-  }, [selectedId, stop]);
-
-  function toggle(line: Line) {
-    onSelect(line.row.id);
-    if (line.open === undefined) {
+    onSelect(id);
+    const expanded = button.getAttribute('aria-expanded');
+    if (expanded === null) {
       return;
     }
 
-    const next = collapsedIds.filter(id => id !== line.row.id);
-    if (line.open) {
-      next.push(line.row.id);
+    const next = collapsedIds.filter(item => item !== id);
+    if (expanded === 'true') {
+      next.push(id);
     }
 
     onCollapsedIdsChange(next);
   }
 
-  function navigate(event: KeyboardEvent<HTMLButtonElement>, line: Line, at: number) {
-    let target = -1;
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    const button = event.target;
+    if (!(button instanceof HTMLButtonElement) || event.defaultPrevented || event.nativeEvent.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+
+    let target: Element | null = null;
     switch (event.key) {
-      case 'ArrowDown': target = at + 1; break;
-      case 'ArrowUp': target = at - 1; break;
-      case 'Home': target = 0; break;
-      case 'End': target = lines.length - 1; break;
+      case 'ArrowDown': target = button.nextElementSibling; break;
+      case 'ArrowUp': target = button.previousElementSibling; break;
+      case 'Home': target = event.currentTarget.firstElementChild; break;
+      case 'End': target = event.currentTarget.lastElementChild; break;
       case 'ArrowRight':
-        if (line.open === false) {
-          toggle(line);
-        } else if (line.open) {
-          target = at + 1;
+        if (button.getAttribute('aria-expanded') === 'false') {
+          toggle(button);
+        } else if (button.hasAttribute('aria-expanded')) {
+          target = button.nextElementSibling;
         }
 
         break;
       case 'ArrowLeft':
-        if (line.open) {
-          toggle(line);
-        } else if (line.parent) {
-          target = lines.findIndex(item => item.row.id === line.parent);
+        if (button.getAttribute('aria-expanded') === 'true') {
+          toggle(button);
+        } else {
+          const level = Number(button.getAttribute('aria-level'));
+          if (level > 1) {
+            target = button.previousElementSibling;
+            while (target && Number(target.getAttribute('aria-level')) >= level) {
+              target = target.previousElementSibling;
+            }
+          }
         }
 
         break;
@@ -138,47 +282,43 @@ export function PipelineTree({ label, rows, selectedId, onSelect, collapsedIds, 
     }
 
     event.preventDefault();
-    const next = lines[target];
-    if (!next) {
+    if (!(target instanceof HTMLButtonElement)) {
       return;
     }
 
-    const button = tree.current?.children[target];
-    if (button instanceof HTMLElement) {
-      button.focus();
+    const id = target.dataset.ovId;
+    if (id === undefined) {
+      return;
     }
 
-    onSelect(next.row.id);
+    target.focus({ preventScroll: true });
+    reveal(target);
+    // Landing on an ancestor revealed by the selection is a move, not a request to close it.
+    if (closed?.has(id) && target.getAttribute('aria-expanded') === 'true') {
+      onCollapsedIdsChange(collapsedIds.filter(item => item !== id));
+    }
+
+    onSelect(id);
   }
 
   return (
-    <div {...dataAttributes(rest)} ref={tree} role="tree" aria-label={label} data-ov-part="pipeline-tree" className={styles.root}>
-      {lines.map((line, index) => {
-        const { row, open, level, hidden } = line;
-        const selected = selectedId === row.id;
-        return (
-          <button type="button" role="treeitem" key={row.id} tabIndex={index === stop ? 0 : -1}
-            data-ov-id={row.id} aria-level={level} aria-setsize={line.siblings} aria-posinset={line.index + 1}
-            aria-selected={selected} aria-expanded={open} className={styles.row}
-            onClick={() => {
-              toggle(line); 
-            }} onKeyDown={event => {
-              navigate(event, line, index); 
-            }}>
-            <span className={styles.indent} style={{ '--_depth': level - 1 }} />
-            <span className={styles.arrow}>{open === undefined ? null : <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />}</span>
-            <ResourceGlyph visual={row.visual?.visual} type={row.visual?.type} fallback={row.visual ? fallbackOf(row.visual) : 'workflow'}
-              size={20} tone={level === 1 ? 'blue' : 'neutral'} label={row.label} />
-            <span className={styles.name} data-ov-clip="">{row.label}</span>
-            {hidden ? <span className={styles.issues}>{hidden} {hidden === 1 ? 'issue' : 'issues'}</span> : null}
-            <span className={statusPaintClass(styles.status, row.role)} data-ov-role={row.role}>
-              <StatusGlyph role={row.role} queued={row.queued} motion={live && selected ? 'auto' : 'still'} />
-              {row.status}
-            </span>
-            {row.elapsed === undefined ? null : <span className={styles.time}>{row.elapsed}</span>}
-          </button>
-        );
-      })}
+    <div {...dataAttributes(rest)} role="tree" aria-label={label} data-ov-part="pipeline-tree" className={styles.root}
+      onKeyDown={navigate}
+      onClick={event => {
+        const button = event.target instanceof Element && event.target.closest<HTMLButtonElement>('button[role="treeitem"]');
+        if (button && button.parentElement === event.currentTarget) {
+          toggle(button);
+        }
+      }}
+      onFocus={event => {
+        focused.current = event.target;
+        moveStop(preferred.current, event.target);
+      }}
+      onBlur={event => {
+        focused.current = null;
+        moveStop(event.target, preferred.current);
+      }}>
+      <Group rows={rows} level={1} closed={closed} path={path} live={live === true} preferred={preferred} />
     </div>
   );
 }

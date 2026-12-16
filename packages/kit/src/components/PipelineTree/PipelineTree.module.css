@@ -1,5 +1,6 @@
 @layer ov.components {
   .root {
+    position: relative;
     min-block-size: 0;
     overflow: auto;
     overscroll-behavior: contain;

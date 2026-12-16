@@ -5,6 +5,7 @@ import { GraphEdgeLabel, GraphEdgeShape, GraphRingShape } from './GraphEdgeShape
 import { GraphNodeShape } from './GraphNodeShape';
 import { GraphSlotShape } from './GraphSlotShape';
 import styles from './GraphSceneView.module.css';
+import { progressLimit } from './scene';
 
 /** What the baseline draws from the frame an engine would be given, less what only an engine needs. */
 export type GraphSceneViewProps = {
@@ -47,12 +48,36 @@ function GraphGroupShape({ group }: { readonly group: GraphSceneGroup }) {
   );
 }
 
+type EdgeLayersProps = Pick<ContentProps, 'selectedId' | 'selectedEdgeId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeLabels' | 'detail'> & { readonly edges: GraphScene['edges'] };
+
+/** The lines and their words need no reconciliation when only a node's paint changes. */
+const EdgeLayers = memo(function EdgeLayers({ edges, selectedId, selectedEdgeId, focusedEdgeId, hoveredEdgeId, edgeLabels, detail }: EdgeLayersProps) {
+  const touches = (from: string, to: string): boolean => selectedId !== undefined && (from === selectedId || to === selectedId);
+  return (
+    <>
+      <g>
+        {edges.map((edge) => (
+          <GraphEdgeShape key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} focused={edge.id === focusedEdgeId} showArrow={detail} />
+        ))}
+      </g>
+      {edgeLabels ? (
+        <g>
+          {edges.map((edge) => (
+            <GraphEdgeLabel key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} />
+          ))}
+        </g>
+      ) : null}
+    </>
+  );
+});
+
 /** The shapes of the scene: rings, lines, the words on them, and the nodes. It does not depend on the viewport, so a pan or a zoom does not render it again. */
 function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError, hatchId, masks }: ContentProps) {
-  const touches = (from: string, to: string): boolean => selectedId !== undefined && (from === selectedId || to === selectedId);
   const resting: ReactElement[] = [];
   const raised: ReactElement[] = [];
-  for (const node of scene.nodes) {
+  const limit = progressLimit(scene.nodes, (node) => node);
+  for (let index = 0; index < scene.nodes.length; index += 1) {
+    const node = scene.nodes.at(index)!;
     const up = node.centre || node.id === selectedId || node.id === focusedId || node.id === hoveredId;
     const shape = (
       <GraphNodeShape
@@ -65,7 +90,7 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
         showSublabel={up || sublabels}
         showGlyph={detail}
         inGap={time === 'gap'}
-        motion={time === 'live' ? 'auto' : 'still'}
+        motion={time === 'live' && (node.activity !== 'progress' || index <= limit) ? 'auto' : 'still'}
         hatchId={hatchId}
         maskId={node.icon.src === undefined ? undefined : masks.get(node.icon.src)}
         onImageError={onImageError}
@@ -88,18 +113,7 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
           <GraphRingShape key={ring.step} ring={ring} />
         ))}
       </g>
-      <g>
-        {scene.edges.map((edge) => (
-          <GraphEdgeShape key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} focused={edge.id === focusedEdgeId} showArrow={detail} />
-        ))}
-      </g>
-      {edgeLabels ? (
-        <g>
-          {scene.edges.map((edge) => (
-            <GraphEdgeLabel key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} />
-          ))}
-        </g>
-      ) : null}
+      <EdgeLayers edges={scene.edges} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeLabels={edgeLabels} detail={detail} />
       <g>
         {scene.slots.map((slot) => (
           <GraphSlotShape key={slot.id} slot={slot} />
