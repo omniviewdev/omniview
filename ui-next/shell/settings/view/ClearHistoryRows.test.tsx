@@ -5,7 +5,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { installDialog } from '../../palette/testing';
 import { installPopover, teardown } from '../../notices/testing';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
-import { createGraphDouble, type FollowerDouble } from '../../../testing/graphDouble';
+import type * as Api from '@omniviewdev/runtime/api';
+import { createGraphDouble, type GraphDouble } from '../../../testing/graphDouble';
 import type { ConnectionsClient } from '../connectionsService';
 import type { RecordedClient } from '../model/recordedConnections';
 import { category, setting } from '../model/testing';
@@ -19,13 +20,21 @@ import type { AccessSource } from './recordedAccess';
 // count and a bar while it clears, a pause with a retry, and a stop once it has failed several times, and a mark with the compaction beside it when the files may still hold what was deleted. The rows say no sentence. Invented names
 // (Acme, East, West, North).
 
-let follower: FollowerDouble;
+// What the view binds is what the double of the host says of it (`graph`, made for each test).
+const hub = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  useGraphBinding: (binding: unknown) => hub.use?.(binding),
+}));
+
+let graph: GraphDouble;
 beforeAll(() => {
   installDialog();
   installPopover();
 });
 beforeEach(() => {
-  follower = createGraphDouble().changes;
+  graph = createGraphDouble();
+  hub.use = graph.bindings.use as (binding: unknown) => unknown;
 });
 afterEach(() => {
   cleanup();
@@ -105,7 +114,7 @@ const roomy = async () => ({ fileBytes: 1_000_000_000, neededBytes: 2_000_000_00
 const shown = (client: GraphHistoryClearClient, compact: () => Promise<void> = async () => undefined, cost = roomy, list: ConnectionsClient = names) =>
   render(
     <MenuHost>
-      <GraphHistoryConnections level="h3" settings={recorded} connections={list} access={unread} clear={client} compact={compact} cost={cost} changes={follower.follower} />
+      <GraphHistoryConnections level="h3" settings={recorded} connections={list} access={unread} clear={client} compact={compact} cost={cost} />
     </MenuHost>,
   );
 const rowOf = (name: string): HTMLElement => {
@@ -477,10 +486,10 @@ describe('clearing the history of a connection from its row', () => {
     expect(asked, 'a clearing under way is not asked about by the clock').toBe(before);
 
     await act(async () => {
-      follower.signal({ record: true });
+      graph.bindings.signal({ record: true });
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(asked).toBe(before + 1);
+    expect(asked, 'how far a clearing has gone is the host’s record').toBe(before + 1);
     expect(container.querySelector('[data-ov-part="deleted"] b')).toHaveTextContent(((before + 1) * 100).toLocaleString('en-US'));
 
     client.list.mockImplementation(async () => {
@@ -488,25 +497,24 @@ describe('clearing the history of a connection from its row', () => {
       return [entry('east', { state: 'cleared', removed: 500, finished: MARCH, compacted: true })];
     });
     await act(async () => {
-      follower.signal({ record: true });
+      graph.bindings.signal({ recording: true });
       await vi.advanceTimersByTimeAsync(0);
     });
     const settled = asked;
     await act(async () => {
-      follower.signal({ recording: true });
-      follower.signal({ data: true });
+      graph.bindings.signal({ data: true });
       await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
     });
-    expect(asked, 'what the host says of recording and of data is none of this list, and nothing is under way').toBe(settled);
+    expect(asked, 'what the host says of the changes of the history is none of this list, and nothing is under way').toBe(settled);
   });
 
   it('stops following when the page goes', async () => {
     shown(clientOf([entry('east')]));
     await controls();
-    expect(follower.listening().changes).toBeGreaterThan(0);
+    expect(graph.bindings.held('info').length).toBeGreaterThan(0);
 
     cleanup();
-    expect(follower.listening()).toEqual({ changes: 0, live: 0 });
+    expect(graph.bindings.held()).toEqual([]);
   });
 
   it('lists a connection that was removed, by the name it had, with the menu that clears its history and no switch, and names it in the dialog of a connection that shares the history', async () => {
@@ -616,7 +624,7 @@ describe('clearing the history of a connection from its row', () => {
   it('offers nothing and asks nothing of the host when it is given no service to clear with', async () => {
     const { container } = render(
       <MenuHost>
-        <GraphHistoryConnections level="h3" settings={recorded} connections={names} access={unread} changes={follower.follower} />
+        <GraphHistoryConnections level="h3" settings={recorded} connections={names} access={unread} />
       </MenuHost>,
     );
 

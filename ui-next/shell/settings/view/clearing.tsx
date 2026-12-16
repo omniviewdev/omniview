@@ -1,8 +1,7 @@
 import { Badge, Button, IconButton, Notice, menuTrigger, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
 import type { GraphHistoryConnectionClear } from '@omniviewdev/runtime/models';
-import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GraphHistoryClearClient } from './clearClient';
 import { ClearChoice, type ChoiceConnection } from './ClearChoice';
 import { ClearLine } from './ClearLine';
@@ -82,7 +81,7 @@ function ClearCompaction({ connection, compact, cost, serial, onCompacted }: { r
  * The clearing of the histories of the connections a page lists. `client` is the host's service; absent, nothing is offered and nothing is asked. `nameOf` is the name a plugin gave a connection, or undefined when no plugin lists it, which is what tells a connection that was removed from one that was added again;
  * `compact` and `cost` are the compaction's, for a history that was cleared, or stopped, and may still hold what was deleted in its files.
  */
-export function useClearing(client: GraphHistoryClearClient | undefined, nameOf: (plugin: string, connection: string) => string | undefined, compact: () => Promise<void>, cost: CompactionCostSource, changes: GraphHistoryFollower): Clearing {
+export function useClearing(client: GraphHistoryClearClient | undefined, nameOf: (plugin: string, connection: string) => string | undefined, compact: () => Promise<void>, cost: CompactionCostSource, heard: number): Clearing {
   const [entries, setEntries] = useState<ReadonlyMap<string, GraphHistoryConnectionClear>>(new Map());
   const [serial, setSerial] = useState(0);
   const [choice, setChoice] = useState<Choice>();
@@ -90,6 +89,8 @@ export function useClearing(client: GraphHistoryClearClient | undefined, nameOf:
   const [failure, setFailure] = useState<string>();
   const [notice, setNotice] = useState<'changed' | 'retry'>();
   const [lostAt, setLostAt] = useState('');
+  // The list is asked again when the host says another thing of the history, at once, or when the read that is waiting ends.
+  const asked = useRef<(() => void) | undefined>(undefined);
 
   // What the host says, asked at once and then again when the host says that its record changed, and whenever a choice was made or failed or a history was compacted. A change that comes while the list is being read is read again when that ends.
   useEffect(() => {
@@ -127,16 +128,19 @@ export function useClearing(client: GraphHistoryClearClient | undefined, nameOf:
     };
 
     ask();
-    const stop = changes.onChange(undefined, ({ record }) => {
-      if (record) {
-        ask();
-      }
-    });
+    asked.current = ask;
     return () => {
       live = false;
-      stop();
+      asked.current = undefined;
     };
-  }, [client, changes, serial]);
+  }, [client, serial]);
+  const told = useRef(heard);
+  useEffect(() => {
+    if (told.current !== heard) {
+      told.current = heard;
+      asked.current?.();
+    }
+  }, [heard]);
 
   // Whether the host lost its record: asked once, since the host reads its record when it starts and never again.
   useEffect(() => {

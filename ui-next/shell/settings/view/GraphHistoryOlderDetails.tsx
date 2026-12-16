@@ -1,14 +1,14 @@
 import { Chip, EmptyState, Line, Notice, StaleIndicator, Stack, Text, tip } from '@omniviewdev/kit';
-import { GraphHistoryAdminClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
+import { GraphHistoryAdminClient } from '@omniviewdev/runtime/api';
 import type { GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails as OlderDetails, GraphHistoryOlderDetailsDecision } from '@omniviewdev/runtime/models';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { runtimeConnections, type ConnectionsClient, type ListedPlugin } from '../connectionsService';
 import { SettingsWindowShown } from '../context';
-import { NotLive } from '../../core/history/NotLive';
+import { NotLiveMark } from '../../core/history/NotLive';
 import { useCompaction } from './compaction';
 import { hostCompact, hostCompactionCost, type CompactionCostSource } from './compactionCost';
-import { hostChanges } from './historySignal';
+import { useHistoryChanges } from './historySignal';
 import { CHOICE, OLDER, OLDER_PROBLEM, SECTION } from './historyWords';
 import { ORDER, rowOf } from './olderDetailsView';
 import { OlderDetailsChoice, type Choice } from './OlderDetailsChoice';
@@ -49,8 +49,6 @@ export type GraphHistoryOlderDetailsProps = {
   readonly compact?: (() => Promise<void>) | undefined;
   /** Reads what compacting asks of the disk. Absent: the host's. */
   readonly cost?: CompactionCostSource | undefined;
-  /** What tells the list that the host's record changed, so that it reads again and never by the clock, and that the window is no longer told. Absent: the window's own. */
-  readonly changes?: GraphHistoryFollower | undefined;
 };
 
 const hostClient: GraphHistoryOlderDetailsClient = {
@@ -68,12 +66,16 @@ const decisionOf = (entry: GraphHistoryConnectionOlderDetails, types: readonly O
 /** What a choice came to. `changed` is the host's refusal of a question that is another by now. */
 type Outcome = 'saved' | 'changed' | 'failed';
 
-export function GraphHistoryOlderDetails({ level, client = hostClient, connections = runtimeConnections, compact = hostCompact, cost = hostCompactionCost, changes = hostChanges }: GraphHistoryOlderDetailsProps) {
+export function GraphHistoryOlderDetails({ level, client = hostClient, connections = runtimeConnections, compact = hostCompact, cost = hostCompactionCost }: GraphHistoryOlderDetailsProps) {
   const shown = useContext(SettingsWindowShown);
-  return shown ? <Editor level={level} client={client} connections={connections} compact={compact} cost={cost} changes={changes} /> : null;
+  return shown ? <Editor level={level} client={client} connections={connections} compact={compact} cost={cost} /> : null;
 }
 
-function Editor({ level, client, connections, compact, cost, changes }: Required<GraphHistoryOlderDetailsProps>) {
+function Editor({ level, client, connections, compact, cost }: Required<GraphHistoryOlderDetailsProps>) {
+  // What the host says of the history, and whether it keeps this page told: the list is read again for it, and never by the clock.
+  const { serial: heard, live: told } = useHistoryChanges();
+  // The list is asked again when the host says another thing of the history, at once, or when the read that is waiting ends.
+  const reread = useRef<(() => void) | undefined>(undefined);
   const [listed, setListed] = useState<Listed>({ phase: 'loading' });
   const [plugins, setPlugins] = useState<readonly ListedPlugin[]>([]);
   const [serial, setSerial] = useState(0);
@@ -122,16 +124,19 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
     };
 
     ask();
-    const stop = changes.onChange(undefined, ({ record }) => {
-      if (record) {
-        ask();
-      }
-    });
+    reread.current = ask;
     return () => {
       live = false;
-      stop();
+      reread.current = undefined;
     };
-  }, [client, changes, serial]);
+  }, [client, serial]);
+  const heardBefore = useRef(heard);
+  useEffect(() => {
+    if (heardBefore.current !== heard) {
+      heardBefore.current = heard;
+      reread.current?.();
+    }
+  }, [heard]);
 
   // The names of the connections are for reading: a connection the host no longer lists is named by its id.
   useEffect(() => {
@@ -250,7 +255,7 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
       <div className={styles.lane}>
         <Text as={level} variant="title">{SECTION.older}</Text>
         {listed.stale ? <StaleIndicator label={OLDER_PROBLEM.staleDetail} graceMs={0} /> : null}
-        <NotLive changes={changes} />
+        <NotLiveMark live={told} />
       </div>
       {notice === undefined ? null : (
         <Notice

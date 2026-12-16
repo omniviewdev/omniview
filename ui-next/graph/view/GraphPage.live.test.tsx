@@ -10,18 +10,25 @@ import type { HostConnections } from '../../plugins/host/connections';
 import { createContributions, type PluginSource } from '../../plugins/host/contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { Published } from '../../plugins/host/published';
-import { createGraphDouble, type FollowerDouble, type GraphDouble } from '../../testing/graphDouble';
+import type * as Api from '@omniviewdev/runtime/api';
+import { createGraphDouble, deltaOf, type GraphDouble } from '../../testing/graphDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
+import { actionRun, address, catalogOf, changePage, coverageResult, edge, edgeChange, nodeChange, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
 
+// What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
+const graph = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  useGraphBinding: (binding: unknown) => graph.use?.(binding),
+}));
+
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
 const NOW_MS = 1_700_000_000_000;
-const TARGET = { pluginID: PLUGIN, connectionID: 'north' };
 const TEN_MINUTES = 10 * 60 * 1000;
 /** An instant of the wire, in microseconds, `ms` after the clock of the page. */
 const instant = (ms: number): string => String((NOW_MS + ms) * 1000);
@@ -70,7 +77,6 @@ const windowTimers: GraphPageDeps['timers'] = {
 type Mounted = {
   readonly history: GraphDouble;
   readonly kinds: FakeKinds;
-  readonly follower: FollowerDouble;
   readonly container: HTMLElement;
   /** Shows or hides the tab, as the window does when another tab is chosen. */
   readonly show: (mode: 'visible' | 'hidden') => void;
@@ -79,17 +85,16 @@ type Mounted = {
 /** A window with one Graph tab on `params`, over fakes, in a tab that is shown or hidden. */
 function mount(params: Record<string, string> = paramsOf(REQUEST)): Mounted {
   const history = createGraphDouble();
+  graph.use = history.bindings.use as (binding: unknown) => unknown;
   const kinds = fakeKinds();
   const connections = fakeConnections();
   const recorded = fakeRecorded();
-  const follower = history.changes;
   const deps: GraphPageDeps = {
     history: history.reads,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: windowTimers,
-    follower: follower.follower,
     unavailable: () => undefined,
   };
   const page: HostPageDefinition = createGraphPage(deps);
@@ -103,7 +108,6 @@ function mount(params: Record<string, string> = paramsOf(REQUEST)): Mounted {
   return {
     history,
     kinds,
-    follower,
     container: view.container,
     show: (mode) => {
       view.rerender(body(mode));
@@ -117,7 +121,7 @@ const counts = (made: Mounted): Record<string, number> => Object.fromEntries(Obj
 /** The host says that something changed in the connection. */
 const tells = async (made: Mounted, flags: { readonly data?: boolean; readonly recording?: boolean } = { data: true }): Promise<void> => {
   await act(async () => {
-    made.follower.signal(flags, TARGET);
+    made.history.bindings.signal(flags);
     await settle();
   });
 };
@@ -376,7 +380,7 @@ describe('the Graph page, told nothing', () => {
     });
     expect(stopped?.cancelled()).toBe(true);
     await act(async () => {
-      made.follower.live(false);
+      made.history.bindings.live(false);
       made.show('visible');
       await settle();
     });
@@ -428,7 +432,7 @@ describe('the Graph page, told nothing', () => {
       await settle();
     });
     await act(async () => {
-      made.follower.live(false);
+      made.history.bindings.live(false);
       made.show('visible');
       await settle();
     });
@@ -436,7 +440,7 @@ describe('the Graph page, told nothing', () => {
     expect(made.history.calls.actionRuns).toHaveLength(1);
     expect(screen.getByText('No action runs')).toBeDefined();
     await act(async () => {
-      made.follower.live(true);
+      made.history.bindings.live(true);
       await settle();
     });
 
@@ -528,7 +532,7 @@ describe('the Graph page, told that the history changed', () => {
       made.show('hidden');
       await settle();
     });
-    expect(made.follower.listening()).toEqual({ changes: 0, live: 0 });
+    expect(made.history.bindings.held()).toEqual([]);
 
     const before = counts(made);
     await tells(made);
@@ -539,12 +543,7 @@ describe('the Graph page, told that the history changed', () => {
       made.show('visible');
       await settle();
     });
-    expect(counts(made), 'shown: one read of each part, and of the changes once the graph has answered').toEqual({ ...before, info: before.info + 1, neighbourhood: before.neighbourhood + 1, coverage: before.coverage + 1 });
-    await act(async () => {
-      made.history.calls.neighbourhood.at(-1)?.resolve({ ...READ, settled: instant(5_000) });
-      await settle();
-    });
-    expect(counts(made).changes).toBe(before.changes + 1);
+    expect(counts(made), 'shown: one read of each part, and of what came after the graph was read, which the host tells with the first page of the feed and the page applies').toEqual({ ...before, info: before.info + 1, changes: before.changes + 1, coverage: before.coverage + 1 });
   });
 
   it('reads nothing for the time axis while it is collapsed to its readout, whatever the host says, and its changes and its coverage once when it is shown again', async () => {
@@ -577,7 +576,7 @@ describe('the Graph page, told that the history changed', () => {
   it('says that the page is not live, reads nothing then, and reads once when it is live again', async () => {
     const made = await explored();
     await act(async () => {
-      made.follower.live(false);
+      made.history.bindings.live(false);
       await settle();
     });
     await pass(10_000);
@@ -589,7 +588,7 @@ describe('the Graph page, told that the history changed', () => {
     expect(counts(made)).toEqual(before);
 
     await act(async () => {
-      made.follower.live(true);
+      made.history.bindings.live(true);
       await settle();
     });
     expect(counts(made).neighbourhood).toBe(before.neighbourhood + 1);
@@ -620,7 +619,7 @@ describe('the Graph page, with the finder and the map of a connection it was ope
 
   const rows = (): string[] => within(screen.getByRole('list', { name: 'Matching resources' })).getAllByRole('button').map((row) => row.textContent ?? '');
 
-  it('adopts the connection once when it is opened on none: one read of what the host records of it, and one interest in it, which nothing lets go of', async () => {
+  it('adopts the connection once when it is opened on none: one read of what the host records of it, and one binding of it, which nothing lets go of', async () => {
     const made = mount({});
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
@@ -628,8 +627,7 @@ describe('the Graph page, with the finder and the map of a connection it was ope
     });
 
     expect(made.history.calls.info).toHaveLength(1);
-    expect(made.follower.interests()).toEqual({ taken: 1, released: 0 });
-    expect(made.follower.followed()).toEqual([{ target: TARGET, data: true }]);
+    expect(made.history.bindings.held('info')).toEqual([{ source: 'graph', read: 'info', request: { pluginID: PLUGIN, route: { connection: 'north' } } }]);
   });
 
   it('lists a resource that was deleted as removed, with the switch on, and drops it with the switch off, as the history changes and with nobody touching it', async () => {
@@ -770,6 +768,45 @@ describe('the Graph page, while it updates', () => {
       expect(change.came + change.left, `round ${String(round)}: something changed`).toBeGreaterThan(0);
       before = after;
     }
+  });
+
+  it('applies a delta of twenty changes with no read of the graph, moves no node that stays, fits the view again never, and draws what came', async () => {
+    const made = await explored(paramsOf(REQUEST), around(range(0, 12)));
+    const first = pictureOf(made.container);
+    const reads = counts(made).neighbourhood;
+    // Ten resources come, each joined to the centre: twenty changes in one delta.
+    const arriving = range(12, 22);
+    await act(async () => {
+      made.history.bindings.more(
+        deltaOf({
+          nodes: arriving.map((number) => nodeChange('added', instant(2_000), 'sprockets', `s${String(number)}`)),
+          edges: arriving.map((number) => edgeChange('added', instant(2_000), ['widgets', 'w1', CHECKOUT], ['sprockets', `s${String(number)}`])),
+        }),
+      );
+      await settle();
+    });
+
+    expect(counts(made).neighbourhood, 'what the host tells is applied, and the graph is not read for it').toBe(reads);
+    expect(changeOf(first, pictureOf(made.container))).toEqual({ moved: 0, came: 10, left: 0, refits: 0 });
+  });
+
+  it('reads the graph once more, and only once, when the host tells the feed from its start, and draws it as it is', async () => {
+    const made = await explored(paramsOf(REQUEST), around(range(0, 12)));
+    const first = pictureOf(made.container);
+    const reads = counts(made).neighbourhood;
+
+    await act(async () => {
+      made.history.bindings.reset();
+      await settle();
+    });
+    expect(counts(made).neighbourhood, 'one read').toBe(reads + 1);
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 12)), settled: instant(2_000) });
+      await settle();
+    });
+
+    expect(counts(made).neighbourhood, 'and none for what it said').toBe(reads + 1);
+    expect(changeOf(first, pictureOf(made.container))).toEqual({ moved: 0, came: 0, left: 0, refits: 0 });
   });
 
   it('draws what a refresh brought without a node over another one, and keeps a node that comes back where it was', async () => {

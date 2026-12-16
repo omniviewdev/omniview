@@ -1,4 +1,6 @@
-import type { Cancellable, GraphHistoryFollowed, GraphHistoryFollower, GraphHistoryFollowerDeps, GraphHistorySignal, GraphReads } from '@omniviewdev/runtime/api';
+import type { Cancellable, GraphBinding, GraphHistoryFollowed, GraphHistoryFollower, GraphHistorySignal, GraphRead, GraphReads } from '@omniviewdev/runtime/api';
+import type { BindingResult, DataState } from '@omniviewdev/runtime/ui/v2';
+import { useEffect, useSyncExternalStore } from 'react';
 import type {
   GraphActionRunsResult,
   GraphActionRunsRequest,
@@ -19,19 +21,20 @@ import type {
   GraphStatementResult,
   GraphHistoryResult,
   GraphWatchDelta,
-  GraphWatchRequest,
 } from '@omniviewdev/runtime/models';
 import { CARRIERS_STATEMENT } from '../graph/core/carriers';
 import { JOINS_STATEMENT } from '../graph/core/joins';
+import type { GraphModel } from '../graph/core/model';
 
-// The one stand-in for the host's graph history, for every test of a page or a section that reads it or follows it: what `createGraphReads()` gives a window (`reads`), and what the window's follower of the host's signal tells (`changes`). It holds nothing of a host. Every
-// read waits for the test to answer it and is kept, in order, with what it asked; a test says when something changed and whether the page is told, and asks how many pages follow, which is none once every page has gone. A test that asks what a page makes the host
-// watch gives the window's real follower instead, over the host's watches (`createFollowerHost`). This file imports types of the runtime and no value of it: a test that replaces the runtime's `api` entry (a mock factory) can load it from inside the factory.
+// The one stand-in for the host's graph history, for every test of a page or a section that reads it or follows it: what `createGraphReads()` gives a window (`reads`), what the host's graph arm tells a page that binds it (`bindings`, which is `useGraphBinding`), and what the
+// window's follower of the host's signal tells a plugin's handle (`changes`, which only `ctx.history` still follows through). It holds nothing of a host. Every read waits for the test to answer it and is kept, in order, with what it asked; a binding says what the test says of it,
+// and a test asks which bindings are held, which is none once every page has gone. This file imports types of the runtime and no value of it (a test that replaces the runtime's `api` entry, a mock factory, can load it from inside the factory), and React.
 //
 //   const graph = createGraphDouble();
-//   render(<Page history={graph.reads} follower={graph.changes.follower} />);
-//   graph.calls.neighbourhood[0]?.resolve(answer);   // the hub answers
-//   graph.changes.signal({ data: true });            // what the host's event comes to for a page that follows
+//   vi.mock('@omniviewdev/runtime/api', async (original) => ({ ...(await original()), useGraphBinding: (binding) => hub.use(binding) }));   // `hub` is `graph.bindings`, made inside the factory
+//   render(<Page history={graph.reads} />);
+//   graph.calls.neighbourhood[0]?.resolve(answer);   // the hub answers a read
+//   graph.bindings.more(delta);                      // the host tells the page of a change, and the page applies it
 
 /** A read that waits for the test to answer it, and says whether it was cancelled. */
 export type Deferred<T> = Cancellable<T> & {
@@ -81,7 +84,7 @@ export type GraphAnswers = {
 type Followed = { readonly target: GraphHistoryFollowed | undefined; readonly listener: (change: GraphHistorySignal) => void; readonly data: boolean; links: readonly GraphHistoryFollowed[] };
 type Watched = { readonly target: GraphHistoryFollowed | undefined; readonly listener: (live: boolean, complete: boolean) => void };
 
-/** The window's follower of the host's signal (`graphHistoryFollower`), as a test drives it: it holds nothing of a host. */
+/** The runtime's follower of the host's signal, as a test drives it: it holds nothing of a host. */
 export type FollowerDouble = {
   readonly follower: GraphHistoryFollower;
   /**
@@ -106,13 +109,68 @@ export type FollowerDouble = {
   readonly interests: () => { readonly taken: number; readonly released: number };
 };
 
+/** What a binding says: its answer and the one state it is in. */
+export type BindingSaid = { readonly data: unknown; readonly state: DataState };
+
+/** The state of a binding that the host answered and keeps current, and of one that it has not answered yet. */
+export const LIVE_STATE: DataState = Object.freeze({ phase: 'ready', freshness: 'live', coverage: 'complete', source: Object.freeze({ owner: 'graph', key: 'test' }) });
+export const LOADING_STATE: DataState = Object.freeze({ phase: 'loading', freshness: 'stale', coverage: 'unknown', source: Object.freeze({ owner: 'graph', key: 'test' }) });
+const IDLE_STATE: DataState = Object.freeze({ phase: 'idle', freshness: 'stale', coverage: 'unknown', source: Object.freeze({ owner: 'graph', key: 'test' }) });
+
+/** What the hub says of a connection when a test says nothing: it can be read, and what it records is no more than that. */
+const UNSAID_INFO = { available: true, reason: '', promptness: '' } as unknown as GraphHistoryInfo;
+
+const QUIET_COVERAGE = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
+
+/** A page of changes that holds none: what a feed says first until a test says another. It is one object, so that a feed that is read again and says the same keeps it. */
+export const NO_CHANGES = { nodes: [], edges: [], next: '', coverage: QUIET_COVERAGE, truncation: { truncated: false, causes: [] } } as unknown as GraphChanges;
+
+/** A delta of the host's watch that says what a test says and nothing else: no change, no reset, the state flags set to none. */
+export const deltaOf = (over: Partial<GraphWatchDelta> = {}): GraphWatchDelta =>
+  ({ cursor: '', more: false, coverage: QUIET_COVERAGE, truncation: { truncated: false, causes: [] }, nodes: [], edges: [], keys: [], runs: [], state: { recording: false, record: false }, ...over });
+
+/**
+ * The host's graph arm, as a page that binds it is told by it (`useGraphBinding`). Every binding is answered with what the test says of its read (`say`), and with what a binding of that read says when the test says nothing: an info that says the connection can be read and is current, a feed of
+ * changes whose first page holds none and has no delta yet, and a read that is still loading for any other. A test says what happens to the feed the page follows with `feed`, `more` and `reset`, and whether the host keeps the pages told with `live`.
+ */
+export type BindingsDouble = {
+  /** `useGraphBinding` in a test: a hook that says what the test says of the binding it is given, and holds it for as long as the page that bound it is drawn. */
+  readonly use: (binding: GraphBinding | undefined) => BindingResult<unknown>;
+  /** Every binding that was bound over the double's life, each once, in order, of the read when one is named. */
+  readonly bound: (read?: GraphRead) => readonly GraphBinding[];
+  /** The bindings that are held now: bound by a page that is drawn, or by a model that is driven, and not let go. Each is listed once for each page that holds it. */
+  readonly held: (read?: GraphRead) => readonly GraphBinding[];
+  /** Says what the host answers to every binding of `read`, the ones that are bound and the ones that will be; `matches` narrows it to the bound ones that it names. `state` is the host's word: current, unless a test says otherwise. */
+  readonly say: (read: GraphRead, data: unknown, state?: DataState, matches?: (binding: GraphBinding) => boolean) => void;
+  /** Says the feed of changes a page follows: its first page, and the deltas of the host's watch since, in order. */
+  readonly feed: (first: GraphChanges, deltas?: readonly GraphWatchDelta[], state?: DataState) => void;
+  /** Tells the feed a delta more, as the host's watch tells it. A delta that holds no change is the host's word that something changed: `more()`. */
+  readonly more: (...deltas: readonly GraphWatchDelta[]) => void;
+  /** Tells the feed from its start again: the host read its first page again (a reset, or a gap), and what the page holds of it is not that page. */
+  readonly reset: (first?: GraphChanges) => void;
+  /** Says whether the host keeps the pages current. A page that is told again after it was not is told by what the host says then. */
+  readonly live: (live: boolean) => void;
+  /**
+   * The host's word that what a page follows changed, as the page hears it: `data`, the feed of the changes is told from its start again (what the page holds of it may be stale), so every part of the page that follows the history is read again, the graph included; `recording`, what the
+   * host says it records of the connection is another; `record`, what the host's own record says of a connection (how far the removal of older details has gone, a clearing) is another. An info that names no
+   * connection, which is what the Settings pages follow, is another answer for either, as the count of what the host heard moves.
+   */
+  readonly signal: (flags?: { readonly data?: boolean; readonly recording?: boolean; readonly record?: boolean }) => void;
+  /** How many Refreshes reached any binding. */
+  readonly refreshed: () => number;
+  /** Plays the page for a model that has no page: binds what the model says it follows, tells it what the bindings say, and lets go of both with the function it answers. */
+  readonly drive: (model: GraphModel) => () => void;
+};
+
 export type GraphDouble = {
   /** The window's reads, as `createGraphReads()` gives them: each answers a promise that can be cancelled. */
   readonly reads: GraphReads;
   readonly calls: GraphCalls;
   /** What the host last answered when it was asked what it records of the connection. */
   readonly said: () => GraphHistoryInfo | undefined;
-  /** The window's follower of the host's signal. */
+  /** What the host's graph arm tells a page that binds it (`useGraphBinding`). */
+  readonly bindings: BindingsDouble;
+  /** The window's follower of the host's signal, which only a plugin's handle (`ctx.history`) follows through. */
   readonly changes: FollowerDouble;
 };
 
@@ -230,103 +288,210 @@ export function createGraphDouble(answers: GraphAnswers = {}): GraphDouble {
     statement: (request) => (request.text === JOINS_STATEMENT ? joins(request) : request.text === CARRIERS_STATEMENT ? carriers(request) : runs(request)),
     catalog: make(calls.catalog),
   };
-  return { reads, calls, said: () => said, changes: followerDouble() };
+  return { reads, calls, said: () => said, bindings: bindingsDouble(), changes: followerDouble() };
 }
 
-export type FollowerHost = {
-  readonly follower: GraphHistoryFollower;
-  /** Every watch the follower asked the host for, in order. */
-  readonly asked: GraphWatchRequest[];
-  /** The tokens of the watches the host holds now, in the order they were granted. */
-  readonly held: () => string[];
-  /** The tokens of the watches the follower let go of, in order. */
-  readonly released: string[];
-  /** The host's nudge of one watch: what a native window is told, with the flags that are set. */
-  readonly nudge: (token: string, flags?: { readonly data?: boolean; readonly recording?: boolean; readonly record?: boolean }) => void;
-  /** Decides for each ask whether the host refuses it, and with what error: an ask that it leaves through is granted. */
-  readonly refuse: (decide: ((request: GraphWatchRequest) => { readonly code: string } | undefined) | undefined) => void;
-};
+function bindingsDouble(): BindingsDouble {
+  const byRead = new Map<GraphRead, BindingSaid>();
+  const byBinding = new Map<string, BindingSaid>();
+  const first = new Map<string, GraphBinding>();
+  const holds = new Map<string, { readonly binding: GraphBinding; count: number }>();
+  const listeners = new Set<() => void>();
+  let version = 0;
+  let current = true;
+  let refreshes = 0;
+  let recordings = 0;
+  let heard = 0;
+  const refresh = async (): Promise<void> => {
+    refreshes += 1;
+  };
 
-/** What a read of a watch says when nothing changed. */
-const QUIET = {
-  cursor: 'cursor',
-  more: false,
-  coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
-  truncation: { truncated: false, causes: [] },
-  nodes: [],
-  edges: [],
-  keys: [],
-  runs: [],
-  state: { recording: false, record: false },
-} as unknown as GraphWatchDelta;
+  const keyOf = (binding: GraphBinding): string => JSON.stringify(binding);
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
 
-/**
- * The window's REAL follower of the host's signal (`createGraphHistoryFollower` of the runtime, which the test gives) over a stand-in for the host's watches: for the tests that ask what a page makes the host watch, and not only what the page tells its follower (`changes` of
- * the double). The host grants every watch it is asked for, and lets go of one when it is asked to; a test says what it nudges (`nudge`), and what the host refuses (`refuse`). The follower's turns of the event loop are microtasks, so a test that awaits a few of them has what the follower told.
- *
- *   const host = createFollowerHost(createGraphHistoryFollower);
- *   const made = await opened({ follower: host.follower });
- *   expect(host.asked.at(-1)?.changes?.connections).toEqual([{ pluginID: 'acme', connection: 'north' }]);
- */
-export function createFollowerHost(createFollower: (deps: GraphHistoryFollowerDeps) => GraphHistoryFollower): FollowerHost {
-  const asked: GraphWatchRequest[] = [];
-  const granted: string[] = [];
-  const released: string[] = [];
-  let counter = 0;
-  let hear: ((event: { readonly data: unknown }) => void) | undefined;
-  let deciding: ((request: GraphWatchRequest) => { readonly code: string } | undefined) | undefined;
-  const nothing = (): void => undefined;
-  const deps: GraphHistoryFollowerDeps = {
-    watch: async (request) => {
-      asked.push(request);
-      const refused = deciding?.(request);
-      if (refused !== undefined) {
-        throw Object.assign(new Error(refused.code), { code: refused.code, title: refused.code, message: refused.code });
+  const tell = (): void => {
+    version += 1;
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
+
+  const unsaid = (binding: GraphBinding): BindingSaid =>
+    binding.read === 'info' ? { data: UNSAID_INFO, state: LIVE_STATE } : binding.read === 'changes' ? { data: { first: NO_CHANGES, deltas: [] }, state: LIVE_STATE } : { data: undefined, state: LOADING_STATE };
+
+  // A state that is not current is the same object each time it is read: a page that depends on the state would draw again for a new object.
+  const stale = new WeakMap<DataState, DataState>();
+  const stateOf = (state: DataState): DataState => {
+    if (current || state.freshness === 'stale') {
+      return state;
+    }
+
+    let held = stale.get(state);
+    if (held === undefined) {
+      held = { ...state, freshness: 'stale' };
+      stale.set(state, held);
+    }
+
+    return held;
+  };
+
+  const sayOf = (binding: GraphBinding): BindingSaid => {
+    const held = byBinding.get(keyOf(binding)) ?? byRead.get(binding.read) ?? unsaid(binding);
+    return { data: held.data, state: stateOf(held.state) };
+  };
+
+  const remember = (binding: GraphBinding): void => {
+    const key = keyOf(binding);
+    if (!first.has(key)) {
+      first.set(key, binding);
+    }
+  };
+
+  const hold = (binding: GraphBinding): (() => void) => {
+    const key = keyOf(binding);
+    const entry = holds.get(key) ?? { binding, count: 0 };
+    entry.count += 1;
+    holds.set(key, entry);
+    return () => {
+      entry.count -= 1;
+      if (entry.count === 0) {
+        holds.delete(key);
+      }
+    };
+  };
+
+  const say: BindingsDouble['say'] = (read, data, said, matches) => {
+    const state = said ?? LIVE_STATE;
+    if (matches === undefined) {
+      byRead.set(read, { data, state });
+      for (const [key, binding] of first) {
+        if (binding.read === read) {
+          byBinding.delete(key);
+        }
+      }
+    } else {
+      for (const [key, binding] of first) {
+        if (binding.read === read && matches(binding)) {
+          byBinding.set(key, { data, state });
+        }
+      }
+    }
+
+    tell();
+  };
+
+  const feedOf = (): { readonly first: GraphChanges; readonly deltas: readonly GraphWatchDelta[] } => {
+    const said = byRead.get('changes')?.data as { readonly first: GraphChanges; readonly deltas: readonly GraphWatchDelta[] } | undefined;
+    return said ?? { first: NO_CHANGES, deltas: [] };
+  };
+
+  const reset: BindingsDouble['reset'] = (page) => {
+    say('changes', { first: page ?? { ...feedOf().first }, deltas: [] }, byRead.get('changes')?.state ?? LIVE_STATE);
+  };
+
+  return {
+    use: (binding) => {
+      // A double of a hook is a hook: what the test says draws the page again, as what the host tells does.
+      useSyncExternalStore(subscribe, () => version);
+      const key = binding === undefined ? undefined : keyOf(binding);
+      // A binding is held for as long as what it says is the same: the key is the binding, said in text.
+      useEffect(() => (key === undefined ? undefined : hold(JSON.parse(key) as GraphBinding)), [key]);
+      if (binding === undefined) {
+        return { data: undefined, state: IDLE_STATE, refresh };
       }
 
-      counter += 1;
-      const token = `watch-${String(counter)}`;
-      granted.push(token);
-      return { token, cursor: `cursor-${String(counter)}` };
+      remember(binding);
+      const { data, state } = sayOf(binding);
+      return { data, state, refresh };
     },
-    unwatch: async (token) => {
-      released.push(token);
-      granted.splice(granted.indexOf(token), 1);
+    bound: (read) => [...first.values()].filter((binding) => read === undefined || binding.read === read),
+    held: (read) => [...holds.values()].flatMap(({ binding, count }) => (read === undefined || binding.read === read ? Array.from({ length: count }, () => binding) : [])),
+    say,
+    feed: (page, deltas = [], state = LIVE_STATE) => {
+      say('changes', { first: page, deltas }, state);
     },
-    next: async () => QUIET,
-    listen: (handler) => {
-      hear = handler;
-      return () => {
-        hear = undefined;
+    more: (...deltas) => {
+      const held = feedOf();
+      say('changes', { first: held.first, deltas: [...held.deltas, ...deltas] }, byRead.get('changes')?.state ?? LIVE_STATE);
+    },
+    reset,
+    live: (live) => {
+      current = live;
+      tell();
+    },
+    signal: (flags = { data: true }) => {
+      if (flags.recording === true) {
+        recordings += 1;
+      }
+
+      if (flags.recording === true || flags.record === true) {
+        heard += 1;
+        say('info', { available: true, reason: '', promptness: `pace-${String(recordings)}`, heard });
+      }
+
+      if (flags.data === true) {
+        reset();
+      }
+    },
+    refreshed: () => refreshes,
+    drive: (model) => {
+      const releases = new Map<string, () => void>();
+      let busy = false;
+      let again = false;
+      const reconcile = (): void => {
+        if (busy) {
+          again = true;
+          return;
+        }
+
+        busy = true;
+        do {
+          again = false;
+          const { info, feed } = model.getSnapshot().follows;
+          const wanted = new Map<string, GraphBinding>([info, feed].flatMap((binding) => (binding === undefined ? [] : [[keyOf(binding), binding] as const])));
+          for (const [key, release] of [...releases]) {
+            if (!wanted.has(key)) {
+              release();
+              releases.delete(key);
+            }
+          }
+
+          for (const [key, binding] of wanted) {
+            if (!releases.has(key)) {
+              remember(binding);
+              releases.set(key, hold(binding));
+            }
+          }
+
+          if (info !== undefined) {
+            model.hearInfo(info, sayOf(info) as never);
+          }
+
+          if (feed !== undefined) {
+            model.hearFeed(feed, sayOf(feed) as never);
+          }
+        } while (again);
+
+        busy = false;
       };
-    },
-    document: { visibilityState: 'visible', addEventListener: nothing, removeEventListener: nothing },
-    page: { addEventListener: nothing, removeEventListener: nothing },
-    onReconnect: () => nothing,
-    observeLink: (listener) => {
-      listener('up');
-      return nothing;
-    },
-    native: true,
-    load: 'load',
-    schedule: (task) => {
-      queueMicrotask(task);
-    },
-    delay: () => nothing,
-    report: (error) => {
-      throw error;
-    },
-  };
-  return {
-    follower: createFollower(deps),
-    asked,
-    held: () => [...granted],
-    released,
-    nudge: (token, flags = { data: true }) => {
-      hear?.({ data: { token, ...flags } });
-    },
-    refuse: (decide) => {
-      deciding = decide;
+
+      const stopModel = model.subscribe(reconcile);
+      const stopSaying = subscribe(reconcile);
+      reconcile();
+      return () => {
+        stopModel();
+        stopSaying();
+        for (const release of releases.values()) {
+          release();
+        }
+
+        releases.clear();
+      };
     },
   };
 }

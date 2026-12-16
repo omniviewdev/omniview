@@ -1,4 +1,4 @@
-import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
+import { useGraphBinding } from '@omniviewdev/runtime/api';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Params } from '../../shell/core/tabs/types';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
@@ -30,8 +30,6 @@ export type GraphPageDeps = {
   readonly recorded: () => RecordedStore;
   readonly clock: { readonly now: () => number; readonly tick: () => number };
   readonly timers: Timers;
-  /** What tells the page that what the host records of its connection, and what it holds of its history, changed: the window's follower of the host's signal. The page reads nothing by the clock. */
-  readonly follower: GraphHistoryFollower;
   /** Why the page is not offered, if it is not (`HostPageDefinition.unavailable`). */
   readonly unavailable: () => string | undefined;
 };
@@ -91,7 +89,6 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
         memory,
         clock: deps.clock,
         timers: deps.timers,
-        follower: deps.follower,
         window: shared,
       },
       params,
@@ -105,6 +102,17 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   useEffect(() => model.attach(), [model]);
 
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot);
+  // What keeps the page current: the model says which reads of the host's graph arm it follows (nothing while it is not attached), the host holds one watch for each in the window and tells only what is new, and what each says is handed back to the model. The page reads nothing by
+  // the clock, and a page that is let go of lets go of both.
+  const { info, feed } = state.follows;
+  const { data: infoData, state: infoState } = useGraphBinding(info);
+  const { data: feedData, state: feedState } = useGraphBinding(feed);
+  useEffect(() => {
+    model.hearInfo(info, { data: infoData, state: infoState });
+  }, [model, info, infoData, infoState]);
+  useEffect(() => {
+    model.hearFeed(feed, { data: feedData, state: feedState });
+  }, [model, feed, feedData, feedState]);
   const [timeZone] = useState(viewerZone);
   const say = useMemo(() => sayOf(state.ui.zone, timeZone, state.now), [state.ui.zone, timeZone, state.now]);
   const three = state.access.kind === 'ready' && state.request.view !== 'query';

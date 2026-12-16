@@ -25,6 +25,9 @@ const sources: readonly Source[] = SOURCE_DIRECTORIES.flatMap((directory) =>
 /** What the product ships: no test, no test support. */
 const product = sources.filter(({ file }) => !/\.test\.tsx?$/.test(file) && !/(?:^|\/)testing(?:\.tsx?$|\/)/.test(file));
 
+/** What the host ships: the product of the new UI's own tree, and not the runtime's. */
+const hostProduct = product.filter(({ file }) => file.startsWith('ui-next/'));
+
 /** The files whose text has a match of `pattern`, in order. */
 const filesWith = (pattern: RegExp, among: readonly Source[] = sources): readonly string[] => among.filter(({ text }) => pattern.test(text)).map(({ file }) => file).sort();
 
@@ -52,7 +55,7 @@ type Row = {
   readonly pattern: RegExp;
   /** The files that may, and that all do. */
   readonly only: readonly string[];
-  readonly among?: 'product';
+  readonly among?: 'product' | 'host';
 };
 
 const ROWS: readonly Row[] = [
@@ -68,6 +71,10 @@ const ROWS: readonly Row[] = [
   { piece: 'the call that compacts the history', pattern: /GraphHistoryAdminClient\.Compact\(/, only: ['ui-next/shell/settings/view/compactionCost.ts'], among: 'product' },
   { piece: 'the host\'s compaction of the history', pattern: /\bhostCompact\s=/, only: ['ui-next/shell/settings/view/compactionCost.ts'], among: 'product' },
   { piece: 'the stand-in for the host\'s graph history and its signal', pattern: /\bfunction createGraphDouble\b/, only: ['ui-next/testing/graphDouble.ts'] },
+  { piece: 'the stand-in for the host\'s graph arm, which the pages bind', pattern: /\bfunction bindingsDouble\b/, only: ['ui-next/testing/graphDouble.ts'] },
+  // The window's follower of the host's signal: the handles that the window gives plugins (`ctx.history`) follow through it, and nothing else of the host does. The Graph page, the Settings history views and the mark of a page that is not live follow through a binding.
+  { piece: 'the window making its follower of the host\'s signal', pattern: /\bgraphHistoryFollower\(\)/, only: ['ui-next/plugins/host/historyHost.ts'], among: 'host' },
+  { piece: 'the host naming the follower of the host\'s signal', pattern: /\bGraphHistoryFollower\b/, only: ['ui-next/plugins/host/historyHost.ts'], among: 'host' },
   { piece: 'the opener of a resource', pattern: /\bexport function openResource\b/, only: [`${RUNTIME}/src/ui/openResource.ts`] },
   { piece: 'the reference to a resource', pattern: /\bexport function ResourceRef\b/, only: ['packages/kit/src/components/ResourceRef/ResourceRef.tsx'] },
   { piece: 'the target of a link', pattern: /\bexport type LinkTarget\b/, only: ['packages/kit/src/components/Link/Link.tsx'] },
@@ -92,6 +99,9 @@ const GONE: ReadonlyArray<{ readonly piece: string; readonly name: string }> = [
   { piece: 'the key of an address that the deletion wrote itself', name: 'resourceDeleteAddress' + 'Key' },
   { piece: 'the stand-in for the window\'s follower of the host\'s signal', name: 'createFollower' + 'Double' },
   { piece: 'the stand-in for the host\'s graph history that the Graph page had', name: 'fake' + 'History' },
+  { piece: 'the stand-in for the host\'s watches under the window\'s real follower', name: 'createFollower' + 'Host' },
+  { piece: 'the follower of the host\'s signal that the Settings views were given', name: 'host' + 'Changes' },
+  { piece: 'the page\'s naming of the connections that the links of its graph reach, which the host\'s watch of the graph does', name: 'linkedConnections' + 'Of' },
 ];
 
 /** The files that may not exist: what each was is the row of the piece that replaced it. */
@@ -99,6 +109,7 @@ const ABSENT: ReadonlyArray<{ readonly piece: string; readonly file: string }> =
   { piece: 'the Graph page\'s name for the decorator of the current authority', file: 'ui-next/graph/authority.ts' },
   { piece: 'the stand-in for the window\'s follower of the host\'s signal', file: 'ui-next/testing/followerDouble.ts' },
   { piece: 'the stand-in for the host\'s watches under the window\'s real follower', file: 'ui-next/testing/followerHost.ts' },
+  { piece: 'the page\'s naming of the connections that the links of its graph reach', file: 'ui-next/graph/core/linked.ts' },
 ];
 
 describe('the graph\'s wiring in the new UI exists once', () => {
@@ -108,7 +119,7 @@ describe('the graph\'s wiring in the new UI exists once', () => {
   });
 
   it.each(ROWS)('has $piece in the one place that owns it', ({ pattern, only, among }) => {
-    expect(filesWith(pattern, among === 'product' ? product : sources)).toEqual([...only].sort());
+    expect(filesWith(pattern, among === 'host' ? hostProduct : among === 'product' ? product : sources)).toEqual([...only].sort());
   });
 
   it('has the scene, the version rows and the refresh helpers in the runtime and not in the Graph page', () => {

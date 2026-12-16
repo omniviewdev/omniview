@@ -147,6 +147,12 @@ type graphUpstream struct {
 	reading, owed bool
 	// needFirst says that a feed is to be read again from its first page.
 	needFirst bool
+	// resetOwed says that the hub told the feed to read again (a delta that says reset): the first page that is read for it is told as a view built again, though it says what the readers hold, since a
+	// reset says that what they follow may be stale in ways the first page does not hold, and a reader that is not told would never read again.
+	resetOwed bool
+	// heard counts, for the read of an info that names no connection, how many times the hub told the upstream that what a connection records, or what the host's record says of it, changed: the answer
+	// holds neither, and moves with this count (see GraphQueryInfo.Heard).
+	heard uint64
 	// unwatched says that no watch is to be taken until a reader asks again: the hub refused it, or let go of it to make room for another of the window's. The read is made all the same, and
 	// says that it is not followed.
 	unwatched bool
@@ -173,7 +179,7 @@ func newGraphUpstream(
 	ctx, cancel := context.WithCancel(context.WithoutCancel(reader))
 	u := &graphUpstream{
 		arm: arm, owner: owner, key: key, binding: b, verb: verb, read: read, targets: read.targets(), feed: read.feed(), fixed: read.fixed(), detail: detail, ctx: ctx, cancel: cancel,
-		mu: sync.Mutex{}, views: make(map[string]*graphView), shown: 0, closed: false, reading: false, owed: false, needFirst: false, unwatched: false, current: read,
+		mu: sync.Mutex{}, views: make(map[string]*graphView), shown: 0, closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, heard: 0, unwatched: false, current: read,
 		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "",
 		deltaBytes: 0, pic: emptyPicture(),
 	}
@@ -284,8 +290,9 @@ func (u *graphUpstream) start() { u.wake() }
 
 // nudged is what the hub tells the upstream: that what the read depends on changed, which carries no data and says no more. The read is made again. A watch that the hub let go of is not
 // taken again unless the reader asks: it was let go of to make room for another of the window's (and a window whose watches are all in use has no room to give), or its window was retired.
-// The record of the connection says only that it changed, which the answer of a read that follows it may depend on: what the host's own record says of the connection (record) is no part of
-// any read, so it wakes none.
+// What the host's own record says of a connection (record) is in the answer of an info that names the connection, and in no other read: it wakes an info and a coverage, and no other read. The
+// answer of an info that names no connection holds neither what a connection records nor its record, and moves with the count of what the hub told of them (heard), so that its reader is told
+// that either changed.
 func (u *graphUpstream) nudged(n graphquery.Nudge) {
 	if n.Ended != "" {
 		u.mu.Lock()
@@ -303,9 +310,43 @@ func (u *graphUpstream) nudged(n graphquery.Nudge) {
 		u.wake()
 		return
 	}
-	if n.Data || n.Recording {
+	if (n.Recording || n.Record) && u.countsState() {
+		u.mu.Lock()
+		u.heard++
+		u.mu.Unlock()
+	}
+	if n.Data || n.Recording || (n.Record && u.followsRecord()) {
 		u.wake()
 	}
+}
+
+// countsState says that the read is an info that names no connection, which holds neither what a connection records nor its record: what the hub tells of them is counted (heard).
+func (u *graphUpstream) countsState() bool {
+	_, info := u.read.(infoRead)
+	return info && u.targets[0].Route.Connection == ""
+}
+
+// followsRecord says that the answer of the read depends on what the host's record says of the connection: an info says it, in its recording, and a coverage is read with it.
+func (u *graphUpstream) followsRecord() bool {
+	switch u.read.(type) {
+	case infoRead, coverageRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// stamped is the answer with the count of what the hub told, when it is the answer of an info that names no connection (see countsState).
+func (u *graphUpstream) stamped(answer graphAnswer) graphAnswer {
+	info, ok := answer.value.(GraphQueryInfo)
+	if !ok || !u.countsState() {
+		return answer
+	}
+	u.mu.Lock()
+	info.Heard = u.heard
+	u.mu.Unlock()
+	answer.value = info
+	return answer
 }
 
 // wake makes one more read due, and starts the loop that makes it when none runs. Nothing runs while no read is due: no goroutine and no timer.
@@ -595,7 +636,10 @@ func (u *graphUpstream) readOnce(read graphRead) (graphAnswer, error) {
 		answer, err = read.read(ctx, q, principalOf(ctx), detail)
 		return err
 	})
-	return answer, err
+	if err != nil {
+		return answer, err
+	}
+	return u.stamped(answer), nil
 }
 
 // encodeGraphAnswer writes an answer as it is told, and the digest of what it is compared by.
@@ -677,7 +721,7 @@ func (u *graphUpstream) keep(delta graphquery.Delta, raw json.RawMessage) (bool,
 	}
 	u.code = ""
 	if delta.Reset != nil {
-		u.needFirst, u.owed = true, true
+		u.needFirst, u.resetOwed, u.owed = true, true, true
 		return false, nil
 	}
 	u.since = u.since.merged(graphMarks{coverage: delta.Coverage, truncation: delta.Truncation, settled: delta.Settled})
@@ -741,8 +785,9 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 		u.answered, u.unavailable, u.readAt = true, encoded.answer.observed.Unavailable, u.arm.now()
 		marks := graphMarks{coverage: encoded.answer.observed.Coverage, truncation: encoded.answer.observed.Truncation, settled: encoded.answer.observed.Settled}
 		switch {
-		case first && u.pic.answer != nil && len(u.pic.deltas) == 0 && encoded.identity == u.pic.identity:
-			// The first page is read again and says what the readers hold, and they hold no delta that it would take back: there is nothing to build again.
+		case first && u.pic.answer != nil && len(u.pic.deltas) == 0 && encoded.identity == u.pic.identity && !u.resetOwed:
+			// The first page is read again and says what the readers hold, they hold no delta that it would take back, and the hub did not say reset: there is nothing to build again. A reset says that
+			// what the readers follow may be stale in ways the first page does not hold, so it is told as a view built again, whatever the first page says.
 			u.first, u.since = marks, noMarks()
 			u.needFirst = false
 		case first:
@@ -750,7 +795,7 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 			u.first, u.since = marks, noMarks()
 			u.pic.answerVersion++
 			u.pic.epoch++
-			u.needFirst, changed = false, true
+			u.needFirst, u.resetOwed, changed = false, false, true
 		case u.pic.answer == nil || encoded.identity != u.pic.identity:
 			u.pic.answer, u.pic.identity = encoded.raw, encoded.identity
 			u.first = marks
