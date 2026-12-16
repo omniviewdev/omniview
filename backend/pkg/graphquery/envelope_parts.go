@@ -65,7 +65,7 @@ func (t *translation) nodeMember(facts *nodeFacts, name []byte) error {
 
 // Recorded and withheld labels share one limit and one key space, in either member order.
 func (t *translation) labelKey(key []byte) error {
-	if len(t.labelKeys) >= graphhistory.MaxLabels || len(key) == 0 || !graphhistory.ValidText(string(key)) || reservedHandle(string(key)) {
+	if len(t.labelKeys) >= graphhistory.MaxLabels || len(key) == 0 || !graphhistory.ValidText(string(key)) || t.handles.rejects(string(key)) {
 		return envelopeBroken()
 	}
 	if _, duplicate := t.labelKeys[string(key)]; duplicate {
@@ -77,7 +77,7 @@ func (t *translation) labelKey(key []byte) error {
 
 func (t *translation) labelValue(q quoted, limit int) ([]byte, error) {
 	text, err := t.boundedText(q, limit)
-	if err != nil || !graphhistory.ValidLabelValue(string(text)) || reservedHandle(string(text)) {
+	if err != nil || !graphhistory.ValidLabelValue(string(text)) || t.handles.rejects(string(text)) {
 		return nil, envelopeBroken()
 	}
 	return text, nil
@@ -183,34 +183,64 @@ func (t *translation) resource(ref graphhistory.Ref) (Resource, error) {
 		return Resource{}, err
 	}
 	for _, entry := range resource.Reference.Address.Scope {
-		if reservedHandle(entry.Dimension) || reservedHandle(entry.Value) {
+		if t.handles.rejects(entry.Dimension) || t.handles.rejects(entry.Value) {
 			return Resource{}, envelopeBroken()
 		}
 	}
 	return resource, nil
 }
 
-// addNode names a node that the history listed, admits it, and writes it. The graph holds a node once: a reference that it lists twice is the history's fault.
+// A history or a diff can list several versions of one resource. Positions identify versions;
+// admission and the encoded resource belong to the first occurrence of the reference.
+type listedVersion struct {
+	first, start, end int
+	from, to          int64
+}
+
 func (t *translation) addNode(facts *nodeFacts) error {
 	parts, err := t.partsOf(&facts.ref)
-	if err != nil {
-		return err
-	}
-	ref, err := t.resourceRef(&parts)
-	if err != nil {
-		return err
-	}
-	if _, listed := t.index[string(t.key)]; listed || !gapQualifies(facts.from, facts.fromGap) || !gapQualifies(facts.to, facts.toGap) {
+	if err != nil || !gapQualifies(facts.from, facts.fromGap) || !gapQualifies(facts.to, facts.toGap) {
 		return envelopeBroken()
+	}
+	if first, listed := t.index[string(t.key)]; listed {
+		return t.addVersion(first, facts)
+	}
+	return t.nameNode(&parts, facts)
+}
+
+type versionIndex struct {
+	byStart map[int64]int
+	starts  []int64
+}
+
+func (t *translation) addVersion(first int, facts *nodeFacts) error {
+	versions := t.versions[first]
+	if versions == nil {
+		if t.versions == nil {
+			t.versions = make(map[int]*versionIndex)
+		}
+		versions = &versionIndex{byStart: map[int64]int{t.listed[first].from: first}, starts: nil}
+		t.versions[first] = versions
+	}
+	if _, duplicate := versions.byStart[facts.from]; duplicate {
+		return envelopeBroken()
+	}
+	versions.byStart[facts.from] = t.nodeCount
+	t.appendNode(first, nil, facts)
+	return nil
+}
+
+func (t *translation) nameNode(parts *refParts, facts *nodeFacts) error {
+	ref, err := t.resourceRef(parts)
+	if err != nil {
+		return err
 	}
 	resource, err := t.resource(ref)
 	if err != nil {
 		return err
 	}
 	t.index[string(t.key)] = t.nodeCount
-	t.nodeCount++
-	t.listedNodes++
-	t.appendNode(&resource, facts)
+	t.appendNode(t.nodeCount, &resource, facts)
 	return nil
 }
 
@@ -223,7 +253,8 @@ func (t *translation) graphBuffer(last, memberBytes int) []byte {
 }
 
 // appendNode writes a node of the graph: one that the history listed, or, with no facts, one that only a relationship refers to.
-func (t *translation) appendNode(resource *Resource, facts *nodeFacts) {
+func (t *translation) appendNode(first int, resource *Resource, facts *nodeFacts) {
+	t.nodeCount++
 	if len(t.nodes) > 0 {
 		t.nodes = append(t.nodes, ',')
 	} else {
@@ -232,10 +263,17 @@ func (t *translation) appendNode(resource *Resource, facts *nodeFacts) {
 		t.nodes = t.graphBuffer(max(t.lastNode, t.lastEdge), typicalNodeBytes)
 	}
 	t.nodes = append(t.nodes, `{"resource":`...)
-	t.nodes = appendResource(t.nodes, resource)
+	start := len(t.nodes)
+	if resource != nil {
+		t.nodes = appendResource(t.nodes, resource)
+	} else {
+		prior := &t.listed[first]
+		t.nodes = append(t.nodes, t.nodes[prior.start:prior.end]...)
+	}
 	var from, to, fromGap, toGap int64
 	var labels, withheld, attrs []byte
 	if facts != nil {
+		t.listed = append(t.listed, listedVersion{first: first, start: start, end: len(t.nodes), from: facts.from, to: facts.to})
 		from, to, fromGap, toGap = facts.from, facts.to, facts.fromGap, facts.toGap
 		labels, withheld, attrs = t.labels, t.withheld, t.attrs
 	}
@@ -267,9 +305,9 @@ type edgeFacts struct {
 	fromGap, toGap     int64
 }
 
-// Only an edge list that precedes the node list must wait to resolve its ends. Hold the offsets
-// of its fields in the source rather than tokenizing the list a second time.
-func (t *translation) edgeList(nodesRead bool, pending *[]edgeFacts) error {
+// Edges preceding their nodes, or needing a path to distinguish versions, must wait. Hold
+// offsets in the source rather than tokenizing the list a second time.
+func (t *translation) edgeList(nodesRead bool) error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
@@ -279,13 +317,13 @@ func (t *translation) edgeList(nodesRead bool, pending *[]edgeFacts) error {
 		if err != nil {
 			return err
 		}
-		if nodesRead {
+		if nodesRead && t.versions == nil {
 			return t.addEdge(&facts)
 		}
 		if facts.kind.end == 0 || facts.src[refName].end == 0 || facts.dst[refName].end == 0 {
 			return envelopeBroken()
 		}
-		*pending = append(*pending, facts)
+		t.pending = append(t.pending, facts)
 		return nil
 	})
 }
@@ -343,27 +381,59 @@ func (t *translation) senseOf(facts *edgeFacts) (Sense, error) {
 
 // endAt is the position among the nodes of the resource that an end of a relationship names. A resource that the history did not list is named, admitted and written now, as a node that is only
 // referred to, after the ones it listed, so that the positions that the rows name stay where they are.
-func (t *translation) endAt(fields *refSlots) (int, error) {
+func (t *translation) endAt(fields *refSlots, edge *edgeFacts, other int) (int, error) {
 	parts, err := t.partsOf(fields)
 	if err != nil {
 		return 0, err
 	}
 	if at, listed := t.index[string(t.key)]; listed {
+		if versions := t.versions[at]; versions != nil {
+			at = t.versionAt(at, versions, edge, other)
+		}
 		return at, nil
 	}
-	ref, err := t.resourceRef(&parts)
-	if err != nil {
-		return 0, err
-	}
-	resource, err := t.resource(ref)
-	if err != nil {
-		return 0, err
-	}
 	at := t.nodeCount
-	t.index[string(t.key)] = at
-	t.nodeCount++
-	t.appendNode(&resource, nil)
-	return at, nil
+	return at, t.nameNode(&parts, nil)
+}
+
+// A path gives exact positions. A standalone change names only a reference: choose the
+// state at the edge's start, or the next state if it starts before the edge ends.
+// With no such state the first occurrence still names the resource.
+func (t *translation) versionAt(first int, versions *versionIndex, edge *edgeFacts, other int) int {
+	if pair, ok := t.paths.hops[t.edgeCount]; ok {
+		for _, at := range pair {
+			if (at != other || pair[0] == pair[1]) && at < len(t.listed) && t.listed[at].first == first {
+				return at
+			}
+		}
+	}
+	if edge.from == 0 && edge.to == 0 {
+		return first
+	}
+	return versions.at(t.listed, first, edge)
+}
+
+func (v *versionIndex) at(listed []listedVersion, first int, edge *edgeFacts) int {
+	// Build the ordered index only when a relationship actually needs it, once all
+	// versions have arrived. A diff with many edges must not search the history per end.
+	if v.starts == nil {
+		v.starts = make([]int64, 0, len(v.byStart))
+		for start := range v.byStart {
+			v.starts = append(v.starts, start)
+		}
+		slices.Sort(v.starts)
+	}
+	i, exact := slices.BinarySearch(v.starts, edge.from)
+	if !exact && i > 0 {
+		previous := v.byStart[v.starts[i-1]]
+		if end := listed[previous].to; end == 0 || edge.from < end {
+			return previous
+		}
+	}
+	if i < len(v.starts) && (edge.to == 0 || v.starts[i] < edge.to) {
+		return v.byStart[v.starts[i]]
+	}
+	return first
 }
 
 // addEdge points an edge at the positions of its two ends, in the order its relationship reads, and writes it.
@@ -372,7 +442,7 @@ func (t *translation) addEdge(facts *edgeFacts) error {
 		return envelopeBroken()
 	}
 	kind, err := t.boundedText(facts.kind, graphhistory.MaxNameBytes)
-	if err != nil || !graphhistory.ValidText(string(kind)) || reservedHandle(string(kind)) {
+	if err != nil || !graphhistory.ValidText(string(kind)) || t.handles.rejects(string(kind)) {
 		return envelopeBroken()
 	}
 	label, err := t.labelValue(facts.label, graphhistory.MaxEdgeLabelBytes)
@@ -383,11 +453,11 @@ func (t *translation) addEdge(facts *edgeFacts) error {
 	if err != nil {
 		return err
 	}
-	held, err := t.endAt(&facts.src)
+	held, err := t.endAt(&facts.src, facts, -1)
 	if err != nil {
 		return err
 	}
-	target, err := t.endAt(&facts.dst)
+	target, err := t.endAt(&facts.dst, facts, held)
 	if err != nil {
 		return err
 	}
@@ -424,28 +494,18 @@ func (t *translation) graph() error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
-	var pending []edgeFacts
 	nodesRead := false
-	err := t.members(graphhistory.EnvelopeGraph, true, func(name []byte) error {
+	return t.members(graphhistory.EnvelopeGraph, true, func(name []byte) error {
 		switch string(name) {
 		case memberNodes:
 			nodesRead = true
 			return t.nodeList()
 		case memberEdges:
-			return t.edgeList(nodesRead, &pending)
+			return t.edgeList(nodesRead)
 		default:
 			return t.skip()
 		}
 	})
-	if err != nil {
-		return err
-	}
-	for i := range pending {
-		if err = t.addEdge(&pending[i]); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // metaFacts is what the pass has read of the meta.
@@ -673,7 +733,7 @@ func (t *translation) token() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !isToken(name) {
+	if !isToken(name) || t.handles.rejects(string(name)) {
 		return nil, envelopeBroken()
 	}
 	return name, nil

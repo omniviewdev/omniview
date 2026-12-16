@@ -58,7 +58,7 @@ func columnKinds(name []byte) cellKinds {
 }
 
 func (t *translation) rowsFit() bool {
-	if t.lastNode >= t.listedNodes || t.lastEdge >= t.edgeCount || t.rows > 0 && len(t.kinds) != len(t.allowed) {
+	if t.lastNode >= len(t.listed) || t.lastEdge >= t.edgeCount || t.rows > 0 && len(t.kinds) != len(t.allowed) {
 		return false
 	}
 	for edge, ends := range t.paths.hops {
@@ -179,7 +179,7 @@ func (t *translation) cellText(tag CellTag) (cellKinds, error) {
 		return 0, err
 	}
 	text, err := t.decoded(q)
-	if err != nil || t.emit && reservedHandle(string(text)) {
+	if err != nil || t.emit && t.handles.rejects(string(text)) {
 		return 0, envelopeBroken()
 	}
 	if t.emit {
@@ -197,8 +197,7 @@ func (t *translation) cellText(tag CellTag) (cellKinds, error) {
 	return kindText, nil
 }
 
-// Integers outside the exact range of a window's number must travel as decimal text. The same
-// range applies to integer literals in JSON projections, which a window also parses as numbers.
+// Tagged integers outside the safe range of a window's number must travel as decimal text.
 const maxSafeInteger = 1<<53 - 1
 
 func (t *translation) cellNumber(tag CellTag) error {
@@ -238,17 +237,63 @@ func (t *translation) copyNumber(tag CellTag) error {
 		return err
 	}
 	text := t.src[start:t.pos]
-	if tag == CellFloat || tag == CellJSON && bytes.ContainsAny(text, ".eE") {
+	switch {
+	case tag == CellInt:
+		if value, err := strconv.ParseInt(string(text), decimal, 64); err != nil || value < -maxSafeInteger || value > maxSafeInteger {
+			return envelopeBroken()
+		}
+	case tag == CellFloat:
 		if _, err := strconv.ParseFloat(string(text), 64); err != nil {
 			return envelopeBroken()
 		}
-	} else if value, err := strconv.ParseInt(string(text), decimal, 64); err != nil || value < -maxSafeInteger || value > maxSafeInteger {
+	case !roundTripsJSON(text):
 		return envelopeBroken()
 	}
 	if t.emit {
 		t.out = append(t.out, text...)
 	}
 	return nil
+}
+
+// Numeric facts are float64 values, even when their JSON has no decimal point. A window
+// parses the number and prints its shortest round-trip decimal. Require the same decimal
+// value, allowing a different exponent or trailing zeroes, but not rounding or underflow.
+func roundTripsJSON(text []byte) bool {
+	const (
+		safeDigits = 15 // All integers this short are exactly representable.
+		floatBytes = 32 // Sign, 17 digits, decimal point and a signed exponent.
+		floatBits  = 64
+	)
+	if len(text) <= safeDigits && !bytes.ContainsAny(text, ".eE") {
+		return true
+	}
+	value, err := strconv.ParseFloat(string(text), floatBits)
+	if err != nil {
+		return false
+	}
+	var buf [floatBytes]byte
+	shortest := strconv.AppendFloat(buf[:0], value, 'e', -1, floatBits)
+	return significantDigits(text) == significantDigits(shortest)
+}
+
+// Both spellings parse to the same float. If their significant digits agree, they cannot
+// differ in scale: even for the smallest nonzero float, a factor of ten changes the result.
+// A shortest float64 has at most 17 significant digits. Stop at the first excess digit.
+func significantDigits(text []byte) uint64 {
+	const tooMany = 100_000_000_000_000_000
+	if i := bytes.IndexAny(text, "eE"); i >= 0 {
+		text = text[:i]
+	}
+	var digits uint64
+	for _, c := range bytes.TrimRight(text, ".0") {
+		if c != '-' && c != '.' {
+			digits = digits*decimal + uint64(c-'0')
+			if digits >= tooMany {
+				return tooMany
+			}
+		}
+	}
+	return digits
 }
 
 func (t *translation) position(last *int, path *[]int) error {
