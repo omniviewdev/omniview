@@ -30,8 +30,13 @@ func openedBeside(ctx context.Context, t *testing.T, rig *audienceRig, pod, inca
 	arm := rig.ctrl.ViewArm()
 	detail, err := arm.Open(ctx, objectBindingOf(rig.target, pod, incarnation), viewdata.Reader{})
 	require.NoError(t, err)
-	require.NoError(t, arm.Sync(ctx, detail.ViewID))
+	// Let the tap publish its snapshot. Only a view that joined after that
+	// publication needs Sync; otherwise Sync requests a second snapshot.
 	synctest.Wait()
+	if !viewOf(rig.ctrl, detail.ViewID).synced {
+		require.NoError(t, arm.Sync(ctx, detail.ViewID))
+		synctest.Wait()
+	}
 	return list, open, detail
 }
 
