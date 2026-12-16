@@ -3,7 +3,6 @@ package graphquery
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -385,13 +384,19 @@ func (f *fixture) Observe(ctx context.Context, plugin, connection string) (acces
 	if plugin != "kubernetes" || connection != "c1" {
 		return access.Observation{}, access.ErrNotConnected
 	}
+	// Group on every observation, preserving first appearance and scope order.
+	// A linear search per population charged the wide benchmarks for a quadratic
+	// fixture operation that the host's already grouped source does not perform.
 	var types []access.Observed
+	byType := make(map[string]int)
 	for _, population := range f.allow {
-		if i := slices.IndexFunc(types, func(observed access.Observed) bool { return observed.Type == population.Type }); i >= 0 {
-			types[i].Scopes = append(types[i].Scopes, population.Scope)
-			continue
+		i, exists := byType[population.Type]
+		if !exists {
+			i = len(types)
+			byType[population.Type] = i
+			types = append(types, access.Observed{Type: population.Type, Authority: "authority:c1", Environment: population.Environment})
 		}
-		types = append(types, access.Observed{Type: population.Type, Authority: "authority:c1", Environment: population.Environment, Scopes: []string{population.Scope}})
+		types[i].Scopes = append(types[i].Scopes, population.Scope)
 	}
 	return access.Observation{Provider: "kubernetes", Types: types, Unobserved: f.unobserved}, nil
 }

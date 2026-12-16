@@ -27,8 +27,8 @@ func (r *timedStatementReader) Statement(ctx context.Context, q graphhistory.Sta
 	return out, err
 }
 
-// The wide fixture groups scopes by a linear search for each population.
-// Report that cost separately, but keep it in the total overhead.
+// Grouping the populations belongs to the fixture. Report that cost
+// separately, but keep it in the total overhead.
 type timedObservation struct {
 	*fixture
 	elapsed time.Duration
