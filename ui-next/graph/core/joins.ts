@@ -1,5 +1,6 @@
 import type { GraphStatementResult } from '@omniviewdev/runtime/models';
 import type { Envelope } from '@omniviewdev/runtime/api';
+import { JOINS_STATEMENT } from './catalogStatements';
 import { answerOf, LIST_ROWS, moreRowsOf } from './statement';
 
 // How the kinds of a connection are joined, as the history says it of what it holds: the relationship and the kind at each end, which way the relationship reads, with how many of it there are. The map of the kinds is made of it, and so are the examples of the
@@ -12,9 +13,6 @@ import { answerOf, LIST_ROWS, moreRowsOf } from './statement';
  * A pair of kinds has one row for each sense that its relationships are stored in, so up to three.
  */
 export type Join = { readonly type: string; readonly from: string; readonly to: string; readonly inverse: boolean | undefined; readonly count: number; readonly exact: boolean };
-
-/** The statement that reads how kinds are joined, with the sense each relationship reads in. */
-export const JOINS_STATEMENT = 'CALL graph.catalog({facet: \'edgeTypes\', sense: true}) YIELD type, src_kind, dst_kind, inverse, count, exact RETURN type, src_kind, dst_kind, inverse, count, exact';
 
 /** The rows an answer holds, or `undefined` when it lacks a column of them (it is not an answer of this statement): a row that is not one is left out. */
 export function joinsOf(envelope: Envelope): readonly Join[] | undefined {

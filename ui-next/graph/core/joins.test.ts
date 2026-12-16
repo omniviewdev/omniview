@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { answerRows, joinsAnswer, refusal } from '../testing';
-import { JOINS_STATEMENT, pairsOf, readJoins, type Join } from './joins';
+import { JOINS_STATEMENT } from './catalogStatements';
+import { pairsOf, readJoins, type Join } from './joins';
 
 // How the kinds are joined, as the history answers it: a row for each sense that the relationships of a pair of kinds are stored in, read from the columns by name.
 
