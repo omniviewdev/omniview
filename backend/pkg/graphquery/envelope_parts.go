@@ -1,0 +1,812 @@
+package graphquery
+
+import (
+	"bytes"
+	"slices"
+	"strconv"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+)
+
+// The graph and the meta of an envelope, read and written in the hub's terms (see [call.envelopeOf]).
+
+// nodeFacts is what the pass has read of a node of the graph that the history listed.
+type nodeFacts struct {
+	ref refSlots
+	// from, to, fromGap and toGap are instants as microseconds since the epoch, zero for one that the node does not give.
+	from, to, fromGap, toGap int64
+}
+
+// nodeList reads the nodes of the graph, or null, which is none.
+func (t *translation) nodeList() error {
+	if t.at() == 'n' {
+		return t.literal("null")
+	}
+	return t.list(t.node)
+}
+
+// node reads a node of the graph, names it, and writes it.
+func (t *translation) node() error {
+	var facts nodeFacts
+	t.labels, t.withheld, t.attrs = t.labels[:0], t.withheld[:0], t.attrs[:0]
+	clear(t.labelKeys)
+	err := t.members(graphhistory.EnvelopeNode, true, func(name []byte) error { return t.nodeMember(&facts, name) })
+	if err != nil {
+		return err
+	}
+	return t.addNode(&facts)
+}
+
+// nodeMember reads a member of a node that the pass reads, and skips one that it does not.
+func (t *translation) nodeMember(facts *nodeFacts, name []byte) error {
+	var err error
+	switch string(name) {
+	case "ref":
+		return t.refObject(&facts.ref)
+	case "labels":
+		return t.labelMap()
+	case "withheld_labels":
+		return t.withheldList()
+	case "attrs":
+		return t.attributes()
+	case "valid_from":
+		facts.from, err = t.instant()
+	case "valid_to":
+		facts.to, err = t.instant()
+	case "valid_from_gap":
+		facts.fromGap, err = t.instant()
+	case "valid_to_gap":
+		facts.toGap, err = t.instant()
+	default:
+		return t.skip()
+	}
+	return err
+}
+
+// Recorded and withheld labels share one limit and one key space, in either member order.
+func (t *translation) labelKey(key []byte) error {
+	if len(t.labelKeys) >= graphhistory.MaxLabels || len(key) == 0 || !graphhistory.ValidText(string(key)) || t.handles.rejects(string(key)) {
+		return envelopeBroken()
+	}
+	if _, duplicate := t.labelKeys[string(key)]; duplicate {
+		return envelopeBroken()
+	}
+	t.labelKeys[string(key)] = struct{}{}
+	return nil
+}
+
+func (t *translation) labelValue(q quoted, limit int) ([]byte, error) {
+	text, err := t.boundedText(q, limit)
+	if err != nil || !graphhistory.ValidLabelValue(string(text)) || t.handles.rejects(string(text)) {
+		return nil, envelopeBroken()
+	}
+	return text, nil
+}
+
+// labelMap reads the labels of a node, or null, which is none, and writes them in order of their names, as a map of them is written. A label that is named twice, or whose value is not
+// text, fails the call.
+func (t *translation) labelMap() error {
+	if t.at() == 'n' {
+		return t.literal("null")
+	}
+	t.pairs = t.pairs[:0]
+	err := t.object(graphhistory.MaxNameBytes, func(key []byte) error {
+		if err := t.labelKey(key); err != nil {
+			return err
+		}
+		q, err := t.str()
+		if err != nil {
+			return err
+		}
+		value, err := t.labelValue(q, graphhistory.MaxNameBytes)
+		if err != nil {
+			return err
+		}
+		t.pairs = append(t.pairs, labelPair{key: key, value: value})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	slices.SortFunc(t.pairs, func(a, b labelPair) int { return bytes.Compare(a.key, b.key) })
+	t.labels = append(t.labels, '{')
+	for i, pair := range t.pairs {
+		if i > 0 {
+			t.labels = append(t.labels, ',')
+		}
+		t.labels = append(appendQuoted(t.labels, pair.key), ':')
+		t.labels = appendQuoted(t.labels, pair.value)
+	}
+	t.labels = append(t.labels, '}')
+	return nil
+}
+
+// withheldList reads the keys of the labels that the history records by name only, or null, which is none.
+func (t *translation) withheldList() error {
+	if t.at() == 'n' {
+		return t.literal("null")
+	}
+	t.withheld = append(t.withheld, '[')
+	err := t.list(func() error {
+		q, err := t.str()
+		if err != nil {
+			return err
+		}
+		key, err := t.boundedText(q, graphhistory.MaxNameBytes)
+		if err != nil {
+			return err
+		}
+		if err = t.labelKey(key); err != nil {
+			return err
+		}
+		if len(t.withheld) > 1 {
+			t.withheld = append(t.withheld, ',')
+		}
+		t.withheld = appendQuoted(t.withheld, key)
+		return nil
+	})
+	t.withheld = append(t.withheld, ']')
+	return err
+}
+
+// attributes reads the attributes of a node, a JSON object, or null, which is none, and keeps them as they came.
+func (t *translation) attributes() error {
+	if t.at() == 'n' {
+		return t.literal("null")
+	}
+	if t.at() != '{' {
+		return envelopeBroken()
+	}
+	// Limit the input visible to the parser before it decodes a string or grows the output.
+	src, limit, saved := t.src, t.depthLimit, t.out
+	t.src = src[:min(len(src), t.pos+graphhistory.MaxAttributesBytes)]
+	t.depthLimit = t.depth + graphhistory.MaxAttributesDepth
+	t.out = t.attrs
+	err := t.copyValue(true)
+	t.attrs, t.out, t.src, t.depthLimit = t.out, saved, src, limit
+	if len(t.attrs) > graphhistory.MaxAttributesBytes {
+		return envelopeBroken()
+	}
+	return err
+}
+
+// gapQualifies reports whether the gap of an instant is a gap that the seam says: none, or the start of a gap that falls no later than an instant that is given.
+func gapQualifies(at, gap int64) bool { return gap == 0 || at != 0 && gap <= at }
+
+// A scope key is decoded by the reach. Check the actual strings the window receives, too.
+func (t *translation) resource(ref graphhistory.Ref) (Resource, error) {
+	if !t.call.within(ref) {
+		return Resource{}, envelopeBroken()
+	}
+	resource, err := t.call.resourceOf(t.ctx, ref, "")
+	if err != nil {
+		return Resource{}, err
+	}
+	for _, entry := range resource.Reference.Address.Scope {
+		if t.handles.rejects(entry.Dimension) || t.handles.rejects(entry.Value) {
+			return Resource{}, envelopeBroken()
+		}
+	}
+	return resource, nil
+}
+
+// A history or a diff can list several versions of one resource. Positions identify versions;
+// admission and the encoded resource belong to the first occurrence of the reference.
+type listedVersion struct {
+	first, start, end int
+	from, to          int64
+}
+
+func (t *translation) addNode(facts *nodeFacts) error {
+	parts, err := t.partsOf(&facts.ref)
+	if err != nil || !gapQualifies(facts.from, facts.fromGap) || !gapQualifies(facts.to, facts.toGap) {
+		return envelopeBroken()
+	}
+	if first, listed := t.index[string(t.key)]; listed {
+		return t.addVersion(first, facts)
+	}
+	return t.nameNode(&parts, facts)
+}
+
+type versionIndex struct {
+	byStart map[int64]int
+	starts  []int64
+}
+
+func (t *translation) addVersion(first int, facts *nodeFacts) error {
+	versions := t.versions[first]
+	if versions == nil {
+		if t.versions == nil {
+			t.versions = make(map[int]*versionIndex)
+		}
+		versions = &versionIndex{byStart: map[int64]int{t.listed[first].from: first}, starts: nil}
+		t.versions[first] = versions
+	}
+	if _, duplicate := versions.byStart[facts.from]; duplicate {
+		return envelopeBroken()
+	}
+	versions.byStart[facts.from] = t.nodeCount
+	t.appendNode(first, nil, facts)
+	return nil
+}
+
+func (t *translation) nameNode(parts *refParts, facts *nodeFacts) error {
+	ref, err := t.resourceRef(parts)
+	if err != nil {
+		return err
+	}
+	resource, err := t.resource(ref)
+	if err != nil {
+		return err
+	}
+	t.index[string(t.key)] = t.nodeCount
+	t.appendNode(t.nodeCount, &resource, facts)
+	return nil
+}
+
+// When rows precede the graph, their positions give a size hint for the output lists. Bound
+// the hint by the input size before doing arithmetic: positions are not yet trusted. A graph
+// with no rows yet, or no references to it, starts with room for just its first member.
+func (t *translation) graphBuffer(last, memberBytes int) []byte {
+	count := min(max(last, 0), len(t.src)/memberBytes) + 1
+	return make([]byte, 0, count*memberBytes)
+}
+
+// appendNode writes a node of the graph: one that the history listed, or, with no facts, one that only a relationship refers to.
+func (t *translation) appendNode(first int, resource *Resource, facts *nodeFacts) {
+	t.nodeCount++
+	if len(t.nodes) > 0 {
+		t.nodes = append(t.nodes, ',')
+	} else {
+		// Relationship projections also return the nodes at their ends.
+		const typicalNodeBytes = 512
+		t.nodes = t.graphBuffer(max(t.lastNode, t.lastEdge), typicalNodeBytes)
+	}
+	t.nodes = append(t.nodes, `{"resource":`...)
+	start := len(t.nodes)
+	if resource != nil {
+		t.nodes = appendResource(t.nodes, resource)
+	} else {
+		prior := &t.listed[first]
+		t.nodes = append(t.nodes, t.nodes[prior.start:prior.end]...)
+	}
+	var from, to, fromGap, toGap int64
+	var labels, withheld, attrs []byte
+	if facts != nil {
+		t.listed = append(t.listed, listedVersion{first: first, start: start, end: len(t.nodes), from: facts.from, to: facts.to})
+		from, to, fromGap, toGap = facts.from, facts.to, facts.fromGap, facts.toGap
+		labels, withheld, attrs = t.labels, t.withheld, t.attrs
+	}
+	t.nodes = appendInstant(append(t.nodes, `,"from":`...), from)
+	t.nodes = appendInstant(append(t.nodes, `,"to":`...), to)
+	t.nodes = appendInstant(append(t.nodes, `,"fromGap":`...), fromGap)
+	t.nodes = appendInstant(append(t.nodes, `,"toGap":`...), toGap)
+	t.nodes = appendOr(append(t.nodes, `,"labels":`...), labels, `{}`)
+	t.nodes = appendOr(append(t.nodes, `,"withheldLabels":`...), withheld, `[]`)
+	t.nodes = appendOr(append(t.nodes, `,"attributes":`...), attrs, `null`)
+	t.nodes = strconv.AppendBool(append(t.nodes, `,"unresolved":`...), from == 0)
+	t.nodes = append(t.nodes, '}')
+}
+
+// appendOr writes a part of a node that the pass has written, or the part that stands for one that it has not.
+func appendOr(dst, written []byte, none string) []byte {
+	if len(written) == 0 {
+		return append(dst, none...)
+	}
+	return append(dst, written...)
+}
+
+// edgeFacts is what the pass has read of an edge of the graph.
+type edgeFacts struct {
+	src, dst           refSlots
+	kind, label, sense quoted
+	inverse            bool
+	from, to           int64
+	fromGap, toGap     int64
+}
+
+// Edges preceding their nodes, or needing a path to distinguish versions, must wait. Hold
+// offsets in the source rather than tokenizing the list a second time.
+func (t *translation) edgeList(nodesRead bool) error {
+	if t.at() == 'n' {
+		return t.literal("null")
+	}
+	return t.list(func() error {
+		var facts edgeFacts
+		err := t.members(graphhistory.EnvelopeEdge, true, func(name []byte) error { return t.edgeMember(&facts, name) })
+		if err != nil {
+			return err
+		}
+		if nodesRead && t.versions == nil {
+			return t.addEdge(&facts)
+		}
+		if facts.kind.end == 0 || facts.src[refName].end == 0 || facts.dst[refName].end == 0 {
+			return envelopeBroken()
+		}
+		t.pending = append(t.pending, facts)
+		return nil
+	})
+}
+
+// A statement asks for no links that keys make, so an edge that says what joined its ends is the history's fault.
+func (t *translation) edgeMember(facts *edgeFacts, name []byte) error {
+	var err error
+	switch string(name) {
+	case "type":
+		facts.kind, err = t.optionalString()
+	case "label":
+		facts.label, err = t.optionalString()
+	case "sense":
+		facts.sense, err = t.optionalString()
+	case "inverse":
+		facts.inverse, err = t.boolean()
+	case "via":
+		return t.literal("null")
+	case "src_ref":
+		return t.refObject(&facts.src)
+	case "dst_ref":
+		return t.refObject(&facts.dst)
+	case "valid_from":
+		facts.from, err = t.instant()
+	case "valid_to":
+		facts.to, err = t.instant()
+	case "valid_from_gap":
+		facts.fromGap, err = t.instant()
+	case "valid_to_gap":
+		facts.toGap, err = t.instant()
+	default:
+		return t.skip()
+	}
+	return err
+}
+
+// senseOf says in which sense a relationship reads: the one it names, which the history holds to say what its inverse says, or, when it names none, the one its inverse says.
+func (t *translation) senseOf(facts *edgeFacts) (Sense, error) {
+	if facts.sense.end == 0 {
+		if facts.inverse {
+			return SenseInverse, nil
+		}
+		return SenseForward, nil
+	}
+	text, err := t.boundedText(facts.sense, maxToken)
+	if err != nil {
+		return "", err
+	}
+	sense, valid := edgeSense(graphhistory.Sense(text))
+	if !valid || facts.inverse != (sense == SenseInverse) {
+		return "", envelopeBroken()
+	}
+	return sense, nil
+}
+
+// endAt is the position among the nodes of the resource that an end of a relationship names. A resource that the history did not list is named, admitted and written now, as a node that is only
+// referred to, after the ones it listed, so that the positions that the rows name stay where they are.
+func (t *translation) endAt(fields *refSlots, edge *edgeFacts, other int) (int, error) {
+	parts, err := t.partsOf(fields)
+	if err != nil {
+		return 0, err
+	}
+	if at, listed := t.index[string(t.key)]; listed {
+		if versions := t.versions[at]; versions != nil {
+			at = t.versionAt(at, versions, edge, other)
+		}
+		return at, nil
+	}
+	at := t.nodeCount
+	return at, t.nameNode(&parts, nil)
+}
+
+// A path gives exact positions. A standalone change names only a reference: choose the
+// state at the edge's start, or the next state if it starts before the edge ends.
+// With no such state the first occurrence still names the resource.
+func (t *translation) versionAt(first int, versions *versionIndex, edge *edgeFacts, other int) int {
+	if pair, ok := t.paths.hops[t.edgeCount]; ok {
+		for _, at := range pair {
+			if (at != other || pair[0] == pair[1]) && at < len(t.listed) && t.listed[at].first == first {
+				return at
+			}
+		}
+	}
+	if edge.from == 0 && edge.to == 0 {
+		return first
+	}
+	return versions.at(t.listed, first, edge)
+}
+
+func (v *versionIndex) at(listed []listedVersion, first int, edge *edgeFacts) int {
+	// Build the ordered index only when a relationship actually needs it, once all
+	// versions have arrived. A diff with many edges must not search the history per end.
+	if v.starts == nil {
+		v.starts = make([]int64, 0, len(v.byStart))
+		for start := range v.byStart {
+			v.starts = append(v.starts, start)
+		}
+		slices.Sort(v.starts)
+	}
+	i, exact := slices.BinarySearch(v.starts, edge.from)
+	if !exact && i > 0 {
+		previous := v.byStart[v.starts[i-1]]
+		if end := listed[previous].to; end == 0 || edge.from < end {
+			return previous
+		}
+	}
+	if i < len(v.starts) && (edge.to == 0 || v.starts[i] < edge.to) {
+		return v.byStart[v.starts[i]]
+	}
+	return first
+}
+
+// addEdge points an edge at the positions of its two ends, in the order its relationship reads, and writes it.
+func (t *translation) addEdge(facts *edgeFacts) error {
+	if facts.kind.end-facts.kind.start <= len(`""`) || !gapQualifies(facts.from, facts.fromGap) || !gapQualifies(facts.to, facts.toGap) {
+		return envelopeBroken()
+	}
+	kind, err := t.boundedText(facts.kind, graphhistory.MaxNameBytes)
+	if err != nil || !graphhistory.ValidText(string(kind)) || t.handles.rejects(string(kind)) {
+		return envelopeBroken()
+	}
+	label, err := t.labelValue(facts.label, graphhistory.MaxEdgeLabelBytes)
+	if err != nil {
+		return err
+	}
+	sense, err := t.senseOf(facts)
+	if err != nil {
+		return err
+	}
+	held, err := t.endAt(&facts.src, facts, -1)
+	if err != nil {
+		return err
+	}
+	target, err := t.endAt(&facts.dst, facts, held)
+	if err != nil {
+		return err
+	}
+	source, end := edgeEnds(sense, held, target)
+	// If the rows came first and named no paths, no edge positions need to be retained.
+	if t.rows == 0 || len(t.paths.hops) != 0 {
+		t.edgePairs = append(t.edgePairs, pathPair(source, end))
+	}
+	t.edgeCount++
+	if len(t.edges) > 0 {
+		t.edges = append(t.edges, ',')
+	} else {
+		const typicalEdgeBytes = 192
+		t.edges = t.graphBuffer(t.lastEdge, typicalEdgeBytes)
+	}
+	t.edges = strconv.AppendInt(append(t.edges, `{"source":`...), int64(source), decimal)
+	t.edges = strconv.AppendInt(append(t.edges, `,"target":`...), int64(end), decimal)
+	t.edges = appendQuoted(append(t.edges, `,"type":`...), kind)
+	t.edges = appendQuoted(append(t.edges, `,"label":`...), label)
+	t.edges = appendQuoted(append(t.edges, `,"sense":`...), string(sense))
+	t.edges = append(t.edges, `,"origin":`...)
+	t.edges = appendQuoted(t.edges, string(OriginStored))
+	t.edges = appendInstant(append(t.edges, `,"from":`...), facts.from)
+	t.edges = appendInstant(append(t.edges, `,"to":`...), facts.to)
+	t.edges = appendInstant(append(t.edges, `,"fromGap":`...), facts.fromGap)
+	t.edges = appendInstant(append(t.edges, `,"toGap":`...), facts.toGap)
+	t.edges = append(t.edges, '}')
+	return nil
+}
+
+// graph reads the graph, or null, which is none: the nodes first, whichever order the history writes its members in, so that every end of a relationship is found among them or is a node
+// that is only referred to.
+func (t *translation) graph() error {
+	if t.at() == 'n' {
+		return t.literal("null")
+	}
+	nodesRead := false
+	return t.members(graphhistory.EnvelopeGraph, true, func(name []byte) error {
+		switch string(name) {
+		case memberNodes:
+			nodesRead = true
+			return t.nodeList()
+		case memberEdges:
+			return t.edgeList(nodesRead)
+		default:
+			return t.skip()
+		}
+	})
+}
+
+// metaFacts is what the pass has read of the meta.
+type metaFacts struct {
+	asOf                                           int64
+	live, complete, partial, limitReached, bounded bool
+	// truncated and observed are how many bounds and how many populations the meta lists, and total how many populations it says there are, when it says.
+	truncated, observed, total int
+	hasTotal                   bool
+	maxRows                    int
+}
+
+// metaObject reads the meta, or null, which says nothing, and writes it.
+func (t *translation) metaObject() error {
+	facts := metaFacts{asOf: 0, live: false, complete: false, partial: false, limitReached: false, bounded: false, truncated: 0, observed: 0, total: 0, hasTotal: false, maxRows: 0}
+	t.truncated, t.cuts, t.unobserved = t.truncated[:0], t.cuts[:0], t.unobserved[:0]
+	if t.at() == 'n' {
+		if err := t.literal("null"); err != nil {
+			return err
+		}
+	} else {
+		err := t.members(graphhistory.EnvelopeMeta, true, func(name []byte) error { return t.metaMember(&facts, name) })
+		if err != nil {
+			return err
+		}
+	}
+	if facts.hasTotal && facts.total < facts.observed {
+		return envelopeBroken()
+	}
+	t.writeMeta(&facts)
+	return nil
+}
+
+// metaMember reads a member of the meta that the pass reads, and skips one that it does not.
+func (t *translation) metaMember(facts *metaFacts, name []byte) error {
+	var err error
+	switch string(name) {
+	case "as_of":
+		facts.asOf, err = t.instant()
+	case "live":
+		facts.live, err = t.boolean()
+	case "complete":
+		facts.complete, err = t.boolean()
+	case "truncated":
+		facts.truncated, err = t.causeList(&t.truncated)
+	case "cuts":
+		err = t.cutList()
+	case "limit_reached":
+		facts.limitReached, err = t.boolean()
+	case "partial":
+		facts.partial, err = t.boolean()
+	case "unobserved":
+		facts.observed, err = t.unobservedList()
+	case "unobserved_total":
+		facts.total, err = t.count()
+		facts.hasTotal = true
+	case "budgets":
+		facts.maxRows, err = t.budgets()
+	case "notices":
+		if t.at() == 'n' {
+			return t.literal("null")
+		}
+		return t.list(envelopeBroken)
+	case "bounded_instants":
+		facts.bounded, err = t.boolean()
+	default:
+		return t.skip()
+	}
+	return err
+}
+
+// budgets reads the bounds that the history applied, or null, and returns the one on rows, which is zero when it does not say.
+func (t *translation) budgets() (int, error) {
+	if t.at() == 'n' {
+		return 0, t.literal("null")
+	}
+	maxRows := 0
+	err := t.members(graphhistory.EnvelopeRoot, false, func(name []byte) error {
+		if string(name) != "max_rows" {
+			return t.skip()
+		}
+		var err error
+		maxRows, err = t.count()
+		return err
+	})
+	return maxRows, err
+}
+
+// isToken reports whether a text is a name of the history's own, such as the name of a bound or an operation: a few letters, digits and underscores.
+func isToken(text []byte) bool {
+	if len(text) == 0 || len(text) > maxToken {
+		return false
+	}
+	for _, c := range text {
+		if c != '_' && (c < '0' || c > '9') && (c|caseBit < 'a' || c|caseBit > 'z') {
+			return false
+		}
+	}
+	return true
+}
+
+// causeOf names a bound that cut an answer as the hub names one: the history writes the bound on the fan-out of a resource as "fan_out", and any other it names, which is a token, is told as it is.
+func causeOf(name []byte) (Cause, bool) {
+	switch string(name) {
+	case "depth":
+		return CauseDepth, true
+	case string(CauseNodes):
+		return CauseNodes, true
+	case string(CauseEdges):
+		return CauseEdges, true
+	case "fan_out":
+		return CauseFanOut, true
+	case string(CauseRows):
+		return CauseRows, true
+	case "scan":
+		return CauseScan, true
+	}
+	return Cause(name), isToken(name)
+}
+
+// causeList reads a list of the bounds that cut an answer, or null, and writes their names to the list, which it returns the length of.
+func (t *translation) causeList(dst *[]byte) (int, error) {
+	if t.at() == 'n' {
+		return 0, t.literal("null")
+	}
+	count := 0
+	err := t.list(func() error {
+		q, err := t.str()
+		if err != nil {
+			return err
+		}
+		name, err := t.decoded(q)
+		if err != nil {
+			return err
+		}
+		cause, valid := causeOf(name)
+		if !valid {
+			return envelopeBroken()
+		}
+		if count > 0 {
+			*dst = append(*dst, ',')
+		}
+		*dst = appendQuoted(*dst, cause)
+		count++
+		return nil
+	})
+	return count, err
+}
+
+// The members of a cut that the pass reads, as a bit each.
+const (
+	cutOp uint8 = 1 << iota
+	cutCauses
+	cutEffect
+)
+
+// cutList reads the bounds that stopped an operation of the statement, or null, and writes each as the hub tells it: the operation, the bounds and what they did. The words that the history
+// says of a cut are its own and are not told.
+func (t *translation) cutList() error {
+	if t.at() == 'n' {
+		return t.literal("null")
+	}
+	return t.list(t.cut)
+}
+
+func (t *translation) cut() error {
+	var op, effect []byte
+	var seen uint8
+	t.causes = t.causes[:0]
+	err := t.members(graphhistory.EnvelopeRoot, false, func(name []byte) error {
+		bit := cutBit(name)
+		if bit == 0 {
+			return t.skip()
+		}
+		if seen&bit != 0 {
+			return envelopeBroken()
+		}
+		seen |= bit
+		var err error
+		switch bit {
+		case cutOp:
+			op, err = t.token()
+		case cutCauses:
+			_, err = t.causeList(&t.causes)
+		default:
+			effect, err = t.token()
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if seen != cutOp|cutCauses|cutEffect || string(effect) != string(CutIncomplete) && string(effect) != string(CutBound) {
+		return envelopeBroken()
+	}
+	if len(t.cuts) > 0 {
+		t.cuts = append(t.cuts, ',')
+	}
+	t.cuts = append(appendQuoted(append(t.cuts, `{"op":`...), op), `,"causes":[`...)
+	t.cuts = append(append(t.cuts, t.causes...), `],"effect":`...)
+	t.cuts = append(appendQuoted(t.cuts, effect), '}')
+	return nil
+}
+
+// cutBit says which member of a cut a name is, and is zero for a member that the pass does not read: the words of a cut are the history's own.
+func cutBit(name []byte) uint8 {
+	switch string(name) {
+	case "op":
+		return cutOp
+	case "causes":
+		return cutCauses
+	case "effect":
+		return cutEffect
+	}
+	return 0
+}
+
+// token reads a string that is a name of the history's own.
+func (t *translation) token() ([]byte, error) {
+	q, err := t.str()
+	if err != nil {
+		return nil, err
+	}
+	name, err := t.boundedText(q, maxToken)
+	if err != nil {
+		return nil, err
+	}
+	if !isToken(name) || t.handles.rejects(string(name)) {
+		return nil, envelopeBroken()
+	}
+	return name, nil
+}
+
+// unobservedList reads the populations that the answer says were not observed, or null, names the connection of each, and writes them. It returns how many.
+func (t *translation) unobservedList() (int, error) {
+	if t.at() == 'n' {
+		return 0, t.literal("null")
+	}
+	count := 0
+	err := t.list(func() error {
+		var fields refSlots
+		if t.at() != '{' {
+			return envelopeBroken()
+		}
+		if err := t.refObject(&fields); err != nil {
+			return err
+		}
+		environment, err := t.refText(&fields, refEnv)
+		if err != nil {
+			return err
+		}
+		kind, err := t.refText(&fields, refKind)
+		if err != nil {
+			return err
+		}
+		scope, err := t.refText(&fields, refScope)
+		if err != nil {
+			return err
+		}
+		if len(environment) == 0 || len(kind) == 0 {
+			return envelopeBroken()
+		}
+		pop := graphhistory.Population{Environment: graphhistory.Environment(environment), Type: string(kind), Scope: string(scope)}
+		if !t.call.within(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""}) {
+			return envelopeBroken()
+		}
+		population, err := t.call.populationOf(pop)
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			t.unobserved = append(t.unobserved, ',')
+		}
+		t.unobserved = appendPopulation(t.unobserved, population)
+		count++
+		return nil
+	})
+	return count, err
+}
+
+// writeMeta writes the meta as the hub tells it. It is complete only when nothing says otherwise: the history's word is never more than what the rest of the meta says.
+func (t *translation) writeMeta(facts *metaFacts) {
+	total := facts.total
+	if !facts.hasTotal {
+		total = facts.observed
+	}
+	complete := statementComplete(facts.complete, facts.partial, facts.truncated, len(t.cuts), total)
+	out := t.meta[:0]
+	out = append(out, `{"asOf":`...)
+	out = appendInstant(out, facts.asOf)
+	out = strconv.AppendBool(append(out, `,"live":`...), facts.live)
+	out = strconv.AppendBool(append(out, `,"complete":`...), complete)
+	out = append(append(append(out, `,"truncated":[`...), t.truncated...), `],"cuts":[`...)
+	out = append(append(out, t.cuts...), `],"limitReached":`...)
+	out = strconv.AppendBool(out, facts.limitReached)
+	out = strconv.AppendBool(append(out, `,"partial":`...), facts.partial)
+	out = append(append(append(out, `,"unobserved":[`...), t.unobserved...), `],"unobservedTotal":`...)
+	out = strconv.AppendInt(out, int64(total), decimal)
+	out = strconv.AppendInt(append(out, `,"maxRows":`...), int64(facts.maxRows), decimal)
+	out = strconv.AppendBool(append(out, `,"boundedInstants":`...), facts.bounded)
+	out = append(out, '}')
+	t.meta = out
+	t.metaWritten = true
+}

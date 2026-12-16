@@ -271,6 +271,16 @@ type fixtureOptions struct {
 	agents access.AgentPolicy
 }
 
+// A test policy without an object filter grants every member of each population it admits.
+type historyTestAuthority struct {
+	invocation.AuthorizeFunc
+	unfiltered bool
+}
+
+func (a historyTestAuthority) CoversGraphPopulation(invocation.Principal, string, invocation.Target) bool {
+	return a.unfiltered
+}
+
 func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 	t.Helper()
 	backend := newHistoryBackend()
@@ -278,7 +288,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 	var admitted []invocation.Target
 	var validated []string
 	settings := &historySettings{enabled: true, depth: 2}
-	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+	authorize := func(_ invocation.Principal, _ string, target invocation.Target) error {
 		recording.Lock()
 		admitted = append(admitted, target)
 		recording.Unlock()
@@ -286,7 +296,8 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 			return errors.New("denied")
 		}
 		return nil
-	}))
+	}
+	boundary := invocation.NewBoundary(historyTestAuthority{AuthorizeFunc: authorize, unfiltered: options.deny == nil})
 	validate := func(_ context.Context, _ string, _ resourcev2.AccessRoute, reference resourcev2.ResourceReference) error {
 		recording.Lock()
 		validated = append(validated, reference.Address.ID)

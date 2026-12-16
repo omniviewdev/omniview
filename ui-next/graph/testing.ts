@@ -174,27 +174,44 @@ export const coverageResult = (populations: GraphCoverageResult['populations'], 
   truncation: { truncated, causes: truncated ? ['rows'] : [] },
 });
 
-/** An instant of the wire, as the history writes one in an answer to a statement. */
+/** An instant of the wire, as the history writes one in a cell of an answer to a statement. */
 export const WIRE_TIME = '2026-11-17T03:00:00.000000Z';
 
-/** A resource of the graph of an answer to a statement. One with no `valid_from` is one that only a relationship names. */
-export const wireNode = (kind: string, name: string, scope = 'region=checkout', recorded = true) => ({
-  id: `${kind}/${name}`,
-  ref: { connection: 'c1', kind, scope, name },
-  ...(recorded ? { valid_from: '2026-11-17T02:14:00.000000Z' } : {}),
-  labels: {},
-  withheld_labels: [],
-  attrs: {},
+/** The same instant, as the hub writes one: microseconds since the epoch, in text. */
+export const WIRE_INSTANT = '1794884400000000';
+
+/** The resource that the host names a resource of the graph of an answer to a statement by: the plugin and the connection of the page, and the address, whose scope is the dimensions of a scope key (`a=b&c=d`) in order. */
+export const wireResource = (type: string, id: string, scope = 'region=checkout') => ({
+  pluginID: PLUGIN,
+  route: { connection: CONNECTION },
+  reference: { address: { provider: PLUGIN, authority: `authority:${CONNECTION}`, type, scope: [...new URLSearchParams(scope)].map(([dimension, value]) => ({ dimension, value })), id } },
+  addressKey: JSON.stringify(['omniview.address.v1', PLUGIN, `authority:${CONNECTION}`, type, [...new URLSearchParams(scope)], id]),
 });
 
+/** A resource of the graph of an answer to a statement. One that is not `recorded` is one that only a relationship names. */
+export const wireNode = (kind: string, name: string, scope = 'region=checkout', recorded = true) => ({
+  resource: wireResource(kind, name, scope),
+  from: recorded ? '1794881640000000' : '',
+  to: '',
+  fromGap: '',
+  toGap: '',
+  labels: {},
+  withheldLabels: [],
+  attributes: null,
+  unresolved: !recorded,
+});
+
+/** A relationship of the graph of an answer to a statement, from the node at `source` to the one at `target`, in the sense its type reads. */
+export const wireEdge = (source: number, target: number, over: Record<string, unknown> = {}) => ({ source, target, type: 'owns', label: '', sense: 'forward', origin: 'stored', from: '', to: '', fromGap: '', toGap: '', ...over });
+
 /** The meta of an answer to a statement: read now, nothing cut, nothing left out. */
-export const wireMeta = (over: Record<string, unknown> = {}) => ({ as_of: WIRE_TIME, live: true, complete: true, truncated: [], cuts: [], limit_reached: false, partial: false, unobserved: [], unobserved_total: 0, budgets: { max_rows: 1000 }, notices: [], ...over });
+export const wireMeta = (over: Record<string, unknown> = {}) => ({ asOf: WIRE_INSTANT, live: true, complete: true, truncated: [], cuts: [], limitReached: false, partial: false, unobserved: [], unobservedTotal: 0, maxRows: 1000, boundedInstants: false, ...over });
 
 /** The answer to a statement, as the host passes it on: columns of `[name, type]`, rows of cells, the graph the cells name, and what the meta says. */
 export function answerRows(columns: ReadonlyArray<readonly [string, string]>, rows: ReadonlyArray<readonly unknown[]>, over: { readonly graph?: { readonly nodes: readonly unknown[]; readonly edges: readonly unknown[] }; readonly meta?: Record<string, unknown> } = {}): GraphStatementResult {
   return {
-    envelopeVersion: 2,
-    envelope: { version: 2, columns: columns.map(([name, type]) => ({ name, type })), rows, graph: over.graph ?? { nodes: [], edges: [] }, meta: wireMeta(over.meta) },
+    envelopeVersion: 3,
+    envelope: { version: 3, columns: columns.map(([name, type]) => ({ name, type })), rows, graph: over.graph ?? { nodes: [], edges: [] }, meta: wireMeta(over.meta) },
     diagnostic: null,
     skipped: [],
   };

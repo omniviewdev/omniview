@@ -1,16 +1,23 @@
-import { Button, Chip, CodeEditor, ColumnChooser, Disclosure, EmptyState, KeyValue, Notice, runChord, Select, Status, StatusSummary, tip, WorkspaceToolbar, type CodeEditorSelection, type ColumnChooserColumn, type DataTableLayout } from '@omniviewdev/kit';
-import { useId, useMemo, useState } from 'react';
-import { failureRowsOf, isEdited, ownTimeOf, runIsPrimary, statementFooterOf, statementNotesOf, type StatementFooter, type StatementNote } from '../core/query';
+import { Button, Chip, CodeEditor, Disclosure, EmptyState, KeyValue, Notice, runChord, Select, Status, StatusSummary, Text, TextInput, tip, WorkspaceToolbar, type CodeEditorSelection } from '@omniviewdev/kit';
+import { useEffect, useId, useState } from 'react';
+import { failureRowsOf, isEdited, runIsPrimary, statementNotesOf, type StatementNote } from '../core/query';
 import { completionOf, limitOf, STATEMENT_LANGUAGE } from '../core/language';
+import { createCheck } from '../core/language/check';
+import { ownTimeOf, statementFooterOf, type StatementFooter } from '../core/language/display';
+import { formatStatement } from '../core/language/format';
+import { hoverOf, signatureOf } from '../core/language/help';
+import { problemFor } from '../core/language/problems';
 import type { GraphModel, GraphSnapshot } from '../core/model';
+import { draftOf } from '../core/parameters';
 import { connectionName, ignoredBanners, type Say } from '../core/present';
 import type { StatementView } from '../core/statement';
-import { FAILURE, STATEMENT } from '../words';
+import { FAILURE, LANGUAGE, STATEMENT } from '../words';
+import { Answer } from './Answer';
 import { Banners } from './Banners';
 import { PageMenu } from './Legend';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
-import { chooserColumnsOf, Results, resultOf, useResultLayout } from './Results';
+import { useResultLayout, type ResultLayout } from './Results';
 import { Screen } from './States';
 
 // The Query view: a statement over what the history recorded, run on the person's word, and what came of it. The toolbar runs (and cancels while it runs) and says which time the statement reads as of; the editor takes the text (a refusal marks where the text is
@@ -19,12 +26,9 @@ import { Screen } from './States';
 // A tip is a name: no sentence stands on the view, and what a mark means beyond its name is in the Legend, behind the overflow menu. A choice is a call on the model.
 
 type PanelProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say };
-/** What the person chose for the columns of the answer table, and the columns of the answer that the Columns command lists (`undefined` while there is no table). */
-type ColumnsProps = { readonly columns: readonly ColumnChooserColumn[] | undefined; readonly layout: DataTableLayout | undefined; readonly onLayoutChange: (next: DataTableLayout) => void };
-type NotedProps = PanelProps & Omit<ColumnsProps, 'columns'> & { readonly notes: readonly StatementNote[] };
-type ToolbarProps = PanelProps & ColumnsProps;
+type NotedProps = PanelProps & { readonly notes: readonly StatementNote[]; readonly grid: ResultLayout };
 
-function Toolbar({ model, state, say, columns, layout, onLayoutChange }: ToolbarProps) {
+function Toolbar({ model, state, say }: PanelProps) {
   const { query, request, ui } = state;
   const running = query.view.kind === 'running';
   const empty = query.text.trim() === '';
@@ -41,8 +45,14 @@ function Toolbar({ model, state, say, columns, layout, onLayoutChange }: Toolbar
           <Chip tone="neutral" icon="eye">
             {STATEMENT.readOnly}
           </Chip>
-          {columns === undefined ? null : <ColumnChooser label={STATEMENT.columns} columns={columns} layout={layout} onLayoutChange={onLayoutChange} />}
-          <PageMenu />
+          <PageMenu
+            actions={[
+              { kind: 'action', id: 'explain', label: STATEMENT.explain, icon: 'list-ordered', shortcut: STATEMENT.explainChord(chord), disabled: empty ? STATEMENT.emptyReason : undefined, onSelect: model.explainStatement },
+              { kind: 'action', id: 'format', label: LANGUAGE.format, disabled: empty ? STATEMENT.emptyReason : undefined, onSelect: () => {
+                model.setStatement(formatStatement(query.text));
+              } },
+            ]}
+          />
         </>
       }
     >
@@ -81,8 +91,9 @@ function refusalLine(view: Extract<StatementView, { readonly kind: 'refused' }>)
   return place === '' ? view.message : `${place} ${view.message}`;
 }
 
-function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps) {
-  const { view } = state.query;
+function Result({ model, state, say, notes, grid }: NotedProps) {
+  const { view, sent } = state.query;
+  const retry = model.retryStatement;
   switch (view.kind) {
     case 'idle':
       return (
@@ -93,13 +104,13 @@ function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps
     case 'running':
       return (
         <Screen>
-          <Status role="progress">{STATEMENT.running}</Status>
+          <Status role="progress">{sent?.explain ? STATEMENT.explaining : STATEMENT.running}</Status>
         </Screen>
       );
     case 'cancelled':
       return (
         <Screen description={STATEMENT.cancelled.description}>
-          <EmptyState icon={STATEMENT.cancelled.icon} title={STATEMENT.cancelled.title} action={{ label: STATEMENT.cancelled.again, onSelect: model.runStatement }} />
+          <EmptyState icon={STATEMENT.cancelled.icon} title={STATEMENT.cancelled.title} action={{ label: sent?.explain ? STATEMENT.explainAgain : STATEMENT.cancelled.again, onSelect: retry }} />
         </Screen>
       );
     case 'denied':
@@ -113,16 +124,16 @@ function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps
         <Screen>
           <Notice
             tone="error"
-            title={STATEMENT.failed.title}
+            title={sent?.explain ? STATEMENT.planFailed.title : STATEMENT.failed.title}
             live="alert"
             actions={
-              <Button size="row" onClick={model.runStatement}>
-                {STATEMENT.failed.retry}
+              <Button size="row" onClick={retry}>
+                {sent?.explain ? STATEMENT.explainAgain : STATEMENT.failed.retry}
               </Button>
             }
           />
           <Disclosure title={FAILURE.title}>
-            <KeyValue rows={failureRowsOf(view.problem, connectionName(state)).map((row) => ({ label: row.label, value: row.value, mono: row.mono }))} />
+            <KeyValue rows={failureRowsOf(view.problem, connectionName(state), sent?.explain).map((row) => ({ label: row.label, value: row.value, mono: row.mono }))} />
           </Disclosure>
         </Screen>
       );
@@ -133,7 +144,7 @@ function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps
         </Screen>
       );
     case 'version': {
-      const words = STATEMENT.version(view.version);
+      const words = STATEMENT.version;
       return (
         <Screen description={words.description}>
           <EmptyState icon={words.icon} title={words.title} />
@@ -149,10 +160,10 @@ function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps
             icon={words.icon}
             title={words.title}
             action={{
-              label: words.action,
+              label: sent?.explain ? STATEMENT.explainNow : words.action,
               onSelect: () => {
                 model.setStatementAt('live');
-                model.runStatement();
+                retry();
               },
             }}
           />
@@ -170,12 +181,13 @@ function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps
       );
     case 'ready': {
       const { envelope } = view;
-      if (envelope.rows.length === 0) {
+      let empty = null;
+      if (envelope.rows.length === 0 && !sent?.explain) {
         // The history names a kind by its token: when the statement says it as the page does, that is the one thing to offer, and its title is the tip of the button.
         const kind = notes.find((note) => note.id.startsWith('kind:'));
         const words = envelope.meta.complete ? STATEMENT.noRows.complete : STATEMENT.noRows.incomplete;
         const said = [words.description, kind?.message].filter((sentence) => sentence !== undefined).join(' ');
-        return (
+        empty = (
           <Screen description={said}>
             <EmptyState icon={words.icon} title={words.title} />
             {kind?.offers === undefined ? null : (
@@ -198,10 +210,7 @@ function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps
         );
       }
 
-      const { meta } = envelope;
-      // The rows are the answer to the statement that ran, at the time it read: another read of the same statement (Load more, another page size) is the same table, so its order and its scroll stay.
-      const of = resultOf(state.query.sent);
-      return <Results of={of} envelope={envelope} read={{ kindName: state.kindName, say }} link={{ plugin: state.request.plugin, connection: state.request.connection, provider: state.query.provider, asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }} layout={layout} onLayoutChange={onLayoutChange} />;
+      return <Answer answer={view} model={model} state={state} say={say} grid={grid} empty={empty} />;
     }
   }
 }
@@ -248,8 +257,44 @@ function Footer({ model, footer, again, onLimit }: FooterProps) {
   );
 }
 
+function Problems({ model, state, select }: Pick<PanelProps, 'model' | 'state'> & { readonly select: (range: CodeEditorSelection) => void }) {
+  const { text, checked, catalog } = state.query;
+  if (checked === undefined) {
+    return null;
+  }
+
+  const kinds = checked === null && catalog.kind === 'ready' ? catalog.catalog.types.map(({ name }) => ({ token: name, name: state.kindName(name) })) : [];
+  const problem = problemFor(text, checked, kinds);
+  if (problem === undefined) {
+    return null;
+  }
+
+  const { line, column, code, offset, fixes } = problem;
+  const label = LANGUAGE.problem(line, column, code);
+  return (
+    <div className={styles.problems} role="group" aria-label={LANGUAGE.problems}>
+      <Text tone="muted">{LANGUAGE.problems}</Text>
+      {offset === undefined ? <Text>{label}</Text> : (
+        <Button size="row" variant="ghost" onClick={() => {
+          select({ start: offset, end: offset });
+        }}>
+          {label}
+        </Button>
+      )}
+      {fixes.map((fix) => (
+        <Button key={fix.label} size="row" onClick={() => {
+          model.setStatement(fix.apply());
+        }}>
+          {fix.label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 export function QueryPanel({ model, state, say }: PanelProps) {
   const id = useId();
+  useEffect(() => model.attachChecks(createCheck), [model]);
   const { query } = state;
   const notes = statementNotesOf(state);
   const footer = statementFooterOf(state, say);
@@ -257,21 +302,45 @@ export function QueryPanel({ model, state, say }: PanelProps) {
   // What the editor is asked to select: each press of the LIMIT is a new request, and the same one is never asked twice. The range is read from the text as it is now, so a statement that was edited since it ran still finds its clause, and one that has none now selects nothing.
   const [selected, setSelected] = useState<CodeEditorSelection | undefined>();
   const limit = footer?.limit === undefined ? undefined : limitOf(query.text);
-  // The columns the person chose are the answer's, and the command that chooses them is in the toolbar, where the table is not: both are held here. It is offered while the answer is a table.
-  const { layout, onLayoutChange } = useResultLayout(resultOf(query.sent));
-  const answered = query.view.kind === 'ready' && query.view.envelope.rows.length > 0 ? query.view.envelope.columns : undefined;
-  const columns = useMemo(() => (answered === undefined ? undefined : chooserColumnsOf(answered)), [answered]);
+  // Keep column choices through another run of the same statement.
+  const grid = useResultLayout(query.sent, query.resultId);
   return (
     <>
       <div className={styles.toolbar}>
-        <Toolbar model={model} state={state} say={say} columns={columns} layout={layout} onLayoutChange={onLayoutChange} />
+        <Toolbar model={model} state={state} say={say} />
       </div>
       <Banners banners={ignored} run={() => undefined} />
-      <div className={styles.editor}>
+      <div
+        className={styles.editor}
+        onKeyDownCapture={(event) => {
+          if (event.key !== 'Enter' || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented || event.nativeEvent.isComposing) {
+            return;
+          }
+
+          // Find and Replace are also textareas. Only the statement has the accessible label we give the editor.
+          const target = event.target;
+          if (!(target instanceof HTMLElement) || target.getAttribute('aria-label') !== STATEMENT.editor) {
+            return;
+          }
+
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) {
+            model.explainStatement();
+          }
+        }}
+      >
         <CodeEditor
           uri={`statement-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}`}
           language={STATEMENT_LANGUAGE}
           completion={completionOf(state)}
+          hover={(request) => hoverOf({
+            kindName: state.kindName,
+            catalog: query.catalog.kind === 'ready' ? query.catalog.catalog : undefined,
+            recording: state.access.kind === 'ready' ? state.access.recording : undefined,
+            joins: query.joins,
+          }, request)}
+          signature={signatureOf}
           accessibleLabel={STATEMENT.editor}
           value={query.text}
           onChange={model.setStatement}
@@ -281,8 +350,44 @@ export function QueryPanel({ model, state, say }: PanelProps) {
           wrap
         />
       </div>
+      <Problems model={model} state={state} select={setSelected} />
+      {query.parameters.length === 0 ? null : (
+        <div className={styles.parameters} role="group" aria-label={STATEMENT.parameters.label}>
+          {query.parameters.map(({ name }) => {
+            const label = STATEMENT.parameters.name(name);
+            return (
+              <div className={styles.parameter} key={name}>
+                <Text tone="muted">{label}</Text>
+                <TextInput
+                  mono
+                  label={label}
+                  placeholder={STATEMENT.parameters.json}
+                  invalid={!query.changed && query.view.kind === 'refused' && query.view.parameter === name}
+                  value={draftOf(query.params, name)}
+                  onValueChange={(json) => {
+                    model.setStatementParam(name, json);
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
       <div className={styles.results} role="region" aria-label={STATEMENT.results} aria-busy={query.again ? 'true' : undefined} data-graph-stale={isEdited(query) ? 'true' : undefined}>
-        <Result model={model} state={state} say={say} notes={notes} layout={layout} onLayoutChange={onLayoutChange} />
+        {query.paired && query.sent?.explain && query.view.kind !== 'ready' && query.view.kind !== 'running' ? (
+          <div className={styles.answerMarks}>
+            <Button
+              size="row"
+              icon="table"
+              onClick={() => {
+                model.showStatementResult(false);
+              }}
+            >
+              {STATEMENT.view.table}
+            </Button>
+          </div>
+        ) : null}
+        <Result model={model} state={state} say={say} notes={notes} grid={grid} />
       </div>
       {footer === undefined ? null : (
         <Footer

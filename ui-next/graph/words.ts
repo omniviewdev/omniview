@@ -521,7 +521,7 @@ export const causeWord = (cause: string, depth: number): string => {
   }
 };
 
-/** The name of a bound that cut a read, for a tip: a statement's causes are written `fan_out` and a graph's `fanOut`. */
+/** The name of a bound that cut a read, for a tip: the hub names the bounds of a statement as it names those of every other read. */
 export const causeName = (cause: string): string => {
   switch (cause) {
     case 'depth':
@@ -531,7 +531,6 @@ export const causeName = (cause: string): string => {
     case 'edges':
       return 'Edge limit';
     case 'fanOut':
-    case 'fan_out':
       return 'Fan-out limit';
     case 'rows':
       return 'Row limit';
@@ -688,7 +687,11 @@ export const LEGEND = {
   time: 'Time',
   graph: 'Graph',
   recorded: 'Recorded',
+  query: 'Query',
   rows: {
+    planCost: { name: 'Plan cost' },
+    previewCut: { name: 'Preview cut' },
+    copyFailed: { name: 'Copy failed' },
     notObserved: { name: 'Not observed', line: 'What changed then is unknown.' },
     range: { name: 'Times are ranges', line: 'Found after a gap.' },
     start: { name: 'History starts' },
@@ -802,12 +805,52 @@ export const dimensionLabel = (dimension: string): string => `${dimension.charAt
 
 // ---- The Query view ----
 
+type Count = { readonly value: string; readonly label: string };
+
+export const RESULT_GRAPH = {
+  reset: 'Reset',
+  group: 'Not drawn',
+  ring: (number: number): string => `Ring ${String(number)}`,
+  cut: 'Walk limited',
+  select: (row: number): string => `Select row ${String(row)}`,
+  count: (shown: number, total: number, name: Count): Count => shown === total ? name : { value: `${String(shown)} of ${name.value}`, label: name.label },
+  summary: (nodes: Count, edges: Count): string => `${nodes.value} ${nodes.label}, ${edges.value} ${edges.label}`,
+  label: (summary: string): string => `${LANDMARK.canvas}, ${summary}`,
+} as const;
+
 /** The statement a person runs over what was recorded, and what came of it. A statement only reads. */
 export const STATEMENT = {
   landmark: 'Statement',
   editor: 'Write a statement',
   results: 'Result of the statement',
+  tools: 'Result tools',
   table: 'Rows of the answer',
+  explain: 'Explain',
+  explaining: 'Explaining…',
+  explainAgain: 'Explain again',
+  explainNow: 'Explain now',
+  planFailed: { title: 'Explain failed', whatValue: 'Explaining the statement' },
+  explainChord: (run: string): string => run === '⌘↵' ? '⇧⌘↵' : `Shift+${run}`,
+  parameters: {
+    label: 'Parameters',
+    name: (name: string): string => `$${name}`,
+    json: 'JSON',
+    missing: (name: string): string => `Missing $${name}`,
+    invalid: (name: string): string => `Invalid JSON: $${name}`,
+    unsafe: (name: string): string => `Unsafe integer: $${name}`,
+    tooLong: 'Parameters over 16 KiB',
+  },
+  view: { label: 'Result view', table: 'Table', graph: 'Graph', plan: 'Plan', raw: 'Raw', notRun: 'Not run', noResources: 'No resources' },
+  cost: { label: LEGEND.rows.planCost.name, rounds: 'rounds', operations: 'operations', anchors: 'anchors', rows: 'rows' },
+  raw: 'Raw JSON',
+  previewCut: LEGEND.rows.previewCut.name,
+  copy: 'Copy',
+  copyTSV: 'Copy TSV',
+  copyScope: 'All, source order',
+  copyJSON: 'Copy JSON',
+  copied: 'Copied',
+  copyFailed: LEGEND.rows.copyFailed.name,
+  loading: 'Loading…',
   columns: 'Columns',
   footer: 'Statement result',
   footerEnd: 'Statement read',
@@ -830,11 +873,7 @@ export const STATEMENT = {
   denied: { icon: 'lock', title: 'Not allowed', description: 'Running a statement is not allowed in this window. The other views of the page still work.' },
   failed: { title: 'Run failed', retry: 'Run again', whatValue: 'Running the statement' },
   unreadable: { icon: 'triangle-alert', title: 'Answer unreadable', description: 'The history answered, but not in a form Omniview can read, so none of it is drawn. Nothing is known about what it held.' },
-  version: (version: number): { readonly icon: 'triangle-alert'; readonly title: string; readonly description: string } => ({
-    icon: 'triangle-alert',
-    title: 'Unknown answer form',
-    description: `The history answered in form ${String(version)}, which this version of Omniview can’t read, so none of it is drawn. Update Omniview so that it and the history agree.`,
-  }),
+  version: { icon: 'triangle-alert', title: 'Unknown answer form', description: 'This version of Omniview can’t read the statement answer.' },
   beforeStart: (start: string): { readonly icon: 'history'; readonly title: string; readonly description: string; readonly action: string } => ({
     icon: 'history',
     title: `History starts ${start}`,
@@ -900,7 +939,7 @@ export const STATEMENT = {
         return 'The statement reads more resources than one read holds.';
       case 'edges':
         return 'More relationships exist than one read holds.';
-      case 'fan_out':
+      case 'fanOut':
         return 'A resource has more connections than are followed.';
       case 'depth':
         return 'The statement follows connections only so far, and there are more beyond.';
@@ -971,4 +1010,12 @@ export const CATALOGUE = {
 /** What the statement editor offers at the caret. An offer is a name, a number and a glyph, and nothing else is said: these are the names of the two times that a statement may be read as of and that the page knows. */
 export const LANGUAGE = {
   time: { shown: 'Shown', start: 'History starts' },
+  format: 'Format',
+  testable: 'Testable',
+  membership: 'Testable (IN)',
+  returnOnly: 'Return only',
+  problems: 'Problems',
+  problem: (line: number, column: number, code: string) => line < 1 ? code : `${String(line)}:${String(Math.max(1, column))} ${code}`,
+  addLimit: 'Add LIMIT',
+  useIn: 'Use IN',
 } as const;

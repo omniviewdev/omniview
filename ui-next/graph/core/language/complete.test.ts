@@ -141,7 +141,7 @@ describe('the properties offered after the point of a variable', () => {
   it('are the ones a condition may test when one is being written, and keys, which can be tested with `IN`', () => {
     expect(labels('MATCH (n:Widget) WHERE n.§')).toEqual(['kind', 'scope', 'name', 'labels', 'attrs', 'keys']);
     expect(labels('MATCH (n) WHERE n.x = 1 AND n.§')).toEqual(['kind', 'scope', 'name', 'labels', 'attrs', 'keys']);
-    expect(labels('CALL graph.history({}, 1, 2) YIELD version WHERE version.§')).toEqual(['kind', 'scope', 'name', 'labels', 'attrs', 'keys']);
+    expect(labels('CALL graph.history({}, 1, 2) YIELD version WHERE version.§')).toEqual(NODE_RETURN);
   });
 
   it('are a relationship’s few to return, and none to test', () => {
@@ -153,6 +153,7 @@ describe('the properties offered after the point of a variable', () => {
     expect(labels('MATCH (n) RETURN x.§')).toEqual(NODE_RETURN);
     expect(labels('CALL graph.neighbours({}, {}) YIELD edge, node RETURN node.§')).toEqual(NODE_RETURN);
     expect(labels('CALL graph.neighbours({}, {}) YIELD edge, node RETURN edge.§')).toEqual(['label', 'origin', 'valid_from', 'valid_to']);
+    expect(labels('CALL graph.neighbours({}, {}) YIELD edge AS e, node AS n RETURN e.§')).toEqual(['label', 'origin', 'valid_from', 'valid_to']);
     expect(labels('MATCH (n) RETURN constructor.§')).toEqual(NODE_RETURN);
   });
 
@@ -189,12 +190,12 @@ describe('the label keys offered after `labels.`', () => {
 });
 
 describe('the procedures offered after `CALL`', () => {
-  const ORDER = ['history', 'changes', 'diff', 'neighbours', 'traverse', 'coverage', 'catalog'];
+  const ORDER = ['history', 'changes', 'diff', 'neighbours', 'traverse', 'coverage', 'catalog', 'find'];
 
-  it('are all seven, with the prefix after `CALL` and without it after `CALL graph.`, and what each takes beside it', () => {
+  it('include the prefix after `CALL` and omit it after `CALL graph.`, with what each takes beside it', () => {
     expect(labels('CALL §')).toEqual(ORDER.map((name) => `graph.${name}`));
     expect(labels('CALL graph.§')).toEqual(ORDER);
-    expect(offer('CALL graph.§').map((item) => item.detail)).toEqual(['(node, from, to)', '(roots, options, from, to)', '(roots, options, a, b)', '(roots, options)', '(roots, options)', '(populations, from, to)', '(options)']);
+    expect(offer('CALL graph.§').map((item) => item.detail)).toEqual(['(node, from, to)', '(roots, options, from, to)', '(roots, options, a, b)', '(roots, options)', '(roots, options)', '(populations, from, to)', '(options)', '(options)']);
     expect(offer('CALL graph.§').map((item) => item.insert)).toEqual(ORDER);
   });
 
@@ -309,8 +310,8 @@ describe('the characters that open the list', () => {
     expect(labels('MATCH (n)-[r:owns|§', VOCABULARY, '|')).toHaveLength(3);
     expect(labels('MATCH (n) RETURN n.§', VOCABULARY, '.')).toHaveLength(14);
     expect(labels('MATCH (n) RETURN n.labels.§', VOCABULARY, '.')).toHaveLength(3);
-    expect(labels('CALL graph.§', VOCABULARY, '.')).toHaveLength(7);
-    expect(labels('CALL §', VOCABULARY, ' ')).toHaveLength(7);
+    expect(labels('CALL graph.§', VOCABULARY, '.')).toEqual(labels('CALL graph.§'));
+    expect(labels('CALL §', VOCABULARY, ' ')).toEqual(labels('CALL §'));
     expect(labels('AS OF §', VOCABULARY, ' ')).toHaveLength(3);
   });
 

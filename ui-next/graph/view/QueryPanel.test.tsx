@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createElement, useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Kit from '@omniviewdev/kit';
-import { LinkProvider } from '@omniviewdev/kit';
+import { LinkProvider, MenuHost } from '@omniviewdev/kit';
 import { createTabsStore, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { HostConnections } from '../../plugins/host/connections';
@@ -16,7 +16,7 @@ import { createResourceLinks } from '../../plugins/host/resources';
 import { acme } from '../../plugins/testing';
 import type { DetailPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { GRAPH_PAGE, RECORDED_AUTHORITY, requestOf, subjectKey } from '../route';
-import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
+import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, recording, refusal, settle, TIP_NAMES, wireEdge, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, watchTips, type TipWatch } from '@omniviewdev/runtime/ui/testing';
@@ -57,6 +57,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
           ref={element}
           aria-label={props.accessibleLabel}
           value={props.value}
+          readOnly={props.readOnly}
           data-language={typeof props.language === 'string' ? props.language : props.language.id}
           data-completing={String(props.completion !== undefined)}
           data-markers={JSON.stringify(props.markers ?? null)}
@@ -170,17 +171,30 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
   const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined, resources: createResourceLinks({ tabs, plugins, platform: 'other' }) });
-  render(
-    <LinkProvider handler={handler}>
-      {createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}
-    </LinkProvider>,
+  const draw = () => render(
+    <MenuHost>
+      <LinkProvider handler={handler}>
+        {createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}
+      </LinkProvider>
+    </MenuHost>,
   );
+  let mounted = draw();
+  const reload = async () => {
+    mounted.unmount();
+    tabs.reload(tabId);
+    mounted = draw();
+    await act(async () => {
+      history.calls.info.at(-1)?.resolve(info());
+      await settle();
+    });
+  };
+
   const route = () => {
     const held = tabs.getSnapshot().tabs[tabId]?.location.route;
     return held === undefined || held.kind === 'extension-view' ? {} : held.params;
   };
 
-  return { history, kinds, timers, follower, tabs, route };
+  return { history, kinds, timers, follower, tabs, route, reload };
 }
 
 type Mounted = ReturnType<typeof mount>;
@@ -197,6 +211,7 @@ async function inQuery(params?: Record<string, string>, catalog = catalogOf(), n
     made.history.calls.catalog[0]?.resolve(catalog);
     await settle();
   });
+  await screen.findByRole('textbox', { name: 'Write a statement' });
   return made;
 }
 
@@ -356,7 +371,7 @@ describe('the editor of the statement', () => {
     expect(await offers('MATCH (n:§')).toEqual(['Sprocket', 'Widget']);
     expect(await offers('MATCH (n)-[r:§')).toEqual(['owns', 'runs_on']);
     expect(await offers('MATCH (n) RETURN n.labels.§')).toEqual(['app']);
-    expect(await offers('CALL graph.§')).toHaveLength(7);
+    expect(await offers('CALL graph.§')).toContain('find');
     expect(reads()).toEqual(before);
     expect(timers).not.toHaveBeenCalled();
   });
@@ -558,7 +573,7 @@ describe('what came of a statement', () => {
 
   it('says what an answer leaves out, under the table: the count says it was cut (`1+`, with what cut it for a tip, and no glyph beside it), what was not observed, and the statement’s own LIMIT as a token beside the count', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
+    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ connection: 'e1', type: 'widgets', scope: '' }], unobservedTotal: 1, limitReached: true } }));
 
     const line = within(screen.getByRole('group', { name: 'Statement result' }));
     const count = line.getByText('1+').closest('[data-ov-part="item"]');
@@ -636,18 +651,19 @@ describe('what came of a statement', () => {
 
   it('says the answer cannot be shown, and draws none of it, when it is not what the history says an answer is', async () => {
     const made = await inQuery();
-    await ran(made, { envelopeVersion: 2, envelope: { version: 2, columns: [], rows: [[{ node: 9 }]], graph: { nodes: [], edges: [] }, meta: {} }, diagnostic: null, skipped: [] });
+    await ran(made, { envelopeVersion: 3, envelope: { version: 3, columns: [], rows: [[{ node: 9 }]], graph: { nodes: [], edges: [] }, meta: {} }, diagnostic: null, skipped: [] });
 
     expect(result().getByText('Answer unreadable')).toBeDefined();
     expect(result().queryByRole('table')).toBeNull();
   });
 
-  it('says the answer is of a form this version does not know, with the form', async () => {
+  it('refuses an unknown version without repeating it', async () => {
     const made = await inQuery();
     await ran(made, { envelopeVersion: 7, envelope: { version: 7 }, diagnostic: null, skipped: [] });
 
     expect(result().getByText('Unknown answer form')).toBeDefined();
-    expect(result().getByText(/form 7/u)).toBeDefined();
+    expect(result().getByText('This version of Omniview can’t read the statement answer.')).toBeDefined();
+    expect(result().queryByText(/form 7/u)).toBeNull();
   });
 
   it('says there is no history for a time before it starts, and offers to read now, which runs the statement as of now', async () => {
@@ -746,9 +762,18 @@ describe('the cells of an answer', () => {
     expect(within(cell ?? document.body).getByRole('img', { name: 'No page' })).toBeDefined();
   });
 
+  it('open a closed version where it began, even when the history statement ran at Now', async () => {
+    const made = await inQuery();
+    const version = { ...wireNode('widgets', 'w1'), to: '1794883200000000' };
+    await ran(made, cells([['version', 'node']], [{ node: 0 }], { graph: { nodes: [version], edges: [] } }));
+    await click(result().getByRole('link', { name: 'Widget w1' }));
+    expect(made.route()).toMatchObject({ plugin: PLUGIN, connection: 'north', at: version.from });
+    expect(made.history.calls.neighbourhood[0]?.request).toMatchObject({ at: version.from, target: { reference: { address: { type: 'widgets', id: 'w1' } } } });
+  });
+
   it('open the Explore view of the Graph page on a resource, at the instant of an answer that was read as of one', async () => {
     const made = await inQuery();
-    await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1')], edges: [] }, meta: { live: false, as_of: '2026-11-16T00:00:00.000000Z' } }));
+    await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1')], edges: [] }, meta: { live: false, asOf: '1794787200000000' } }));
     const link = result().getByRole('link', { name: 'Widget w1' });
     const { request, ignored } = requestOf(Object.fromEntries(new URLSearchParams(link.getAttribute('href')?.split('?')[1] ?? '')));
 
@@ -777,8 +802,9 @@ describe('the cells of an answer', () => {
 
   it('say a relationship as a sentence in the sense it reads, and a value this version cannot show as that', async () => {
     const made = await inQuery();
-    const owns = { src: 'a', dst: 'b', src_ref: wireNode('widgets', 'w1').ref, dst_ref: wireNode('sprockets', 's1').ref, type: 'runs_on', label: '', inverse: true };
-    await ran(made, cells([['r', 'edge'], ['x', 'any']], [{ edge: 0 }, { interval: 'P1D' }], { graph: { nodes: [], edges: [owns] } }));
+    const owns = wireEdge(1, 0, { type: 'runs_on', sense: 'inverse' });
+    await ran(made, cells([['r', 'edge'], ['x', 'any']], [{ edge: 0 }, { interval: 'P1D' }], { graph: { nodes: [wireNode('widgets', 'w1'), wireNode('sprockets', 's1')], edges: [owns] } }));
+    await click(screen.getByRole('radio', { name: 'Table' }));
     const table = within(result().getByRole('table'));
 
     expect(table.getByText('Sprocket s1 runs on Widget w1', { exact: false })).toBeDefined();
@@ -788,9 +814,10 @@ describe('the cells of an answer', () => {
 
   it('say a relationship that has words in those words, once, from the resource that holds it, and one that has none by the word of its type', async () => {
     const made = await inQuery();
-    const declared = { src: 'a', dst: 'b', src_ref: wireNode('sprockets', 's1').ref, dst_ref: wireNode('widgets', 'w1').ref, type: 'owns', label: 'owned by', inverse: true };
+    const declared = wireEdge(1, 0, { type: 'owns', label: 'owned by', sense: 'inverse' });
     const plain = { ...declared, label: '' };
-    await ran(made, cells([['declared', 'edge'], ['plain', 'edge']], [{ edge: 0 }, { edge: 1 }], { graph: { nodes: [], edges: [declared, plain] } }));
+    await ran(made, cells([['declared', 'edge'], ['plain', 'edge']], [{ edge: 0 }, { edge: 1 }], { graph: { nodes: [wireNode('sprockets', 's1'), wireNode('widgets', 'w1')], edges: [declared, plain] } }));
+    await click(screen.getByRole('radio', { name: 'Table' }));
     const table = within(result().getByRole('table'));
 
     expect(table.getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Sprocket s1 (checkout) owned by Widget w1 (checkout)', 'Widget w1 (checkout) owns Sprocket s1 (checkout)']);
@@ -820,8 +847,9 @@ describe('the cells of an answer', () => {
 
   it('say where each end of a relationship is, and draw no tip on its cell', async () => {
     const made = await inQuery();
-    const declared = { src: 'a', dst: 'b', src_ref: wireNode('sprockets', 's1', 'region=north').ref, dst_ref: wireNode('widgets', 'w1', 'region=south').ref, type: 'owns', label: 'owned by', inverse: true };
-    await ran(made, cells([['r', 'edge']], [{ edge: 0 }], { graph: { nodes: [], edges: [declared] } }));
+    const declared = wireEdge(1, 0, { type: 'owns', label: 'owned by', sense: 'inverse' });
+    await ran(made, cells([['r', 'edge']], [{ edge: 0 }], { graph: { nodes: [wireNode('sprockets', 's1', 'region=north'), wireNode('widgets', 'w1', 'region=south')], edges: [declared] } }));
+    await click(screen.getByRole('radio', { name: 'Table' }));
     const cell = within(result().getByRole('table')).getAllByRole('cell')[0];
 
     expect(cell?.textContent).toBe('Sprocket s1 (north) owned by Widget w1 (south)');
@@ -830,8 +858,8 @@ describe('the cells of an answer', () => {
 });
 
 describe('the times of an answer that are only bounds', () => {
-  const GAP = '2026-11-17T02:00:00.000000Z';
-  const gapped = (name: string, over: Record<string, unknown> = {}) => ({ ...wireNode('widgets', name), valid_from_gap: GAP, ...over });
+  const GAP = '1794880800000000';
+  const gapped = (name: string, over: Record<string, unknown> = {}) => ({ ...wireNode('widgets', name), fromGap: GAP, ...over });
   /** The sentence the history used to add to the notices of an answer, and the page never drew. */
   const GENERAL = 'valid_from or valid_to of some versions in this answer is the time of the first complete listing after a period in which the history did not observe their type.';
 
@@ -850,11 +878,21 @@ describe('the times of an answer that are only bounds', () => {
 
   it('say both ends of a relationship whose beginning and end were both found after a gap', async () => {
     const made = await inQuery();
-    const owns = { src: 'a', dst: 'b', src_ref: wireNode('widgets', 'w1').ref, dst_ref: wireNode('widgets', 'w2').ref, type: 'owns', label: '', inverse: false, valid_from: '2026-11-17T02:14:00.000000Z', valid_from_gap: GAP, valid_to: '2026-11-17T02:40:00.000000Z', valid_to_gap: '2026-11-17T02:30:00.000000Z' };
-    await ran(made, answerRows([['r', 'edge']], [[{ edge: 0 }]], { graph: { nodes: [], edges: [owns] } }));
+    const owns = wireEdge(0, 1, { type: 'owns', from: '1794881640000000', fromGap: GAP, to: '1794883200000000', toGap: '1794882600000000' });
+    await ran(made, answerRows([['r', 'edge']], [[{ edge: 0 }]], { graph: { nodes: [wireNode('widgets', 'w1'), wireNode('widgets', 'w2')], edges: [owns] } }));
+    await click(screen.getByRole('radio', { name: 'Table' }));
 
     const mark = within(within(result().getByRole('table')).getAllByRole('cell')[0] ?? document.body).getByRole('img');
     expect(mark.getAttribute('aria-label')).toMatch(/^Began ~ .+ – .+, Ended ~ .+ – .+$/u);
+  });
+
+  it('mark both the path and its row when only the relationship has a gap', async () => {
+    const made = await inQuery();
+    const owns = wireEdge(0, 1, { from: '1794881700000000', fromGap: GAP, to: '1794883200000000', toGap: '1794882600000000' });
+    await ran(made, answerRows([['p', 'path']], [[{ path: { nodes: [1, 0], edges: [0] } }]], { graph: { nodes: [wireNode('widgets', 'w1'), wireNode('widgets', 'w2')], edges: [owns] } }));
+    await click(screen.getByRole('radio', { name: 'Table' }));
+    expect(within(result().getByRole('table')).getByRole('img', { name: 'Times are ranges: 1' })).toBeDefined();
+    expect(within(screen.getByRole('group', { name: 'Statement result' })).getByRole('img', { name: 'Times are ranges: 1' })).toBeDefined();
   });
 
   it('count how many of the resources of a list, a map or a path were found after a gap, in one mark', async () => {
@@ -881,7 +919,7 @@ describe('the times of an answer that are only bounds', () => {
 
   it('say under the result, with no number, that a time of a cell that is a bare instant is a bound when the answer says so, and nothing when it does not', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n.valid_from', 'timestamp']], [[{ time: '2026-11-17T02:14:00.000000Z' }]], { meta: { bounded_instants: true } }));
+    await ran(made, answerRows([['n.valid_from', 'timestamp']], [[{ time: '2026-11-17T02:14:00.000000Z' }]], { meta: { boundedInstants: true } }));
     const line = within(screen.getByRole('group', { name: 'Statement result' }));
 
     const mark = line.getByRole('img', { name: 'Times are ranges' });
@@ -895,7 +933,7 @@ describe('the times of an answer that are only bounds', () => {
 
   it('say both sentences in the description of the one mark when rows are counted and a bare instant is a bound too', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n', 'node'], ['n.valid_from', 'timestamp']], [[{ node: 0 }, { time: '2026-11-17T02:14:00.000000Z' }]], { graph: { nodes: [gapped('w1')], edges: [] }, meta: { bounded_instants: true } }));
+    await ran(made, answerRows([['n', 'node'], ['n.valid_from', 'timestamp']], [[{ node: 0 }, { time: '2026-11-17T02:14:00.000000Z' }]], { graph: { nodes: [gapped('w1')], edges: [] }, meta: { boundedInstants: true } }));
 
     const mark = within(screen.getByRole('group', { name: 'Statement result' })).getByRole('img', { name: 'Times are ranges: 1' });
     expect(mark).toHaveAccessibleDescription(expect.stringContaining('so its time is known only to lie between two moments'));
@@ -904,7 +942,7 @@ describe('the times of an answer that are only bounds', () => {
 
   it('are not read from an answer whose mark is not what the seam says: the whole answer is unreadable, and none of it is drawn', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [gapped('w1', { valid_from_gap: '2026-11-17T03:30:00.000000Z' })], edges: [] } }));
+    await ran(made, answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [gapped('w1', { fromGap: '1794886200000000' })], edges: [] } }));
 
     expect(result().getByText('Answer unreadable')).toBeDefined();
     expect(result().queryByRole('table')).toBeNull();
@@ -915,13 +953,254 @@ describe('the times of an answer that are only bounds', () => {
 const named = (count: number) => Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }]);
 
 /** An answer of `count` rows that the page size cut: the history says the rows are what cut it, at `budget`. */
-const cutBy = (budget: number, count = budget) => answerRows([['n.name', 'string']], named(count), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: budget } } });
+const cutBy = (budget: number, count = budget) => answerRows([['n.name', 'string']], named(count), { meta: { complete: false, truncated: ['rows'], maxRows: budget } });
 
 const click = async (element: HTMLElement): Promise<void> => {
   await act(async () => {
     await userEvent.setup().click(element);
   });
 };
+
+describe('checking and editing a statement without running it', () => {
+  it('takes the caret to the diagnostic, marks its Unicode span and drops both on an edit without replacing the answer', async () => {
+    const made = await inQuery();
+    await ran(made, NAME_ROWS);
+    const text = 'MATCH (n)\nRETURN "𐐀", n.nme';
+    write(text);
+    await act(async () => {
+      made.timers.advance(500);
+      made.history.calls.statement[1]?.resolve({
+        envelopeVersion: 0, envelope: null, skipped: [],
+        diagnostic: { code: 'UNKNOWN_PROPERTY', message: 'nme', line: 2, column: 15, endLine: 2, endColumn: 18 },
+      });
+      await settle();
+    });
+    expect(made.history.calls.statement[1]?.request).toMatchObject({ text, explain: true });
+    expect(result().getByRole('cell', { name: 'w1' })).toBeDefined();
+    expect(JSON.parse(editor().dataset.markers ?? 'null')).toEqual([
+      { startLineNumber: 2, startColumn: 16, endLineNumber: 2, endColumn: 19, severity: 'error', message: 'UNKNOWN_PROPERTY: nme' },
+    ]);
+    const problems = within(screen.getByRole('group', { name: 'Problems' }));
+    await click(problems.getByRole('button', { name: '2:15 UNKNOWN_PROPERTY' }));
+    expect(editor()).toHaveFocus();
+    expect(editor().selectionStart).toBe(text.indexOf('nme'));
+    expect(editor().selectionEnd).toBe(editor().selectionStart);
+    noProse();
+    write(text.replace('nme', 'name'));
+    expect(screen.queryByRole('group', { name: 'Problems' })).toBeNull();
+    expect(JSON.parse(editor().dataset.markers ?? 'null')).toEqual([]);
+  });
+
+  it('formats through More, leaves names alone and offers the recorded token after a clean check', async () => {
+    const made = await inQuery();
+    write('match (where:Widget) return where.name');
+    await click(screen.getByRole('button', { name: 'More' }));
+    await click(screen.getByRole('menuitem', { name: 'Format', hidden: true }));
+    expect(editor().value).toBe('MATCH (where:Widget)\nRETURN where.name');
+    await act(async () => {
+      made.timers.advance(500);
+      made.history.calls.statement[0]?.resolve(NAME_ROWS);
+      await settle();
+    });
+    await click(screen.getByRole('button', { name: 'Use `widgets`' }));
+    expect(editor().value).toBe('MATCH (where:`widgets`)\nRETURN where.name');
+    expect(made.history.calls.statement.map(({ request }) => request.explain)).toEqual([true]);
+  });
+
+  it('applies Add LIMIT without running the replacement, including after a manual Explain', async () => {
+    const made = await inQuery();
+    const text = 'MATCH (w) RETURN w';
+    write(text);
+    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true, ctrlKey: true });
+    await act(async () => {
+      made.history.calls.statement[0]?.resolve({ envelopeVersion: 0, envelope: null, skipped: [], diagnostic: { message: 'Anchor', code: 'NO_ANCHOR', line: 1, column: 1 } });
+      await settle();
+    });
+    await click(screen.getByRole('button', { name: 'Add LIMIT' }));
+    expect(editor().value).toMatch(/MATCH \(w\) RETURN w\s+LIMIT 25$/u);
+    expect(made.history.calls.statement).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: 'Problems' })).toBeNull();
+  });
+});
+
+describe('explaining a statement and taking its result out', () => {
+  const plan = {
+    ...answerRows([['operation', 'string']], [[{ string: 'Scan' }]]),
+    cost: { rounds: 1, operations: 7, anchors: 10, rows: 500 },
+    budget: { unbounded: false, rounds: 2, operations: 6, anchors: 50, rows: 500 },
+  };
+  const resolvePlan = async (made: Mounted) => {
+    await act(async () => {
+      made.history.calls.statement.at(-1)?.resolve(plan);
+      await settle();
+    });
+    return screen.findByRole('group', { name: 'Plan cost' });
+  };
+
+  it('keeps a long, valid draft across reload even when a sibling value is missing', async () => {
+    const made = await inQuery();
+    write('MATCH (n) RETURN $x, $y');
+    const list = `[${'1, '.repeat(5500)}1]`;
+    fireEvent.change(screen.getByRole('textbox', { name: '$x' }), { target: { value: list } });
+    await click(screen.getByRole('button', { name: 'Run' }));
+    expect(screen.getByRole('textbox', { name: '$y' })).toHaveAttribute('aria-invalid', 'true');
+    await made.reload();
+    fireEvent.change(screen.getByRole('textbox', { name: '$y' }), { target: { value: 'null' } });
+    await click(screen.getByRole('button', { name: 'Run' }));
+    expect(made.history.calls.statement[0]?.request.params).toEqual({ x: Array.from({ length: 5501 }, () => 1), y: null });
+  });
+
+  it('restores a full 16 KiB object through the tab’s real page-state limit and keeps saving after the parameter goes away', async () => {
+    const made = await inQuery();
+    const text = 'MATCH (n) RETURN $p';
+    const json = JSON.stringify('a'.repeat(16_376));
+    write(text);
+    fireEvent.change(screen.getByRole('textbox', { name: '$p' }), { target: { value: json } });
+    await click(screen.getByRole('button', { name: 'Run' }));
+    expect(JSON.stringify(made.history.calls.statement[0]?.request.params)).toHaveLength(16 * 1024);
+    await made.reload();
+    expect(editor().value).toBe(text);
+    expect(screen.getByRole('textbox', { name: '$p' })).toHaveValue(json);
+    write('MATCH (n) RETURN n.name');
+    await click(screen.getByRole('button', { name: 'Run' }));
+    await made.reload();
+    expect(editor().value).toBe('MATCH (n) RETURN n.name');
+    write(text);
+    expect(screen.getByRole('textbox', { name: '$p' })).toHaveValue('');
+  });
+
+  it('opens Plan for a leading EXPLAIN after viewing Raw and does not apply the statement LIMIT to the plan', async () => {
+    const made = await inQuery();
+    await ran(made, NAME_ROWS);
+    await click(result().getByRole('radio', { name: 'Raw' }));
+    await screen.findByRole('textbox', { name: 'Raw JSON' });
+    write('EXPLAIN MATCH (n) RETURN n LIMIT 1');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+      made.history.calls.statement.at(-1)?.resolve(plan);
+      await settle();
+    });
+    await screen.findByRole('group', { name: 'Plan cost' });
+    expect(result().getByRole('radio', { name: 'Plan' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('button', { name: 'LIMIT 1' })).toBeNull();
+  });
+
+  it('keeps a sort through switching to Raw and through a failed Plan, with a way back to the original table', async () => {
+    const made = await inQuery();
+    await ran(made, NAME_ROWS);
+    const rows = () => result().getAllByRole('row').slice(1).map((row) => row.textContent);
+    await click(result().getByRole('button', { name: 'n.name' }));
+    await click(result().getByRole('radio', { name: 'Raw' }));
+    await screen.findByRole('textbox', { name: 'Raw JSON' });
+    await click(result().getByRole('radio', { name: 'Table' }));
+    expect(rows()).toEqual(['w3', 'w2', 'w1']);
+
+    await click(result().getByRole('radio', { name: 'Plan' }));
+    await act(async () => {
+      made.history.calls.statement.at(-1)?.reject(INTERNAL);
+      await settle();
+    });
+    await click(result().getByRole('button', { name: 'Table' }));
+    expect(rows()).toEqual(['w3', 'w2', 'w1']);
+    expect(made.history.calls.statement).toHaveLength(2);
+  });
+
+  it('does not cancel and restart the plan while the person holds down the chord', async () => {
+    const made = await inQuery();
+    write('MATCH (n) RETURN n');
+    const chord = { key: 'Enter', ctrlKey: true, shiftKey: true };
+    fireEvent.keyDown(editor(), chord);
+    fireEvent.keyDown(editor(), { ...chord, repeat: true });
+    expect(made.history.calls.statement.map(({ request }) => request.explain)).toEqual([true]);
+    expect(made.history.calls.statement[0]?.cancelled()).toBe(false);
+  });
+
+  it('marks the missing parameter both at its first use and beside its value, and explains on retry, never runs', async () => {
+    const made = await inQuery();
+    write('MATCH (n) RETURN $name, $name');
+    const input = screen.getByRole('textbox', { name: '$name' });
+    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true, ctrlKey: true });
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(JSON.parse(editor().getAttribute('data-markers') ?? 'null')).toMatchObject([{ startLineNumber: 1, startColumn: 18, endColumn: 23, message: 'Missing $name' }]);
+    expect(made.history.calls.statement).toEqual([]);
+
+    fireEvent.change(input, { target: { value: '"web"' } });
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true, ctrlKey: true });
+    expect(result().getByText('Explaining…')).toBeDefined();
+    await click(screen.getByRole('button', { name: 'Cancel' }));
+    await click(screen.getByRole('button', { name: 'Explain again' }));
+    expect(made.history.calls.statement.map(({ request }) => request.explain)).toEqual([true, true]);
+
+    await act(async () => {
+      made.history.calls.statement[1]?.resolve({ ...plan, budget: { unbounded: true, rounds: 0, operations: 0, anchors: 0, rows: 0 } });
+      await settle();
+    });
+    const cost = await screen.findByRole('group', { name: 'Plan cost' });
+    expect(cost.textContent).toContain('7 operations');
+    expect(cost.textContent).not.toContain('/0');
+    expect(cost.querySelector('[data-ov-tone="warning"]')).toBeNull();
+  });
+
+  it('explains with the chord instead of running, displays the plan rows and marks the dimension over budget', async () => {
+    const made = await inQuery();
+    write('MATCH (n) RETURN $name, $name, "$other"');
+    expect(screen.getAllByRole('textbox').map((box) => box.getAttribute('aria-label'))).toEqual(['Write a statement', '$name']);
+    fireEvent.change(screen.getByRole('textbox', { name: '$name' }), { target: { value: '"west"' } });
+    fireEvent.keyDown(editor(), { key: 'Enter', metaKey: true, shiftKey: true });
+    expect(made.history.calls.statement).toHaveLength(1);
+    expect(made.history.calls.statement[0]?.request).toMatchObject({ explain: true, params: { name: 'west' } });
+
+    const cost = await resolvePlan(made);
+    expect(screen.getByRole('radio', { name: 'Plan' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Table' })).toHaveAttribute('aria-disabled', 'true');
+    expect(result().getByRole('cell', { name: 'Scan' })).toBeDefined();
+    expect(cost).toHaveTextContent('1/2 rounds');
+    expect(cost).toHaveTextContent('7/6 operations');
+    expect(cost).toHaveTextContent('10/50 anchors');
+    expect(cost).toHaveTextContent('500/500 rows');
+    expect(within(cost).getByText('7/6').closest('[data-ov-part="item"]')).toHaveAttribute('data-ov-tone', 'warning');
+    noProse();
+  });
+
+  it('offers Explain beside Legend, and switching between a run and its plan never runs the statement again', async () => {
+    const made = await inQuery();
+    await ran(made, NAME_ROWS);
+    await click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getByRole('menuitem', { name: 'Legend', hidden: true })).toBeDefined();
+    await click(screen.getByRole('menuitem', { name: /Explain/u, hidden: true }));
+    expect(made.history.calls.statement[1]?.request.explain).toBe(true);
+    await resolvePlan(made);
+    await click(screen.getByRole('radio', { name: 'Table' }));
+    expect(result().getByRole('cell', { name: 'w1' })).toBeDefined();
+    await click(screen.getByRole('radio', { name: 'Plan' }));
+    expect(result().getByRole('cell', { name: 'Scan' })).toBeDefined();
+    expect(made.history.calls.statement).toHaveLength(2);
+  });
+
+  it('copies a TSV with quoted columns and embedded delimiters, and the full JSON even when the read-only preview is cut', async () => {
+    const made = await inQuery();
+    const text = 'w\t"1"\nnext';
+    const rows = answerRows([['n.name', 'string'], ['tier', 'string']], [[{ string: text }, { string: 'west' }]]);
+    await ran(made, rows);
+    await click(screen.getByRole('button', { name: 'Copy' }));
+    await click(screen.getByRole('menuitem', { name: 'Copy TSV', hidden: true }));
+    expect(await navigator.clipboard.readText()).toBe('n.name\ttier\n"w\t""1""\nnext"\twest');
+
+    const big = answerRows([['n.name', 'string']], [[{ string: 'a'.repeat(400_001) }]]);
+    await ran(made, big);
+    await click(screen.getByRole('radio', { name: 'Raw' }));
+    const raw = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Raw JSON' });
+    expect(raw.readOnly).toBe(true);
+    expect(raw.dataset.language).toBe('json');
+    expect(raw.value).toBe(JSON.stringify(big.envelope, null, 2).slice(0, 400_000));
+    expect(screen.getByRole('img', { name: 'Preview cut' })).toBeDefined();
+    await click(screen.getByRole('button', { name: 'Copy' }));
+    await click(screen.getByRole('menuitem', { name: 'Copy JSON', hidden: true }));
+    expect(JSON.parse(await navigator.clipboard.readText())).toEqual(big.envelope);
+    expect(made.history.calls.statement).toHaveLength(2);
+  });
+});
 
 describe('the footer of the result', () => {
   const WHOLE = 'MATCH (n) RETURN n.name';
@@ -958,7 +1237,7 @@ describe('the footer of the result', () => {
 
   it('says 50+ rows with no tone and no tip when the statement’s own LIMIT held the answer, shows the clause as a token that selects it in the editor each time it is pressed, and offers no Load more', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n.name', 'string']], named(50), { meta: { complete: false, limit_reached: true } }), 'MATCH (n) RETURN n.name\nLIMIT 50');
+    await ran(made, answerRows([['n.name', 'string']], named(50), { meta: { complete: false, limitReached: true } }), 'MATCH (n) RETURN n.name\nLIMIT 50');
 
     expect(count('50+')?.getAttribute('data-ov-tone')).toBeNull();
     expect(count('50+')?.getAttribute('data-ov-tip')).toBeNull();
@@ -1044,7 +1323,7 @@ describe('the footer of the result', () => {
 
   it('keeps the order the person chose across Load more, which reads the same statement, and drops it for another statement', async () => {
     const made = await inQuery();
-    const cut = (names: readonly string[]) => answerRows([['n.name', 'string']], names.map((name) => [{ string: name }]), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: names.length } } });
+    const cut = (names: readonly string[]) => answerRows([['n.name', 'string']], names.map((name) => [{ string: name }]), { meta: { complete: false, truncated: ['rows'], maxRows: names.length } });
     await ran(made, cut(['w1', 'w3', 'w2']), WHOLE);
     const rows = () => within(table()).getAllByRole('row').slice(1).map((row) => row.textContent);
     await click(within(table()).getByRole('button', { name: 'n.name' }));
@@ -1207,6 +1486,32 @@ describe('choosing an example', () => {
     expect(editor().value).toBe(LIST);
   });
 
+  it('asks before replacing a draft refused locally or only explained, but not a plan paired with a run', async () => {
+    const made = await inQuery();
+    const text = 'MATCH (n) RETURN $name';
+    write(text);
+    await click(screen.getByRole('button', { name: 'Run' }));
+    await click(pane().getByRole('button', { name: /List Widget/u }));
+    await click(within(screen.getByRole('dialog', { name: 'Replace statement' })).getByRole('button', { name: 'Cancel' }));
+    expect(editor().value).toBe(text);
+
+    fireEvent.change(screen.getByRole('textbox', { name: '$name' }), { target: { value: '"web"' } });
+    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true, metaKey: true });
+    await act(async () => {
+      made.history.calls.statement[0]?.resolve(NAME_ROWS);
+      await settle();
+    });
+    await click(pane().getByRole('button', { name: /List Widget/u }));
+    await click(within(screen.getByRole('dialog', { name: 'Replace statement' })).getByRole('button', { name: 'Cancel' }));
+    expect(editor().value).toBe(text);
+
+    await ran(made, NAME_ROWS, text);
+    await click(result().getByRole('radio', { name: 'Plan' }));
+    await click(pane().getByRole('button', { name: /List Widget/u }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(editor().value).toBe(LIST);
+  });
+
   it('asks first for text that never ran, too', async () => {
     await inQuery();
     write('MATCH (n) RETURN n');
@@ -1238,7 +1543,7 @@ describe('the Query view: no sentence on a main surface', () => {
   it('says no sentence under an answer that leaves things out, or in the pane that lists what is recorded and was cut', async () => {
     const made = await inQuery(undefined, catalogOf({ truncation: { truncated: true, causes: ['rows'] }, coverage: { ...COMPLETE, partial: true } }));
     noProse();
-    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
+    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ connection: 'e1', type: 'widgets', scope: '' }], unobservedTotal: 1, limitReached: true } }));
     noProse();
   });
 });

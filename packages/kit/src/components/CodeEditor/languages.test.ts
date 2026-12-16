@@ -9,6 +9,8 @@ const vendor = vi.hoisted(() => ({
   setLanguageConfiguration: vi.fn(),
   setTokensProvider: vi.fn(),
   registerCompletionItemProvider: vi.fn(),
+  registerHoverProvider: vi.fn<(language: string, provider: { provideHover: Ask }) => void>(),
+  registerSignatureHelpProvider: vi.fn<(language: string, provider: { signatureHelpTriggerCharacters: readonly string[]; provideSignatureHelp: Ask }) => void>(),
   addSyntax: vi.fn(),
   drawGlyphOf: vi.fn(),
 }));
@@ -19,6 +21,8 @@ vi.mock('monaco-editor/esm/vs/editor/editor.api.js', () => ({
     setLanguageConfiguration: vendor.setLanguageConfiguration,
     setTokensProvider: vendor.setTokensProvider,
     registerCompletionItemProvider: vendor.registerCompletionItemProvider,
+    registerHoverProvider: vendor.registerHoverProvider,
+    registerSignatureHelpProvider: vendor.registerSignatureHelpProvider,
     CompletionItemKind: { Keyword: 17, Function: 1, Method: 0, Class: 5, TypeParameter: 24, Property: 9, Field: 3, Variable: 4, Constant: 14, Snippet: 27 },
     CompletionItemInsertTextRule: { InsertAsSnippet: 4 },
     CompletionTriggerKind: { Invoke: 0, TriggerCharacter: 1 },
@@ -85,6 +89,7 @@ function modelOf(text: string, uri = 'inmemory://ov-editor/1.words'): FakeModel 
 }
 
 const at = (offset: number, text: string) => modelOf(text).getPositionAt(offset);
+type Ask = (model: FakeModel, position: ReturnType<typeof at>) => unknown;
 const item = (more: Partial<EditorCompletionItem> = {}): EditorCompletionItem => ({ label: 'Widgets', kind: 'class', insert: '`widgets`', start: 0, end: 0, ...more });
 
 /** The module as it is before anything is registered: what it registers is the window's, for as long as the module lives, so each test asks for a module of its own. A static import cannot do that. */
@@ -214,6 +219,59 @@ describe('the tokens the engine is given', () => {
     const tokens = await tokenizer({ ...WORDS, tokenizer: { start: 'plain', tokenize: () => ({ tokens: [], end: 'plain' }) } });
 
     expect(tokens.getInitialState().equals(tokens.tokenize('x', tokens.getInitialState()).endState)).toBe(true);
+  });
+});
+
+describe('help in two editors with the same language', () => {
+  it('uses the model under the pointer or caret, and drops each editor’s answers on detach', async () => {
+    const { languageOf, attachSurface } = await fresh();
+    languageOf({ ...WORDS, signatureTriggers: ['(', ','] });
+    languageOf(WORDS);
+    expect(vendor.registerHoverProvider).toHaveBeenCalledTimes(1);
+    expect(vendor.registerSignatureHelpProvider).toHaveBeenCalledTimes(1);
+
+    const hover = vendor.registerHoverProvider.mock.calls[0]?.[1].provideHover;
+    const signature = vendor.registerSignatureHelpProvider.mock.calls[0]?.[1];
+    if (hover === undefined || signature === undefined) {
+      throw new Error('No help providers');
+    }
+
+    expect(signature.signatureHelpTriggerCharacters).toEqual(['(', ',']);
+
+    const text = 'here\npair(x,';
+    const first = modelOf(text);
+    const other = modelOf(text, 'inmemory://ov-editor/2.words');
+    const caret = at(text.length, text);
+    const pointer = at(7, text);
+    const bare = { completion: () => undefined, glyph: () => undefined };
+    const dropFirst = attachSurface(first as never, {
+      ...bare,
+      hover: ({ offset }) => ({ start: offset - 2, end: offset + 2, lines: ['pair', 'x\n![y](a)'] }),
+    });
+    const dropOther = attachSurface(other as never, {
+      ...bare,
+      signature: (request) => request.offset === text.length ? { label: 'pair(one, two)', parameters: ['one', 'two'], activeParameter: 1, detail: 'One pair' } : undefined,
+    });
+    expect(hover(first, pointer)).toEqual({
+      range: { startLineNumber: 2, startColumn: 1, endLineNumber: 2, endColumn: 5 },
+      contents: [{ value: '    pair\n    x ![y](a)' }],
+    });
+    expect(hover(other, pointer)).toBeUndefined();
+    expect(signature.provideSignatureHelp(first, caret)).toBeUndefined();
+    // Another workspace can reuse the same URI without owning this model.
+    expect(hover(modelOf(text), pointer)).toBeUndefined();
+    // An editor in the same workspace can lease this model and close first.
+    const closeLaterEditor = attachSurface(first as never, { ...bare, hover: () => ({ start: 0, end: 4, lines: ['later'] }) });
+    expect(hover(first, pointer)).toMatchObject({ contents: [{ value: '    later' }] });
+    closeLaterEditor();
+    expect(hover(first, pointer)).toMatchObject({ contents: [{ value: '    pair\n    x ![y](a)' }] });
+    dropFirst();
+    expect(hover(first, pointer)).toBeUndefined();
+    expect(signature.provideSignatureHelp(other, caret)).toMatchObject({
+      value: { activeParameter: 1, activeSignature: 0, signatures: [{ label: 'pair(one, two)', documentation: 'One pair', parameters: [{ label: 'one' }, { label: 'two' }] }] },
+    });
+    dropOther();
+    expect(signature.provideSignatureHelp(other, caret)).toBeUndefined();
   });
 });
 

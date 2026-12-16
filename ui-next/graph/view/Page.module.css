@@ -470,6 +470,46 @@
     border-radius: var(--ov-radius-control);
   }
 
+  .problems {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0 var(--ov-spacing-12) var(--ov-spacing-8);
+    overflow: auto;
+  }
+
+  .problems > * {
+    flex: none;
+  }
+
+  /* Values stay below the editor, with their own scroll when a statement names many. */
+  .parameters {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8) var(--ov-spacing-16);
+    max-block-size: 96px;
+    margin: 0 var(--ov-spacing-12) var(--ov-spacing-8);
+    overflow: auto;
+  }
+
+  .parameter {
+    display: flex;
+    flex: 0 1 280px;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .parameter > :first-child {
+    flex: none;
+    max-inline-size: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .results {
     display: flex;
     flex: 1 1 auto;
@@ -481,6 +521,11 @@
   .results > * {
     flex: 1 1 auto;
     min-block-size: 0;
+  }
+
+  .results > .answerMarks {
+    flex: none;
+    padding-block-end: var(--ov-spacing-8);
   }
 
   /* The answer of an earlier statement, while the text in the editor is another: dimmed to the opacity the kit gives what is not current (a dimmed edge of the graph is .35, a disabled band of the time axis about .45), so that the rows read as past in every theme, and marked in the toolbar. */

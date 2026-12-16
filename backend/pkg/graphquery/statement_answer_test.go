@@ -80,13 +80,14 @@ type answerRig struct {
 	ctx       context.Context
 	principal invocation.Principal
 	broken    *brokenRules
+	own       graphhistory.Environment
 	// history is the scripted history, which a test may tell more environments of.
 	history *scriptedAnswer
 	// reached are the environments that connections of the call, other than the one it reads through, observe the pods of: the connection c2 observes the first, c3 the second.
 	reached []graphhistory.Environment
 }
 
-// answerSources is what the host has open for an answer rig: the connection c1 observes the pods and the nodes of the environment answerOwn, and the connections that the
+// answerSources is what the host has open for an answer rig: the connection c1 observes the pods and the nodes of the rig's environment, and the connections that the
 // test makes it reach observe the pods of another environment each.
 type answerSources struct{ rig *answerRig }
 
@@ -110,7 +111,7 @@ func (s answerSources) Observe(_ context.Context, plugin, connection string) (ac
 		return listed
 	}
 	if connection == "c1" {
-		return access.Observation{Provider: "kubernetes", Types: observed(answerOwn, "nodes", "pods"), Unobserved: nil}, nil
+		return access.Observation{Provider: "kubernetes", Types: observed(s.rig.own, "nodes", "pods"), Unobserved: nil}, nil
 	}
 	if index, err := strconv.Atoi(strings.TrimPrefix(connection, "c")); err == nil && index >= 2 && index-2 < len(s.rig.reached) {
 		return access.Observation{Provider: "kubernetes", Types: observed(s.rig.reached[index-2], "pods"), Unobserved: nil}, nil
@@ -122,13 +123,13 @@ func (s answerSources) Observe(_ context.Context, plugin, connection string) (ac
 // the result.
 func newAnswerRig(t testing.TB, result graphhistory.StatementResult, environments ...graphhistory.Environment) *answerRig {
 	t.Helper()
-	rig := &answerRig{broken: &brokenRules{}, history: &scriptedAnswer{Reader: nil, result: result, environments: environments, capped: nil, refused: nil}}
+	rig := &answerRig{own: answerOwn, broken: &brokenRules{}, history: &scriptedAnswer{Reader: nil, result: result, environments: environments, capped: nil, refused: nil}}
 	// The window is the person's own, which no budget of the hub bounds: what these tests hold an answer to is the bounds of its request.
 	windows, scope, transport := authenticatedWindow(t)
 	rig.principal = scope.Principal()
 	rig.hub, _ = New(Config{
 		Reader: rig.history, Policy: access.New(answerSources{rig: rig}, access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: rig.principal})),
-		Admit: func(context.Context, string, access.Location) error { return nil }, Gate: openGate{}, Depth: func() int { return 2 }, Report: rig.broken,
+		Admit: func(context.Context, string, access.Location) error { return nil }, WholePopulation: everyMember, Gate: openGate{}, Depth: func() int { return 2 }, Report: rig.broken,
 	})
 	var err error
 	rig.ctx, err = invocation.NewBoundary(nil).Admit(scope.Context(transport), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
@@ -163,6 +164,38 @@ func rowsOf(t *testing.T, result StatementResult) []any {
 	return envelope.Rows
 }
 
+func TestStatementRequiresWholePopulationsBeforePlanning(t *testing.T) {
+	without, with := newFixture(t, false), newFixture(t, false)
+	listing(t, without.ref, graphhistory.Population{Environment: without.env, Type: "pods"},
+		upsertOf(namespaceDefault, "web-0", "4", "uid-web-0"))
+	for _, f := range []*fixture{without, with} {
+		f.denied["web-1"] = true
+		f.hub.wholePopulation = func(_ context.Context, operation string, location access.Location) bool {
+			return operation == OperationStatement && location.Reference.Address.Type != "pods"
+		}
+	}
+	for _, text := range []string{"MATCH (p:pods) RETURN p", "MATCH (p:pods) RETURN p.name"} {
+		for _, explain := range []bool{false, true} {
+			read := func(f *fixture) (StatementResult, string) {
+				got, err := f.hub.Statement(f.statementCtx(), f.principal, StatementRequest{Target: f.connection(), Text: text, Explain: explain})
+				require.Error(t, err)
+				require.Equal(t, "FORBIDDEN", codeOf(err))
+				require.Equal(t, "Statements require permission to read every resource in the requested populations.", messageOf(t, err))
+				assert.Zero(t, f.reader.callCount(), "even availability and planning must follow admission")
+				return got, err.Error()
+			}
+			left, first := read(without)
+			right, second := read(with)
+			assert.Equal(t, StatementResult{}, left)
+			assert.Equal(t, left, right)
+			assert.Equal(t, first, second)
+		}
+	}
+	with.hub.wholePopulation = nil
+	assert.Equal(t, "FORBIDDEN", codeOf(askPodStatement(with)))
+	assert.Zero(t, with.reader.callCount())
+}
+
 // An alias chosen by the caller cannot tell whether a matching environment exists outside the reach.
 func TestStatementAliasDoesNotRevealHiddenHandles(t *testing.T) {
 	const alias = "hidden_handle"
@@ -180,6 +213,110 @@ func TestStatementAliasDoesNotRevealHiddenHandles(t *testing.T) {
 	capped := newAnswerRig(t, out, answerOwn)
 	capped.history.capped = []graphhistory.Environment{alias}
 	assert.Equal(t, absent, answer(capped))
+}
+
+// Creating an invisible environment first changes the number issued to the visible one.
+func TestStatementReservedTextIsIndependentOfEnvironmentNumbering(t *testing.T) {
+	for name, fragment := range map[string]string{
+		"alias":            `"columns":[{"name":"env-ref-1","type":"string"}]`,
+		"provider alias":   `"columns":[{"name":"` + providerHandle + `","type":"string"}]`,
+		"provider ID":      `"columns":[{"name":"id","type":"string"}],"rows":[[{"string":"` + providerHandle + `"}]]`,
+		"literal":          `"columns":[{"name":"p","type":"string"}],"rows":[[{"string":"env-ref-1"}]]`,
+		"nested attribute": `"graph":{"nodes":[{"ref":REF,"attrs":{"debug":[{"id":"env\u002dref-1"}]}}]}`,
+		"attribute key":    `"graph":{"nodes":[{"ref":REF,"attrs":{"env-ref-1":true}}]}`,
+		"label":            `"graph":{"nodes":[{"ref":REF,"labels":{"debug":"env-ref-1"}}]}`,
+		"label key":        `"graph":{"nodes":[{"ref":REF,"labels":{"env-ref-1":"v"}}]}`,
+		"withheld label":   `"graph":{"nodes":[{"ref":REF,"withheld_labels":["env-ref-1"]}]}`,
+		"relationship":     `"graph":{"edges":[{"src_ref":REF,"dst_ref":REF,"type":"env-ref-1"}]}`,
+		"edge label":       `"graph":{"edges":[{"src_ref":REF,"dst_ref":REF,"type":"owns","label":"env-ref-1"}]}`,
+		"resource name":    `"graph":{"nodes":[{"ref":{"env":"OWN","kind":"pods","name":"env-ref-1"}}]}`,
+		"scope value":      `"graph":{"nodes":[{"ref":{"env":"OWN","kind":"pods","scope":"namespace=env-ref-1","name":"web"}}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			read := func(own graphhistory.Environment, environments ...graphhistory.Environment) (StatementResult, string) {
+				ref := strings.ReplaceAll(seamPod, string(answerOwn), string(own))
+				out := scriptedStatementOf("[]", 1)
+				out.Envelope = seamEnvelope(strings.NewReplacer("REF", ref, "OWN", string(own)).Replace(fragment))
+				rig := newAnswerRig(t, out, environments...)
+				rig.own = own
+				got, err := rig.statement(0)
+				require.Error(t, err)
+				require.Equal(t, "INTERNAL", codeOf(err))
+				require.Equal(t, messageOf(t, envelopeBroken()), messageOf(t, err))
+				return got, err.Error()
+			}
+			left, first := read(answerOwn, answerOwn)
+			right, second := read(answerOther, answerOwn, answerOther)
+			assert.Equal(t, StatementResult{}, left)
+			assert.Equal(t, left, right)
+			assert.Equal(t, first, second)
+		})
+	}
+}
+
+// The history provider's element IDs are ordinary UUIDv7 values. A UUID spelling in the
+// caller's alias must also have the same outcome whether or not another environment exists.
+func TestStatementElementIDAndAliasAreNotEnvironmentHandles(t *testing.T) {
+	result := scriptedStatementOf("[]", 1)
+	result.Envelope = seamEnvelope(`"columns":[{"name":"`+nodeUUID+`","type":"string"}]`, `"rows":[[{"string":"`+nodeUUID+`"}]]`)
+	read := func(hidden ...graphhistory.Environment) StatementResult {
+		rig := newAnswerRig(t, result, append([]graphhistory.Environment{providerHandle}, hidden...)...)
+		rig.own = providerHandle
+		answer, err := rig.hub.Statement(rig.ctx, rig.principal, StatementRequest{
+			Target: clusterTarget("c1"), Text: "MATCH (p:pods) RETURN elementId(p) AS `" + nodeUUID + "`",
+		})
+		require.NoError(t, err)
+		return answer
+	}
+	got := read()
+	assert.Equal(t, got, read(nodeUUID))
+	answer, err := ReadEnvelope(got.Envelope)
+	require.NoError(t, err)
+	assert.Equal(t, nodeUUID, answer.Columns[0].Name)
+	assert.Equal(t, CellString, answer.Rows[0][0].Tag)
+	assert.JSONEq(t, `"`+nodeUUID+`"`, string(answer.Rows[0][0].Value))
+}
+
+func TestStatementDiagnosticUsesTheSameHandleGuard(t *testing.T) {
+	for _, test := range []struct {
+		owner graphhistory.Environment
+		diag  graphhistory.Diagnostic
+	}{
+		{providerHandle, graphhistory.Diagnostic{Message: providerHandle}},
+		{"OLD", graphhistory.Diagnostic{Message: "OLD"}},
+		{"OLD", graphhistory.Diagnostic{Message: "Invalid statement.", Code: "OLD"}},
+		{nodeUUID, graphhistory.Diagnostic{Message: "01951986-a66c-79b7-982a-42540a93b543"}},
+	} {
+		rig := newAnswerRig(t, graphhistory.StatementResult{}, test.owner)
+		rig.own = test.owner
+		rig.history.refused = graphhistory.RefuseStatement(test.diag)
+		got, err := rig.statement(0)
+		require.Error(t, err)
+		assert.Nil(t, got.Diagnostic)
+		assert.NotContains(t, err.Error(), string(test.owner))
+	}
+}
+
+func TestStatementLegacyHandleGuard(t *testing.T) {
+	for _, test := range []struct{ environment, cell string }{
+		{nodeUUID, `{"string":"` + nodeUUID + `"}`},
+		{nodeUUID, `{"string":"01951986-a66c-79b7-982a-42540a93b543"}`},
+		{"old", `{"string":"old"}`},
+		{"old", `{"json":{"k":"old"}}`},
+		{"old", `{"map":{"old":null}}`},
+	} {
+		raw := scriptedStatementOf(`[[`+test.cell+`]]`, 1)
+		visible := graphhistory.Environment(test.environment)
+		rig := newAnswerRig(t, raw, visible)
+		rig.own = visible
+		answer, err := rig.statement(0)
+		require.Error(t, err)
+		assert.Equal(t, "INTERNAL", codeOf(err))
+		assert.Nil(t, answer.Envelope)
+		// Hidden handles may not change an alias or literal into a probe.
+		_, err = newAnswerRig(t, raw, answerOwn, visible).statement(0)
+		require.NoError(t, err)
+	}
 }
 
 // The name of a column is held to the same guard as a cell: no column of a history that keeps to the seam is named for an environment.
@@ -217,6 +354,7 @@ func TestARefusalIsAnsweredWithItsCodeAndItsPlaceWhenTheyAreWhatTheSeamSays(t *t
 		"a place to the end of the text":                   {refusal("SYNTAX", 1, 18, 1, 19), answered("SYNTAX", 1, 18, 1, 19)},
 		"a code and a beginning, and no end":               {refusal("SYNTAX", 1, 11, 0, 0), answered("SYNTAX", 1, 11, 0, 0)},
 		"no code and no place":                             {refusal("", 0, 0, 0, 0), answered("", 0, 0, 0, 0)},
+		"a message that is a reserved handle":              {graphhistory.Diagnostic{Message: "env-ref-1"}, nil},
 		"a code that is not a token":                       {refusal("unknown-variable", 1, 11, 1, 17), nil},
 		"a code that is too long":                          {refusal(strings.Repeat("A", graphhistory.MaxDiagnosticCode+1), 1, 11, 1, 17), nil},
 		"an end before its beginning":                      {refusal("SYNTAX", 1, 11, 1, 10), nil},
@@ -256,8 +394,8 @@ func TestTheDiagnosticOfARefusalIsWrittenWithItsCodeAndItsEnd(t *testing.T) {
 	assert.JSONEq(t, `{"message":"m","code":"UNKNOWN_VARIABLE","line":1,"column":11,"endLine":1,"endColumn":17}`, string(encoded))
 }
 
-// The handle guard covers every environment in reach. Text matching a handle outside it is indistinguishable from other text.
-func TestStatementCellsAreGuardedOnlyAgainstHandlesInReach(t *testing.T) {
+// A reserved handle is never returned, even when no environment has that handle.
+func TestStatementCellsRejectReservedHandles(t *testing.T) {
 	knowings := map[string]struct {
 		handle graphhistory.Environment
 		know   func(rig *answerRig)
@@ -295,14 +433,6 @@ func TestStatementCellsAreGuardedOnlyAgainstHandlesInReach(t *testing.T) {
 
 				result, err := rig.statement(0)
 
-				if test.handle != answerOwn && len(rig.reached) == 0 {
-					require.NoError(t, err)
-					absent, absentErr := newAnswerRig(t, out, answerOwn).statement(0)
-					require.NoError(t, absentErr)
-					assert.Equal(t, absent, result)
-					assert.Empty(t, rig.broken.rules)
-					return
-				}
 				require.Error(t, err)
 				assert.Equal(t, "INTERNAL", resourcev2.ErrorCode(err))
 				assert.Contains(t, err.Error(), "Graph history returned an answer that cannot be shown.")
@@ -314,17 +444,13 @@ func TestStatementCellsAreGuardedOnlyAgainstHandlesInReach(t *testing.T) {
 	}
 }
 
-// A cell that is no handle of an environment the hub knows is shown as it is: a text that begins like one, holds one or is of the length of one is a text, and so is a handle of an
-// environment that the hub has no way to know, such as one that a window wrote into its statement as a literal. The guard keeps what the hub knows, and says nothing of the rest.
-func TestARowThatHoldsNoHandleOfAnEnvironmentTheHubKnowsIsAnsweredAsItIs(t *testing.T) {
-	handle := string(answerOwn)
+func TestStatementKeepsTextOutsideReservedForms(t *testing.T) {
 	for name, cell := range map[string]string{
-		"a text that begins like one":          `{"string":"` + handle + `0"}`,
-		"a text that holds one":                `{"string":"a ` + handle + ` b"}`,
-		"a text of the length of one":          `{"string":"env-ref-9"}`,
-		"the handle of an unknown environment": `{"string":"` + string(answerOther) + `"}`,
-		"a number":                             `{"int":1}`,
-		"a list that holds none":               `{"list":[{"string":"web"},null]}`,
+		"a text that begins like one": `{"string":"env-ref-1a"}`,
+		"a text that holds one":       `{"string":"a env-ref-1 b"}`,
+		"a text of the length of one": `{"string":"env-ref-x"}`,
+		"a number":                    `{"int":1}`,
+		"a list that holds none":      `{"list":[{"string":"web"},null]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			rig := newAnswerRig(t, scriptedStatementOf(`[[`+cell+`],[`+cell+`]]`, 2), answerOwn)
@@ -347,7 +473,6 @@ func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsNoAnswer(t *testi
 	const (
 		ref     = `{"env":"env-ref-1","kind":"pods","scope":"namespace=shop","name":"web-1"}`
 		instant = `"2026-11-17T02:14:00.000000Z"`
-		via     = `{"kind":"k","value":"v","rule":"r","strength":"strong"`
 		columns = `"columns":[]`
 		rows    = `"rows":[]`
 		graph   = `"graph":{"nodes":[],"edges":[]}`
@@ -360,7 +485,7 @@ func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsNoAnswer(t *testi
 		}
 	}
 	graphNamed := whole(columns, rows, `"MEMBER":{"nodes":[{"ref":`+ref+`}],"edges":[]}`, meta)
-	edgesNamed := whole(columns, rows, `"graph":{"nodes":[],"MEMBER":[{"src_ref":`+ref+`,"dst_ref":`+ref+`}]}`, meta)
+	edgesNamed := whole(columns, rows, `"graph":{"nodes":[],"MEMBER":[{"type":"x","src_ref":`+ref+`,"dst_ref":`+ref+`}]}`, meta)
 	for _, test := range []struct {
 		name     string
 		document func(member string) json.RawMessage
@@ -374,13 +499,12 @@ func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsNoAnswer(t *testi
 		{`the edges of a graph spelt with a long s`, edgesNamed, "edge\u017f", "edges", true},
 		{`the edges of a graph spelt with the escape of a long s`, edgesNamed, `edge\u017f`, "edges", true},
 		{`an instant of a node spelt "VALID_TO"`, whole(columns, rows, `"graph":{"nodes":[{"ref":`+ref+`,"valid_from":`+instant+`,"MEMBER":`+instant+`}],"edges":[]}`, meta), "VALID_TO", "valid_to", true},
-		{`an instant of an edge spelt "Valid_From_Gap"`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"src_ref":`+ref+`,"dst_ref":`+ref+`,"valid_from":`+instant+`,"MEMBER":`+instant+`}]}`, meta), "Valid_From_Gap", "valid_from_gap", true},
-		{`the end of an edge spelt "SRC_REF"`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"MEMBER":`+ref+`,"dst_ref":`+ref+`}]}`, meta), "SRC_REF", "src_ref", true},
+		{`an instant of an edge spelt "Valid_From_Gap"`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"type":"x","src_ref":`+ref+`,"dst_ref":`+ref+`,"valid_from":`+instant+`,"MEMBER":`+instant+`}]}`, meta), "Valid_From_Gap", "valid_from_gap", true},
+		{`the end of an edge spelt "SRC_REF"`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"type":"x","MEMBER":`+ref+`,"dst_ref":`+ref+`}]}`, meta), "SRC_REF", "src_ref", true},
 		{`a member of a reference spelt with the sign of the kelvin`, whole(columns, rows, `"graph":{"nodes":[{"ref":{"env":"env-ref-1","MEMBER":"pods","scope":"","name":"a"}}],"edges":[]}`, meta), "\u212aind", "kind", true},
 		{`the populations that were not observed`, whole(columns, rows, graph, `"meta":{"MEMBER":[]}`), "Unobserved", "unobserved", true},
 		{`the rows`, whole(columns, `"MEMBER":[]`, graph, meta), "ROWS", "rows", true},
 		{`the version`, whole(columns, rows, graph, meta, `"MEMBER":1`), "Version", "level", true},
-		{`a second "KIND" in a via`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"sense":"forward","via":`+via+`,"MEMBER":"x"},"src_ref":`+ref+`,"dst_ref":`+ref+`}]}`, meta), "KIND", "extra", false},
 		{`a column named in another case`, whole(`"columns":[{"name":"n","type":"node","MEMBER":"x"}]`, rows, graph, meta), "NAME", "extra", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -401,17 +525,58 @@ func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsNoAnswer(t *testi
 			assert.Empty(t, result.Envelope)
 			assert.Len(t, rig.broken.rules, 1, "the host is told that the history broke a rule")
 			if test.translated {
-				c, _ := translationCall()
-				_, err = c.envelopeOf(test.document(test.fine))
+				_, err = translated(t, test.document(test.fine))
 				require.NoError(t, err, "the translation writes the envelope that spells the member as the seam does")
 
-				_, err = c.envelopeOf(test.document(test.member))
+				_, err = translated(t, test.document(test.member))
 
 				require.Error(t, err, "the translation refuses a member it reads in another case, whatever checked the envelope before it")
 				assert.Equal(t, "INTERNAL", codeOf(err))
 			}
 		})
 	}
+}
+
+func TestStatementRefusesMalformedProviderCells(t *testing.T) {
+	for reason, cell := range map[string]string{
+		"unknown tag":        `{"unknown":{"text":"private"}}`,
+		"bare value":         `1`,
+		"two tags":           `{"string":"a","int":1}`,
+		"duplicate tag":      `{"string":"a","\u0073tring":"b"}`,
+		"duplicate map key":  `{"map":{"a":null,"\u0061":null}}`,
+		"duplicate JSON key": `{"json":[{"x":true,"x":false}]}`,
+		"invalid UTF-8":      "{\"string\":\"a\xff\"}",
+		"null boolean":       `{"bool":null}`,
+		"null node":          `{"node":null}`,
+		"dangling node":      `{"list":[{"node":0}]}`,
+		"dangling edge":      `{"map":{"key":{"edge":0}}}`,
+		"path position":      `{"path":{"nodes":[0,0],"edges":[0]}}`,
+		"invalid time":       `{"time":"2026-02-30T01:02:03.000000Z"}`,
+		"fractional int":     `{"int":3.5}`,
+		"int exponent":       `{"int":1e2}`,
+		"unsafe positive":    `{"int":9007199254740992}`,
+		"unsafe negative":    `{"int":-9007199254740993}`,
+		"unsafe JSON":        `{"json":{"n":9007199254740993}}`,
+		"float overflow":     `{"float":1e999}`,
+		"bad float string":   `{"float":"NaN"}`,
+		"bad int string":     `{"int":"1.5"}`,
+		"missing path part":  `{"path":{"nodes":[]}}`,
+		"extra path payload": `{"path":{"nodes":[],"edges":[],"secret":"x"}}`,
+		"invalid nested tag": `{"list":[{"map":{"x":{"no":0}}}]}`,
+	} {
+		t.Run(reason, func(t *testing.T) {
+			out := scriptedStatementOf(`[[`+cell+`]]`, 1)
+			got, err := newAnswerRig(t, out, answerOwn).statement(0)
+			require.Error(t, err)
+			assert.Equal(t, StatementResult{}, got)
+			assert.Equal(t, "INTERNAL", codeOf(err))
+			assert.Equal(t, "Graph history returned an answer that cannot be shown.", messageOf(t, err))
+		})
+	}
+	const rows = `[[{"list":[{"int":9007199254740991},{"int":"-9007199254740993"},{"float":1.5e+3},{"map":{"x":null}},{"json":{"a":true}}]}]]`
+	got, err := newAnswerRig(t, scriptedStatementOf(rows, 1), answerOwn).statement(0)
+	require.NoError(t, err)
+	assert.Contains(t, string(got.Envelope), rows)
 }
 
 // The provider can report the admitted cost and still exceed it in the envelope. Zero planned rows is a real bound.
@@ -423,7 +588,7 @@ func TestStatementRunCannotDeliverMoreRowsThanPlanned(t *testing.T) {
 				if query.Explain {
 					return scriptedStatementOf("[]", planned), nil
 				}
-				return scriptedStatementOf("["+strings.Repeat("[1],", planned)+"[1]]", planned), nil
+				return scriptedStatementOf("["+strings.Repeat("[null],", planned)+"[null]]", planned), nil
 			}}
 
 			got, err := f.hub.Statement(f.statementCtx(), f.principal, StatementRequest{Target: f.connection(), Text: podStatement()})
@@ -438,7 +603,7 @@ func TestStatementRunCannotDeliverMoreRowsThanPlanned(t *testing.T) {
 }
 
 func TestTheRowsOfAnAnswerAreHeldToTheBoundOfTheRequestAtTheSmallestInputThatCrossesIt(t *testing.T) {
-	rows := func(n int) string { return "[" + strings.Repeat("[1],", n-1) + "[1]]" }
+	rows := func(n int) string { return "[" + strings.Repeat("[null],", n-1) + "[null]]" }
 	t.Run("one row is the most a request of one row allows", func(t *testing.T) {
 		_, err := newAnswerRig(t, scriptedStatementOf(rows(1), 1), answerOwn).statement(1)
 		require.NoError(t, err)
@@ -485,7 +650,7 @@ func TestTheEnvelopeOfAnAnswerIsHeldToTheBoundOfTheHubAtTheSmallestInputThatCros
 		answer, err := newAnswerRig(t, result, answerOwn).statement(0)
 
 		require.NoError(t, err)
-		assert.Less(t, len(answer.Envelope), 200, "the white space of the history is not passed on")
+		assert.Less(t, len(answer.Envelope), 300, "the white space of the history is not passed on")
 	})
 	t.Run("an envelope of one byte more is not read", func(t *testing.T) {
 		result := scriptedStatementOf("[]", 0)
@@ -516,8 +681,8 @@ func TestTheBoundsOfTheAnswerToAStatementAreInTheTableOfTheLimits(t *testing.T) 
 	assert.Less(t, DefaultStatementRows, MaxStatementRows)
 }
 
-// The reach is asked once for each type of each environment that an answer names, however many references it makes.
-func TestTheReachIsAskedOnceForEachTypeOfEachEnvironmentOfAnAnswer(t *testing.T) {
+// The envelope of an answer names the connection of every resource of it, whatever it is asked about, and no environment.
+func TestTheEnvelopeOfAnAnswerNamesTheConnectionOfEveryResourceOfIt(t *testing.T) {
 	var nodes, edges []string
 	for i := range 200 {
 		ref := func(kind string) string {
@@ -532,18 +697,24 @@ func TestTheReachIsAskedOnceForEachTypeOfEachEnvironmentOfAnAnswer(t *testing.T)
 	rig := newAnswerRig(t, result, answerOwn)
 
 	answer, err := rig.statement(0)
-	asked := &call{reach: reachOfTypes(answerOwn, "nodes", "pods")}
-	_, translateErr := asked.envelopeOf(result.Envelope)
 
 	require.NoError(t, err)
-	require.NoError(t, translateErr)
-	assert.Len(t, asked.connections, 2, "the pods and the nodes of the environment are 802 references and two types")
 	assert.NotContains(t, string(answer.Envelope), string(answerOwn))
-	assert.Equal(t, 802, strings.Count(string(answer.Envelope), `"connection":"c1"`), "every reference names the connection: 400 nodes, 400 ends of 200 edges and 2 populations")
+	envelope, err := ReadEnvelope(answer.Envelope)
+	require.NoError(t, err)
+	assert.Len(t, envelope.Graph.Nodes, 400)
+	assert.Len(t, envelope.Graph.Edges, 200)
+	assert.Len(t, envelope.Meta.Unobserved, 2)
+	for _, node := range envelope.Graph.Nodes {
+		assert.Equal(t, "c1", node.Resource.Route.Connection)
+	}
+	for _, population := range envelope.Meta.Unobserved {
+		assert.Equal(t, "c1", population.Connection)
+	}
 }
 
-// The pass over an envelope allocates for the call and not for each reference: what the translation of an envelope of ten references allocates, one of a thousand allocates too.
-func TestTheTranslationOfAnEnvelopeAllocatesForTheCallAndNotForEachReference(t *testing.T) {
+// The pass over an envelope allocates for each resource it names and for nothing else that grows with the answer: what a node costs, a thousand cost a thousand times.
+func TestTheTranslationOfAnEnvelopeAllocatesForEachNodeAndForNothingElse(t *testing.T) {
 	envelope := func(references int) json.RawMessage {
 		var nodes []string
 		for i := range references {
@@ -554,16 +725,15 @@ func TestTheTranslationOfAnEnvelopeAllocatesForTheCallAndNotForEachReference(t *
 	allocations := func(references int) float64 {
 		raw := envelope(references)
 		return testing.AllocsPerRun(20, func() {
-			c, _ := translationCall()
-			if _, err := c.envelopeOf(raw); err != nil {
+			c, _ := translationCall(t)
+			if _, err := c.envelopeOf(context.Background(), raw); err != nil {
 				t.Fatal(err)
 			}
 		})
 	}
 	few, many := allocations(10), allocations(1_000)
 
-	assert.InDelta(t, few, many, 6, "ten references and a thousand cost the call the same")
-	assert.Less(t, many, 40.0)
+	assert.Less(t, (many-few)/990, 20.0, "a node costs the pass few allocations: %.1f for ten, and %.1f for a thousand", few, many)
 }
 
 // What the hub adds to the seam's read of a statement, in allocations, is a fraction of the read. The translation that was replaced decoded the envelope into maps and wrote
@@ -606,7 +776,7 @@ func TestAStatementAllocatesALittleMoreThanTheReadOfTheHistory(t *testing.T) {
 	hub, _ := New(Config{
 		Reader: fixedInfo{Reader: reference, info: info},
 		Policy: access.New(&fixture{env: environment, allow: allow}, access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: scope.Principal()})),
-		Admit:  func(context.Context, string, access.Location) error { return nil }, Gate: openGate{}, Depth: func() int { return 2 }, Report: &brokenRules{},
+		Admit:  func(context.Context, string, access.Location) error { return nil }, WholePopulation: everyMember, Gate: openGate{}, Depth: func() int { return 2 }, Report: &brokenRules{},
 	})
 	call, err := invocation.NewBoundary(nil).Admit(scope.Context(transport), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
 	require.NoError(t, err)

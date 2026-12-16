@@ -1,5 +1,6 @@
 import { advance, START, top, type FrameKind, type Position, type Role } from './grammar';
-import { lex, nameOf, nextOnLine, type LexToken } from './lexer';
+import { adjacent, lex, nameOf, nextOf, type LexToken } from './lexer';
+import { COLUMNS } from './vocabulary';
 
 // What a statement says that completion needs, read from the whole text with the same lexer and machine that colour it: what each piece is, which variable stands for a node of which kind (or for a relationship), and, for each relationship in a pattern, the
 // kinds at its two ends. Then where the caret is: what is being typed and the kind of name the grammar expects there. All pure, and read from the text only: nothing is asked of anything else.
@@ -7,7 +8,7 @@ import { lex, nameOf, nextOnLine, type LexToken } from './lexer';
 /** A piece of the text, what the grammar makes of it, and where the statement is before and after it. */
 export type Classified = LexToken & { readonly role: Role; readonly before: Position; readonly after: Position };
 
-/** What a variable of a pattern stands for: a node (of the kind its label names, when it has one) or a relationship. */
+/** What a pattern variable or procedure column stands for: a node (with its known kind) or a relationship. */
 export type Binding = { readonly kind: 'node'; readonly label: string | undefined } | { readonly kind: 'rel' };
 
 /** A relationship of a pattern: where its brackets are (the end is the length of the text while they are not closed), and the labels of the nodes at its two ends, where they have one. */
@@ -25,6 +26,13 @@ type Facts = { readonly kind: FrameKind; variable?: string; label?: string; site
 
 const isName = (token: LexToken | undefined): token is LexToken => token !== undefined && (token.kind === 'word' || token.kind === 'name');
 
+const NODE: Binding = { kind: 'node', label: undefined };
+const EDGE: Binding = { kind: 'rel' };
+
+function columnOf(name: string): Binding | undefined {
+  return Object.hasOwn(COLUMNS, name) ? COLUMNS[name] === 'rel' ? EDGE : NODE : undefined;
+}
+
 export function analyse(text: string): Analysis {
   const tokens: Classified[] = [];
   const bindings = new Map<string, Binding>();
@@ -34,11 +42,21 @@ export function analyse(text: string): Analysis {
   // The label of the node closed last in the pattern that is being read, and the relationship closed last, which waits for the node on its right.
   let lastLabel: string | undefined;
   let waiting: Site | undefined;
-  for (const piece of lex(text).tokens) {
+  const { tokens: pieces } = lex(text);
+  for (const [index, piece] of pieces.entries()) {
     const before = position;
-    const { role, position: after } = advance(before, { kind: piece.kind, text: text.slice(piece.start, piece.end), next: nextOnLine(text, piece.end) });
+    const { role, position: after } = advance(before, { kind: piece.kind, text: text.slice(piece.start, piece.end), next: nextOf(text, pieces, index) });
     position = after;
     tokens.push({ ...piece, role, before, after });
+
+    if (before.clause === 'yield' && before.prev === 'as' && isName(piece)) {
+      const as = adjacent(pieces, index, -1);
+      const source = pieces[adjacent(pieces, as, -1)];
+      const binding = isName(source) ? columnOf(nameOf(text, source)) : undefined;
+      if (binding !== undefined) {
+        bindings.set(nameOf(text, piece), binding);
+      }
+    }
 
     const held = facts.at(-1);
     if (isName(piece) && held !== undefined && (held.kind === 'node' || held.kind === 'rel')) {
@@ -68,7 +86,7 @@ export function analyse(text: string): Analysis {
         if (closed.variable !== undefined && label !== undefined) {
           bindings.set(closed.variable, { kind: 'node', label });
         } else if (closed.variable !== undefined && held === undefined) {
-          bindings.set(closed.variable, { kind: 'node', label: undefined });
+          bindings.set(closed.variable, NODE);
         }
 
         lastLabel = label;
@@ -78,7 +96,7 @@ export function analyse(text: string): Analysis {
         }
       } else if (closed?.kind === 'rel' && closed.site !== undefined) {
         if (closed.variable !== undefined) {
-          bindings.set(closed.variable, { kind: 'rel' });
+          bindings.set(closed.variable, EDGE);
         }
 
         closed.site.end = piece.end;
@@ -109,7 +127,7 @@ export type Context =
   | { readonly kind: 'label'; readonly spot: Spot }
   /** The type of a relationship, with the labels of the nodes at its ends that the pattern gives. */
   | { readonly kind: 'type'; readonly spot: Spot; readonly left: string | undefined; readonly right: string | undefined }
-  /** A property of a variable: after `n.`. `where`: it is a condition that is being written, which tests only some. */
+  /** A property of a variable: after `n.`. Only a MATCH condition restricts what may be tested; a YIELD condition reads the returned values. */
   | { readonly kind: 'property'; readonly spot: Spot; readonly variable: string; readonly binding: Binding | undefined; readonly where: boolean }
   /** A label key of a node: after `n.labels.`. */
   | { readonly kind: 'labelKey'; readonly spot: Spot; readonly label: string | undefined }
@@ -129,14 +147,17 @@ const at = (offset: number): Spot => ({ start: offset, end: offset, quote: 'none
 /** The names of a dotted chain that ends before the dot at `dot`: `n.labels` of `n.labels.`; none when what stands before the dot is no name. */
 function chainBefore(analysis: Analysis, dot: number): readonly string[] {
   const names: string[] = [];
-  for (let index = dot - 1; index >= 0; index -= 2) {
+  let mark = dot;
+  while (mark >= 0) {
+    const index = adjacent(analysis.tokens, mark, -1);
     const token = analysis.tokens[index];
     if (!isName(token)) {
       return [];
     }
 
     names.unshift(nameOf(analysis.text, token));
-    const before = analysis.tokens[index - 1];
+    mark = adjacent(analysis.tokens, index, -1);
+    const before = analysis.tokens[mark];
     if (before === undefined || analysis.text.charAt(before.start) !== '.' || before.kind !== 'punct') {
       return names;
     }
@@ -144,8 +165,6 @@ function chainBefore(analysis: Analysis, dot: number): readonly string[] {
 
   return names;
 }
-
-const isWhere = (position: Position): boolean => position.clause === 'where' || position.clause === 'yieldWhere';
 
 /** The context of a caret that is where the grammar is at `position`, with `previous` the index of the piece before the name being typed. */
 function contextAfter(analysis: Analysis, position: Position, previous: number, spot: Spot, offset: number): Context {
@@ -160,12 +179,13 @@ function contextAfter(analysis: Analysis, position: Position, previous: number, 
   }
 
   if (position.prev === 'colon' && frame === 'map' && position.clause === 'call') {
-    const key = analysis.tokens[previous - 1];
+    const colon = adjacent(analysis.tokens, previous + 1, -1);
+    const key = analysis.tokens[adjacent(analysis.tokens, colon, -1)];
     return isName(key) && nameOf(analysis.text, key) === 'facet' ? { kind: 'facet', spot } : { kind: 'none' };
   }
 
   if (position.prev === 'dot') {
-    const chain = chainBefore(analysis, previous);
+    const chain = chainBefore(analysis, adjacent(analysis.tokens, previous + 1, -1));
     if (position.clause === 'call' && frame === undefined) {
       return chain.length === 1 && chain[0]?.toLowerCase() === 'graph' ? { kind: 'procedure', spot, qualified: false } : { kind: 'none' };
     }
@@ -175,9 +195,9 @@ function contextAfter(analysis: Analysis, position: Position, previous: number, 
       return { kind: 'none' };
     }
 
-    const binding = analysis.bindings.get(variable);
+    const binding = analysis.bindings.get(variable) ?? columnOf(variable);
     if (path.length === 0) {
-      return { kind: 'property', spot, variable, binding, where: isWhere(position) };
+      return { kind: 'property', spot, variable, binding, where: position.clause === 'where' };
     }
 
     return path.length === 1 && path[0] === 'labels' && binding?.kind !== 'rel' ? { kind: 'labelKey', spot, label: binding?.kind === 'node' ? binding.label : undefined } : { kind: 'none' };

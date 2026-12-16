@@ -118,6 +118,7 @@ async function inQuery(): Promise<Mounted> {
     made.history.calls.catalog[0]?.resolve(catalogOf());
     await settle();
   });
+  await screen.findByRole('textbox', { name: 'Write a statement' });
   return made;
 }
 
@@ -129,7 +130,7 @@ const answer = (count: number, cut = false) =>
   answerRows(
     [['n.name', 'string'], ['n', 'node'], ['n.note', 'string']],
     Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }, { node: index }, { string: `note ${String(index)}` }]),
-    { graph: { nodes: Array.from({ length: count }, (_, index) => wireNode('widgets', `w${String(index)}`)), edges: [] }, ...(cut ? { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: count } } } : {}) },
+    { graph: { nodes: Array.from({ length: count }, (_, index) => wireNode('widgets', `w${String(index)}`)), edges: [] }, ...(cut ? { meta: { complete: false, truncated: ['rows'], maxRows: count } } : {}) },
   );
 
 const click = async (element: HTMLElement): Promise<void> => {
@@ -178,12 +179,13 @@ describe('the columns of the answer table', () => {
   it('hides a column from the Columns command in the toolbar, and makes no cell of it', async () => {
     const made = await inQuery();
     await ran(made, answer(3));
-    expect(headers()).toEqual(['n.name', 'n', 'n.note']);
+    expect(headers()).toEqual(['', 'n.name', 'n', 'n.note']);
     const rows = drawn.links;
 
     toggle('n');
 
-    expect(headers()).toEqual(['n.name', 'n.note']);
+    expect(headers()).toEqual(['', 'n.name', 'n.note']);
+    expect(within(table()).getByRole('checkbox', { name: 'Select row 1' })).toBeDefined();
     // A column that is not drawn is not made: the resource column's cells were made for no row after it was hidden.
     expect(drawn.links).toBe(rows);
     expect(within(table()).queryAllByRole('link')).toEqual([]);
@@ -193,18 +195,37 @@ describe('the columns of the answer table', () => {
     const made = await inQuery();
     await ran(made, answer(3));
     toggle('n.note');
-    expect(headers()).toEqual(['n.name', 'n']);
+    expect(headers()).toEqual(['', 'n.name', 'n']);
 
     await ran(made, answer(3), OTHER);
 
-    expect(headers()).toEqual(['n.name', 'n', 'n.note']);
+    expect(headers()).toEqual(['', 'n.name', 'n', 'n.note']);
+  });
+
+  it('keeps the columns of a run and its plan separate when both are changed', async () => {
+    const made = await inQuery();
+    await ran(made, answer(3));
+    toggle('n.note');
+    await click(screen.getByRole('radio', { name: 'Plan' }));
+    await act(async () => {
+      made.history.calls.statement.at(-1)?.resolve(answer(3));
+      await settle();
+    });
+    await screen.findByRole('region', { name: 'Rows of the answer' });
+    toggle('n');
+    expect(headers()).toEqual(['n.name', 'n.note']);
+    await click(screen.getByRole('radio', { name: 'Table' }));
+    expect(headers()).toEqual(['', 'n.name', 'n']);
+    await click(screen.getByRole('radio', { name: 'Plan' }));
+    expect(headers()).toEqual(['n.name', 'n.note']);
+    expect(made.history.calls.statement).toHaveLength(2);
   });
 
   it('keeps the choice of columns across Load more, which reads the same statement', async () => {
     const made = await inQuery();
     await ran(made, answer(3, true));
     toggle('n.note');
-    expect(headers()).toEqual(['n.name', 'n']);
+    expect(headers()).toEqual(['', 'n.name', 'n']);
 
     await click(screen.getByRole('button', { name: 'Load more' }));
     await act(async () => {
@@ -213,7 +234,7 @@ describe('the columns of the answer table', () => {
     });
 
     expect(table().getAttribute('aria-rowcount')).toBe('6');
-    expect(headers()).toEqual(['n.name', 'n']);
+    expect(headers()).toEqual(['', 'n.name', 'n']);
   });
 
   it('offers the Columns command only while there is a table to choose the columns of', async () => {

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { answerRows, catalogOf, CONNECTION, COMPLETE, info, PLUGIN, recording, refusal, settle, WIRE_TIME, wireNode, world, type World } from '../testing';
 import type { GraphCatalogResult } from '@omniviewdev/runtime/models';
-import { catalogueOf, examplesOf, failureRowsOf, isEdited, ownTimeOf, replacesUnrun, runIsPrimary, statementFooterOf, statementNotesOf, type StatementNote } from './query';
-import { instantOfWire } from './envelope';
+import { catalogueOf, examplesOf, failureRowsOf, isEdited, replacesUnrun, runIsPrimary, statementNotesOf, type StatementNote } from './query';
+import { ownTimeOf, statementFooterOf } from './language/display';
+import { instantOfWire } from '@omniviewdev/runtime/api';
 import type { Carrier } from './carriers';
 import type { Join } from './joins';
 import { sayOf } from './present';
@@ -20,7 +21,7 @@ type Answer = Parameters<World['host']['calls']['statement'][number]['resolve']>
 async function answered(
   answer: Answer,
   params: Record<string, string> = {},
-  read: { readonly text?: string; readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphCatalogResult; readonly rows?: number } = {},
+  read: { readonly text?: string; readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphCatalogResult; readonly rows?: number; readonly bindings?: Readonly<Record<string, string>> } = {},
 ): Promise<World> {
   const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'query', ...params } });
   made.attach();
@@ -37,6 +38,10 @@ async function answered(
   }
 
   made.model.setStatement(read.text ?? 'MATCH (n) RETURN n.name LIMIT 5');
+  for (const [name, json] of Object.entries(read.bindings ?? {})) {
+    made.model.setStatementParam(name, json);
+  }
+
   made.model.runStatement();
   if ('reject' in answer) {
     made.host.calls.statement[0]?.reject(answer.reject);
@@ -232,7 +237,7 @@ describe('the notes about an answer', () => {
   });
 
   it('say a cut by what cut it, in a sentence for each cause, and not the same twice', async () => {
-    const made = await answered(answerRows(ROWS, [[{ string: 'w1' }], [{ string: 'w2' }], [{ string: 'w3' }]], { meta: { complete: false, truncated: ['rows', 'scan', 'rows'], budgets: { max_rows: 3 } } }));
+    const made = await answered(answerRows(ROWS, [[{ string: 'w1' }], [{ string: 'w2' }], [{ string: 'w3' }]], { meta: { complete: false, truncated: ['rows', 'scan', 'rows'], maxRows: 3 } }));
     const [note] = statementNotesOf(made.model.getSnapshot());
 
     expect(note).toMatchObject({ id: 'cut', tone: 'warning', title: 'Row limit +1' });
@@ -241,8 +246,8 @@ describe('the notes about an answer', () => {
 
   it('never say the answer reached its limit on rows when it is short of it: a step of the statement that stopped at a bound of its own cut it, with a few rows or none', async () => {
     // What a real history answers to a pattern that names no kind: the first step stops at its own bound on how many resources it starts from, and the rows that were read are far short of the 1000 the answer may hold.
-    const few = await answered(answerRows(ROWS, ONE, { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: 1000 } } }));
-    const none = await answered(answerRows(ROWS, [], { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: 1000 } } }));
+    const few = await answered(answerRows(ROWS, ONE, { meta: { complete: false, truncated: ['rows'], maxRows: 1000 } }));
+    const none = await answered(answerRows(ROWS, [], { meta: { complete: false, truncated: ['rows'], maxRows: 1000 } }));
     const said = 'A step of the statement stopped at its limit on rows, and more qualified, so rows that match may be missing. Narrow the statement to read them.';
 
     expect(statementNotesOf(few.model.getSnapshot())[0]).toMatchObject({ id: 'cut', message: said });
@@ -256,10 +261,10 @@ describe('the notes about an answer', () => {
   });
 
   it('say which kinds were not observed, by the names the page gives them, and that there are others when the history named more', async () => {
-    const some = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: 'a=1' }, { connection: 'e1', kind: 'widgets', scope: 'a=2' }], unobserved_total: 2 } }));
+    const some = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true, unobserved: [{ connection: 'e1', type: 'widgets', scope: 'a=1' }, { connection: 'e1', type: 'widgets', scope: 'a=2' }], unobservedTotal: 2 } }));
     expect(statementNotesOf(some.model.getSnapshot())[0]).toMatchObject({ id: 'partial', tone: 'warning', message: 'Widget was not observed for part of the time the statement reads, so rows may be missing: that is unknown, not absent.' });
 
-    const more = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: 'a=1' }], unobserved_total: 40 } }));
+    const more = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true, unobserved: [{ connection: 'e1', type: 'widgets', scope: 'a=1' }], unobservedTotal: 40 } }));
     expect(statementNotesOf(more.model.getSnapshot())[0]?.message).toContain('Widget and others were not observed');
 
     const unnamed = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true } }));
@@ -267,14 +272,14 @@ describe('the notes about an answer', () => {
   });
 
   it('say nothing of the statement’s own limit holding rows back, which is no cut: the footer shows the clause', async () => {
-    const made = await answered(answerRows(ROWS, ONE, { meta: { limit_reached: true } }));
+    const made = await answered(answerRows(ROWS, ONE, { meta: { limitReached: true } }));
 
     expect(statementNotesOf(made.model.getSnapshot())).toEqual([]);
   });
 
   it('say nothing of the time shown, whether the statement read it or took another: the toolbar shows the statement’s own time, and the footer the time the answer read', async () => {
     const ignored = await answered(answerRows(ROWS, ONE, { meta: { live: true } }), { at: '1500000' });
-    const own = await answered(answerRows(ROWS, ONE, { meta: { live: false, as_of: '2026-11-16T00:00:00.000000Z' } }), { at: '1500000' });
+    const own = await answered(answerRows(ROWS, ONE, { meta: { live: false, asOf: instantOfWire('2026-11-16T00:00:00.000000Z') } }), { at: '1500000' });
 
     expect(statementNotesOf(ignored.model.getSnapshot())).toEqual([]);
     expect(statementNotesOf(own.model.getSnapshot())).toEqual([]);
@@ -487,7 +492,7 @@ describe('the line under the result', () => {
   const WHOLE = 'MATCH (n) RETURN n.name';
   /** `count` rows of one column, named. */
   const named = (count: number): unknown[][] => Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }]);
-  const footer = async (meta: Record<string, unknown> = {}, rows: readonly unknown[][] = ONE, text = WHOLE, read: { readonly rows?: number } = {}) => {
+  const footer = async (meta: Record<string, unknown> = {}, rows: readonly unknown[][] = ONE, text = WHOLE, read: { readonly rows?: number; readonly bindings?: Readonly<Record<string, string>> } = {}) => {
     const made = await answered(answerRows(ROWS, rows, { meta }), {}, { text, ...read });
     const line = statementFooterOf(made.model.getSnapshot(), say);
     if (line === undefined) {
@@ -549,25 +554,25 @@ describe('the line under the result', () => {
   });
 
   it('says a cut of the rows by the count itself, at least, in the warning tone, with the bound for its tip, and no glyph beside it', async () => {
-    const line = await footer({ complete: false, truncated: ['rows'], budgets: { max_rows: 500 } }, named(500));
+    const line = await footer({ complete: false, truncated: ['rows'], maxRows: 500 }, named(500));
 
     expect(line.start).toEqual([{ value: '500+', label: 'rows', tone: 'warning', detail: 'Row limit' }]);
     expect(line.limit).toBeUndefined();
   });
 
   it('says the statement’s own LIMIT holding the answer by the count at least, with no tone and no tip, and the clause as it is written beside it', async () => {
-    const line = await footer({ complete: false, limit_reached: true }, named(50), 'MATCH (n) RETURN n.name\nLIMIT   50');
+    const line = await footer({ complete: false, limitReached: true }, named(50), 'MATCH (n) RETURN n.name\nLIMIT   50');
 
     expect(line.start).toEqual([{ value: '50+', label: 'rows' }]);
     expect(line.limit).toBe('LIMIT 50');
   });
 
   it('says both when a bound cut the rows short of the statement’s own LIMIT, and the clause even when it held nothing back', async () => {
-    const both = await footer({ complete: false, truncated: ['rows'], budgets: { max_rows: 500 } }, named(500), 'MATCH (n) RETURN n.name LIMIT 2000');
+    const both = await footer({ complete: false, truncated: ['rows'], maxRows: 500 }, named(500), 'MATCH (n) RETURN n.name LIMIT 2000');
     expect(both.start).toEqual([{ value: '500+', label: 'rows', tone: 'warning', detail: 'Row limit' }]);
     expect(both.limit).toBe('LIMIT 2000');
 
-    const whole = await footer({}, named(3), 'MATCH (n) RETURN n.name LIMIT $count');
+    const whole = await footer({}, named(3), 'MATCH (n) RETURN n.name LIMIT $count', { bindings: { count: '3' } });
     expect(whole.start).toEqual([{ value: '3', label: 'rows' }]);
     expect(whole.limit).toBe('LIMIT $count');
   });
@@ -582,20 +587,26 @@ describe('the line under the result', () => {
     expect((await footer({ complete: true })).start).toEqual([{ value: '1', label: 'row' }]);
   });
 
+  it('keeps the unobserved mark beside LIMIT when only the number of unobserved populations is known', async () => {
+    const line = await footer({ complete: false, partial: false, unobserved: [], unobservedTotal: 1, limitReached: true }, ONE, 'MATCH (n) RETURN n.name LIMIT 1');
+    expect(line.start).toMatchObject([{ value: '1+', label: 'rows' }, { badge: { icon: 'circle-half', tone: 'warning', label: 'Partly observed' } }]);
+    expect(line.limit).toBe('LIMIT 1');
+  });
+
   it('does not say maybe incomplete when something else says what was left out: a bound, or the statement’s own LIMIT', async () => {
     expect((await footer({ complete: false, truncated: ['scan'] })).start).toEqual([{ value: '1+', label: 'rows', tone: 'warning', detail: 'Scan limit' }]);
-    expect((await footer({ complete: false, limit_reached: true }, ONE, 'MATCH (n) RETURN n.name LIMIT 1')).start).toEqual([{ value: '1+', label: 'rows' }]);
+    expect((await footer({ complete: false, limitReached: true }, ONE, 'MATCH (n) RETURN n.name LIMIT 1')).start).toEqual([{ value: '1+', label: 'rows' }]);
   });
 
   it('says the time it was read as of when that is a past one, and nothing of the time when the answer reads no one instant', async () => {
-    expect((await footer({ live: false, as_of: '2026-11-16T00:00:00.000000Z' })).end[0]).toEqual({ text: `As of ${say.moment(instantOfWire('2026-11-16T00:00:00.000000Z') ?? '')}`, tone: 'muted' });
-    expect((await footer({ live: false, as_of: undefined })).end).toEqual([{ text: '0 ms', tone: 'muted' }]);
-    expect((await footer({ live: true, as_of: undefined })).end[0]).toEqual({ text: 'Now', tone: 'muted' });
+    expect((await footer({ live: false, asOf: instantOfWire('2026-11-16T00:00:00.000000Z') })).end[0]).toEqual({ text: `As of ${say.moment(instantOfWire('2026-11-16T00:00:00.000000Z') ?? '')}`, tone: 'muted' });
+    expect((await footer({ live: false, asOf: '' })).end).toEqual([{ text: '0 ms', tone: 'muted' }]);
+    expect((await footer({ live: true, asOf: '' })).end[0]).toEqual({ text: 'Now', tone: 'muted' });
   });
 
   it('says the times that are only bounds by one tilde, with the number of rows that hold a resource or a relationship found after a gap', async () => {
-    const gapped = { ...wireNode('widgets', 'w1'), valid_from_gap: '2026-11-17T02:00:00.000000Z' };
-    const made = await answered(answerRows([['n', 'node']], [[{ node: 0 }], [{ node: 1 }], [{ node: 2 }]], { graph: { nodes: [gapped, wireNode('widgets', 'w2'), { ...gapped, ref: wireNode('widgets', 'w3').ref }], edges: [] } }));
+    const gapped = { ...wireNode('widgets', 'w1'), fromGap: '1794880800000000' };
+    const made = await answered(answerRows([['n', 'node']], [[{ node: 0 }], [{ node: 1 }], [{ node: 2 }]], { graph: { nodes: [gapped, wireNode('widgets', 'w2'), { ...gapped, resource: wireNode('widgets', 'w3').resource }], edges: [] } }));
 
     expect(statementFooterOf(made.model.getSnapshot(), say)?.start).toEqual([
       { value: '3', label: 'rows' },
@@ -604,12 +615,12 @@ describe('the line under the result', () => {
   });
 
   it('says a bare instant that is a bound as the same mark with no number, since no row can be counted, and says both when both hold', async () => {
-    const bare = await footer({ bounded_instants: true });
+    const bare = await footer({ boundedInstants: true });
     expect(bare.start).toMatchObject([{ value: '1', label: 'row' }, { badge: { range: true, label: 'Times are ranges', description: expect.stringContaining('A cell of a time can’t say which') as string } }]);
     expect(bare.start[1]).not.toHaveProperty('badge.count');
 
-    const gapped = { ...wireNode('widgets', 'w1'), valid_from_gap: '2026-11-17T02:00:00.000000Z' };
-    const both = await answered(answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [gapped], edges: [] }, meta: { bounded_instants: true } }));
+    const gapped = { ...wireNode('widgets', 'w1'), fromGap: '1794880800000000' };
+    const both = await answered(answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [gapped], edges: [] }, meta: { boundedInstants: true } }));
     expect(statementFooterOf(both.model.getSnapshot(), say)?.start[1]).toMatchObject({ badge: { range: true, count: 1, description: expect.stringMatching(/between two moments\. Some time in the cells/u) as string } });
   });
 
@@ -626,13 +637,13 @@ describe('the line under the result', () => {
   });
 
   describe('Load more', () => {
-    const cut = { complete: false, truncated: ['rows'], budgets: { max_rows: 500 } };
+    const cut = { complete: false, truncated: ['rows'], maxRows: 500 };
 
     it('is offered, with the next step of rows, while the rows are what cut the answer and it holds as many as it was asked for', async () => {
       expect((await footer(cut, named(500))).more).toEqual({ kind: 'available', rows: 1_000 });
-      expect((await footer({ ...cut, budgets: { max_rows: 100 } }, named(100), WHOLE, { rows: 100 })).more).toEqual({ kind: 'available', rows: 500 });
-      expect((await footer({ ...cut, budgets: { max_rows: 1000 } }, named(1_000), WHOLE, { rows: 1_000 })).more).toEqual({ kind: 'available', rows: 5_000 });
-      expect((await footer({ ...cut, budgets: { max_rows: 5000 } }, named(5_000), WHOLE, { rows: 5_000 })).more).toEqual({ kind: 'available', rows: 10_000 });
+      expect((await footer({ ...cut, maxRows: 100 }, named(100), WHOLE, { rows: 100 })).more).toEqual({ kind: 'available', rows: 500 });
+      expect((await footer({ ...cut, maxRows: 1000 }, named(1_000), WHOLE, { rows: 1_000 })).more).toEqual({ kind: 'available', rows: 5_000 });
+      expect((await footer({ ...cut, maxRows: 5000 }, named(5_000), WHOLE, { rows: 5_000 })).more).toEqual({ kind: 'available', rows: 10_000 });
     });
 
     it('hides Load more and page sizes above the budget of the statement answer', async () => {
@@ -645,7 +656,7 @@ describe('the line under the result', () => {
     });
 
     it('says the steps are used up at the most the host returns', async () => {
-      expect((await footer({ ...cut, budgets: { max_rows: 10000 } }, named(10_000), WHOLE, { rows: 10_000 })).more).toEqual({ kind: 'maximum' });
+      expect((await footer({ ...cut, maxRows: 10000 }, named(10_000), WHOLE, { rows: 10_000 })).more).toEqual({ kind: 'maximum' });
     });
 
     it('is not offered for an answer that is whole', async () => {
@@ -653,9 +664,9 @@ describe('the line under the result', () => {
     });
 
     it('is not offered when another bound cut the answer, alone or beside the rows: narrowing the statement is what shows more', async () => {
-      expect((await footer({ complete: false, truncated: ['scan'], budgets: { max_rows: 500 } }, named(500))).more).toBeUndefined();
+      expect((await footer({ complete: false, truncated: ['scan'], maxRows: 500 }, named(500))).more).toBeUndefined();
       expect((await footer({ complete: false, truncated: ['nodes'] }, named(500))).more).toBeUndefined();
-      expect((await footer({ complete: false, truncated: ['rows', 'scan'], budgets: { max_rows: 500 } }, named(500))).more).toBeUndefined();
+      expect((await footer({ complete: false, truncated: ['rows', 'scan'], maxRows: 500 }, named(500))).more).toBeUndefined();
     });
 
     it('is not offered when a step of the statement stopped at a bound of its own with fewer rows than the answer may hold', async () => {
@@ -664,8 +675,8 @@ describe('the line under the result', () => {
     });
 
     it('is not offered when the statement’s own LIMIT held the answer, whatever else cut it', async () => {
-      expect((await footer({ ...cut, limit_reached: true }, named(500), 'MATCH (n) RETURN n.name LIMIT 500')).more).toBeUndefined();
-      expect((await footer({ complete: false, limit_reached: true }, named(50), 'MATCH (n) RETURN n.name LIMIT 50')).more).toBeUndefined();
+      expect((await footer({ ...cut, limitReached: true }, named(500), 'MATCH (n) RETURN n.name LIMIT 500')).more).toBeUndefined();
+      expect((await footer({ complete: false, limitReached: true }, named(50), 'MATCH (n) RETURN n.name LIMIT 50')).more).toBeUndefined();
     });
   });
 });

@@ -31,6 +31,7 @@ export const PROCEDURES: readonly Callable[] = [
   { name: 'traverse', arguments: '(roots, options)' },
   { name: 'coverage', arguments: '(populations, from, to)' },
   { name: 'catalog', arguments: '(options)' },
+  { name: 'find', arguments: '(options)' },
 ];
 
 /** What `graph.catalog` lists, by its `facet` option. */

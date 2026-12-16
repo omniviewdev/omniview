@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { paramsOf, requestOf } from '../route';
 import { answerRows, catalogOf, CONNECTION, info, joinsAnswer, keyOf, PLUGIN, refusal, REQUEST, settle, wireMeta, wireNode, world, type World } from '../testing';
-import { CARRIERS_STATEMENT } from './carriers';
-import { JOINS_STATEMENT } from './joins';
+import { CARRIERS_STATEMENT, JOINS_STATEMENT } from './catalogStatements';
+import { createCheck } from './language/check';
 import { REMEMBER_MS } from './model';
 import { LIST_ROWS, STATEMENT_PAGE, STATEMENT_SIZES } from './statement';
 
@@ -172,10 +172,263 @@ describe('running a statement', () => {
   });
 });
 
+describe('checking drafts while the last answer stays put', () => {
+  it('checks the latest valid bindings and cancels at a parameter edit, a submission or the end of the page', async () => {
+    const made = await inQuery();
+    made.model.attachChecks(createCheck);
+    made.model.setStatement('MATCH (w)\r\nRETURN w LIMIT $n');
+    made.advance(500);
+    expect(made.host.calls.statement).toHaveLength(0);
+
+    made.model.setStatementParam('n', '3');
+    made.advance(500);
+    const first = made.host.calls.statement[0];
+    expect(first?.request).toMatchObject({ text: 'MATCH (w)\nRETURN w LIMIT $n', explain: true, params: { n: 3 } });
+    made.model.setStatementParam('n', '4');
+    expect(first?.cancelled()).toBe(true);
+    made.advance(500);
+    made.model.runStatement();
+    expect(made.host.calls.statement[1]?.cancelled()).toBe(true);
+    expect(made.host.calls.statement[2]?.request).toMatchObject({ explain: false, params: { n: 4 } });
+    made.model.setStatementParam('n', '5');
+    made.advance(500);
+    expect(made.host.calls.statement[2]?.cancelled()).toBe(false);
+    made.detach();
+    expect(made.host.calls.statement[3]?.cancelled()).toBe(true);
+  });
+
+  it('checks a draft restored after cancellation and invalidates both pending and published diagnostics as the time changes', async () => {
+    const made = await inQuery({ params: { ...QUERY, at: '1500000' } });
+    const detach = made.model.attachChecks(createCheck);
+    const text = 'MATCH (w:widgets) RETURN w.nme';
+    made.model.setStatement(text);
+    made.model.runStatement();
+    made.model.cancelStatement();
+    made.model.setStatement(`${text} `);
+    made.model.setStatement(text);
+    made.advance(500);
+    const shown = made.host.calls.statement[1];
+    expect(shown?.request).toMatchObject({ text, at: '1500000', explain: true });
+
+    made.model.setStatementAt('live');
+    expect(shown?.cancelled()).toBe(true);
+    shown?.resolve(refusal('Past', 1, 1));
+    await settle();
+    expect(snapshot(made).markers).toEqual([]);
+    made.advance(500);
+    const live = made.host.calls.statement[2];
+    expect(live?.request).toMatchObject({ text, at: '', explain: true });
+    live?.resolve(refusal('Now', 1, 2));
+    await settle();
+    expect(snapshot(made).checked).toMatchObject({ message: 'Now' });
+
+    made.model.setStatementAt('shown');
+    expect(snapshot(made).markers).toEqual([]);
+    made.advance(500);
+    made.model.setRoute({ ...QUERY, at: '2000000' });
+    expect(made.host.calls.statement[3]?.cancelled()).toBe(true);
+    made.advance(500);
+    expect(made.host.calls.statement[4]?.request.at).toBe('2000000');
+    detach();
+    expect(made.host.calls.statement[4]?.cancelled()).toBe(true);
+  });
+
+  it('never publishes a check as a result or changes a budget, and never reads in a hidden editor', async () => {
+    const made = await inQuery();
+    made.model.attachChecks(createCheck);
+    made.model.setStatement('MATCH (w) RETURN w LIMIT 3');
+    made.model.runStatement();
+    made.host.calls.statement[0]?.resolve(NAMES);
+    await settle();
+    const shown = snapshot(made);
+    made.model.setStatement('MATCH (w) RETURN w LIMIT 4');
+    made.advance(500);
+    made.host.calls.statement[1]?.resolve({ ...NAMES, budget: { unbounded: false, rows: 100, anchors: 1, operations: 2, rounds: 3 } });
+    await settle();
+    expect(snapshot(made).checked).toBeNull();
+    expect(snapshot(made).view).toBe(shown.view);
+    expect(snapshot(made).sent).toBe(shown.sent);
+    expect(snapshot(made).rowLimit).toBe(shown.rowLimit);
+    made.model.setStatement('MATCH (w) RETURN w LIMIT 5');
+    made.model.setRoute(CENTRED_EXPLORE);
+    made.advance(500);
+    expect(made.host.calls.statement).toHaveLength(2);
+  });
+});
+
+describe('parameters of a run and its plan', () => {
+  it('never silently rounds a parameter, including a number nested in a list or map', async () => {
+    const made = await inQuery();
+    made.model.setStatement('MATCH (n) RETURN $p');
+    made.model.setStatementParam('p', '[{"n":9007199254740993}]');
+    made.model.explainStatement();
+    expect(made.host.calls.statement).toEqual([]);
+    expect(snapshot(made).view).toMatchObject({ kind: 'refused', parameter: 'p', message: 'Unsafe integer: $p' });
+    made.model.setStatementParam('p', '9007199254740991');
+    made.model.runStatement();
+    expect(made.host.calls.statement[0]?.request.params).toEqual({ p: Number.MAX_SAFE_INTEGER });
+  });
+
+  it('sends a leading EXPLAIN through the plan path, skipping comments but not treating names and strings as commands', async () => {
+    const made = await inQuery();
+    for (const [text, explain] of [
+      [' // note\n /* before */ eXpLaIn MATCH (n) RETURN n LIMIT 1', true],
+      ['/* EXPLAIN */ MATCH (n) RETURN $名', false],
+      ['`EXPLAIN` MATCH (n) RETURN n', false],
+      ['MATCH (n) RETURN "EXPLAIN"', false],
+      ['EXPLAINER MATCH (n) RETURN n', false],
+    ] as const) {
+      made.model.setStatement(text);
+      made.model.runStatement();
+      expect(made.host.calls.statement.at(-1)?.request).toMatchObject({ text, explain });
+    }
+  });
+
+  it('retains the table after a cancelled or failed explanation and retries the shown inputs, never later edits', async () => {
+    const made = await inQuery();
+    made.model.setStatement('MATCH (n) RETURN $name');
+    made.model.setStatementParam('name', '"first"');
+    made.model.runStatement();
+    made.host.calls.statement[0]?.resolve(NAMES);
+    await settle();
+    made.model.setStatementParam('name', '"second"');
+    made.model.showStatementResult(true);
+    made.model.cancelStatement();
+    expect(snapshot(made)).toMatchObject({ paired: { result: NAMES }, changed: true, view: { kind: 'cancelled' } });
+    made.model.retryStatement();
+    expect(made.host.calls.statement[2]?.request).toMatchObject({ params: { name: 'first' }, explain: true });
+    made.host.calls.statement[2]?.reject(INTERNAL);
+    await settle();
+    expect(snapshot(made).view.kind).toBe('failed');
+    made.model.showStatementResult(false);
+    expect(snapshot(made)).toMatchObject({ changed: true, params: { name: '"second"' }, view: { result: NAMES }, sent: { explain: false, params: { name: 'first' } } });
+    expect(made.host.calls.statement).toHaveLength(3);
+  });
+
+  it('keeps names reserved by the tab as real parameters, never as inherited values or prototype assignments', async () => {
+    const made = await inQuery();
+    made.model.setStatement('MATCH (n) RETURN $constructor, $__proto__');
+    made.model.explainStatement();
+    expect(snapshot(made).view).toMatchObject({ kind: 'refused', message: 'Missing $constructor' });
+
+    made.model.setStatementParam('constructor', 'true');
+    made.model.setStatementParam('__proto__', '"kept"');
+    made.model.runStatement();
+    expect(JSON.stringify(made.host.calls.statement[0]?.request.params)).toBe('{"constructor":true,"__proto__":"kept"}');
+    const again = await inQuery({ memory: made.memory.read() });
+    again.model.runStatement();
+    expect(JSON.stringify(again.host.calls.statement[0]?.request.params)).toBe('{"constructor":true,"__proto__":"kept"}');
+  });
+
+  it('explains the shown rows, never the edited draft, when choosing Plan and drops that pairing on new inputs', async () => {
+    const made = await inQuery();
+    const text = 'MATCH (n) WHERE n.name = $name RETURN n.name';
+    made.model.setStatement(text);
+    made.model.setStatementParam('name', '"first"');
+    made.model.runStatement();
+    made.host.calls.statement[0]?.resolve(NAMES);
+    await settle();
+
+    made.model.setStatementParam('name', '"second"');
+    made.model.showStatementResult(true);
+    expect(made.host.calls.statement[1]?.request).toMatchObject({ text, explain: true, params: { name: 'first' } });
+    made.host.calls.statement[1]?.resolve(answerRows([['operation', 'string']], [[{ string: 'Scan' }]]));
+    await settle();
+    expect(snapshot(made)).toMatchObject({ changed: true, paired: { result: NAMES }, sent: { explain: true } });
+    made.model.showStatementResult(false);
+    expect(snapshot(made)).toMatchObject({ changed: true, sent: { explain: false }, view: { result: NAMES } });
+    expect(made.host.calls.statement).toHaveLength(2);
+
+    made.model.explainStatement();
+    expect(made.host.calls.statement[2]?.request).toMatchObject({ text, explain: true, params: { name: 'second' } });
+    made.host.calls.statement[2]?.resolve(answerRows([['operation', 'string']], [[{ string: 'Filter' }]]));
+    await settle();
+    made.model.showStatementResult(false);
+    expect(snapshot(made)).toMatchObject({ paired: undefined, changed: false, sent: { explain: true } });
+    expect(made.host.calls.statement).toHaveLength(3);
+  });
+
+  it('binds only names in the statement, once, as JSON values, and keeps drafts in this tab only', async () => {
+    const made = await inQuery();
+    const text = 'MATCH (n:`$type` {name: $name}) // $other\nWHERE n.labels.tag IN $tags /* $ignore */ RETURN $name, \'$key\' LIMIT $n';
+    made.model.setStatement(text);
+    made.model.setStatementParam('name', '"east"');
+    made.model.setStatementParam('tags', '["first", "second"]');
+    made.model.setStatementParam('n', '4');
+    made.model.explainStatement();
+
+    expect(made.host.calls.statement.map((call) => call.request)).toEqual([
+      { target: { pluginID: PLUGIN, route: { connection: CONNECTION } }, text, at: '', explain: true, params: { name: 'east', tags: ['first', 'second'], n: 4 }, maxRows: 500 },
+    ]);
+    const again = await inQuery({ memory: made.memory.writes.at(-1) });
+    again.model.setStatement('MATCH (n) RETURN n.name LIMIT $n');
+    again.model.runStatement();
+    expect(again.host.calls.statement[0]?.request).toMatchObject({ explain: false, params: { n: 4 } });
+    expect(again.host.calls.statement[0]?.request.params).toEqual({ n: 4 });
+    expect(snapshot(await inQuery()).params).toEqual({});
+  });
+
+  it('points at the missing value, even after a line break and a non-BMP character, and never sends an invalid value', async () => {
+    const made = await inQuery();
+    made.model.setStatement('MATCH (n)\r\nRETURN "𠀀", $name');
+    made.model.runStatement();
+    expect(snapshot(made).view).toMatchObject({ kind: 'refused', line: 2, column: 13, message: 'Missing $name' });
+    expect(snapshot(made).markers[0]).toMatchObject({ startLineNumber: 2, startColumn: 14, endColumn: 19 });
+    made.model.setStatementParam('name', '{bad');
+    expect(snapshot(made).markers).toEqual([]);
+    made.model.explainStatement();
+    expect(snapshot(made).view).toMatchObject({ kind: 'refused', message: 'Invalid JSON: $name' });
+    made.model.setStatementParam('name', '[1e999]');
+    made.model.runStatement();
+    expect(made.host.calls.statement).toHaveLength(0);
+    made.model.setStatementParam('name', 'null');
+    made.model.runStatement();
+    expect(made.host.calls.statement[0]?.request.params).toEqual({ name: null });
+  });
+
+  it('applies the 16 KiB limit to the complete UTF-8 object, including quotes and keys, and cancels a superseded run', async () => {
+    const made = await inQuery();
+    made.model.setStatement('MATCH (n) RETURN $p');
+    const exact = 'é'.repeat((16 * 1024 - '{"p":""}'.length) / 2);
+    made.model.setStatementParam('p', JSON.stringify(exact));
+    made.model.runStatement();
+    expect(made.host.calls.statement[0]?.request.params).toEqual({ p: exact });
+    made.model.setStatementParam('p', JSON.stringify(`${exact}x`));
+    made.model.explainStatement();
+    expect(made.host.calls.statement).toHaveLength(1);
+    expect(made.host.calls.statement[0]?.cancelled()).toBe(true);
+    made.host.calls.statement[0]?.resolve(NAMES);
+    await settle();
+    expect(snapshot(made).view).toMatchObject({ kind: 'refused', message: 'Parameters over 16 KiB' });
+  });
+
+  it('uses the original values and mode to page, even while the parameter has an unsent edit', async () => {
+    const made = await inQuery();
+    made.model.setStatement('MATCH (n) WHERE n.name = $name RETURN n');
+    made.model.setStatementParam('name', '"first"');
+    made.model.runStatement();
+    made.host.calls.statement[0]?.resolve(NAMES);
+    await settle();
+    made.model.setStatementParam('name', '"second"');
+    expect(snapshot(made).changed).toBe(true);
+    made.model.setStatementRows(100);
+    expect(made.host.calls.statement[1]?.request).toMatchObject({ params: { name: 'first' }, maxRows: 100, explain: false });
+    made.host.calls.statement[1]?.resolve(NAMES);
+    await settle();
+    made.model.setStatementParam('name', '"first"');
+    expect(snapshot(made).changed).toBe(false);
+    made.model.explainStatement();
+    made.host.calls.statement[2]?.resolve(NAMES);
+    await settle();
+    made.model.setStatementRows(500);
+    expect(made.host.calls.statement[3]?.request).toMatchObject({ params: { name: 'first' }, maxRows: 500, explain: true });
+  });
+});
+
 describe('the rows a statement is asked for', () => {
   /** An answer of `count` rows that says the rows are what cut it, at `limit`. */
   const cutAt = (count: number, limit: number) =>
-    answerRows([['n.name', 'string']], Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: limit } } });
+    answerRows([['n.name', 'string']], Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, truncated: ['rows'], maxRows: limit } });
   /** The page with a statement run, and the first read answered with a cut at 500 rows. */
   const cut = async (options: Parameters<typeof inQuery>[0] = {}, text = 'MATCH (n) RETURN n.name') => {
     const made = await inQuery(options);
@@ -239,9 +492,9 @@ describe('the rows a statement is asked for', () => {
 
   /** An answer of the list of how the kinds are joined, or of the label keys they carry, of `count` rows that the history says the rows are what cut, at `limit`. */
   const joinsCutAt = (count: number, limit: number) =>
-    joinsAnswer(Array.from({ length: count }, (_, index) => ['owns', `k${String(index)}`, 'sprockets', false, 3] as const), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: limit } } });
+    joinsAnswer(Array.from({ length: count }, (_, index) => ['owns', `k${String(index)}`, 'sprockets', false, 3] as const), { meta: { complete: false, truncated: ['rows'], maxRows: limit } });
   const carriersCutAt = (count: number, limit: number) =>
-    answerRows(CARRIER_COLUMNS, Array.from({ length: count }, (_, index) => [{ string: `k${String(index)}` }, { string: 'app' }, { int: 8 }]), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: limit } } });
+    answerRows(CARRIER_COLUMNS, Array.from({ length: count }, (_, index) => [{ string: `k${String(index)}` }, { string: 'app' }, { int: 8 }]), { meta: { complete: false, truncated: ['rows'], maxRows: limit } });
   const UNBOUNDED = { unbounded: true, rounds: 0, operations: 0, anchors: 0, rows: 0 };
   const GUEST = { unbounded: false, rounds: 2, operations: 6, anchors: 50, rows: 500 };
 
@@ -382,9 +635,9 @@ describe('the rows a statement is asked for', () => {
 
     const answers = [
       NAMES,
-      answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['scan'], budgets: { max_rows: 500 } } }),
-      answerRows([['n.name', 'string']], Array.from({ length: 500 }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, truncated: ['scan'], budgets: { max_rows: 500 } } }),
-      answerRows([['n.name', 'string']], Array.from({ length: 500 }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, limit_reached: true, budgets: { max_rows: 500 } } }),
+      answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['scan'], maxRows: 500 } }),
+      answerRows([['n.name', 'string']], Array.from({ length: 500 }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, truncated: ['scan'], maxRows: 500 } }),
+      answerRows([['n.name', 'string']], Array.from({ length: 500 }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, limitReached: true, maxRows: 500 } }),
     ];
     for (const answer of answers) {
       const made = await inQuery();
@@ -504,7 +757,7 @@ describe('what came of a statement', () => {
 
   it('is unreadable when the answer is not what the envelope says, and is never drawn as an empty table', async () => {
     const made = await run();
-    made.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 2, columns: [{ name: 'n', type: 'node' }], rows: [[{ node: 3 }]], graph: { nodes: [], edges: [] }, meta: wireMeta() }, diagnostic: null, skipped: [] });
+    made.host.calls.statement[0]?.resolve({ envelopeVersion: 3, envelope: { version: 3, columns: [{ name: 'n', type: 'node' }], rows: [[{ node: 3 }]], graph: { nodes: [], edges: [] }, meta: wireMeta() }, diagnostic: null, skipped: [] });
     await settle();
 
     expect(snapshot(made).view).toEqual({ kind: 'unreadable' });
@@ -512,14 +765,14 @@ describe('what came of a statement', () => {
 
   it('is of a version the page does not know when the answer says so, in the answer or in the envelope', async () => {
     const answer = await run();
-    answer.host.calls.statement[0]?.resolve({ envelopeVersion: 3, envelope: { version: 3 }, diagnostic: null, skipped: [] });
+    answer.host.calls.statement[0]?.resolve({ envelopeVersion: 4, envelope: { version: 4 }, diagnostic: null, skipped: [] });
     await settle();
-    expect(snapshot(answer).view).toEqual({ kind: 'version', version: 3 });
+    expect(snapshot(answer).view).toEqual({ kind: 'version' });
 
     const inside = await run();
-    inside.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 3 }, diagnostic: null, skipped: [] });
+    inside.host.calls.statement[0]?.resolve({ envelopeVersion: 3, envelope: { version: 4 }, diagnostic: null, skipped: [] });
     await settle();
-    expect(snapshot(inside).view).toEqual({ kind: 'version', version: 3 });
+    expect(snapshot(inside).view).toEqual({ kind: 'version' });
   });
 
   it('is read with the nodes it names, which a link to them is made from', async () => {
@@ -528,7 +781,7 @@ describe('what came of a statement', () => {
     await settle();
 
     const { view } = snapshot(made);
-    expect(view.kind === 'ready' ? view.envelope.rows[0]?.[0] : undefined).toMatchObject({ tag: 'node', node: { kind: 'widgets', name: 'w1', scope: 'region=checkout' } });
+    expect(view.kind === 'ready' ? view.envelope.rows[0]?.[0] : undefined).toMatchObject({ tag: 'node', node: { resource: wireNode('widgets', 'w1').resource, unresolved: false } });
   });
 
   it('is forgotten when the page is about another connection, with the list of what is recorded, how its kinds are joined and which of them carry which label keys', async () => {
@@ -557,7 +810,7 @@ describe('the time a statement reads as of', () => {
 
     expect(snapshot(past).at).toBe('1500000');
     expect(past.host.calls.statement[0]?.request.at).toBe('1500000');
-    expect(snapshot(past).sent).toEqual({ text: 'MATCH (n) RETURN n LIMIT 1', at: '1500000', rows: STATEMENT_PAGE });
+    expect(snapshot(past).sent).toEqual({ text: 'MATCH (n) RETURN n LIMIT 1', at: '1500000', rows: STATEMENT_PAGE, explain: false });
 
     const now = await inQuery();
     now.model.setStatement('MATCH (n) RETURN n LIMIT 1');

@@ -508,6 +508,34 @@ func (f *fixture) answers() map[string]string {
 	} else {
 		put("statement", statement, err)
 	}
+	// A statement that returns its nodes, and one whose answer says it was cut and says which populations it did not read, over a history that says what it says of an answer that was.
+	listed, err := f.hub.Statement(ctx(OperationStatement), p, StatementRequest{
+		Target: f.connection(), Text: "MATCH (p:pods {scope: '" + namespaceDefault + "', name: 'web-0'})-[r]->(d) RETURN p, r, d ORDER BY d.name", MaxRows: guestRows,
+	})
+	cutOf := statementOf(f, func(document map[string]any) {
+		meta := objectOf(document, "meta")
+		meta["truncated"] = []any{"fan_out", "rows"}
+		meta["cuts"] = []any{map[string]any{"op": "o1", "causes": []any{"rows"}, "effect": "incomplete", "note": "the words of the history"}}
+		meta["limit_reached"] = true
+		meta["partial"] = true
+		meta["unobserved"] = []any{map[string]any{"env": string(f.env), "kind": "pods", "scope": "namespace=default"}}
+		meta["unobserved_total"] = 4
+	})
+	f.hub.reader = &liar{Reader: f.reader, statement: func(query graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
+		out, cutFailure := cutOf(query)
+		out.Cost = graphhistory.StatementCost{Rounds: 2, Operations: 2, Anchors: 1, Rows: guestRows}
+		return out, cutFailure
+	}}
+	cut, cutErr := f.hub.Statement(ctx(OperationStatement), p, StatementRequest{Target: f.connection(), Text: podStatement(), MaxRows: guestRows})
+	f.hub.reader = f.reader
+	if refusesStatements(p) {
+		require.Equal(f.t, "FORBIDDEN", codeOf(err), "statementNodes")
+		put("statementNodes", messageOf(f.t, err), nil)
+		put("statementCut", messageOf(f.t, cutErr), nil)
+	} else {
+		put("statementNodes", listed, err)
+		put("statementCut", cut, cutErr)
+	}
 	catalog, err := f.hub.Catalog(ctx(OperationCatalog), p, CatalogRequest{Target: f.connection()})
 	put("catalog", catalog, err)
 	if p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow {

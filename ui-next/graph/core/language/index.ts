@@ -23,6 +23,7 @@ export const STATEMENT_LANGUAGE: EditorLanguageDefinition = {
   ],
   word: /[\p{L}_][\p{L}\p{Nd}_]*/u,
   triggers: TRIGGERS,
+  signatureTriggers: ['(', ','],
 };
 
 /** What a statement is written from, as the view holds it now: the kinds, relationships and label keys of the history, how they are joined and carried, and the two times the page knows. Read from the snapshot, with nothing asked of the history. */

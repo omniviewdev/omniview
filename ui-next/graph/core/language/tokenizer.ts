@@ -1,6 +1,6 @@
 import type { EditorToken, EditorTokenizer } from '@omniviewdev/kit';
 import { advance, samePosition, START, type Position, type Role, type Step } from './grammar';
-import { lex, nextOnLine, type LexMode } from './lexer';
+import { lex, nextOf, type LexMode } from './lexer';
 
 // How the editor reads a statement, a line at a time. It is the lexer and the grammar's machine of the rest of this folder (`lexer.ts`, `grammar.ts`), run over a line from where the line before it left them, so that what is coloured is what the language reads,
 // and the page's own reading of a statement (`names.ts`) and this agree on every word, name, string and comment. A line that starts inside a comment, a string or a name continues it, as what it was: the editor does not read the lines before it again.
@@ -51,7 +51,7 @@ export const STATEMENT_TOKENIZER: EditorTokenizer<LineState> = {
     let role = state.role;
     for (const [index, piece] of pieces.entries()) {
       // The first piece of a line that starts inside a token is the rest of it: it is what it was, and the statement is where the line before left it.
-      const read: Step = index === 0 && state.mode !== 'root' ? { role: state.role, position } : advance(position, { kind: piece.kind, text: line.slice(piece.start, piece.end), next: nextOnLine(line, piece.end) });
+      const read: Step = index === 0 && state.mode !== 'root' ? { role: state.role, position } : advance(position, { kind: piece.kind, text: line.slice(piece.start, piece.end), next: nextOf(line, pieces, index) });
       position = read.position;
       role = read.role;
       const token = TOKEN_OF[read.role];

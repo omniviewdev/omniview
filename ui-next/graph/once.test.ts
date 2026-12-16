@@ -80,6 +80,8 @@ const ROWS: readonly Row[] = [
   { piece: 'the hub\'s coverage', pattern: /\bexport type GraphCoverage\b/, only: [MODEL] },
   { piece: 'the hub\'s changes', pattern: /\bexport type GraphChanges\b/, only: [MODEL] },
   { piece: 'the hub\'s version of a resource', pattern: /\bexport type GraphVersion\b/, only: [MODEL] },
+  // The envelope of the answer to a statement has one parser, which the Graph page imports.
+  { piece: 'the reader of the envelope of a statement', pattern: /\bexport function readEnvelope\b/, only: [`${RUNTIME}/src/resource/v2/statement-envelope.ts`] },
 ];
 
 /** The helpers the runtime exports for a window and a plugin to draw the graph with: the scene, the version rows and what a read made again does with what a page holds. */
@@ -99,6 +101,7 @@ const ABSENT: ReadonlyArray<{ readonly piece: string; readonly file: string }> =
   { piece: 'the Graph page\'s name for the decorator of the current authority', file: 'ui-next/graph/authority.ts' },
   { piece: 'the stand-in for the window\'s follower of the host\'s signal', file: 'ui-next/testing/followerDouble.ts' },
   { piece: 'the stand-in for the host\'s watches under the window\'s real follower', file: 'ui-next/testing/followerHost.ts' },
+  { piece: 'the Graph page\'s own parser of the envelope of a statement', file: 'ui-next/graph/core/envelope.ts' },
 ];
 
 describe('the graph\'s wiring in the new UI exists once', () => {

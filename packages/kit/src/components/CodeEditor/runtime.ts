@@ -294,7 +294,16 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         openingText = next.value;
         const current = models.acquire(scope, 'source', next.uri, language, next.value);
         lease = current;
-        detachSurface = attachSurface(current.model, { completion: () => input?.completion, glyph });
+        detachSurface = attachSurface(current.model, {
+          completion: () => input?.completion,
+          get hover() {
+            return input?.hover;
+          },
+          get signature() {
+            return input?.signature;
+          },
+          glyph,
+        });
         widget.setModel(current.model);
         content = current.model.onDidChangeContent(() => {
           if (!current.muted) {
