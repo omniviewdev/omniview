@@ -38,7 +38,7 @@ func (f *nativeFamily) Name() string            { return "Omniview" }
 func (f *nativeFamily) Subscribe(func()) func() { return func() {} }
 func (f *nativeFamily) Tools() []actions.MCPHostTool {
 	return []actions.MCPHostTool{{
-		NativeOperation: "graphquery.Neighbourhood",
+		NativeOperations: []string{"graphquery.Neighbourhood", "graphquery.Watch"},
 		Descriptor: sdkaction.Descriptor{
 			ID: nativeReadID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
 			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{
@@ -83,6 +83,8 @@ func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *
 	}
 	require.Equal(t, "admitted", ask("graphquery.Neighbourhood", "kubernetes", "staging"))
 	require.Equal(t, "refused", ask("graphquery.Neighbourhood", "kubernetes", "prod"), "a connection the settings block")
+	require.Equal(t, "admitted", ask("graphquery.Watch", "kubernetes", "staging"), "a tool may declare more than one operation")
+	require.Equal(t, "refused", ask("graphquery.Watch", "kubernetes", "prod"), "and each is held to the connection settings")
 	require.Equal(t, "refused", ask("graphquery.Find", "kubernetes", "staging"), "an operation the family did not declare")
 	require.Equal(t, "refused", ask("graphquery.Neighbourhood", "", "staging"), "a connection of no plugin")
 

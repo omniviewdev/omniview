@@ -626,7 +626,8 @@ func historyForbidden() error {
 func (c *call) refusal(ctx context.Context, why access.Reason) error {
 	switch why {
 	case access.NotConnected:
-		if c.principal.Kind() == invocation.KindAgent && c.target.Route.Connection != "" {
+		// A connection that an agent names, as the target of the call or in the list of one that reads several, is one that it may not read or one the host does not have: the same words.
+		if c.principal.Kind() == invocation.KindAgent && (c.target.Route.Connection != "" || len(c.extra) != 0) {
 			return historyForbidden()
 		}
 		return resourcev2.NewError("UNAVAILABLE", "The connection is not connected.")

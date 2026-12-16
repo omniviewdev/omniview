@@ -62,8 +62,8 @@ type ToolInfo struct {
 	// Host marks a tool of a host family (host_tools.go). Only the relay sets it.
 	Host     bool
 	Resource *ResourceBinding `json:"-"`
-	// nativeOperation is set only by the relay, from the admitted host tool.
-	nativeOperation string
+	// nativeOperations are set only by the relay, from the admitted host tool: the operations its call may ask the boundary to admit. The first is the one the call is recorded under.
+	nativeOperations []string
 
 	// These bind consent and dispatch to an admitted custom or host descriptor.
 	descriptorDigest     string

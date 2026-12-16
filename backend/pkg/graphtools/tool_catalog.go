@@ -18,6 +18,7 @@ func catalogSpec() spec {
 			argConnections: connectionsSchema("The connections to list. Omit for every connection the session may read. " +
 				"The first is the one the call is about: a session that may not read it is refused. A later one that the session may not read is left out, and the answer says so."),
 		}),
+		follows: false,
 		prepare: prepareCatalog,
 	}
 }
@@ -37,7 +38,8 @@ func prepareCatalog(arguments json.RawMessage) (prepared, error) {
 	}
 	target, options := args.Connections.hub()
 	return prepared{
-		targets: args.Connections.admissions(),
+		targets:   args.Connections.admissions(),
+		following: false,
 		read: func(r *reading) (result, error) {
 			out, err := r.hub.Catalog(r.ctx, r.principal, graphquery.CatalogRequest{Target: target}, options...)
 			if err != nil {

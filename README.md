@@ -110,10 +110,12 @@ The `health` operation can return `null` when the provider has no assessment.
 Omniview's own tools are listed as `omniview_<area>_<verb>`. Plugin IDs cannot be `omniview`
 or start with `omniview_`. These names stay reserved even when no host tools are available.
 
-The recorded graph of your resources is read with nine tools: `omniview_graph_neighbourhood`,
-`omniview_graph_path`, `omniview_graph_explain`, `omniview_graph_diff`, `omniview_graph_history`,
-`omniview_graph_find`, `omniview_graph_catalog`, `omniview_graph_coverage` and
-`omniview_graph_action_runs`. Turn on **Graph reads** in AI Tools to allow these tools. The switch
+The recorded graph of your resources is read with ten tools: `omniview_graph_neighbourhood`,
+`omniview_graph_path`, `omniview_graph_explain`, `omniview_graph_diff`, `omniview_graph_changes`,
+`omniview_graph_history`, `omniview_graph_find`, `omniview_graph_catalog`, `omniview_graph_coverage`
+and `omniview_graph_action_runs`. `omniview_graph_changes` reads what changed over a window and
+follows changes: the last page of a window gives a `follow` cursor, and a call that passes it with
+`wait_seconds` (up to 30) waits for the next change. Turn on **Graph reads** in AI Tools to allow these tools. The switch
 is off by default, including for existing relays and every built-in preset. A connection must
 also allow agent access, have a preset other than `none` and allow its resource read group.
 A call that names a connection it may not read is refused as if the

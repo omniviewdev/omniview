@@ -39,17 +39,19 @@ type Config struct {
 	Boundary *invocation.Boundary
 }
 
-// Family is the host's graph tools. It implements the relay's host family: its tools are static, and it keeps nothing for a session.
+// Family is the host's graph tools. It implements the relay's host family: its tools are static, and it keeps for a session only the names of the watches that the hub holds for it, which are
+// the follows of its calls (see [follows]).
 type Family struct {
 	hub      *graphquery.Hub
 	reads    Reads
 	boundary *invocation.Boundary
+	follows  *follows
 	tools    []actions.MCPHostTool
 }
 
 // New returns the family over the hub, the pool and the boundary of the host.
 func New(config Config) *Family {
-	f := &Family{hub: config.Hub, reads: config.Reads, boundary: config.Boundary, tools: nil}
+	f := &Family{hub: config.Hub, reads: config.Reads, boundary: config.Boundary, follows: newFollows(), tools: nil}
 	for _, s := range specs() {
 		f.tools = append(f.tools, f.tool(s))
 	}
@@ -68,9 +70,13 @@ func (f *Family) Tools() []actions.MCPHostTool { return slices.Clone(f.tools) }
 // Subscribe is called by the relay for a family whose tools change. The tools of this one are fixed, so nothing ever calls changed.
 func (f *Family) Subscribe(func()) func() { return func() {} }
 
-// SessionEnded lets go of what the hub holds for a session that ended, and keeps the session from taking more: the holder of the watches of an agent is its session. The family keeps nothing
-// of its own for a session, and its tools take no watch yet; the hub's registry has the same word through the access policy, and this one cannot be outrun by a call still running.
-func (f *Family) SessionEnded(session string) { f.reads.Retire(session) }
+// SessionEnded lets go of what the hub holds for a session that ended, and keeps the session from taking more: the holder of the watches of an agent is its session. Every call of the session
+// that waits for a change is woken and ends, and the family forgets the names of the watches it took. The hub's registry has the same word through the access policy, and this one cannot be
+// outrun by a call still running.
+func (f *Family) SessionEnded(session string) {
+	f.reads.Retire(session)
+	f.follows.end(session)
+}
 
 // spec is one tool: what an agent is told of it, and how a call of it is prepared.
 type spec struct {
@@ -82,6 +88,8 @@ type spec struct {
 	description string
 	// operation is the operation of the hub that the tool reads through.
 	operation string
+	// follows says that a call of the tool may read a watch of the hub besides: the tool is offered the operation of a watch as well as its own.
+	follows bool
 	// params is the schema of the arguments, closed.
 	params sdkaction.Schema
 	// prepare decodes the arguments of a call, and refuses ones that no read would accept.
@@ -90,20 +98,33 @@ type spec struct {
 
 func (s spec) id() string { return ident.HostActionID{Area: area, Verb: s.verb, Major: major}.String() }
 
+// operations are the operations of the hub that a call of the tool may ask the boundary to admit, the one it is recorded under first.
+func (s spec) operations() []string {
+	if s.follows {
+		return []string{s.operation, graphquery.OperationWatch}
+	}
+	return []string{s.operation}
+}
+
 // prepared is a call whose arguments were decoded: what the boundary admits before anything is read, and how the hub is read for it.
 type prepared struct {
 	// targets are what the boundary admits first, one for each resource or connection the call is about. None is a call that reads every connection its session may.
 	targets []invocation.Target
-	read    func(r *reading) (result, error)
+	// following says that the call reads a watch of the hub: it is admitted for the operation of a watch, and it takes the pool for each read it makes and not for the whole of the call, so that
+	// the wait for a change holds no place of it.
+	following bool
+	read      func(r *reading) (result, error)
 }
 
 // reading is what the read of one call has: the context that the boundary admitted and the pool bounded, the hub, the principal of the call and the mapper that makes what the hub answers
-// safe for an agent.
+// safe for an agent. A call that follows is given the pool to take a place of for each of its reads, and the names of the watches that its session holds.
 type reading struct {
 	ctx       context.Context
 	hub       *graphquery.Hub
 	principal invocation.Principal
 	m         *mapper
+	pool      graphquery.ReadPool
+	follows   *follows
 }
 
 // result is the answer of a tool before it is sized. It is a value that encodes as the JSON an agent reads.
@@ -115,7 +136,7 @@ type result interface {
 // specs lists the tools of the family, in the order a person reads them.
 func specs() []spec {
 	return []spec{
-		neighbourhoodSpec(), pathSpec(), explainSpec(), diffSpec(), historySpec(), findSpec(), catalogSpec(), coverageSpec(), actionRunsSpec(),
+		neighbourhoodSpec(), pathSpec(), explainSpec(), diffSpec(), changesSpec(), historySpec(), findSpec(), catalogSpec(), coverageSpec(), actionRunsSpec(),
 	}
 }
 
@@ -129,7 +150,7 @@ func (f *Family) tool(s spec) actions.MCPHostTool {
 			DeadlineSeconds: 0, ProgressSchema: nil, Idempotent: true, OpenWorld: false, Keybinding: "", Presentation: nil, Bulk: false, Preview: "",
 			Follows: nil, MinIntervalMs: 0, ConnectionOwner: "",
 		},
-		Handler:         f.handler(s),
-		NativeOperation: s.operation,
+		Handler:          f.handler(s),
+		NativeOperations: s.operations(),
 	}
 }

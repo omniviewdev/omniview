@@ -227,8 +227,8 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	}
 	target := invocation.Target{Provider: tool.PluginID, Connection: connection, Action: tool.Name}
 	operation := toolCallOperation
-	if tool.nativeOperation != "" {
-		operation = tool.nativeOperation
+	if len(tool.nativeOperations) > 0 {
+		operation = tool.nativeOperations[0]
 	}
 	if tool.BuiltIn {
 		operation = "resource.ListConnections"
@@ -519,8 +519,8 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 	if c.dispatched && actions.DelegatedResourceAllowed(c.delegation, operation, target) {
 		return nil
 	}
-	if c.tool.nativeOperation != "" {
-		if !c.dispatched || operation != c.tool.nativeOperation {
+	if len(c.tool.nativeOperations) > 0 {
+		if !c.dispatched || !slices.Contains(c.tool.nativeOperations, operation) {
 			return errAuthority
 		}
 		if target.Provider == "" && target.Connection == "" {

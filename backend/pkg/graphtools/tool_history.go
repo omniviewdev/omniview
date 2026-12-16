@@ -35,6 +35,7 @@ func historySpec() spec {
 			argLimit:  limitSchema(graphquery.MaxHistoryVersions),
 			argCursor: cursorSchema(),
 		}, "target"),
+		follows: false,
 		prepare: prepareHistory,
 	}
 }
@@ -63,7 +64,8 @@ func prepareHistory(arguments json.RawMessage) (prepared, error) {
 	// Runs are never part of the versions, and the hub trims them for any caller but a window of the host.
 	request := graphquery.HistoryRequest{Target: args.Target.hub(), From: from, To: to, Limit: args.Limit, Cursor: args.Cursor}
 	return prepared{
-		targets: []invocation.Target{args.Target.admission()},
+		targets:   []invocation.Target{args.Target.admission()},
+		following: false,
 		read: func(r *reading) (result, error) {
 			out, readErr := r.hub.History(r.ctx, r.principal, request)
 			if readErr != nil {

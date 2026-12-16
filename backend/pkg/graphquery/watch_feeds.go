@@ -290,16 +290,28 @@ func (h *Hub) settledFor(ctx context.Context, allow []graphhistory.Population) (
 // the watch, which it is told, and the end of its wait, when it reads once more. At most MaxWatchWaiters calls wait for one watch; one more is refused. A token that names no watch,
 // and one that another holder has, are refused alike: a watch is read by any call of the holder that took it (for an agent, its session), and by no other caller. A run is shown in full only if both the watch and this read allow it.
 func (h *Hub) Next(ctx context.Context, principal invocation.Principal, token, cursor string, wait time.Duration, detail Detail) (Delta, error) {
-	return h.next(ctx, principal, token, cursor, wait, detail, false)
+	return h.next(ctx, principal, token, cursor, wait, detail, false, nil)
 }
 
 // NextFollow waits for a native follow until a change, loss of coverage or cancellation.
 // It shares the registry's waiter accounting and wakeups, not a page's wait deadline.
 func (h *Hub) NextFollow(ctx context.Context, principal invocation.Principal, token, cursor string) (Delta, error) {
-	return h.next(ctx, principal, token, cursor, 0, DetailTrimmed, true)
+	return h.next(ctx, principal, token, cursor, 0, DetailTrimmed, true, nil)
 }
 
-func (h *Hub) next(ctx context.Context, principal invocation.Principal, token, cursor string, wait time.Duration, detail Detail, follow bool) (Delta, error) {
+// ReadPool runs one read of a call in the pool that bounds the calls that read, and answers what the read returned. It lets a caller that is bounded by a pool wait for a change
+// without holding a place of it: see [Hub.NextIn].
+type ReadPool func(ctx context.Context, read func(context.Context) error) error
+
+// NextIn is Next for a caller that bounds the calls that read with a pool and must not hold a place of it while it waits, as a call of an agent that waits up to MaxWatchWait does: each
+// read it makes, the first and the one after a wait, is run by pool, and the wait between them is run by none. Everything else is Next: the call is counted among the waiters of the watch
+// before the first read, so that a change that commits after it is told to it, and a call that the pool refuses is no read and leaves the watch as it was. A nil pool runs every read as the call is.
+// Each read is made in the reach of its moment, narrowed to the scopes that the watch names (see [WatchConnection.Scope]).
+func (h *Hub) NextIn(ctx context.Context, principal invocation.Principal, token, cursor string, wait time.Duration, detail Detail, pool ReadPool) (Delta, error) {
+	return h.next(ctx, principal, token, cursor, wait, detail, false, pool)
+}
+
+func (h *Hub) next(ctx context.Context, principal invocation.Principal, token, cursor string, wait time.Duration, detail Detail, follow bool, pool ReadPool) (Delta, error) {
 	if err := h.admits(ctx, principal, OperationWatch); err != nil {
 		return Delta{}, err
 	}
@@ -315,10 +327,25 @@ func (h *Hub) next(ctx context.Context, principal invocation.Principal, token, c
 	}
 	detail = h.actionDetail(ctx, principal, min(w.detail, detail))
 	if wait == 0 && !follow {
-		delta, _, readErr := h.read(ctx, w, cursor, detail, false)
+		delta, _, readErr := h.readIn(ctx, w, cursor, detail, false, pool)
 		return delta, readErr
 	}
-	return h.await(ctx, w, cursor, wait, detail)
+	return h.await(ctx, w, cursor, wait, detail, pool)
+}
+
+// readIn makes one read of a watch in the pool, when there is one, and says whether it told nothing. follow is as [Hub.read] takes it.
+func (h *Hub) readIn(ctx context.Context, w *watch, cursor string, detail Detail, follow bool, pool ReadPool) (Delta, bool, error) {
+	if pool == nil {
+		return h.read(ctx, w, cursor, detail, follow)
+	}
+	var delta Delta
+	var quiet bool
+	err := pool(ctx, func(readCtx context.Context) error {
+		var readErr error
+		delta, quiet, readErr = h.read(readCtx, w, cursor, detail, follow)
+		return readErr
+	})
+	return delta, quiet, err
 }
 
 // join counts a call of Next among the waiters of a watch before it reads, so that what is marked after the read is told to it. A watch that is gone refuses it, and so does one that
@@ -369,7 +396,7 @@ func (r *registry) listen(w *watch) <-chan struct{} {
 // await reads a watch, and when there is nothing to tell waits for the registry to say that there is, for as long as wait. The call is counted among the watch's waiters before it
 // reads. The wait begins when the first read finds nothing: a call that is told at once arms no timer, and a timer that is armed says that the call has read and is about to wait.
 // When the wait is over the call reads once more, so that a change that came as it ended is told, and a watch that ended is said to have, and never answered as quiet.
-func (h *Hub) await(ctx context.Context, w *watch, cursor string, wait time.Duration, detail Detail) (Delta, error) {
+func (h *Hub) await(ctx context.Context, w *watch, cursor string, wait time.Duration, detail Detail, pool ReadPool) (Delta, error) {
 	r := h.watches
 	if err := r.join(w); err != nil {
 		return Delta{}, err
@@ -385,7 +412,7 @@ func (h *Hub) await(ctx context.Context, w *watch, cursor string, wait time.Dura
 	over := false
 	for {
 		wake := r.listen(w)
-		delta, quiet, err := h.read(ctx, w, cursor, detail, wait == 0)
+		delta, quiet, err := h.readIn(ctx, w, cursor, detail, wait == 0, pool)
 		if err != nil || !quiet || over {
 			return delta, err
 		}
