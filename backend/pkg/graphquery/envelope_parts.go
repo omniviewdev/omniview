@@ -90,7 +90,7 @@ func (t *translation) labelMap() error {
 		return t.literal("null")
 	}
 	t.pairs = t.pairs[:0]
-	err := t.members(graphhistory.EnvelopeRoot, false, func(key []byte) error {
+	err := t.object(graphhistory.MaxNameBytes, func(key []byte) error {
 		if err := t.labelKey(key); err != nil {
 			return err
 		}
@@ -162,7 +162,7 @@ func (t *translation) attributes() error {
 	t.src = src[:min(len(src), t.pos+graphhistory.MaxAttributesBytes)]
 	t.depthLimit = t.depth + graphhistory.MaxAttributesDepth
 	t.out = t.attrs
-	err := t.copyValue()
+	err := t.copyValue(true)
 	t.attrs, t.out, t.src, t.depthLimit = t.out, saved, src, limit
 	if len(t.attrs) > graphhistory.MaxAttributesBytes {
 		return envelopeBroken()
@@ -214,10 +214,22 @@ func (t *translation) addNode(facts *nodeFacts) error {
 	return nil
 }
 
+// When rows precede the graph, their positions give a size hint for the output lists. Bound
+// the hint by the input size before doing arithmetic: positions are not yet trusted. A graph
+// with no rows yet, or no references to it, starts with room for just its first member.
+func (t *translation) graphBuffer(last, memberBytes int) []byte {
+	count := min(max(last, 0), len(t.src)/memberBytes) + 1
+	return make([]byte, 0, count*memberBytes)
+}
+
 // appendNode writes a node of the graph: one that the history listed, or, with no facts, one that only a relationship refers to.
 func (t *translation) appendNode(resource *Resource, facts *nodeFacts) {
 	if len(t.nodes) > 0 {
 		t.nodes = append(t.nodes, ',')
+	} else {
+		// Relationship projections also return the nodes at their ends.
+		const typicalNodeBytes = 512
+		t.nodes = t.graphBuffer(max(t.lastNode, t.lastEdge), typicalNodeBytes)
 	}
 	t.nodes = append(t.nodes, `{"resource":`...)
 	t.nodes = appendResource(t.nodes, resource)
@@ -380,9 +392,16 @@ func (t *translation) addEdge(facts *edgeFacts) error {
 		return err
 	}
 	source, end := edgeEnds(sense, held, target)
+	// If the rows came first and named no paths, no edge positions need to be retained.
+	if t.rows == 0 || len(t.paths.hops) != 0 {
+		t.edgePairs = append(t.edgePairs, pathPair(source, end))
+	}
 	t.edgeCount++
 	if len(t.edges) > 0 {
 		t.edges = append(t.edges, ',')
+	} else {
+		const typicalEdgeBytes = 192
+		t.edges = t.graphBuffer(t.lastEdge, typicalEdgeBytes)
 	}
 	t.edges = strconv.AppendInt(append(t.edges, `{"source":`...), int64(source), decimal)
 	t.edges = strconv.AppendInt(append(t.edges, `,"target":`...), int64(end), decimal)
@@ -709,11 +728,11 @@ func (t *translation) unobservedList() (int, error) {
 
 // writeMeta writes the meta as the hub tells it. It is complete only when nothing says otherwise: the history's word is never more than what the rest of the meta says.
 func (t *translation) writeMeta(facts *metaFacts) {
-	complete := facts.complete && facts.truncated == 0 && !facts.partial && facts.observed == 0
 	total := facts.total
 	if !facts.hasTotal {
 		total = facts.observed
 	}
+	complete := statementComplete(facts.complete, facts.partial, facts.truncated, len(t.cuts), total)
 	out := t.meta[:0]
 	out = append(out, `{"asOf":`...)
 	out = appendInstant(out, facts.asOf)

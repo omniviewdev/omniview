@@ -205,9 +205,17 @@ func ReadEnvelope(raw []byte) (Envelope, error) {
 	if scan.document() != nil || scan.lastNode >= len(envelope.Graph.Nodes) || scan.lastEdge >= len(envelope.Graph.Edges) {
 		return Envelope{}, envelopeRule("a required member, cell or graph position is invalid")
 	}
+	for i, ends := range scan.paths.hops {
+		edge := &envelope.Graph.Edges[i]
+		if ends != pathPair(edge.Source, edge.Target) {
+			return Envelope{}, envelopeRule("a path edge does not join its adjacent nodes")
+		}
+	}
 	if err := envelope.validate(); err != nil {
 		return Envelope{}, err
 	}
+	m := &envelope.Meta
+	m.Complete = statementComplete(m.Complete, m.Partial, len(m.Truncated), len(m.Cuts), m.UnobservedTotal)
 	return envelope, nil
 }
 
@@ -263,8 +271,13 @@ func (e *EnvelopeEdge) validate(nodes int) error {
 	return nil
 }
 
+// A statement's own LIMIT is not a cut. The total also counts populations omitted from the list.
+func statementComplete(complete, partial bool, truncated, cuts, total int) bool {
+	return complete && !partial && truncated == 0 && cuts == 0 && total == 0
+}
+
 func (m *EnvelopeMeta) validate() error {
-	if _, err := graphhistory.Instant(m.AsOf).Micros(); err != nil || m.UnobservedTotal < len(m.Unobserved) || m.MaxRows < 0 {
+	if _, err := graphhistory.Instant(m.AsOf).Micros(); err != nil || m.UnobservedTotal < len(m.Unobserved) || int64(m.UnobservedTotal) > maxSafeInteger || m.MaxRows < 0 || int64(m.MaxRows) > maxSafeInteger {
 		return envelopeRule("the meta says an instant that is the hub's, and lists no more populations than it counts")
 	}
 	for _, cut := range m.Cuts {
@@ -340,6 +353,8 @@ func (t *translation) wireMember(name string) error {
 		}
 	case "labels":
 		return t.object(0, func([]byte) error { return t.wireString() })
+	case "attributes":
+		return t.copyValue(true)
 	case "withheldLabels", "truncated", "causes":
 		return t.list(t.wireString)
 	case "meta":

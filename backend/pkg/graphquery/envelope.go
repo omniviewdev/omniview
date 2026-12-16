@@ -34,7 +34,7 @@ func envelopeBroken() error {
 func (c *call) envelopeOf(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	t := translation{
 		call: c, ctx: ctx, src: raw, pos: 0, depth: 0, depthLimit: maxEnvelopeDepth, rows: 0, out: nil, emit: true,
-		allowed: nil, kinds: nil, listedNodes: 0, edgeCount: 0, lastNode: -1, lastEdge: -1,
+		allowed: nil, kinds: nil, listedNodes: 0, edgeCount: 0, lastNode: -1, lastEdge: -1, paths: pathChecks{nodes: nil, edges: nil, hops: nil}, edgePairs: nil,
 		columns: nil, rowList: nil, nodes: nil, edges: nil, meta: nil, metaWritten: false, nodeCount: 0, index: make(map[string]int), key: nil, types: nil,
 		labels: nil, withheld: nil, attrs: nil, pairs: nil, labelKeys: make(map[string]struct{}),
 		truncated: nil, cuts: nil, unobserved: nil, causes: nil,
@@ -106,6 +106,8 @@ type translation struct {
 	allowed, kinds         []cellKinds
 	listedNodes, edgeCount int
 	lastNode, lastEdge     int
+	paths                  pathChecks
+	edgePairs              []pathEnds
 	// columns, rowList, nodes, edges and meta are the parts of the answer that the pass has written, which it puts in the order a window reads them when it ends. The columns, the
 	// nodes and the edges are the members of lists, each followed by a comma but the last.
 	columns, rowList, nodes, edges, meta []byte
@@ -307,9 +309,9 @@ func (t *translation) appendString(q quoted) {
 	t.out = append(t.out, raw...)
 }
 
-// copyValue reads the JSON of a document cell or projection. Even in a nested object, both
-// keys and string values are provider text.
-func (t *translation) copyValue() error {
+// copyValue scans arbitrary JSON. Only a projection interprets numbers, even in the Go reader
+// which emits no bytes. Opaque members still have to be well-formed JSON with unique keys.
+func (t *translation) copyValue(projection bool) error {
 	switch t.at() {
 	case '"':
 		q, err := t.str()
@@ -322,9 +324,9 @@ func (t *translation) copyValue() error {
 		t.appendString(q)
 		return nil
 	case '{':
-		return t.copyObject(t.copyValue)
+		return t.copyObject(func() error { return t.copyValue(projection) })
 	case '[':
-		return t.writeList(t.copyValue)
+		return t.writeList(func() error { return t.copyValue(projection) })
 	case 't':
 		return t.copyLiteral("true")
 	case 'f':
@@ -332,7 +334,10 @@ func (t *translation) copyValue() error {
 	case 'n':
 		return t.copyLiteral("null")
 	default:
-		return t.copyNumber(false)
+		if !projection {
+			return t.number()
+		}
+		return t.copyNumber(CellJSON)
 	}
 }
 
@@ -340,7 +345,7 @@ func (t *translation) copyValue() error {
 func (t *translation) skip() error {
 	emit := t.emit
 	t.emit = false
-	err := t.copyValue()
+	err := t.copyValue(false)
 	t.emit = emit
 	return err
 }
@@ -505,7 +510,7 @@ func (t *translation) optionalString() (quoted, error) {
 // members reads the object at the position member by member: read is told the name of each, with its escapes undone, and reads the value that follows it. When the object is one that the
 // host reads members of (see [graphhistory.EnvelopeObject]), a member that is spelt as one of them in another case than the seam writes it fails the call.
 func (t *translation) members(role envelopeRole, tabled bool, read func(name []byte) error) error {
-	return t.object(graphhistory.MaxNameBytes, func(name []byte) error {
+	return t.object(0, func(name []byte) error {
 		if tabled && role.MisspellsMember(name) {
 			return envelopeBroken()
 		}
@@ -516,7 +521,7 @@ func (t *translation) members(role envelopeRole, tabled bool, read func(name []b
 // memberSet borrows the decoded names of a small object. Large maps switch to a set, so even
 // hostile keys take linear work, without making a map and a string per key for every reference.
 type memberSet struct {
-	small [8][]byte
+	small [14][]byte // A complete edge, including its IDs, references and gap instants, fits here.
 	count int
 	large map[string]struct{}
 }
@@ -749,7 +754,8 @@ func (t *translation) rowsPart() error {
 }
 
 // reservedHandle is a property of the text alone. In particular, the number issued by the reference
-// history changes when an inaccessible environment is created first. The store uses canonical UUIDs.
+// history changes when an inaccessible environment is created first. The history provider issues
+// canonical UUIDv7 handles, not arbitrary UUIDs: other versions are ordinary resource IDs and data.
 func reservedHandle(text string) bool {
 	if digits, ok := strings.CutPrefix(text, "env-ref-"); ok {
 		for i := range len(digits) {
@@ -759,8 +765,12 @@ func reservedHandle(text string) bool {
 		}
 		return digits != ""
 	}
-	const uuidForm = "00000000-0000-0000-0000-000000000000"
-	if len(text) != len(uuidForm) {
+	const (
+		uuidForm = "00000000-0000-0000-0000-000000000000"
+		version  = 14
+		variant  = 19
+	)
+	if len(text) != len(uuidForm) || text[version] != '7' || strings.IndexByte("89ab", text[variant]) < 0 {
 		return false
 	}
 	for i := range len(text) {

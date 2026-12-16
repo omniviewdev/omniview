@@ -35,5 +35,7 @@
   "path with missing node": {"rows":[[{"path":{"nodes":[0,999],"edges":[0]}}]]},
   "path with missing edge": {"rows":[[{"path":{"nodes":[0,1],"edges":[999]}}]]},
   "path with fractional edge": {"rows":[[{"path":{"nodes":[0,1],"edges":[0.5]}}]]},
-  "path with wrong hop count": {"rows":[[{"path":{"nodes":[0,1],"edges":[]}}]]}
+  "path with wrong hop count": {"rows":[[{"path":{"nodes":[0,1],"edges":[]}}]]},
+  "path with unrelated edge": {"rows":[[{"path":{"nodes":[0,1],"edges":[1]}}]]},
+  "nested path with unrelated second hop": {"rows":[[{"list":[{"path":{"edges":[0,1],"nodes":[1,0,1]}}]}]]}
 }

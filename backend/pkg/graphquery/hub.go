@@ -516,6 +516,11 @@ func (c *call) admitReach(ctx context.Context) (access.Reason, error) {
 
 func (c *call) serveReach(ctx context.Context, why access.Reason) error {
 	reach := c.reach
+	// A statement can project a member into a scalar without returning its reference. The provider
+	// filters only by population, so require the entire grant before checking history availability.
+	if c.operation == OperationStatement && why == access.Reads && !c.wholeReach(ctx) {
+		return resourcev2.NewError("FORBIDDEN", "Statements require permission to read every resource in the requested populations.")
+	}
 	info, err := c.hub.available(ctx, c.target)
 	if err != nil {
 		if c.recordsNothing(err) {
