@@ -33,10 +33,12 @@ func envelopeBroken() error {
 // they came, without their white space, and counted: the answer is refused when it holds more rows than the request allowed. A reference that cannot be located fails the call, as every
 // resource that cannot be named does.
 func (c *call) envelopeOf(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+	var refs memberOrder
 	t := translation{
 		call: c, ctx: ctx, src: raw, pos: 0, depth: 0, depthLimit: maxEnvelopeDepth, rows: 0, out: nil, emit: true,
 		allowed: nil, kinds: nil, listed: nil, versions: nil, pending: nil, edgeCount: 0, lastNode: -1, lastEdge: -1,
 		paths: pathChecks{nodes: nil, edges: nil, hops: nil}, edgePairs: nil, handles: c.statementHandles(),
+		refOrder: refs, instants: [2]parsedInstant{},
 		columns: nil, rowList: nil, nodes: nil, edges: nil, meta: nil, metaWritten: false, prefixed: false, nodeCount: 0, index: nil, key: nil, locate: nil, populations: nil,
 		labels: nil, withheld: nil, attrs: nil, pairs: nil, labelKeys: memberSet{small: [smallMembers][]byte{}, count: 0, large: nil},
 		truncated: nil, cuts: nil, unobserved: nil, causes: nil,
@@ -115,6 +117,8 @@ type translation struct {
 	paths              pathChecks
 	edgePairs          []pathEnds
 	handles            handleGuard
+	refOrder           memberOrder
+	instants           [2]parsedInstant
 	// Only a resource listed at several instants needs the second index, by version start.
 	listed   []listedVersion
 	versions map[int]*versionIndex
@@ -142,7 +146,7 @@ type translation struct {
 type labelPair struct{ key, value []byte }
 
 func (t *translation) space() {
-	for t.pos < len(t.src) {
+	for t.pos < len(t.src) && t.src[t.pos] <= ' ' {
 		switch t.src[t.pos] {
 		case ' ', '\t', '\n', '\r':
 			t.pos++
@@ -258,11 +262,14 @@ func (t *translation) boundedText(q quoted, limit int) ([]byte, error) {
 	if q.end == 0 {
 		return nil, nil
 	}
-	wireLimit := limit
-	if q.escaped {
-		wireLimit *= len(`\u0000`)
+	size := q.end - q.start - len(`""`)
+	if !q.escaped {
+		if size > limit {
+			return nil, envelopeBroken()
+		}
+		return t.text(q), nil
 	}
-	if q.end-q.start-len(`""`) > wireLimit {
+	if size > limit*len(`\u0000`) {
 		return nil, envelopeBroken()
 	}
 	text, err := t.decoded(q)
@@ -278,7 +285,7 @@ func (t *translation) refText(fields *refSlots, slot int) ([]byte, error) {
 	text, err := t.boundedText(q, graphhistory.MaxNameBytes)
 	// str already checked UTF-8 and rejected control bytes. Only an escape
 	// can introduce a NUL into a decoded name.
-	if err != nil || q.escaped && !graphhistory.ValidText(string(text)) || slot != refEnv && t.handles.rejects(string(text)) {
+	if err != nil || q.escaped && !graphhistory.ValidText(string(text)) || slot != refEnv && rejectsHandle(t.handles, text) {
 		return nil, envelopeBroken()
 	}
 	return text, nil
@@ -366,9 +373,9 @@ func (t *translation) copyObject(value func() error) error {
 		t.out = append(t.out, '{')
 	}
 	first := true
-	err := t.object(0, func(key []byte) error {
+	err := t.object(func(key []byte) error {
 		if t.emit {
-			if t.handles.rejects(string(key)) {
+			if rejectsHandle(t.handles, key) {
 				return envelopeBroken()
 			}
 			if !first {
@@ -490,10 +497,24 @@ func (t *translation) boolean() (bool, error) {
 	return false, envelopeBroken()
 }
 
+type parsedInstant struct {
+	wire   []byte
+	micros int64
+}
+
 // instant reads an instant of the envelope, or null, which is none (zero).
 func (t *translation) instant() (int64, error) {
 	if t.at() == 'n' {
 		return 0, t.literal("null")
+	}
+	// A single observation often starts or ends many states and relationships.
+	// Match either recent token in full, including both quotes.
+	for i := range t.instants {
+		previous := &t.instants[i]
+		if previous.wire != nil && bytes.HasPrefix(t.src[t.pos:], previous.wire) {
+			t.pos += len(previous.wire)
+			return previous.micros, nil
+		}
 	}
 	q, err := t.str()
 	if err != nil {
@@ -507,6 +528,8 @@ func (t *translation) instant() (int64, error) {
 	if !ok {
 		return 0, envelopeBroken()
 	}
+	t.instants[1] = t.instants[0]
+	t.instants[0] = parsedInstant{wire: t.src[q.start:q.end], micros: micros}
 	return micros, nil
 }
 
@@ -560,7 +583,50 @@ func (s *memberSet) duplicate(key []byte) bool {
 	return false
 }
 
-func (t *translation) object(limit int, read func([]byte) error) error {
+// Nodes, edges and references often repeat the same member names in order.
+// Only an exact prefix of a previously checked sequence is known to be unique.
+// Keep the colon with each name, never the value: each value is read afresh.
+type memberOrder struct {
+	seen   memberSet
+	wire   [smallMembers][]byte
+	prefix int
+}
+
+func (t *translation) nextMember(order *memberOrder, seen *memberSet, limit int) ([]byte, error) {
+	i, start := seen.count, t.pos
+	if order != nil && i < order.prefix && bytes.HasPrefix(t.src[start:], order.wire[i]) {
+		t.pos += len(order.wire[i])
+		t.space()
+		seen.count++
+		return seen.small[i], nil
+	}
+	name, err := t.memberName(limit)
+	if err != nil {
+		return nil, err
+	}
+	if seen.duplicate(name) {
+		return nil, envelopeBroken()
+	}
+	if order != nil && i < smallMembers {
+		// A change invalidates the entire suffix, which might now contain a duplicate.
+		order.prefix = i + 1
+		order.wire[i] = t.src[start:t.pos]
+	}
+	return name, nil
+}
+
+func (t *translation) object(read func([]byte) error) error {
+	var seen memberSet
+	return t.readObject(nil, &seen, 0, read)
+}
+
+func (t *translation) record(order *memberOrder, read func([]byte) error) error {
+	// Retain the validated names in small, in the same order as wire.
+	order.seen.count, order.seen.large = 0, nil
+	return t.readObject(order, &order.seen, 0, read)
+}
+
+func (t *translation) readObject(order *memberOrder, seen *memberSet, limit int, read func([]byte) error) error {
 	if t.at() != '{' {
 		return envelopeBroken()
 	}
@@ -574,14 +640,10 @@ func (t *translation) object(limit int, read func([]byte) error) error {
 		t.depth--
 		return nil
 	}
-	var seen memberSet
 	for {
-		name, err := t.memberName(limit)
+		name, err := t.nextMember(order, seen, limit)
 		if err != nil {
 			return err
-		}
-		if seen.duplicate(name) {
-			return envelopeBroken()
 		}
 		if err = read(name); err != nil {
 			return err
@@ -662,7 +724,7 @@ func (t *translation) list(element func() error) error {
 // root reads the envelope itself. The outer answer and this document must both name the seam version.
 func (t *translation) root() error {
 	var version int
-	err := t.object(0, func(name []byte) error {
+	err := t.object(func(name []byte) error {
 		switch string(name) {
 		case "version":
 			var readErr error
@@ -735,7 +797,7 @@ func (t *translation) columnList() error {
 
 func (t *translation) column() error {
 	var name, kind quoted
-	err := t.object(0, func(member []byte) error {
+	err := t.object(func(member []byte) error {
 		var readErr error
 		switch string(member) {
 		case "name":
@@ -751,7 +813,7 @@ func (t *translation) column() error {
 		return envelopeBroken()
 	}
 	text, err := t.decoded(name)
-	if err != nil || t.handles.rejects(string(text)) {
+	if err != nil || rejectsHandle(t.handles, text) {
 		return envelopeBroken()
 	}
 	columnType, err := t.boundedText(kind, maxToken)
@@ -817,32 +879,40 @@ func (c *call) statementHandles() handleGuard {
 	return guard
 }
 
-func (g handleGuard) rejects(text string) bool {
+func (g handleGuard) rejects(text string) bool { return rejectsHandle(g, text) }
+
+// Inspect borrowed wire text directly. Only a lookup of an opaque provider's
+// handles needs a string, and the map lookup need not copy it.
+func rejectsHandle[S ~string | ~[]byte](g handleGuard, text S) bool {
 	if g.opaque == nil && len(text) < len("env-ref-1") {
 		return false
 	}
 	if reservedHandle(text) || g.legacyUUID && providerID(text, '7') {
 		return true
 	}
-	_, known := g.opaque[text]
+	if g.opaque == nil {
+		return false
+	}
+	_, known := g.opaque[string(text)]
 	return known
 }
 
 // The history provider's environment IDs use a reserved version nibble, not the UUIDv7
 // that identifies a node and that elementId returns. Match the canonical spelling only.
-func reservedHandle(text string) bool {
-	if digits, ok := strings.CutPrefix(text, "env-ref-"); ok {
-		for i := range len(digits) {
-			if digits[i] < '0' || digits[i] > '9' {
+func reservedHandle[S ~string | ~[]byte](text S) bool {
+	const prefix = "env-ref-"
+	if len(text) > len(prefix) && string(text[:len(prefix)]) == prefix {
+		for i := len(prefix); i < len(text); i++ {
+			if text[i] < '0' || text[i] > '9' {
 				return false
 			}
 		}
-		return digits != ""
+		return true
 	}
 	return providerID(text, 'f')
 }
 
-func providerID(text string, kind byte) bool {
+func providerID[S ~string | ~[]byte](text S, kind byte) bool {
 	const (
 		uuidForm = "00000000-0000-0000-0000-000000000000"
 		version  = 14
@@ -869,7 +939,7 @@ func (t *translation) guarded(q quoted) error {
 		return nil
 	}
 	text, err := t.decoded(q)
-	if err != nil || t.handles.rejects(string(text)) {
+	if err != nil || rejectsHandle(t.handles, text) {
 		return envelopeBroken()
 	}
 	return nil
@@ -880,7 +950,7 @@ func (t *translation) refObject(fields *refSlots) error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
-	return t.object(0, func(name []byte) error {
+	return t.record(&t.refOrder, func(name []byte) error {
 		slot := refSlot(name)
 		if slot < 0 {
 			return t.skipMember(graphhistory.EnvelopeRef, name)

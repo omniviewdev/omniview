@@ -66,6 +66,34 @@ func TestLocatorPreservesFirstCoveringReaderAcrossScopeOrder(t *testing.T) {
 	}
 }
 
+func TestLocatorKeepsScopeAndEnvironmentChecksBetweenAdjacentReads(t *testing.T) {
+	source := accesstest.Observing("p1", "a", "env-1", "pods", "sets")
+	source.Observed[0].Scopes = []string{"n=one", "n=two"}
+	reach, err := access.New(accesstest.NewSources(source)).Reach(t.Context(), window(), nil)
+	require.NoError(t, err)
+	locate := reach.Locator()
+	for _, tc := range []struct {
+		env, kind, scope string
+		found            bool
+	}{
+		{"env-1", "pods", "n=one", true},
+		{"env-2", "pods", "n=two", false},
+		{"env-1", "pods", "", false},
+		{"env-1", "sets", "", true},
+		{"env-1", "pods", "n=three", false},
+		{"env-1", "pods", "n=two", true},
+	} {
+		ref := graphhistory.Ref{Environment: graphhistory.Environment(tc.env), Type: tc.kind, Scope: tc.scope}
+		got, ok := locate(ref)
+		require.Equal(t, tc.found, ok, "%+v", tc)
+		if ok {
+			require.Equal(t, tc.kind, got.Reference.Address.Type)
+			require.NotNil(t, got.Reference.Address.Scope)
+			require.Equal(t, tc.scope, access.ScopeKey(got.Reference.Address.Scope))
+		}
+	}
+}
+
 func TestLocatorSingleScopeCostsOneLookup(t *testing.T) {
 	reach, err := access.New(estate()).Reach(t.Context(), window(), targets(key("p1", "a")))
 	require.NoError(t, err)

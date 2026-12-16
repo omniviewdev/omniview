@@ -2,7 +2,9 @@ package graphextract
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"math/bits"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -475,7 +477,13 @@ func (d *Doc) object(i int, nodes []*pathNode) int {
 		if len(matches) == 0 {
 			i = skipValue(body, i)
 		} else {
-			i = d.walk(i, matches)
+			// A single branch with no leaf needs only its children.
+			// No outer value or overlapping path remains to capture.
+			if body[i] == '{' && len(matches) == 1 && len(matches[0].leaves) == 0 {
+				i = d.object(i+1, matches)
+			} else {
+				i = d.walk(i, matches)
+			}
 			d.stack = d.stack[:base]
 		}
 		if i < 0 || d.left == 0 {
@@ -771,14 +779,53 @@ func skipValue(body []byte, start int) int {
 }
 
 func skipQuoted(body []byte, i int) int {
+	// Most object names and many values end within a word or two. XOR
+	// makes quotes zero bytes. A borrow can set later bits but never
+	// one before the first zero in little-endian order.
+	const (
+		ones        = 0x0101010101010101
+		highs       = 0x8080808080808080
+		short       = 64
+		stride      = 8
+		bitsPerByte = 8
+	)
+	window := body[i : i+min(short, len(body)-i)]
+	for len(window) >= stride {
+		word := binary.LittleEndian.Uint64(window) ^ ('"' * ones)
+		if quotes := (word - ones) &^ word & highs; quotes != 0 {
+			i += bits.TrailingZeros64(quotes) / bitsPerByte
+			if body[i-1] != '\\' {
+				return i + 1
+			}
+			return escapedQuote(body, i)
+		}
+		i += stride
+		window = window[stride:]
+	}
+	// Let the platform search long strings in bulk.
 	end := bytes.IndexByte(body[i:], '"')
 	if end < 0 {
 		return -1
 	}
-	if body[i+end-1] != '\\' {
-		return i + end + 1
+	i += end
+	if body[i-1] == '\\' {
+		return escapedQuote(body, i)
 	}
-	for ; i < len(body); i++ {
+	return i + 1
+}
+
+// Back up to the start of the run, even across a word boundary. Only an
+// odd number of backslashes escapes this quote. Walk any further escapes
+// directly so a string full of quotes still takes just one pass.
+func escapedQuote(body []byte, i int) int {
+	start := i - 1
+	for start > 0 && body[start-1] == '\\' {
+		start--
+	}
+	if (i-start)%2 == 0 {
+		return i + 1
+	}
+	for i++; i < len(body); i++ {
 		switch body[i] {
 		case '"':
 			return i + 1

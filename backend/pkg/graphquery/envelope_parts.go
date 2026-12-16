@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // The graph and the meta of an envelope, read and written in the hub's terms (see [call.envelopeOf]).
@@ -23,16 +24,17 @@ func (t *translation) nodeList() error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
-	return t.list(t.node)
+	var order memberOrder
+	return t.list(func() error { return t.node(&order) })
 }
 
 // node reads a node of the graph, names it, and writes it.
-func (t *translation) node() error {
+func (t *translation) node(order *memberOrder) error {
 	var facts nodeFacts
 	t.labels, t.withheld, t.attrs = t.labels[:0], t.withheld[:0], t.attrs[:0]
 	t.labelKeys.count = 0
 	clear(t.labelKeys.large)
-	err := t.object(0, func(name []byte) error { return t.nodeMember(&facts, name) })
+	err := t.record(order, func(name []byte) error { return t.nodeMember(&facts, name) })
 	if err != nil {
 		return err
 	}
@@ -43,6 +45,8 @@ func (t *translation) node() error {
 func (t *translation) nodeMember(facts *nodeFacts, name []byte) error {
 	var err error
 	switch string(name) {
+	case "id":
+		return t.skip()
 	case "ref":
 		return t.refObject(&facts.ref)
 	case "labels":
@@ -65,9 +69,10 @@ func (t *translation) nodeMember(facts *nodeFacts, name []byte) error {
 	return err
 }
 
-// Recorded and withheld labels share one limit and one key space, in either member order.
+// Both readers insert into labelKeys before checking the combined limit,
+// so the object reader need not build a second set for recorded labels.
 func (t *translation) labelKey(key []byte) error {
-	if t.labelKeys.count >= graphhistory.MaxLabels || len(key) == 0 || !graphhistory.ValidText(string(key)) || t.handles.rejects(string(key)) || t.labelKeys.duplicate(key) {
+	if t.labelKeys.count > graphhistory.MaxLabels || len(key) == 0 || !graphhistory.ValidText(string(key)) || rejectsHandle(t.handles, key) {
 		return envelopeBroken()
 	}
 	return nil
@@ -75,7 +80,7 @@ func (t *translation) labelKey(key []byte) error {
 
 func (t *translation) labelValue(q quoted, limit int) ([]byte, error) {
 	text, err := t.boundedText(q, limit)
-	if err != nil || !graphhistory.ValidLabelValue(string(text)) || t.handles.rejects(string(text)) {
+	if err != nil || !graphhistory.ValidLabelValue(string(text)) || rejectsHandle(t.handles, text) {
 		return nil, envelopeBroken()
 	}
 	return text, nil
@@ -88,7 +93,7 @@ func (t *translation) labelMap() error {
 		return t.literal("null")
 	}
 	t.pairs = t.pairs[:0]
-	err := t.object(graphhistory.MaxNameBytes, func(key []byte) error {
+	err := t.readObject(nil, &t.labelKeys, graphhistory.MaxNameBytes, func(key []byte) error {
 		if err := t.labelKey(key); err != nil {
 			return err
 		}
@@ -133,6 +138,9 @@ func (t *translation) withheldList() error {
 		key, err := t.boundedText(q, graphhistory.MaxNameBytes)
 		if err != nil {
 			return err
+		}
+		if t.labelKeys.duplicate(key) {
+			return envelopeBroken()
 		}
 		if err = t.labelKey(key); err != nil {
 			return err
@@ -247,7 +255,7 @@ func (t *translation) addVersion(first int, facts *nodeFacts) error {
 		return envelopeBroken()
 	}
 	versions.byStart[facts.from] = t.nodeCount
-	t.appendNode(first, nil, facts)
+	t.appendNode(first, nil, nil, facts)
 	return nil
 }
 
@@ -257,7 +265,9 @@ func (t *translation) nameNode(parts *refParts, facts *nodeFacts) error {
 	if err != nil {
 		return err
 	}
-	resource, err := resourceAt(location.PluginID, location.Route, &location.Reference)
+	// The index and location now own the reference string. Reuse the scratch
+	// for the SDK's validated address key, consumed before the next reference.
+	t.key, err = resourcev2.AppendAddressKey(t.key[:0], location.Reference.Address)
 	if err != nil {
 		return err
 	}
@@ -267,7 +277,12 @@ func (t *translation) nameNode(parts *refParts, facts *nodeFacts) error {
 			return envelopeBroken()
 		}
 	}
-	resource, err = t.call.shown(resource)
+	resource, err := t.call.shown(Resource{
+		PluginID:   location.PluginID,
+		Subject:    resourcev2.Subject{Route: location.Route, Reference: &location.Reference, Part: nil},
+		AddressKey: "",
+		Handle:     "",
+	})
 	if err != nil {
 		return err
 	}
@@ -275,7 +290,7 @@ func (t *translation) nameNode(parts *refParts, facts *nodeFacts) error {
 		t.startGraph()
 	}
 	t.index[key] = t.nodeCount
-	t.appendNode(t.nodeCount, &resource, facts)
+	t.appendNode(t.nodeCount, &resource, t.key, facts)
 	return nil
 }
 
@@ -309,7 +324,7 @@ func (t *translation) startGraph() {
 }
 
 // appendNode writes a node of the graph: one that the history listed, or, with no facts, one that only a relationship refers to.
-func (t *translation) appendNode(first int, resource *Resource, facts *nodeFacts) {
+func (t *translation) appendNode(first int, resource *Resource, addressKey []byte, facts *nodeFacts) {
 	if t.nodeCount != 0 {
 		t.nodes = append(t.nodes, ',')
 	}
@@ -317,7 +332,7 @@ func (t *translation) appendNode(first int, resource *Resource, facts *nodeFacts
 	t.nodes = append(t.nodes, `{"resource":`...)
 	start := len(t.nodes)
 	if resource != nil {
-		t.nodes = appendResource(t.nodes, resource)
+		t.nodes = appendResource(t.nodes, resource, addressKey)
 	} else {
 		prior := &t.listed[first]
 		t.nodes = append(t.nodes, t.nodes[prior.start:prior.end]...)
@@ -363,9 +378,10 @@ func (t *translation) edgeList(nodesRead bool) error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
+	var order memberOrder
 	return t.list(func() error {
 		var facts edgeFacts
-		err := t.object(0, func(name []byte) error { return t.edgeMember(&facts, name) })
+		err := t.record(&order, func(name []byte) error { return t.edgeMember(&facts, name) })
 		if err != nil {
 			return err
 		}
@@ -384,6 +400,9 @@ func (t *translation) edgeList(nodesRead bool) error {
 func (t *translation) edgeMember(facts *edgeFacts, name []byte) error {
 	var err error
 	switch string(name) {
+	case "id", "src", "dst":
+		// The hub assigns its own positions from the references, not these IDs.
+		return t.skip()
 	case "type":
 		facts.kind, err = t.optionalString()
 	case "label":
@@ -494,7 +513,7 @@ func (t *translation) addEdge(facts *edgeFacts) error {
 		return envelopeBroken()
 	}
 	kind, err := t.boundedText(facts.kind, graphhistory.MaxNameBytes)
-	if err != nil || !graphhistory.ValidText(string(kind)) || t.handles.rejects(string(kind)) {
+	if err != nil || !graphhistory.ValidText(string(kind)) || rejectsHandle(t.handles, kind) {
 		return envelopeBroken()
 	}
 	label, err := t.labelValue(facts.label, graphhistory.MaxEdgeLabelBytes)
@@ -547,7 +566,7 @@ func (t *translation) graph() error {
 		return t.literal("null")
 	}
 	nodesRead := false
-	return t.object(0, func(name []byte) error {
+	return t.object(func(name []byte) error {
 		switch string(name) {
 		case memberNodes:
 			nodesRead = true
@@ -579,7 +598,7 @@ func (t *translation) metaObject() error {
 			return err
 		}
 	} else {
-		err := t.object(0, func(name []byte) error { return t.metaMember(&facts, name) })
+		err := t.object(func(name []byte) error { return t.metaMember(&facts, name) })
 		if err != nil {
 			return err
 		}
@@ -635,7 +654,7 @@ func (t *translation) budgets() (int, error) {
 		return 0, t.literal("null")
 	}
 	maxRows := 0
-	err := t.object(0, func(name []byte) error {
+	err := t.object(func(name []byte) error {
 		if string(name) != "max_rows" {
 			return t.skip()
 		}
@@ -727,7 +746,7 @@ func (t *translation) cut() error {
 	var op, effect []byte
 	var seen uint8
 	t.causes = t.causes[:0]
-	err := t.object(0, func(name []byte) error {
+	err := t.object(func(name []byte) error {
 		bit := cutBit(name)
 		if bit == 0 {
 			return t.skip()
@@ -785,7 +804,7 @@ func (t *translation) token() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !isToken(name) || t.handles.rejects(string(name)) {
+	if !isToken(name) || rejectsHandle(t.handles, name) {
 		return nil, envelopeBroken()
 	}
 	return name, nil

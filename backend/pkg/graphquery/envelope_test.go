@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -598,6 +599,67 @@ func TestEachResourceOfAnEnvelopeIsAdmittedOnceHoweverOftenItIsNamed(t *testing.
 	}
 }
 
+func TestStatementRepeatedMembersStillRequireUniqueNames(t *testing.T) {
+	// Changing one name must invalidate predictions for all later members.
+	// A later duplicate may have the same spelling as in the preceding node.
+	nodes := func(members string) []byte {
+		return seamEnvelope(`"graph":{"nodes":[{"ref":` + seamPod + `,"a":1,"b":2},{"ref":` + seamNode + `,` + members + `}]}`)
+	}
+	control := nodes(`"a": 1,"b":2`)
+	for _, broken := range []string{`"b":1,"b":2`, `"\u0062":1,"b":2`, `"a":1,"\u0061":2`, `"a":1,"b":2,"ref":` + seamSet} {
+		requireBrokenEnvelope(t, control, nodes(broken))
+	}
+	var fields []string
+	for i := range 20 {
+		fields = append(fields, fmt.Sprintf(`"key%d":null`, i))
+	}
+	large := strings.Join(fields, ",")
+	requireBrokenEnvelope(t, nodes(large), nodes(large+`,"k\u0065y0":null`))
+}
+
+func TestStatementKeysFollowTheVisibleReference(t *testing.T) {
+	first := strings.Replace(seamPod, "web-1", `web-\"\\\u2028é`, 1)
+	raw := seamEnvelope(`"graph":{"nodes":[{"ref":` + first + `},{"ref":` + seamNode + `}]}`)
+	for _, plugin := range []string{"kubernetes", "foreign"} {
+		c, _ := translationCall(t)
+		c.hub.handles = newHandles()
+		c.principal = invocation.ForPlugin(plugin).Principal()
+		out, err := c.envelopeOf(t.Context(), raw)
+		require.NoError(t, err)
+		// Compare the wire objects directly. A foreign stub has no connection
+		// and is not itself a routable SDK subject.
+		var answer struct {
+			Graph struct {
+				Nodes []struct {
+					Resource json.RawMessage `json:"resource"`
+				} `json:"nodes"`
+			} `json:"graph"`
+		}
+		require.NoError(t, json.Unmarshal(out, &answer))
+		require.Len(t, answer.Graph.Nodes, 2)
+		bound := handleBinding(c.principal)
+		for i, id := range []string{"web-\"\\\u2028é", "node-1"} {
+			wire := answer.Graph.Nodes[i].Resource
+			var shown struct {
+				Handle Handle `json:"handle"`
+			}
+			require.NoError(t, json.Unmarshal(wire, &shown))
+			target, ok := c.hub.handles.open(shown.Handle, &bound)
+			require.True(t, ok)
+			require.Equal(t, id, target.Reference.Address.ID)
+			want := Resource{PluginID: "kubernetes", Handle: shown.Handle}
+			if plugin == want.PluginID {
+				want.Route, want.Reference = target.Route, target.Reference
+				want.AddressKey, err = resourcev2.AddressKey(target.Reference.Address)
+				require.NoError(t, err)
+			}
+			encoded, encodeErr := json.Marshal(want)
+			require.NoError(t, encodeErr)
+			assert.JSONEq(t, string(encoded), string(wire))
+		}
+	}
+}
+
 func TestStatementDenseEdgesDoNotRetainSpaceForDistinctEnds(t *testing.T) {
 	const count = 18
 	var refs, nodes, edges, rows []string
@@ -753,7 +815,7 @@ func TestAResourceIsWrittenAsEncodingJSONWritesIt(t *testing.T) {
 			want, err := json.Marshal(resource)
 			require.NoError(t, err)
 
-			written := appendResource(nil, &resource)
+			written := appendResource(nil, &resource, []byte(resource.AddressKey))
 
 			assert.JSONEq(t, string(want), string(written), "the same document, whichever way a character is written: the SDK escapes what HTML reads in an address")
 			if resource.Reference == nil {
@@ -833,7 +895,7 @@ func TestStatementReadersRejectBadEnvelopes(t *testing.T) {
 // The reader refuses what the hub does not write.
 func TestTheReaderRefusesWhatTheHubDoesNotWrite(t *testing.T) {
 	address := resourcev2.ResourceAddress{Provider: "p", Authority: "a", Type: "pods", Scope: []resourcev2.ScopeEntry{}, ID: "a"}
-	written := appendResource(nil, &Resource{PluginID: "kubernetes", Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address}}, AddressKey: "k"})
+	written := appendResource(nil, &Resource{PluginID: "kubernetes", Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address}}}, []byte("k"))
 	node := `{"resource":` + string(written) + `,"from":"","to":"","fromGap":"","toGap":"","labels":{},"withheldLabels":[],"attributes":null,"unresolved":false}`
 	const edge = `{"source":0,"target":0,"type":"owns","label":"","sense":"forward","origin":"stored","from":"","to":"","fromGap":"","toGap":""}`
 	const meta = `"meta":{"asOf":"","live":false,"complete":false,"truncated":[],"cuts":[],"limitReached":false,"partial":false,"unobserved":[],"unobservedTotal":0,"maxRows":0,"boundedInstants":false}`

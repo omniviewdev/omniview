@@ -165,6 +165,32 @@ Local approximation, Linux arm64, Go 1.27.4, two CPUs, in-memory Reference, medi
 
 Both medians meet 2 ms, neither meets 10%. The slowest scoped sample reached 2.010 ms. Fixture grouping alone averaged 0.119 ms for types and 0.034 ms for scopes at the median. History, grants and output validation remain on the read path. These are not end-to-end window times. Separately, finding the unobserved types in a fully observed 48-type host plan fell from 2.706 to 0.280 µs with zero allocations (five 100 ms samples).
 
+### Follow-up: statement, key and concurrent sidebar costs
+
+Local approximation against `9d87f38af`, candidate `17c858c51`, Linux arm64, two CPUs, Go 1.27.4. Each number is a median of five samples under the same lock. For statements and paired ingestion the two builds alternated order between samples. The earlier measurements above used different batches.
+
+| Same-read overhead, 80 reads/sample | p95 (ms), before → after | Share, before → after | Allocations/read, before → after |
+| --- | ---: | ---: | ---: |
+| Wide types | 0.927 → 0.917 | 13.38% → 12.56% | 13,502 → 13,092 |
+| Wide scopes | 0.966 → 0.815 | 12.76% → 11.07% | 12,870 → 12,461 |
+
+Both p95s are below 2 ms, but **the in-memory Reference still exceeds 10%**. The same source fixture as before remains included (0.093 and 0.021 ms/read after). These complete, ordered answers are not comparable to a truncated page or a store-backed read.
+
+The paired `BenchmarkIngestWithKeysInTurns` and `BenchmarkIngestWithLinkFactsInTurns` (20 rounds per sample) measured **+3.1% → +0.8%** and **+5.5% → +4.9%** for the 3,200-member estate. These are elapsed-time estimates of incremental CPU, not a guarantee per pass. In a separate comparison with the independent leaves taken in alternating order (23 passes per sample), the medians of the five paired premiums were +4.55% and +4.22%. Some samples exceeded 5%. The larger workload that also declares keys on pods is not the estate and remains more expensive.
+
+`BenchmarkGraphLiveSidebarWindows10k` runs three window callers on the same host, one with open sources and two without. Each alternates the full sidebar with a single scope. The benchmark checks each answer and each window's metadata calls. Same benchmark overlaid on the baseline, 140 rounds per sample:
+
+| Three concurrent callers | Before | After |
+| --- | ---: | ---: |
+| Time per three reads (ms) | 4.655 | 2.808 |
+| Individual read p95 (ms) | 14.849 | 8.165 |
+| Individual read p99 (ms) | 27.632 | 18.784 |
+| Bytes per three reads | 6,935,368 | 4,441,910 |
+| Allocations per three reads | 109,289 | 73,368 |
+| Metadata calls by window | 0 / 20 / 20 | 0 / 20 / 20 |
+
+The savings come from the metadata path. With the existing single-window benchmark (50 reads/sample), metadata reads went from 2.779 to 1.349 ms for all scopes and 2.813 to 1.432 ms for one scope. Open-source reads took 1.227 → 1.397 ms and 1.713 → 2.221 ms with unchanged allocation counts. The latter make no enumeration calls and do not use the optimized metadata admission. The workload measures host calls with a scripted provider, not desktop rendering, sustained memory use, network delay or the Large estate.
+
 ### The reads of G4 PR 9
 
 The leaves `Linked`, `Dependents`, `NeighbourhoodFacts`, `HistoryProjection` and `FindCount` of `BenchmarkGraphRead` (`bench_counts_test.go`) read the same dataset, with facts recorded for some of its pods and for one more config map, and, for `FindCount`, 15 more types of 20 resources each in `ns-00`. **These are host numbers, not a container's:** the lock of the 2-CPU container run (`.rm-bench.lock`) was held by another measurement for the 20 minutes this one waited. Apple M5 Max, darwin/arm64, the in-memory reference history, the binary of this change after its review, in five passes of `-test.short -test.run=^$ -test.count=1 -test.benchtime=500ms -test.benchmem -test.cpu=2`, the median of the five passes, alternating with the binary of the change before its review (which admits what it lists before it counts, and answers `notCounted` for a population it cannot certify). No leaf of the table moved by more than 4% between the two but `FindCount/20-types/scope`, which takes 8% to 10% more (0.035 against 0.032 ms), because a row of a count is made from the first owner of each scope. The host load average was 14.6 at the start of the run and 5.7 at its end, so compare ratios and allocations, not absolute times. Re-record them in the container on the runner class when the lock is free.

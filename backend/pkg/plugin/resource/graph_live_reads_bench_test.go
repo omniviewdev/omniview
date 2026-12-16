@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -275,6 +277,93 @@ func BenchmarkGraphLiveSidebar10k(b *testing.B) {
 			})
 		}
 	}
+}
+
+// BenchmarkGraphLiveSidebarWindows10k keeps three window callers busy on the
+// same host. One owns the open sources. The other two must get independent
+// metadata, even while the owner is reading. One op is one read per window;
+// the percentiles are individual read latencies, not aggregate throughput.
+func BenchmarkGraphLiveSidebarWindows10k(b *testing.B) {
+	set := liveTestSources(b, true)
+	const windows = 3
+	var callers [windows]liveReadPair
+	callers[0] = set.liveReadPair
+	for i := 1; i < windows; i++ {
+		callers[i] = liveReadPair{scope: invocation.NewScope(invocation.KindWindow), boundary: set.boundary, connection: set.connection}
+	}
+	listsByWindow := set.trackSidebarLists(callers[:])
+	for _, typ := range set.types {
+		set.list(b, typ, liveSidebarMembers)
+	}
+	var ready, done sync.WaitGroup
+	start := make(chan struct{})
+	samples := make([]time.Duration, b.N*windows)
+	before := set.coldReads.Load()
+	for i := range callers {
+		ctx := callers[i].context(b, graphquery.OperationFind)
+		principal := callers[i].scope.Principal()
+		queries := [2]graphquery.FindRequest{set.sidebar(false), set.sidebar(true)}
+		ready.Add(1)
+		done.Go(func() {
+			ready.Done()
+			<-start
+			for j := range b.N {
+				scope := (i + j) % 2
+				begin := time.Now()
+				answer, err := set.live.Find(ctx, principal, queries[scope])
+				samples[i*b.N+j] = time.Since(begin)
+				if err != nil || !set.sidebarCountsMatch(answer.Counts, liveSidebarMembers/(1+scope)) {
+					b.Errorf("window %d: unexpected counts: %+v, error: %v", i, answer.Counts, err)
+					return
+				}
+			}
+		})
+	}
+	ready.Wait()
+	b.ReportAllocs()
+	b.ResetTimer()
+	close(start)
+	done.Wait()
+	b.StopTimer()
+	lists := int(set.coldReads.Load() - before)
+	require.Equal(b, b.N*(windows-1)*liveSidebarTypes, lists)
+	require.Zero(b, listsByWindow[0].Load())
+	for i := 1; i < windows; i++ {
+		require.EqualValues(b, b.N*liveSidebarTypes, listsByWindow[i].Load())
+	}
+	b.ReportMetric(float64(lists)/float64(b.N), "lists/op")
+	slices.Sort(samples)
+	b.ReportMetric(float64(graphBenchPercentile(samples, 0.95)), "p95-ns/read")
+	b.ReportMetric(float64(graphBenchPercentile(samples, 0.99)), "p99-ns/read")
+}
+
+// A total alone could hide an owner fetching metadata while another window
+// borrowed its open source. Attribute each list to its caller.
+func (s *currentDataset) trackSidebarLists(callers []liveReadPair) []atomic.Int64 {
+	lists := make([]atomic.Int64, len(callers))
+	s.provider.EnumerateFunc = func(ctx context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		call, _ := invocation.FromContext(ctx)
+		for i := range callers {
+			if callers[i].scope.Principal().Owner() == call.Principal().Owner() {
+				lists[i].Add(1)
+				break
+			}
+		}
+		return s.metadata(ctx, request)
+	}
+	return lists
+}
+
+func (s *currentDataset) sidebarCountsMatch(rows []graphquery.CountRow, want int) bool {
+	if len(rows) != len(s.types) {
+		return false
+	}
+	for i, row := range rows {
+		if row.Type != s.types[i] || row.Count == nil || row.Count.AtLeast || row.Count.N != want {
+			return false
+		}
+	}
+	return true
 }
 
 func BenchmarkGraphLiveReads10k(b *testing.B) {

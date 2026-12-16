@@ -297,7 +297,7 @@ func (m *EnvelopeMeta) validate() error {
 // ones. Unknown optional fields are ignored, but not a second spelling of a required member.
 func (t *translation) required(names ...string) error {
 	found := 0
-	err := t.object(0, func(key []byte) error {
+	err := t.object(func(key []byte) error {
 		name := string(key)
 		if !slices.Contains(names, name) {
 			for _, known := range names {
@@ -352,7 +352,7 @@ func (t *translation) wireMember(name string) error {
 			return t.list(func() error { return t.required("dimension", "value") })
 		}
 	case "labels":
-		return t.object(0, func([]byte) error { return t.wireString() })
+		return t.object(func([]byte) error { return t.wireString() })
 	case "attributes":
 		return t.copyValue(true)
 	case "withheldLabels", "truncated", "causes":
