@@ -1,3 +1,4 @@
+import { diffRecords, justBefore, parseInstant } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
 import type { ReadCoverageResult, ReadDetails, ReadVersion } from './read';
 import { attributeFacts, labelItemsOf, MOST_DETAILS, MOST_ITEMS, recordedOfVersion, versionAt } from './recorded';
@@ -39,7 +40,10 @@ const WORDS: VersionWords = {
 
 const OTHER_WORDS: VersionWords = { ...WORDS, changed: 'Modifié', byNameOnly: 'Valeur non gardée', thisVersion: 'Cette version' };
 
-const rowsOf = (input: { readonly versions: readonly ReadVersion[]; readonly complete: boolean; readonly gaps: readonly { readonly from: string; readonly to: string }[] | undefined; readonly historyStart: string }, words = WORDS): VersionRows => versionRowsOf({ ...input, words });
+// The kit's functions that the helpers call are the caller's, as a window and a plugin hand them over.
+const KIT = { diffRecords, justBefore, parseInstant };
+
+const rowsOf = (input: { readonly versions: readonly ReadVersion[]; readonly complete: boolean; readonly gaps: readonly { readonly from: string; readonly to: string }[] | undefined; readonly historyStart: string }, words = WORDS): VersionRows => versionRowsOf({ ...input, words, kit: KIT });
 
 const version = (from: string, to = '', overrides: Partial<ReadVersion> = {}): ReadVersion => ({
   from,
@@ -152,17 +156,17 @@ describe('the rows of the list of versions', () => {
 describe('what one version says', () => {
   const NEWEST = version(at(3), '');
   const OLDER = version(at(1), at(3));
-  const detailOf = (entry: VersionRowEntry, details: ReadDetails | undefined, words = WORDS): VersionDetail => versionDetailOf(entry, details, words);
-  const compareOf = (before: ReadVersion, after: ReadVersion, ends: { readonly a: string; readonly b: string }, details: ReadDetails | undefined = 'recorded'): VersionCompare => versionsCompare(before, after, ends, details, WORDS);
+  const detailOf = (entry: VersionRowEntry, details: ReadDetails | undefined, words = WORDS): VersionDetail => versionDetailOf(entry, details, words, KIT);
+  const compareOf = (before: ReadVersion, after: ReadVersion, ends: { readonly a: string; readonly b: string }, details: ReadDetails | undefined = 'recorded'): VersionCompare => versionsCompare(before, after, ends, details, WORDS, KIT);
 
   it('selects the version that is current when no time is asked, the one that was current at the time asked, and the newest row of a resource that is gone', () => {
     const live = rowsOf({ versions: [NEWEST, OLDER], complete: true, gaps: [], historyStart: '' });
 
-    expect(defaultVersionRow(live, [NEWEST, OLDER], undefined)).toBe(`v:${at(3)}`);
-    expect(defaultVersionRow(live, [NEWEST, OLDER], at(2))).toBe(`v:${at(1)}`);
+    expect(defaultVersionRow(live, [NEWEST, OLDER], undefined, KIT)).toBe(`v:${at(3)}`);
+    expect(defaultVersionRow(live, [NEWEST, OLDER], at(2), KIT)).toBe(`v:${at(1)}`);
 
     const gone = [version(at(1), at(3), { endReason: 'removed' })];
-    expect(defaultVersionRow(rowsOf({ versions: gone, complete: true, gaps: [], historyStart: '' }), gone, undefined)).toBe(`r:${at(3)}`);
+    expect(defaultVersionRow(rowsOf({ versions: gone, complete: true, gaps: [], historyStart: '' }), gone, undefined, KIT)).toBe(`r:${at(3)}`);
   });
 
   it('compares it with the version before it, and says that the first has none and that an older one has not been read', () => {
@@ -231,8 +235,8 @@ describe('what one version says', () => {
   it('shows the graph at the time a version began, and just before a removal', () => {
     const list = rowsOf({ versions: [version(at(5), ''), version(at(1), at(3), { endReason: 'removed' })], complete: true, gaps: [], historyStart: '' });
 
-    expect(instantOfVersionRow(list.entries.get(`v:${at(5)}`)!)).toBe(at(5));
-    expect(instantOfVersionRow(list.entries.get(`r:${at(3)}`)!)).toBe(String(BigInt(at(3)) - 1n));
+    expect(instantOfVersionRow(list.entries.get(`v:${at(5)}`)!, KIT)).toBe(at(5));
+    expect(instantOfVersionRow(list.entries.get(`r:${at(3)}`)!, KIT)).toBe(String(BigInt(at(3)) - 1n));
   });
 });
 
@@ -240,16 +244,16 @@ describe('the version of a resource at an instant', () => {
   const list = [version('300', ''), version('200', '300'), version('100', '200')];
 
   it('is the current one for now, and the one whose interval holds the instant for a time', () => {
-    expect(versionAt(list, undefined)?.from).toBe('300');
-    expect(versionAt(list, '250')?.from).toBe('200');
-    expect(versionAt(list, '200')?.from).toBe('200');
-    expect(versionAt(list, '300')?.from).toBe('300');
-    expect(versionAt(list, '999')?.from).toBe('300');
+    expect(versionAt(list, undefined, KIT)?.from).toBe('300');
+    expect(versionAt(list, '250', KIT)?.from).toBe('200');
+    expect(versionAt(list, '200', KIT)?.from).toBe('200');
+    expect(versionAt(list, '300', KIT)?.from).toBe('300');
+    expect(versionAt(list, '999', KIT)?.from).toBe('300');
   });
 
   it('is none for a time before the first, and none for now when the newest has ended', () => {
-    expect(versionAt(list, '50')).toBeUndefined();
-    expect(versionAt([version('100', '200')], undefined)).toBeUndefined();
+    expect(versionAt(list, '50', KIT)).toBeUndefined();
+    expect(versionAt([version('100', '200')], undefined, KIT)).toBeUndefined();
   });
 });
 

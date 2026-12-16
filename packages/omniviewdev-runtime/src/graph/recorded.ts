@@ -1,4 +1,5 @@
-import { parseInstant, type TagItem } from '@omniviewdev/kit';
+import type { TagItem } from '@omniviewdev/kit';
+import type { GraphKit } from './kit';
 import type { ReadEndReason, ReadVersion } from './read';
 
 // What the history recorded of a resource in one version, as data: its labels, its details, and when the version began and ended. The versions of a list are newest first, as the host gives them. Pure.
@@ -24,10 +25,10 @@ export type RecordedVersion = {
 };
 
 /** The version of a resource that was current at an instant (`at`, or now when `undefined`): the newest whose interval holds it. */
-export function versionAt(versions: readonly ReadVersion[], at: string | undefined): ReadVersion | undefined {
-  const point = at === undefined ? undefined : parseInstant(at);
+export function versionAt(versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): ReadVersion | undefined {
+  const point = at === undefined ? undefined : kit.parseInstant(at);
   return versions.find((version) => {
-    const from = parseInstant(version.from);
+    const from = kit.parseInstant(version.from);
     if (from === undefined) {
       return false;
     }
@@ -36,7 +37,7 @@ export function versionAt(versions: readonly ReadVersion[], at: string | undefin
       return version.to === '';
     }
 
-    const to = version.to === '' ? undefined : parseInstant(version.to);
+    const to = version.to === '' ? undefined : kit.parseInstant(version.to);
     return from <= point && (to === undefined || point < to);
   });
 }

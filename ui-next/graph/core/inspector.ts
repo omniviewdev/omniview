@@ -1,6 +1,7 @@
 import type { VisualRef } from '@omniviewdev/kit';
 import { recordedOfVersion, versionAt, visualOf, type RecordedVersion, type RecordedWhen, type Scene, type SceneEdge, type SceneNode } from '@omniviewdev/runtime/api';
 import type { GraphHistoryEndReason, GraphHistoryNodeState, GraphHistoryResource, GraphHistoryVersion } from '@omniviewdev/runtime/models';
+import { GRAPH_KIT } from '../kit';
 
 // What the inspector says of the node or the relationship that is selected, as data: the facts of its identity, its labels, the details the history recorded with the version that was current at the instant shown, and the relationships it
 // has in what is drawn. The views draw it with the kit's parts; the words are in `words.ts`. What the history recorded of a version is the runtime's (`recordedOfVersion`). Pure.
@@ -73,6 +74,6 @@ export function inspectEdge(scene: Scene<GraphHistoryResource>, id: string): Edg
  * brought no version for the instant says `absent`, which is not an empty node. `scanCut`: a read named the bound on its work (see `Details`).
  */
 export function detailsOf(at: string | undefined, versions: readonly GraphHistoryVersion[], newest: GraphHistoryVersion | undefined, scanCut = false): Details {
-  const version = versionAt(versions, at);
+  const version = versionAt(versions, at, GRAPH_KIT);
   return version === undefined ? { kind: 'absent' } : { kind: 'ready', removed: goneOf(newest), scanCut, recorded: recordedOfVersion(version) };
 }

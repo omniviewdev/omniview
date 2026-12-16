@@ -25,6 +25,7 @@ import type { PageMemory } from '../../page';
 import type { ConnectionsStore } from '../../plugins/host/connections';
 import { recordsConnection, type RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { Json, Params } from '../../shell/core/tabs/types';
+import { GRAPH_KIT } from '../kit';
 import { addressKeyOf, MAX_DEPTH, paramsOf, requestOf, sameRequest, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
 import { relationshipWord, SCENE_WORDS, STATEMENT, VERSION_WORDS } from '../words';
 import { changeRowsOf, compareOf, gapsIn, type ChangeRows, type CompareData, type CompareRead } from './compare';
@@ -733,7 +734,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const complete = versions.more.kind === 'end';
     if (listCache?.versions !== versions.versions || listCache.complete !== complete || listCache.gaps !== gaps || listCache.start !== access.historyStart) {
-      listCache = { versions: versions.versions, complete, gaps, start: access.historyStart, value: versionRowsOf({ versions: versions.versions, complete, gaps: gaps.kind === 'ready' ? gaps.spans : undefined, historyStart: access.historyStart, words: VERSION_WORDS }) };
+      listCache = { versions: versions.versions, complete, gaps, start: access.historyStart, value: versionRowsOf({ versions: versions.versions, complete, gaps: gaps.kind === 'ready' ? gaps.spans : undefined, historyStart: access.historyStart, words: VERSION_WORDS, kit: GRAPH_KIT }) };
     }
 
     return listCache.value;
@@ -749,7 +750,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return chosen;
     }
 
-    const id = defaultVersionRow(list, versions.versions, request.at);
+    const id = defaultVersionRow(list, versions.versions, request.at, GRAPH_KIT);
     return id === undefined ? undefined : list.entries.get(id);
   };
 
@@ -761,7 +762,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     let selected: VersionDetail | undefined;
     if (entry !== undefined) {
       if (detailCache?.entry !== entry || detailCache.details !== kind) {
-        detailCache = { entry, details: kind, value: versionDetailOf(entry, kind, VERSION_WORDS) };
+        detailCache = { entry, details: kind, value: versionDetailOf(entry, kind, VERSION_WORDS, GRAPH_KIT) };
       }
 
       selected = detailCache.value;
@@ -1456,7 +1457,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       changesLane.start(JSON.stringify([readId, turn.times]), { request: tail ? { ...asked, from: held.settled, to: '' } : asked, pages: tail ? 1 : CHANGES_PAGES }, (outcome) => {
         // A read again that fails leaves what is held: the next signal asks again.
         if (outcome.ok) {
-          const joined = tail ? joinTail(held.entries, held.settled, outcome.answer.pages, outcome.answer.cut) : undefined;
+          const joined = tail ? joinTail(held.entries, held.settled, outcome.answer.pages, outcome.answer.cut, GRAPH_KIT) : undefined;
           if (!tail) {
             changes = wholeChanges(outcome.answer, rangeId, readId, held.retried, members);
           } else if (joined === undefined) {
@@ -1738,7 +1739,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           if (outcome.ok && versions.kind === 'ready') {
             const whole = historyCursor === '';
             const page = outcome.answer;
-            const joined = joinVersions(versions.versions, page.versions, whole);
+            const joined = joinVersions(versions.versions, page.versions, whole, GRAPH_KIT);
             const more: VersionsMore = whole ? (page.next === '' ? { kind: 'end' } : { kind: 'available' }) : versions.more;
             const scanCut = versions.scanCut || page.truncation.causes.includes('scan');
             if (whole) {

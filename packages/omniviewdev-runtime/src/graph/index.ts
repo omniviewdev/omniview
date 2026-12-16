@@ -2,6 +2,7 @@
 // reads the hub's answers as plain data (`./read`) and says no word: the caller's words are an argument. The host's Graph page and a plugin's pages are its callers, so that there is one copy of each.
 export { ghostOf, hueOf, idOfEdge, sceneOf, visualOf, withGhost } from './scene';
 export type { NamedResource, Scene, SceneEdge, SceneGhost, SceneKindFacet, SceneNode, SceneOptions, SceneRelationshipFacet, SceneWords } from './scene';
+export type { GraphKit } from './kit';
 export { axisChangesOf, joinTail, joinVersions, membersOf, sameNeighbourhood, settledMillis } from './refresh';
 export type { ChangesTail } from './refresh';
 export { defaultVersionRow, gapSpansOf, instantOfVersionRow, notedGroups, versionDetailOf, versionRowsOf, versionsCompare } from './versions';

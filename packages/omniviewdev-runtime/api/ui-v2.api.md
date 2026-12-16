@@ -4,20 +4,23 @@
 
 ```ts
 
-import { AxisChange } from '@omniviewdev/kit';
+import type { AxisChange } from '@omniviewdev/kit';
 import type { DataColor } from '@omniviewdev/kit';
-import { DiffEnd } from '@omniviewdev/kit';
-import { DiffGroup } from '@omniviewdev/kit';
+import type { DiffEnd } from '@omniviewdev/kit';
+import type { DiffGroup } from '@omniviewdev/kit';
+import type { diffRecords } from '@omniviewdev/kit';
 import { FetchStatus } from '@tanstack/react-query';
 import type { GraphEdge } from '@omniviewdev/kit';
 import type { GraphKind } from '@omniviewdev/kit';
 import type { GraphMark } from '@omniviewdev/kit';
 import type { GraphNode } from '@omniviewdev/kit';
-import { HistoryRow } from '@omniviewdev/kit';
+import type { HistoryRow } from '@omniviewdev/kit';
+import type { justBefore } from '@omniviewdev/kit';
+import type { parseInstant } from '@omniviewdev/kit';
 import { QueryObserverResult } from '@tanstack/react-query';
 import { RefetchOptions } from '@tanstack/react-query';
-import { TagItem } from '@omniviewdev/kit';
-import { TimeSpan } from '@omniviewdev/kit';
+import type { TagItem } from '@omniviewdev/kit';
+import type { TimeSpan } from '@omniviewdev/kit';
 import { UseQueryResult } from '@tanstack/react-query';
 import type { VisualRef } from '@omniviewdev/kit';
 
@@ -447,7 +450,7 @@ export function coverageUnitsOf(addresses: readonly ResourceAddress[], limit?: n
 export function createHistoryDouble(show?: (request: HistoryShowRequestV1) => HistoryShowResultV1): HistoryDouble;
 
 // @public
-export function defaultVersionRow(rows: VersionRows, versions: readonly ReadVersion[], at: string | undefined): string | undefined;
+export function defaultVersionRow(rows: VersionRows, versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): string | undefined;
 
 // @public (undocumented)
 export interface Dimension {
@@ -845,6 +848,13 @@ export type GraphHistoryVia = {
     readonly with?: GraphHistoryViaKey;
 };
 
+// @public (undocumented)
+export type GraphKit = {
+    readonly parseInstant: typeof parseInstant;
+    readonly justBefore: typeof justBefore;
+    readonly diffRecords: typeof diffRecords;
+};
+
 // @public
 export type HistoryChangesRequestV1 = {
     readonly reference: ResourceReference;
@@ -1070,16 +1080,16 @@ export function hueOf(type: string): DataColor;
 export const idOfEdge: (edge: Pick<ReadEdge, "type" | "from">, source: string, target: string) => string;
 
 // @public
-export function instantOfVersionRow(entry: VersionRowEntry): string | undefined;
+export function instantOfVersionRow(entry: VersionRowEntry, kit: Pick<GraphKit, 'justBefore'>): string | undefined;
 
 // @public (undocumented)
 export function isCancelledError(error: unknown): boolean;
 
 // @public
-export function joinTail(held: readonly AxisChange[], heldSettled: string, tail: readonly ReadChanges[], cut: boolean): ChangesTail | undefined;
+export function joinTail(held: readonly AxisChange[], heldSettled: string, tail: readonly ReadChanges[], cut: boolean, kit: Pick<GraphKit, 'parseInstant'>): ChangesTail | undefined;
 
 // @public
-export function joinVersions<Version extends ReadVersion>(held: readonly Version[], page: readonly Version[], whole: boolean): readonly Version[];
+export function joinVersions<Version extends ReadVersion>(held: readonly Version[], page: readonly Version[], whole: boolean, kit: Pick<GraphKit, 'parseInstant'>): readonly Version[];
 
 // @public
 export function jsonToValue(input: unknown): Value;
@@ -2090,7 +2100,7 @@ export interface ScopeEntry {
 export function scopeKeyOf(scope: readonly ScopeEntry[]): string;
 
 // @public
-export function settledMillis(read: Pick<ReadNeighbourhood, 'settled'>): number | undefined;
+export function settledMillis(read: Pick<ReadNeighbourhood, 'settled'>, kit: Pick<GraphKit, 'parseInstant'>): number | undefined;
 
 // @public
 export function sortedScope(scope: readonly ScopeEntry[]): readonly ScopeEntry[];
@@ -2486,7 +2496,7 @@ export type Value = ActionScalar | {
 export function valueToJSON(value: Value): unknown;
 
 // @public
-export function versionAt(versions: readonly ReadVersion[], at: string | undefined): ReadVersion | undefined;
+export function versionAt(versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): ReadVersion | undefined;
 
 // @public
 export type VersionCause = 'first' | 'changed' | 'returned' | 'recreated' | 'unread';
@@ -2514,7 +2524,7 @@ export type VersionDetail = {
 };
 
 // @public
-export function versionDetailOf(entry: VersionRowEntry, details: ReadDetails | undefined, words: VersionWords): VersionDetail;
+export function versionDetailOf(entry: VersionRowEntry, details: ReadDetails | undefined, words: VersionWords, kit: Pick<GraphKit, 'diffRecords'>): VersionDetail;
 
 // @public
 export type VersionEntry = {
@@ -2541,13 +2551,14 @@ export function versionRowsOf(input: {
     readonly gaps: readonly TimeSpan[] | undefined;
     readonly historyStart: string;
     readonly words: VersionWords;
+    readonly kit: Pick<GraphKit, 'parseInstant' | 'diffRecords'>;
 }): VersionRows;
 
 // @public
 export function versionsCompare(before: ReadVersion, after: ReadVersion, ends: {
     readonly a: string;
     readonly b: string;
-}, details: ReadDetails | undefined, words: VersionWords): VersionCompare;
+}, details: ReadDetails | undefined, words: VersionWords, kit: Pick<GraphKit, 'diffRecords'>): VersionCompare;
 
 // @public
 export type VersionWords = {

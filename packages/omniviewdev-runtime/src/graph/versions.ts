@@ -1,9 +1,11 @@
-import { diffRecords, justBefore, parseInstant, type DiffCell, type DiffEnd, type DiffGroup, type DiffRecord, type DiffRecordsResult, type DiffRow, type DiffUnchangedItem, type HistoryChangeKind, type HistoryChip, type HistoryRow, type TimeSpan } from '@omniviewdev/kit';
+import type { DiffCell, DiffEnd, DiffGroup, DiffRecord, DiffRecordsResult, DiffRow, DiffUnchangedItem, HistoryChangeKind, HistoryChip, HistoryRow, TimeSpan } from '@omniviewdev/kit';
+import type { GraphKit } from './kit';
 import type { ReadCoverageResult, ReadDetails, ReadVersion } from './read';
 import { recordedOfVersion, versionAt, type RecordedVersion } from './recorded';
 
 // What the History view draws, worked out from the versions of one resource that the host read: the rows of the list (a version, the removal that ended it, a stretch in which nothing was observed, the start of the history) and what one row
-// says in full (what was recorded, and what differs from the version before). Pure: the same versions give the same rows, and the words are the caller's (`VersionWords`): this module says none.
+// says in full (what was recorded, and what differs from the version before). Pure: the same versions give the same rows. The words are the caller's (`VersionWords`), and so are the kit's functions that it calls, for the time of a version and for what differs
+// between two records (`GraphKit`): this module says none of the words, and names the kit's types without importing the kit.
 //
 // A version's neighbour is the one that follows it in the list, which is the older one: the host gives versions newest first. A version says why it began from how that neighbour ended (`cause`), and what changed from the two. Where the neighbour has
 // not been read yet (the list holds a page and more exist) the version is `unread`: it is not called the first one, and it is not compared with what is not there.
@@ -89,8 +91,8 @@ const recordOf = (attributes: unknown): DiffRecord => (typeof attributes === 'ob
 /** What differs between two versions: their details (the facts the history records of a resource) and their labels. A side that is `undefined` is one that records nothing: the resource was not there. */
 type Groups = { readonly details: DiffRecordsResult; readonly labels: DiffRecordsResult };
 
-/** What a version differs in from the one before it, in the words it was said in: the groups hold the words of a label that is held by name only. */
-const compared = new WeakMap<ReadVersion, { readonly previous: ReadVersion | undefined; readonly words: VersionWords; readonly groups: Groups }>();
+/** What a version differs in from the one before it, as said in the words and by the diff function it was made with: the groups hold the words of a label that is held by name only. */
+const compared = new WeakMap<ReadVersion, { readonly previous: ReadVersion | undefined; readonly words: VersionWords; readonly diff: GraphKit['diffRecords']; readonly groups: Groups }>();
 
 const noRows = (): DiffRecordsResult => ({ rows: [], unchanged: { count: 0, items: [] }, counts: { added: 0, removed: 0, changed: 0 } });
 
@@ -100,7 +102,7 @@ const rank = { changed: 0, added: 1, removed: 2 } as const;
  * The labels of two versions, compared as the kit compares records, with the labels whose values the history does not hold told apart: a label held by its key alone is never drawn as equal, as empty or as removed. A key held by name only in both
  * versions is one fact that did not change, and says so; a key held by name only in one of them is a change whose other side is a value or nothing, and the side that is held by name says it is not recorded.
  */
-function labelsOf(before: ReadVersion | undefined, after: ReadVersion | undefined, words: VersionWords): DiffRecordsResult {
+function labelsOf(before: ReadVersion | undefined, after: ReadVersion | undefined, words: VersionWords, kit: Pick<GraphKit, 'diffRecords'>): DiffRecordsResult {
   const hiddenBefore = new Set(before?.withheldLabels ?? []);
   const hiddenAfter = new Set(after?.withheldLabels ?? []);
   const kept = (version: ReadVersion | undefined): DiffRecord => {
@@ -113,7 +115,7 @@ function labelsOf(before: ReadVersion | undefined, after: ReadVersion | undefine
 
     return record;
   };
-  const base = diffRecords(kept(before), kept(after), { code: true, limit: GROUP_ROWS });
+  const base = kit.diffRecords(kept(before), kept(after), { code: true, limit: GROUP_ROWS });
   if (hiddenBefore.size === 0 && hiddenAfter.size === 0) {
     return base;
   }
@@ -147,22 +149,22 @@ function labelsOf(before: ReadVersion | undefined, after: ReadVersion | undefine
   };
 }
 
-function groupsOf(before: ReadVersion | undefined, after: ReadVersion | undefined, words: VersionWords): Groups {
+function groupsOf(before: ReadVersion | undefined, after: ReadVersion | undefined, words: VersionWords, kit: Pick<GraphKit, 'diffRecords'>): Groups {
   return {
-    details: diffRecords(recordOf(before?.attributes), recordOf(after?.attributes), { limit: GROUP_ROWS }),
-    labels: labelsOf(before, after, words),
+    details: kit.diffRecords(recordOf(before?.attributes), recordOf(after?.attributes), { limit: GROUP_ROWS }),
+    labels: labelsOf(before, after, words, kit),
   };
 }
 
 /** What differs between a version and the one before it, remembered for the version: a list that grows by a page does not compare again what it compared. */
-function comparedWith(version: ReadVersion, previous: ReadVersion | undefined, words: VersionWords): Groups {
+function comparedWith(version: ReadVersion, previous: ReadVersion | undefined, words: VersionWords, kit: Pick<GraphKit, 'diffRecords'>): Groups {
   const held = compared.get(version);
-  if (held !== undefined && held.previous === previous && held.words === words) {
+  if (held !== undefined && held.previous === previous && held.words === words && held.diff === kit.diffRecords) {
     return held.groups;
   }
 
-  const groups = previous === undefined ? { details: noRows(), labels: noRows() } : groupsOf(previous, version, words);
-  compared.set(version, { previous, words, groups });
+  const groups = previous === undefined ? { details: noRows(), labels: noRows() } : groupsOf(previous, version, words, kit);
+  compared.set(version, { previous, words, diff: kit.diffRecords, groups });
   return groups;
 }
 
@@ -233,12 +235,12 @@ function titleOf(cause: VersionCause, words: VersionWords): string {
 
 const changeOf = (cause: VersionCause): HistoryChangeKind => (cause === 'first' ? 'first-seen' : cause === 'returned' || cause === 'recreated' ? 'created' : 'updated');
 
-/** A time the host noticed, as the list says it: the moment, or, when it noticed only after a gap, the stretch the change lies in. */
+/** A time the host noticed, as the list says it: the moment, or, when it noticed it only after a gap, the stretch the change lies in. */
 const timeOf = (at: string, gap: string): { readonly at: string } | { readonly between: TimeSpan } => (gap === '' ? { at } : { between: { from: gap, to: at } });
 
-function versionRow(entry: VersionEntry, words: VersionWords): HistoryRow {
+function versionRow(entry: VersionEntry, words: VersionWords, kit: Pick<GraphKit, 'diffRecords'>): HistoryRow {
   const { version, previous, cause } = entry;
-  const groups = comparedWith(version, previous, words);
+  const groups = comparedWith(version, previous, words, kit);
   const chips = chipsOf(version, groups, cause, words);
   // A changed version's `≠` and its chips say what its title ("Changed") would; the title stays the row's name. An event (first recorded, returned, recreated) keeps its words.
   const titled = chips.length === 0 || (cause !== 'changed' && cause !== 'unread');
@@ -259,28 +261,35 @@ type Item = { readonly at: bigint; readonly order: 0 | 1 | 2; readonly row: Hist
  * noticed when it ended. A stretch that ended before the oldest version that was read began, or began after the newest was removed, is left out: it says nothing of a resource that was not there (the stretch a version was found after is not, since the version began some time in it).
  * `complete`: the list holds every version, so the oldest is the first one recorded and the start of the history closes the list. Without `gaps` (they were not read) none is drawn, and the caller says so.
  */
-export function versionRowsOf(input: { readonly versions: readonly ReadVersion[]; readonly complete: boolean; readonly gaps: readonly TimeSpan[] | undefined; readonly historyStart: string; readonly words: VersionWords }): VersionRows {
-  const { versions, complete, gaps, historyStart, words } = input;
+export function versionRowsOf(input: {
+  readonly versions: readonly ReadVersion[];
+  readonly complete: boolean;
+  readonly gaps: readonly TimeSpan[] | undefined;
+  readonly historyStart: string;
+  readonly words: VersionWords;
+  readonly kit: Pick<GraphKit, 'parseInstant' | 'diffRecords'>;
+}): VersionRows {
+  const { versions, complete, gaps, historyStart, words, kit } = input;
   const entries = new Map<string, VersionRowEntry>();
   const items: Item[] = [];
   versions.forEach((version, index) => {
     const entry: VersionEntry = { kind: 'version', id: versionId(version), version, previous: versions[index + 1], cause: causeOf(versions[index + 1], complete) };
     entries.set(entry.id, entry);
-    items.push({ at: parseInstant(version.from) ?? 0n, order: 0, row: versionRow(entry, words) });
+    items.push({ at: kit.parseInstant(version.from) ?? 0n, order: 0, row: versionRow(entry, words, kit) });
     if (isGone(version)) {
       const removal: RemovalEntry = { kind: 'removal', id: removalId(version), last: version };
       entries.set(removal.id, removal);
-      items.push({ at: parseInstant(version.to) ?? 0n, order: 2, row: removalRow(removal, words) });
+      items.push({ at: kit.parseInstant(version.to) ?? 0n, order: 2, row: removalRow(removal, words) });
     }
   });
 
   const oldest = versions[versions.length - 1];
-  const floor = oldest === undefined ? undefined : parseInstant(oldest.fromGap === '' ? oldest.from : oldest.fromGap);
+  const floor = oldest === undefined ? undefined : kit.parseInstant(oldest.fromGap === '' ? oldest.from : oldest.fromGap);
   const newest = versions[0];
-  const ceiling = newest !== undefined && isGone(newest) ? parseInstant(newest.to) : undefined;
+  const ceiling = newest !== undefined && isGone(newest) ? kit.parseInstant(newest.to) : undefined;
   for (const span of gaps ?? []) {
-    const start = parseInstant(span.from);
-    const end = parseInstant(span.to);
+    const start = kit.parseInstant(span.from);
+    const end = kit.parseInstant(span.to);
     if (end !== undefined && floor !== undefined && end > floor && (ceiling === undefined || (start !== undefined && start < ceiling))) {
       items.push({ at: end, order: 1, row: { kind: 'gap', id: `g:${span.from}:${span.to}`, span, reason: words.gapReason } });
     }
@@ -292,8 +301,8 @@ export function versionRowsOf(input: { readonly versions: readonly ReadVersion[]
 }
 
 /** The row the details are of when the person has not chosen one: the version that was current at the instant the page shows (the current one for now), else the newest row. */
-export function defaultVersionRow(rows: VersionRows, versions: readonly ReadVersion[], at: string | undefined): string | undefined {
-  const current = versionAt(versions, at);
+export function defaultVersionRow(rows: VersionRows, versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): string | undefined {
+  const current = versionAt(versions, at, kit);
   if (current !== undefined) {
     return versionId(current);
   }
@@ -323,12 +332,12 @@ const groupsFor = (groups: Groups, words: VersionWords): readonly DiffGroup[] =>
 const endOf = (label: string, at: string, gap: string, state: DiffEnd['state']): DiffEnd => (gap === '' ? { label, at, state } : { label, between: { from: gap, to: at }, state });
 
 /** What one row says in full. `details`: what the history records of the labels and facts of the kind, which decides whether there is anything to compare. */
-export function versionDetailOf(entry: VersionRowEntry, details: ReadDetails | undefined, words: VersionWords): VersionDetail {
+export function versionDetailOf(entry: VersionRowEntry, details: ReadDetails | undefined, words: VersionWords, kit: Pick<GraphKit, 'diffRecords'>): VersionDetail {
   if (entry.kind === 'removal') {
     const compare: VersionCompare =
       details === 'sensitive'
         ? { kind: 'sensitive' }
-        : { kind: 'diff', before: endOf(words.lastVersion, entry.last.from, entry.last.fromGap, 'present'), after: endOf(words.removedEnd, entry.last.to, entry.last.toGap, 'removed'), groups: groupsFor(groupsOf(entry.last, undefined, words), words) };
+        : { kind: 'diff', before: endOf(words.lastVersion, entry.last.from, entry.last.fromGap, 'present'), after: endOf(words.removedEnd, entry.last.to, entry.last.toGap, 'removed'), groups: groupsFor(groupsOf(entry.last, undefined, words, kit), words) };
     return { entry, title: removalTitle(entry.last, words), recorded: undefined, compare };
   }
 
@@ -347,7 +356,7 @@ export function versionDetailOf(entry: VersionRowEntry, details: ReadDetails | u
     entry,
     title,
     recorded,
-    compare: { kind: 'diff', before: endOf(words.earlierVersion, previous.from, previous.fromGap, 'present'), after: endOf(words.thisVersion, version.from, version.fromGap, 'present'), groups: groupsFor(comparedWith(version, previous, words), words) },
+    compare: { kind: 'diff', before: endOf(words.earlierVersion, previous.from, previous.fromGap, 'present'), after: endOf(words.thisVersion, version.from, version.fromGap, 'present'), groups: groupsFor(comparedWith(version, previous, words, kit), words) },
   };
 }
 
@@ -355,7 +364,7 @@ export function versionDetailOf(entry: VersionRowEntry, details: ReadDetails | u
 export const gapSpansOf = (result: ReadCoverageResult): readonly TimeSpan[] => result.populations.flatMap((population) => population.gaps.map((gap) => ({ from: gap.from, to: gap.to })));
 
 /** What the versions of one resource at two times say of what changed between them. `ends.b` is `live` while the later time is now. */
-export function versionsCompare(before: ReadVersion, after: ReadVersion, ends: { readonly a: string; readonly b: string }, details: ReadDetails | undefined, words: VersionWords): VersionCompare {
+export function versionsCompare(before: ReadVersion, after: ReadVersion, ends: { readonly a: string; readonly b: string }, details: ReadDetails | undefined, words: VersionWords, kit: Pick<GraphKit, 'diffRecords'>): VersionCompare {
   if (details === 'sensitive') {
     return { kind: 'sensitive' };
   }
@@ -364,7 +373,7 @@ export function versionsCompare(before: ReadVersion, after: ReadVersion, ends: {
     kind: 'diff',
     before: { label: words.compare.endA, at: ends.a, state: 'present' },
     after: ends.b === 'live' ? { label: words.compare.endNow, state: 'present' } : { label: words.compare.endB, at: ends.b, state: 'present' },
-    groups: groupsFor(groupsOf(before, after, words), words),
+    groups: groupsFor(groupsOf(before, after, words, kit), words),
   };
 }
 
@@ -372,6 +381,6 @@ export function versionsCompare(before: ReadVersion, after: ReadVersion, ends: {
 export const notedGroups = (groups: readonly DiffGroup[], note: string): readonly DiffGroup[] => groups.map((group) => ({ ...group, rows: group.rows.map((row) => ({ ...row, note })) }));
 
 /** The instant the graph is shown as of for a row: when a version began, and for a removal the last instant before it ended, when the resource still was there. */
-export function instantOfVersionRow(entry: VersionRowEntry): string | undefined {
-  return entry.kind === 'version' ? entry.version.from : justBefore(entry.last.to);
+export function instantOfVersionRow(entry: VersionRowEntry, kit: Pick<GraphKit, 'justBefore'>): string | undefined {
+  return entry.kind === 'version' ? entry.version.from : kit.justBefore(entry.last.to);
 }

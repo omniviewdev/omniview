@@ -2,6 +2,7 @@ import { DiffView, EmptyState, InspectorPanel, type InspectorPanelRow } from '@o
 import { instantOfVersionRow, notedGroups, visualOf, type VersionDetail } from '@omniviewdev/runtime/api';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { typeDetailsOf, whenText, type Say } from '../core/present';
+import { GRAPH_KIT } from '../kit';
 import { addressKeyOf } from '../route';
 import { dimensionLabel, endReasonWord, HISTORY, INSPECTOR, LANDMARK } from '../words';
 import styles from './Page.module.css';
@@ -96,7 +97,7 @@ function Version({ model, state, say, timeZone, detail }: Props & { readonly det
         ...(ended === undefined ? [] : [{ label: HISTORY.pane.ended, value: whenText(ended, say, 'row') }, { label: HISTORY.pane.endedBecause, value: endReasonWord(last.endReason) }]),
       ]),
   ];
-  const at = instantOfVersionRow(entry);
+  const at = instantOfVersionRow(entry, GRAPH_KIT);
   return (
     <InspectorPanel
       title={detail.title}

@@ -1,8 +1,9 @@
-import { parseInstant, type AxisChange } from '@omniviewdev/kit';
+import type { AxisChange } from '@omniviewdev/kit';
 import { resourceKeyOf } from '../ui/historyScope';
+import type { GraphKit } from './kit';
 import type { ReadChanges, ReadNeighbourhood, ReadVersion } from './read';
 
-// What a read made again does with what a page already holds: whether the answer says anything the last one did not, how the changes that came after the last answer join the changes the axis holds, and what instant an answer is complete up to. Pure.
+// What a read made again does with what a page already holds: whether the answer says anything the last one did not, how the changes that came after the last answer join the changes the axis holds, and what instant an answer is complete up to. Pure. The kit's function that reads an instant is the caller's (`GraphKit`): this module imports nothing of the kit but types.
 
 const signatures = new WeakMap<ReadNeighbourhood, string>();
 
@@ -47,8 +48,8 @@ export const membersOf = (read: ReadNeighbourhood): string => {
  * The instant an answer is complete up to, in milliseconds since 1970, or nothing when the host names none. It is not the clock: how far behind the clock it is says how long the history holds changes. A page that follows the live state is as of it, and it moves
  * when the page reads and never by itself.
  */
-export function settledMillis(read: Pick<ReadNeighbourhood, 'settled'>): number | undefined {
-  const micros = read.settled === undefined ? undefined : parseInstant(read.settled);
+export function settledMillis(read: Pick<ReadNeighbourhood, 'settled'>, kit: Pick<GraphKit, 'parseInstant'>): number | undefined {
+  const micros = read.settled === undefined ? undefined : kit.parseInstant(read.settled);
   return micros === undefined ? undefined : Number(micros / 1000n);
 }
 
@@ -63,10 +64,10 @@ export type ChangesTail = { readonly entries: readonly AxisChange[]; readonly se
  * replaces them, and a change is never held twice. Nothing is made of a tail that cannot be joined to what is held, and the caller reads the whole range again: one the host cut (`cut`: it holds more than a page), one the host dated no instant for (the
  * held changes can no longer be said complete up to anything), one that is complete up to an instant before the held changes are (the host began again), and one that holds a change it found after a gap, whose own time is not known.
  */
-export function joinTail(held: readonly AxisChange[], heldSettled: string, tail: readonly ReadChanges[], cut: boolean): ChangesTail | undefined {
-  const from = parseInstant(heldSettled);
+export function joinTail(held: readonly AxisChange[], heldSettled: string, tail: readonly ReadChanges[], cut: boolean, kit: Pick<GraphKit, 'parseInstant'>): ChangesTail | undefined {
+  const from = kit.parseInstant(heldSettled);
   const [first] = tail;
-  const settled = first === undefined ? undefined : parseInstant(first.settled ?? '');
+  const settled = first === undefined ? undefined : kit.parseInstant(first.settled ?? '');
   if (cut || from === undefined || first === undefined || settled === undefined || settled < from) {
     return undefined;
   }
@@ -77,7 +78,7 @@ export function joinTail(held: readonly AxisChange[], heldSettled: string, tail:
   }
 
   const kept = held.filter((change) => {
-    const at = parseInstant(change.at);
+    const at = kit.parseInstant(change.at);
     return at !== undefined && at <= from;
   });
   return { entries: [...kept, ...fresh], settled: first.settled ?? '', scanCut: tail.some((page) => page.truncation.causes.includes('scan')) };
@@ -90,10 +91,10 @@ const stampOf = (version: ReadVersion): string => `${version.from}|${version.to}
  * The versions of a list (newest first) with the first page of it read again. The page says the newest versions as they are now, so it replaces the ones held that it reaches, and the versions held that are older than it stay: a person who read further keeps what they
  * read. `whole`: the list is that page and no more. The list held itself is answered when the page says nothing new of it, so that what is drawn of the list is not made again.
  */
-export function joinVersions<Version extends ReadVersion>(held: readonly Version[], page: readonly Version[], whole: boolean): readonly Version[] {
+export function joinVersions<Version extends ReadVersion>(held: readonly Version[], page: readonly Version[], whole: boolean, kit: Pick<GraphKit, 'parseInstant'>): readonly Version[] {
   const oldest = page.at(-1);
-  const reach = oldest === undefined ? undefined : parseInstant(oldest.from);
-  const older = whole || reach === undefined ? [] : held.filter((version) => (parseInstant(version.from) ?? 0n) < reach);
+  const reach = oldest === undefined ? undefined : kit.parseInstant(oldest.from);
+  const older = whole || reach === undefined ? [] : held.filter((version) => (kit.parseInstant(version.from) ?? 0n) < reach);
   const joined = [...page, ...older];
   const same =
     joined.length === held.length &&

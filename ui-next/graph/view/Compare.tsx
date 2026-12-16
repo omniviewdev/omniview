@@ -2,6 +2,7 @@ import { adjacentChange, Badge, Button, ChangeList, Chip, DiffView, EmptyState, 
 import { versionsCompare } from '@omniviewdev/runtime/api';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { compareMarksOf, presetOptionsOf, typeDetailsOf, type Say } from '../core/present';
+import { GRAPH_KIT } from '../kit';
 import { CANVAS, COMPARE, dimensionLabel, HISTORY, INSPECTOR, relationshipTitle, relationshipWord, VERSION_WORDS } from '../words';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
@@ -184,7 +185,7 @@ function Versions({ model, state, timeZone, type }: Omit<Props, 'say'> & { reado
     return <Marks marks={[{ icon: 'circle-dashed', label: COMPARE.pane.versionsMissingLabel, description: COMPARE.pane.versionsMissing }]} />;
   }
 
-  const compare = versionsCompare(detail.before, detail.after, { a: request.at, b: request.compare }, typeDetailsOf(state, type), VERSION_WORDS);
+  const compare = versionsCompare(detail.before, detail.after, { a: request.at, b: request.compare }, typeDetailsOf(state, type), VERSION_WORDS, GRAPH_KIT);
   if (compare.kind === 'sensitive') {
     return <Marks marks={[{ icon: 'shield', ...INSPECTOR.marks.sensitive }]} />;
   }

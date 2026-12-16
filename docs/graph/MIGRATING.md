@@ -642,8 +642,8 @@ The access policy now admits an agent. It reads the connections that the relay's
 
 ## G9 PR 3: the graph helpers are the runtime's
 
-No name a caller used is removed from the runtime; two of its entries lose their CommonJS file (below). The Graph page's scene, version-row and refresh code moved from `ui-next/graph/core/` into `packages/omniviewdev-runtime/src/graph/`, so that the page and a plugin
-draw the same graph with the same code and there is one copy of it.
+No name a caller used is removed from the runtime. The Graph page's scene, version-row and refresh code moved from `ui-next/graph/core/` into `packages/omniviewdev-runtime/src/graph/`, so that the page and a plugin draw the same graph with the same code and there is one copy
+of it.
 
 - **Added** to `@omniviewdev/runtime/ui/v2` (a MINOR addition, rule 4) and to `@omniviewdev/runtime/api`, by the same names: `sceneOf`, `ghostOf`, `withGhost`, `hueOf`, `visualOf`, `idOfEdge`, `sameNeighbourhood`, `membersOf`, `axisChangesOf`, `joinTail`,
   `joinVersions`, `settledMillis`, `versionRowsOf`, `versionDetailOf`, `versionsCompare`, `defaultVersionRow`, `instantOfVersionRow`, `gapSpansOf`, `notedGroups`, `recordedOfVersion` and `versionAt`, with the types they mention (`Scene*`, `Version*`,
@@ -665,8 +665,9 @@ draw the same graph with the same code and there is one copy of it.
 - **What is new.** `settledMillis`, the instant an answer is complete up to in milliseconds, which only the Kubernetes plugin's copy of `refresh.ts` had. A node that is a stub has no reference and stands for no resource: a scene leaves it out, with the
   relationships that reach it, and `membersOf` leaves it out of the members (the page read `reference.address` of every node). `membersOf` writes its members with the runtime's key (`resourceKeyOf`) where the page used its own `addressKeyOf`: the text
   differs, and only its equality is used.
-- **The entries reach the kit, and lose their CommonJS file.** The helpers return the kit's data types and read `parseInstant`, `diffRecords` and `justBefore`, so `scripts/check-ui-v2.ts` allows `@omniviewdev/kit` in the source, the declarations and the scripts of `ui/v2`. The kit is an ES
-  module only: `@omniviewdev/runtime/api` and `@omniviewdev/runtime/ui/v2` are written as modules only (`vite.config.ts`, `moduleOnly`) and their `exports` name no `require`, as `@omniviewdev/runtime/ui/testing`'s never did. `require` of either failed once they imported the kit
-  (`ERR_PACKAGE_PATH_NOT_EXPORTED`); a CommonJS consumer imports them.
+- **The kit's functions are an argument.** The helpers return the kit's data types and call its `parseInstant`, `justBefore` and `diffRecords`. The two entries name the types and import nothing of the kit at run time: the kit carries a stylesheet, and `@omniviewdev/runtime/api` is loaded by
+  the stable build (`scripts/ui-flavour.test.mjs` fails a build whose `api` chunk holds it) and by a plugin's test run. A helper that calls one takes `kit` (`GraphKit`): `settledMillis`, `joinTail`, `joinVersions`, `versionAt`, `defaultVersionRow` and `versionRowsOf` take `parseInstant`;
+  `versionRowsOf`, `versionDetailOf` and `versionsCompare` take `diffRecords`; `instantOfVersionRow` takes `justBefore`. A caller passes the kit's own, `{ parseInstant, justBefore, diffRecords }` from `@omniviewdev/kit`; the host's are `GRAPH_KIT` in `ui-next/graph/kit.ts`.
+  `scripts/check-ui-v2.ts` names the kit in the source and the declarations of `ui/v2` for these types and not in its scripts.
 - **For the Kubernetes plugin** (G8's pull request, not this one): `ui/src/history/topology.ts`, `ui/src/history/versions.ts` and `ui/src/history/refresh.ts` each have a runtime counterpart (`sceneOf` and the scene it returns; `versionRowsOf`,
   `versionDetailOf` and `versionsCompare`; `sameNeighbourhood` and `settledMillis`) and can go. The plugin's words are the `words` argument of each.

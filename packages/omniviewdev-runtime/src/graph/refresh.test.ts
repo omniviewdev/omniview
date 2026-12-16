@@ -1,8 +1,10 @@
+import { parseInstant } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
 import type { ReadChanges, ReadNeighbourhood, ReadNode, ReadVersion } from './read';
 import { axisChangesOf, joinTail, joinVersions, membersOf, sameNeighbourhood, settledMillis } from './refresh';
 
-// What a read made again does with what a page holds. Instants are the host's: a count of microseconds, as text.
+// What a read made again does with what a page holds. Instants are the host's: a count of microseconds, as text. The kit's function that reads one is the caller's, as a window and a plugin hand it over.
+const KIT = { parseInstant };
 
 const node = (id: string, depth = 0): ReadNode => ({
   resource: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'north', type: 'widgets', scope: [], id } }, addressKey: id },
@@ -75,13 +77,13 @@ describe('which resources an answer holds', () => {
 
 describe('the instant an answer is complete up to', () => {
   it('is in milliseconds since 1970', () => {
-    expect(settledMillis({ settled: '1700000000123456' })).toBe(1_700_000_000_123);
+    expect(settledMillis({ settled: '1700000000123456' }, KIT)).toBe(1_700_000_000_123);
   });
 
   it('is nothing when the host names none, or names something that is no instant', () => {
-    expect(settledMillis({})).toBeUndefined();
-    expect(settledMillis({ settled: '' })).toBeUndefined();
-    expect(settledMillis({ settled: 'soon' })).toBeUndefined();
+    expect(settledMillis({}, KIT)).toBeUndefined();
+    expect(settledMillis({ settled: '' }, KIT)).toBeUndefined();
+    expect(settledMillis({ settled: 'soon' }, KIT)).toBeUndefined();
   });
 });
 
@@ -97,22 +99,22 @@ describe('the changes held, with the ones that came after them', () => {
   const held = [{ at: '100', atGap: '' }, { at: '200', atGap: '' }, { at: '300', atGap: '' }];
 
   it('keeps what happened up to the instant the held changes were complete to, and says again what came after it, so that no change is held twice', () => {
-    const joined = joinTail(held, '250', [page({ nodes: [{ at: '300', atGap: '' }, { at: '400', atGap: '' }], settled: '500' })], false);
+    const joined = joinTail(held, '250', [page({ nodes: [{ at: '300', atGap: '' }, { at: '400', atGap: '' }], settled: '500' })], false, KIT);
 
     expect(joined).toEqual({ entries: [{ at: '100', atGap: '' }, { at: '200', atGap: '' }, { at: '300', atGap: '' }, { at: '400', atGap: '' }], settled: '500', scanCut: false });
   });
 
   it('says the bound on the work of a read when a page names it, since a time may then be when a change was found', () => {
-    expect(joinTail(held, '250', [page({ truncation: { causes: ['scan'] } })], false)?.scanCut).toBe(true);
+    expect(joinTail(held, '250', [page({ truncation: { causes: ['scan'] } })], false, KIT)?.scanCut).toBe(true);
   });
 
   it('is nothing for a tail that cannot be joined: the host cut it, dated the held changes or the tail no instant, began again, or found a change after a gap', () => {
-    expect(joinTail(held, '250', [page()], true)).toBeUndefined();
-    expect(joinTail(held, '', [page()], false)).toBeUndefined();
-    expect(joinTail(held, '250', [], false)).toBeUndefined();
-    expect(joinTail(held, '250', [page({ settled: undefined })], false)).toBeUndefined();
-    expect(joinTail(held, '250', [page({ settled: '200' })], false)).toBeUndefined();
-    expect(joinTail(held, '250', [page({ nodes: [{ at: '400', atGap: '260' }] })], false)).toBeUndefined();
+    expect(joinTail(held, '250', [page()], true, KIT)).toBeUndefined();
+    expect(joinTail(held, '', [page()], false, KIT)).toBeUndefined();
+    expect(joinTail(held, '250', [], false, KIT)).toBeUndefined();
+    expect(joinTail(held, '250', [page({ settled: undefined })], false, KIT)).toBeUndefined();
+    expect(joinTail(held, '250', [page({ settled: '200' })], false, KIT)).toBeUndefined();
+    expect(joinTail(held, '250', [page({ nodes: [{ at: '400', atGap: '260' }] })], false, KIT)).toBeUndefined();
   });
 });
 
@@ -120,21 +122,21 @@ describe('the versions of a list, with the first page of it read again', () => {
   const held = [version('300'), version('200', '300'), version('100', '200')];
 
   it('replaces the versions the page reaches and keeps the older ones a person read further to', () => {
-    const joined = joinVersions(held, [version('400'), version('300', '400', 'changed'), version('250', '300')], false);
+    const joined = joinVersions(held, [version('400'), version('300', '400', 'changed'), version('250', '300')], false, KIT);
 
     expect(joined.map((each) => each.from)).toEqual(['400', '300', '250', '200', '100']);
   });
 
   it('is the page and no more when the list is that page', () => {
-    expect(joinVersions(held, [version('400')], true).map((each) => each.from)).toEqual(['400']);
+    expect(joinVersions(held, [version('400')], true, KIT).map((each) => each.from)).toEqual(['400']);
   });
 
   it('is the list held, itself, when the page says nothing new of it, so that what is drawn of it is not made again', () => {
-    expect(joinVersions(held, [version('300'), version('200', '300')], false)).toBe(held);
+    expect(joinVersions(held, [version('300'), version('200', '300')], false, KIT)).toBe(held);
   });
 
   it('is a list of its own when a version of it has ended since, or ended another way', () => {
-    expect(joinVersions(held, [version('300', '350'), version('200', '300')], false)).not.toBe(held);
-    expect(joinVersions(held, [version('300'), version('200', '300', 'removed')], false)).not.toBe(held);
+    expect(joinVersions(held, [version('300', '350'), version('200', '300')], false, KIT)).not.toBe(held);
+    expect(joinVersions(held, [version('300'), version('200', '300', 'removed')], false, KIT)).not.toBe(held);
   });
 });
