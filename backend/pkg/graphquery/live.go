@@ -226,7 +226,7 @@ func liveSentence(code string) (string, bool) {
 	case "UNAVAILABLE":
 		return "The connection cannot be read as it is now.", true
 	case "UNSUPPORTED":
-		return "The connection does not support being read as it is now.", true
+		return "The connection does not support a live graph for this resource.", true
 	}
 	return "", false
 }

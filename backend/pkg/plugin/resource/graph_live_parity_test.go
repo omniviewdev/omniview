@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -268,6 +270,222 @@ func (s parityShape) agrees(recorded parityShape) bool {
 		}
 	}
 	return true
+}
+
+// The Kubernetes plugin's facts.Links advertises owns on every native kind, even kinds with no relationship declarations. With a namespaced root, the old walk
+// planned one scoped population plus one whole population per kind: exactly 64 kinds sufficed to refuse the walk, even before listing a single object.
+func liveKubernetesOwners(t *testing.T, rig *ingestRig) ([]string, map[string]resourcev2.ResourceReference) {
+	t.Helper()
+	kinds := []string{k8sDeployments, k8sReplicaSets, k8sPods, k8sConfigMaps}
+	catalog := canonicalTestCatalog("p1", k8sDeployments)
+	catalog.Types = make([]resourcev2.ResourceType, maxGraphPopulations)
+	for i := range catalog.Types {
+		typ := fmt.Sprintf("k8s:example.io/unrelated%d", i)
+		if i < len(kinds) {
+			typ = kinds[i]
+		}
+		d := canonicalTestCatalog("p1", typ).Types[0]
+		d.DefaultRepresentation, d.Environment = "native", ingestTestEnvironment("uid-1")
+		d.IdentityDimensions = ingestDimensions([]string{"namespace"})
+		d.QueryDimensions = d.IdentityDimensions
+		d.Links = []string{resourcev2.LinkRelationOwns}
+		d.Capabilities = append(d.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Guarantee: resourcev2.ContinuityBestEffort})
+		for j := range d.Capabilities {
+			d.Capabilities[j].Scope = resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
+		}
+		catalog.Types[i] = d
+	}
+	rig.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	rig.provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(request), nil
+	}
+	// The ownership and volume rows of resourcers.RelationshipTable and podSpecReferences("spec.template.spec").
+	rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{
+		k8sPods:        {k8sOwnedBy(k8sReplicaSets, "ReplicaSet")},
+		k8sReplicaSets: {k8sOwnedBy(k8sDeployments, "Deployment")},
+		k8sDeployments: {{
+			Type: resourcev2.RelUses, TargetType: k8sConfigMaps, ScopeExtractors: k8sNamespaceScope(), Label: "mounts",
+			Extractor: &resourcev2.RelationshipExtractor{Method: resourcev2.MethodFieldPath, FieldPath: "spec.template.spec.volumes.#.configMap.name"},
+		}},
+	})
+	cluster := k8sFixtureCluster()
+	cluster[k8sConfigMaps] = []k8sObject{k8sNamespacedObject("web-config", nil, nil)}
+	cluster[k8sPods] = []k8sObject{
+		k8sNamespacedObject("web-a", k8sOwnerReference("ReplicaSet", "web-5d"), nil),
+		k8sNamespacedObject("web-b", k8sOwnerReference("ReplicaSet", "web-5d"), nil),
+	}
+	owners := map[string]string{k8sReplicaSets: "web", k8sPods: "web-5d"}
+	refs := make(map[string]resourcev2.ResourceReference)
+	rows := make(map[string][]resourcev2.SourceObservation)
+	for _, typ := range kinds {
+		target := reachScopedTarget(t, rig.ctrl, typ).Target
+		for _, object := range cluster[typ] {
+			record := sourceTestRecord(target, object.name, "uid-"+object.name)
+			record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: k8sNamespace}}
+			body, err := json.Marshal(object.body)
+			require.NoError(t, err)
+			record.Body, err = resourcev2.JSONToValue(body)
+			require.NoError(t, err)
+			refs[object.name] = record.Reference
+			row := resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}
+			if owner := owners[typ]; owner != "" {
+				row.Derived = &resourcev2.DerivedFacts{Links: []resourcev2.DerivedLink{{
+					Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: "uid-" + owner, Target: resourcev2.ResourceReference{Address: refs[owner].Address},
+				}}}
+			}
+			rows[typ] = append(rows[typ], row)
+		}
+	}
+	go func() {
+		for {
+			select {
+			case <-t.Context().Done():
+				return
+			case open := <-rig.provider.opens:
+				ingestSnapshot(open, resourcev2.EnumerationExhausted, rows[open.request.Target.Type]...)
+			}
+		}
+	}()
+	rig.ingest.connectionReady("p1", reachFull)
+	rig.waitFrames(t, "every declared endpoint listed", func(sink *ingestSink) bool {
+		return !slices.ContainsFunc(kinds, func(typ string) bool { return len(sink.of("end", typ)) == 0 })
+	})
+	return kinds, refs
+}
+
+func TestGraphLiveKubernetesOwners(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	kinds, refs := liveKubernetesOwners(t, rig)
+	kit := graphhistorytest.NewReference()
+	t.Cleanup(func() { assert.NoError(t, kit.Close(context.Background())) })
+	env := replayInto(t, kit, rig)
+	settings := &historySettings{enabled: true, depth: 2}
+	live := NewGraphLive(rig.ctrl, rig.ctrl.boundary)
+	hub, _ := graphquery.New(graphquery.Config{
+		Reader: kit, Policy: access.New(accesstest.NewSources(accesstest.Observing("p1", reachFull, env, kinds...))),
+		Admit: func(context.Context, string, access.Location) error { return nil }, Gate: graphQueryGate{settings: settings}, Report: parityReporter{}, Live: live,
+	})
+	scope := invocation.NewScope(invocation.KindWindow)
+	route := resourcev2.AccessRoute{Connection: reachFull}
+	ctx, admitErr := invocation.NewBoundary(nil).Admit(scope.Context(t.Context()), graphquery.OperationNeighbourhood, invocation.Target{Provider: "p1", Connection: reachFull})
+	require.NoError(t, admitErr)
+	for _, test := range []struct {
+		name, id string
+		up, down int
+		want     map[string]int
+	}{
+		{"Deployment detail", "web", 1, 1, map[string]int{"web": 0, "web-5d": 1, "web-config": 1}},
+		{"Deployment descendants", "web", 0, 2, map[string]int{"web": 0, "web-5d": 1, "web-config": 1, "web-a": 2, "web-b": 2}},
+		{"Pod owners", "web-a", 2, 0, map[string]int{"web-a": 0, "web-5d": -1, "web": -2}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := refs[test.id]
+			request := graphquery.NeighbourhoodRequest{Target: graphquery.Target{PluginID: "p1", Route: route, Reference: &root}, Up: test.up, Down: test.down}
+			settings.inactive = false
+			recorded, err := hub.Neighbourhood(ctx, scope.Principal(), request)
+			require.NoError(t, err)
+			settings.inactive = true
+			walked, err := hub.Neighbourhood(ctx, scope.Principal(), request)
+			require.NoError(t, err)
+			assert.False(t, walked.Coverage.Partial)
+			depths := make(map[string]int)
+			for _, node := range walked.Nodes {
+				depths[node.Resource.Reference.Address.ID] = node.Depth
+			}
+			assert.Equal(t, test.want, depths)
+			require.Len(t, walked.Edges, len(test.want)-1)
+			require.Equal(t, shapeOf(recorded.Nodes, recorded.Edges, recorded.Truncation), shapeOf(walked.Nodes, walked.Edges, walked.Truncation))
+			for i, edge := range walked.Edges {
+				assert.Equal(t, graphquery.OriginStored, recorded.Edges[i].Origin)
+				assert.Equal(t, graphquery.OriginLive, edge.Origin)
+			}
+		})
+	}
+	settings.inactive = false
+	t.Run("Review bound", func(t *testing.T) {
+		owned, complete, err := live.Owned(ctx, "p1", route, refs["web"], 1)
+		require.NoError(t, err)
+		assert.Equal(t, []resourcev2.ResourceReference{refs["web-5d"]}, owned)
+		assert.False(t, complete, "the two Pods did not fit")
+	})
+	newTestActionRecorder(t, rig.ctrl)
+	for _, test := range []struct {
+		id   string
+		want []resourcev2.ResourceReference
+	}{
+		{"web", []resourcev2.ResourceReference{refs["web-5d"], refs["web-a"], refs["web-b"]}},
+		{"web-5d", []resourcev2.ResourceReference{refs["web-a"], refs["web-b"]}},
+		{"web-a", nil},
+	} {
+		t.Run("Delete "+test.id, func(t *testing.T) {
+			var arguments string
+			rig.ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
+				arguments = confirmation.ArgumentsJSON
+				return false, nil
+			})))
+			_, err := rig.ctrl.RunDeleteBatch(scope.Context(t.Context()), "p1", actions.DeleteBatchRequest{
+				Route: route, Token: nativeDeleteBatchToken(), Targets: []actions.DeleteBatchTarget{{Reference: refs[test.id], ExpectedRevision: new("revision-" + test.id)}},
+			})
+			require.Equal(t, "DECLINED", requireAppError(t, err).Code)
+			var shown struct {
+				Targets []struct {
+					Evidence actions.DeleteEvidence `json:"evidence"`
+				} `json:"targets"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(arguments), &shown))
+			require.Len(t, shown.Targets, 1)
+			evidence := shown.Targets[0].Evidence
+			assert.Empty(t, evidence.Warnings)
+			assert.Equal(t, test.want, evidence.Dependents)
+		})
+	}
+}
+
+func TestGraphLiveHubPopulationLimits(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: "native::Pod"}
+	catalog, err := provider.CatalogFunc(t.Context(), resourcev2.CatalogRequest{})
+	require.NoError(t, err)
+	for i := range maxGraphPopulations {
+		carrier := catalog.Types[0]
+		carrier.Type = fmt.Sprintf("native::Child%d", i)
+		catalog.Types = append(catalog.Types, carrier)
+	}
+	bystander := catalog.Types[0]
+	bystander.Type, bystander.Links = "native::Bystander", []string{resourcev2.LinkRelationOwns}
+	catalog.Types = append(catalog.Types, bystander)
+	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+		if strings.HasPrefix(typ, "native::Child") {
+			return []resourcev2.RelationshipDescriptor{reachField(resourcev2.RelUses, "native::Peer", "name")}, nil
+		}
+		return ownedByName(ctx, route, typ)
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	hub, _ := graphquery.New(graphquery.Config{
+		Policy: access.New(accesstest.NewSources(accesstest.Observing("p1", "conn-1", ""))), Gate: graphQueryGate{settings: &historySettings{inactive: true}},
+		Admit: func(context.Context, string, access.Location) error { return nil }, Report: parityReporter{}, Live: NewGraphLive(ctrl, ctrl.boundary),
+	})
+	scope := invocation.NewScope(invocation.KindWindow)
+	ctx, err := invocation.NewBoundary(nil).Admit(scope.Context(t.Context()), graphquery.OperationNeighbourhood, invocation.Target{Provider: "p1", Connection: "conn-1"})
+	require.NoError(t, err)
+	peer := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
+	root := sourceTestRecord(peer.Target, "holder", "").Reference
+	request := graphquery.NeighbourhoodRequest{Target: graphquery.Target{PluginID: "p1", Route: peer.Target.Route, Reference: &root}, Up: 1, Down: 1}
+	_, err = hub.Neighbourhood(ctx, scope.Principal(), request)
+	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
+	require.ErrorContains(t, err, "The connection is too large to read as it is now.")
+
+	request.Relationships = []string{string(resourcev2.RelOwns)}
+	hood, err := hub.Neighbourhood(ctx, scope.Principal(), request)
+	require.NoError(t, err)
+	assert.True(t, hood.Coverage.Partial)
+	assert.Equal(t, []graphquery.Unread{{Connection: "conn-1", Type: "native::Pod", Reason: graphquery.UnreadRefused}}, hood.Coverage.Unread)
+
+	root.Address.Type = bystander.Type
+	_, err = hub.Neighbourhood(ctx, scope.Principal(), request)
+	assert.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err), "a type with only link facts is outside the graph, not a complete empty answer")
+	require.ErrorContains(t, err, "The connection does not support a live graph for this resource.")
 }
 
 func TestGraphLiveParityWithTheHistoryOfTheSameMembers(t *testing.T) {

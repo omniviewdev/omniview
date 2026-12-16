@@ -294,6 +294,11 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 // the rules the history is recorded with: a declaration is read by the end that holds it, to a type of the catalog in the same environment.
 func (w *liveWalk) compile(ctx context.Context) error {
 	w.readers, w.candidates = compileLiveReaders(w.pluginID, w.declarations, w.catalog.Types)
+	if _, reads := w.readers[w.root.Address.Type]; !reads && slices.ContainsFunc(w.catalog.Types, func(t resourcev2.ResourceType) bool {
+		return t.Type == w.root.Address.Type && len(t.Links) > 0
+	}) {
+		return resourcev2.NewError("UNSUPPORTED", "This type declares links but is not part of the graph.")
+	}
 	policy := w.live.keyPolicy()
 	kinds, _, err := ingestKeysOf(w.pluginID, w.catalog, policy)
 	if err != nil {
@@ -326,13 +331,27 @@ func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.Re
 	declared, _ := graphextract.Admit(pluginID, declarations)
 	types, _ := graphextract.AdmitLinks(pluginID, catalogTypes)
 	byType := make(map[string]resourcev2.ResourceType, len(types))
-	kept := make(map[string]bool, len(types))
 	for _, descriptor := range types {
 		byType[descriptor.Type] = descriptor
-		kept[descriptor.Type] = true
 	}
+	// As in planIngest, links supplement the endpoints of declarations and types that opt in to recording their listings. A relation alone says nothing about
+	// the types it can point at. Treating it as a declaration would list the whole catalog for a plugin that gives every type an owner link.
+	kept := make(map[string]bool)
 	for _, descriptor := range types {
-		reader := graphextract.Reader{Rules: ingestRulesOf(descriptor.Type, declared, byType, kept), Links: liveLinksOf(descriptor, types, byType)}
+		for _, declaration := range declared[descriptor.Type] {
+			if ingestRecordable(descriptor, declaration, byType) {
+				kept[descriptor.Type], kept[declaration.TargetType] = true, true
+			}
+		}
+		if descriptor.History != nil && descriptor.History.RecordListings {
+			if _, updates := ingestCapabilityOf(descriptor, resourcev2.OperationSourceUpdates); updates == 0 {
+				kept[descriptor.Type] = true
+			}
+		}
+	}
+	for typ := range kept {
+		descriptor := byType[typ]
+		reader := graphextract.Reader{Rules: ingestRulesOf(typ, declared, byType, kept), Links: liveLinksOf(descriptor, kept, byType)}
 		if len(reader.Rules) == 0 && len(reader.Links.Relations) == 0 {
 			continue
 		}
@@ -348,18 +367,18 @@ func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.Re
 }
 
 // liveLinksOf says which derived links the members of a type are read for: the relations the type declares for its links, and the types they may point at, which are the
-// types of the catalog in the environment of the type.
-func liveLinksOf(descriptor resourcev2.ResourceType, types []resourcev2.ResourceType, byType map[string]resourcev2.ResourceType) graphextract.Links {
+// types of the graph in the environment of the type.
+func liveLinksOf(descriptor resourcev2.ResourceType, kept map[string]bool, byType map[string]resourcev2.ResourceType) graphextract.Links {
 	none := graphextract.Links{Relations: nil, Targets: nil}
 	if len(descriptor.Links) == 0 {
 		return none
 	}
 	relations := slices.Clone(descriptor.Links)
 	slices.Sort(relations)
-	targets := make(map[string][]string, len(types))
-	for i := range types {
-		if ingestSameEnvironment(descriptor, byType[types[i].Type]) {
-			targets[types[i].Type] = ingestDimensionNames(types[i].IdentityDimensions)
+	targets := make(map[string][]string, len(kept))
+	for typ := range kept {
+		if ingestSameEnvironment(descriptor, byType[typ]) {
+			targets[typ] = ingestDimensionNames(byType[typ].IdentityDimensions)
 		}
 	}
 	return graphextract.Links{Relations: slices.Compact(relations), Targets: targets}

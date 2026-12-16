@@ -152,25 +152,19 @@ func senseAnswer(sense graphhistory.Sense) graphquery.Sense {
 	return graphquery.SenseForward
 }
 
-// liveOwnedBeyond is the nodes a walk for what a resource owns holds beyond the ones it lists: the resource, and one more owned, which says that there are more.
-const liveOwnedBeyond = 2
-
-// Owned lists the resources the host's graph says a resource owns: the ones that hold an owner edge that reads from it, which is what a deletion of it takes with it by
-// ownership. A resource that the walk could only name, and not read, is listed without an incarnation. The answer is not complete when a type that can hold such an edge was
-// refused or the walk was cut by a bound: a list that says nothing of what it could not read is a wrong one. At most limit are listed, and one more says that there are more.
+// Owned lists the descendants a deletion takes with it by ownership. The walk follows only ownership, down from the resource: every node after the root is a distinct
+// dependent, nearest first. The root takes one extra place. A refused type or a walk cut by a bound leaves the list incomplete.
 func (l *GraphLive) Owned(ctx context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, limit int) ([]resourcev2.ResourceReference, bool, error) {
 	answer, err := l.Neighbourhood(ctx, graphquery.LiveRequest{
-		Operation: "resource.Get", Target: graphquery.Target{PluginID: pluginID, Route: route, Reference: &reference}, Up: 0, Down: 1,
-		Relationships: []string{string(resourcev2.RelOwns)}, MaxNodes: limit + liveOwnedBeyond, Admit: nil,
+		Operation: "resource.Get", Target: graphquery.Target{PluginID: pluginID, Route: route, Reference: &reference}, Up: 0, Down: graphquery.MaxNeighbourhoodDepth,
+		Relationships: []string{string(resourcev2.RelOwns)}, MaxNodes: limit + 1, Admit: nil, Reads: nil, ReadScopes: nil,
 	})
 	if err != nil {
 		return nil, false, err
 	}
-	var owned []resourcev2.ResourceReference
-	for _, edge := range answer.Edges {
-		if edge.Source == 0 && edge.Target > 0 && answer.Nodes[edge.Target].Resource.Reference != nil {
-			owned = append(owned, *answer.Nodes[edge.Target].Resource.Reference)
-		}
+	owned := make([]resourcev2.ResourceReference, len(answer.Nodes)-1)
+	for i := range owned {
+		owned[i] = *answer.Nodes[i+1].Resource.Reference
 	}
 	return owned, len(answer.Unread) == 0 && !answer.Truncation.Truncated, nil
 }
