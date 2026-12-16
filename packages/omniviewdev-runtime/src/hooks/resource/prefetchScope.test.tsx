@@ -2,7 +2,7 @@ import React from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from '../../viewdata/limits';
 import type { HostEnumerateRequest, HostRecord, HostSourceStatus, HostSourceViewRequest } from '../../resource/v2/host';
 import { ResourcePrefetchScope } from './prefetchScope';
 import { useResources } from './useResources';

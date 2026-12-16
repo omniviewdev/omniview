@@ -1,0 +1,305 @@
+import React from 'react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import type * as WailsRuntime from '@wailsio/runtime';
+
+// The real readiness store, registry, store and hook: only the transport is a stand-in. What the host tells the window comes through the one topic, as it does.
+const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn() }));
+vi.mock('@wailsio/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof WailsRuntime>()), Events: { On: mocks.on } }));
+vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
+  CheckConnection: mocks.check, StartConnection: vi.fn(), StopConnection: vi.fn(),
+}));
+vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn() }));
+vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Close: mocks.close }));
+vi.mock('../visuals/host', () => ({ visualStore: { admit: vi.fn(), hold: vi.fn(), release: vi.fn() } }));
+
+import { resetConnectionReadinessForTests } from '../connection/connectionReadiness';
+import { PluginContext } from '../context/plugins/PluginContext';
+import { useResources } from '../hooks/resource/useResources';
+import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
+import type { ObjectBinding, ResourcesBinding } from './binding';
+import { VIEW_LINGER_MS } from './limits';
+import { registryFor } from './registry';
+import type { DataState } from './state';
+import { useBinding, type BindingResult } from './useBinding';
+
+const route = { connection: 'c' };
+const binding: ResourcesBinding = { source: 'resources', plugin: 'plugin', connection: 'c', type: 'items', scope: [{ dimension: 'namespace', match: 'oneOf', values: ['team-a', 'team-b'] }] };
+const object: ObjectBinding = { source: 'object', plugin: 'plugin', subject: { route, reference: { address: { provider: 'provider', authority: 'authority', type: 'items', scope: [], id: 'x' } } } };
+const target = { route, provider: 'provider', authority: 'authority', type: 'items', scope: [], representation: 'raw' };
+const following: HostSourceStatus = { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } };
+const live: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-16T01:00:00Z', source: { owner: 'sessions', key: 'audience:digest' } };
+const row = (key: string, name = key) => ({ key, addressKey: key, targetId: 't', route, record: { name } }) as unknown as HostRecord;
+
+const handlers = new Map<string, (event: { data: unknown }) => void>();
+let client: QueryClient;
+let owner: string | undefined;
+const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client },
+  owner === undefined ? children : React.createElement(PluginContext.Provider, { value: { pluginId: owner, meta: {} as never, settings: {} } }, children));
+/** Moves the clock, letting the promises and the frames it releases run. */
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+/** What the host tells the window: one batch of the events of the view, in the order the view made them. */
+const tell = (...events: Array<Pick<ViewDataEvent, 'viewGeneration' | 'sequence' | 'kind'> & Partial<ViewDataEvent>>) => act(async () => {
+  handlers.get('viewdata/batch')?.({ data: { events: events.map((event) => ({ viewId: 'view', ...event })) } });
+  await vi.advanceTimersByTimeAsync(20);
+});
+const snapshot = (generation: string, records: HostRecord[], state: DataState = live) => tell(
+  { viewGeneration: generation, sequence: '1', kind: 'snapshot', records },
+  { viewGeneration: generation, sequence: '2', kind: 'snapshotEnd', status: following, state },
+);
+/** The view is open, its sync asked for and its first snapshot told. */
+async function ready<T>(render: () => T, records: HostRecord[] = [row('a')]) {
+  const view = renderHook(render, { wrapper });
+  await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+  await snapshot('one', records);
+  return view;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
+  owner = undefined;
+  handlers.clear();
+  mocks.on.mockReset().mockImplementation((topic: string, callback: (event: { data: unknown }) => void) => {
+    handlers.set(topic, callback);
+    return () => { handlers.delete(topic); };
+  });
+  mocks.check.mockReset().mockResolvedValue({ status: 'CONNECTED', connection: { id: 'c' }, error: '', details: '' });
+  mocks.open.mockReset().mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
+  mocks.sync.mockReset().mockResolvedValue(undefined);
+  mocks.refresh.mockReset().mockResolvedValue(undefined);
+  mocks.close.mockReset().mockResolvedValue(undefined);
+  mocks.catalog.mockReset().mockResolvedValue({ provider: 'provider', revision: 'catalog-1', types: [{ type: 'items', displayName: 'Items' }] });
+  mocks.resolveTarget.mockReset().mockResolvedValue({ targetId: 'target', target, authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: 'catalog-1' });
+});
+afterEach(async () => {
+  cleanup();
+  resetConnectionReadinessForTests();
+  // A released view lingers. Closing every one here keeps the next test from reusing it.
+  await vi.advanceTimersByTimeAsync(VIEW_LINGER_MS + 1);
+  client.clear();
+  vi.useRealTimers();
+});
+
+describe('what the host is asked', () => {
+  it('opens the binding as a value, with the version of the format written by the runtime, and the projection as text', async () => {
+    const projection = { fields: ['/metadata/name'], displayName: true };
+    renderHook(() => useBinding(binding, projection), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
+    const [asked] = mocks.open.mock.calls[0] as [{ binding: string; projection: string } & Record<string, unknown>];
+    expect(JSON.parse(asked.binding)).toEqual({ ...binding, binding: 'omniview.binding/v1' });
+    expect(JSON.parse(asked.projection)).toEqual(projection);
+    // A reader of a binding holds no resolved target: it gives no label for the records and no provider or authority to compare the host's resolution with.
+    expect(Object.keys(asked).sort()).toEqual(['binding', 'projection']);
+  });
+
+  it('opens nothing for no binding, and says `idle`', async () => {
+    const view = renderHook(() => useBinding(undefined), { wrapper });
+    await advance(50);
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(view.result.current.state.phase).toBe('idle');
+    expect(view.result.current.data).toBeUndefined();
+    await expect(view.result.current.refresh()).resolves.toBeUndefined();
+  });
+
+  it('opens nothing while its connection is not connected, and says `idle`', async () => {
+    mocks.check.mockResolvedValue({ status: 'DISCONNECTED', connection: { id: 'c' }, error: '', details: '' });
+    const view = renderHook(() => useBinding(binding), { wrapper });
+    await advance(50);
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(view.result.current.state.phase).toBe('idle');
+    expect(view.result.current.data).toEqual([]);
+  });
+
+  it('gives the plugin of the page whose context it reads in, as `useResources` does, and the binding\'s own plugin outside any', async () => {
+    owner = 'owner';
+    renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
+    expect(JSON.parse((mocks.open.mock.calls[0] as [{ binding: string }])[0].binding)).toMatchObject({ plugin: 'owner', connection: 'c' });
+  });
+});
+
+describe('a collection', () => {
+  it('says `loading` with no rows until the snapshot ends, and then the rows and the state that the host told', async () => {
+    const view = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    expect(view.result.current.state.phase).toBe('loading');
+    expect(view.result.current.data).toEqual([]);
+    await tell({ viewGeneration: 'one', sequence: '1', kind: 'snapshot', records: [row('a')] });
+    // The rows of a snapshot are staged: no reader sees a part of one.
+    expect(view.result.current.data).toEqual([]);
+    expect(view.result.current.state.phase).toBe('loading');
+    await tell({ viewGeneration: 'one', sequence: '2', kind: 'snapshotEnd', status: following, state: live });
+    expect(view.result.current.data.map((each) => each.key)).toEqual(['a']);
+    expect(view.result.current.state).toEqual(live);
+  });
+
+  it('applies the changes that follow, and keeps the record that a change leaves alone as the same object', async () => {
+    const view = await ready(() => useBinding(binding), [row('a'), row('b'), row('c')]);
+    const [a, b, c] = view.result.current.data;
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', upserts: [row('b', 'renamed'), row('d')], removes: [{ key: 'a', addressKey: 'a' }] });
+    expect(view.result.current.data.map((each) => each.key).sort()).toEqual(['b', 'c', 'd']);
+    expect(view.result.current.data.find((each) => each.key === 'b')).not.toBe(b);
+    expect(view.result.current.data.find((each) => each.key === 'c')).toBe(c);
+    expect(view.result.current.data).not.toContain(a);
+    expect(view.result.current.state).toEqual(live);
+  });
+
+  it('renders nothing for a delivery that changes nothing: the same record again, the same status again', async () => {
+    let renders = 0;
+    const view = await ready(() => {
+      renders++;
+      return useBinding(binding);
+    });
+    const held = view.result.current;
+    const before = renders;
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', upserts: [row('a')] });
+    await tell({ viewGeneration: 'one', sequence: '4', kind: 'status', status: { ...following }, state: { ...live, source: { ...live.source } } });
+    await tell({ viewGeneration: 'one', sequence: '5', kind: 'changes' });
+    expect(renders).toBe(before);
+    expect(view.result.current).toBe(held);
+  });
+
+  it('renders when only the state changes, with the rows the same objects', async () => {
+    const view = await ready(() => useBinding(binding));
+    const rows = view.result.current.data;
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'status', status: { ...following, degraded: true }, state: { ...live, freshness: 'stale' } });
+    expect(view.result.current.state.freshness).toBe('stale');
+    expect(view.result.current.data).toBe(rows);
+  });
+
+  it('asks the host for a snapshot again when an event is missing, and says `loading` over the rows it holds until the next snapshot ends', async () => {
+    const view = await ready(() => useBinding(binding));
+    await tell({ viewGeneration: 'one', sequence: '9', kind: 'changes', upserts: [row('lost')] });
+    expect(mocks.sync).toHaveBeenCalledTimes(2);
+    expect(view.result.current.state).toMatchObject({ phase: 'loading', freshness: 'stale', coverage: 'unknown', asOf: live.asOf });
+    expect(view.result.current.data.map((each) => each.key)).toEqual(['a']);
+    await snapshot('two', [row('b')]);
+    expect(view.result.current.data.map((each) => each.key)).toEqual(['b']);
+    expect(view.result.current.state).toEqual(live);
+  });
+
+  it('gives a gap at most three resyncs in ten seconds, and then fails in the host\'s words', async () => {
+    const view = await ready(() => useBinding(binding));
+    for (const generation of ['one', 'two', 'three']) {
+      await tell({ viewGeneration: generation, sequence: '9', kind: 'changes' });
+      await tell({ viewGeneration: generation === 'one' ? 'two' : generation === 'two' ? 'three' : 'four', sequence: '1', kind: 'snapshot', records: [] });
+    }
+    expect(mocks.sync).toHaveBeenCalledTimes(4);
+    await tell({ viewGeneration: 'four', sequence: '9', kind: 'changes' });
+    expect(mocks.sync).toHaveBeenCalledTimes(4);
+    expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'sourceViewSyncFailed', message: 'This data could not be read.' } });
+  });
+
+  it('says what the host answers when it refuses the binding, naming the field, and never the text that a plugin wrote', async () => {
+    mocks.open.mockRejectedValue({ code: 'INVALID_REQUEST', title: 'Invalid request', message: 'Binding field "scope" is not defined for source "object".' });
+    const refused = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(refused.result.current.state.phase).toBe('failed'); });
+    expect(refused.result.current.state.error).toEqual({ code: 'INVALID_REQUEST', message: 'Binding field "scope" is not defined for source "object".' });
+    expect(refused.result.current.data).toEqual([]);
+    refused.unmount();
+
+    mocks.open.mockRejectedValue({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'token=abc123 for the cluster' });
+    const unreachable = renderHook(() => useBinding({ ...binding, type: 'other' }), { wrapper });
+    await waitFor(() => { expect(unreachable.result.current.state.phase).toBe('unavailable'); });
+    expect(JSON.stringify(unreachable.result.current.state)).not.toContain('abc123');
+    unreachable.unmount();
+
+    mocks.open.mockRejectedValue({ code: 'FORBIDDEN', title: 'Forbidden', message: 'private text' });
+    const denied = renderHook(() => useBinding({ ...binding, type: 'third' }), { wrapper });
+    await waitFor(() => { expect(denied.result.current.state.phase).toBe('denied'); });
+    expect(denied.result.current.state.error).toEqual({ code: 'FORBIDDEN', message: 'Access to this data was refused.' });
+  });
+
+  it('retires the rows and says `denied` when the host tells that access lapsed', async () => {
+    const view = await ready(() => useBinding(binding));
+    await tell({
+      viewGeneration: 'one', sequence: '3', kind: 'status',
+      status: { state: 'failed', mode: 'snapshotAndUpdates', count: { kind: 'unknown' }, error: { code: 'FORBIDDEN', title: 'Forbidden', message: 'private text' } },
+      state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } },
+    });
+    expect(view.result.current.state.phase).toBe('denied');
+  });
+});
+
+describe('an object', () => {
+  it('is the one record, or none', async () => {
+    const view = await ready(() => useBinding(object), [row('x')]);
+    expect(view.result.current.data?.key).toBe('x');
+    expect(view.result.current.state).toEqual(live);
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', removes: [{ key: 'x', addressKey: 'x' }] });
+    expect(view.result.current.data).toBeUndefined();
+  });
+
+  it('says `not-found` with no record when the host says that nothing is at the address, and `replaced` when another object is', async () => {
+    const view = await ready(() => useBinding(object), []);
+    expect(view.result.current.data).toBeUndefined();
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'status', status: { ...following, mode: 'snapshot' }, state: { ...live, phase: 'not-found' } });
+    expect(view.result.current.state.phase).toBe('not-found');
+    await tell({ viewGeneration: 'one', sequence: '4', kind: 'status', status: following, state: { ...live, phase: 'replaced' } });
+    expect(view.result.current.state.phase).toBe('replaced');
+    expect(view.result.current.data).toBeUndefined();
+  });
+
+  it('is typed by its source: records for a collection, one record or none for an object, nothing for no binding, and no field that its source does not define', () => {
+    expectTypeOf(useBinding<ResourcesBinding>).returns.toEqualTypeOf<BindingResult<readonly HostRecord[]>>();
+    expectTypeOf(useBinding<ObjectBinding>).returns.toEqualTypeOf<BindingResult<HostRecord | undefined>>();
+    expectTypeOf(useBinding<undefined>).returns.toEqualTypeOf<BindingResult<undefined>>();
+    expectTypeOf(useBinding<ResourcesBinding | undefined>).returns.toEqualTypeOf<BindingResult<readonly HostRecord[] | undefined>>();
+    // @ts-expect-error a collection has no subject: that is a field of an object
+    expectTypeOf<ResourcesBinding>().toMatchTypeOf<{ subject: unknown }>();
+    // @ts-expect-error an object has no type to name: its reference names it
+    expectTypeOf<ObjectBinding>().toMatchTypeOf<{ type: string }>();
+  });
+});
+
+describe('the views it holds', () => {
+  it('opens one view for the readers of one binding, whichever order they write its members in, and keeps it for the linger once the last has left', async () => {
+    const reordered: ResourcesBinding = { updates: undefined, scope: binding.scope, type: 'items', connection: 'c', plugin: 'plugin', source: 'resources' };
+    const first = renderHook(() => useBinding(binding), { wrapper });
+    const second = renderHook(() => useBinding(reordered), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    first.unmount();
+    second.unmount();
+    await snapshot('one', [row('a')]);
+    await advance(VIEW_LINGER_MS / 2);
+    expect(mocks.close).not.toHaveBeenCalled();
+    // A return in that time finds the rows that the view holds, in its first commit.
+    const returned = renderHook(() => useBinding(binding), { wrapper });
+    expect(returned.result.current.data.map((each) => each.key)).toEqual(['a']);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    returned.unmount();
+    await advance(VIEW_LINGER_MS + 1);
+    expect(mocks.close).toHaveBeenCalledTimes(1);
+    expect(mocks.close).toHaveBeenCalledWith('view');
+  });
+
+  it('keeps no second view for what only the projection changes of one reader: each reader of the host asks for its own', async () => {
+    renderHook(() => useBinding(binding, { fields: ['/a'] }), { wrapper });
+    renderHook(() => useBinding(binding, { fields: ['/b'] }), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+  });
+
+  it('is held in the registry that `useResources` holds its own views in, so the linger and its bounds are one', async () => {
+    const page = renderHook(() => {
+      const admission = { targetId: 'target', request: { target, pageSize: 1 } };
+      return { bound: useBinding(binding), collection: useResources({ pluginID: 'plugin', request: admission, collection: true }) };
+    }, { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(registryFor(client).views.size).toBe(2);
+    page.unmount();
+    expect(registryFor(client).lingering.size).toBe(2);
+    await advance(VIEW_LINGER_MS + 1);
+    expect(registryFor(client).views.size).toBe(0);
+  });
+
+  it('reads the upstream again when asked, and does not fail for a view that went away meanwhile', async () => {
+    const view = await ready(() => useBinding(binding));
+    await act(async () => { await view.result.current.refresh(); });
+    expect(mocks.refresh).toHaveBeenCalledWith('view');
+    mocks.refresh.mockRejectedValue(new Error('offline'));
+    await expect(act(async () => { await view.result.current.refresh(); })).rejects.toThrow('offline');
+  });
+});

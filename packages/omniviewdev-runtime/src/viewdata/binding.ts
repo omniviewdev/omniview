@@ -1,25 +1,46 @@
-import type { HostSourceViewRequest } from '../resource/v2/host';
-import type { OpenRequest } from './client';
+import type { QueryScope } from '../resource/v2/domain';
+import type { AccessRoute, ResourceReference } from '../resource/v2/reference';
 
 /** The version of the binding format: the value of the `binding` member of every binding. */
 export const BINDING_VERSION = 'omniview.binding/v1';
 
 /**
- * The `resources` binding that a resolved target and its update mode say, as the text the host reads (`omniview.binding/v1`). The binding names a plugin, a connection and a type, and no provider or
- * authority: the host resolves the target itself when it opens the view, so the binding is never stale against the catalog of its route.
+ * A collection of resources of one type of one connection. The host resolves the plugin's target itself, so the binding names neither a provider nor an authority. A dimension that `scope` leaves out means any
+ * value of it; `representation` left out asks for the plugin's catalog default; `updates` left out is `ifSupported`, which follows the source when the plugin can and reads one snapshot when it cannot.
  */
-export function resourcesBindingText(pluginID: string, { target, updates }: HostSourceViewRequest): string {
-  return JSON.stringify({
-    binding: BINDING_VERSION, source: 'resources', plugin: pluginID,
-    connection: target.route?.connection, type: target.type, scope: target.scope, representation: target.representation, updates,
-  });
+export interface ResourcesBinding {
+  readonly source: 'resources';
+  readonly plugin: string;
+  readonly connection: string;
+  readonly type: string;
+  readonly scope?: QueryScope;
+  readonly representation?: string;
+  readonly updates?: 'ifSupported' | 'none';
 }
 
 /**
- * What a window asks the host to open for a target it holds: the binding that the target says, the label of its records, and the provider and authority of the target. The binding names neither provider nor authority, and
- * the host resolves the target again when it opens the view, so the open carries them: the host refuses it (`RESET_REQUIRED`) when its own resolution is of another, and every open does, a reopen after a reconnect included.
+ * One resource, named by its route and its reference. A reference that names an incarnation reads that one: another object at the same address answers `replaced`, and an address that holds nothing answers
+ * `not-found`. The host serves it from the collection that already holds it when one does, and opens a watch of its own when none does.
  */
-export function resourcesOpenRequest(pluginID: string, request: HostSourceViewRequest): OpenRequest {
-  const { targetId, target } = request;
-  return { binding: resourcesBindingText(pluginID, request), targetId, expectedProvider: target.provider, expectedAuthority: target.authority };
+export interface ObjectBinding {
+  readonly source: 'object';
+  readonly plugin: string;
+  readonly subject: { readonly route: AccessRoute; readonly reference: ResourceReference };
+  readonly representation?: string;
+}
+
+/**
+ * What a panel reads, as a plain value (`omniview.binding/v1`). It never holds a URL, a script or an expression. The host refuses a field that its source does not define, and a source that no arm
+ * reads yet, and says which field; the runtime writes the version of the format itself.
+ */
+export type Binding = ResourcesBinding | ObjectBinding;
+
+/**
+ * What a reader takes of each record that its binding delivers: the fields of the body that it draws, as JSON pointers, the facts it draws and whether it draws the display name. It belongs to the reader, and never
+ * changes which upstream the binding shares. A reader that names nothing takes whole records.
+ */
+export interface BindingProjection {
+  readonly fields?: readonly string[];
+  readonly facts?: readonly string[];
+  readonly displayName?: boolean;
 }

@@ -4,6 +4,7 @@ import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sd
 import type { AppError } from '../../errors/types';
 import type { ProjectedValue } from './query-lease';
 import type { HostRecordVisuals } from '../../visuals/types';
+import type { DataState } from '../../viewdata/state';
 
 /** Keys come from the host. Neither routes nor display fields mint identity. */
 export interface HostRecord {
@@ -55,7 +56,7 @@ export interface ResourceView extends HostSourcePage {
 export interface HostSourceViewRequest { targetId: string; target: ReadTarget; updates: 'none' | 'ifSupported' }
 /**
  * What opening a view returns. `pullCursor` is private to the one that opened the view: it is the right to read the view's events from a page of a browser, which the host cannot address, and it is never part of
- * an event. `openSourceView` keeps it; nothing else should hold it. `target` is the target the host resolved for the binding: a reader that holds a target compares it with its own before it reads a row of the view.
+ * an event. The binding store keeps it; nothing else should hold it. `target` is the target the host resolved for the binding: a reader that holds a target compares it with its own before it reads a row of the view.
  */
 export interface ViewDataOpened { viewId: string; mode: SourceMode; pullCursor: string; target: ReadTarget }
 export interface HostSourceStatus {
@@ -85,6 +86,8 @@ export interface ViewDataEvent {
   removes?: HostRecordRemoval[];
   status?: HostSourceStatus;
   reset?: HostSourceViewReset;
+  /** The one state of the binding the event is of, told with an event that carries a status. The store reads it and a page reads the store's: never the events themselves. */
+  state?: DataState;
 }
 /**
  * What the host tells a window of its views, on the one topic of the window: the events that its views made since it was last told, in the order they were made. A page of a browser is

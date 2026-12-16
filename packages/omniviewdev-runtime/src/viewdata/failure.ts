@@ -1,7 +1,7 @@
-import { parseAppError } from '../../errors/parseAppError';
-import type { AppError } from '../../errors/types';
-import type { HostSourceStatus } from './host';
-import type { SourceViewSnapshot } from './sourceView';
+import { parseAppError } from '../errors/parseAppError';
+import type { AppError } from '../errors/types';
+import type { HostSourceStatus } from '../resource/v2/host';
+import type { SourceViewSnapshot } from './store';
 
 export const unknownSourceCount = { kind: 'unknown' } as const;
 export const sourceSyncFailure = 'sourceViewSyncFailed';

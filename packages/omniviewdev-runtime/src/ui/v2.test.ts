@@ -13,6 +13,7 @@ const VALUES = [
   'coverageUnitsOf',
   'createHistoryDouble',
   'defaultVersionRow',
+  'detailStateOf',
   'extensionRootOf',
   'folderVisualKey',
   'gapSpansOf',
@@ -25,6 +26,7 @@ const VALUES = [
   'joinVersions',
   'jsonToValue',
   'listConnections',
+  'listSourceStateOf',
   'membersOf',
   'notedGroups',
   'openLogSession',
@@ -42,6 +44,7 @@ const VALUES = [
   'sortedScope',
   'typeVisualKey',
   'unobservedSet',
+  'useBinding',
   'useConnectionMetadata',
   'useConnectionReadiness',
   'useConnections',
@@ -67,8 +70,8 @@ const VALUES = [
 const ONLY_HERE: readonly string[] = [
   'addressKey', 'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf',
   'versionsCompare', 'visualOf', 'withGhost',
-  'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'openLogSession', 'openResource', 'pluginData', 'populationOf', 'resolveResourceSchema',
-  'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
+  'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'pluginData', 'populationOf', 'resolveResourceSchema',
+  'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 
 describe('@omniviewdev/runtime/ui/v2', () => {

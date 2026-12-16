@@ -2,7 +2,7 @@ import React from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
-import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, VIEW_LINGER_MS } from '../../viewdata/limits';
 import { useResources, type AcquiredResourcePage } from './useResources';
 import { useResolvedResourceTarget } from './useResolvedResourceTarget';
 import { useResource } from './useResource';

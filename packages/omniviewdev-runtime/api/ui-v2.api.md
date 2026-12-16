@@ -273,6 +273,59 @@ export interface AuxiliarySchemaTarget {
 export const axisChangesOf: (pages: readonly ReadChanges[]) => AxisChange[];
 
 // @public
+export type Binding = ResourcesBinding | ObjectBinding;
+
+// @public
+export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : undefined;
+
+// @public
+export type BindingDetailState = {
+    readonly kind: 'loading';
+} | {
+    readonly kind: 'ready';
+} | {
+    readonly kind: 'not-found';
+    readonly title?: string | undefined;
+    readonly message?: string | undefined;
+} | {
+    readonly kind: 'denied';
+    readonly message?: string | undefined;
+} | {
+    readonly kind: 'failed';
+    readonly message?: string | undefined;
+    readonly retry?: (() => void) | undefined;
+};
+
+// @public
+export type BindingListState = {
+    readonly kind: 'loading';
+} | {
+    readonly kind: 'ready';
+} | {
+    readonly kind: 'failed';
+    readonly message?: string | undefined;
+    readonly retry?: (() => void) | undefined;
+};
+
+// @public
+export interface BindingProjection {
+    // (undocumented)
+    readonly displayName?: boolean;
+    // (undocumented)
+    readonly facts?: readonly string[];
+    // (undocumented)
+    readonly fields?: readonly string[];
+}
+
+// @public
+export interface BindingResult<Data> {
+    // (undocumented)
+    readonly data: Data;
+    readonly refresh: () => Promise<void>;
+    readonly state: DataState;
+}
+
+// @public
 export function callAction(input: CallActionOptions): Promise<Value>;
 
 // @public (undocumented)
@@ -455,7 +508,42 @@ export function coverageUnitsOf(addresses: readonly ResourceAddress[], limit?: n
 export function createHistoryDouble(show?: (request: HistoryShowRequestV1) => HistoryShowResultV1): HistoryDouble;
 
 // @public
+export type DataCoverage = 'complete' | 'partial' | 'unknown';
+
+// @public
+export type DataFreshness = 'live' | 'stale' | 'paused';
+
+// @public
+export type DataPhase = 'idle' | 'loading' | 'ready' | 'failed' | 'denied' | 'unavailable' | 'not-found' | 'replaced';
+
+// @public
+export interface DataState {
+    readonly asOf?: string;
+    // (undocumented)
+    readonly coverage: DataCoverage;
+    readonly error?: {
+        readonly code: string;
+        readonly message: string;
+    };
+    // (undocumented)
+    readonly freshness: DataFreshness;
+    // (undocumented)
+    readonly phase: DataPhase;
+    readonly source: {
+        readonly owner: string;
+        readonly key: string;
+    };
+    readonly truncated?: DataTruncation;
+}
+
+// @public
+export type DataTruncation = 'limit' | 'budget' | 'reach' | 'time';
+
+// @public
 export function defaultVersionRow(rows: VersionRows, versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): string | undefined;
+
+// @public
+export function detailStateOf(state: DataState, retry?: () => void): BindingDetailState;
 
 // @public (undocumented)
 export interface Dimension {
@@ -1112,6 +1200,9 @@ export interface ListConnectionsOptions {
 }
 
 // @public
+export function listSourceStateOf(state: DataState, retry?: () => void): BindingListState;
+
+// @public
 export interface LogBatch {
     readonly dropped: number;
     readonly held: number;
@@ -1517,6 +1608,21 @@ export interface NativeQueryDescriptor {
 export const notedGroups: (groups: readonly DiffGroup[], note: string) => readonly DiffGroup[];
 
 // @public
+export interface ObjectBinding {
+    // (undocumented)
+    readonly plugin: string;
+    // (undocumented)
+    readonly representation?: string;
+    // (undocumented)
+    readonly source: 'object';
+    // (undocumented)
+    readonly subject: {
+        readonly route: AccessRoute;
+        readonly reference: ResourceReference;
+    };
+}
+
+// @public
 export type OpenedResource = 'opened' | 'unavailable';
 
 // @public
@@ -1914,6 +2020,24 @@ export interface ResourceReference {
     incarnation?: string;
 }
 
+// @public
+export interface ResourcesBinding {
+    // (undocumented)
+    readonly connection: string;
+    // (undocumented)
+    readonly plugin: string;
+    // (undocumented)
+    readonly representation?: string;
+    // (undocumented)
+    readonly scope?: QueryScope;
+    // (undocumented)
+    readonly source: 'resources';
+    // (undocumented)
+    readonly type: string;
+    // (undocumented)
+    readonly updates?: 'ifSupported' | 'none';
+}
+
 // @public (undocumented)
 export interface ResourceType {
     // (undocumented)
@@ -2191,6 +2315,9 @@ export type UnobservedPopulations = {
 
 // @public
 export function unobservedSet(populations: readonly GraphHistoryPopulation[]): UnobservedPopulations;
+
+// @public
+export function useBinding<B extends Binding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
 
 // @public
 export function useConnectionMetadata(input: UseConnectionMetadataOptions): ConnectionMetadataState & {

@@ -3,7 +3,7 @@ import { useResources, type HostEnumerateRequest, type HostSourceStatus } from '
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useMemo } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { PREFETCH_VIEW_LINGER_MS } from '../../../packages/omniviewdev-runtime/src/resource/v2/sourceViewLimits';
+import { PREFETCH_VIEW_LINGER_MS } from '../../../packages/omniviewdev-runtime/src/viewdata/limits';
 import { createPanelStore } from '../../shell';
 import type { ContextV1, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';

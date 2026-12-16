@@ -8,9 +8,9 @@ const OWNER = 'workspace';
 const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
-const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'useMetricCatalog', 'useMetricObservation',
+const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
   'useTableMetricObservation', 'openLogSession', 'listConnections'];
-const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
+const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** The pure helpers that draw the history's graph: they read what they are given and take no plugin ID, so the copy has the entry's own. */
@@ -50,6 +50,25 @@ describe('the curated entry as a contributor sees it', () => {
     }
 
     expect(Object.getOwnPropertyDescriptor(tricky, 'pluginID')?.get).toBeTypeOf('function');
+  });
+
+  it('names the contributor\'s plugin in every binding it reads, whatever the caller names or leaves out, and hands the binding and the projection on as the plain data they were read as', () => {
+    const { copy: seen, spies } = copy();
+    const projection = { fields: ['/metadata/name'] };
+    const tricky = { source: 'resources', connection: 'c', type: 'things', get plugin() {
+      return OWNER;
+    } };
+    seen.useBinding(tricky, projection);
+    seen.useBinding({ source: 'object', plugin: 'another', subject: { route: { connection: 'c' } } });
+    seen.useBinding(undefined);
+    expect(spies.useBinding.mock.calls).toEqual([
+      [{ source: 'resources', connection: 'c', type: 'things', plugin: CONTRIBUTOR }, projection],
+      [{ source: 'object', plugin: CONTRIBUTOR, subject: { route: { connection: 'c' } } }, undefined],
+      [undefined, undefined],
+    ]);
+    // The caller's own object is read, not handed on.
+    expect(spies.useBinding.mock.calls[0][0]).not.toBe(tricky);
+    expect(Object.getOwnPropertyDescriptor(spies.useBinding.mock.calls[0][0], 'plugin')).toMatchObject({ value: CONTRIBUTOR, writable: true });
   });
 
   it('names the contributor as the owner of every metric it asks for, whatever the caller names', () => {
