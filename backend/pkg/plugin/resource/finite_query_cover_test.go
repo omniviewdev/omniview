@@ -7,12 +7,14 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/query"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -36,12 +38,22 @@ func answer(open scriptedSourceOpen, rows ...resourcev2.SourceObservation) {
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: rows}})
 	end := sourceBoundary(resourcev2.EnumerationExhausted)
 	end.SnapshotEnd.Coverage.Consistency = resourcev2.ConsistencyPointInTime
+	end.SnapshotEnd.Continuity = resourcev2.ContinuityGapFree
+	if open.request.Mode == resourcev2.SourceModeSnapshot {
+		end.SnapshotEnd.Continuity = resourcev2.ContinuityNotApplicable
+	}
 	sourceSend(open.stream, end)
 }
 
 func newCoverQueryRig(t *testing.T) *coverQueryRig {
 	t.Helper()
-	return newScopedQueryRig(t, nil, nil)
+	return newScopedQueryRig(t, func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := canonicalTestCatalog("p1", "native::Pod")
+		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{
+			Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityGapFree,
+		})
+		return catalog, nil
+	}, nil)
 }
 
 // teamRow is a Pod of a team, for a catalog whose Pods are identified by their team.
@@ -127,7 +139,7 @@ func TestAFiniteQueryOfOneTeamIsAnsweredFromTheListOfEveryTeamWithTheRowsOfItsTe
 			descriptor := &catalog.Types[0]
 			descriptor.IdentityDimensions = []resourcev2.Dimension{{Name: "team"}}
 			descriptor.QueryDimensions = []resourcev2.Dimension{{Name: "team"}}
-			descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Guarantee: resourcev2.ContinuityBestEffort})
+			descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Guarantee: resourcev2.ContinuityGapFree})
 			for i := range descriptor.Capabilities {
 				descriptor.Capabilities[i].Scope = resourcev2.QueryScope{{Dimension: "team", Match: resourcev2.ScopeAny}}
 			}
@@ -136,15 +148,124 @@ func TestAFiniteQueryOfOneTeamIsAnsweredFromTheListOfEveryTeamWithTheRowsOfItsTe
 		rig := newScopedQueryRig(t, teams, resourcev2.QueryScope{oneOfScope("team", "blue")})
 		_, ctx := rig.window(t)
 		target := rig.target.Target
-		rig.serve(ctx, t, teamRow(target, "blue", "a", "7"), teamRow(target, "red", "b", "9"), teamRow(target, "blue", "c", "5"))
+		rig.open(ctx, t)
+		open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
+			teamRow(target, "blue", "a", "7"), teamRow(target, "red", "b", "9"), teamRow(target, "blue", "c", "5"),
+		}}})
+		end := sourceBoundary(resourcev2.EnumerationExhausted)
+		end.SnapshotEnd.Coverage.Consistency = resourcev2.ConsistencyPointInTime
+		end.SnapshotEnd.Continuity = resourcev2.ContinuityGapFree
+		end.SnapshotEnd.Coverage.Limitations = []string{"red/b was read with reduced privileges"}
+		sourceSend(open.stream, end)
+		synctest.Wait()
 
 		result, err := rig.ctrl.QueryOnce(ctx, "p1", rig.encoded)
 		require.NoError(t, err)
 		require.Equal(t, []string{"a", "c"}, rig.ids(t, result), "the list of every team holds the Pods of the team the query asks for, and the query reads those")
+		require.Equal(t, []string{}, result.Source.Limitations)
+		require.Empty(t, result.Source.Epoch)
+		require.Empty(t, result.Source.Attempt)
+		require.Empty(t, result.Source.Revision)
+		require.Empty(t, result.Source.ObservedAt)
+		require.Equal(t, "1", *result.Rows[0].SourceRevision)
+		upserted(open, teamRow(target, "red", "d", "12"))
+		synctest.Wait()
+		again, err := rig.ctrl.QueryOnce(ctx, "p1", rig.encoded)
+		require.NoError(t, err)
+		require.Equal(t, result, again, "a change outside the query is not observable, even in the source metadata")
 		require.Equal(t, resourcev2.Count{Kind: "exact", Value: new("2")}, result.Count)
 		opens, _ := rig.provider.drain()
 		require.Empty(t, opens)
 		require.Equal(t, 1, rig.sessions())
+	})
+}
+
+// expectNewRead answers only a new plugin enumeration. A cached answer
+// would return the previous row, without opening a stream.
+func (r *coverQueryRig) expectNewRead(ctx context.Context, t *testing.T) {
+	t.Helper()
+	var result FiniteQueryResult
+	var err error
+	done := make(chan struct{})
+	go func() {
+		result, err = r.ctrl.QueryOnce(ctx, "p1", r.encoded)
+		close(done)
+	}()
+	synctest.Wait()
+	opens, _ := r.provider.drain()
+	require.Len(t, opens, 1)
+	require.Equal(t, resourcev2.SourceModeSnapshot, opens[0].request.Mode)
+	answer(opens[0], podRow(r.target.Target, "new", "9", true, "2"))
+	<-done
+	require.NoError(t, err)
+	require.Equal(t, []string{"new"}, r.ids(t, result))
+	synctest.Wait()
+}
+
+func TestQueryOnceRefusesCoverOwedRunRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newScopedQueryRig(t, listOfPodsWithoutUpdates, nil)
+		_, ctx := rig.window(t)
+		row := podRow(rig.target.Target, "old", "7", true, "1")
+		list, _ := rig.serve(ctx, t, row)
+		rig.runEnds(t, "p1", "conn-1", "old", sdkaction.OutcomeSucceeded)
+		answer(sourceNextOpen(t, rig.provider.scriptedSourceProvider), row)
+		synctest.Wait()
+		rig.runEnds(t, "p1", "conn-1", "old", sdkaction.OutcomeSucceeded)
+		synctest.Wait()
+		rig.expectNewRead(ctx, t)
+		require.Equal(t, []string{"old"}, rig.currentRows(t, list))
+		time.Sleep(sourceRunRefreshInterval)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1, "the query does not discharge the list's refresh")
+	})
+}
+
+func TestQueryOnceFreshSkipsEvenExactSnapshotSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newScopedQueryRig(t, listOfPodsWithoutUpdates, nil)
+		_, ctx := rig.window(t)
+		rig.serve(ctx, t, podRow(rig.target.Target, "old", "7", true, "1"))
+		spec, err := query.Decode([]byte(rig.encoded))
+		require.NoError(t, err)
+		spec.Delivery.Fresh = true
+		encoded, err := json.Marshal(spec)
+		require.NoError(t, err)
+		rig.encoded = string(encoded)
+		rig.expectNewRead(ctx, t)
+	})
+}
+
+func TestQueryOnceRefusesBestEffortCoverAfterChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newScopedQueryRig(t, nil, nil)
+		_, ctx := rig.window(t)
+		list := rig.open(ctx, t)
+		open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		end := sourceBoundary(resourcev2.EnumerationExhausted)
+		end.SnapshotEnd.Coverage.Consistency = resourcev2.ConsistencyPointInTime
+		sourceSend(open.stream, end)
+		upserted(open, podRow(rig.target.Target, "old", "7", true, "1"))
+		synctest.Wait()
+		require.Equal(t, []string{"old"}, rig.rows(t, list))
+		rig.expectNewRead(ctx, t)
+	})
+}
+
+func TestQueryOnceDoesNotExtendCoverLinger(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCoverQueryRig(t)
+		_, ctx := rig.window(t)
+		list, _ := rig.serve(ctx, t, podRow(rig.target.Target, "old", "7", true, "1"))
+		require.NoError(t, rig.ctrl.closeView(ctx, "p1", list.ViewID))
+		synctest.Wait()
+		time.Sleep(sourceSessionLinger / 2)
+		rig.expectNewRead(ctx, t)
+		time.Sleep(sourceSessionLinger / 2)
+		synctest.Wait()
+		require.Zero(t, rig.sessions())
 	})
 }
 
@@ -199,22 +320,20 @@ func TestAFiniteQueryWhoseGrantIsRevokedIsRefusedAndTheLiveListOfAnotherWindowSt
 		target := rig.target.Target
 		list, open := rig.serve(holderCtx, t, podRow(target, "a", "7", true, "1"))
 
-		var admissions, revokedAt atomic.Int32
+		session := rig.sessionOf(list)
 		rig.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, _ invocation.Target) error {
 			if operation == "resource.Enumerate" && p.Owner() == caller.Principal().Owner() {
-				if n := admissions.Add(1); revokedAt.Load() != 0 && n >= revokedAt.Load() {
-					return errors.New("private grant refusal")
+				session.mu.Lock()
+				defer session.mu.Unlock()
+				for interest := range session.readers {
+					if interest.owner == p.Owner() && interest.read.baseline.epoch != "" {
+						return errors.New("private grant refusal")
+					}
 				}
 			}
 			return nil
 		}))
-		served, err := rig.ctrl.QueryOnce(callerCtx, "p1", rig.encoded)
-		require.NoError(t, err)
-		require.Equal(t, []string{"a"}, rig.ids(t, served))
-
-		// The grant lapses after the rows are read: the answer is refused, though the rows came from a session that another window holds.
-		admissions.Store(0)
-		revokedAt.Store(2)
+		// The grant lapses only once the query finished traversing its pin.
 		result, err := rig.ctrl.QueryOnce(callerCtx, "p1", rig.encoded)
 		require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 		require.Equal(t, FiniteQueryResult{}, result)

@@ -394,18 +394,29 @@ func sourceInterestTarget(target resourcev2.ReadTarget) resourcev2.ReadTarget {
 	return target
 }
 
+type sourceJoinPolicy uint8
+
+const (
+	joinSameKey sourceJoinPolicy = iota
+	joinExactCover
+	joinNoSession
+)
+
 func (sc *sourceCoordinator) acquireBinding(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding) (*sourceInterest, error) {
-	return sc.acquireInterestFor(ctx, pluginID, target, updates, viewBinding, false)
+	return sc.acquireInterestFor(ctx, pluginID, target, updates, viewBinding, joinSameKey)
 }
 
-// acquireCovering is acquire for a read that happens once and asks for the rows of a target (a finite query). It is served by a session of the caller's audience that has read a
-// snapshot of a target that holds them and either follows its source or has read it once, whatever its update mode, and asks the plugin nothing: only when no such session is synced does
-// it join or open a session of its own, as acquire does (source_cover.go).
-func (sc *sourceCoordinator) acquireCovering(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string) (*sourceInterest, error) {
-	return sc.acquireInterestFor(ctx, pluginID, target, updates, nil, true)
+// A fresh query must start its own enumeration, not even join another
+// snapshot of the same key that might have begun before the caller's action.
+func (sc *sourceCoordinator) acquireCovering(ctx context.Context, pluginID string, target resourcev2.ReadTarget, fresh bool) (*sourceInterest, error) {
+	policy := joinExactCover
+	if fresh {
+		policy = joinNoSession
+	}
+	return sc.acquireInterestFor(ctx, pluginID, target, "none", nil, policy)
 }
 
-func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding, covering bool) (*sourceInterest, error) {
+func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding, policy sourceJoinPolicy) (*sourceInterest, error) {
 	request, audience, err := sourceRequester(ctx)
 	if err != nil {
 		return nil, err
@@ -417,7 +428,7 @@ func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID st
 	target = sourceInterestTarget(target)
 	//nolint:exhaustruct // An interest starts with no session, open, with no admission and no read: the zero value of each.
 	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil}
-	interest.covering = covering
+	interest.joinPolicy = policy
 	if err = sc.registerInterest(interest); err != nil {
 		return nil, err
 	}
@@ -437,12 +448,15 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 		return err
 	}
 	binding, _ := opctx.Value(sourceBindingKey{}).(sourceBinding)
-	key := boundSourceKey(pluginID, audience, target, mode, binding, viewKey)
-	links := sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
-	if interest.covering && sc.attachCover(opctx, interest, sourceCover{pluginID: pluginID, audience: audience, generation: generation, binding: binding, target: target, live: false, exact: true}) {
+	if interest.joinPolicy == joinExactCover && sc.attachCover(opctx, interest, sourceCover{pluginID: pluginID, audience: audience, generation: generation, binding: binding, target: target, live: false, exact: true}) {
 		cancel()
 		return nil
 	}
+	key := interest.id
+	if interest.joinPolicy != joinNoSession {
+		key = boundSourceKey(pluginID, audience, target, mode, binding, viewKey)
+	}
+	links := sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
 	// The context and the principal of a session this call opens, when there is none to join.
 	var (
 		sessionCtx       context.Context
@@ -456,6 +470,13 @@ retry:
 		return err
 	}
 	if existing := sc.sessions[key]; existing != nil {
+		// A snapshot-only list may have the same native key. Do not
+		// rejoin a cover rejected for an outstanding action refresh.
+		if interest.joinPolicy == joinExactCover && existing.owesRunRefreshLocked() {
+			key = interest.id
+			sc.mu.Unlock()
+			goto retry
+		}
 		sc.mu.Unlock()
 		joined, joinErr := sc.joinSession(opctx, existing, key, interest, binding)
 		if !joined && joinErr == nil {
@@ -487,13 +508,9 @@ retry:
 		return roomErr
 	}
 	//nolint:exhaustruct // A session starts with the zero value of everything it has not read, held or opened yet.
-	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, audience: audience, principal: sessionPrincipal, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: sessionCtx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
+	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, audience: audience, principal: sessionPrincipal, target: target, mode: mode, pluginGeneration: generation, ctx: sessionCtx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 	s.viewKey, s.object = viewKey, object
-	if object != nil && mode == resourcev2.SourceModeSnapshotAndUpdates {
-		tapOpener := new(sourceTapOpener)
-		tapOpener.sc, tapOpener.session, tapOpener.inner = sc, s, opener
-		s.opener = tapOpener
-	}
+	s.setOpener(opener, mode)
 	s.visuals, s.links = sc.ctrl.newVisualHolder(), links
 	sc.attachInterestLocked(interest, s)
 	interest.readAdmission = captureCatalogAdmission(opctx, generation)
@@ -539,7 +556,8 @@ func (sc *sourceCoordinator) checkOpeningLocked(opctx context.Context, interest 
 func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession, key string, interest *sourceInterest, binding sourceBinding) (bool, error) {
 	s.mu.Lock()
 	sc.mu.Lock()
-	if sc.sessions[key] != s {
+	// An action may have completed between the lookup and taking both locks.
+	if sc.sessions[key] != s || interest.joinPolicy == joinExactCover && s.owesRunRefreshLocked() {
 		sc.mu.Unlock()
 		s.mu.Unlock()
 		return false, nil
@@ -591,9 +609,8 @@ type sourceInterest struct {
 	// holdsView says that the interest holds a view of its owner (set where the view is published, under the coordinator's lock).
 	holdsView bool
 	// demand says that the interest keeps open a source that the rows of a session link to (visualDemand).
-	demand bool
-	// covering says that the interest reads once, and may read a session that holds more than its target (acquireCovering).
-	covering bool
+	demand     bool
+	joinPolicy sourceJoinPolicy
 	// retired says that the owner's principal was refused and the interest ended for it (retireReadersLocked).
 	retired       atomic.Bool
 	ctx           context.Context
@@ -925,6 +942,11 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
+	if object, ok := request.binding.(viewdata.ObjectBinding); ok {
+		if _, err = c.boundary.Admit(ctx, viewdata.OperationOpen, referenceTarget(pluginID, request.Target.Route, *object.Subject.Reference)); err != nil {
+			return viewdata.Opened{}, err
+		}
+	}
 	var opened viewdata.Opened
 	opened, err = c.openAdmitted(ctx, pluginID, request)
 	finishResource(ctx, &err)
@@ -1031,7 +1053,10 @@ func sourceSelection(audience access.Audience, binding viewdata.Binding) (viewda
 	if err != nil {
 		return viewdata.Key{}, nil, err
 	}
-	return key, &sourceObject{key: address, id: ref.Address.ID, incarnation: copySourceToken(ref.Incarnation), replacement: nil, phase: viewdata.PhaseLoading}, nil
+	return key, &sourceObject{
+		key: address, grant: referenceTarget(object.Plugin, object.Subject.Route, *ref),
+		reference: copySourceReference(*ref), replacement: nil, phase: viewdata.PhaseLoading,
+	}, nil
 }
 
 // attachSearchActorLocked gives the owner a search store of its own on the session, when the host allows it and it has none: each window that reads a session keeps one. It returns the

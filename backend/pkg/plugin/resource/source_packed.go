@@ -33,6 +33,8 @@ const (
 const (
 	packedSourceStringKind = "string"
 	packedSourceMapKind    = "map"
+	packedSourceListKind   = "list"
+	packedSourceNullKind   = "null"
 )
 
 // decodeSourceBody reads only the immutable bytes makeSourceMember produced
@@ -122,7 +124,7 @@ func (d *packedSourceDecoder) value(wire []byte, depth int) (resourcev2.Value, e
 		if len(f.data) != 0 {
 			return resourcev2.Value{}, unsupportedPackedSource()
 		}
-		v.Kind = "null"
+		v.Kind = packedSourceNullKind
 	case packedBoolTag:
 		if f.bits > 1 {
 			return resourcev2.Value{}, invalidPackedSource()
@@ -220,7 +222,7 @@ func (d *packedSourceDecoder) list(wire []byte, depth int) (resourcev2.Value, er
 		return resourcev2.Value{}, err
 	}
 	var v resourcev2.Value
-	v.Kind, v.List = "list", make([]resourcev2.Value, n)
+	v.Kind, v.List = packedSourceListKind, make([]resourcev2.Value, n)
 	for i := range v.List {
 		// children checked the one-byte tag and payload lengths.
 		data, consumed := protowire.ConsumeBytes(wire[1:])

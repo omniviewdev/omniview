@@ -132,12 +132,10 @@ type sourceSession struct {
 	runTimer       *sourceRunTimer
 	runKeys        map[string]struct{}
 	runQueued      bool
-	// taps are the sessions of objects that read their object from this session (source_tap.go). The session's lock guards them.
-	taps map[*sourceTap]struct{}
-	// silent is the generation of the attempt whose opening and snapshot the readers are not told, while a session that read from a cover opens a stream of its own, and silentNext asks
-	// the next attempt to be that one (switchUpstreamLocked).
-	silent     string
-	silentNext bool
+	// The registry has its own lock so a closing detail need not lock the
+	// list while holding its own session or the coordinator (source_tap.go).
+	tapsMu sync.Mutex
+	taps   map[*sourceTap]struct{}
 }
 
 func (s *sourceSession) updateCount() {
@@ -186,16 +184,12 @@ func (s *sourceSession) retireMembersLocked() {
 }
 
 func (s *sourceSession) statusLocked(state string, err error) {
-	if s.silent != "" && s.silent == s.generation && err == nil && (state == sourceStateOpening || state == sourceStateSnapshotting) {
-		return
-	}
 	s.advanceReadLocked()
 	s.publishStatusLocked(state, err)
 }
 
 func (s *sourceSession) publishStatusLocked(state string, err error) {
 	lostContinuity := s.status.State == sourceStateFollowing && (state == sourceStateFailed || state == sourceStateResetRequired)
-	s.silent = ""
 	if state == sourceStateFailed || state == sourceStateResetRequired {
 		s.endTapsLocked()
 	}
@@ -299,13 +293,8 @@ func (s *sourceSession) openAttemptLocked(refresh *sourceSearchRefresh) {
 	}
 	done := make(chan struct{})
 	s.done = done
-	if s.silentNext {
-		s.silent, s.silentNext = generation, false
-	} else {
-		s.silent = ""
-		s.status.Continuity = ""
-		s.status.Coverage = nil
-	}
+	s.status.Continuity = ""
+	s.status.Coverage = nil
 	s.statusLocked("opening", nil)
 	binding := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
 	req := s.sourceOpenRequest(binding, uuid.NewString(), generation)
@@ -467,7 +456,6 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				)
 			}
 		}
-		tapFacts, tapped := tapFactsOf(stream)
 		givesRows := frame.SnapshotEnd != nil || frame.Changes != nil || frame.Reset != nil || frame.Failed != nil
 		searchable := searchCatalog.revision != "" && (frame.SnapshotEnd != nil || frame.Changes != nil)
 		if !s.lockAdmitted(givesRows, searchable) {
@@ -516,9 +504,13 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			if frame.Reset != nil && frame.Reset.Reason == resourcev2.SourceResetBindingChanged {
 				return true, true
 			}
-			terminal, applyErr := s.applyLocked(frame, sourceFrameContext{
-				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, search: s.ticket.search, tapped: tapped, facts: tapFacts,
-			})
+			frameContext := sourceFrameContext{
+				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, search: s.ticket.search, tapped: false, facts: nil, omitted: "",
+			}
+			if tap, tapped := stream.(*sourceTapStream); tapped {
+				frameContext.tapped, frameContext.facts, frameContext.omitted = true, tap.facts, tap.omitted
+			}
+			terminal, applyErr := s.applyLocked(frame, frameContext)
 			if applyErr != nil {
 				if errors.Is(applyErr, errSourceReadTransition) {
 					return true, true
@@ -814,7 +806,7 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 		s.stream = nil
 	}
 	s.target = target
-	s.opener = opener
+	s.setOpener(opener, mode)
 	s.pluginGeneration = generation
 	s.ctx = ctx
 	s.cancel = cancel
@@ -905,8 +897,17 @@ type sourceFrameContext struct {
 	search readerSet
 	// tapped says that the frame came from a tap on another session (source_tap.go), and facts are the facts of its member: a row that is read back from the session that holds it does
 	// not carry the facts that the plugin derived, so they travel beside the frame.
-	tapped bool
-	facts  *derived.FactSet
+	tapped  bool
+	facts   *derived.FactSet
+	omitted string // Enumeration of a replacement that omitted the object.
+}
+
+// A tap sends at most one observation, and carries its retained facts
+// outside the wire observation charged by sourceMemberEstimate.
+func (f sourceFrameContext) memberEstimate(o resourcev2.SourceObservation, limit int) (int, error) {
+	facts := f.facts.Bytes()
+	size, err := sourceMemberEstimate(o, limit-facts)
+	return size + facts, err
 }
 
 // searches says that the frame may be published to the search store of the owner.
@@ -986,6 +987,11 @@ func (s *sourceSession) prevalidateFrameMember(frame sourceFrameContext, key str
 
 func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *resourcev2.SourceSnapshotEnd) error {
 	exhausted := end.Coverage.Enumeration == resourcev2.EnumerationExhausted
+	if frame.omitted != "" {
+		// A later coverage change merged into this tap item can neither
+		// establish nor withdraw the empty snapshot's evidence of absence.
+		exhausted = frame.omitted == resourcev2.EnumerationExhausted
+	}
 	if err := s.prevalidateSnapshotLocked(frame, exhausted); err != nil {
 		return err
 	}
@@ -1221,12 +1227,12 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		maxEncoding := 0
 		for i, o := range frame.Snapshot.Observations {
-			size, err := sourceMemberEstimate(o, defaultSourceStagingBytes)
-			if err != nil || size > defaultSourceStagingBytes-reserved {
+			size, estimateErr := frameContext.memberEstimate(o, defaultSourceStagingBytes)
+			if estimateErr != nil || size > defaultSourceStagingBytes-reserved {
 				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source snapshot exceeds host limits.")
 			}
-			transient, err := sourceMemberTransientEstimate(o, defaultSourceStagingBytes)
-			if err != nil || transient > maxSourceTransientBytes-frameBytes {
+			transient, estimateErr := sourceMemberTransientEstimate(o, defaultSourceStagingBytes)
+			if estimateErr != nil || transient > maxSourceTransientBytes-frameBytes {
 				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source snapshot transient exceeds host limits.")
 			}
 			costs[i] = sourceMemberCost{retained: size, transient: transient}
@@ -1255,7 +1261,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			if err = s.validateFrameObservation(frameContext, o); err != nil {
 				return true, err
 			}
-			if s.object != nil && o.Record.Reference.Address.ID != s.object.id {
+			if s.object != nil && o.Record.Reference.Address.ID != s.object.grant.Object {
 				continue
 			}
 			member, key, err := makeSourceMember(o, costs[i])
@@ -1284,6 +1290,12 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			return true, err
 		}
 		return s.mode == resourcev2.SourceModeSnapshot, nil
+	case frameContext.omitted != "":
+		// An omission is an empty replacement snapshot, not a deletion.
+		// This also moves unconfirmed evidence to stale membership.
+		s.staging = make(map[string]sourceMember)
+		err := s.commitSnapshotLocked(frameContext, &resourcev2.SourceSnapshotEnd{Coverage: *frame.Changes.Coverage, Continuity: s.status.Continuity})
+		return err != nil, err
 	case frame.Changes != nil:
 		// Reserve the full batch before any address key or packed member is
 		// built. Old members remain live through prevalidation and commit.
@@ -1298,12 +1310,12 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			if change.Observation == nil {
 				continue
 			}
-			size, err := sourceMemberEstimate(*change.Observation, maxSourceSessionBytes)
-			if err != nil || size > maxSourceSessionBytes-reserved {
+			size, estimateErr := frameContext.memberEstimate(*change.Observation, maxSourceSessionBytes)
+			if estimateErr != nil || size > maxSourceSessionBytes-reserved {
 				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
 			}
-			cost, err := sourceMemberTransientEstimate(*change.Observation, maxSourceTransientBytes)
-			if err != nil || cost > (maxSourceTransientBytes-transient)/2 {
+			cost, estimateErr := sourceMemberTransientEstimate(*change.Observation, maxSourceTransientBytes)
+			if estimateErr != nil || cost > (maxSourceTransientBytes-transient)/2 {
 				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source changes transient exceeds host limits.")
 			}
 			costs[i] = sourceMemberCost{retained: size, transient: cost}
@@ -1333,7 +1345,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			var key string
 			var next *sourceMember
 			if change.Observation != nil {
-				if s.object != nil && change.Observation.Record.Reference.Address.ID != s.object.id {
+				if s.object != nil && change.Observation.Record.Reference.Address.ID != s.object.grant.Object {
 					continue
 				}
 				member, k, err := makeSourceMember(*change.Observation, costs[i])
@@ -1529,7 +1541,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		s.emitStateLocked()
 		if s.object == nil || len(touched) != 0 || provenance != previous {
 			s.deliverChangesLocked(upserts, removes)
-			s.tapChangesLocked(upserts, removes, frame.Changes.Coverage)
+			s.tapChangesLocked(touched, frame.Changes.Coverage)
 		}
 	case frame.Reset != nil:
 		s.resetLocked("Source continuity lost.")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -502,11 +503,88 @@ func (item queuedSourceViewEvent) release(ledger *sourceWindowScratch) {
 	ledger.release(item.transient)
 }
 
+// Compile the reader's RFC 6901 pointers once. A nil subtree selects the
+// entire value, including when another pointer names one of its children.
+type sourceFieldMask map[string]sourceFieldMask
+
+func sourceFields(paths []string) sourceFieldMask {
+	if len(paths) == 0 {
+		return nil
+	}
+	root := make(sourceFieldMask)
+	for _, path := range paths {
+		node := root
+		path = strings.TrimPrefix(path, "/")
+		for {
+			name, rest, more := strings.Cut(path, "/")
+			name = strings.ReplaceAll(strings.ReplaceAll(name, "~1", "/"), "~0", "~")
+			if !more {
+				node[name] = nil
+				break
+			}
+			child, exists := node[name]
+			if !exists {
+				child = make(sourceFieldMask)
+				node[name] = child
+			} else if child == nil {
+				break
+			}
+			node, path = child, rest
+		}
+	}
+	return root
+}
+
+// Decoding gives each delivery its own mutable tree. Prune it in place;
+// keep array indexes stable without exposing unrequested elements.
+func (mask sourceFieldMask) keep(value *resourcev2.Value) bool {
+	if mask == nil {
+		return true
+	}
+	switch value.Kind {
+	case packedSourceMapKind:
+		for name, child := range value.Map {
+			fields, ok := mask[name]
+			if !ok || !fields.keep(&child) {
+				delete(value.Map, name)
+			} else if child.Kind == packedSourceListKind {
+				value.Map[name] = child
+			}
+		}
+		return len(value.Map) != 0
+	case packedSourceListKind:
+		var null resourcev2.Value
+		null.Kind = packedSourceNullKind
+		end := 0
+		for i := range value.List {
+			if fields, ok := mask[strconv.Itoa(i)]; ok && fields.keep(&value.List[i]) {
+				end = i + 1
+			} else {
+				value.List[i] = null
+			}
+		}
+		value.List = value.List[:end]
+		return end != 0
+	default:
+		return false
+	}
+}
+
+func sourceViewCoverage(coverage resourcev2.Coverage, projected bool) resourcev2.Coverage {
+	if projected {
+		if coverage.Kind == readCoverageComplete {
+			coverage.Kind = readCoveragePartial
+		}
+		coverage.Paths, coverage.Reason = []string{}, "Reader projection."
+	}
+	return coverage
+}
+
 // Only the delivery worker materializes bodies. Captured immutable handles and
 // all decode/output scratch remain charged through synchronous delivery. Each
 // record carries its visuals as the derived store holds them now, so a record is
 // never older than a visual change emitted before it.
-func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID string) (viewdata.Event, error) {
+func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID string, fields sourceFieldMask) (viewdata.Event, error) {
 	event := item.event
 	if event.Status != nil && event.Status.Coverage != nil {
 		status := event.Status.CopyCoverage()
@@ -524,9 +602,10 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 		if err != nil {
 			return event, err
 		}
+		fields.keep(&record.Body)
 		envelope, err := envelopeRecord(item.generation, owner, targetID, item.target, resourcev2.Record{
 			Reference: record.Reference, Body: record.Body, Representation: item.binding,
-			Coverage: record.Coverage, SourceRevision: record.SourceRevision,
+			Coverage: sourceViewCoverage(record.Coverage, fields != nil), SourceRevision: record.SourceRevision,
 		})
 		if err != nil {
 			return event, err
@@ -741,7 +820,7 @@ func (v *sourceView) snapshotMemberTransient(member sourceMember) (int, bool) {
 	return cost, cost >= 0 && cost <= maxSourceTransientBytes
 }
 
-func sourceViewRecordSize(member sourceMember, binding resourcev2.Representation, target resourcev2.ReadTarget, targetID string, limit int) (int, bool) {
+func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev2.Representation, target resourcev2.ReadTarget, limit int) (int, bool) {
 	h := member.header
 	if h == nil || member.bodyOutput < 0 || member.bodyOutput > limit {
 		return 0, false
@@ -763,10 +842,10 @@ func sourceViewRecordSize(member sourceMember, binding resourcev2.Representation
 	// once; no body reconstruction or view-specific key is needed for sizing.
 	record := viewdata.HostRecord{
 		Key:        "row:" + "0000000000000000000000000000000000000000000000000000000000000000",
-		AddressKey: h.key, TargetID: targetID, Route: target.Route, Visuals: nil,
+		AddressKey: h.key, TargetID: v.targetID, Route: target.Route, Visuals: nil,
 		Record: resourcev2.Record{
 			Reference: h.reference, Representation: binding,
-			Coverage: h.coverage, SourceRevision: h.sourceRevision,
+			Coverage: sourceViewCoverage(h.coverage, len(v.projection.Fields) != 0), SourceRevision: h.sourceRevision,
 		},
 	}
 	size, ok := sourceViewSize(record, limit-output)
@@ -793,7 +872,7 @@ func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (i
 		return 0, "Source view transient exceeds host limits."
 	}
 	defer v.transientLedger.release(cost)
-	size, ok := sourceViewRecordSize(member, v.snapshotBinding, v.snapshotTarget, v.targetID, limit)
+	size, ok := v.sourceViewRecordSize(member, v.snapshotBinding, v.snapshotTarget, limit)
 	if !ok {
 		return 0, "Source view record exceeds host limits."
 	}
@@ -979,7 +1058,7 @@ func (v *sourceView) changeOutputSize(event viewdata.Event, members []sourceMemb
 	}
 	binding := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	for _, member := range members {
-		record, fits := sourceViewRecordSize(member, binding, v.session.target, v.targetID, viewdata.BatchBytes-size-1)
+		record, fits := v.sourceViewRecordSize(member, binding, v.session.target, viewdata.BatchBytes-size-1)
 		if !fits {
 			return 0, false
 		}
@@ -1170,6 +1249,7 @@ func (v *sourceView) waitChunkLocked(transient int) {
 }
 
 func (v *sourceView) emitLoop() {
+	fields := sourceFields(v.projection.Fields)
 	defer func() {
 		v.mu.Lock()
 		defer v.mu.Unlock()
@@ -1254,7 +1334,7 @@ func (v *sourceView) emitLoop() {
 			func() {
 				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
 				release := func() { item.release(v.transientLedger) }
-				event, err := item.materialize(v.ctrl, v.owner, v.targetID)
+				event, err := item.materialize(v.ctrl, v.owner, v.targetID, fields)
 				if err != nil {
 					v.logError("materialize", err)
 				}

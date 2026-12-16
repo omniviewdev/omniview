@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -94,12 +95,13 @@ func objectScope(catalog resourcev2.Catalog, address resourcev2.ResourceAddress)
 	return nil, resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
 }
 
-// An object session admits the collection but retains only the requested
+// An object session admits the collection and reference but retains only the requested
 // address and incarnation. Its phase is committed with its membership under
 // the session lock, never inferred later from the number of delivered rows.
 type sourceObject struct {
-	key, id     string
-	incarnation *string
+	key         string
+	grant       invocation.Target
+	reference   resourcev2.ResourceReference
 	replacement *string
 	phase       viewdata.Phase
 }
@@ -109,9 +111,9 @@ func (o *sourceObject) observe(header *sourceMemberHeader, exhausted bool) bool 
 	switch {
 	case header == nil && exhausted:
 		o.phase = viewdata.PhaseNotFound
-	case header == nil || o.incarnation != nil && header.reference.Incarnation == nil:
+	case header == nil || o.reference.Incarnation != nil && header.reference.Incarnation == nil:
 		o.phase = viewdata.PhaseUnavailable
-	case o.incarnation != nil && !sameIncarnation(o.incarnation, header.reference.Incarnation):
+	case o.reference.Incarnation != nil && !sameIncarnation(o.reference.Incarnation, header.reference.Incarnation):
 		o.phase = viewdata.PhaseReplaced
 		// Keep only the token so a delayed deletion of the old incarnation
 		// cannot invalidate proof that a different object is present.

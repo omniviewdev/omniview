@@ -67,9 +67,23 @@ func (sc *sourceCoordinator) coverCandidates(want sourceCover, exclude *sourceSe
 	return found
 }
 
+// A live snapshot includes all the changes since its boundary. A missing
+// change would invalidate even a complete point-in-time enumeration.
+func exactSourceState(state, continuity string) bool {
+	return state == sourceStateFinished || state == sourceStateFollowing && continuity == resourcev2.ContinuityGapFree
+}
+
+// The coordinator lock protects queued work, the worker and its timer.
+func (s *sourceSession) owesRunRefreshLocked() bool {
+	return s.runQueued || s.runTimer != nil || len(s.runKeys) != 0
+}
+
 // coverUsableLocked says that the session can serve the reader now: it holds a snapshot, has not failed, reads under the reader's binding, and follows its source or has read it
 // once, as the reader asks. The caller holds the session's lock and the coordinator's.
 func (sc *sourceCoordinator) coverUsableLocked(s *sourceSession, want sourceCover) bool {
+	if s.lingering != nil || len(s.ownerSet()) == 0 || s.owesRunRefreshLocked() {
+		return false
+	}
 	if s.closed || s.object != nil || !s.hasSnapshot || s.readFailureCode != "" || s.readBindingRetired || s.pluginGeneration != want.generation {
 		return false
 	}
@@ -87,7 +101,8 @@ func (sc *sourceCoordinator) coverUsableLocked(s *sourceSession, want sourceCove
 	}
 	if want.exact {
 		coverage := s.provenance
-		if coverage == nil || coverage.coverage.Enumeration != resourcev2.EnumerationExhausted || coverage.coverage.Consistency != resourcev2.ConsistencyPointInTime ||
+		if !exactSourceState(state, s.status.Continuity) || coverage == nil ||
+			coverage.coverage.Enumeration != resourcev2.EnumerationExhausted || coverage.coverage.Consistency != resourcev2.ConsistencyPointInTime ||
 			len(s.members)+len(s.stale) > maxFiniteScanRows {
 			return false
 		}
