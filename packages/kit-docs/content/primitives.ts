@@ -60,6 +60,7 @@ export const entries = {
       'Use the default 16-pixel glyph beside text, 12 pixels for small details, and 20 pixels for a toolbar button glyph.',
       'Put the accessible name on the surrounding control or in visible text. Icon is hidden from assistive technology and does not receive pointer events.',
       'Registry glyphs use the current text color, fixed artwork colors, or theme colors, depending on the glyph layer.',
+      'Use motion="spin" for active work only and "pulse" for a single brief signal. Remove motion on pause, disconnect or completion. Reduced motion keeps the glyph still. Prefer Status for a state word.',
     ],
   },
   KindLabel: {
@@ -133,6 +134,7 @@ export const entries = {
     guidance: [
       'Keep the platform’s original label. Map the state to a Kit role instead of supplying a custom glyph.',
       'Use healthy for a good verdict and running for an active lifecycle state without a verdict. Use progress with queued for work waiting to start.',
+      'Progress that is not queued turns by default. Pass motion="still" when showing a snapshot, an interrupted observation or a paused run. Do not describe an active lifecycle as progress.',
       'Use attention when something needs a look, error for failure, stopped for an inactive state without failure, and info for informational messages.',
       'Keep the meaning in the label; the glyph is decorative. Yes, no, true, and false render as plain text without a glyph.',
     ],

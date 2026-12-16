@@ -71,6 +71,8 @@ export const nav = {
     Sortable: { label: 'useSortable' },
     // A part that is a line or two tall (measured: 48 to 205 px) is not shown in a frame of 480 px: its examples sit at the top of a frame as tall as they are.
     PageHeader: { layout: 'padded' },
+    Pipeline: { layout: 'padded' },
+    PipelineTree: { layout: 'padded' },
     ToolHeader: { layout: 'padded' },
     WorkspaceToolbar: { layout: 'padded' },
     CollectionFooter: { layout: 'padded' },

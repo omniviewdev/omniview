@@ -10,6 +10,15 @@ export const entries = {
       'The owning view controls placement, announcements, and focus.',
     ],
   },
+  Pipeline: {
+    summary: 'Show the stages of one run, including parallel branches, joins and the outcome of each stage.',
+    guidance: [
+      'Give each stage a stable, unique id, a label, the current status in the source’s words and a role. Use elapsed only for a measured duration. Progress with queued is waiting, not work in flight.',
+      'Put independent peers in a column. Omit from to depend on the entire preceding column, name specific ids there for a branch, or pass an empty array for an independent stage. Use GraphCanvas for arbitrary dependencies and Timeline for actual overlap.',
+      'Keep the selection in the caller. Arrows explore a branch without selecting it. Activation calls onSelect. Share the id with a detail pane or map it to the matching PipelineTree row.',
+      'Set live only for current observations. At most three active loaders turn, in reading order. A single change briefly highlights its stage. Pause, history and gaps must remain still. Keep unchanged columns and callbacks stable across ticks.',
+    ],
+  },
   ProgressBar: {
     summary: 'A thin track for measured progress or work with an unknown total.',
     guidance: [
@@ -69,7 +78,8 @@ export const entries = {
       'Give the timeline a label, the domain of its axis, a format that writes the number of a tick and the unit once. The axis has three to five ticks on 1, 2 and 5 times a power of ten and the unit after the last; each timeline has its own axis, and labelWidth, metaWidth and the fixed 72 px value column keep the lanes of timelines stacked with the same widths at the same place.',
       'A row has a label, an optional code chip in meta, spans, a cadence, marks and a value at its end. A span is a bar for work, hatch for a wait or bracket for a window; set open on a span that is still going on. A window is a line through the middle of the row with a wall at each end, so it is on the line of the ticks it counts and of the marks of its row; a mark that stands at its end caps it, and the line ends in the glyph, which stays at its place. A cadence is one box that repeats a tick up to the end of the axis, however small its step (ticks closer than 4 px are thinned to every k-th check), so never build a node for each tick.',
       'Give the timeline a caption to name a group of rows in the empty cell of the axis row, left of the ticks and on their line (“Start”, “Run”, “Stop”): it is for the eye and is not read, so give the label the same words. Stack timelines with a gap of 16 px, so that each axis is nearer its own rows than the rows above it.',
-      'Each row is an image named by its label and everything it draws, so write the words of every span, mark and cadence. A now line crosses every row; it is named by its label.',
+      'Give every span, mark and cadence words: they name the row with its label. A row is an image unless you pass onSelect, when each becomes a button. Use selectedId for the chosen row. The now line has its own label.',
+      'Use visual and depth to locate a row, value and status for its verdict, and duration for elapsed time. Set live for a current observation: only one open progress glyph turns. Keep unchanged rows stable and advance now without rescaling on every update.',
       'The chip and the value columns are drawn only when some row has one. Nothing is drawn outside the lane: a span or a mark outside the domain is cut to it.',
     ],
   },

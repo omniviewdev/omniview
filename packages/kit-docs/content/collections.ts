@@ -132,6 +132,14 @@ export const entries = {
       'A header may be a link (to) and may have a glyph (visual). A column name longer than twelve characters turns every column name upright; an upright name that does not fit is cut in its middle, so that its end, which tells names that begin alike apart, stays whole, and the whole name is its tip. The matrix is as wide as its content and scrolls in its region, which is a Tab stop, with the row names kept in view. It is for tens of rows and columns; use DataTable for a collection.',
     ],
   },
+  PipelineTree: {
+    summary: 'Inspect nested stages and their results, with a count of issues inside collapsed branches.',
+    guidance: [
+      'Use one stable id per row, unique across the run. Provide the native status word, its role and an optional visual and elapsed time. Mark the actual issue, not each of its ancestors.',
+      'Own selectedId and collapsedIds. Respond to onSelect and onCollapsedIdsChange, and reveal the ancestors when following a selection made in another view. Keep unchanged branches stable.',
+      'Pair the outline with Pipeline for dependencies or Timeline for durations. Set live only while following current work. Only the selected working row can turn. Leave waiting work queued.',
+    ],
+  },
   PathTree: {
     summary: 'Absolute paths as a filesystem tree: a line for each segment, the name first and the type after it, facts in columns that line up, lines that open.',
     guidance: [
@@ -238,6 +246,7 @@ export const entries = {
       'A connection’s word (“owns”) is drawn at the middle of its line where it covers no name, no slot and no other word; else it moves along the line to the nearest place that is clear, and a connection with no such place has no word at rest: it is drawn while the connection is hovered, selected or touches the selected node. The word stays the connection’s label in the list and in the text alternative.',
       'A connection runs from `from` to `to` and is drawn with a head at `to`. Pass directed: false for a connection whose sense is not known (only that the two are joined): it is drawn as a line with no head, the list and the text alternative read it from either end (“Connected to Release, owns”), and the key may show a sample of it with the same flag on an edge entry. Leave directed out for every connection whose sense is known.',
       'Give a node visual (a VisualRef) to draw the glyph or picture the host resolved for it, through the window’s VisualSourceProvider; without one it draws the glyph of its kind.',
+      'Use activity for a current observation and stateLabel for its words. Progress means work under way, not queued. Pass time="past" for history or "gap" for a missing observation interval. Neither a badge nor its motion grants permission to open a node.',
       'Say a state with its words as well as its ring: state, mark and the kinds record feed the text alternative. Pass view="list" (GraphViewToggle, given a label for its group, switches it) for the same nodes and connections as a table; graphRows gives a host those rows.',
       'Use slots to say that a node has no connections on one side (“No dependants”), and hiddenConnections for the connections that were left out: the “+N” pill asks for them with onExpand.',
       'Draw banners over the canvas with overlay; the part adds nothing to them. The time prop says what the frame shows: past tints it, and gap (a time nobody observed, or one before the history starts) draws one quiet signal, a band of hatching about 10 px wide in the warning colour round the frame (the same hatch as the gaps of the axis and the list) with the inside left plain, so that a last known state is never taken for an observed one and its labels stay readable. Draw the nodes of such a time as last-seen and put the reason in the banner: in a gap a node last seen carries no clock (it would be on every node), while a node whose state differs from the others (removed, not observed) keeps its badge. Give the key a frame row for the band, and pass its time to a GraphKey drawn on its own.',

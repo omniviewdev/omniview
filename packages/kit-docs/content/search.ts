@@ -61,7 +61,10 @@ export const synonyms: Readonly<Record<string, readonly string[]>> = {
   facts: ['KeyValue'],
   properties: ['KeyValue'],
   metadata: ['KeyValue', 'TagList'],
-  tree: ['PathTree'],
+  tree: ['PathTree', 'PipelineTree'],
+  stages: ['Pipeline', 'PipelineTree', 'Timeline'],
+  dependencies: ['Pipeline', 'GraphCanvas'],
+  waterfall: ['Timeline'],
   // Charts and numbers.
   graph: ['LineChart', 'GraphCanvas', 'Sparkline'],
   diagram: ['GraphCanvas'],
