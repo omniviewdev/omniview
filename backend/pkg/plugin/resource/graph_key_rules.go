@@ -19,9 +19,12 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The rules that join keys into links are decided here, from the declarations of the plugins whose catalogs the host has admitted, and sent to the history when the set changes. A rule says which keys make a
-// link, how sure the link is and which way it reads; the history joins the keys it holds when a read asks, with the rules in force, and writes no link (see [graphhistory.KeyLinkRule]). A plugin never
-// writes a rule: it declares keys, and the host derives from them what the seam can say.
+// The rules that join keys into links are decided here, from two sources and from nothing else: the declarations of the plugins whose catalogs the host has admitted, and the kinds of the keys that the
+// connections the person records hold from their plugins' own configuration. The first is in force while a connection is planned, which is while it is connected, for a catalog is sent then. The second is in
+// force while the plugin lists the connections, closed or not, for a plugin lists its configuration without connecting: the rules that a closed connection's keys need must not leave with the session, for a rule
+// that goes takes its links with it at every instant, those of the past as much as those of now. The set is sent to the history when it changes. A rule says which keys make a link, how sure the link is and which
+// way it reads; the history joins the keys it holds when a read asks, with the rules in force, and writes no link (see [graphhistory.KeyLinkRule]). A plugin never writes a rule: it declares keys, and the
+// host derives from them what the seam can say.
 //
 //   - A reference rule for each kind and relationship that a type of a plugin refers to: a resource that refers to a value links to the resources that hold it, as a relationship that it declared. It reads
 //     as the relationship of the vocabulary does (its holder is the resource that refers, except for the relations that are held by the other end), and a relation of a plugin's own reads forward.
@@ -190,9 +193,11 @@ func keyHeldTogether(contributions []keyContribution, kind, with string) bool {
 	return false
 }
 
-// graphKeyCatalog is the key catalog the host admitted: what the catalogs of the connections it follows declare of keys, and the rules that join them, which it keeps in force in the history. A connection
-// gives its contribution when it plans and takes it back when it stops; the rules are sent when the set they make is not the one the history was last given, and never otherwise, so that a connection that plans again
-// with the same catalog changes nothing and tells no one.
+// graphKeyCatalog is the key catalog the host admitted: what the catalogs of the connections it follows declare of keys, what the connections it records hold of keys from their plugins' own configuration, and
+// the rules that join them, which it keeps in force in the history. A connection gives the contribution of its catalog when it plans and takes it back when it stops. A plugin gives one contribution for the configured
+// keys of its connections, replaced when the connections the host records of the plugin change and taken back when the plugin stops or is removed (see [graphKeyCatalog.replaceConfigured]). The rules are sent when the
+// set they make is not the one the history was last given, and never otherwise, so that a connection that plans again with the same catalog, or that opens and closes while the kinds its plugin's connections hold
+// are the same, changes nothing and tells no one.
 type graphKeyCatalog struct {
 	sink graphhistory.Sink
 	log  logging.Logger
@@ -200,6 +205,8 @@ type graphKeyCatalog struct {
 	// mu guards the contributions and nothing else: it is a leaf lock, never held across the call into the sink.
 	mu            sync.Mutex
 	contributions map[ingestConnectionKey]keyContribution
+	// configured holds, for each plugin, what the keys its connections hold from its own configuration add to the rules: one contribution for all its connections, as they are held by no catalog.
+	configured map[string]keyContribution
 	// derived is the set of rules that the contributions make now, which the hub reads to join the keys of resources that are live only: it is made under mu whenever a contribution is
 	// given or taken back, and read without any lock.
 	derived atomic.Pointer[[]graphhistory.KeyLinkRule]
@@ -213,8 +220,8 @@ type graphKeyCatalog struct {
 
 func newGraphKeyCatalog(sink graphhistory.Sink, log logging.Logger) *graphKeyCatalog {
 	return &graphKeyCatalog{
-		sink: sink, log: log, mu: sync.Mutex{}, contributions: make(map[ingestConnectionKey]keyContribution), derived: atomic.Pointer[[]graphhistory.KeyLinkRule]{}, sendMu: sync.Mutex{},
-		sent: nil, sentAny: false,
+		sink: sink, log: log, mu: sync.Mutex{}, contributions: make(map[ingestConnectionKey]keyContribution), configured: make(map[string]keyContribution),
+		derived: atomic.Pointer[[]graphhistory.KeyLinkRule]{}, sendMu: sync.Mutex{}, sent: nil, sentAny: false,
 	}
 }
 
@@ -273,6 +280,38 @@ func (k *graphKeyCatalog) declaredKind(allowed []access.Key, name string) (link.
 	return spec, owner
 }
 
+// replaceConfigured takes what the connections of the plugins the topic names hold from their plugins' own configuration, in place of what they held before: all the plugins when the topic is empty, and the
+// one plugin it names otherwise, the others being as they were. A plugin that next does not name adds nothing from now on. It reports whether what the plugins add changed: the rules are made again only then.
+func (k *graphKeyCatalog) replaceConfigured(topic string, next map[string]keyContribution) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	held := make(map[string]keyContribution, len(k.configured)+len(next))
+	for plugin, contribution := range k.configured {
+		if topic != "" && plugin != topic {
+			held[plugin] = contribution
+		}
+	}
+	for plugin, contribution := range next {
+		if topic == "" || plugin == topic {
+			held[plugin] = contribution
+		}
+	}
+	if maps.EqualFunc(k.configured, held, keyContribution.same) {
+		return false
+	}
+	k.configured = held
+	k.derive()
+	return true
+}
+
+// same says whether two contributions add the same to the rules.
+func (c keyContribution) same(other keyContribution) bool {
+	return c.plugin == other.plugin && slices.Equal(c.kinds, other.kinds) && slices.Equal(c.references, other.references) &&
+		slices.EqualFunc(c.holders, other.holders, func(a, b keyHolder) bool {
+			return a.name == b.name && a.connection == b.connection && slices.Equal(a.kinds, b.kinds)
+		})
+}
+
 // kinds merges declarations after admission. Rules used to join keys are derived separately, from every contribution.
 func (k *graphKeyCatalog) kinds(allowed []access.Key) []graphquery.KeyKind {
 	k.mu.Lock()
@@ -294,7 +333,7 @@ func (k *graphKeyCatalog) kinds(allowed []access.Key) []graphquery.KeyKind {
 	return kinds
 }
 
-// all lists the contributions in the order of the connections that gave them, so that the same set of catalogs makes the same rules.
+// all lists the contributions in the order of the connections that gave them, and then those of the plugins' own configuration in the order of the plugins, so that the same set of catalogs makes the same rules.
 func (k *graphKeyCatalog) all() []keyContribution {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -306,9 +345,12 @@ func (k *graphKeyCatalog) sortedLocked() []keyContribution {
 	keys := slices.SortedFunc(maps.Keys(k.contributions), func(a, b ingestConnectionKey) int {
 		return cmp.Or(cmp.Compare(a.pluginID, b.pluginID), cmp.Compare(a.connection, b.connection))
 	})
-	contributions := make([]keyContribution, 0, len(keys))
+	contributions := make([]keyContribution, 0, len(keys)+len(k.configured))
 	for _, key := range keys {
 		contributions = append(contributions, k.contributions[key])
+	}
+	for _, plugin := range slices.Sorted(maps.Keys(k.configured)) {
+		contributions = append(contributions, k.configured[plugin])
 	}
 	return contributions
 }

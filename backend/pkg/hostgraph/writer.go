@@ -61,6 +61,8 @@ type Marks struct {
 	Withheld int
 	// Invalid counts the members that the history cannot hold: text it cannot take, or a name that another member of the listing has.
 	Invalid int
+	// KeysRefused counts the keys that a plugin listed from its own configuration and that a writer left out because the table of core kinds refuses them.
+	KeysRefused int
 }
 
 // Marked is a writer that counts what it left out, which the host adds to its own count ([Host.Marks]).

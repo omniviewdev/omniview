@@ -114,6 +114,8 @@ type hostSink struct {
 	ensured []graphhistory.EnvironmentSpec
 	caps    []graphhistory.CapRequest
 	events  chan hostFrame
+	// ruleSets are the sets of rules that join keys that the ingest gave the history, in order.
+	ruleSets [][]graphhistory.KeyLinkRule
 	// beginErr is what the next listing that begins is answered, once; ensureErr is what every request for an environment is answered.
 	beginErr  error
 	ensureErr error
