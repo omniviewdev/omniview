@@ -273,7 +273,7 @@ func (s *scopeLookup) covers(observed *Observed, key string) bool {
 }
 
 func (s *scopeLookup) parse(key string) ([]graphhistory.ScopeEntry, error) {
-	if s == nil || key == "" {
+	if s == nil {
 		return graphhistory.ParseScopeKey(key)
 	}
 	if key == s.first {
@@ -316,7 +316,7 @@ func (s *scopeLookup) reserve(n int) []resourcev2.ScopeEntry {
 	return scope
 }
 
-func (r Reach) locate(ref graphhistory.Ref, scopes *scopeLookup) (Location, bool) {
+func (r *Reach) locate(ref graphhistory.Ref, scopes *scopeLookup) (Location, bool) {
 	var none Location
 	// The root stays the foreign resource of the page even when the caller also observes its population.
 	if r.anchor != nil && r.anchor.reads && ref == r.anchor.root {
@@ -324,9 +324,19 @@ func (r Reach) locate(ref graphhistory.Ref, scopes *scopeLookup) (Location, bool
 	}
 	for i := range r.readers {
 		reader := &r.readers[i]
-		observed := reader.observed(ref.Type)
+		// Adjacent scopes of a type use the same observation. Only reuse it
+		// with a single reader: another reader may cover an earlier match.
+		var observed *Observed
+		if len(r.readers) == 1 && scopes != nil && scopes.observed != nil && scopes.observed.Type == ref.Type {
+			observed = scopes.observed
+		} else {
+			observed = reader.observed(ref.Type)
+		}
 		if observed == nil || observed.Environment != ref.Environment || !scopes.covers(observed, ref.Scope) {
 			continue
+		}
+		if ref.Scope == "" {
+			return reader.location(observed.Authority, ref, []resourcev2.ScopeEntry{}), true
 		}
 		entries, err := scopes.parse(ref.Scope)
 		if err != nil {
@@ -359,6 +369,10 @@ func (r *reader) locate(authority string, ref graphhistory.Ref, entries []graphh
 	for i, entry := range entries {
 		scope[i] = resourcev2.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value}
 	}
+	return r.location(authority, ref, scope)
+}
+
+func (r *reader) location(authority string, ref graphhistory.Ref, scope []resourcev2.ScopeEntry) Location {
 	address := resourcev2.ResourceAddress{Provider: r.provider, Authority: authority, Type: ref.Type, Scope: scope, ID: ref.Name}
 	return Location{
 		PluginID:  r.key.Plugin,
