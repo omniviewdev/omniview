@@ -238,7 +238,7 @@ func (c *controller) GetSchemaFields(ctx context.Context, pluginID string, reque
 		return out, err
 	}
 	defer finishResource(ctx, &retErr)
-	read, err := c.readSchemaFields(ctx, pluginID, request.Request, func(*resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error) {
+	read, err := c.readSchemaFields(ctx, pluginID, request.Request, nil, func(*resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error) {
 		return request.Path, nil, nil
 	})
 	return read.result, err
@@ -257,7 +257,7 @@ type schemaPathOf func(*resourcecatalog.Schema) ([]resourcecatalog.PathSegment, 
 
 // readSchemaFields reads the fields below a position of the schema of a target, for a call that was admitted. The reader names the position by a path of segments, or by a
 // pointer that is read against the schema once it is resolved (pathOf).
-func (c *controller) readSchemaFields(ctx context.Context, pluginID string, request resourcev2.SchemaRequest, pathOf schemaPathOf) (schemaFieldsRead, error) {
+func (c *controller) readSchemaFields(ctx context.Context, pluginID string, request resourcev2.SchemaRequest, view *schemaViewReader, pathOf schemaPathOf) (schemaFieldsRead, error) {
 	var none schemaFieldsRead
 	provider, generation, sessionCtx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Route)
 	if err != nil {
@@ -268,7 +268,7 @@ func (c *controller) readSchemaFields(ctx context.Context, pluginID string, requ
 	if err != nil {
 		return none, err
 	}
-	resolution, resolveErr := admitted.entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
+	resolution, resolveErr := view.resolve(sessionCtx, generation, admitted, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
 	if resolveErr != nil && (isDenialCode(resourcev2.ErrorCode(resolveErr)) || isSchemaLifecycleCode(resourcev2.ErrorCode(resolveErr)) || (!isDeterministicSchemaCode(resourcev2.ErrorCode(resolveErr)) && resolution.Binding.State != "unavailable")) {
 		return none, resolveErr
 	}
@@ -330,7 +330,13 @@ func (c *controller) ResolveTargetEditorSchema(ctx context.Context, pluginID str
 	return TargetEditorSchemaResult{EditorSchemaResult: result, Unchanged: unchanged}, nil
 }
 
-func (c *controller) ResolveEditorSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (out EditorSchemaResult, retErr error) {
+func (c *controller) ResolveEditorSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (EditorSchemaResult, error) {
+	return c.readEditorSchema(ctx, pluginID, request, nil)
+}
+
+func (c *controller) readEditorSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest, view *schemaViewReader) (EditorSchemaResult, error) {
+	var out EditorSchemaResult
+	var err error
 	ctx, end := h3StartOperation(
 		ctx,
 		"resource.ResolveEditorSchema",
@@ -338,12 +344,17 @@ func (c *controller) ResolveEditorSchema(ctx context.Context, pluginID string, r
 		attribute.String("connection_id", request.Route.Connection),
 		attribute.String("resource_type", request.Type),
 	)
-	defer end(&retErr)
-	ctx, err := c.admit(ctx, "resource.ResolveEditorSchema", schemaInvocationTarget(pluginID, request))
-	if err != nil {
-		return out, err
+	defer end(&err)
+	ctx, err = c.admit(ctx, "resource.ResolveEditorSchema", schemaInvocationTarget(pluginID, request))
+	if err == nil {
+		out, err = c.resolveEditorTarget(ctx, pluginID, request, view)
+		finishResource(ctx, &err)
 	}
-	defer finishResource(ctx, &retErr)
+	return out, err
+}
+
+func (c *controller) resolveEditorTarget(ctx context.Context, pluginID string, request resourcev2.SchemaRequest, view *schemaViewReader) (EditorSchemaResult, error) {
+	var out EditorSchemaResult
 	provider, generation, sessionCtx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Route)
 	if err != nil {
 		return out, err
@@ -353,7 +364,7 @@ func (c *controller) ResolveEditorSchema(ctx context.Context, pluginID string, r
 	if err != nil {
 		return out, err
 	}
-	resolution, resolveErr := admitted.entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
+	resolution, resolveErr := view.resolve(sessionCtx, generation, admitted, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
 	out, err = editorSchema(admitted.entry, resolution, resolveErr)
 	if err != nil {
 		return EditorSchemaResult{}, err

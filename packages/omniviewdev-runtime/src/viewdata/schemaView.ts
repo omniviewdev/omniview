@@ -67,6 +67,7 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
   let awaiting = true;
   let closed = false;
   let failed = false;
+  let denied = false;
   let attempts: number[] = [];
   let unsubscribe: (() => void) | undefined;
   let recovery: Promise<void> | undefined;
@@ -89,7 +90,7 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
   }
 
   function fail() {
-    if (closed || failed) return;
+    if (closed || failed || denied) return;
     failed = true;
     update({});
   }
@@ -114,14 +115,24 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     update({});
     const asked = opened;
     void ViewData.Sync(asked.viewId).catch((error: unknown) => {
-      if (asked !== opened) return;
+      if (asked !== opened || denied) return;
       if (parseAppError(error).code === 'NOT_FOUND') void reopen();
       else fail();
     });
   }
 
   function accept(event: ViewDataEvent) {
-    if (closed || failed || event.viewId !== opened.viewId) return;
+    if (closed || denied || event.viewId !== opened.viewId) return;
+    // A refusal retires the view, including any events ahead of it. It is not a member of that sequence.
+    if (event.kind === 'schema' && event.state?.phase === 'denied') {
+      denied = true;
+      awaiting = failed = false;
+      hostState = event.state;
+      update({ schema: undefined, complete: true });
+      void stop();
+      return;
+    }
+    if (failed) return;
     // A reset is a control event: the host builds the view again, and tells it whole as a new delivery.
     if (event.kind === 'reset') {
       awaiting = true;
@@ -152,7 +163,10 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     }
     sequence = next;
     if (event.state) hostState = replaceEqualDeep(hostState, event.state);
-    update({ schema: event.schema ? replaceEqualDeep(snapshot.schema, rootedAnswer(event.schema)) : snapshot.schema, complete: true });
+    // Only an as-of date confirms that a previous answer still belongs to this authority.
+    const cleared = event.state && !event.state.asOf && (event.state.phase === 'unavailable' || event.state.phase === 'failed');
+    const schema = event.schema ? replaceEqualDeep(snapshot.schema, rootedAnswer(event.schema)) : cleared ? undefined : snapshot.schema;
+    update({ schema, complete: true });
   }
 
   function listen(view: ViewDataOpened) {
@@ -195,7 +209,7 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
   }
 
   function reopen(): Promise<void> {
-    if (closed) return Promise.resolve();
+    if (closed || denied) return Promise.resolve();
     recovery ??= recover().finally(() => { recovery = undefined; });
     return recovery;
   }
@@ -211,6 +225,7 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     getSnapshot() { return snapshot; },
     recordCount() { return 0; },
     async refresh() {
+      denied = false;
       if (recovery || !unsubscribe) return reopen();
       const view = opened;
       try {

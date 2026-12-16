@@ -72,6 +72,32 @@ describe('a schema view', () => {
     void view.close();
   });
 
+  it.each([false, true])('accepts a terminal refusal despite missing events, previous answer: %s', async (previous) => {
+    const view = await openSchemaView(open);
+    if (previous) tell('one', '1', 'schema', { schema: answer('a'), state: ready });
+    const denied: DataState = { ...loading, phase: 'denied', error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } };
+    tell('one', previous ? '0' : '2', 'schema', { state: denied });
+    tell('one', previous ? '2' : '1', 'schema', { schema: answer('late'), state: ready });
+    expect(view.getSnapshot().state).toEqual(denied);
+    expect(view.getSnapshot().schema).toBeUndefined();
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+    await view.close();
+  });
+
+  it('drops a retired answer or one replaced by a state-only limit', async () => {
+    const view = await openSchemaView(open);
+    tell('one', '1', 'schema', { schema: answer('old'), state: ready });
+    tell('one', '0', 'reset', { reset: { reason: 'resync', message: 'resync' } });
+    tell('two', '1', 'schema', { state: { ...loading, phase: 'unavailable', error: { code: 'UNAVAILABLE', message: 'Unavailable.' } } });
+    expect(view.getSnapshot().schema).toBeUndefined();
+    expect(view.getSnapshot().state.phase).toBe('unavailable');
+    tell('two', '2', 'schema', { schema: answer('new'), state: ready });
+    tell('two', '3', 'schema', { state: { ...loading, phase: 'failed', error: { code: 'RESOURCE_LIMIT', message: 'Too large.' } } });
+    expect(view.getSnapshot().schema).toBeUndefined();
+    expect(view.getSnapshot().state.phase).toBe('failed');
+    await view.close();
+  });
+
   it('changes nothing for an answer and a state that equal the ones it holds', async () => {
     const view = await openSchemaView(open);
     tell('one', '1', 'schema', { schema: answer('a', { fields: [] }), state: ready });

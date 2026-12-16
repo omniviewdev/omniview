@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -672,6 +673,7 @@ func newTestControllerWithEmitter(t testing.TB) (*controller, *recordingEmitter)
 	ctrl := NewController(logging.NewNop(), nil, svc.PluginStore, nil).(*controller)
 	ctrl.emitter = emitter
 	tellViewsTo(ctrl.sources, emitter)
+	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, ctrl.sources.delivery)
 	t.Cleanup(func() { endLingers(ctrl) })
 	t.Cleanup(ctrl.Hub.Runs().StopAll)
 	// The state service closes after this cleanup: no write of the last-known metadata may be left to fire after it.

@@ -238,5 +238,6 @@ func (c *controller) finishCatalogAuthorityWrite(ctx context.Context, plugin str
 	// A failed write doesn't prove the previous binding is safe to reuse.
 	state.authorityChanges++
 	admission.generation.catalogBindings[admission.epoch.Connection] = state
+	c.schemaViews.authoritiesChanged(plugin, admission.epoch.Connection)
 	return state
 }

@@ -455,7 +455,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	}
 	c.pluginsMu.Lock()
 	if existing != nil {
-		c.schemas.DropPlugin(pluginID)
+		c.dropSchemasLocked(pluginID, "")
 		c.searchObservations.dropRoute(pluginID, "")
 	}
 	c.plugins[pluginID] = state
@@ -488,7 +488,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		if owned {
 			// Retain generation ownership until all of its state is retired.
 			state.provider = nil
-			c.schemas.DropPlugin(pluginID)
+			c.dropSchemasLocked(pluginID, "")
 			c.searchObservations.dropRoute(pluginID, "")
 		}
 		c.pluginsMu.Unlock()
@@ -592,7 +592,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	// Cancel first so a concurrent readiness acknowledgement cannot republish
 	// the retiring provider after invalidation.
 	c.pluginsMu.Lock()
-	c.schemas.DropPlugin(pluginID)
+	c.dropSchemasLocked(pluginID, "")
 	c.searchObservations.dropRoute(pluginID, "")
 	var retired ResourceProvider
 	// Make calls unavailable now; release ownership only after retirement.

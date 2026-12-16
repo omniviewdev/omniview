@@ -64,6 +64,7 @@ type Node struct {
 	Additional   AdditionalKind
 	AdditionalOf NodeID // valid when Additional == AdditionalSchema
 	Items        NodeID // 0 = items unconstrained
+	pointerEdges *pointerEdges
 	AllOf        []NodeID
 	AnyOf        []NodeID
 	OneOf        []NodeID
@@ -95,6 +96,19 @@ type Node struct {
 	// Unvalidated lists constraints present on this node that admission does
 	// not enforce.
 	Unvalidated []Constraint
+}
+
+// These edges support navigation only. They are not homogeneous array items or literal property declarations;
+// admission and CEL continue to treat the corresponding constraints as unvalidated.
+type pointerEdges struct {
+	patterns []patternEdge
+	prefix   []NodeID
+	tail     NodeID
+}
+
+type patternEdge struct {
+	pattern *regexp.Regexp
+	node    NodeID
 }
 
 // Document is one immutable normalized schema document. It is shared by every

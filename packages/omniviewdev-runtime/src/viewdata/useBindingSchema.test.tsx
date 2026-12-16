@@ -81,6 +81,19 @@ describe('a schema binding', () => {
     expect(view.result.current.state).toEqual(ready);
   });
 
+  it.each([false, true])('does not keep a failed schema warm, failed after release: %s', async (afterRelease) => {
+    const view = renderHook(() => useBinding(schemaBinding), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await tell({ viewGeneration: 'one', sequence: '1', kind: 'schema', schema: answer('a'), state: ready });
+    if (afterRelease) view.unmount();
+    await tell({ viewGeneration: 'one', sequence: '2', kind: 'schema', state: { ...ready, phase: 'failed', freshness: 'stale', coverage: 'unknown' } });
+    if (!afterRelease) view.unmount();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.close).toHaveBeenCalledExactlyOnceWith('view');
+    renderHook(() => useBinding(schemaBinding), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+  });
+
   it('renders nothing for an answer and a state that equal the ones it holds, and once for an answer that differs', async () => {
     let renders = 0;
     const view = renderHook(() => { renders++; return useBinding(schemaBinding); }, { wrapper });

@@ -31,8 +31,8 @@ const (
 	// SchemaRefreshInterval is the least time between two reads that readers ask for: a read of the upstream that began within it, and did not fail, serves a reader that asks.
 	SchemaRefreshInterval = 5 * time.Second
 
-	// MaxSchemaBytes is the most JSON bytes that one answer holds. An answer over it is told as the status limit, with no document: one event never holds more than a batch.
-	MaxSchemaBytes = BatchBytes - ControlBytes - StateBytes
+	// MaxSchemaBytes caps the complete projected answer at 32 KiB of JSON. A single event must also fit the delivery batch with its control and state.
+	MaxSchemaBytes = min(32<<10, BatchBytes-ControlBytes-StateBytes)
 
 	// schemaMode is what Opened says of a view of the arm: the snapshot, and the updates that follow it.
 	schemaMode = "snapshotAndUpdates"
@@ -94,9 +94,10 @@ type SchemaOwner interface {
 type SchemaReader interface {
 	// Read resolves the schema now. ctx ends when the upstream closes. It returns the answer, with the status the catalog found, or an error when the catalog made no answer.
 	Read(ctx context.Context) (SchemaPayload, error)
-	// Follow calls changed each time the catalog that the binding reads from changes revision. It waits for nothing but that change, and changed never blocks. It is called
-	// once, before the first read, and returns the function that stops it.
-	Follow(changed func()) func()
+	// Current checks the generation and route authority captured by Read at hand-off, without making a provider call.
+	Current() bool
+	// Follow calls changed on a catalog revision and retired when the authority of a read ends. It starts before the first read.
+	Follow(changed, retired func()) func()
 	// Close lets go of what the reader holds. It is called once, after the stop of Follow.
 	Close()
 }
@@ -111,7 +112,7 @@ func WithSchemaClock(now func() time.Time) SchemaOption {
 
 // WithSchemaLimit sets the most JSON bytes that one answer holds.
 func WithSchemaLimit(most int) SchemaOption {
-	return func(a *SchemaArm) { a.limit = most }
+	return func(a *SchemaArm) { a.limit = min(most, MaxSchemaBytes) }
 }
 
 // SchemaArm is the arm of the data plane that reads schemas: the bindings of the source schema. It keeps one upstream for each key, which holds the one answer that every reader of
@@ -129,7 +130,6 @@ type SchemaArm struct {
 	mu        sync.Mutex
 	upstreams map[Key]*schemaUpstream
 	views     map[string]*schemaView
-	perOwner  map[string]int
 }
 
 var _ Arm = (*SchemaArm)(nil)
@@ -138,7 +138,7 @@ var _ Arm = (*SchemaArm)(nil)
 func NewSchemaArm(owner SchemaOwner, delivery *Delivery, options ...SchemaOption) *SchemaArm {
 	a := &SchemaArm{
 		owner: owner, delivery: delivery, now: time.Now, limit: MaxSchemaBytes,
-		mu: sync.Mutex{}, upstreams: make(map[Key]*schemaUpstream), views: make(map[string]*schemaView), perOwner: make(map[string]int),
+		mu: sync.Mutex{}, upstreams: make(map[Key]*schemaUpstream), views: make(map[string]*schemaView),
 	}
 	for _, option := range options {
 		option(a)
@@ -186,6 +186,9 @@ func (a *SchemaArm) Open(ctx context.Context, binding Binding, reader Reader) (O
 	if err != nil {
 		return opened, err
 	}
+	if a.delivery.Retired(request.Principal().Owner()) {
+		return opened, schemaNotFound()
+	}
 	key, err := KeyOf(audience, b)
 	if err != nil {
 		return opened, err
@@ -202,35 +205,39 @@ func (a *SchemaArm) Open(ctx context.Context, binding Binding, reader Reader) (O
 // was inserted first: a reader that lost the race closes what it made and joins.
 func (a *SchemaArm) attach(ctx context.Context, owner string, audience access.Audience, key Key, binding SchemaBinding) (*schemaView, error) {
 	var made *schemaUpstream
-	for {
-		a.mu.Lock()
-		if a.perOwner[owner] >= MaxWindowViews {
-			a.mu.Unlock()
-			made.discard()
-			return nil, resourcev2.NewError(schemaCodeLimit, "Schema view limit reached.")
-		}
-		upstream := a.upstreams[key]
-		if upstream == nil && made != nil {
-			upstream = made
-			a.upstreams[key] = made
-		}
-		if upstream != nil {
-			view := a.addViewLocked(ctx, upstream, owner, binding)
-			a.mu.Unlock()
-			if upstream == made {
-				made.start()
-			} else {
-				made.discard()
-			}
-			return view, nil
-		}
+	a.mu.Lock()
+	upstream := a.upstreams[key]
+	if upstream == nil {
 		a.mu.Unlock()
 		reader, err := a.owner.Reader(ctx, audience, binding)
 		if err != nil {
 			return nil, err
 		}
 		made = newSchemaUpstream(a, key, binding, reader)
+		a.mu.Lock()
+		upstream = a.upstreams[key]
 	}
+	if err := a.delivery.TakeView(owner); err != nil {
+		a.mu.Unlock()
+		made.discard()
+		return nil, err
+	}
+	if upstream == nil {
+		upstream = made
+		a.upstreams[key] = made
+	}
+	view := a.addViewLocked(ctx, upstream, owner, binding)
+	a.mu.Unlock()
+	if upstream == made {
+		made.start()
+	} else {
+		made.discard()
+	}
+	if a.delivery.Retired(owner) || ctx.Err() != nil {
+		a.end(view, false)
+		return nil, schemaNotFound()
+	}
+	return view, nil
 }
 
 func (a *SchemaArm) addViewLocked(opened context.Context, upstream *schemaUpstream, owner string, binding SchemaBinding) *schemaView {
@@ -238,11 +245,10 @@ func (a *SchemaArm) addViewLocked(opened context.Context, upstream *schemaUpstre
 		id: uuid.NewString(), owner: owner, arm: a, upstream: upstream, binding: binding, held: context.WithoutCancel(opened),
 		cursors: Cursors{Current: rand.Text(), Next: ""}, detached: atomic.Bool{},
 		mu: sync.Mutex{}, closed: false, unsubscribed: false, synced: false, visible: true, revision: 0, generation: "", sequence: 0,
-		opening: false, resetPending: false, again: false, draining: false, refused: false, denied: false,
+		opening: false, resetPending: false, invalidated: false, again: false, draining: false, refused: false, denied: false,
 		toldPayload: 0, toldFinding: 0, toldDegraded: false,
 	}
 	a.views[v.id] = v
-	a.perOwner[owner]++
 	upstream.addView(v)
 	return v
 }
@@ -337,6 +343,7 @@ func (a *SchemaArm) RetireOwner(owner string) {
 	if a == nil {
 		return
 	}
+	a.delivery.Retire(owner)
 	for _, v := range a.viewsOf(owner) {
 		a.end(v, false)
 	}
@@ -348,7 +355,7 @@ func (a *SchemaArm) Resync(owner string) {
 		return
 	}
 	for _, v := range a.viewsOf(owner) {
-		if v.resync() {
+		if v.reset(false) {
 			a.delivery.Cancel(v)
 			v.notify()
 		}
@@ -385,9 +392,7 @@ func (a *SchemaArm) end(v *schemaView, refused bool) {
 	a.delivery.Cancel(v)
 	a.mu.Lock()
 	delete(a.views, v.id)
-	if a.perOwner[v.owner]--; a.perOwner[v.owner] <= 0 {
-		delete(a.perOwner, v.owner)
-	}
+	a.delivery.ReleaseView(v.owner)
 	upstream := v.upstream
 	last := upstream.removeView(v)
 	if last && a.upstreams[upstream.key] == upstream {
@@ -434,6 +439,10 @@ type schemaUpstream struct {
 	started bool
 	// owed says that a read is wanted, and running that the goroutine that reads is alive: one read runs at a time, and one is owed.
 	owed, running bool
+	// reading excludes joins while the failed upstream's retry is already in progress.
+	reading bool
+	// epoch fences an in-flight read against catalog changes and retirement, including a return to an earlier revision.
+	epoch uint64
 	// readStarted is when the last read began.
 	readStarted time.Time
 }
@@ -448,7 +457,7 @@ func newSchemaUpstream(a *SchemaArm, key Key, binding SchemaBinding, reader Sche
 	return &schemaUpstream{
 		arm: a, key: key, binding: binding, reader: reader, ctx: ctx, cancel: cancel,
 		mu: sync.Mutex{}, views: make(map[string]*schemaView), answer: pending, stop: nil, closed: false, started: false, owed: false, running: false,
-		readStarted: time.Time{},
+		reading: false, epoch: 0, readStarted: time.Time{},
 	}
 }
 
@@ -461,7 +470,7 @@ func (u *schemaUpstream) discard() {
 
 // start follows the catalog and owes the first read.
 func (u *schemaUpstream) start() {
-	stop := u.reader.Follow(u.changed)
+	stop := u.reader.Follow(u.changed, u.retired)
 	u.mu.Lock()
 	if u.closed {
 		u.mu.Unlock()
@@ -476,6 +485,9 @@ func (u *schemaUpstream) start() {
 func (u *schemaUpstream) addView(v *schemaView) {
 	u.mu.Lock()
 	u.views[v.id] = v
+	if u.started && !u.reading && u.failedLocked() {
+		u.owedLocked()
+	}
 	u.mu.Unlock()
 }
 
@@ -503,11 +515,39 @@ func (u *schemaUpstream) close() {
 	u.reader.Close()
 }
 
-// current is the answer now.
-func (u *schemaUpstream) current() schemaAnswer {
+// retired invalidates the cached answer, any in-flight read and every queued delivery in one critical section.
+// The new delivery begins with unavailable, even when a replacement authority answers before the view can drain.
+func (u *schemaUpstream) retired() {
 	u.mu.Lock()
-	defer u.mu.Unlock()
-	return u.answer
+	if u.closed {
+		u.mu.Unlock()
+		return
+	}
+	u.epoch++
+	u.owed = false
+	u.answer.clear(SchemaUnavailable)
+	var views []*schemaView
+	for _, v := range u.views {
+		if v.reset(true) {
+			views = append(views, v)
+		}
+	}
+	u.mu.Unlock()
+	for _, v := range views {
+		u.arm.delivery.Cancel(v)
+		v.notify()
+	}
+}
+
+func (a *schemaAnswer) clear(status SchemaStatus) {
+	a.payload, a.text, a.asOf = nil, nil, time.Time{}
+	a.finding = SchemaFinding{Pending: false, Status: status, Code: "", Truncation: ""}
+	a.findingVersion++
+}
+
+func (u *schemaUpstream) failedLocked() bool {
+	f := u.answer.finding
+	return !f.Pending && f.Status != SchemaAvailable && f.Status != SchemaAbsent
 }
 
 // changed is the owner telling the upstream that the catalog changed revision: a read is owed.
@@ -515,6 +555,7 @@ func (u *schemaUpstream) changed() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if !u.closed && u.started {
+		u.epoch++
 		u.owedLocked()
 	}
 }
@@ -526,8 +567,7 @@ func (u *schemaUpstream) readAgain() {
 	if u.closed {
 		return
 	}
-	failed := !u.answer.finding.Pending && u.answer.finding.Status != SchemaAvailable && u.answer.finding.Status != SchemaAbsent
-	if !failed && !u.readStarted.IsZero() && u.arm.now().Sub(u.readStarted) < SchemaRefreshInterval {
+	if !u.failedLocked() && !u.readStarted.IsZero() && u.arm.now().Sub(u.readStarted) < SchemaRefreshInterval {
 		return
 	}
 	u.owedLocked()
@@ -551,32 +591,36 @@ func (u *schemaUpstream) run() {
 			u.mu.Unlock()
 			return
 		}
-		u.owed = false
+		u.owed, u.reading = false, true
 		u.readStarted = u.arm.now()
+		epoch := u.epoch
 		u.mu.Unlock()
 		payload, err := u.reader.Read(u.ctx)
-		u.finish(payload, err)
+		u.finish(epoch, payload, err)
 	}
 }
 
 // finish keeps what a read said, and tells the views what changed. An answer that equals the one the upstream holds, by the bytes of its JSON, is told to nobody.
-func (u *schemaUpstream) finish(payload SchemaPayload, readErr error) {
+func (u *schemaUpstream) finish(epoch uint64, payload SchemaPayload, readErr error) {
 	var text []byte
-	if readErr == nil {
+	// Measure the final projection, not just the document. Avoid encoding an ID that alone cannot fit.
+	over := readErr == nil && payload.Target.Representation != nil && len(payload.Target.Representation.ID) > u.arm.limit
+	if readErr == nil && !over {
 		text, readErr = jsonv2.Marshal(payload)
-	}
-	if readErr == nil && len(text) > u.arm.limit {
-		payload = limitPayload(payload)
-		text, readErr = jsonv2.Marshal(payload)
+		over = len(text) > u.arm.limit
 	}
 	now := u.arm.now()
 	u.mu.Lock()
-	if u.closed || u.ctx.Err() != nil {
+	u.reading = false
+	if u.closed || epoch != u.epoch || u.ctx.Err() != nil {
 		u.mu.Unlock()
 		return
 	}
 	finding := SchemaFinding{Pending: false, Status: "", Code: resourcev2.ErrorCode(readErr), Truncation: ""}
-	if readErr == nil {
+	if over {
+		u.answer.clear(SchemaLimit)
+		finding = u.answer.finding
+	} else if readErr == nil {
 		finding = SchemaFinding{Pending: false, Status: payload.Status, Code: payload.Code, Truncation: payload.TruncationReason}
 		if u.answer.payload == nil || !bytes.Equal(u.answer.text, text) {
 			u.answer.payload, u.answer.text = &payload, text
@@ -598,14 +642,6 @@ func (u *schemaUpstream) finish(payload SchemaPayload, readErr error) {
 	}
 }
 
-// limitPayload is the answer that stands for one that is over [MaxSchemaBytes]: it says what it is of and that it is over a limit, and holds none of it.
-func limitPayload(payload SchemaPayload) SchemaPayload {
-	var limited SchemaPayload
-	limited.Type, limited.Target, limited.Observation = payload.Type, payload.Target, payload.Observation
-	limited.Status, limited.Code = SchemaLimit, schemaCodeLimit
-	return limited
-}
-
 // AdmitDelivery asks the host again whether the window that is to be told an answer may be told it, with the context that the window's reader opened its view with. A window the
 // host refuses is retired alone, with its views of the upstream, and told nothing. It is the upstream's answer to the delivery of a view ([Admitter]).
 func (u *schemaUpstream) AdmitDelivery(owner string) bool {
@@ -617,7 +653,7 @@ func (u *schemaUpstream) AdmitDelivery(owner string) bool {
 		u.retireOwner(owner)
 		return false
 	}
-	return true
+	return u.reader.Current()
 }
 
 // heldOf is the context that a live view of the owner opened with, and nil when the owner has none.
@@ -672,6 +708,8 @@ type schemaView struct {
 	opening bool
 	// resetPending says that the window is to be told to build the view again before anything else.
 	resetPending bool
+	// invalidated precedes any replacement answer in the next delivery.
+	invalidated bool
 	// again says that something happened after the view last looked at what is owed. draining says that a goroutine is telling.
 	again, draining bool
 	// refused says that the host refused the reader and retired the view, and denied that the window was told so.
@@ -717,8 +755,8 @@ func (v *schemaView) sync() bool {
 	return true
 }
 
-// resync asks the window to build the view again: it tells it so, and then the answer whole as a new delivery. A view that the window never synced has nothing to build.
-func (v *schemaView) resync() bool {
+// reset asks the window to build the view again. A retirement also tells it to discard the old answer.
+func (v *schemaView) reset(retired bool) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.closed || !v.synced {
@@ -726,6 +764,7 @@ func (v *schemaView) resync() bool {
 	}
 	v.revision++
 	v.resetPending, v.opening = true, true
+	v.invalidated = v.invalidated || retired
 	return true
 }
 
@@ -760,9 +799,12 @@ func (v *schemaView) drain() {
 		v.mu.Lock()
 		v.again = false
 		v.mu.Unlock()
-		current := v.upstream.current()
 		degraded := v.arm.delivery.Degraded(v.owner)
+		// Retirement must not let an old answer acquire the revision of a newer delivery.
+		v.upstream.mu.Lock()
+		current := v.upstream.answer
 		v.mu.Lock()
+		v.upstream.mu.Unlock()
 		item, ok := v.nextLocked(current, degraded)
 		if !ok {
 			if v.again {
@@ -795,6 +837,14 @@ func (v *schemaView) nextLocked(current schemaAnswer, degraded bool) (Item, bool
 	if v.opening {
 		v.generation, v.sequence = uuid.NewString(), 0
 		v.toldPayload, v.toldFinding, v.toldDegraded = 0, 0, false
+	}
+	if v.invalidated {
+		v.invalidated = false
+		if current.finding.Status != SchemaUnavailable || current.payload != nil {
+			var invalid schemaAnswer
+			invalid.finding.Status = SchemaUnavailable
+			current = invalid
+		}
 	}
 	withAnswer := current.payload != nil && current.payloadVersion != v.toldPayload
 	withState := current.findingVersion != v.toldFinding || degraded != v.toldDegraded
@@ -835,7 +885,7 @@ func (v *schemaView) resetLocked() Item {
 func (v *schemaView) denialLocked() Item {
 	state := StateOfSchema(v.upstream.key, SchemaFinding{Pending: false, Status: "", Code: codeForbidden, Truncation: ""}, time.Time{}, false)
 	var event Event
-	v.sequence++
-	event.ViewID, event.ViewGeneration, event.Sequence, event.Kind, event.State = v.id, v.generation, strconv.FormatUint(v.sequence, 10), KindSchema, &state
+	// A denial retires all outstanding sequences, including an undelivered first event.
+	event.ViewID, event.ViewGeneration, event.Sequence, event.Kind, event.State = v.id, v.generation, "0", KindSchema, &state
 	return v.itemLocked(event, StateBytes, true)
 }

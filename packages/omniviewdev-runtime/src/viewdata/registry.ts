@@ -27,6 +27,7 @@ export type ViewEntry = {
   generation: number;
   /** Closes the view if nobody has acquired it again by then. */
   lingerTimer?: ReturnType<typeof setTimeout>;
+  stopLingerWatch?: () => void;
   /** Only reads ahead (`ResourcePrefetchScope`) acquired it so far: released, it lingers PREFETCH_VIEW_LINGER_MS. A page's acquisition clears this for good. */
   speculative: boolean;
 };
@@ -52,6 +53,8 @@ function openViewAttempt(registry: ViewRegistry, key: string, spec: ViewSpec): V
   void attempt.client.then((client) => {
     attempt.state = 'opened';
     attempt.view = client;
+    const entry = registry.lingering.get(key);
+    if (entry?.attempt === attempt) watchLinger(registry, key, entry);
   }, () => {
     attempt.state = 'failed';
     // A failed open leaves nothing to return to: a released entry holding it must not linger.
@@ -83,6 +86,8 @@ export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec,
 function stopLingering(registry: ViewRegistry, key: string, entry: ViewEntry) {
   clearTimeout(entry.lingerTimer);
   entry.lingerTimer = undefined;
+  entry.stopLingerWatch?.();
+  entry.stopLingerWatch = undefined;
   if (registry.lingering.get(key) === entry) registry.lingering.delete(key);
 }
 
@@ -95,8 +100,22 @@ function closeView(registry: ViewRegistry, key: string, entry: ViewEntry) {
 
 /** A failed or closed source has nothing left to serve: its view is not kept once its last observer leaves, nor reused after. */
 function isSourceDown(entry: ViewEntry): boolean {
-  const state = entry.attempt.view?.getSnapshot().status?.state;
-  return state === 'failed' || state === 'closed';
+  const snapshot = entry.attempt.view?.getSnapshot();
+  if (snapshot?.status) return snapshot.status.state === 'failed' || snapshot.status.state === 'closed';
+  const phase = snapshot?.state.phase;
+  return phase === 'failed' || phase === 'denied' || phase === 'unavailable';
+}
+
+// A schema can fail after its last reader left, even while the open was settling.
+// Source sessions have their own status and need no subscription to each record update.
+function watchLinger(registry: ViewRegistry, key: string, entry: ViewEntry) {
+  const view = entry.attempt.view;
+  if (!view || view.getSnapshot().status) return;
+  const check = () => {
+    if (registry.lingering.get(key) === entry && isSourceDown(entry)) closeView(registry, key, entry);
+  };
+  entry.stopLingerWatch = view.subscribe(check);
+  check();
 }
 
 export function releaseView(registry: ViewRegistry, key: string, entry: ViewEntry) {
@@ -117,6 +136,7 @@ export function releaseView(registry: ViewRegistry, key: string, entry: ViewEntr
   entry.lingerTimer = setTimeout(() => {
     if (registry.views.get(key) === entry && entry.refs === 0) closeView(registry, key, entry);
   }, entry.speculative ? PREFETCH_VIEW_LINGER_MS : VIEW_LINGER_MS);
+  watchLinger(registry, key, entry);
   // Past either bound the views released longest ago close at once, those that only reads ahead acquired before those a page left:
   // a pointer that rests on one row after another releases a view for each, and they must not cost a list the person left its
   // linger. The view a page just released always stays, so no page returns to less than it did when one view lingered. One that

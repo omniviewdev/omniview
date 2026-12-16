@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -382,6 +383,57 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	if st := c.Stats(); st.Connections != 1 || st.Entries != 2 || st.Documents != 1 {
 		t.Fatalf("changed target must release only its own document: %+v", st)
 	}
+}
+
+func TestSchemaViewRevisionDuringResolution(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewCatalog(DefaultPolicy())
+		typ := typeOf("pod", "r0")
+		s := c.Observe(key("a"), catalogOf("c1", typ))
+		e := entry(t, s, "pod", "r0")
+		var calls atomic.Int32
+		release := make(chan struct{})
+		source := func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+			if calls.Add(1) == 1 {
+				<-release
+				return inlineBinding(d2020, podSchema, ""), nil
+			}
+			return inlineBinding(d2020, `{"type":"string"}`, ""), nil
+		}
+		read := func() string {
+			resolution, err := e.ResolveForView(t.Context(), source, nil)
+			if err != nil {
+				t.Errorf("view: %v", err)
+				return ""
+			}
+			return string(resolution.Binding.Document)
+		}
+		first := make(chan string, 1)
+		go func() { first <- read() }()
+		synctest.Wait()
+		c.Observe(key("a"), catalogOf("c2", typ))
+		results := make(chan string, 2)
+		for range 2 {
+			go func() { results <- read() }()
+		}
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		<-first
+		for range 2 {
+			if result := <-results; result != `{"type":"string"}` {
+				t.Fatalf("reader joined an obsolete flight: %q", result)
+			}
+		}
+		c.Observe(key("a"), catalogOf("c2", typ))
+		if read() != `{"type":"string"}` || calls.Load() != 2 {
+			t.Fatalf("a changed revision needs exactly one new resolution, got %d calls", calls.Load())
+		}
+		c.Observe(key("a"), catalogOf("c1", typ))
+		if read() != `{"type":"string"}` || calls.Load() != 3 {
+			t.Fatalf("returning to an earlier revision lost a change: %d calls", calls.Load())
+		}
+	})
 }
 
 func TestSupportRevisionPreservesPendingTarget(t *testing.T) {

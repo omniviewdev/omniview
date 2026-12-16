@@ -25,7 +25,7 @@ type schemaViewOwner struct {
 	c *controller
 
 	mu      sync.Mutex
-	follows map[schemaRoute]map[*schemaFollow]struct{}
+	follows map[schemaRoute]map[*schemaViewReader]struct{}
 }
 
 var _ viewdata.SchemaOwner = (*schemaViewOwner)(nil)
@@ -33,14 +33,17 @@ var _ viewdata.SchemaOwner = (*schemaViewOwner)(nil)
 // schemaRoute is a connection of a plugin: what a catalog is of.
 type schemaRoute struct{ pluginID, connection string }
 
-// schemaFollow is one upstream that waits for the catalog of a route to change revision.
-type schemaFollow struct{ changed func() }
+// schemaAuthority pins the admitted plugin generation, connection epoch and type authority, never a later lookup of the route.
+type schemaAuthority struct {
+	admission           catalogAdmission
+	provider, authority string
+}
 
 // SchemaArm is the arm of the data plane that reads schemas: its views tell their windows on the one delivery that the source views tell theirs on.
 func (c *controller) SchemaArm() *viewdata.SchemaArm { return c.schemaArm }
 
 func newSchemaViewOwner(c *controller) *schemaViewOwner {
-	return &schemaViewOwner{c: c, mu: sync.Mutex{}, follows: make(map[schemaRoute]map[*schemaFollow]struct{})}
+	return &schemaViewOwner{c: c, mu: sync.Mutex{}, follows: make(map[schemaRoute]map[*schemaViewReader]struct{})}
 }
 
 // schemaViewOperation is the operation that a read of the binding is admitted for: the one that the editor's schema, and the fields of a schema, were admitted for before the
@@ -70,7 +73,9 @@ func (o *schemaViewOwner) Reader(ctx context.Context, audience access.Audience, 
 	if !ok || (audience.Class() != access.ClassPerson && audience.Class() != access.ClassPlugin) {
 		return nil, resourcev2.NewError("FORBIDDEN", "Schema views are not opened for this caller.")
 	}
-	return &schemaViewReader{owner: o, binding: b, scope: sessionScope(request.Principal(), audience)}, nil
+	reader := new(schemaViewReader)
+	reader.owner, reader.binding, reader.scope = o, b, sessionScope(request.Principal(), audience)
+	return reader, nil
 }
 
 // schemaViewReader reads one binding for one audience.
@@ -78,19 +83,102 @@ type schemaViewReader struct {
 	owner   *schemaViewOwner
 	binding viewdata.SchemaBinding
 	scope   *invocation.Scope
+	// The owner lock protects the pin and subscriptions. The controller's pluginsMu always comes first.
+	pin              schemaAuthority
+	changed, retired func()
+	waiting          bool // retired, awaiting the first catalog of the replacement generation
 }
 
 var _ viewdata.SchemaReader = (*schemaViewReader)(nil)
 
 // Read resolves the schema now, as the reader's own principal.
 func (r *schemaViewReader) Read(ctx context.Context) (viewdata.SchemaPayload, error) {
-	payload, err := r.owner.read(r.scope.Context(ctx), r.binding)
+	payload, err := r.read(r.scope.Context(ctx), r.binding)
 	return payload, schemaCoded(err)
 }
 
-// Follow calls changed when the catalog of the binding's connection changes revision.
-func (r *schemaViewReader) Follow(changed func()) func() {
-	return r.owner.follow(schemaRoute{pluginID: r.binding.Plugin, connection: r.binding.Connection}, changed)
+// resolve captures the exact admission used by either schema projection. Non-view consumers keep their ordinary demand-time cache.
+func (r *schemaViewReader) resolve(ctx context.Context, generation *pluginState, admitted schemaTargetAdmission, resolve resourcecatalog.BindingSource, fetch resourcecatalog.DocumentSource) (resourcecatalog.Resolution, error) {
+	if r == nil {
+		return admitted.entry.Resolve(ctx, resolve, fetch)
+	}
+	pin := schemaAuthority{admission: captureCatalogAdmission(ctx, generation), provider: admitted.provider, authority: admitted.authority}
+	if !r.bind(pin) {
+		return resourcecatalog.Resolution{}, resourcev2.NewError(scopeCodeResetRequired, "Schema authority retired before resolution.")
+	}
+	return admitted.entry.ResolveForView(ctx, resolve, fetch)
+}
+
+func (r *schemaViewReader) bind(pin schemaAuthority) bool {
+	o := r.owner
+	o.c.pluginsMu.RLock()
+	defer o.c.pluginsMu.RUnlock()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !r.currentLocked(pin) {
+		return false
+	}
+	if r.pin.admission.generation != nil && r.pin != pin {
+		r.invalidateLocked(true)
+	}
+	r.pin, r.waiting = pin, false
+	return true
+}
+
+func (r *schemaViewReader) currentLocked(pin schemaAuthority) bool {
+	c, b := r.owner.c, r.binding
+	generation := pin.admission.generation
+	return generation != nil && c.plugins[b.Plugin] == generation && generation.provider != nil && generation.ctx.Err() == nil &&
+		generation.sourceEpoch[b.Connection] == pin.admission.epoch.Epoch && c.authorityCurrentLocked(b.Plugin, schemaViewRoute(b), pin.provider, b.Type, pin.authority)
+}
+
+// Current is the final hand-off fence, including the interval between generation cancellation and catalog removal.
+func (r *schemaViewReader) Current() bool {
+	o := r.owner
+	o.c.pluginsMu.RLock()
+	defer o.c.pluginsMu.RUnlock()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if r.currentLocked(r.pin) {
+		return true
+	}
+	if r.pin.admission.generation != nil {
+		r.invalidateLocked(false)
+	}
+	return false
+}
+
+func (r *schemaViewReader) invalidateLocked(rebind bool) {
+	var empty schemaAuthority
+	r.pin, r.waiting = empty, !rebind
+	if r.retired != nil {
+		r.retired()
+		if rebind {
+			r.changed()
+		}
+	}
+}
+
+// Follow subscribes to revision changes and to retirement of the authority independently of revision changes.
+func (r *schemaViewReader) Follow(changed, retired func()) func() {
+	o := r.owner
+	route := schemaRoute{pluginID: r.binding.Plugin, connection: r.binding.Connection}
+	o.mu.Lock()
+	if o.follows[route] == nil {
+		o.follows[route] = make(map[*schemaViewReader]struct{})
+	}
+	r.changed, r.retired = changed, retired
+	o.follows[route][r] = struct{}{}
+	o.mu.Unlock()
+	return func() {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		r.changed, r.retired = nil, nil
+		delete(o.follows[route], r)
+		if len(o.follows[route]) == 0 {
+			delete(o.follows, route)
+		}
+	}
 }
 
 // Close lets go of what the reader holds: nothing, once its Follow is stopped.
@@ -105,38 +193,51 @@ func schemaCoded(err error) error {
 	return err
 }
 
-func (o *schemaViewOwner) follow(route schemaRoute, changed func()) func() {
-	held := &schemaFollow{changed: changed}
-	o.mu.Lock()
-	if o.follows[route] == nil {
-		o.follows[route] = make(map[*schemaFollow]struct{})
-	}
-	o.follows[route][held] = struct{}{}
-	o.mu.Unlock()
-	return func() {
-		o.mu.Lock()
-		defer o.mu.Unlock()
-		delete(o.follows[route], held)
-		if len(o.follows[route]) == 0 {
-			delete(o.follows, route)
-		}
-	}
-}
-
-// catalogChanged says that the catalog of a connection changed revision: every upstream that reads from it reads again. It is called under the controller's locks, so it takes no
-// other and waits for nothing: what it calls only owes a read.
-func (o *schemaViewOwner) catalogChanged(pluginID, connection string) {
+// The controller calls these under pluginsMu. Notifications fence a delivery or owe a read; they never call back into the controller.
+func (o *schemaViewOwner) catalogChanged(pluginID, connection string, initial bool) {
 	if o == nil {
 		return
 	}
 	o.mu.Lock()
-	held := make([]*schemaFollow, 0, len(o.follows[schemaRoute{pluginID: pluginID, connection: connection}]))
-	for follow := range o.follows[schemaRoute{pluginID: pluginID, connection: connection}] {
-		held = append(held, follow)
+	defer o.mu.Unlock()
+	for r := range o.follows[schemaRoute{pluginID: pluginID, connection: connection}] {
+		// A first read can itself establish the initial catalog. Only an upstream that outlived the old one needs that notification.
+		if !initial || r.waiting {
+			r.changed()
+		}
 	}
-	o.mu.Unlock()
-	for _, follow := range held {
-		follow.changed()
+}
+
+// A durable authority write can replace one type without replacing the generation or advancing the connection epoch.
+func (o *schemaViewOwner) authoritiesChanged(pluginID, connection string) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for r := range o.follows[schemaRoute{pluginID: pluginID, connection: connection}] {
+		if r.pin.admission.generation != nil && !r.currentLocked(r.pin) {
+			r.invalidateLocked(true)
+		}
+	}
+}
+
+func (c *controller) dropSchemasLocked(pluginID, connection string) {
+	if o := c.schemaViews; o != nil {
+		o.mu.Lock()
+		for route, readers := range o.follows {
+			if route.pluginID == pluginID && (connection == "" || route.connection == connection) {
+				for reader := range readers {
+					reader.invalidateLocked(false)
+				}
+			}
+		}
+		o.mu.Unlock()
+	}
+	if connection == "" {
+		c.schemas.DropPlugin(pluginID)
+	} else {
+		c.schemas.DropConnection(pluginID, connection)
 	}
 }
 
@@ -165,24 +266,25 @@ func (o *schemaViewOwner) request(ctx context.Context, b viewdata.SchemaBinding)
 }
 
 // read resolves the schema that the binding names.
-func (o *schemaViewOwner) read(ctx context.Context, b viewdata.SchemaBinding) (viewdata.SchemaPayload, error) {
+func (r *schemaViewReader) read(ctx context.Context, b viewdata.SchemaBinding) (viewdata.SchemaPayload, error) {
 	var none viewdata.SchemaPayload
+	o := r.owner
 	request, err := o.request(ctx, b)
 	if err != nil {
 		return none, err
 	}
 	if b.Path == "" {
-		result, resolveErr := o.c.ResolveEditorSchema(ctx, b.Plugin, request)
+		result, resolveErr := o.c.readEditorSchema(ctx, b.Plugin, request, r)
 		if resolveErr != nil {
 			return none, resolveErr
 		}
 		return schemaDocumentPayload(result), nil
 	}
-	read, err := o.c.schemaFieldsAt(ctx, b.Plugin, request, b.Path)
+	read, err := r.schemaFieldsAt(ctx, b.Plugin, request, b.Path)
 	switch {
 	case err == nil:
 		return schemaFieldsPayload(read), nil
-	case schemaFound(err):
+	case schemaFound(err) && r.Current():
 		return schemaFailurePayload(request, err), nil
 	default:
 		return none, err
@@ -198,12 +300,13 @@ func schemaFound(err error) bool {
 }
 
 // schemaFieldsAt reads the field that a pointer into a record's body names, and the fields below it, for a call that is not yet admitted.
-func (c *controller) schemaFieldsAt(ctx context.Context, pluginID string, request resourcev2.SchemaRequest, pointer string) (schemaFieldsRead, error) {
+func (r *schemaViewReader) schemaFieldsAt(ctx context.Context, pluginID string, request resourcev2.SchemaRequest, pointer string) (schemaFieldsRead, error) {
+	c := r.owner.c
 	ctx, err := c.admit(ctx, "resource.GetSchemaFields", schemaInvocationTarget(pluginID, request))
 	if err != nil {
 		return schemaFieldsRead{}, err
 	}
-	return c.readSchemaFields(ctx, pluginID, request, func(schema *resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error) {
+	return c.readSchemaFields(ctx, pluginID, request, r, func(schema *resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error) {
 		return resourcecatalog.PathOfPointer(ctx, schema, pointer, resourcecatalog.DefaultPolicy())
 	})
 }

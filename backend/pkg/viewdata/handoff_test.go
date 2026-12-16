@@ -114,7 +114,7 @@ func TestAnImmediateEventStillWaitsForTheBudgetOfItsWindow(t *testing.T) {
 	d := newDeliveryUnderTest()
 	window := newDeliveredWindow()
 	d.windows.reach("window", window)
-	q := d.queueOf("window")
+	q := d.queueOf("window", false)
 	q.mu.Lock()
 	q.budget.take(q.budget.burst)
 	q.mu.Unlock()

@@ -67,7 +67,7 @@ func (c *controller) searchActor(ctx context.Context) *observedSearchActor {
 	}
 	c.sources.mu.Lock()
 	defer c.sources.mu.Unlock()
-	if _, retired := c.sources.retiredOwners[request.Principal().Owner()]; retired {
+	if c.sources.delivery.Retired(request.Principal().Owner()) {
 		return nil
 	}
 	return c.searchObservations.attach(request.Principal())

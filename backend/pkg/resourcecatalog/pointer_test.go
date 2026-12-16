@@ -47,6 +47,57 @@ func TestPathOfPointerResolvesTheStepsOfARecordBodyAgainstTheSchema(t *testing.T
 	}
 }
 
+func TestSchemaPointerFollowsSchemaEdges(t *testing.T) {
+	const document = `{"type":"object","properties":{
+		"known":{"type":"integer"},
+		"tuple":{"type":"array","prefixItems":[{"type":"string"},{"type":"object","properties":{"id":{"type":"integer"}}}],"items":{"type":"boolean"}},
+		"closed":{"type":"array","prefixItems":[{"type":"integer"}],"items":false},
+		"empty":{"type":"array","items":false},
+		"no-first":{"type":"array","prefixItems":[false],"items":{"type":"string"}},
+		"list":{"type":"array","items":{"type":"number"}}},
+		"patternProperties":{"^p/":{"$ref":"#/$defs/pattern"}},
+		"additionalProperties":{"type":"object","properties":{"extra":{"type":"boolean"}}},
+		"$defs":{"pattern":{"type":"object","properties":{"value":{"type":"string"}}}}}`
+	schema := resolvedSchema(t, NewCatalog(DefaultPolicy()), "a", d2020, document, "")
+	policy := DefaultPolicy()
+	policy.MaxNavigationFields = 1
+	for _, test := range []struct{ pointer, typ, child string }{
+		{"/known", "integer", ""},
+		{"/extra-key", "object", "extra"},
+		{"/extra-key/extra", "boolean", ""},
+		{"/12/extra", "boolean", ""},
+		{"/p~1key", "object", "value"},
+		{"/p~1key/value", "string", ""},
+		{"/p~1key/extra", "", ""},
+		{"/tuple/0", "string", ""},
+		{"/tuple/1", "object", "id"},
+		{"/tuple/1/id", "integer", ""},
+		{"/tuple/2", "boolean", ""},
+		{"/tuple/-", "boolean", ""},
+		{"/tuple/01", "", ""},
+		{"/closed/1", "", ""},
+		{"/empty/0", "", ""},
+		{"/no-first/0", "", ""},
+		{"/no-first/1", "string", ""},
+		{"/list/42", "number", ""},
+	} {
+		t.Run(test.pointer, func(t *testing.T) {
+			path, described, err := PathOfPointer(t.Context(), schema, test.pointer, policy)
+			if test.typ == "" {
+				requireCode(t, err, codeInvalidRequest, "")
+				return
+			}
+			if err != nil || described == nil || !slices.Equal(described.Types, []string{test.typ}) {
+				t.Fatalf("field = %+v, %v; want %s", described, err, test.typ)
+			}
+			nav, err := Navigate(t.Context(), schema, path, policy)
+			if err != nil || test.child != "" && (len(nav.Fields) != 1 || nav.Fields[0].Segment.Name != test.child) {
+				t.Fatalf("children = %+v, %v; want %q", nav, err, test.child)
+			}
+		})
+	}
+}
+
 func TestPathOfPointerRefusesAPathThatTheSchemaDoesNotHave(t *testing.T) {
 	schema := resolvedSchema(t, NewCatalog(DefaultPolicy()), "a", d2020, pointerDocument, "")
 	for name, pointer := range map[string]string{

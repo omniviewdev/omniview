@@ -30,6 +30,7 @@ type fakeSchemaOwner struct {
 	refused map[string]error
 	script  func(read int) (SchemaPayload, error)
 	made    []*fakeSchemaReader
+	opening chan struct{}
 }
 
 // schemaAuthorizer is the host's policy in a test: it refuses the owners that the test says it refuses.
@@ -52,6 +53,9 @@ func (o *fakeSchemaOwner) Admit(ctx context.Context, binding SchemaBinding) (con
 }
 
 func (o *fakeSchemaOwner) Reader(_ context.Context, audience access.Audience, binding SchemaBinding) (SchemaReader, error) {
+	if o.opening != nil {
+		<-o.opening
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	reader := &fakeSchemaReader{owner: o, binding: binding, audience: audience}
@@ -90,6 +94,7 @@ type fakeSchemaReader struct {
 	reads   int
 	ctxs    []context.Context
 	changed func()
+	retired func()
 	stopped bool
 	closed  bool
 }
@@ -106,10 +111,12 @@ func (r *fakeSchemaReader) Read(ctx context.Context) (SchemaPayload, error) {
 	return script(read)
 }
 
-func (r *fakeSchemaReader) Follow(changed func()) func() {
+func (r *fakeSchemaReader) Current() bool { return true }
+
+func (r *fakeSchemaReader) Follow(changed, retired func()) func() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.changed = changed
+	r.changed, r.retired = changed, retired
 	return func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -250,6 +257,125 @@ func (w *schemaWindow) lastState(view string) DataState {
 		}
 	}
 	return DataState{}
+}
+
+func TestSchemaWindowRetiredWhileOpening(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		w := rig.window(1)
+		rig.owner.opening = make(chan struct{})
+		result := make(chan error, 1)
+		go func() {
+			_, err := rig.arm.Open(w.ctx, acmeSchema(""), Reader{})
+			result <- err
+		}()
+		synctest.Wait()
+		rig.arm.RetireOwner(w.owner)
+		close(rig.owner.opening)
+		require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(<-result))
+		require.Zero(t, rig.arm.Upstreams())
+		readers := rig.owner.readers()
+		require.Len(t, readers, 1)
+		_, closed := readers[0].ended()
+		require.True(t, closed)
+		require.Zero(t, readers[0].count())
+		_, err := rig.arm.Open(w.ctx, acmeSchema(""), Reader{})
+		require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err))
+	})
+}
+
+func TestSchemaRetirementDropsQueuedAndInFlightAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		w := rig.window(1)
+		rig.d.windows.reach(w.owner, &deliveredPage{deliveredWindow: w.told})
+		view := rig.open(w, acmeSchema(""))
+		synctest.Wait()
+		first := rig.d.pageBatch(w.owner, view.ViewID, view.PullCursor)
+		require.Equal(t, "a", first.Events[len(first.Events)-1].Schema.Observation)
+		reader := rig.owner.readers()[0]
+		release := make(chan struct{})
+		rig.owner.answers(func(int) (SchemaPayload, error) {
+			<-release
+			return widgetAnswer("late"), nil
+		})
+		reader.catalogChanged()
+		synctest.Wait()
+		reader.retired()
+		close(release)
+		synctest.Wait()
+		cursor := view.PullCursor // Retry the lost reply, then acknowledge the retirement before syncing again.
+		for _, sync := range []bool{false, true} {
+			if sync {
+				require.NoError(t, rig.arm.Sync(w.ctx, view.ViewID))
+				synctest.Wait()
+			}
+			batch := rig.d.pageBatch(w.owner, view.ViewID, cursor)
+			cursor = batch.Cursors[view.ViewID]
+			events := batch.Events
+			require.NotEmpty(t, events)
+			for _, event := range events {
+				require.Nil(t, event.Schema)
+			}
+			last := events[len(events)-1]
+			require.NotNil(t, last.State)
+			require.Equal(t, PhaseUnavailable, last.State.Phase)
+			require.True(t, last.State.AsOf.IsZero())
+		}
+	})
+}
+
+func TestSchemaJoinRetriesFailedReadOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		first, second := rig.window(1), rig.window(2)
+		release := make(chan struct{})
+		rig.owner.answers(func(read int) (SchemaPayload, error) {
+			if read == 1 {
+				return SchemaPayload{}, resourcev2.NewError("UNAVAILABLE", "down")
+			}
+			<-release
+			return widgetAnswer("back"), nil
+		})
+		one := rig.open(first, acmeSchema(""))
+		synctest.Wait()
+		require.Equal(t, PhaseUnavailable, first.lastState(one.ViewID).Phase)
+		reader := rig.owner.readers()[0]
+		rig.d.clock.advance(time.Hour)
+		require.Equal(t, 1, reader.count(), "no retry timer")
+		two := rig.open(second, acmeSchema(""))
+		synctest.Wait()
+		rig.open(second, acmeSchema(""))
+		close(release)
+		synctest.Wait()
+		require.Equal(t, 2, reader.count(), "joins during the retry share it")
+		require.Equal(t, []string{"back"}, first.answers(one.ViewID))
+		require.Equal(t, []string{"back"}, second.answers(two.ViewID))
+	})
+}
+
+func TestSchemaFirstDeliveryRefusedIsTerminalControl(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		w := rig.window(1)
+		rig.d.windows.reach(w.owner, &deliveredPage{deliveredWindow: w.told})
+		view, err := rig.arm.Open(w.ctx, acmeSchema(""), Reader{})
+		require.NoError(t, err)
+		synctest.Wait()
+		require.NoError(t, rig.arm.Sync(w.ctx, view.ViewID))
+		synctest.Wait()
+		rig.owner.refuse(w.owner, forbidden())
+		events := rig.d.pageBatch(w.owner, view.ViewID, view.PullCursor).Events
+		synctest.Wait()
+		if len(events) == 0 {
+			events = rig.d.pageBatch(w.owner, view.ViewID, view.PullCursor).Events
+		}
+		require.Len(t, events, 1)
+		require.Nil(t, events[0].Schema)
+		require.Equal(t, PhaseDenied, events[0].State.Phase)
+		require.Equal(t, "0", events[0].Sequence)
+		require.Zero(t, rig.arm.Upstreams())
+	})
 }
 
 func TestTwoWindowsOfOneAudienceShareOneUpstreamAndOneRead(t *testing.T) {
@@ -506,26 +632,43 @@ func TestAReadThatMakesNoAnswerKeepsTheLastAnswerAndSaysSoUntilOneIsMade(t *test
 	})
 }
 
-func TestAnAnswerOverTheLimitIsToldAsTheLimitStatusAndHoldsNoDocument(t *testing.T) {
+func TestSchemaAnswerLimitIsStateOnlyAndDoesNotBlockDelivery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		rig := newSchemaRig(t, WithSchemaLimit(256))
-		rig.owner.answers(func(int) (SchemaPayload, error) {
-			answer := widgetAnswer("big")
-			answer.Document.Schema = json.RawMessage(`"` + strings.Repeat("x", 512) + `"`)
-			return answer, nil
-		})
+		rig := newSchemaRig(t)
 		window := rig.window(1)
 		opened := rig.open(window, acmeSchema(""))
 		synctest.Wait()
-		events := window.events(opened.ViewID)
-		answer := events[len(events)-1].Schema
-		require.NotNil(t, answer)
-		require.Equal(t, SchemaLimit, answer.Status)
-		require.Nil(t, answer.Document)
-		require.Equal(t, "widgets", answer.Type)
-		state := window.lastState(opened.ViewID)
-		require.Equal(t, PhaseFailed, state.Phase)
-		require.Equal(t, "RESOURCE_LIMIT", state.Error.Code)
+		reader := rig.owner.readers()[0]
+		for _, field := range []string{"document", "target"} {
+			rig.owner.answers(func(int) (SchemaPayload, error) {
+				answer := widgetAnswer("big")
+				if field == "target" {
+					answer.Target.Representation.ID = strings.Repeat("x", BatchBytes+1)
+				} else {
+					answer.Document.Schema = json.RawMessage(`"` + strings.Repeat("x", 32<<10) + `"`)
+				}
+				return answer, nil
+			})
+			reader.catalogChanged()
+			synctest.Wait()
+			events := window.events(opened.ViewID)
+			last := events[len(events)-1]
+			require.Nil(t, last.Schema)
+			require.Equal(t, PhaseFailed, last.State.Phase)
+			require.Equal(t, "RESOURCE_LIMIT", last.State.Error.Code)
+			require.Equal(t, "The description of this data is over a limit of the host's.", last.State.Error.Message)
+			require.True(t, last.State.AsOf.IsZero())
+			require.NoError(t, rig.arm.Sync(window.ctx, opened.ViewID))
+			synctest.Wait()
+			events = window.events(opened.ViewID)
+			require.Nil(t, events[len(events)-1].Schema)
+			rig.owner.answers(func(int) (SchemaPayload, error) { return widgetAnswer(field), nil })
+			reader.catalogChanged()
+			synctest.Wait()
+			require.Equal(t, PhaseReady, window.lastState(opened.ViewID).Phase)
+			require.Zero(t, rig.d.stats().Held)
+		}
+		require.Equal(t, []string{"a", "document", "target"}, window.answers(opened.ViewID))
 	})
 }
 

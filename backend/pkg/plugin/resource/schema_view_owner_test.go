@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 
@@ -141,10 +142,10 @@ func TestTheReaderFollowsTheCatalogByItsRevisionAndByNothingElse(t *testing.T) {
 
 	reader, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", ""))
 	var changed atomic.Int64
-	stop := reader.Follow(func() { changed.Add(1) })
+	stop := reader.Follow(func() { changed.Add(1) }, func() {})
 	other, _ := schemaViewReaderOf(t, ctrl, viewdata.SchemaBinding{Plugin: "p1", Connection: "conn-2", Type: "available", Path: ""})
 	var elsewhere atomic.Int64
-	stopOther := other.Follow(func() { elsewhere.Add(1) })
+	stopOther := other.Follow(func() { elsewhere.Add(1) }, func() {})
 
 	_, err = ctrl.ResolveTarget(ctx, "p1", read)
 	require.NoError(t, err)
@@ -163,6 +164,161 @@ func TestTheReaderFollowsTheCatalogByItsRevisionAndByNothingElse(t *testing.T) {
 	require.NoError(t, err)
 	_, _ = ctrl.ResolveTarget(ctx, "p1", read)
 	require.Equal(t, int64(1), changed.Load(), "a reader that stopped following is told nothing")
+}
+
+func TestSchemaAndSourceViewsShareWindowCapacity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		window, ctx := windowScope(t, ctrl)
+		arm, schemas := ctrl.ViewArm(), ctrl.SchemaArm()
+		list, err := arm.Open(ctx, resourcesBindingOf(target), viewdata.Reader{})
+		require.NoError(t, err)
+		sourceNextOpen(t, provider)
+		binding := schemaViewBinding(target.Target.Type, "")
+		for range viewdata.MaxWindowViews - 1 {
+			_, err = schemas.Open(ctx, binding, viewdata.Reader{})
+			require.NoError(t, err)
+		}
+		_, err = schemas.Open(ctx, binding, viewdata.Reader{})
+		require.Equal(t, "RESOURCE_LIMIT", resource.ErrorCode(err))
+		require.NoError(t, arm.Close(ctx, list.ViewID))
+		last, err := schemas.Open(ctx, binding, viewdata.Reader{})
+		require.NoError(t, err)
+		_, err = arm.Open(ctx, resourcesBindingOf(target), viewdata.Reader{})
+		require.Equal(t, "RESOURCE_LIMIT", resource.ErrorCode(err))
+		require.NoError(t, schemas.Close(ctx, last.ViewID))
+		_, err = arm.Open(ctx, resourcesBindingOf(target), viewdata.Reader{})
+		require.NoError(t, err)
+		ctrl.RetireSourceOwner(window.Principal().Owner())
+		_, err = schemas.Open(ctx, binding, viewdata.Reader{})
+		require.Equal(t, "NOT_FOUND", resource.ErrorCode(err))
+	})
+}
+
+// The page retries every pull with its original cursor, as after a lost reply.
+func openSchemaPage(t *testing.T, ctrl *controller, read ResolveTargetRequest) (context.Context, viewdata.Opened, func() viewdata.Batch) {
+	t.Helper()
+	window, ctx := windowScope(t, ctrl)
+	owner := window.Principal().Owner()
+	d := newDeliveryUnderTest()
+	ctrl.sources.delivery = d.Delivery
+	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, d.Delivery, viewdata.WithSchemaClock(d.clock.Now))
+	d.windows.reach(owner, &deliveredPage{deliveredWindow: newDeliveredWindow()})
+	binding := viewdata.SchemaBinding{Plugin: "p1", Connection: read.Route.Connection, Type: read.Type}
+	view, err := ctrl.schemaArm.Open(ctx, binding, viewdata.Reader{})
+	require.NoError(t, err)
+	return ctx, view, func() viewdata.Batch { return d.pageBatch(owner, view.ViewID, view.PullCursor) }
+}
+
+func TestSchemaViewReadsOncePerRevisionEvenWhenCatalogMovesDuringRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		epoch := bindingTestEpoch(t)
+		first := bindingTestCatalog(t, epoch, "first", "backing")
+		first.Types[0].DefaultRepresentation = first.Types[0].Representations[0].ID
+		second := bindingTestCatalog(t, epoch, "second", "backing")
+		second.Types[0].DefaultRepresentation = first.Types[0].DefaultRepresentation
+		var active atomic.Pointer[resource.Catalog]
+		active.Store(&first)
+		var calls atomic.Int32
+		release := make(chan struct{})
+		registerMockPlugin(ctrl, "p1", &mockProvider{
+			CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) { return *active.Load(), nil },
+			ResolveSchemaFunc: func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
+				if calls.Add(1) == 1 {
+					<-release
+					return inlineSchemaBinding(editorTestDocument), nil
+				}
+				return inlineSchemaBinding(`{"type":"boolean"}`), nil
+			},
+		})
+		read := bindingTestRequest()
+		ctx, view, pull := openSchemaPage(t, ctrl, read)
+		synctest.Wait()
+		require.Equal(t, int32(1), calls.Load())
+		active.Store(&second)
+		for range 2 {
+			_, err := ctrl.ResolveTarget(ctx, "p1", read)
+			require.NoError(t, err)
+		}
+		close(release)
+		synctest.Wait()
+		require.Equal(t, int32(2), calls.Load())
+		require.NoError(t, ctrl.schemaArm.Sync(ctx, view.ViewID))
+		synctest.Wait()
+		reply := pull()
+		require.Len(t, reply.Events, 1)
+		require.NotNil(t, reply.Events[0].Schema)
+		require.NotNil(t, reply.Events[0].Schema.Document)
+		require.Contains(t, string(reply.Events[0].Schema.Document.Schema), `"boolean"`)
+	})
+}
+
+func TestSchemaViewRetiresAuthorityBeforePageReplay(t *testing.T) {
+	for _, retirement := range []string{"connection", "generation", "authority"} {
+		t.Run(retirement, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				assertRetirementBeforeReplay(t, retirement)
+			})
+		})
+	}
+}
+
+func assertRetirementBeforeReplay(t *testing.T, retirement string) {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	epoch := bindingTestEpoch(t)
+	catalog := bindingTestCatalog(t, epoch, "one", "backingA")
+	catalog.Types[0].DefaultRepresentation = catalog.Types[0].Representations[0].ID
+	var active atomic.Pointer[resource.Catalog]
+	active.Store(&catalog)
+	provider := &mockProvider{
+		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) { return *active.Load(), nil },
+		ResolveSchemaFunc: func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
+			if active.Load() != &catalog {
+				return inlineSchemaBinding(`{"type":"boolean"}`), nil
+			}
+			return inlineSchemaBinding(editorTestDocument), nil
+		},
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	read := bindingTestRequest()
+	ctx, view, pull := openSchemaPage(t, ctrl, read)
+	synctest.Wait()
+	require.NoError(t, ctrl.schemaArm.Sync(ctx, view.ViewID))
+	synctest.Wait()
+	first := pull()
+	require.Len(t, first.Events, 1)
+	require.NotNil(t, first.Events[0].Schema)
+	require.Equal(t, viewdata.SchemaAvailable, first.Events[0].Schema.Status)
+	switch retirement {
+	case "connection":
+		require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{read.Route.Connection}))
+	case "generation":
+		registerMockPlugin(ctrl, "p1", provider)
+	case "authority":
+		replacement := bindingTestCatalog(t, epoch, "two", "backingB")
+		replacement.Types[0].DefaultRepresentation = catalog.Types[0].DefaultRepresentation
+		active.Store(&replacement)
+		_, err := ctrl.ResolveTarget(ctx, "p1", read)
+		require.NoError(t, err)
+	}
+	synctest.Wait()
+	replay := pull()
+	synctest.Wait()
+	if len(replay.Events) == 0 {
+		replay = pull()
+	}
+	var unavailable bool
+	for _, event := range replay.Events {
+		if event.State != nil && event.State.Phase == viewdata.PhaseUnavailable {
+			unavailable = true
+		}
+		if event.Schema != nil {
+			require.NotEqual(t, first.Events[0].Schema.Observation, event.Schema.Observation)
+		}
+	}
+	require.True(t, unavailable, "retirement clears the old answer before replacement")
 }
 
 func TestOpeningAListReadsNoSchema(t *testing.T) {

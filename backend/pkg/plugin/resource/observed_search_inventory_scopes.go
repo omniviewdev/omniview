@@ -456,7 +456,7 @@ func (c *controller) setInventorySearchEpoch(principal invocation.Principal, epo
 	if enabled {
 		c.sources.mu.Lock()
 		defer c.sources.mu.Unlock()
-		if _, retired := c.sources.retiredOwners[principal.Owner()]; retired || st.attach(principal) == nil {
+		if c.sources.delivery.Retired(principal.Owner()) || st.attach(principal) == nil {
 			return false
 		}
 	}
