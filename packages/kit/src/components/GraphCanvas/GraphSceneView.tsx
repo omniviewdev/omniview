@@ -110,19 +110,11 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
           ))}
         </g>
       )}
-      <g>
-        {scene.rings.map((ring) => (
-          <GraphRingShape key={ring.step} ring={ring} />
-        ))}
-      </g>
+      {scene.rings.length > 0 && <g>{scene.rings.map((ring) => <GraphRingShape key={ring.step} ring={ring} />)}</g>}
       <EdgeLayers edges={scene.edges} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeLabels={edgeLabels} detail={detail} />
-      <g>
-        {scene.slots.map((slot) => (
-          <GraphSlotShape key={slot.id} slot={slot} />
-        ))}
-      </g>
+      {scene.slots.length > 0 && <g>{scene.slots.map((slot) => <GraphSlotShape key={slot.id} slot={slot} />)}</g>}
       <g>{bodies}</g>
-      <g>{raised}</g>
+      {raised.length > 0 && <g>{raised}</g>}
     </>
   );
 }

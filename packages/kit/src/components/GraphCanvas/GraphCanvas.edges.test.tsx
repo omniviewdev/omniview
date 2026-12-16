@@ -95,9 +95,9 @@ describe('GraphCanvas connections', () => {
     const props = ready();
     // The vertical connection from the first rank to the last must move its word past the middle node.
     const nodes = props.nodes.map((node, rank) => ({ ...node, label: node.id, rank }));
-    const edges = [{ ...props.edges[1]!, label: 'depends on' }];
+    const edges = [{ ...props.edges.at(1)!, label: 'depends on' }];
     const input = { ...props, nodes, edges, centreId: undefined, layout: 'flow' as const, direction: 'down' as const, onSelectEdge: vi.fn() };
-    const middle = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction: 'down', groups: [] }).edges[0]!.route.labelAt;
+    const middle = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction: 'down', groups: [] }).edges.at(0)!.route.labelAt;
     const { container, rerender } = render(<GraphCanvas {...input} viewport={{ x: 100, y: 50, k: 1 }} />);
     const group = canvasOf(container);
     const word = container.querySelector('svg text[data-ov-id="e2"]')!;
@@ -118,9 +118,9 @@ describe('GraphCanvas connections', () => {
   it('picks a crowded word only while its connection is picked, hovered or touches the selected node', () => {
     const props = ready();
     const nodes = props.nodes.slice(0, 2);
-    const edges = [{ ...props.edges[0]!, label: 'uses configuration' }];
+    const edges = [{ ...props.edges.at(0)!, label: 'uses configuration' }];
     const input = { ...props, nodes, edges, layout: 'flow' as const, viewport: { x: 100, y: 50, k: 1 }, onSelectEdge: vi.fn() };
-    const middle = layoutGraph(buildModel(nodes, edges, 'app'), 'flow', 2).edges[0]!.route.labelAt;
+    const middle = layoutGraph(buildModel(nodes, edges, 'app'), 'flow', 2).edges.at(0)!.route.labelAt;
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const group = canvasOf(container);
     const word = screenOfWorld(container, middle.x, middle.y + 8);

@@ -667,7 +667,8 @@ describe('GraphCanvas: activity', () => {
 
   it('keeps a running neighbour mounted through selection and shows a verdict arriving with deselection', () => {
     const worker: CanvasNode = { ...cfg, activity: 'progress', sublabel: 'Verifying' };
-    const input = { ...props(), nodes: [{ ...app, activity: undefined }, worker] };
+    const centre = { ...app, activity: undefined };
+    const input = { ...props(), nodes: [centre, worker] };
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const spinner = arc(container);
     expect(spinner?.getAttribute('data-ov-spin')).toBe('true');
@@ -677,12 +678,12 @@ describe('GraphCanvas: activity', () => {
     expect(container.querySelector('g[data-ov-id="e1"]')?.getAttribute('data-ov-selected')).toBe('true');
 
     const failed: CanvasNode = { ...worker, activity: 'error', sublabel: 'Check failed' };
-    rerender(<GraphCanvas {...input} nodes={[input.nodes[0]!, failed]} />);
+    rerender(<GraphCanvas {...input} nodes={[centre, failed]} />);
     expect(arc(container)).toBeNull();
     expect(pulse(container)?.parentElement?.getAttribute('data-ov-id')).toBe('cfg');
     expect(screen.getByText('Check failed')).toBeDefined();
     expect(container.querySelector('g[data-ov-id="e1"]')?.hasAttribute('data-ov-selected')).toBe(false);
-    rerender(<GraphCanvas {...input} nodes={[input.nodes[0]!, failed]} selectedId="cfg" />);
+    rerender(<GraphCanvas {...input} nodes={[centre, failed]} selectedId="cfg" />);
     expect(pulse(container)).not.toBeNull();
   });
 

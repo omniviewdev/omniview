@@ -43,7 +43,9 @@ describe('usePipelineSelection', () => {
     const { result, rerender } = renderHook(usePipelineSelection, { initialProps: 'start' });
     const { onSelect, onFollowingChange } = result.current;
     rerender('test');
-    act(() => onFollowingChange(false));
+    act(() => {
+      onFollowingChange(false);
+    });
     rerender('publish');
     expect(result.current.selectedId).toBe('test');
 
@@ -52,7 +54,9 @@ describe('usePipelineSelection', () => {
       onFollowingChange(false);
     });
     expect(result.current.selectedId).toBe('start');
-    act(() => onSelect(undefined));
+    act(() => {
+      onSelect(undefined);
+    });
     expect(result.current.selectedId).toBe('publish');
     rerender('finish');
     expect(result.current.selectedId).toBe('finish');

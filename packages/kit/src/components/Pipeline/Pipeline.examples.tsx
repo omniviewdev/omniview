@@ -64,7 +64,9 @@ export function FollowSelection() {
     <div className={styles.frame}>
       <Stack gap={8}>
         <Stack direction="row" align="center" gap={8}>
-          <Button size="compact" onClick={() => setPublishing(!publishing)}>{publishing ? 'Previous observation' : 'Next observation'}</Button>
+          <Button size="compact" onClick={() => {
+            setPublishing(!publishing);
+          }}>{publishing ? 'Previous observation' : 'Next observation'}</Button>
           <FollowLive following={following} onFollowingChange={onFollowingChange} />
         </Stack>
         <Pipeline label="Observed stages" columns={columns} selectedId={selectedId} onSelect={onSelect} />
@@ -96,7 +98,7 @@ const presets = {
 } satisfies Record<string, RunShape>;
 
 type Preset = keyof typeof presets;
-const choices: readonly SegmentedOption<Preset>[] = [
+const choices: ReadonlyArray<SegmentedOption<Preset>> = [
   { value: 'checks', label: 'Parallel checks' },
   { value: 'split', label: 'Split inputs' },
   { value: 'failure', label: 'Failed check' },
@@ -119,7 +121,9 @@ function ShapeEditor({ preset, edit, onApply }: {
   const error = draft && 'error' in draft ? draft.error : undefined;
 
   function apply() {
-    if (draft && 'shape' in draft) onApply(text === original ? undefined : { text, shape: draft.shape });
+    if (draft && 'shape' in draft) {
+      onApply(text === original ? undefined : { text, shape: draft.shape });
+    }
   }
 
   return (
@@ -133,7 +137,9 @@ function ShapeEditor({ preset, edit, onApply }: {
       >
         <TextArea
           mono rows={7} maxBytes={maxBytes} value={text} onValueChange={setText}
-          dirty={text !== saved} onCommit={apply} onRevert={() => setText(saved)}
+          dirty={text !== saved} onCommit={apply} onRevert={() => {
+            setText(saved);
+          }}
         />
       </Field>
       <div className={styles.hint}>
@@ -145,7 +151,9 @@ function ShapeEditor({ preset, edit, onApply }: {
         <Button size="compact" variant="primary" onClick={apply} disabledReason={error ?? (draft ? undefined : 'No changes to apply.')}>Apply JSON</Button>
         <Button size="compact" onClick={() => {
           setText(original);
-          if (edit) onApply(undefined);
+          if (edit) {
+            onApply(undefined);
+          }
         }}>Restore preset</Button>
       </div>
     </div>
@@ -169,7 +177,7 @@ function RunGraph({ run, columns, live, selectedId, onSelect }: {
     id: stage.id, label: stage.label, kind: 'stage', rank, step: rank, state: 'present',
     sublabel: stage.elapsed ? `${stage.status} · ${stage.elapsed}` : stage.status,
     stateLabel: stage.status,
-    activity: stage.queued || stage.role === 'stopped' ? undefined : stage.role,
+    activity: stage.queued === true || stage.role === 'stopped' ? undefined : stage.role,
   }))), [columns]);
   return (
     <div className={styles.graph}>
@@ -182,7 +190,7 @@ function RunGraph({ run, columns, live, selectedId, onSelect }: {
 }
 
 type Diagram = 'pipeline' | 'graph';
-const diagrams: readonly SegmentedOption<Diagram>[] = [
+const diagrams: ReadonlyArray<SegmentedOption<Diagram>> = [
   { value: 'pipeline', label: 'Pipeline' },
   { value: 'graph', label: 'Graph' },
 ];
@@ -200,9 +208,16 @@ function Playback({ shape }: { readonly shape: RunShape }) {
   const live = playing && !finished;
 
   useEffect(() => {
-    if (!live) return;
-    const timer = window.setTimeout(() => setTime(time + 1), 1000);
-    return () => window.clearTimeout(timer);
+    if (!live) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setTime(time + 1);
+    }, 1000);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [time, live]);
 
   function restart(play: boolean) {
@@ -216,14 +231,22 @@ function Playback({ shape }: { readonly shape: RunShape }) {
     <div className={styles.preview}>
       <div className={styles.bar}>
         <div className={styles.row}>
-          <Button size="compact" variant="primary" icon={live ? 'pause' : 'play'} onClick={() => finished ? restart(true) : setPlaying(!live)}>
+          <Button size="compact" variant="primary" icon={live ? 'pause' : 'play'} onClick={() => {
+            if (finished) {
+              restart(true);
+            } else {
+              setPlaying(!live);
+            }
+          }}>
             {finished ? 'Replay' : live ? 'Pause' : 'Play'}
           </Button>
           <Button size="compact" description="Pause at the next event" disabledReason={finished ? 'No more events.' : undefined} onClick={() => {
             setPlaying(false);
             setTime(frame.next!);
           }}>Step</Button>
-          <Button size="compact" icon="rotate-ccw" onClick={() => restart(false)}>Reset</Button>
+          <Button size="compact" icon="rotate-ccw" onClick={() => {
+            restart(false);
+          }}>Reset</Button>
         </div>
         <div className={styles.row}>
           <span className={styles.clock}>{clock(time)} / {clock(run.duration)}</span>
@@ -280,7 +303,9 @@ function RunPlayground() {
         <SegmentedControl label="Run preset" options={choices} value={preset} onValueChange={setPreset} />
         <div className={styles.row}>
           {edit && <span className={styles.hint}>Edited</span>}
-          <Button size="compact" icon="braces" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+          <Button size="compact" icon="braces" aria-expanded={editing} onClick={() => {
+            setEditing(!editing);
+          }}>
             {editing ? 'Close editor' : 'Edit JSON'}
           </Button>
         </div>
@@ -309,7 +334,9 @@ export function LivePlayground() {
         <span className={styles.hint}>
           {open ? 'Step to the next event. Select a stage to pin it across views.' : 'Try three runs or edit the stages and dependencies as JSON.'}
         </span>
-        <Button size="compact" variant={open ? 'ghost' : 'primary'} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Button size="compact" variant={open ? 'ghost' : 'primary'} aria-expanded={open} onClick={() => {
+          setOpen(!open);
+        }}>
           {open ? 'Close playground' : 'Open playground'}
         </Button>
       </div>

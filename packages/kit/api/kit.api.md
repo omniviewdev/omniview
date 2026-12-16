@@ -3515,6 +3515,14 @@ export type PipelineProps = {
     readonly live?: boolean | undefined;
 } & DataAttributes;
 
+// @public
+export type PipelineSelection = {
+    readonly selectedId: string;
+    readonly following: boolean;
+    readonly onSelect: (id: string | undefined) => void;
+    readonly onFollowingChange: (following: boolean) => void;
+};
+
 // @public (undocumented)
 export type PipelineStage = {
     readonly id: string;
@@ -5285,6 +5293,9 @@ export function useMenu(definition: MenuDefinition, revision?: unknown): string;
 
 // @public
 export function usePendingVisible(pending: boolean | PendingSource, input?: PendingVisibleOptions): boolean;
+
+// @public
+export function usePipelineSelection(currentId: string): PipelineSelection;
 
 // @public
 export function usePluginRole(owner: string, id: string): PluginRoleValue | undefined;

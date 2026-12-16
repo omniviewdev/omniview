@@ -20,9 +20,9 @@ it('draws sparse branches in source order without reading every source ID for ev
     role: 'info',
     from: [`s${sources.length - row - 1}`],
   }));
-  targets[0] = { ...targets[0]!, from: ['s31', 's12', 'missing', 's2', 's31', 's2'] };
-  targets[1] = { ...targets[1]!, from: [] };
-  targets[2] = { ...targets[2]!, from: ['missing'] };
+  targets[0] = { ...targets.at(0)!, from: ['s31', 's12', 'missing', 's2', 's31', 's2'] };
+  targets[1] = { ...targets.at(1)!, from: [] };
+  targets[2] = { ...targets.at(2)!, from: ['missing'] };
 
   const { container } = render(<Pipeline label="Branches" columns={[sources, targets]} onSelect={vi.fn()} />);
   // Allow several passes for rendering and selection, but not a Cartesian scan. No wall-clock budget.

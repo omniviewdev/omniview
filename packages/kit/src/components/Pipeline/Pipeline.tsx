@@ -168,7 +168,7 @@ const Column = memo(function Column({ column, previous, next, selectedId, signal
     if (previous?.length && ids?.length !== 0) {
       const to = midpoint(row, column.length);
       const draw = (slot: number) => {
-        const source = previous[slot]!;
+        const source = previous.at(slot)!;
         sources += sources === '' ? source.label : `, ${source.label}`;
         const from = midpoint(slot, previous.length);
         curves.push(
@@ -193,9 +193,11 @@ const Column = memo(function Column({ column, previous, next, selectedId, signal
             slots.push(slot);
           }
         }
+
         if (slots.length > 1) {
           slots.sort((a, b) => a - b);
         }
+
         let last = -1;
         for (const slot of slots) {
           if (slot !== last) {

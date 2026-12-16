@@ -319,7 +319,7 @@ export function PipelineTree({ label, rows, selectedId, onSelect, collapsedIds, 
         const selected = preferred.current;
         moveStop(event.target, selected);
         // Live selection can advance while the user explores another row. Wait until they leave the tree to scroll.
-        if (found && selected && selected !== event.target && !event.currentTarget.contains(event.relatedTarget)) {
+        if (found && selected && !selected.isSameNode(event.target) && !event.currentTarget.contains(event.relatedTarget)) {
           reveal(selected);
         }
       }}>
