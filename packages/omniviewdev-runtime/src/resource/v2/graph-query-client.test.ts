@@ -264,8 +264,8 @@ describe('what a window is sent', () => {
     const statement = golden('statement.json');
     readsAs(statement, keysOf<GraphStatementResult>('envelopeVersion', 'envelope', 'diagnostic', 'skipped'), keysOf<GraphStatementResult>('settled', 'cost', 'budget'));
     readsAs(statement.cost, keysOf<GraphStatementCost>('rounds', 'operations', 'anchors', 'rows'));
-    readsAs(statement.budget, keysOf<GraphStatementBudget>('rounds', 'operations', 'anchors', 'rows'));
-    expect(statement.budget, 'the golden is the answer to the own window of the person, which no budget of the hub bounds').toEqual({ rounds: 0, operations: 0, anchors: 0, rows: 0 });
+    readsAs(statement.budget, keysOf<GraphStatementBudget>('unbounded', 'rounds', 'operations', 'anchors', 'rows'));
+    expect(statement.budget, 'the golden is the answer to the own window of the person, which no budget of the hub bounds').toHaveProperty('unbounded', true);
   });
 
   it('reads the info and the action runs as the hand-written types', () => {

@@ -88,7 +88,7 @@ export type More = { readonly kind: 'available'; readonly rows: number } | { rea
  * exist, and asking for more shows them. When another bound cut it (the scan, the nodes, the depth), or a step of the statement stopped at its own limit with fewer rows than it was asked for, or the statement's `LIMIT` is what stopped it, more rows are not what
  * the person needs: narrowing the statement is, and nothing here offers more.
  */
-export function moreRowsOf(view: StatementView, sent: Sent | undefined): More | undefined {
+export function moreRowsOf(view: StatementView, sent: Sent | undefined, rowLimit: number | undefined): More | undefined {
   if (view.kind !== 'ready' || sent === undefined) {
     return undefined;
   }
@@ -99,5 +99,9 @@ export function moreRowsOf(view: StatementView, sent: Sent | undefined): More | 
   }
 
   const next = STATEMENT_SIZES.find((size) => size > sent.rows);
+  if (next !== undefined && rowLimit !== undefined && next > rowLimit) {
+    return undefined;
+  }
+
   return next === undefined ? { kind: 'maximum' } : { kind: 'available', rows: next };
 }

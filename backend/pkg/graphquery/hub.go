@@ -224,12 +224,11 @@ type call struct {
 	bound binding
 	// grants is the relay's generation at the start of an agent read. A concurrent grant change must not refresh the cursors it returns.
 	grants uint64
-	// horizons and usage are what the history told of its environments when the call began (see [graphhistory.Info]): an environment that holds nothing yet has a usage and no
-	// horizon, and one that is being cleared has neither. A statement holds its rows to the handles of them, with those of the environments the reach names: a row that holds one fails the call.
+	// horizons are what the history told of its environments when the call began (see [graphhistory.Info]).
 	horizons []graphhistory.Horizon
-	usage    []graphhistory.EnvironmentUsage
-	// maxRows is what the request of a statement bounds the rows to, as it was written: zero is the default.
+	// maxRows is the requested bound (zero asks for the default), then the admitted plan's bound for a run (zero allows no rows).
 	maxRows int
+	running bool
 	// connections are the connections of the caller that observe what the history returned, named once for each type of each environment of an answer.
 	connections []connectionEntry
 	// laid is the allow list of the reach laid out to be asked about every resource of an answer, made when the first is asked.
@@ -303,7 +302,7 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, anchor: anchor, anchored: nil, seam: nil,
 		handled: false, handleBound: binding{}, located: nil, bound: binding{}, grants: grants,
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
-		horizons: nil, usage: nil, maxRows: 0, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
+		horizons: nil, maxRows: 0, running: false, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}
 }
 
@@ -490,7 +489,7 @@ func (c *call) reachable(ctx context.Context) error {
 	if err = graphhistory.ValidateAllow(c.allow()); err != nil {
 		return c.words(ctx, err)
 	}
-	c.horizons, c.usage, c.root = info.Horizons, info.Environments, root
+	c.horizons, c.root = info.Horizons, root
 	return nil
 }
 
@@ -536,13 +535,14 @@ func (c *call) allow() []graphhistory.Population {
 	return c.reach.Allow()
 }
 
-// readsOf computes the reach of a call: what its caller may read of the connections it names, and of every one it may read when it names none. A window of the host that names none for a read of
-// the catalog, or of the changes of populations, is held to the connections that its own window may read, as a watch is.
+// readsOf computes the reach of a call. A targetless statement, like a window's targetless catalog or changes read,
+// repeats the invocation boundary's check for each connection before the host observes it or counts it towards a cap.
 func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
 	targets := c.targets()
 	var reach access.Reach
 	var err error
-	if (c.operation == OperationCatalog || c.operation == OperationChanges) && len(targets) == 0 && c.principal.Kind() == invocation.KindWindow {
+	windowUnion := c.principal.Kind() == invocation.KindWindow && (c.operation == OperationCatalog || c.operation == OperationChanges)
+	if len(targets) == 0 && (c.operation == OperationStatement || windowUnion) {
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.policy.ExpandedWatch(ctx, &request)
 	} else {

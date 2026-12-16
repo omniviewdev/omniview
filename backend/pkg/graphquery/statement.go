@@ -65,16 +65,18 @@ func (c *call) explainedThenRun(ctx context.Context, request *StatementRequest, 
 	query := graphhistory.StatementQuery{
 		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: false, Weak: false, Explain: true, MaxRows: request.MaxRows, Allow: c.reach.Allow(),
 	}
-	out, diagnostic, err := c.askStatement(ctx, query, request.Text)
+	plan, diagnostic, err := c.askStatement(ctx, query, request.Text)
 	if err != nil || diagnostic != nil || request.Explain {
-		return out, diagnostic, err
+		return plan, diagnostic, err
 	}
-	planned := statementCostOf(out.Cost)
+	planned := statementCostOf(plan.Cost)
 	if budget.over(planned) {
 		return graphhistory.StatementResult{}, nil, overBudget()
 	}
+	// The plan already fits both the request and the budget. Hold the actual rows to it, including a plan for no rows.
+	c.maxRows, c.running = planned.Rows, true
 	query.Explain = false
-	out, diagnostic, err = c.askStatement(ctx, query, request.Text)
+	out, diagnostic, err := c.askStatement(ctx, query, request.Text)
 	if err != nil || diagnostic != nil {
 		return out, diagnostic, err
 	}
@@ -83,6 +85,7 @@ func (c *call) explainedThenRun(ctx context.Context, request *StatementRequest, 
 		c.hub.report.Broke(ctx, c.operation, err)
 		return graphhistory.StatementResult{}, nil, err
 	}
+	out.Cost = plan.Cost
 	return out, nil, nil
 }
 
@@ -109,22 +112,21 @@ func answerOverBounds() error {
 	return resourcev2.NewError("INTERNAL", "Graph history returned more than the request allows.")
 }
 
-// rowBound is how many rows the request of a statement allows: the rows it asked for, and the default when it asked for none.
+// rowBound is the request's limit for an explanation and the admitted plan's limit for a run.
 func (c *call) rowBound() int {
-	if c.maxRows > 0 {
+	if c.running || c.maxRows > 0 {
 		return c.maxRows
 	}
 	return DefaultStatementRows
 }
 
-// boundStatement refuses an answer that is larger than the request allowed, before any of it is read: the bytes of its envelope, which the host bounds, and the rows that its plan
-// says it may hold, which the request bounds. The rows that the envelope holds are counted as it is written for the window, which is the one place they are read. It refuses as well
-// an answer whose cost no plan has, which holds no budget to anything.
+// boundStatement checks the envelope size, the cost and the rows planned against the request. A run's reported
+// rows are checked against its plan with the other costs; the actual rows are counted in the envelope translation.
 func (c *call) boundStatement(out graphhistory.StatementResult) error {
 	if !isPlanCost(out.Cost) {
 		return planBroken()
 	}
-	if len(out.Envelope) > MaxStatementEnvelopeBytes || out.Cost.Rows > c.rowBound() {
+	if len(out.Envelope) > MaxStatementEnvelopeBytes || !c.running && out.Cost.Rows > c.rowBound() {
 		return answerOverBounds()
 	}
 	return nil

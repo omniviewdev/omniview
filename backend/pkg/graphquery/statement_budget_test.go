@@ -117,7 +117,7 @@ func costing(f *fixture, cost graphhistory.StatementCost) func(graphhistory.Stat
 
 func TestTheBudgetsOfStatementsAreTheNumbersOfTheLimits(t *testing.T) {
 	assert.Equal(t, StatementBudget{Rounds: GuestStatementRounds, Operations: GuestStatementOperations, Anchors: GuestStatementAnchors, Rows: GuestStatementRows}, GuestStatementBudget())
-	assert.Equal(t, StatementBudget{}, OwnStatementBudget(), "the person's own windows have no number that the hub bounds them by")
+	assert.True(t, OwnStatementBudget().Unbounded)
 	assert.LessOrEqual(t, GuestStatementRows, MaxStatementRows, "a guest is held to no more rows than a request may ask for")
 	assert.Positive(t, GuestStatementRounds)
 	assert.Positive(t, GuestStatementOperations)
@@ -125,10 +125,34 @@ func TestTheBudgetsOfStatementsAreTheNumbersOfTheLimits(t *testing.T) {
 	assert.Positive(t, GuestStatementRows)
 }
 
+func TestStatementBudgetFailsClosed(t *testing.T) {
+	var zero StatementBudget
+	assert.False(t, zero.over(StatementCost{}))
+	for _, cost := range []StatementCost{{Rounds: 1}, {Operations: 1}, {Anchors: 1}, {Rows: 1}} {
+		assert.True(t, zero.over(cost), "a zero budget must refuse %+v", cost)
+	}
+
+	f := newFixture(t, false)
+	other := invocation.NewScope(invocation.KindWindow)
+	_, budget, err := f.hub.openStatement(f.ctx, other.Principal(), f.connection(), nil)
+	require.Error(t, err)
+	assert.Equal(t, GuestStatementBudget(), budget)
+
+	plugin := invocation.ForPlugin("kubernetes")
+	_, budget, err = f.hub.openStatement(admitted(t.Context(), t, plugin), plugin.Principal(), f.connection(), nil)
+	require.Error(t, err)
+	assert.Equal(t, GuestStatementBudget(), budget)
+
+	f.gate.set(func(g *scriptedGate) { g.off = true })
+	_, budget, err = f.hub.openStatement(f.statementCtx(), f.principal, f.connection(), nil)
+	require.Error(t, err)
+	assert.Equal(t, GuestStatementBudget(), budget)
+}
+
 // A plan is over a budget when it is over it in any one of the four numbers, and at it when it is at the number: each number is told apart from the others.
 func TestAPlanIsOverABudgetWhenItIsOverInAnyOneOfTheFourNumbers(t *testing.T) {
 	budget := GuestStatementBudget()
-	within := StatementCost(budget)
+	within := StatementCost{Rounds: budget.Rounds, Operations: budget.Operations, Anchors: budget.Anchors, Rows: budget.Rows}
 	assert.False(t, budget.over(within), "a plan at every number of the budget is within it")
 	for name, over := range map[string]StatementCost{
 		"rounds":     {Rounds: within.Rounds + 1, Operations: within.Operations, Anchors: within.Anchors, Rows: within.Rows},
@@ -140,6 +164,47 @@ func TestAPlanIsOverABudgetWhenItIsOverInAnyOneOfTheFourNumbers(t *testing.T) {
 	}
 	huge := StatementCost{Rounds: 1 << 20, Operations: 1 << 20, Anchors: 1 << 20, Rows: 1 << 20}
 	assert.False(t, OwnStatementBudget().over(huge), "a budget that bounds nothing refuses nothing")
+}
+
+// The grant and the connection list can both include the west cluster while the invocation admits only the east.
+func TestTargetlessStatementOmitsConnectionsDeniedByTheBoundary(t *testing.T) {
+	for _, kind := range []invocation.Kind{invocation.KindWindow, invocation.KindAgent, invocation.KindHost} {
+		t.Run(string(kind), func(t *testing.T) {
+			answer := func(west bool) StatementResult {
+				c := newClusters(t)
+				if !west {
+					c.sources = c.sources[:2]
+				}
+				caller := invocation.NewScope(kind)
+				if kind == invocation.KindAgent {
+					caller = invocation.ForAgent("session-1")
+					c.agents = accesstest.NewAgents("session-1", access.Key{Plugin: "kubernetes", Connection: "e1"}, access.Key{Plugin: "kubernetes", Connection: "w1"})
+				}
+				c.callerIn, c.caller = caller, caller.Principal()
+				c.open()
+				boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+					if target.Connection == "w1" {
+						return historyForbidden()
+					}
+					return nil
+				}))
+				ctx, err := boundary.Admit(caller.Context(c.transport), OperationStatement, invocation.Target{})
+				require.NoError(t, err)
+
+				result, err := c.hub.Statement(ctx, c.caller, StatementRequest{Text: podStatement(), MaxRows: guestRows})
+
+				require.NoError(t, err)
+				require.Nil(t, result.Diagnostic)
+				require.Len(t, rowsOf(t, result), 1)
+				require.Len(t, c.seam.allows, 2, "both explain and run reached the history")
+				for _, allow := range c.seam.allows {
+					assert.ElementsMatch(t, []graphhistory.Population{{Environment: c.east, Type: "nodes"}, {Environment: c.east, Type: "pods"}}, allow)
+				}
+				return result
+			}
+			assert.Equal(t, answer(false), answer(true))
+		})
+	}
 }
 
 func TestAStatementIsExplainedFirstAndRunsOnlyWhatItsPlanSaid(t *testing.T) {
@@ -392,19 +457,41 @@ func TestAStatementThatRunsForMoreThanItsPlanSaidIsTheFaultOfTheHistory(t *testi
 		}
 		return out, askErr
 	}}
-	_, err = f.hub.Statement(f.statementCtx(), f.principal, StatementRequest{Target: f.connection(), Text: podStatement()})
+	result, err = f.hub.Statement(f.statementCtx(), f.principal, StatementRequest{Target: f.connection(), Text: podStatement()})
 	require.NoError(t, err, "a run that costs less than its plan said is within it")
+	assert.Equal(t, StatementCost{Rounds: 2, Operations: 2, Anchors: 1, Rows: DefaultStatementRows}, result.Cost, "the answer still advertises the admitted plan")
+	assert.Len(t, rowsOf(t, result), 2)
+}
+
+func TestStatementMayCostNoReads(t *testing.T) {
+	for _, cost := range []graphhistory.StatementCost{{}, {Rounds: 1}, {Operations: 1}} {
+		f := newAgentFixture(t, false)
+		f.hub.reader = &liar{Reader: f.reader, statement: func(query graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
+			out := scriptedStatementOf("[]", 0)
+			if query.Explain {
+				out = scriptedStatementOf(`[[{"string":"plan"}]]`, 1)
+			}
+			out.Cost = cost
+			return out, nil
+		}}
+
+		got, err := f.hub.Statement(f.statementCtx(), f.principal, StatementRequest{Target: f.connection(), Text: podStatement()})
+
+		require.NoError(t, err)
+		assert.Equal(t, statementCostOf(cost), got.Cost)
+		assert.Equal(t, GuestStatementBudget(), got.Budget)
+		assert.Empty(t, rowsOf(t, got))
+		assert.Empty(t, f.reporter.broke)
+	}
 }
 
 // A cost that no plan has holds the hub to no budget, and an answer that says one is the fault of the history, whether it is the plan or the run that says it.
 func TestAStatementAnswerWhoseCostNoPlanHasIsTheFaultOfTheHistory(t *testing.T) {
 	for name, cost := range map[string]graphhistory.StatementCost{
-		"no round":          {Rounds: 0, Operations: 1, Anchors: 1, Rows: 1},
-		"no operation":      {Rounds: 1, Operations: 0, Anchors: 1, Rows: 1},
-		"a negative anchor": {Rounds: 1, Operations: 1, Anchors: -1, Rows: 1},
-		"a negative row":    {Rounds: 1, Operations: 1, Anchors: 1, Rows: -1},
-		"a negative round":  {Rounds: -1, Operations: 1, Anchors: 1, Rows: 1},
-		"no cost at all":    {},
+		"a negative operation": {Rounds: 1, Operations: -1, Anchors: 1, Rows: 1},
+		"a negative anchor":    {Rounds: 1, Operations: 1, Anchors: -1, Rows: 1},
+		"a negative row":       {Rounds: 1, Operations: 1, Anchors: 1, Rows: -1},
+		"a negative round":     {Rounds: -1, Operations: 1, Anchors: 1, Rows: 1},
 	} {
 		for _, explain := range []bool{false, true} {
 			t.Run(name+" explaining "+strconv.FormatBool(explain), func(t *testing.T) {

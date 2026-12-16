@@ -131,8 +131,8 @@ connection that the call names, so a window selects an environment by the connec
 - **A refusal says where.** `Diagnostic` carries `Code` (at most 32 characters, `A` to `Z` and `_`, opaque to the host), the place of the fault from its beginning (`Line`, `Column`) to just past its end (`EndLine`,
   `EndColumn`), counted in code points from one, and a message. The hub keeps a diagnostic only when its message is text for a person, its code is a token and its place lies in the statement that was sent, with the end
   not before the beginning (`Diagnostic.PlaceIn`).
-- **The guard.** The hub holds every string of the columns and the rows of an answer to the handles it knows: the environments of the reach of the call, and every other that the history told of with a horizon or with a usage. A string
-  equal to one fails the call as an answer that cannot be shown (`INTERNAL`) and the host is told that the history broke a rule. The guard is a comparison of the length of each string with the lengths a handle has.
+- **The guard.** The hub checks column names and row strings against the handles of environments in reach only. A match fails the call (`INTERNAL`) and the host is told that the history broke a rule.
+  Checking hidden environments would let a caller test for their existence with an alias or a literal.
 
 **Why.** The rule that stood here let a statement read `env` as an opaque value, and held the cells of a row to that by masking: the handle of the reach became the connection, every other became the empty text. A string
 that an expression builds from a handle, joined to another text or cut, is none the hub can know, so the masking could not be complete, and a window that wrote a handle into its statement as a literal could tell the empty
@@ -141,7 +141,7 @@ a history alone. The place of every refusal, the code and the end, is what an ed
 
 Tested by the sentences `statement: the language names no environment`, `statement: no column, cell, line of a plan or notice`, `statement: a node that a pattern names is one resource` and `statement: a refusal says
 what is wrong and where`, each with the mutations that break it (`mutStatementReadsEnvironment`, `mutStatementRowNamesEnvironment`, `mutStatementAmbiguityIgnored`, `mutRefusalNoPlace` and the others of the table of the
-kit); in the hub by `TestARowThatHoldsTheHandleOfAnEnvironmentTheHubKnowsFailsTheCall` and `TestARefusalIsAnsweredWithItsCodeAndItsPlaceWhenTheyAreWhatTheSeamSays`.
+kit); in the hub by `TestStatementCellsAreGuardedOnlyAgainstHandlesInReach`, `TestStatementAliasDoesNotRevealHiddenHandles` and `TestARefusalIsAnsweredWithItsCodeAndItsPlaceWhenTheyAreWhatTheSeamSays`.
 
 ## The host environment and its writers
 
@@ -330,8 +330,8 @@ plan may cost, and only a plan that fits the budget of the caller is run. A requ
 the same two calls as a guest does: there is no second path to keep right. The cost is the history's, from the text and the bounds of the request (`StatementCost`: rounds, operations, anchors, rows), the same for the plan and the run, never of the data. It says nothing of
 time: the numbers of a budget are set by measuring how long the most expensive plan that fits runs (`docs/graph/budgets.md`).
 
-**Budgets, by kind** (`limits.go`, `statement_budget.go`). The host and the person's own window (a window of the host that the transport authenticated for the call, which the hub knows from the policy as it knows it for the whole of an action run) have a budget of four
-zeros: a number that is zero bounds nothing, so the hub adds no refusal to the history's own ceilings, which it refuses a plan over with a diagnostic. An agent and every window that is not the person's own (a remote audit session, the page of a browser) have the
+**Budgets, by kind** (`limits.go`, `statement_budget.go`). The host and the person's own window (a window of the host that the transport authenticated for the call) have `unbounded: true`: only the history's own ceilings apply.
+Otherwise each number is a limit, including zero. An agent and every window that is not the person's own (a remote audit session, the page of a browser) have the
 guest budget, `GuestStatementBudget`. A plugin, the UI of a plugin and an automation run no statement: they are refused `FORBIDDEN` before the reach is computed and before the history is asked anything, in the same words whatever they name. The hub decides all of it from the principal and
 the call. The service passes nothing, and no option widens it: a caller cannot ask for a larger budget.
 
@@ -339,8 +339,8 @@ the call. The service passes nothing, and no option widens it: a caller cannot a
 diagnostic included (cost zero: it has no plan), so that a window draws each dimension against its limit from an explain, and an agent compares the two before it runs. A request that names no rows asks for the default of a request, 1,000, which is more rows than the guest budget runs: a guest names the rows it wants,
 so that the cost of a request is a function of its text and its bounds, and never of who asks.
 
-**The history is not trusted to cost.** A cost that no plan has (no round, no operation, a number below zero) holds the hub to no budget, and is the history's fault (`INTERNAL`). A run that costs more than its plan said, in any number, is the history's fault too: the seam says a run never does. The rows of a
-plan are held to the bound of the request as the rows of a run are. A run over budget is never reached: the history is asked for the plan and for nothing else (`TestAStatementOverTheBudgetOfItsCallerIsRefusedBeforeItRuns`).
+**The history is not trusted to cost.** A plan may cost nothing, but a negative cost is the history's fault (`INTERNAL`). A run that exceeds the admitted plan in any number, including the actual rows returned, is the history's fault too.
+A cheaper run still reports the admitted cost. A plan over budget is not run: the history is asked for the plan and for nothing else (`TestAStatementOverTheBudgetOfItsCallerIsRefusedBeforeItRuns`).
 
 Tested by `TestAStatementIsExplainedFirstAndRunsOnlyWhatItsPlanSaid`, `TestAStatementIsHeldToEachNumberOfTheBudgetOfItsCaller`, `TestAStatementRunsUnderTheGuestBudgetForACallerThatIsNotThePersonsOwnWindow`, `TestAStatementOfAKindOfCallerThatRunsNoneIsRefusedBeforeTheReachIsComputed`,
 `TestAStatementThatRunsForMoreThanItsPlanSaidIsTheFaultOfTheHistory`, `TestAStatementAnswerWhoseCostNoPlanHasIsTheFaultOfTheHistory`, the lies of `statementLies`, the agent in `TestAgentRevocationFencesPathsExplanationsDiffsAndFilteredFinds`, and the root's `TestTheGraphReadsKeepTheirDecisionsForARemoteWindow`.

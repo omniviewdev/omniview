@@ -202,6 +202,41 @@ describe('the rows a statement is asked for', () => {
     expect(STATEMENT_SIZES).toEqual([100, 500, 1_000, 5_000, 10_000]);
   });
 
+  it('starts both lists within the guest budget and applies a returned bound to lists, saved page sizes and Load more', async () => {
+    const made = await inQuery({ memory: { statementRows: 5_000 } });
+    const budget = { unbounded: false, rounds: 2, operations: 6, anchors: 50, rows: 100 };
+    made.host.calls.joins[0]?.resolve({ ...JOINED, budget });
+    made.host.calls.carriers[0]?.resolve(CARRIED);
+    made.host.calls.catalog[0]?.resolve(catalogOf());
+    await settle();
+
+    made.model.retry('catalog');
+    expect(made.host.calls.joins.map((call) => call.request.maxRows)).toEqual([500, 100]);
+    expect(made.host.calls.carriers.map((call) => call.request.maxRows)).toEqual([500, 100]);
+
+    made.model.setStatement('MATCH (n) RETURN n.name');
+    made.model.runStatement();
+    made.host.calls.statement[0]?.resolve({ ...cutAt(100, 100), budget });
+    await settle();
+    made.model.loadMoreRows();
+    made.model.setStatementRows(1_000);
+
+    expect(made.host.calls.statement.map((call) => call.request.maxRows)).toEqual([100]);
+    expect(snapshot(made)).toMatchObject({ rows: 100, sent: { rows: 100 } });
+  });
+
+  it('uses the full list size once an answer says the caller is unbounded', async () => {
+    const made = await inQuery();
+    made.host.calls.carriers[0]?.resolve({ ...CARRIED, budget: { unbounded: true, rounds: 0, operations: 0, anchors: 0, rows: 0 } });
+    made.host.calls.joins[0]?.resolve(JOINED);
+    made.host.calls.catalog[0]?.resolve(catalogOf());
+    await settle();
+
+    made.model.retry('catalog');
+    expect(made.host.calls.joins[1]?.request.maxRows).toBe(LIST_ROWS);
+    expect(made.host.calls.carriers[1]?.request.maxRows).toBe(LIST_ROWS);
+  });
+
   it('climbs a step for each Load more, over the statement and the time it was read with, up to the most the host returns, and then does nothing', async () => {
     const made = await cut();
     for (const [index, size] of [1_000, 5_000, 10_000].entries()) {
@@ -589,7 +624,7 @@ describe('how the kinds are joined, which the examples are made from', () => {
   it('is read with the list of what is recorded, by a statement of the page’s own that is no run of the person’s, and none is made of the person’s statement', async () => {
     const made = await inQuery();
 
-    expect(made.host.calls.joins.map((call) => call.request)).toEqual([{ target: { pluginID: PLUGIN, route: { connection: CONNECTION } }, text: JOINS_STATEMENT, at: '', explain: false, maxRows: LIST_ROWS }]);
+    expect(made.host.calls.joins.map((call) => call.request)).toEqual([{ target: { pluginID: PLUGIN, route: { connection: CONNECTION } }, text: JOINS_STATEMENT, at: '', explain: false, maxRows: STATEMENT_PAGE }]);
     expect(made.host.calls.statement).toHaveLength(0);
     expect(snapshot(made).joins).toEqual([]);
     made.host.calls.joins[0]?.resolve(JOINED);
@@ -658,7 +693,7 @@ describe('which kinds carry which label keys, which the example of a label is ma
   it('is read with the list of what is recorded, by a statement of the page’s own that is no run of the person’s and no read of how the kinds are joined', async () => {
     const made = await inQuery();
 
-    expect(made.host.calls.carriers.map((call) => call.request)).toEqual([{ target: { pluginID: PLUGIN, route: { connection: CONNECTION } }, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: LIST_ROWS }]);
+    expect(made.host.calls.carriers.map((call) => call.request)).toEqual([{ target: { pluginID: PLUGIN, route: { connection: CONNECTION } }, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: STATEMENT_PAGE }]);
     expect(made.host.calls.statement).toHaveLength(0);
     expect(made.host.calls.joins).toHaveLength(1);
     expect(snapshot(made).carriers).toEqual([]);

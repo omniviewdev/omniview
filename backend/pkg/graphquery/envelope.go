@@ -17,7 +17,7 @@ func envelopeBroken() error {
 
 // envelopeOf names an envelope the history answered with in the terms of the caller, in one pass over its bytes: the one tokenising of the answer that the hub makes. Every "env"
 // of a reference, the node of the graph, the two ends of an edge and the populations that were not observed, is located through the call and written as "connection"; the
-// version is the window's; and a column or a row that holds the handle of an environment that the hub knows fails the call, which none of a history that keeps to the seam does: the language
+// version is the window's; and a column or a row that holds the handle of an environment in reach fails the call, which none of a history that keeps to the seam does: the language
 // names no environment (see [handleGuard]). Nothing else of the envelope is read, changed or copied but as bytes, so a member
 // that this version does not know, as a window ignores it, passes on as it came. The names of the members are exact, as the host's check of the envelope holds them to be (see
 // [graphhistory.EnvelopeObject.MisspellsMember]): an object that spells the name of a member that the host reads in another case fails the call, as the host and a window read it
@@ -941,8 +941,8 @@ func (t *translation) appendField(q quoted) error {
 	return nil
 }
 
-// copyRows writes the rows. Each row is counted, and the answer is refused when it holds more than the request allowed: the rows are the one member of an answer that a request
-// bounds. Every string of the rows, the text of a cell and the key of a map in it, is held to the guard of the handles of environments.
+// copyRows counts rows against the admitted plan for a run, or the request for an explanation. Every string of
+// the rows, the text of a cell and the key of a map in it, is held to the guard of the handles of environments.
 func (t *translation) copyRows() error {
 	if t.at() != '[' {
 		return t.copyValue(true)
@@ -962,6 +962,9 @@ func (t *translation) copyRows() error {
 	bound := t.call.rowBound()
 	for {
 		if t.rows++; t.rows > bound {
+			if t.call.running {
+				return runBeyondPlan()
+			}
 			return answerOverBounds()
 		}
 		if err := t.copyValue(true); err != nil {
@@ -984,11 +987,8 @@ func (t *translation) copyRows() error {
 	return nil
 }
 
-// handleGuard holds the strings of the columns and of the rows of a statement to what a window is told of an environment, which is nothing. The language names no environment, and no expression of it
-// builds a handle: the handles are random, and a text that a window wrote into its statement is no handle that the hub could be told of. So no row of a history that keeps to the
-// seam holds one, and a cell that is the handle of an environment the hub knows is the fault of the history: the call fails as an answer that cannot be shown. The hub knows the
-// environments the call reads, and every other that the history told of, with a horizon or with a usage, as a history that leaks might leak any of them. The guard is a
-// comparison of the length of each string with the lengths a handle has, and a look at the handles for a string that has one of them.
+// handleGuard refuses a column or cell that names an environment of the call. It must not consult the history's
+// full list of environments: a caller could then test for a hidden handle by choosing it as an alias or a literal.
 type handleGuard struct {
 	// known are the handles.
 	known map[string]struct{}
@@ -1001,8 +1001,7 @@ type handleGuard struct {
 // guardLengths is how many lengths the set of the lengths of the handles holds.
 const guardLengths = 64
 
-// handleGuard collects the handles that the columns and the rows of the call are held to: the environments of its reach, and every other environment that the hub knows for the call. It is nil when
-// the call knows none, so that a call of a history of no environment pays nothing for it.
+// handleGuard collects the handles of the environments in reach, or returns nil when there are none.
 func (c *call) handleGuard() *handleGuard {
 	guard := &handleGuard{known: nil, lengths: 0, long: false, shortest: 0}
 	var previous graphhistory.Environment
@@ -1011,12 +1010,6 @@ func (c *call) handleGuard() *handleGuard {
 			guard.add(string(population.Environment))
 			previous = population.Environment
 		}
-	}
-	for _, horizon := range c.horizons {
-		guard.add(string(horizon.Environment))
-	}
-	for _, usage := range c.usage {
-		guard.add(string(usage.Environment))
 	}
 	if guard.known == nil {
 		return nil
@@ -1051,7 +1044,7 @@ func (g *handleGuard) candidate(n int) bool {
 	return g.long
 }
 
-// guarded fails the call when a string of the columns or the rows is the handle of an environment that the hub knows. It allocates nothing for a string that is not of the length of a handle.
+// guarded fails the call when a string of the columns or the rows is a handle in reach. It allocates nothing for a string that is not of the length of a handle.
 func (t *translation) guarded(q quoted) error {
 	guard := t.guard
 	length := q.end - q.start - len(`""`)

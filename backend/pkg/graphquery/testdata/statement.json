@@ -155,6 +155,7 @@
     "rows": 100
   },
   "budget": {
+    "unbounded": true,
     "rounds": 0,
     "operations": 0,
     "anchors": 0,

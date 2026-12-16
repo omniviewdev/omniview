@@ -3631,11 +3631,15 @@ export class StateFlags {
 }
 
 /**
- * StatementBudget is the most the plan of a statement may cost the caller that runs it, in the four numbers of [StatementCost]. A statement whose plan costs more than the budget allows in
- * any of them is refused before it runs. A number that is zero bounds nothing: the person's own windows and the host are held to the ceilings of the history alone, which refuses a plan over
- * them with a diagnostic of its own, and the hub adds none.
+ * StatementBudget bounds a plan in the four numbers of [StatementCost]. Unless Unbounded is set, each
+ * number is a limit, including zero. The zero value admits only a plan that costs nothing.
  */
 export class StatementBudget {
+    /**
+     * Unbounded leaves the host and the person's own windows subject only to the history's ceilings.
+     */
+    "unbounded": boolean;
+
     /**
      * Rounds is the most rounds of reads a plan may make.
      */
@@ -3658,6 +3662,9 @@ export class StatementBudget {
 
     /** Creates a new StatementBudget instance. */
     constructor($$source: Partial<StatementBudget> = {}) {
+        if (!("unbounded" in $$source)) {
+            this["unbounded"] = false;
+        }
         if (!("rounds" in $$source)) {
             this["rounds"] = 0;
         }
@@ -3836,8 +3843,7 @@ export class StatementResult {
     "cost": StatementCost;
 
     /**
-     * Budget is the most the plan of a statement may cost the caller, to set Cost against: a statement that is run is refused when its plan costs more in any of the four numbers. A number
-     * that is zero bounds nothing: the person's own windows and the host have none of the hub's, and are held to the ceilings of the history alone.
+     * Budget is the caller's limit on Cost. Unless Unbounded is set, a plan over any limit is refused before it runs.
      */
     "budget": StatementBudget;
 

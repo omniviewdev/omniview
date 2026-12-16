@@ -701,8 +701,7 @@ type StatementResult struct {
 	// Cost is what the plan of the statement may cost at the most, as the history says it before the statement runs: the same for an answer that explains the statement and for one that
 	// runs it, and a run never exceeds it. It is zero when the statement was refused, which has no plan.
 	Cost StatementCost `json:"cost"`
-	// Budget is the most the plan of a statement may cost the caller, to set Cost against: a statement that is run is refused when its plan costs more in any of the four numbers. A number
-	// that is zero bounds nothing: the person's own windows and the host have none of the hub's, and are held to the ceilings of the history alone.
+	// Budget is the caller's limit on Cost. Unless Unbounded is set, a plan over any limit is refused before it runs.
 	Budget StatementBudget `json:"budget"`
 	// Settled is the instant up to which the answer is complete for what the caller may read.
 	Settled Instant `json:"settled,omitempty"`

@@ -635,6 +635,15 @@ describe('the line under the result', () => {
       expect((await footer({ ...cut, budgets: { max_rows: 5000 } }, named(5_000), WHOLE, { rows: 5_000 })).more).toEqual({ kind: 'available', rows: 10_000 });
     });
 
+    it('hides Load more and page sizes above the budget of the statement answer', async () => {
+      const budget = { unbounded: false, rounds: 2, operations: 6, anchors: 50, rows: 500 };
+      const made = await answered({ ...answerRows(ROWS, named(500), { meta: cut }), budget }, {}, { text: WHOLE });
+
+      const line = statementFooterOf(made.model.getSnapshot(), say);
+      expect(line?.sizes.map(({ value }) => value)).toEqual(['100', '500']);
+      expect(line?.more).toBeUndefined();
+    });
+
     it('says the steps are used up at the most the host returns', async () => {
       expect((await footer({ ...cut, budgets: { max_rows: 10000 } }, named(10_000), WHOLE, { rows: 10_000 })).more).toEqual({ kind: 'maximum' });
     });

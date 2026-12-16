@@ -1165,11 +1165,11 @@ export type GraphStatementCost = {
 };
 
 /**
- * The most the plan of a statement may cost the caller that runs it, in the four numbers of its cost: a statement whose plan costs more than the budget allows in any of them is refused before it runs. A number that is zero
- * bounds nothing, and the person's own windows and the host have a budget of four zeros: the history's own ceilings are the only ones, and it refuses a plan over them with a diagnostic of its own. Every other caller (an agent, a
- * window that is not the person's own) has the guest budget.
+ * The caller's limit on the cost of a plan. Only the host and the person's own windows are `unbounded`:
+ * the history's own ceilings still apply. Otherwise each number is a limit, including zero.
  */
 export type GraphStatementBudget = {
+  readonly unbounded: boolean;
   readonly rounds: number;
   readonly operations: number;
   readonly anchors: number;

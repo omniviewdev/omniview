@@ -591,8 +591,8 @@ func statementLies() []lie {
 		statementCase("a statement that says a population of the list was not observed", showsAnswer, func(f *fixture, document map[string]any) {
 			objectOf(document, "meta")["unobserved"] = []any{statementRefOf(f, "replicasets", "", "")}
 		}),
-		costCase("a statement whose plan costs no round", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) { out.Cost.Rounds = 0 }),
-		costCase("a statement whose plan costs no operation", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) { out.Cost.Operations = 0 }),
+		costCase("a statement whose plan has a negative round count", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) { out.Cost.Rounds = -1 }),
+		costCase("a statement whose plan has a negative operation count", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) { out.Cost.Operations = -1 }),
 		costCase("a statement whose plan has a number of anchors below zero", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) { out.Cost.Anchors = -1 }),
 		costCase("a statement whose plan may return more rows than were asked for", internalFault, func(_ graphhistory.StatementQuery, out *graphhistory.StatementResult) {
 			out.Cost.Rows = DefaultStatementRows + 1
