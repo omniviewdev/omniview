@@ -64,8 +64,12 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     if (closed) return ownState('idle', hostState);
     return awaiting ? ownState('loading', hostState) : (hostState ?? loadingState);
   };
-  function publish() {
-    const next: GraphSnapshot = { data: replaceEqualDeep(snapshot.data, dataNow()), state: replaceEqualDeep(snapshot.state, stateNow()) };
+  /**
+   * Tells what changed to the readers. A generation that opens gives its first answer as it is, and not as the object the reader holds when it says the same: the host builds a view again when what a
+   * reader follows may be stale in ways the answer does not hold (a reset of a feed), and a reader that is given the same object would never know.
+   */
+  function publish(opens = false) {
+    const next: GraphSnapshot = { data: opens ? dataNow() : replaceEqualDeep(snapshot.data, dataNow()), state: replaceEqualDeep(snapshot.state, stateNow()) };
     if (next.data === snapshot.data && next.state === snapshot.state) return;
     snapshot = next;
     for (const listener of [...listeners]) listener();
@@ -132,6 +136,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
       publish();
       return;
     }
+    let opens = false;
     if (awaiting) {
       if ((event.kind !== 'answer' && event.kind !== 'status') || event.sequence !== '1' || !event.viewGeneration || event.viewGeneration === generation) return;
       generation = event.viewGeneration;
@@ -139,6 +144,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
       awaiting = false;
       first = undefined;
       deltas = [];
+      opens = true;
     }
     if (!/^[1-9][0-9]*$/.test(event.sequence) || event.viewGeneration !== generation || BigInt(event.sequence) !== sequence + BigInt(1)) {
       resync();
@@ -170,7 +176,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
         deltas = [];
       }
     }
-    publish();
+    publish(opens);
   }
 
   function listen(view: ViewDataOpened) {

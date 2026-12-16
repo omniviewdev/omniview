@@ -14,6 +14,14 @@ import { Published } from '../../plugins/host/published';
 import { GRAPH_PAGE } from '../route';
 import { answerRows, catalogOf, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, PLUGIN, settle, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import type * as Api from '@omniviewdev/runtime/api';
+
+// What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
+const graph = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  useGraphBinding: (binding: unknown) => graph.use?.(binding),
+}));
 import { createGraphDouble } from '../../testing/graphDouble';
 
 // The columns of the answer table: the person sizes, moves and hides them, in memory only. The ids of the columns of an answer are `c0, c1, ...` of each statement, so what was chosen is a choice about that statement's table and goes with it. The table
@@ -80,14 +88,13 @@ function mount() {
   const connections = fakeConnections();
   const recorded = fakeRecorded();
   const timers = fakeTimers();
-  const follower = history.changes;
+  graph.use = history.bindings.use as (binding: unknown) => unknown;
   const deps: GraphPageDeps = {
     history: history.reads,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: timers.timers,
-    follower: follower.follower,
     unavailable: () => undefined,
   };
   const page: HostPageDefinition = createGraphPage(deps);

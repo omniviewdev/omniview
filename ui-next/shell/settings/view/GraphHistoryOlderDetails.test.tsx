@@ -4,7 +4,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { installDialog } from '../../palette/testing';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { NOT_LIVE } from '../../core/history/NotLive';
-import { createGraphDouble, type FollowerDouble } from '../../../testing/graphDouble';
+import type * as Api from '@omniviewdev/runtime/api';
+import { createGraphDouble, type GraphDouble } from '../../../testing/graphDouble';
 import type { ConnectionsClient } from '../connectionsService';
 import { GraphHistoryOlderDetails as View, type GraphHistoryOlderDetailsClient } from './GraphHistoryOlderDetails';
 
@@ -12,9 +13,17 @@ import { GraphHistoryOlderDetails as View, type GraphHistoryOlderDetailsClient }
 // each choice does is said in a confirm dialog, when the person makes it: nothing is sent before the person confirms, and a choice names exactly the questions the row showed (each type, with the instant its details stopped being recorded from).
 
 beforeAll(installDialog);
-let follower: FollowerDouble;
+// What the view binds is what the double of the host says of it (`graph`, made for each test).
+const hub = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  useGraphBinding: (binding: unknown) => hub.use?.(binding),
+}));
+
+let graph: GraphDouble;
 beforeEach(() => {
-  follower = createGraphDouble().changes;
+  graph = createGraphDouble();
+  hub.use = graph.bindings.use as (binding: unknown) => unknown;
 });
 afterEach(() => {
   cleanup();
@@ -64,7 +73,7 @@ const clientOf = (entries: readonly GraphHistoryConnectionOlderDetails[], answer
 };
 
 const roomy = async () => ({ fileBytes: 1_000_000_000, neededBytes: 2_000_000_000, freeBytes: 50_000_000_000, freeKnown: true });
-const shown = (client: GraphHistoryOlderDetailsClient, compact: () => Promise<void> = async () => undefined, cost = roomy) => render(<View level="h3" client={client} connections={names} compact={compact} cost={cost} changes={follower.follower} />);
+const shown = (client: GraphHistoryOlderDetailsClient, compact: () => Promise<void> = async () => undefined, cost = roomy) => render(<View level="h3" client={client} connections={names} compact={compact} cost={cost} />);
 const mark = (name: string) => screen.getByRole('img', { name });
 const tipOf = (name: string) => mark(name).getAttribute('data-ov-tip') ?? '';
 
@@ -213,18 +222,23 @@ describe('GraphHistoryOlderDetails', () => {
     expect(asked, 'nothing asks the host by the clock').toBe(before);
 
     await act(async () => {
-      follower.signal({ record: true });
+      graph.bindings.signal({ record: true });
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(asked).toBe(before + 1);
+    expect(asked, 'how far a removal has gone is the host’s record, and nobody pressed anything').toBe(before + 1);
     expect(container.querySelector('[data-ov-part="removed"] b')).toHaveTextContent(String((before + 1) * 100));
 
     await act(async () => {
-      follower.signal({ recording: true });
-      follower.signal({ data: true });
+      graph.bindings.signal({ recording: true });
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(asked, 'what the host says of recording and of data is none of this list').toBe(before + 1);
+    expect(asked, 'what a connection records says too').toBe(before + 2);
+
+    await act(async () => {
+      graph.bindings.signal({ data: true });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(asked, 'what the host says of the changes of the history is none of this list').toBe(before + 2);
   });
 
   it('reads once more when the host says so while it is reading, and stops following when the page goes', async () => {
@@ -244,18 +258,24 @@ describe('GraphHistoryOlderDetails', () => {
       expect(asked).toBe(1);
     });
 
-    follower.signal({ record: true });
-    follower.signal({ record: true });
+    await act(async () => {
+      graph.bindings.signal({ recording: true });
+    });
     await waitFor(() => {
       expect(asked).toBe(2);
     });
+    // The host says it again while the list is being read: it is read once more when that read ends, and not at once.
+    await act(async () => {
+      graph.bindings.signal({ recording: true });
+    });
+    expect(asked).toBe(2);
     gate.resolve();
     await waitFor(() => {
       expect(asked).toBe(3);
     });
 
     cleanup();
-    expect(follower.listening()).toEqual({ changes: 0, live: 0 });
+    expect(graph.bindings.held()).toEqual([]);
   });
 
   it('marks a list that could not be refreshed as out of date, and dims it, instead of showing it as current', async () => {
@@ -266,7 +286,7 @@ describe('GraphHistoryOlderDetails', () => {
 
     client.list.mockRejectedValue(new Error('UNAVAILABLE'));
     await act(async () => {
-      follower.signal({ record: true });
+      graph.bindings.signal({ recording: true });
     });
 
     expect(await screen.findByRole('img', { name: 'The list could not be refreshed. What is shown may be out of date.' })).toBeInTheDocument();
@@ -280,7 +300,7 @@ describe('GraphHistoryOlderDetails', () => {
     await screen.findByText('North');
 
     await act(async () => {
-      follower.live(false);
+      graph.bindings.live(false);
     });
     await act(async () => {
       vi.advanceTimersByTime(10_000);
@@ -288,7 +308,7 @@ describe('GraphHistoryOlderDetails', () => {
     expect(await screen.findByRole('img', { name: NOT_LIVE })).toBeInTheDocument();
 
     await act(async () => {
-      follower.live(true);
+      graph.bindings.live(true);
     });
     await waitFor(() => {
       expect(screen.queryByRole('img', { name: NOT_LIVE })).toBeNull();

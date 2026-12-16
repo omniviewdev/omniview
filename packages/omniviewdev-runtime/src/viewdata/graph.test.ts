@@ -50,6 +50,9 @@ async function open(read: GraphRead): Promise<GraphViewClient> {
   return view;
 }
 
+/** The first page of a feed that a view holds. */
+const firstPageOf = (data: unknown): unknown => (typeof data === 'object' && data !== null && 'first' in data ? data.first : undefined);
+
 let hidden = false;
 const hide = (now: boolean): void => {
   hidden = now;
@@ -129,6 +132,20 @@ describe('a graph view', () => {
     host.emit?.({ viewId: 'v1', viewGeneration: 'g2', sequence: '1', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [2] } }, state: READY });
     expect(view.getSnapshot().data).toEqual({ nodes: [2] });
     expect(view.getSnapshot().state).toEqual(READY);
+  });
+
+  it('gives the reader a new first page when a generation opens, though it says what the reader held, so that a reset of a feed is known', async () => {
+    const view = await open('changes');
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [1] } }, state: READY });
+    const before = view.getSnapshot();
+
+    host.emit?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '2', kind: 'reset', reset: { reason: 'resync' } });
+    host.emit?.({ viewId: 'v1', viewGeneration: 'g2', sequence: '1', kind: 'answer', graph: { read: 'changes', answer: { changes: [1] } }, state: READY });
+    const after = view.getSnapshot();
+
+    expect(after.data).toEqual(before.data);
+    expect(firstPageOf(after.data)).not.toBe(firstPageOf(before.data));
+    expect(after.state).toEqual(READY);
   });
 
   it('closes the host\'s view once, and hears nothing of it afterwards', async () => {

@@ -15,7 +15,6 @@ const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
 const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'The host has no history of this resource.' };
 /** What the host's signal names when it is about the connection of the model's tests. */
-const TARGET = { pluginID: PLUGIN, connectionID: 'north' };
 // An hour before the fake clock of the model's tests, so inside the week the axis shows.
 const AT = '1699996400000000';
 const PAST = { ...paramsOf(REQUEST), at: AT };
@@ -116,7 +115,7 @@ describe('the one banner', () => {
 
   it('is a failed read before the time: when the graph is as of and the host’s words are the description, and it offers to ask again', async () => {
     const made = await drawn(READ);
-    made.follower.signal({ data: true }, TARGET);
+    made.signal({ data: true });
     made.host.calls.neighbourhood[1]?.reject({ type: 'omniview:internal', title: 'Busy', status: 503, detail: 'Too many reads are running.' });
     await settle();
     const banners = bannersOf(made.model.getSnapshot(), say);
@@ -233,7 +232,7 @@ describe('the status line', () => {
 
   it('says it is updating by a turning glyph once a read again has been in flight for a while, and never for one that is quick, and says nothing of the time for a past graph: the banner and the axis do', async () => {
     const live = await drawn(READ);
-    live.follower.signal({ data: true }, TARGET);
+    live.signal({ data: true });
     expect(marksOf(statusLineOf(live.model.getSnapshot(), say)), 'a read that has just begun is not announced').toEqual([]);
     live.advance(UPDATING_AFTER_MS);
     expect(marksOf(statusLineOf(live.model.getSnapshot(), say))).toEqual([{ icon: 'loader-circle', spin: true, tone: 'info', label: 'Updating', description: 'The graph is being read again.' }]);

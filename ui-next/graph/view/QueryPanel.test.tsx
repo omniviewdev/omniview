@@ -18,6 +18,14 @@ import type { DetailPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { GRAPH_PAGE, RECORDED_AUTHORITY, requestOf, subjectKey } from '../route';
 import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import type * as Api from '@omniviewdev/runtime/api';
+
+// What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
+const graph = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  useGraphBinding: (binding: unknown) => graph.use?.(binding),
+}));
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, watchTips, type TipWatch } from '@omniviewdev/runtime/ui/testing';
 
@@ -153,14 +161,13 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
   const connections = fakeConnections();
   const recorded = fakeRecorded();
   const timers = fakeTimers();
-  const follower = history.changes;
+  graph.use = history.bindings.use as (binding: unknown) => unknown;
   const deps: GraphPageDeps = {
     history: history.reads,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: timers.timers,
-    follower: follower.follower,
     unavailable: () => undefined,
   };
   const page: HostPageDefinition = createGraphPage(deps);
@@ -180,7 +187,7 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
     return held === undefined || held.kind === 'extension-view' ? {} : held.params;
   };
 
-  return { history, kinds, timers, follower, tabs, route };
+  return { history, kinds, timers, tabs, route };
 }
 
 type Mounted = ReturnType<typeof mount>;

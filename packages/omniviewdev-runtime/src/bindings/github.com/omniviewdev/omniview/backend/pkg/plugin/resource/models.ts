@@ -1574,6 +1574,12 @@ export class GraphQueryInfo {
      */
     "recording"?: GraphHistoryRecording | null;
 
+    /**
+     * Heard says, in the view of a request that names no connection, how many times the hub told the window that what a connection records, or what the host's record says of it, changed since the
+     * window began to read: such an answer holds neither, and moves with this count, so that a reader of the whole of the history is told that either did. It is zero in every other answer.
+     */
+    "heard"?: number;
+
     /** Creates a new GraphQueryInfo instance. */
     constructor($$source: Partial<GraphQueryInfo> = {}) {
         if (!("available" in $$source)) {
