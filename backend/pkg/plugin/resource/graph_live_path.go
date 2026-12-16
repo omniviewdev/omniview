@@ -121,7 +121,7 @@ func (s *livePathSearch) answer(ctx context.Context, w *liveWalk, root liveNode)
 	}
 	out.Truncation, out.Coverage.Unread = s.cuts.truncation(), w.gaps()
 	if _, ok := s.previous[s.to]; !ok {
-		return out, w.current(ctx)
+		return liveDelivery(out, w.current(ctx))
 	}
 	out.Found = true
 	var refs []graphhistory.Ref
@@ -154,7 +154,7 @@ func (s *livePathSearch) answer(ctx context.Context, w *liveWalk, root liveNode)
 			out.Edges = append(out.Edges, s.previous[ref].edge.between(refs[i-1], i-1, i))
 		}
 	}
-	return out, w.current(ctx)
+	return liveDelivery(out, w.current(ctx))
 }
 
 // Dependents receives the split from the hub. A resource reached by both walks counts once in
@@ -218,7 +218,7 @@ func (l *GraphLive) Dependents(ctx context.Context, request graphquery.LiveReque
 	for _, typ := range slices.Sorted(maps.Keys(counts)) {
 		out.ByType = append(out.ByType, graphquery.TypeCount{Type: typ, Count: graphquery.Count{N: counts[typ], AtLeast: total.AtLeast}})
 	}
-	return out, w.current(ctx)
+	return liveDelivery(out, w.current(ctx))
 }
 
 func (w *liveWalk) countDependents(ctx context.Context, root liveNode, sign, depth int, relations []string, limit int, counts map[string]int, work *liveCountWork) (graphquery.Count, error) {

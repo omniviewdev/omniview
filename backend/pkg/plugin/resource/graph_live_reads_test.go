@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -471,6 +472,27 @@ func TestGraphLiveMetadataCountRechecksEarlierGrant(t *testing.T) {
 	require.True(t, revoked)
 	require.Error(t, err)
 	require.Empty(t, out.Counts)
+}
+
+func TestGraphLiveLinkedChargesEscapedIncarnations(t *testing.T) {
+	set := liveTestSources(t, false)
+	set.list(t, "owners", 50)
+	names := make([]resourcev2.Value, 50)
+	roots := make([]resourcev2.ResourceReference, 50)
+	for i := range names {
+		id := fmt.Sprintf("member-%05d", i)
+		roots[i] = *set.target(set.pools, id).Reference
+		names[i] = parityString(id)
+	}
+	set.listRows(t, "children", 100, func(open scriptedSourceOpen, _ string, id int) resourcev2.SourceObservation {
+		return ingestObservation(open, "child-"+strconv.Itoa(id), strings.Repeat("&", graphhistory.MaxNameBytes),
+			map[string]resourcev2.Value{"parent": parityList(names...)}, nil)
+	})
+	out, err := set.live.Linked(set.context(t, graphquery.OperationLinked), set.scope.Principal(), graphquery.LinkedRequest{
+		Target: set.connection, Roots: roots, Types: []string{"children"}, PerRoot: 100,
+	})
+	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
+	assert.Empty(t, out.Roots)
 }
 
 func TestGraphLiveOmitsAnUnrecordableIncarnation(t *testing.T) {

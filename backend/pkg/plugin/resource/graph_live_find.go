@@ -226,7 +226,7 @@ func (s *livePageSelection) answer(ctx context.Context, w *liveWalk) (graphquery
 		out.Matches = append(out.Matches, row)
 	}
 	out.Coverage.Unread = w.gaps()
-	return out, w.current(ctx)
+	return liveDelivery(out, w.current(ctx))
 }
 
 func (w *liveWalk) countTypes(ctx context.Context, types []string, scope []resourcev2.ScopeEntry) (graphquery.Matches, error) {
@@ -273,7 +273,7 @@ func (w *liveWalk) countTypes(ctx context.Context, types []string, scope []resou
 			return graphquery.Matches{}, err
 		}
 	}
-	return out, ctx.Err()
+	return liveDelivery(out, ctx.Err())
 }
 
 func (w *liveWalk) countType(ctx context.Context, descriptor *resourcev2.ResourceType, target resourcev2.ReadTarget, scope []resourcev2.ScopeEntry, row *graphquery.CountRow) error {

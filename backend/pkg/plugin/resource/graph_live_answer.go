@@ -103,7 +103,7 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 			keys = append(keys, graphquery.LiveKeys{Node: position, Keys: slices.Clone(held)})
 		}
 	}
-	return graphquery.LiveNeighbourhood{Nodes: nodes, Edges: edges, Truncation: causes.truncation(), Unread: w.gaps(), Keys: keys, Counts: counts, ProviderOnly: w.providerOnly, Computed: w.computed}, nil
+	return liveDelivery(graphquery.LiveNeighbourhood{Nodes: nodes, Edges: edges, Truncation: causes.truncation(), Unread: w.gaps(), Keys: keys, Counts: counts, ProviderOnly: w.providerOnly, Computed: w.computed}, nil)
 }
 
 func (w *liveWalk) gaps() []graphquery.Unread {

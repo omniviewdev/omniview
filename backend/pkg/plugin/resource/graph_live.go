@@ -474,6 +474,24 @@ func (w *liveWalk) releaseResult() {
 	}
 }
 
+// Reservation limits concurrent deliveries. Also enforce the limit on the actual encoded
+// result: the length of a token in memory is not a bound on its escaped size on the wire.
+// Linked charges one root at a time instead of encoding the entire batch at once.
+func liveDelivery[T any](answer T, err error) (T, error) {
+	var none T
+	if err != nil {
+		return none, err
+	}
+	n, err := sourceJSONSize(&answer)
+	if err != nil {
+		return none, err
+	}
+	if n > maxGraphResultBytes {
+		return none, resourcev2.NewError("RESOURCE_LIMIT", "Graph result delivery limit reached.")
+	}
+	return answer, nil
+}
+
 func (w *liveWalk) farType(typ string) bool {
 	return len(w.linkedTypes) == 0 || slices.Contains(w.linkedTypes, typ)
 }
