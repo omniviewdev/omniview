@@ -370,7 +370,7 @@ func TestEveryExportedReadOfTheHubNamesAPrincipal(t *testing.T) {
 		}
 		assert.True(t, named, "%s reads the history and names no principal", method.Name)
 	}
-	assert.Equal(t, 15, reads, "the twelve reads of the hub (the nine, path, explain and diff), and the three calls that take, read and let go of a watch")
+	assert.Equal(t, 16, reads, "the twelve reads of the hub (the nine, path, explain and diff), the three calls that take, read and let go of a watch, and the call that opens a handle")
 	for _, host := range []string{"Holds"} {
 		_, onHub := hub.MethodByName(host)
 		assert.False(t, onHub, "%s is the host's own question, and is not on the hub", host)

@@ -140,7 +140,7 @@ func TestEachConstructorSetsItsKindAndItsOwnFacts(t *testing.T) {
 	t.Run("plugin UI", func(t *testing.T) {
 		host := ForWindow(lookup, "", window)
 		scope := ForPluginUI("plugin-a", host.Principal())
-		require.Equal(t, Principal{kind: KindPluginUI, generation: "initial", window: host.principal.window, plugin: "plugin-a"}, facts(scope.Principal()))
+		require.Equal(t, Principal{kind: KindPluginUI, generation: "initial", window: host.principal.window, plugin: "plugin-a", held: host.Principal().Owner() + "/plugin-a"}, facts(scope.Principal()))
 		require.Same(t, host.principal.window, scope.principal.window)
 		require.NotEqual(t, host.Principal().Owner(), scope.Principal().Owner(), "a plugin's UI is not its window")
 		host.principal.window.cancel()
@@ -185,7 +185,8 @@ func TestOneSessionDoesNotMakeOnePrincipal(t *testing.T) {
 }
 
 // What a caller holds from one call to the next is held by its holder: the owner of its principal for every kind, except an agent, whose every call is a principal of its own and whose holder is
-// its session. An agent that names no session holds by its own owner and so shares with no other principal.
+// its session, and the UI of a plugin, whose every call is a principal of its own and whose holder is its window and its plugin. An agent that names no session holds by its own owner and so shares
+// with no other principal.
 func TestTheHolderOfACallerIsItsOwnerExceptForTheSessionOfAnAgent(t *testing.T) {
 	newWindow := func() *Scope {
 		return ForWindow(func(string) application.Window { return nil }, "", &realmWindow{id: 1})
@@ -205,6 +206,11 @@ func TestTheHolderOfACallerIsItsOwnerExceptForTheSessionOfAnAgent(t *testing.T) 
 		first, second := scope().Principal(), scope().Principal()
 		require.Equal(t, kind, first.Kind())
 		require.NotEqual(t, first.Owner(), second.Owner(), "two scopes of a kind are two principals")
+		if kind == KindPluginUI {
+			require.NotEqual(t, first.Owner(), first.Holder(), "a plugin's UI holds by its window and its plugin, and not by the owner of one call")
+			require.NotEqual(t, first.Holder(), second.Holder(), "the UIs of one plugin in two windows hold apart")
+			continue
+		}
 		if kind != KindAgent {
 			require.Equal(t, first.Owner(), first.Holder(), "%q holds by its owner", kind)
 			require.NotEqual(t, first.Holder(), second.Holder(), "%q: two principals of one kind hold apart", kind)
@@ -220,6 +226,31 @@ func TestTheHolderOfACallerIsItsOwnerExceptForTheSessionOfAnAgent(t *testing.T) 
 	require.Equal(t, nameless.Owner(), nameless.Holder(), "an agent that names no session holds by its own owner")
 	require.NotEqual(t, nameless.Holder(), other.Holder(), "so two of them never hold together")
 	require.Empty(t, Principal{}.Holder(), "a principal that holds no owner holds nothing")
+}
+
+// The calls of one plugin's UI in one window are principals of their own and hold together: the cursors, the places in the pool of calls and the watches that one call was given are the next call's. What is
+// held is the window's and the plugin's, so another plugin in the same window, the same plugin in another window, and the window itself hold none of it.
+func TestThePluginUIOfAWindowHoldsWithItsPluginAndNothingElse(t *testing.T) {
+	window := ForWindow(func(string) application.Window { return nil }, "", &realmWindow{id: 1})
+	other := ForWindow(func(string) application.Window { return nil }, "", &realmWindow{id: 2})
+
+	first, again := ForPluginUI("plugin-a", window.Principal()).Principal(), ForPluginUI("plugin-a", window.Principal()).Principal()
+	require.NotEqual(t, first.Owner(), again.Owner(), "every call of a plugin's UI is a principal of its own")
+	require.NotEqual(t, first, again)
+	require.Equal(t, first.Holder(), again.Holder(), "the calls of one plugin's UI in one window have one holder")
+	require.NotEmpty(t, first.Holder())
+
+	for name, apart := range map[string]Principal{
+		"another plugin in the same window": ForPluginUI("plugin-b", window.Principal()).Principal(),
+		"the same plugin in another window": ForPluginUI("plugin-a", other.Principal()).Principal(),
+		"the window":                        window.Principal(),
+		"the backend of the plugin":         ForPlugin("plugin-a").Principal(),
+		"an agent":                          ForAgent("plugin-a").Principal(),
+	} {
+		require.NotEqual(t, first.Holder(), apart.Holder(), name)
+	}
+	require.NotEqual(t, ForPluginUI("a", window.Principal()).Principal().Holder(), ForPluginUI("a/b", window.Principal()).Principal().Holder(), "a plugin that names another plugin's prefix is not that plugin")
+	require.NotEqual(t, ForPluginUI("a/b", window.Principal()).Principal().Holder(), ForPluginUI("b", window.Principal()).Principal().Holder())
 }
 
 func TestNewScopeRefusesWhatHasNoConstructor(t *testing.T) {

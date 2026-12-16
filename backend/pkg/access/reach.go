@@ -55,6 +55,9 @@ type Reach struct {
 	connections []Connection
 	readers     []reader
 	retryAt     time.Time
+	// anchor is the one resource of another plugin that the call named and the rules admitted as its root, with what the host observes of it. It is nil for a call that named none, and for
+	// one whose caller may not name one. It is never part of the populations that the call reads: see [Reach.Anchor].
+	anchor *anchored
 }
 
 // RetryAt is the first time to try a connection omitted for a timed-out observation again.
@@ -70,7 +73,7 @@ type reader struct {
 
 // Allow is the populations the history may be asked for: the union over every connection that reads, in the order of the
 // targets, without repeats. It is empty when none reads, and the history refuses an empty list, so a call that reads
-// nothing is answered from [Reach.Connections]. The list must not be changed.
+// nothing is answered from [Reach.Connections]. The population of an anchor is not in it: see [Reach.Anchor]. The list must not be changed.
 func (r Reach) Allow() []graphhistory.Population { return r.allow }
 
 // Connections lists every connection the call asked about, or expanded when it named none, in order, each with why it
@@ -82,12 +85,16 @@ func (r Reach) Connections() []Connection { return r.connections }
 // connection and the history never sees them. It answers [Reads] with the name, and otherwise says why it cannot name a
 // resource outside what the connection reads: the reason of a connection that does not read, [NotPermitted] for one the call
 // did not ask about, [NotObserved] for a type of the connection's plan that it does not observe now, [NeverRecorded] for any
-// other type it does not observe, and [Unlisted] for a scope it did not list.
+// other type it does not observe, and [Unlisted] for a scope it did not list. In the connection of an anchor it names the anchor and no other resource,
+// and every other is [NotPermitted].
 func (r Reach) Ref(
 	plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference,
 ) (graphhistory.Ref, Reason) {
 	var none graphhistory.Ref
 	key := Key{Plugin: plugin, Connection: route.Connection}
+	if r.anchor != nil && r.anchor.key == key {
+		return r.refOfAnchor(plugin, route, reference)
+	}
 	asked := r.asked(key)
 	if asked == nil {
 		return none, NotPermitted
@@ -139,7 +146,7 @@ func (c *Connection) plans(typ string) bool {
 // Locate names a recorded resource in the host's terms through the first connection, in the order of the targets, that
 // observes its population, and reports false for a resource it cannot name: one of another environment, of a type or a
 // scope that no connection that reads observes, or whose scope key is not one the history writes. It names nothing a
-// connection that reads nothing could name.
+// connection that reads nothing could name, and of the connection of an anchor only the anchor and the population that holds it.
 func (r Reach) Locate(ref graphhistory.Ref) (Location, bool) {
 	var none Location
 	for i := range r.readers {
@@ -153,6 +160,9 @@ func (r Reach) Locate(ref graphhistory.Ref) (Location, bool) {
 			return none, false
 		}
 		return reader.locate(observed.Authority, ref, entries), true
+	}
+	if r.anchor != nil {
+		return r.anchor.locate(ref)
 	}
 	return none, false
 }

@@ -106,6 +106,10 @@ type Resource struct {
 	// AddressKey is the key of the address of the resource, the value a live record of the same resource carries. A window draws the visual the host assigns to
 	// this very resource from it and compares resources by it; it never builds one.
 	AddressKey string `json:"addressKey"`
+	// Handle is the resource sealed for the caller that was told it, which the caller gives back to name the resource again (see [Handle]). A plugin and the UI of a plugin are told one for every resource
+	// of an answer and, for a resource of another plugin than their own, nothing else of it: no route, no reference and no address key. A window, an agent and an automation are told none. It is empty, and
+	// absent from the encoding, for them.
+	Handle Handle `json:"handle,omitempty"`
 }
 
 // Population is the resources of one type in one scope of one connection of the caller.

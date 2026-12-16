@@ -60,9 +60,12 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 	if err := validateExplain(&request); err != nil {
 		return Explanation{}, err
 	}
-	c, ends, err := h.openEnds(ctx, OperationExplain, principal, &request.From, &request.To, opts)
+	c, ends, err := h.openEnds(ctx, OperationExplain, principal, &request.From, &request.To, anchoring(OperationExplain, principal, &request.From, opts))
 	if err != nil {
 		return Explanation{}, err
+	}
+	if c.anchored != nil && cmp.Or(request.Hops, DefaultExplainHops) > anchoredHops {
+		return Explanation{}, Invalid("A chain from the resource of a page that is another plugin's crosses one relationship: it is explained against what it is linked to directly.")
 	}
 	reason, pending, err := c.unreadEnds(ctx, &request, ends)
 	if err != nil {
@@ -73,7 +76,7 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 	}
 	query := graphhistory.PathQuery{
 		From: ends[0].ref, To: ends[1].ref, Direction: graphhistory.PathAny, At: graphhistory.Instant(request.At), MaxHops: cmp.Or(request.Hops, DefaultExplainHops),
-		Relationships: nil, Links: false, Weak: false, Allow: c.reach.Allow(),
+		Relationships: nil, Links: false, Weak: false, Allow: c.allow(),
 	}
 	out, err := h.reader.Path(ctx, query)
 	if errors.Is(err, graphhistory.ErrNotFound) {
@@ -88,6 +91,9 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 		return Explanation{}, err
 	}
 	explained := Explanation{Page: path.Page, Related: path.Found, Reason: "", Nodes: path.Nodes, Edges: path.Edges}
+	if c.anchored != nil {
+		explained.Truncation = withoutDepth(explained.Truncation)
+	}
 	if !path.Found {
 		explained.Reason = ExplainUnrelated
 		if out.Coverage.Partial || out.Coverage.BeforeHistoryStart {

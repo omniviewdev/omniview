@@ -27,6 +27,10 @@ import (
 // and every one after it, is listed as [Capped] and read no further. A connection named twice is read twice and counts
 // twice, and what it holds is in the union once.
 //
+// A target that names an object, with its type, in a connection of another plugin than its caller's is the anchor of the call when the caller's kind may name one ([Anchors]) and its window may read the
+// connection: the call reads the connections of its caller's own plugin as it would without it, every one of them when it names no other target, and the anchor besides, which [Reach.Anchor] returns
+// apart from the populations that [Reach.Allow] lists. A call names at most one: a second target that names an object of another plugin's connection is refused as every connection of another plugin is.
+//
 // It fails with [ErrDenied] for a kind of caller that has no rule, and with the error of ctx when ctx ends while the host
 // is asked. A connection whose own observation times out is [NotObserved] until it can be tried again.
 func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets []invocation.Target) (Reach, error) {
@@ -35,15 +39,22 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 	if err != nil {
 		return none, err
 	}
+	anchor, targets := permit.anchorIn(targets)
+	var reach Reach
 	if len(targets) == 0 {
-		return p.expanded(ctx, permit, nil)
+		reach, err = p.expanded(ctx, permit, nil)
+	} else {
+		w := newWalk(p, len(targets))
+		for _, target := range targets {
+			key := Key{Plugin: target.Provider, Connection: target.Connection}
+			w.list(key, permit.permits(key))
+		}
+		reach, err = w.reach(ctx, targets)
 	}
-	w := newWalk(p, len(targets))
-	for _, target := range targets {
-		key := Key{Plugin: target.Provider, Connection: target.Connection}
-		w.list(key, permit.permits(key))
+	if err != nil || anchor == nil {
+		return reach, err
 	}
-	return w.reach(ctx, targets)
+	return p.withAnchor(ctx, reach, *anchor)
 }
 
 // ExpandedWatch computes the reach of an admitted watch of every connection, repeating the boundary's admission
@@ -163,7 +174,7 @@ func (w *walk) reach(ctx context.Context, targets []invocation.Target) (Reach, e
 	if len(targets) == 0 {
 		w.dropSilentHost()
 	}
-	return Reach{allow: w.allow, connections: w.connections, readers: w.readers, retryAt: w.retryAt}, nil
+	return Reach{allow: w.allow, connections: w.connections, readers: w.readers, retryAt: w.retryAt, anchor: nil}, nil
 }
 
 // dropSilentHost leaves the host's own source out of a call that names no target when it reads nothing of it: the call asked for no source by name, so a host that has nothing

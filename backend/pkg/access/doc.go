@@ -14,7 +14,8 @@
 //
 //	host                 every connection the host has open
 //	window               the same: a person at a window of the host reads any recorded connection
-//	plugin-ui, plugin    the connections of the caller's own plugin
+//	plugin-ui            the connections of the caller's own plugin, and at most one anchor: the one resource of another plugin that its page is about, if the window it is in may read it ([Anchors])
+//	plugin               the connections of the caller's own plugin, and no anchor
 //	agent                the connections the policy for agents allows the agent's session ([AgentPolicy], [WithAgents]), and nothing while the host gave none or when the agent has no session: [ErrDenied]
 //	automation           the one connection the grant of the automation names ([invocation.GrantHandle]), and no other
 //	other                nothing: [Policy.Reach] answers [ErrDenied]
@@ -22,6 +23,15 @@
 // A connection that a named target points to and the rules refuse is listed as [NotPermitted], and the host is not asked
 // about it. A list of connections that the call did not name holds only connections the rules allow, so a caller never
 // learns of a connection it did not name and may not read.
+//
+// # The anchor
+//
+// A contribution of one plugin on the page of another is asked which of its own resources the page's resource is linked to. That resource, the subject of the page, belongs to the other plugin, so the UI of the contributing
+// plugin may not read its connection, and the rules give it no more of it than the subject itself: the anchor. A call names it as a target with an object and its type in a connection of another plugin ([invocation.Target.Object]),
+// and the policy admits it when the kind of the caller may name one and the window the caller is in may read the connection. It is the root that a read starts from and never a source of other resources: [Reach.Anchor] returns it
+// apart from [Reach.Allow], with the one population, in the scope of the resource, that the history must be asked about to find it, and [Reach.Ref] names that resource and no other of its connection, so that any other is
+// refused as a resource of a connection of another plugin is. The caller reads its own connections beside it, every one when it names no other target. A call names at most one anchor, and the host's own source is never one.
+// The rest of the population of the anchor is not the caller's, and whoever asks the history with it must drop everything of it but the root before it maps an answer, and what only it reached.
 //
 // # Agents
 //

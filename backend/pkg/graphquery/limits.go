@@ -62,6 +62,9 @@ const (
 const (
 	// DefaultExplainHops is how many relationships an explanation looks across when its request names no number of hops: whether the two are related directly.
 	DefaultExplainHops = 1
+	// anchoredHops is the most relationships an explanation crosses from the resource of another plugin that a plugin's UI names as its anchor: a chain that crossed more would cross the resources of the
+	// anchor's population, which the caller may not read, and the shortest of the chains that the history found could be one of them.
+	anchoredHops = 1
 )
 
 // The limits of the answer to a statement, which the seam states in words and does not bound in bytes. The hub holds an answer to them before it reads any of it.

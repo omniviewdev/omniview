@@ -794,7 +794,7 @@ func TestWatchDeltasAreNeverBuiltFromWhatTheCallerMayNotRead(t *testing.T) {
 	}
 	require.NotEmpty(t, deltas[0].Nodes)
 	assert.NotEmpty(t, deltas[0].Settled)
-	assert.Equal(t, jsonOf(t, deltas[1]), jsonOf(t, deltas[0]), "a delta built with and without a population outside the reach is the same, Settled included")
+	assert.Equal(t, withoutHandles(t, jsonOf(t, deltas[1])), withoutHandles(t, jsonOf(t, deltas[0])), "a delta built with and without a population outside the reach is the same, Settled included")
 }
 
 func TestWatchNothingOutsideTheReachIsTold(t *testing.T) {

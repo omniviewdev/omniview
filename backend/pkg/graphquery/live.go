@@ -245,6 +245,11 @@ func (c *call) liveOf(ctx context.Context, request NeighbourhoodRequest, maxNode
 		if err := c.checkLive(ctx, target, request, &out.Nodes[i], i == 0); err != nil {
 			return Neighbourhood{}, err
 		}
+		resource, err := c.shown(out.Nodes[i].Resource)
+		if err != nil {
+			return Neighbourhood{}, err
+		}
+		out.Nodes[i].Resource = resource
 	}
 	if !validLiveKeys(&out) {
 		return Neighbourhood{}, broken()
@@ -314,7 +319,8 @@ func mustKey(reference *resourcev2.ResourceReference) string {
 // types.
 func (c *call) unreadOf(request NeighbourhoodRequest) []Unread {
 	connections := c.reach.Connections()
-	if c.hub.holders == nil || request.Target.Reference == nil || len(connections) == 0 || connections[0].Reason != access.Reads || len(connections[0].Unobserved) == 0 {
+	// An anchor is the one resource of its connection that the caller reads: what the connection does not read of its types is not told.
+	if c.anchored != nil || c.hub.holders == nil || request.Target.Reference == nil || len(connections) == 0 || connections[0].Reason != access.Reads || len(connections[0].Unobserved) == 0 {
 		return nil
 	}
 	primary := &connections[0]

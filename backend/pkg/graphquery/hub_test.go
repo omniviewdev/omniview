@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -85,22 +86,25 @@ func callsAs(ctx context.Context, f *fixture, p invocation.Principal) map[string
 }
 
 func TestEveryReadComputesTheReachBeforeItAsksTheHistory(t *testing.T) {
-	for name, call := range calls(newFixture(t, false)) {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t, false)
-			f.reachErr = resourcev2.NewError("UNAVAILABLE", "The connection is not connected.")
-			call = calls(f)[name]
+	builders := map[string]func(*testing.T, bool) *fixture{"a window": newFixture}
+	maps.Copy(builders, pluginFixtures())
+	for caller, build := range builders {
+		for name := range calls(build(t, false)) {
+			t.Run(caller+"/"+name, func(t *testing.T) {
+				f := build(t, false)
+				f.reachErr = resourcev2.NewError("UNAVAILABLE", "The connection is not connected.")
 
-			err := call()
+				err := calls(f)[name]()
 
-			if name == "info" {
-				require.NoError(t, err, "Info answers for a connection that reaches nothing")
-			} else {
-				assert.Equal(t, "UNAVAILABLE", codeOf(err))
-			}
-			assert.Zero(t, f.reader.readCount(), "the history is asked nothing of a caller that reaches nothing")
-			assert.Equal(t, 1, f.reaches)
-		})
+				if name == "info" {
+					require.NoError(t, err, "Info answers for a connection that reaches nothing")
+				} else {
+					assert.Equal(t, "UNAVAILABLE", codeOf(err))
+				}
+				assert.Zero(t, f.reader.readCount(), "the history is asked nothing of a caller that reaches nothing")
+				assert.Equal(t, 1, f.reaches)
+			})
+		}
 	}
 }
 
@@ -202,8 +206,36 @@ func TestAResourceOutsideTheAllowListIsAnsweredAsOneThatWasNeverRecorded(t *test
 	assert.Zero(t, f.reader.readCount(), "the history is not asked about a resource the caller may not read")
 }
 
+// newPluginFixture is newFixture for the backend of the plugin that serves the connection of the fixture, or for the UI of that plugin in a window: the hub reads for it through the same
+// populations and the same history, and every read is made as a call of that principal. What each of them is told of a resource carries a handle.
+func newPluginFixture(t *testing.T, withOutside bool, ui bool) *fixture {
+	t.Helper()
+	f := newFixture(t, withOutside)
+	scope := invocation.ForPlugin("kubernetes")
+	if ui {
+		scope = invocation.ForPluginUI("kubernetes", invocation.ForWindow(nil, "", nil).Principal())
+	}
+	f.principal = scope.Principal()
+	admitAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+	var err error
+	f.ctx, err = invocation.NewBoundary(admitAll).Admit(scope.Context(context.Background()), OperationActionRuns, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+	require.NoError(t, err)
+	f.hub, _ = New(Config{Reader: f.reader, Policy: access.New(f), Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
+	return f
+}
+
+// pluginFixtures builds the fixtures of the callers that are told handles: the backend of the plugin that serves the connection of the fixture, and the UI of that plugin in a window.
+func pluginFixtures() map[string]func(*testing.T, bool) *fixture {
+	return map[string]func(*testing.T, bool) *fixture{
+		"the backend of the plugin": func(t *testing.T, withOutside bool) *fixture { return newPluginFixture(t, withOutside, false) },
+		"the UI of the plugin":      func(t *testing.T, withOutside bool) *fixture { return newPluginFixture(t, withOutside, true) },
+	}
+}
+
 func TestAnswersWithAndWithoutAPopulationOutsideTheAllowListAreIdentical(t *testing.T) {
-	for name, build := range map[string]func(*testing.T, bool) *fixture{"a window": newFixture, "an agent whose session reads the connection": newAgentFixture} {
+	builders := map[string]func(*testing.T, bool) *fixture{"a window": newFixture, "an agent whose session reads the connection": newAgentFixture}
+	maps.Copy(builders, pluginFixtures())
+	for name, build := range builders {
 		t.Run(name, func(t *testing.T) {
 			left, right := build(t, false), build(t, true)
 			// Compare the same process-local names for the runs the caller is allowed to read.
@@ -218,8 +250,8 @@ func TestAnswersWithAndWithoutAPopulationOutsideTheAllowListAreIdentical(t *test
 	}
 }
 
-// withoutSettled drops the instants an answer says of itself: the one it is complete up to belongs to one answer, for what the caller may read, and the time a
-// statement is as of is the clock of the history, which moved when the population the caller may not read was recorded.
+// withoutSettled drops what an answer says of itself: the instant it is complete up to belongs to one answer, for what the caller may read, and the time a
+// statement is as of is the clock of the history, which moved when the population the caller may not read was recorded; and the handles of a plugin are sealed afresh for each answer.
 func withoutSettled(t *testing.T, answer string) string {
 	t.Helper()
 	var value any
@@ -230,6 +262,7 @@ func withoutSettled(t *testing.T, answer string) string {
 		case map[string]any:
 			delete(typed, "settled")
 			delete(typed, "as_of")
+			delete(typed, "handle")
 			for _, child := range typed {
 				strip(child)
 			}
@@ -249,31 +282,45 @@ func withoutSettled(t *testing.T, answer string) string {
 // fixture are looked for in everything a window is sent, on every page of the reads that page, in references, in values, in cursors and in the words of every refusal.
 // The cursor of the history names the environment, so the test has something to find if a cursor were passed on.
 func TestNoEnvironmentHandleReachesAWindow(t *testing.T) {
-	for _, outside := range []bool{false, true} {
-		t.Run(fmt.Sprintf("with a population the caller may not read: %t", outside), func(t *testing.T) {
-			f := pagedFixture(t, outside)
-			handles := []string{string(f.env), string(f.other)}
-			require.NotEqual(t, handles[0], handles[1])
-			require.Contains(t, pagedReads[0].seam(f), handles[0], "the cursor of the history names the environment: what the hub gives instead is held to it")
-
-			answers := f.answers()
-			for _, read := range pagedReads {
-				pages := pagesOf(t, f, read)
-				require.Greater(t, len(pages), 1, "%s: a page of one is followed by another", read.name)
-				for i, page := range pages {
-					answers[fmt.Sprintf("%s, page %d", read.name, i+1)] = page.body + page.next
-				}
-			}
-			for name, answer := range answers {
-				assert.NotContains(t, answer, `"env"`, name)
-				assert.NotContains(t, answer, `"environment"`, name)
-			}
-			for name, words := range errorsOf(f) {
-				answers["error: "+name] = words
-			}
-			requireNoHandle(t, answers, handles)
-		})
+	// The same check holds for what a plugin and the UI of a plugin are told, which carries handles of its own beside the references.
+	builders := map[string]func(*testing.T, bool) *fixture{"a window": pagedFixture}
+	for caller, build := range pluginFixtures() {
+		builders[caller] = func(t *testing.T, outside bool) *fixture {
+			t.Helper()
+			f := build(t, outside)
+			f.recordSecondRun()
+			return f
+		}
 	}
+	for caller, build := range builders {
+		for _, outside := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, with a population the caller may not read: %t", caller, outside), func(t *testing.T) { noEnvironmentHandleReaches(t, build(t, outside)) })
+		}
+	}
+}
+
+func noEnvironmentHandleReaches(t *testing.T, f *fixture) {
+	t.Helper()
+	handles := []string{string(f.env), string(f.other)}
+	require.NotEqual(t, handles[0], handles[1])
+	require.Contains(t, pagedReads[0].seam(f), handles[0], "the cursor of the history names the environment: what the hub gives instead is held to it")
+
+	answers := f.answers()
+	for _, read := range pagedReads {
+		pages := pagesOf(t, f, read)
+		require.Greater(t, len(pages), 1, "%s: a page of one is followed by another", read.name)
+		for i, page := range pages {
+			answers[fmt.Sprintf("%s, page %d", read.name, i+1)] = page.body + page.next
+		}
+	}
+	for name, answer := range answers {
+		assert.NotContains(t, answer, `"env"`, name)
+		assert.NotContains(t, answer, `"environment"`, name)
+	}
+	for name, words := range errorsOf(f) {
+		answers["error: "+name] = words
+	}
+	requireNoHandle(t, answers, handles)
 }
 
 // requireNoHandle looks for each handle in each of the things a window was shown.
