@@ -28,8 +28,8 @@ const (
 
 // ExplainRequest asks whether two resources are related, and how.
 type ExplainRequest struct {
-	// From and To name the two resources, each by a target that names a plugin, a connection and the resource. The two are read through one connection: they name the same plugin and
-	// the same connection. Neither is the one that the relationship reads from: a chain is crossed either way.
+	// From and To name two resources of one connection. A plugin UI may also explain its page anchor against a resource of its own plugin.
+	// A chain is crossed either way.
 	From Target `json:"from"`
 	To   Target `json:"to"`
 	// At is the instant to read, and now when empty.
@@ -55,14 +55,20 @@ type Explanation struct {
 // were asked for, in either direction, with the origin, the relationship, the sense and the interval of each relationship. When they are not related it says why: that one of the two is
 // out of the caller's reach or was never recorded, which is one answer; that the history cannot say, because a population the answer rests on was not observed then; or that both were
 // observed and are not related within the hops. A resource the caller may not read changes nothing in the answer: it is never a link of a chain, and it is told as a resource that was
-// never recorded. Both resources are read through one connection.
+// never recorded. Only a plugin UI explaining its page anchor against its own plugin can name a second connection.
 func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, request ExplainRequest, opts ...Option) (Explanation, error) {
-	if err := validateExplain(&request); err != nil {
+	if err := validateExplain(principal, &request); err != nil {
 		return Explanation{}, err
 	}
-	c, ends, err := h.openEnds(ctx, OperationExplain, principal, &request.From, &request.To, opts)
+	if access.Anchors(principal.Kind()) && request.To.PluginID != principal.Plugin() && !h.approved(principal, &request.To) {
+		return Explanation{}, historyForbidden()
+	}
+	c, ends, err := h.openEnds(ctx, OperationExplain, principal, &request.From, &request.To, anchoring(OperationExplain, principal, &request.From, opts))
 	if err != nil {
 		return Explanation{}, err
+	}
+	if c.anchored != nil && cmp.Or(request.Hops, DefaultExplainHops) > anchoredHops {
+		return Explanation{}, Invalid("A chain from the resource of a page that is another plugin's crosses one relationship: it is explained against what it is linked to directly.")
 	}
 	reason, pending, err := c.unreadEnds(ctx, &request, ends)
 	if err != nil {
@@ -73,15 +79,36 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 	}
 	query := graphhistory.PathQuery{
 		From: ends[0].ref, To: ends[1].ref, Direction: graphhistory.PathAny, At: graphhistory.Instant(request.At), MaxHops: cmp.Or(request.Hops, DefaultExplainHops),
-		Relationships: nil, Links: false, Weak: false, Allow: c.reach.Allow(),
+		Relationships: nil, Links: false, Weak: false, Allow: c.allow(),
 	}
 	out, err := h.reader.Path(ctx, query)
 	if errors.Is(err, graphhistory.ErrNotFound) {
 		// The history says it of a resource the list leaves out as it says it of one it never recorded, and so does the answer.
 		return c.unexplained(ExplainOutOfReach, nil)
 	}
-	if err != nil {
-		return Explanation{}, c.words(ctx, err)
+	if err = c.walkError(ctx, err, out.Truncation, out.Coverage); err != nil {
+		return Explanation{}, err
+	}
+	if c.anchored != nil {
+		var visible []graphhistory.Population
+		if end := query.To; end != c.anchored.Root {
+			visible = []graphhistory.Population{{Environment: end.Environment, Type: end.Type, Scope: end.Scope}}
+		}
+		c.restrictCoverage(&out.Coverage, visible, request.At)
+		out.Truncation = graphhistory.Cut()
+	}
+	if out.Found && len(out.Nodes) > 0 {
+		if staleIncarnation(request.From.Reference, out.Nodes[0].Incarnation) || staleIncarnation(request.To.Reference, out.Nodes[len(out.Nodes)-1].Incarnation) {
+			return Explanation{}, notFound()
+		}
+	} else if !out.Found {
+		// An unsuccessful search returns neither endpoint. Check named incarnations at that same
+		// snapshot: a replacement may have lost the relationship altogether.
+		for i, target := range [...]*Target{&request.From, &request.To} {
+			if err = h.checkRoot(ctx, ends[i].ref, target.Reference, query.Allow, query.At, out.Settled); err != nil {
+				return Explanation{}, c.words(ctx, err)
+			}
+		}
 	}
 	path, err := c.pathOf(ctx, &query, out)
 	if err != nil {
@@ -98,8 +125,15 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 }
 
 // validateExplain checks what an explanation asks before the host is asked about it.
-func validateExplain(request *ExplainRequest) error {
-	if err := ValidateEnds(request.From, request.To); err != nil {
+func validateExplain(principal invocation.Principal, request *ExplainRequest) error {
+	if access.Anchors(principal.Kind()) && request.From.PluginID != principal.Plugin() && request.To.PluginID == principal.Plugin() {
+		if err := ValidateTarget(request.From, TargetResource); err != nil {
+			return err
+		}
+		if err := ValidateTarget(request.To, TargetResource); err != nil {
+			return err
+		}
+	} else if err := ValidateEnds(request.From, request.To); err != nil {
 		return err
 	}
 	if err := validateInstant(request.At); err != nil {

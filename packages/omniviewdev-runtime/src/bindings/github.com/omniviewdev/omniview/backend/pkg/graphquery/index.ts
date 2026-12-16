@@ -89,5 +89,6 @@ export {
 } from "./models.js";
 
 export type {
+    Handle,
     Instant
 } from "./models.js";

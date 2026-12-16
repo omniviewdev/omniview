@@ -677,7 +677,7 @@ func (j *joiner) addStubs() {
 		made++
 		rule := j.l.rules.byName[stub.rule]
 		j.hood.Nodes = append(j.hood.Nodes, Node{
-			Resource: Resource{PluginID: stub.plugin, Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil, Part: nil}, AddressKey: ""},
+			Resource: Resource{PluginID: stub.plugin, Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil, Part: nil}, AddressKey: "", Handle: ""},
 			Depth:    depth, State: NodeLive, Unresolved: false, Stub: &Stub{Plugin: stub.plugin, Type: stub.typ},
 		})
 		j.hood.Edges = append(j.hood.Edges, Edge{

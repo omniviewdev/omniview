@@ -357,7 +357,8 @@ func over() <-chan time.Time {
 }
 
 // The places of a kind are counted by the holder of its calls: a principal of every kind but an agent holds the places of its own, as it did when the places were counted by principal, so a second
-// principal of the kind has the whole limit again; the calls of one agent session are one holder, and a second call of the session finds the session's places taken.
+// principal of the kind has the whole limit again (the two of a plugin's UI that this table makes are in two windows); the calls of one agent session are one holder, and a second call of the session finds
+// the session's places taken.
 func TestEveryCallerKindRunsTheMostCallsOfItsLimitForOneHolder(t *testing.T) {
 	for _, kind := range kindsOf(t) {
 		t.Run(string(kind), func(t *testing.T) {
@@ -378,6 +379,30 @@ func TestEveryCallerKindRunsTheMostCallsOfItsLimitForOneHolder(t *testing.T) {
 				require.NoError(t, err, "every other kind holds its places by principal: a second principal has places of its own")
 			}
 		})
+	}
+}
+
+// The UI of a plugin holds its places with its window and its plugin: each of its calls is a principal of its own, and the calls of one plugin in one window run no more than the limit together, as the places of
+// an agent are its session's. Another plugin in the same window, and the same plugin in another window, have the whole limit.
+func TestThePlacesOfAPluginsUIAreHeldByItsWindowAndItsPluginAndByNoOther(t *testing.T) {
+	calls := NewCalls(hostsOwnWindows{})
+	window := invocation.ForWindow(nil, "", nil).Principal()
+	first, second := invocation.ForPluginUI("p1", window).Principal(), invocation.ForPluginUI("p1", window).Principal()
+	require.NotEqual(t, first, second, "two calls are two principals")
+	for range CallLimit(invocation.KindPluginUI) {
+		_, err := calls.Take(t.Context(), first, over())
+		require.NoError(t, err)
+	}
+
+	_, err := calls.Take(t.Context(), second, over())
+	require.ErrorIs(t, err, ErrBusy, "the next call of the plugin's UI in the window finds the places of the window and the plugin taken")
+	for name, other := range map[string]invocation.Principal{
+		"another plugin in the same window": invocation.ForPluginUI("p2", window).Principal(),
+		"the same plugin in another window": invocation.ForPluginUI("p1", invocation.ForWindow(nil, "", nil).Principal()).Principal(),
+		"the backend of the plugin":         invocation.ForPlugin("p1").Principal(),
+	} {
+		_, err = calls.Take(t.Context(), other, over())
+		require.NoError(t, err, name)
 	}
 }
 

@@ -19,7 +19,7 @@ func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request 
 	if err := h.admits(ctx, principal); err != nil {
 		return Info{}, err
 	}
-	target := Target{PluginID: request.PluginID, Route: request.Route, Reference: nil}
+	target := Target{PluginID: request.PluginID, Route: request.Route, Reference: nil, page: nil}
 	if err := ValidateTarget(target, TargetOptional); err != nil {
 		return Info{}, err
 	}

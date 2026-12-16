@@ -669,7 +669,7 @@ func (r *registry) peek(ctx context.Context, work *peekWork) peekDone {
 	var out graphhistory.ChangesResult
 	var err error
 	if admission := work.e.admission; admission != nil && query.Links {
-		c := r.hub.begin(OperationWatch, admission.Principal(), work.walk.Target, options{targets: nil, size: false, person: false, stubs: false, detail: DetailTrimmed})
+		c := r.hub.begin(OperationWatch, admission.Principal(), work.walk.Target, options{targets: nil, size: false, person: false, stubs: false, detail: DetailTrimmed, anchor: nil})
 		c.root, c.reach = work.root, work.reach
 		out, err = c.changePage(ctx, query, admission)
 	} else {

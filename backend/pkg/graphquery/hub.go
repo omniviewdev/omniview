@@ -3,6 +3,7 @@ package graphquery
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -41,6 +42,29 @@ type options struct {
 	person  bool
 	stubs   bool
 	detail  Detail
+	// anchor is the target a read names as the root of what it reads, when the read takes an anchor (see [anchoredAt]).
+	anchor *Target
+}
+
+// anchoredAt says that a read names its target as an anchor: the resource of another plugin that the UI of a plugin reads as the root of what it reads of its own plugin's connections (see
+// [access.Anchors]). It is the hub's own: only the reads that take an anchor (see [takesAnchor]) set it, so that no caller can ask for one that a read does not take. It takes effect for the kinds of caller
+// that may name an anchor and for a target of another plugin than the caller's own, and for no other.
+func anchoredAt(target *Target) Option {
+	return func(o *options) { o.anchor = target }
+}
+
+// takesAnchor says whether a read takes an anchor as its root. Every other read refuses a target in a connection of another plugin as it refuses every connection that the rules of its caller do not
+// read, so that what a plugin's UI reads of another plugin's connection is one resource, as the root of a neighbourhood or of an explanation, and nothing else. A read that is added to this list must
+// drop what its answer says of the rest of the population of the anchor (see [call.keepVisible]) before it names anything.
+func takesAnchor(operation string) bool {
+	// Decide whether OperationLinked takes an anchor when G4 PR 9 adds it.
+	switch operation {
+	case OperationNeighbourhood, OperationExplain:
+		return true
+	case OperationInfo, OperationHistory, OperationActionRuns, OperationFind, OperationPath, OperationDiff, OperationChanges, OperationCoverage, OperationStatement, OperationCatalog, OperationWatch:
+		return false
+	}
+	return false
 }
 
 // WithStubs says that the host asks for the links to what lies outside the reach of the call to be told as stubs (see [Stub]): the plugin and the type of the far end, and nothing else. Only the
@@ -68,7 +92,14 @@ func WithSize() Option {
 // of them, in the order they are named, and says in its coverage which of them it did not read and why. A target may narrow its connection to one resource type. The
 // Wails services of the host name none: a window asks about one connection at a time.
 func WithTargets(targets ...invocation.Target) Option {
-	return func(o *options) { o.targets = append(o.targets, targets...) }
+	return func(o *options) {
+		// Options name connections and types only. Never forward an object as an anchor.
+		for _, target := range targets {
+			o.targets = append(o.targets, invocation.Target{
+				Provider: target.Provider, Connection: target.Connection, ResourceType: target.ResourceType, Object: "", Action: "", Scope: nil,
+			})
+		}
+	}
 }
 
 // Gate says whether the history is open to a call, and what a person chose to clear.
@@ -126,6 +157,9 @@ type Config struct {
 // that principal may read before it asks the history anything, holds every answer to it, names every resource of an answer in the caller's terms, and never shows an
 // environment handle: the cursors it gives are its own, sealed for the caller and the request they continue. It imports no window and no plugin, so a headless caller
 // can use it as the host's windows do. Every read of it names a principal, and none reads the history without one ([Presence] is the host's own question).
+//
+// A plugin and the UI of a plugin are told a handle for every resource of an answer, which [Hub.OpenHandle] opens for the caller it was sealed for, and the references of the resources of their own plugin
+// only (see [Handle]). The UI of a plugin reads one resource of another plugin besides: the anchor of a neighbourhood or of an explanation, which its page is about (see [access.Anchors]).
 type Hub struct {
 	reader  Reader
 	policy  *access.Policy
@@ -141,6 +175,8 @@ type Hub struct {
 	holders Holders
 	links   LinkSource
 	keys    KeyPolicy
+	// handles seals the handles that the plugins and the UIs of plugins are told, and opens the ones they give back.
+	handles *handles
 }
 
 // New returns the hub over what the host gives it, and the host's inputs of its registry of watches (see [Upkeep]), which only the caller that builds the hub holds. The keys of its
@@ -148,7 +184,7 @@ type Hub struct {
 func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
-		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys,
+		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys, handles: newHandles(),
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
 	upkeep := &Upkeep{registry: h.watches}
@@ -173,6 +209,14 @@ type call struct {
 	// link is what a read that follows links keeps for the call, and is nil for every other read.
 	link  *linkCall
 	reach access.Reach
+	// anchor is the target the read names as the root of what it reads, when the read takes one and its caller may name one (see [anchoredAt]); and anchored is the anchor that the reach admitted, set
+	// when it is one. seam is the list of populations that the history is asked about when the call is anchored: the populations the caller reads, and the one that holds the anchor.
+	anchor   *Target
+	anchored *access.Anchor
+	seam     []graphhistory.Population
+	// handled says that handleBound is made: what the handles of the call are bound to.
+	handled     bool
+	handleBound binding
 	// root is the resource a call about one is about, in the history's terms, named through the connection of its request.
 	root    graphhistory.Ref
 	located map[graphhistory.Ref]Resource
@@ -247,8 +291,13 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 	if principal.Kind() == invocation.KindAgent {
 		grants = h.watches.grantGen.Load()
 	}
+	var anchor *Target
+	if chosen.anchor != nil && takesAnchor(operation) && access.Anchors(principal.Kind()) && h.approved(principal, chosen.anchor) {
+		anchor = chosen.anchor
+	}
 	return &call{
-		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, located: nil, bound: binding{}, grants: grants,
+		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, anchor: anchor, anchored: nil, seam: nil,
+		handled: false, handleBound: binding{}, located: nil, bound: binding{}, grants: grants,
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
 		horizons: nil, usage: nil, maxRows: 0, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}
@@ -273,7 +322,7 @@ func (h *Hub) Words(ctx context.Context, operation string, err error) error {
 	case errors.Is(err, graphhistory.ErrInvalid):
 		return resourcev2.NewError("INVALID_REQUEST", "The graph history request is not valid.")
 	case errors.Is(err, graphhistory.ErrNotFound):
-		return resourcev2.NewError("NOT_FOUND", "No history was found for this request.")
+		return notFound()
 	case errors.Is(err, graphhistory.ErrLimit):
 		return resourcev2.NewError("RESOURCE_LIMIT", "The graph history request is over a limit.")
 	}
@@ -370,14 +419,22 @@ func (h *Hub) openPageAt(
 // resource it was not allowed to read is never passed on.
 func (c *call) resolve(ctx context.Context) (access.Reach, graphhistory.Ref, access.Reason, error) {
 	root, why := graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, access.Reads
+	if c.anchor != nil && invocation.Recheck(ctx) != nil {
+		return access.Reach{}, root, why, notFound()
+	}
 	reach, err := c.readsOf(ctx)
 	if err != nil {
 		return reach, root, why, err
 	}
-	if reference := c.target.Reference; reference != nil {
+	if c.anchor != nil {
+		root, why = reach.Ref(c.anchor.PluginID, c.anchor.Route, *c.anchor.Reference)
+	} else if reference := c.target.Reference; reference != nil {
 		root, why = reach.Ref(c.target.PluginID, c.target.Route, *reference)
 	} else if len(reach.Allow()) == 0 {
 		why = firstReason(reach, c.target.Route.Connection != "" || len(c.extra) != 0)
+	}
+	if why == access.Unlisted && handlesFor(c.principal.Kind()) {
+		return reach, root, why, notFound()
 	}
 	return reach, root, why, nil
 }
@@ -399,7 +456,7 @@ func (c *call) reachable(ctx context.Context) error {
 		return c.refusal(ctx, access.NotPermitted)
 	}
 	// A live fallback needs the same admitted base as a recorded read when it widens for links.
-	c.reach = reach
+	c.useReach(reach)
 	info, err := c.hub.available(ctx, c.target)
 	if err != nil {
 		if c.recordsNothing(err) {
@@ -410,21 +467,63 @@ func (c *call) reachable(ctx context.Context) error {
 			if c.stalled(reach) {
 				return c.refusal(ctx, access.NotObserved)
 			}
-			return noRecordError{words: notRecorded(c.target.Route.Connection)}
+			return c.noRecording()
 		}
 		return c.words(ctx, err)
 	}
 	if why != access.Reads {
 		if c.holdsNothing(reach) {
-			return noRecordError{words: notRecorded(c.target.Route.Connection)}
+			return c.noRecording()
 		}
 		return c.refusal(ctx, why)
 	}
-	if err = graphhistory.ValidateAllow(reach.Allow()); err != nil {
+	if err = graphhistory.ValidateAllow(c.allow()); err != nil {
 		return c.words(ctx, err)
 	}
 	c.horizons, c.usage, c.root = info.Horizons, info.Environments, root
 	return nil
+}
+
+// A page anchor never names its connection in an error or opens a live fallback over that connection.
+func (c *call) noRecording() error {
+	if c.anchor != nil {
+		return resourcev2.NewError("UNAVAILABLE", "No history is recorded for this request.")
+	}
+	return noRecordError{words: notRecorded(c.target.Route.Connection)}
+}
+
+// useReach keeps the reach of the call. A call that has an anchor is asked of the history with the populations that its caller reads and the one that holds the anchor, besides: the reach lists the second
+// apart, and the first is the only one that the caller reads.
+func (c *call) useReach(reach access.Reach) {
+	c.reach, c.isLaid, c.anchored, c.seam = reach, false, nil, nil
+	if c.anchor == nil {
+		return
+	}
+	anchor, anchored := reach.Anchor()
+	if !anchored || anchor.Key.Plugin != c.anchor.PluginID || anchor.Key.Connection != c.anchor.Route.Connection {
+		return
+	}
+	if ref, why := reach.Ref(c.anchor.PluginID, c.anchor.Route, *c.anchor.Reference); why != access.Reads || ref != anchor.Root {
+		return
+	}
+	c.anchored = &anchor
+	own := reach.Allow()
+	c.seam = make([]graphhistory.Population, len(own), len(own)+len(anchor.Populations))
+	copy(c.seam, own)
+	for _, population := range anchor.Populations {
+		if !slices.Contains(own, population) {
+			c.seam = append(c.seam, population)
+		}
+	}
+}
+
+// allow is the populations the history is asked about for the call: what the caller reads and, for a call that has an anchor, the population that holds it. A read that follows the anchor asks the history
+// with it, and drops everything of it but the root from what it answers.
+func (c *call) allow() []graphhistory.Population {
+	if c.anchored != nil {
+		return c.seam
+	}
+	return c.reach.Allow()
 }
 
 // readsOf computes the reach of a call: what its caller may read of the connections it names, and of every one it may read when it names none. A window of the host that names none for a read of
@@ -449,7 +548,11 @@ func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
 func (c *call) targets() []invocation.Target {
 	named := make([]invocation.Target, 0, 1+len(c.extra))
 	if connection := c.target.Route.Connection; connection != "" {
-		named = append(named, invocation.Target{Provider: c.target.PluginID, Connection: connection, ResourceType: "", Object: "", Action: "", Scope: nil})
+		if c.anchor != nil {
+			named = append(named, access.AnchorTarget(c.anchor.PluginID, c.anchor.Route.Connection, c.anchor.Reference.Address))
+		} else {
+			named = append(named, invocation.Target{Provider: c.target.PluginID, Connection: connection, ResourceType: "", Object: "", Action: "", Scope: nil})
+		}
 	}
 	return append(named, c.extra...)
 }
@@ -492,6 +595,9 @@ func (c *call) refusal(ctx context.Context, why access.Reason) error {
 // within reports whether the caller may read a resource of an answer. An answer names a great many, in any order, and the list may hold a thousand populations: the list is laid
 // out once for the call, so that each resource is one lookup and not a search of the list.
 func (c *call) within(ref graphhistory.Ref) bool {
+	if c.anchored != nil && ref == c.anchored.Root {
+		return true
+	}
 	if !c.isLaid {
 		c.laid, c.isLaid = graphhistory.NewAllowSet(c.reach.Allow()), true
 	}
@@ -512,6 +618,15 @@ func (c *call) locate(ref graphhistory.Ref) (access.Location, error) {
 // shown. The incarnation is the one the history recorded of the resource in the answer, empty when it holds none. A read whose answer may name a resource more than once keeps
 // what it named for the rest of the call, and admits the resource once; every other read names each resource from the one place it stands in the answer, and keeps nothing.
 func (c *call) resourceOf(ctx context.Context, ref graphhistory.Ref, incarnation string) (Resource, error) {
+	named, err := c.namedOf(ctx, ref, incarnation)
+	if err != nil {
+		return Resource{}, err
+	}
+	return c.shown(named)
+}
+
+// namedOf is the resource of an answer as the host names it, with the reference that the caller that may read it is told: [call.shown] says what the caller is told of it.
+func (c *call) namedOf(ctx context.Context, ref graphhistory.Ref, incarnation string) (Resource, error) {
 	known, ok := c.located[ref]
 	if !ok {
 		var err error
@@ -544,14 +659,17 @@ func (c *call) nameOf(ctx context.Context, ref graphhistory.Ref) (Resource, erro
 		return Resource{}, err
 	}
 	if err = c.hub.admit(ctx, c.operation, location); err != nil {
+		if c.anchored != nil && ref == c.anchored.Root {
+			return Resource{}, notFound()
+		}
 		return Resource{}, err
 	}
 	return c.admittedResource(ref, location, c.namesTwice())
 }
 
-// admittedResource stores the address, never a particular incarnation. Early admission
-// during a walk or page fill and later projection share this call's cache, even when
-// no key links are enabled. Each row supplies its own incarnation in resourceOf.
+// admittedResource caches only the admitted address for this call's principal. Early admission
+// and projection share it within a read, never across reads, holders or caller kinds.
+// Each row supplies its own incarnation and gets its own handle in resourceOf.
 func (c *call) admittedResource(ref graphhistory.Ref, location access.Location, keep bool) (Resource, error) {
 	resource, err := namedResource(location)
 	if err != nil || !keep {
@@ -570,7 +688,7 @@ func namedResource(location access.Location) (Resource, error) {
 		return Resource{}, keyErr
 	}
 	reference := location.Reference
-	return Resource{PluginID: location.PluginID, Subject: resourcev2.Subject{Route: location.Route, Reference: &reference, Part: nil}, AddressKey: key}, nil
+	return Resource{PluginID: location.PluginID, Subject: resourcev2.Subject{Route: location.Route, Reference: &reference, Part: nil}, AddressKey: key, Handle: ""}, nil
 }
 
 // connectionEntry is the connection of the caller that observes the resources of one type of one environment, as the reach names it once for a call.

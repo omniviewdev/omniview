@@ -329,7 +329,7 @@ func (w *connectionNodeWorld) read(t *testing.T, scope *invocation.Scope) graphq
 }
 
 // withoutInstants is the answer as text, without the instants that it says of itself: the one it is complete up to belongs to one answer, and the instant the history starts at is the clock of
-// the history, which moved when the rules were sent in one of the two worlds and not in the other.
+// the history, which moved when the rules were sent in one of the two worlds and not in the other. It is without the handles of a plugin's resources too: each is sealed anew for the answer it is in.
 func withoutInstants(t *testing.T, hood graphquery.Neighbourhood) string {
 	t.Helper()
 	encoded, err := json.Marshal(hood)
@@ -343,6 +343,7 @@ func withoutInstants(t *testing.T, hood graphquery.Neighbourhood) string {
 			delete(typed, "settled")
 			delete(typed, "as_of")
 			delete(typed, "historyStart")
+			delete(typed, "handle")
 			for _, child := range typed {
 				strip(child)
 			}

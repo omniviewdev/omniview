@@ -57,6 +57,9 @@ type Principal struct {
 	plugin     string
 	session    string
 	grant      *GrantHandle
+	// held is the holder of a principal that is held by what it is of and not by its own owner: the UI of a plugin, which each call issues anew and which a window holds with its plugin.
+	// It is empty for every other kind.
+	held string
 }
 
 func (p Principal) Owner() string      { return p.owner }
@@ -69,15 +72,22 @@ func (p Principal) Plugin() string { return p.plugin }
 // Session is the session of an agent principal, and empty for every other kind.
 func (p Principal) Session() string { return p.session }
 
-// Holder is who keeps what a caller holds from one of its calls to the next, such as the places it takes in a pool of calls, the cursors it was given and the watches it took. It is the session for an agent, whose every call is a principal of its own, so
-// that what the calls hold is held by the session and not by the call; and it is the owner for every other kind, whose principal does not change from one call to the next. An agent that has no
-// session has no holder but its own owner, so it shares with no other principal. It is a fact of the principal: it grants and refuses nothing.
+// Holder is who keeps what a caller holds from one of its calls to the next, such as the places it takes in a pool of calls, the cursors it was given, the handles it was sealed and the watches it took. It is the session for an agent, whose every call is a principal of its own, so
+// that what the calls hold is held by the session and not by the call; it is the window and the plugin for the UI of a plugin, whose every call is a principal of its own as well, so that the calls of one plugin's UI in one
+// window share what they hold, and nothing is shared with another plugin in the same window or with the same plugin in another window; and it is the owner for every other kind, whose principal does not change from one call to
+// the next. An agent that has no session has no holder but its own owner, so it shares with no other principal. It is a fact of the principal: it grants and refuses nothing.
 func (p Principal) Holder() string {
-	if p.kind == KindAgent && p.session != "" {
+	switch {
+	case p.kind == KindAgent && p.session != "":
 		return p.session
+	case p.held != "":
+		return p.held
 	}
 	return p.owner
 }
+
+// pluginUIHolder is the holder of the UI of a plugin in a window: the owner of the window, which is a UUID of a fixed length and so cannot run into the plugin that follows it, and the plugin.
+func pluginUIHolder(window Principal, plugin string) string { return window.owner + "/" + plugin }
 
 type Scope struct{ principal Principal }
 
@@ -93,7 +103,7 @@ func NewScope(kind Kind) *Scope {
 
 // issue makes the scope of a new principal of a kind that its caller has checked, with none of the facts that a kind has.
 func issue(kind Kind) *Scope {
-	return &Scope{principal: Principal{owner: uuid.NewString(), kind: kind, generation: "initial", window: nil, plugin: "", session: "", grant: nil}}
+	return &Scope{principal: Principal{owner: uuid.NewString(), kind: kind, generation: "initial", window: nil, plugin: "", session: "", grant: nil, held: ""}}
 }
 
 // ForPluginUI issues the principal of a plugin's UI that is mounted in window, a principal of KindWindow that has a
@@ -106,6 +116,7 @@ func ForPluginUI(plugin string, window Principal) *Scope {
 	scope := NewScope(KindPluginUI)
 	scope.principal.plugin = plugin
 	scope.principal.window = window.window
+	scope.principal.held = pluginUIHolder(window, plugin)
 	return scope
 }
 

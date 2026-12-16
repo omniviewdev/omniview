@@ -63,6 +63,8 @@ type rule struct {
 	agents  AgentPolicy
 	// host says that the caller reads what the host records of itself (see [readsHost]).
 	host bool
+	// anchors says that the caller may name one anchor in a call (see [Anchors]).
+	anchors bool
 }
 
 // ruleOf returns the rule of a caller, and [ErrDenied] for a kind that reads nothing, which an agent does while there is no policy for agents and when it has no session to ask the policy about.
@@ -74,7 +76,7 @@ func ruleOf(caller invocation.Principal, agents AgentPolicy) (rule, error) {
 		return none, ErrDenied
 	}
 	_, plugin, connection := caller.Grant()
-	return rule{extent: reach, plugin: caller.Plugin(), grant: Key{Plugin: plugin, Connection: connection}, session: caller.Session(), agents: agents, host: readsHost(kind)}, nil
+	return rule{extent: reach, plugin: caller.Plugin(), grant: Key{Plugin: plugin, Connection: connection}, session: caller.Session(), agents: agents, host: readsHost(kind), anchors: Anchors(kind)}, nil
 }
 
 // permits says whether the rule lets its caller read a connection, or the host's own source when the key is [HostKey]. It is asked before the host is, so it says

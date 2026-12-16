@@ -34,7 +34,7 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	if err := validateNeighbourhood(request); err != nil {
 		return Neighbourhood{}, err
 	}
-	c, err := h.openFor(ctx, OperationNeighbourhood, principal, request.Target, opts)
+	c, err := h.openFor(ctx, OperationNeighbourhood, principal, request.Target, anchoring(OperationNeighbourhood, principal, &request.Target, opts))
 	var none noRecordError
 	if errors.As(err, &none) {
 		return h.liveNeighbourhood(ctx, c, request)
@@ -51,12 +51,12 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	root := c.root
 	out, err := h.reader.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
 		Root: root, At: graphhistory.Instant(request.At), Up: request.Up, Down: request.Down,
-		Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(), Beyond: c.link.stubsTold(), MaxNodes: request.MaxNodes, Allow: c.reach.Allow(),
+		Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(), Beyond: c.link.stubsTold(), MaxNodes: c.maxNodesAsked(request.MaxNodes), Allow: c.allow(),
 	})
-	if err != nil {
-		return Neighbourhood{}, c.words(ctx, err)
+	if err = c.walkError(ctx, err, out.Truncation, out.Coverage); err != nil {
+		return Neighbourhood{}, err
 	}
-	if err = checkBounds(len(out.Nodes), MaxNeighbourhoodNodes, out.Coverage, c.reach.Allow()); err != nil {
+	if err = checkBounds(len(out.Nodes), MaxNeighbourhoodNodes, out.Coverage, c.allow()); err != nil {
 		return Neighbourhood{}, err
 	}
 	if err = checkNodes(out.Nodes); err != nil {
@@ -69,6 +69,9 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 		if err = c.checkIncarnation(ctx, request.Target.Reference, out.Nodes[0].Incarnation); err != nil {
 			return Neighbourhood{}, err
 		}
+	}
+	if c.anchored != nil {
+		c.keepVisible(&out, &request)
 	}
 	answer, join, err := c.neighbourhoodOf(ctx, &request, out)
 	if err != nil {
@@ -207,8 +210,13 @@ func (j *joiner) retainedCoverage(coverage *graphhistory.Coverage, kept map[grap
 	for ref := range kept {
 		visible = append(visible, graphhistory.Population{Environment: ref.Environment, Type: ref.Type, Scope: ref.Scope})
 	}
-	coverage.HistoryStart = graphhistory.Instant(historyStartOf(j.c.horizons, visible))
-	coverage.BeforeHistoryStart = !j.atNow && graphhistory.Instant(j.request.At) < coverage.HistoryStart
+	j.c.restrictCoverage(coverage, visible, j.request.At)
+}
+
+// restrictCoverage reports gaps and the history horizon only for populations still in the answer.
+func (c *call) restrictCoverage(coverage *graphhistory.Coverage, visible []graphhistory.Population, at Instant) {
+	coverage.HistoryStart = graphhistory.Instant(historyStartOf(c.horizons, visible))
+	coverage.BeforeHistoryStart = at != "" && latest(graphhistory.Instant(at), coverage.HistoryStart) != graphhistory.Instant(at)
 	coverage.Unobserved = slices.DeleteFunc(coverage.Unobserved, func(pop graphhistory.Population) bool {
 		return !slices.ContainsFunc(visible, func(one graphhistory.Population) bool {
 			return one.Environment == pop.Environment && one.Type == pop.Type && (pop.Scope == "" || one.Scope == pop.Scope)
@@ -233,7 +241,7 @@ func (c *call) nodesOf(ctx context.Context, in []graphhistory.Node, join *joiner
 			resource.Reference = &reference
 		} else {
 			var err error
-			if resource, err = c.resourceOf(ctx, node.Ref, ""); err != nil {
+			if resource, err = c.namedOf(ctx, node.Ref, ""); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -246,7 +254,29 @@ func (c *call) nodesOf(ctx context.Context, in []graphhistory.Node, join *joiner
 			return nil, nil, err
 		}
 	}
+	if err := c.showNodes(nodes, in); err != nil {
+		return nil, nil, err
+	}
 	return nodes, position, nil
+}
+
+// showNodes gives the nodes of an answer what the caller is told of them. A caller that is told handles gets the resource of each sealed afresh with its handle, and a node that stands for a resource of another
+// plugin than the caller's own, which is the anchor of the call and no other, is a stub of that plugin and its type and carries no reference. Every other caller is told the nodes as they were named.
+func (c *call) showNodes(nodes []Node, in []graphhistory.Node) error {
+	if !handlesFor(c.principal.Kind()) {
+		return nil
+	}
+	for i := range nodes {
+		resource, err := c.shown(nodes[i].Resource)
+		if err != nil {
+			return err
+		}
+		nodes[i].Resource = resource
+		if resource.Reference == nil {
+			nodes[i].Stub = &Stub{Plugin: resource.PluginID, Type: in[i].Ref.Type}
+		}
+	}
+	return nil
 }
 
 // edgesOf points each link of an answer at its nodes. A link that keys made is an edge only for a call that follows links, and the joiner holds it to the rules.

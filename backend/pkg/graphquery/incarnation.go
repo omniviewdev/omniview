@@ -16,8 +16,8 @@ import (
 // records another at the address (at the instant the read is about), the object that was named is not the one that stands there, and what would be answered is the answer about another resource.
 // The read is answered as a resource that was never recorded is, and as one that the caller may not read: the same error in the same words, so that no answer tells the three apart.
 //
-// A reference that names no incarnation is read by its address, as a resource that records none is. Which reads are held to it: a history, a neighbourhood, the changes around a resource
-// and the root of a watch. A read that is about the runs of one exact incarnation says so in its request, and the history holds it there. A read of a connection that no history holds is
+// A reference that names no incarnation is read by its address, as a resource that records none is. Which reads are held to it: a history, a neighbourhood, both ends of an explanation,
+// the changes around a resource and the root of a watch. A read that is about the runs of one exact incarnation says so in its request, and the history holds it there. A read of a connection that no history holds is
 // walked live, and the walk holds the root to its incarnation itself.
 
 func namesIncarnation(reference *resourcev2.ResourceReference) bool {
@@ -54,7 +54,7 @@ func (h *Hub) rootChanges(ctx context.Context, query graphhistory.ChangesQuery, 
 	return page, nil
 }
 
-// checkRoot checks a named incarnation through the inclusive end of the changes, no later than the page's snapshot. History excludes its upper bound.
+// checkRoot checks a named incarnation through the inclusive end of a read, no later than its snapshot. History excludes its upper bound.
 // An unrecorded root or a resource that records no incarnation makes no claim about which object holds the address.
 func (h *Hub) checkRoot(ctx context.Context, root graphhistory.Ref, reference *resourcev2.ResourceReference, allow []graphhistory.Population, until, settled graphhistory.Instant) error {
 	if !namesIncarnation(reference) {

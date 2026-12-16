@@ -794,7 +794,7 @@ func TestWatchDeltasAreNeverBuiltFromWhatTheCallerMayNotRead(t *testing.T) {
 	}
 	require.NotEmpty(t, deltas[0].Nodes)
 	assert.NotEmpty(t, deltas[0].Settled)
-	assert.Equal(t, jsonOf(t, deltas[1]), jsonOf(t, deltas[0]), "a delta built with and without a population outside the reach is the same, Settled included")
+	assert.Equal(t, withoutHandles(t, jsonOf(t, deltas[1])), withoutHandles(t, jsonOf(t, deltas[0])), "a delta built with and without a population outside the reach is the same, Settled included")
 }
 
 func TestWatchNothingOutsideTheReachIsTold(t *testing.T) {
@@ -1157,8 +1157,14 @@ func TestGraphPrivateHistoryRequiresAnAuthenticatedHostWindow(t *testing.T) {
 			rig.hub.policy = access.New(rig.sources, options...)
 			rig.listPods("web-0")
 			rig.settle()
-			watched, err := rig.hub.Watch(ctx, p, WatchRequest{Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection}}}}, DetailFull)
-			require.NoError(t, err)
+			watched, watchErr := rig.hub.Watch(ctx, p, WatchRequest{Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection}}}}, DetailFull)
+			if p.Kind() == invocation.KindPluginUI {
+				require.Error(t, watchErr)
+				assert.Equal(t, "FORBIDDEN", codeOf(watchErr))
+				assert.Empty(t, watched.Token)
+			} else {
+				require.NoError(t, watchErr)
+			}
 			rig.ref.Advance(time.Second)
 			stamp := rig.ref.Clock()
 			digest := strings.Repeat("b", 64)
@@ -1176,16 +1182,20 @@ func TestGraphPrivateHistoryRequiresAnAuthenticatedHostWindow(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, runs.Runs, 1)
 			assert.Equal(t, !tc.full, runs.Trimmed)
-			delta, err := rig.hub.Next(ctx, p, watched.Token, watched.Cursor, 0, DetailFull)
-			require.NoError(t, err)
-			require.Len(t, delta.Runs, 1)
-			run, change := runs.Runs[0], delta.Runs[0]
-			assert.Equal(t, run.RunID, change.RunID)
-			assert.Equal(t, run.SessionLabel, change.SessionLabel)
-			assert.Equal(t, run.ParamsHash, change.ParamsHash)
+			run := runs.Runs[0]
 			assert.Equal(t, tc.full, run.RunID == "run-1")
 			assert.Equal(t, tc.full, run.SessionLabel != "")
 			assert.Equal(t, tc.full, run.ParamsHash != "")
+			if p.Kind() == invocation.KindPluginUI {
+				return
+			}
+			delta, err := rig.hub.Next(ctx, p, watched.Token, watched.Cursor, 0, DetailFull)
+			require.NoError(t, err)
+			require.Len(t, delta.Runs, 1)
+			change := delta.Runs[0]
+			assert.Equal(t, run.RunID, change.RunID)
+			assert.Equal(t, run.SessionLabel, change.SessionLabel)
+			assert.Equal(t, run.ParamsHash, change.ParamsHash)
 			if tc.full {
 				less, readErr := rig.hub.Next(plain, p, watched.Token, watched.Cursor, 0, DetailFull)
 				require.NoError(t, readErr)

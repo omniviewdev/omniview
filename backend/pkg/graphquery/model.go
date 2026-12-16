@@ -61,6 +61,8 @@ type Target struct {
 	Route    resourcev2.AccessRoute `json:"route"`
 	// Reference names one resource. A call about a connection, or about every connection the caller can reach, leaves it out.
 	Reference *resourcev2.ResourceReference `json:"reference,omitempty"`
+	// page is host-issued proof of the exact object, hub and holder. It never crosses the wire.
+	page *pageProof
 }
 
 // InfoRequest asks whether the history can be served. A request that names no plugin and no connection asks about the history as a whole, and one that names
@@ -106,6 +108,10 @@ type Resource struct {
 	// AddressKey is the key of the address of the resource, the value a live record of the same resource carries. A window draws the visual the host assigns to
 	// this very resource from it and compares resources by it; it never builds one.
 	AddressKey string `json:"addressKey"`
+	// Handle is the resource sealed for the caller that was told it, which the caller gives back to name the resource again (see [Handle]). A plugin and the UI of a plugin are told one for every resource
+	// of an answer and, for a resource of another plugin than their own, nothing else of it: no route, no reference and no address key. A window, an agent and an automation are told none. It is empty, and
+	// absent from the encoding, for them.
+	Handle Handle `json:"handle,omitempty"`
 }
 
 // Population is the resources of one type in one scope of one connection of the caller.
