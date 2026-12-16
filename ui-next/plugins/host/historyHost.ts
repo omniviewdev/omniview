@@ -18,6 +18,7 @@ import { useSyncExternalStore } from 'react';
 import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
 import { recordsConnection, type RecordedState, type RecordedStore } from '../../shell/settings/model/recordedConnections';
+import type { RelationshipsSource } from './relationships/port';
 
 // The plugin's side of the history handle (contract/v1.ts, `ContextV1.history`): what a plugin's pages ask of the window's resource history, made for ONE plugin and ONE of its connections. The history is the host's (`GraphQueryClient`,
 // `backend/pkg/graphhistory`); this only binds it. It is the one place a plugin's page reaches the history, and what keeps a plugin to its own: no request has a member that names a plugin or a connection, and every read is made for the plugin and the
@@ -39,6 +40,8 @@ export type HistorySource = {
   readonly changes: GraphHistoryFollower;
   /** The connection's plugin, asked for the authority that is current for the kind of a resource (`ResourceClient.ResolveTarget`). */
   readonly authority: AuthorityClient;
+  /** The connection's plugin, asked for the names of its kinds (`ResourceClient.Catalog`): the Relationships section says a kind as the plugin does. */
+  readonly catalog: RelationshipsSource['catalog'];
   /** The connections the window records: the store of the setting, read while something listens, and what it remembers of the notice that recording began. */
   readonly recorded: Pick<RecordedStore, 'getSnapshot' | 'subscribe' | 'markNoticed'>;
   /** Whether this build has a history at all. */
@@ -56,6 +59,11 @@ export type HistoryHosts = {
    * what `getSnapshot` answered, so that the answer is a function of it.
    */
   readonly handleOf: (state: RecordedState, plugin: string, connection: string | undefined) => HistoryHostV1 | undefined;
+  /**
+   * What the host's own Relationships section reads through. It is not a plugin's handle and does not wait for the setting: the hub answers a connection that records from its history and one that does not from the connection as it is now, so the section
+   * has something to say for both. They are the window's own sources, of which the section makes its port when its code has come: the entry of the window holds none of that.
+   */
+  readonly relationships: RelationshipsSource;
 };
 
 /** The refusal of a request that cannot be about a resource of the history, in the shape of the host's own refusals (`parseAppError` reads it). Nothing was asked of the history. */
@@ -213,6 +221,7 @@ export function historyHostsOf(source: HistorySource, open: (route: { readonly c
   return {
     subscribe: source.recorded.subscribe,
     getSnapshot: source.recorded.getSnapshot,
+    relationships: { reads: source.reads, changes: source.changes, authority: source.authority, catalog: source.catalog },
     handleOf: (state, plugin, connection) => {
       // graph-history: remove at publication (`source.offered()`): once every build has a history, only the setting decides.
       if (connection === undefined || connection === '' || !source.offered() || state.phase !== 'ready' || !recordsConnection(state, { plugin, connection })) {

@@ -115,6 +115,8 @@ import { createHostPalette, type HostPalette } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
 import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } from './historyHost';
+import { createRefreshes } from './relationships/refreshes';
+import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
 import { activeResourceTypeOf, createObservedKindHints, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
@@ -1383,6 +1385,8 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const host = { entry, route, tabs, tabId, connections: connections?.store };
   const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn);
   const history = useHistory(historyHosts, entry.id, readIn);
+  // The page's Refresh, told to the Relationships section (the host's own, below) so that it reads again with the object.
+  const [refreshes] = useState(createRefreshes);
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, pageId, connection, params, panelHost, history, connectionSettings, chosen, ask]);
   const evidence = page.usePage(context);
   const { scope, source, resourceReference, unsaved } = evidence;
@@ -1414,9 +1418,18 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   );
   const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params));
   const gone = requested && state.kind === 'not-found';
-  const displayed = gone
+  const shown = gone
     ? { ...source, state: { ...state, title: 'Resource no longer exists' } }
     : source;
+  const displayed = { ...shown, refresh: async () => {
+    refreshes.ask();
+    await source.refresh();
+  } };
+  // The host's own Relationships section, for the object the page displays: every detail page has it, whether or not its plugin contributes to the strip, where the window has a hub to read. It reads the connection the page is read in.
+  const graph = historyHosts?.relationships;
+  const relationships = graph === undefined || readIn === undefined || resourceReference === undefined
+    ? undefined
+    : <RelationshipsSlot source={graph} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} />;
   const list = definition.list;
   const listKind = list === undefined ? undefined : entry.contribution.pages[list.page]?.kind;
   const returnToList = gone && list !== undefined && (listKind === 'list' || listKind === 'filter-list')
@@ -1466,6 +1479,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       menuRevision={actionHeader?.revision}
       renderStrip={outlets.renderStrip}
       extendMenu={outlets.extendMenu}
+      relationships={relationships}
       layout={layout}
     />
   );

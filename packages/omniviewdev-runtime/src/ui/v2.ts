@@ -204,6 +204,7 @@ export type {
   GraphHistoryNodeState,
   GraphHistoryOlderDetails,
   GraphHistoryOlderDetailsState,
+  GraphHistoryOrigin,
   GraphHistoryPopulation,
   GraphHistoryPopulationCoverage,
   GraphHistoryReason,
@@ -211,11 +212,15 @@ export type {
   GraphHistoryRecording,
   GraphHistoryRemovalFailure,
   GraphHistoryResource,
+  GraphHistorySense,
   GraphHistoryTruncation,
   GraphHistoryTypeState,
   GraphHistoryUnit,
+  GraphHistoryUnread,
+  GraphHistoryUnreadReason,
   GraphHistoryVersion,
   GraphHistoryVersions,
+  GraphHistoryVia,
 } from '../resource/v2/graph-history';
 // graph-history: remove at publication
 export type { GraphHistoryBuildReason } from '../resource/v2/graph-history';

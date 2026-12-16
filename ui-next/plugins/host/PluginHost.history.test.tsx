@@ -104,6 +104,7 @@ function sourceOf(recorded: HistorySource['recorded']): HistorySource {
     reads: { info: () => answered(INFO), neighbourhood: never, changes: never, coverage: never, history: never, actionRuns: never, find: never },
     changes: createFollowerDouble().follower,
     authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
+    catalog: never,
     recorded,
     offered: () => true,
   };

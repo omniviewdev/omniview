@@ -482,7 +482,18 @@ export type GraphHistoryCoverage = {
   readonly beforeHistoryStart: boolean;
   /** Every connection the read asked for that was not read, each with why. Empty when every one was read. */
   readonly skipped: readonly GraphHistorySkipped[];
+  /**
+   * The types of the connection that can hold the relationships a neighbourhood asked for into its resource, and that the connection is not reading, each with why: what such a type holds of the resource is missing from the answer, and nothing else in
+   * it says so. Left out by every read but a neighbourhood, and by a neighbourhood that has none.
+   */
+  readonly unread?: readonly GraphHistoryUnread[];
 };
+
+/** Why a type that can hold a relationship is not read: `pending`, it is not read yet or not just now, and asking again may help; `refused`, the plugin refused to list it for the connection, and asking again does not. */
+export type GraphHistoryUnreadReason = 'pending' | 'refused';
+
+/** A type of a connection that can hold a relationship into the resource of a neighbourhood and is not read, and why. It names no scope: a type that is not read is not read in any. */
+export type GraphHistoryUnread = { readonly connection: string; readonly type: string; readonly reason: GraphHistoryUnreadReason };
 
 /**
  * Whether a resource still exists. A window never offers a live link to a resource that is gone. For a node that is `unresolved` there is no state that was returned, so the name is
@@ -514,7 +525,7 @@ export type GraphHistoryNode = {
   readonly unresolved: boolean;
 };
 
-/** A relationship between two nodes of a neighbourhood, as it was recorded. `source` and `target` index `nodes`. */
+/** A relationship between two nodes of a neighbourhood, as it was recorded or, for a connection that has no recorded history, as the connection shows it now. `source` and `target` index `nodes`. */
 export type GraphHistoryEdge = {
   readonly source: number;
   readonly target: number;
@@ -522,6 +533,12 @@ export type GraphHistoryEdge = {
   readonly label: string;
   readonly from: GraphHistoryInstant;
   readonly to: GraphHistoryInstant;
+  /** The sense the relationship was stored in. An edge of the `inverse` sense is returned with its ends swapped, so that every edge reads from `source` to `target`; one of the `symmetric` sense keeps the order it was stored in. The host always sets it: it is optional here because the type predates it. */
+  readonly sense?: GraphHistorySense;
+  /** Where the edge came from. `live`: the history holds nothing of the connection, a walk of it read the edge as it is now, and `from` and `to` are empty. The host always sets it: it is optional here because the type predates it. */
+  readonly origin?: GraphHistoryOrigin;
+  /** What joined the two ends of an edge that keys made. Set only for the `keys` origin. */
+  readonly via?: GraphHistoryVia;
 };
 
 /** The resources around one resource and the edges between them. The first node is the resource that was asked about. */
@@ -627,8 +644,8 @@ export type GraphHistoryChanges = {
 /** Which way a relationship reads between the two ends of an edge, as the history stored it. An edge of the `inverse` sense is returned with its ends swapped, so that it reads from `source` to `target`. */
 export type GraphHistorySense = 'forward' | 'inverse' | 'symmetric';
 
-/** Where an edge came from: `stored`, a resource declared it and the history recorded it, or `keys`, keys made it, and `via` says which rule joined which kind of key. */
-export type GraphHistoryOrigin = 'stored' | 'keys';
+/** Where an edge came from: `stored`, a resource declared it and the history recorded it; `keys`, keys made it, and `via` says which rule joined which kind of key; or `live`, a walk of a connection the history holds nothing of read it as it is now. */
+export type GraphHistoryOrigin = 'stored' | 'keys' | 'live';
 
 /** What joined the two ends of an edge that keys made. The value of the key is never told to a window: `value` is empty. */
 export type GraphHistoryVia = { readonly kind: string; readonly value: string; readonly rule: string; readonly strength: string };

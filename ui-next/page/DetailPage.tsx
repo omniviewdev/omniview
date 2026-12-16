@@ -66,6 +66,11 @@ export type DetailPageProps = {
   readonly menuRevision?: PageHeaderProps['menuRevision'];
   /** Host-only return action after a confirmed deletion is observed. */
   readonly notFoundAction?: FormAction | undefined;
+  /**
+   * Host-only: the host's own Relationships section, drawn in the Overview after the plugin's sections and before what contributors add. The page reads no data layer and knows no plugin, so it is given the section, in a boundary of its own, and draws it
+   * where the Overview says; a plugin that gives no extension generation has the section all the same. Absent: the page draws none.
+   */
+  readonly relationships?: ReactNode;
   /** Host progress follows the plugin's native operation and the detail's own read feedback. */
   readonly operationFallback?: PageOperation | undefined;
 };
@@ -168,6 +173,8 @@ function Section({ section }: { readonly section: DetailSection }) {
 
 type OverviewProps = {
   readonly content: Extract<DetailTabContent, { readonly kind: 'overview' }>;
+  /** The host's Relationships section: after the main column's sections, before `afterMainSections`. */
+  readonly relationships?: ReactNode;
   readonly afterMainSections?: ReactNode;
   /** The order and hiding of the sections the person arranged, inside their columns. */
   readonly arranged?: readonly ArrangedItem[] | undefined;
@@ -177,13 +184,14 @@ type OverviewProps = {
  * The Overview (design 13 OVW1): the sections with something to say, the main column's first at the top of the panel and the aside's beside it from 992 px of page width, under it below. Nothing stands between the strip
  * and the first section: a line that came with the data would move the sections below it, and the two columns would start at different heights. A page with no aside is the main column alone.
  */
-function Overview({ content, afterMainSections, arranged }: OverviewProps) {
+function Overview({ content, relationships, afterMainSections, arranged }: OverviewProps) {
   const { main, aside } = overviewColumns(content.sections, arranged);
   const column = (
     <Stack gap={12}>
       {main.map((section) => (
         <Section key={section.id} section={section} />
       ))}
+      {relationships}
       {afterMainSections}
     </Stack>
   );
@@ -212,7 +220,7 @@ function Overview({ content, afterMainSections, arranged }: OverviewProps) {
 }
 
 /** What the panel shows: the state's own words in the kit's state bodies, or the tab's content. */
-function Body({ body, afterMainSections, arranged, notFoundAction }: { readonly body: DetailBody; readonly afterMainSections?: ReactNode; readonly arranged?: readonly ArrangedItem[] | undefined; readonly notFoundAction?: FormAction | undefined }) {
+function Body({ body, relationships, afterMainSections, arranged, notFoundAction }: { readonly body: DetailBody; readonly relationships?: ReactNode; readonly afterMainSections?: ReactNode; readonly arranged?: readonly ArrangedItem[] | undefined; readonly notFoundAction?: FormAction | undefined }) {
   switch (body.kind) {
     case 'loading':
       return <LoadingRegion label={body.label} lines={SKELETON_LINES} />;
@@ -228,7 +236,7 @@ function Body({ body, afterMainSections, arranged, notFoundAction }: { readonly 
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
-      return body.content.kind === 'overview' ? <Overview content={body.content} afterMainSections={afterMainSections} arranged={arranged} /> : <>{body.content.content}</>;
+      return body.content.kind === 'overview' ? <Overview content={body.content} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /> : <>{body.content.content}</>;
   }
 
   return null;
@@ -243,7 +251,7 @@ function Body({ body, afterMainSections, arranged, notFoundAction }: { readonly 
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, notFoundAction, operationFallback, layout }: DetailPageProps) {
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, notFoundAction, relationships, operationFallback, layout }: DetailPageProps) {
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
@@ -319,10 +327,10 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
     <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       {renderStrip ? renderStrip({
         ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
-        panel: afterMainSections => <Body body={model.body} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
+        panel: afterMainSections => <Body body={model.body} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
       }) : (
         <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
-          <TabPanel id={id} selected={model.selected}><Body body={model.body} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
+          <TabPanel id={id} selected={model.selected}><Body body={model.body} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
         </ViewFrame>
       )}
       <span className={styles.live} role="status">
