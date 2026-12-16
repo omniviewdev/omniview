@@ -32,8 +32,9 @@ import { relationshipWord, SCENE_WORDS, STATEMENT, VERSION_WORDS } from '../word
 import { changeRowsOf, compareOf, gapsIn, sayReplaced, type ChangeRows, type CompareData, type CompareRead } from './compare';
 import { normalised } from './diagnostic';
 import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
-import { readCarriers, CARRIERS_STATEMENT, type Carrier } from './carriers';
-import { readJoins, JOINS_STATEMENT, type Join } from './joins';
+import { readCarriers, type Carrier } from './carriers';
+import { CARRIERS_STATEMENT, JOINS_STATEMENT } from './catalogStatements';
+import { readJoins, type Join } from './joins';
 import { cancellable, createLane, type Cancellable } from './lane';
 import { linkedConnectionsOf } from './linked';
 import { invalidatesHistoryAccess, mayBeClosed, problemOf, type Problem } from './problem';

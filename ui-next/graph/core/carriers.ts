@@ -1,5 +1,6 @@
 import type { GraphStatementResult } from '@omniviewdev/runtime/models';
 import type { Envelope } from '@omniviewdev/runtime/api';
+import { CARRIERS_STATEMENT } from './catalogStatements';
 import { answerOf, LIST_ROWS, moreRowsOf } from './statement';
 
 // Which kinds carry which label keys, as the history says it of what it holds: the kind, the key, and how many resources of the kind carry it. The example of a label in the Query view is made from it, because a statement that filters by a label
@@ -11,9 +12,6 @@ export type Carrier = { readonly kind: string; readonly key: string; readonly co
 
 /** What the history answered of which kinds carry which label keys, to a read of `asked` rows: the label keys, and whether the rows it was asked for are all that cut the list (`rowsCut`): more of them are there. */
 export type CarriersRead = { readonly carriers: readonly Carrier[]; readonly rowsCut: boolean };
-
-/** The statement that reads which kinds carry which label keys. */
-export const CARRIERS_STATEMENT = 'CALL graph.catalog({facet: \'labelKeys\'}) YIELD kind, label, count RETURN kind, label, count';
 
 /** The label keys the kinds carry, as an answer holds them, or `undefined` when it lacks a column of them (it is not an answer of this statement): a row that is not one is left out. */
 export function carriersOf(envelope: Envelope): readonly Carrier[] | undefined {

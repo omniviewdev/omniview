@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
 import { address, answerRows, catalogOf, CONNECTION, joinsAnswer, keyOf, match, matches, opened, PLUGIN, REQUEST, settle, type World } from '../testing';
-import { CARRIERS_STATEMENT } from './carriers';
-import { JOINS_STATEMENT } from './joins';
+import { CARRIERS_STATEMENT, JOINS_STATEMENT } from './catalogStatements';
 import { FIND_PAGE } from './model';
 import { LIST_ROWS } from './statement';
 import type { SchemaMap } from './schema';
