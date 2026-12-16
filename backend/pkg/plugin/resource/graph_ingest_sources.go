@@ -96,15 +96,21 @@ func (g *GraphIngest) Holders(plugin, connection, resourceType string, relations
 // whose source the plugin refused is refused, and any other is pending.
 func unobservedTypes(plan ingestPlan, observed []ingestReached, sources map[string]*ingestSource) []access.Unobserved {
 	var unobserved []access.Unobserved
-	for _, planned := range plan.types {
-		if slices.ContainsFunc(observed, func(reached ingestReached) bool { return reached.typ == planned.typ }) {
+	// The plan and the observed types are both sorted by type. Walk them together,
+	// without copying each planned type's reader or scanning the whole reach again.
+	for i := range plan.types {
+		typ := plan.types[i].typ
+		for len(observed) != 0 && observed[0].typ < typ {
+			observed = observed[1:]
+		}
+		if len(observed) != 0 && observed[0].typ == typ {
 			continue
 		}
 		reason := access.Pending
-		if source := sources[planned.typ]; source != nil && source.refused.Load() {
+		if source := sources[typ]; source != nil && source.refused.Load() {
 			reason = access.Refused
 		}
-		unobserved = append(unobserved, access.Unobserved{Type: planned.typ, Reason: reason})
+		unobserved = append(unobserved, access.Unobserved{Type: typ, Reason: reason})
 	}
 	return unobserved
 }
