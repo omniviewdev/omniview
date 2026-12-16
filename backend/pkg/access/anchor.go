@@ -102,7 +102,7 @@ func (a *anchored) locate(ref graphhistory.Ref) (Location, bool) {
 	if err != nil {
 		return none, false
 	}
-	return a.reader.locate(a.reader.types[0].Authority, ref, entries), true
+	return a.reader.locate(a.reader.types[0].Authority, ref, entries, nil), true
 }
 
 // sameObject says whether two targets name one object of one connection: the same plugin, connection, type, identifier, authority and scope.

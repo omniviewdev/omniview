@@ -232,6 +232,77 @@ func (c *Connection) plans(typ string) bool {
 // scope that no connection that reads observes, or whose scope key is not one the history writes. It names nothing a
 // connection that reads nothing could name, and of the connection of an anchor only the anchor and the population that holds it.
 func (r Reach) Locate(ref graphhistory.Ref) (Location, bool) {
+	return r.locate(ref, nil)
+}
+
+// Locator returns [Reach.Locate] for a sequence of lookups in one read.
+// Each lookup checks the observation and returns its own address. Use the
+// returned function from one goroutine; the reach itself stays immutable.
+func (r Reach) Locator() func(graphhistory.Ref) (Location, bool) {
+	var scopes scopeLookup
+	return func(ref graphhistory.Ref) (Location, bool) {
+		return r.locate(ref, &scopes)
+	}
+}
+
+type scopeLookup struct {
+	observed *Observed
+	next     int
+	decoded  map[string][]graphhistory.ScopeEntry
+	free     []resourcev2.ScopeEntry
+}
+
+// A whole-population check visits scopes in the order of the observation.
+// Test that scope first, not the whole prefix again. Disjoint readers, shared
+// populations and resources in any other order still use the full check.
+func (s *scopeLookup) covers(observed *Observed, key string) bool {
+	if s != nil && len(observed.Scopes) > 1 {
+		if s.observed != observed {
+			s.observed, s.next = observed, 0
+		}
+		if s.next < len(observed.Scopes) && observed.Scopes[s.next] == key {
+			s.next++
+			return true
+		}
+	}
+	return observed.covers(key)
+}
+
+func (s *scopeLookup) parse(key string) ([]graphhistory.ScopeEntry, error) {
+	if s == nil || key == "" {
+		return graphhistory.ParseScopeKey(key)
+	}
+	if entries, ok := s.decoded[key]; ok {
+		return entries, nil
+	}
+	entries, err := graphhistory.ParseScopeKey(key)
+	// An observation of every scope can return arbitrarily many distinct keys.
+	if err == nil && len(s.decoded) < graphhistory.MaxAllow {
+		if s.decoded == nil {
+			s.decoded = make(map[string][]graphhistory.ScopeEntry)
+		}
+		s.decoded[key] = entries
+	}
+	return entries, err
+}
+
+// Each address owns its entries, including when a caller appends to the
+// slice. Allocate small batches for a sequence of lookups, not one heap
+// object per scoped population and resource.
+func (s *scopeLookup) reserve(n int) []resourcev2.ScopeEntry {
+	if s == nil || n == 0 {
+		return make([]resourcev2.ScopeEntry, n)
+	}
+	const batch = 32
+	if len(s.free) < n {
+		s.free = make([]resourcev2.ScopeEntry, max(batch, n))
+	}
+	scope := s.free[:n:n]
+	s.free = s.free[n:]
+	return scope
+}
+
+func (r Reach) locate(ref graphhistory.Ref, scopes *scopeLookup) (Location, bool) {
 	var none Location
 	// The root stays the foreign resource of the page even when the caller also observes its population.
 	if r.anchor != nil && r.anchor.reads && ref == r.anchor.root {
@@ -240,14 +311,14 @@ func (r Reach) Locate(ref graphhistory.Ref) (Location, bool) {
 	for i := range r.readers {
 		reader := &r.readers[i]
 		observed := reader.observed(ref.Type)
-		if observed == nil || observed.Environment != ref.Environment || !observed.covers(ref.Scope) {
+		if observed == nil || observed.Environment != ref.Environment || !scopes.covers(observed, ref.Scope) {
 			continue
 		}
-		entries, err := graphhistory.ParseScopeKey(ref.Scope)
+		entries, err := scopes.parse(ref.Scope)
 		if err != nil {
 			return none, false
 		}
-		return reader.locate(observed.Authority, ref, entries), true
+		return reader.locate(observed.Authority, ref, entries, scopes), true
 	}
 	if r.anchor != nil {
 		return r.anchor.locate(ref)
@@ -269,8 +340,8 @@ func (r *reader) observed(typ string) *Observed {
 }
 
 // locate names a resource of the connection in the host's terms.
-func (r *reader) locate(authority string, ref graphhistory.Ref, entries []graphhistory.ScopeEntry) Location {
-	scope := make([]resourcev2.ScopeEntry, len(entries))
+func (r *reader) locate(authority string, ref graphhistory.Ref, entries []graphhistory.ScopeEntry, scopes *scopeLookup) Location {
+	scope := scopes.reserve(len(entries))
 	for i, entry := range entries {
 		scope[i] = resourcev2.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value}
 	}
