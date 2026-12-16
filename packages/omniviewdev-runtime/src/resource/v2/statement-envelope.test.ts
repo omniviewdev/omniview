@@ -105,6 +105,7 @@ describe('the envelope', () => {
     expect(cellOf({ int: '9007199254740993' })).toEqual({ tag: 'int', text: '9007199254740993' });
     expect(cellOf({ int: -7 })).toEqual({ tag: 'int', text: '-7' });
     expect(cellOf({ float: 2 ** 53 })).toEqual({ tag: 'float', text: '9007199254740992' });
+    expect(cellOf({ json: { bytes: 2 ** 53 } })).toEqual({ tag: 'json', text: '{"bytes":9007199254740992}' });
   });
 
   it('holds the cell of a label recorded by name only, whether it stands alone or in a list or a map', () => {
