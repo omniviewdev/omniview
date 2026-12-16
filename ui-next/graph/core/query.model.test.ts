@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paramsOf, requestOf } from '../route';
 import { answerRows, catalogOf, CONNECTION, info, joinsAnswer, keyOf, PLUGIN, refusal, REQUEST, settle, wireMeta, wireNode, world, type World } from '../testing';
-import { CARRIERS_STATEMENT } from './carriers';
-import { JOINS_STATEMENT } from './joins';
+import { CARRIERS_STATEMENT, JOINS_STATEMENT } from './catalogStatements';
 import { createCheck } from './language/check';
 import { REMEMBER_MS } from './model';
 import { LIST_ROWS, STATEMENT_PAGE, STATEMENT_SIZES } from './statement';
