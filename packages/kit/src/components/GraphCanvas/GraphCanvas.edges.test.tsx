@@ -91,6 +91,56 @@ describe('GraphCanvas connections', () => {
     expect(onSelectEdge).toHaveBeenCalledTimes(2);
   });
 
+  it('picks the drawn word away from its blocked midpoint, but not when zoom hides it', () => {
+    const props = ready();
+    // The vertical connection from the first rank to the last must move its word past the middle node.
+    const nodes = props.nodes.map((node, rank) => ({ ...node, label: node.id, rank }));
+    const edges = [{ ...props.edges[1]!, label: 'depends on' }];
+    const input = { ...props, nodes, edges, centreId: undefined, layout: 'flow' as const, direction: 'down' as const, onSelectEdge: vi.fn() };
+    const middle = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction: 'down', groups: [] }).edges[0]!.route.labelAt;
+    const { container, rerender } = render(<GraphCanvas {...input} viewport={{ x: 100, y: 50, k: 1 }} />);
+    const group = canvasOf(container);
+    const word = container.querySelector('svg text[data-ov-id="e2"]')!;
+    // The left end of the word is outside both the line and the middle node's hit area.
+    const x = Number(word.getAttribute('x')) - 30;
+    const y = Number(word.getAttribute('y'));
+    press(group, screenOfWorld(container, x, middle.y));
+    expect(props.onSelect).toHaveBeenCalledExactlyOnceWith(undefined);
+    press(group, screenOfWorld(container, x, y));
+    expect(input.onSelectEdge).toHaveBeenCalledExactlyOnceWith('e2');
+
+    rerender(<GraphCanvas {...input} selectedEdgeId="e2" viewport={{ x: 100, y: 50, k: 0.5 }} />);
+    expect(container.querySelector('svg text[data-ov-id="e2"]')).toBeNull();
+    press(group, screenOfWorld(container, x, y));
+    expect(input.onSelectEdge).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('picks a crowded word only while its connection is picked, hovered or touches the selected node', () => {
+    const props = ready();
+    const nodes = props.nodes.slice(0, 2);
+    const edges = [{ ...props.edges[0]!, label: 'uses configuration' }];
+    const input = { ...props, nodes, edges, layout: 'flow' as const, viewport: { x: 100, y: 50, k: 1 }, onSelectEdge: vi.fn() };
+    const middle = layoutGraph(buildModel(nodes, edges, 'app'), 'flow', 2).edges[0]!.route.labelAt;
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const group = canvasOf(container);
+    const word = screenOfWorld(container, middle.x, middle.y + 8);
+    fireEvent.keyDown(group, { key: 'c' });
+    expect(container.querySelector('svg text[data-ov-id="e1"]')).toBeNull();
+    press(group, word);
+    expect(input.onSelectEdge).not.toHaveBeenCalled();
+
+    rerender(<GraphCanvas {...input} selectedId="cfg" />);
+    press(group, word);
+    rerender(<GraphCanvas {...input} selectedEdgeId="e1" />);
+    press(group, word);
+    rerender(<GraphCanvas {...input} />);
+    fireEvent.pointerMove(group, { ...screenOfWorld(container, middle.x, middle.y), pointerType: 'mouse' });
+    fireEvent.pointerMove(group, { ...word, pointerType: 'mouse' });
+    expect(container.querySelector('svg text[data-ov-id="e1"]')?.textContent).toBe('uses configuration');
+    press(group, word);
+    expect(input.onSelectEdge.mock.calls).toEqual([['e1'], ['e1'], ['e1']]);
+  });
+
   it('passes the line by when the caller cannot take a selected connection', () => {
     const props = ready();
     const { container } = render(<GraphCanvas {...props} />);
@@ -121,6 +171,27 @@ describe('GraphCanvas connections', () => {
     rerender(<GraphCanvas {...ready()} selectedEdgeId={onSelectEdge.mock.calls[0]?.[0]} onSelectEdge={onSelectEdge} />);
     fireEvent.keyDown(group, { key: 'Escape' });
     expect(onSelectEdge).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('lets Enter pin an already selected node unless it can open, and Escape clear it', () => {
+    const input = { ...ready(), selectedId: 'cfg' };
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const group = canvasOf(container);
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(input.onSelect).toHaveBeenCalledExactlyOnceWith('cfg');
+
+    const onActivate = vi.fn();
+    rerender(<GraphCanvas {...input} nodes={input.nodes.map((node) => ({ ...node, live: false }))} onActivate={onActivate} />);
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(input.onSelect.mock.calls).toEqual([['cfg'], ['cfg']]);
+
+    rerender(<GraphCanvas {...input} onActivate={onActivate} />);
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith('cfg');
+    expect(input.onSelect).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(group, { key: 'Escape' });
+    expect(input.onSelect).toHaveBeenLastCalledWith(undefined);
   });
 
   it('does not take C when connections cannot be selected', () => {
