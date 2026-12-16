@@ -90,6 +90,54 @@ describe('the groups of the section', () => {
   });
 });
 
+describe('the words that say how a resource is related', () => {
+  // A relationship is held by one end, which says it in its own words, from itself to the other end: the owned resource holds `owns` ("owned by"), the origin holds the rest ("mounts"). The edge says which end held it by its sense, and the section reads from one end.
+  const detailOf = (group: Group | undefined): string | undefined => textOf(group?.rows[0]?.detail);
+
+  it('are said when the resource the section is about holds the relationship, whichever way it reads: the words and the name of the group say it from the same end', () => {
+    // alpha uses g and holds the relationship, which reads forward: "mounts", under "Uses".
+    const uses = relationshipsOf(neighbourhood([alpha, node('gadgets', 'g', 1)], [link(0, 1, 'uses', { label: 'mounts' })]), NAMES);
+    expect(detailOf(groupOf(uses.groups, 'Uses'))).toBe('Gadget · mounts');
+    // alpha is owned by `owner` and holds the relationship, which reads inverse (the edge comes back from the owner to alpha): "owned by", under "Owned by".
+    const owned = relationshipsOf(neighbourhood([alpha, node('widgets', 'owner', -1)], [link(1, 0, 'owns', { sense: 'inverse', label: 'owned by' })]), NAMES);
+    expect(detailOf(groupOf(owned.groups, 'Owned by'))).toBe('Widget · owned by');
+  });
+
+  it('are left out when the other end holds the relationship, since they would say it the other way round from the name of the group: "Owns" is not over "owned by"', () => {
+    // `child` is owned by alpha and holds the relationship, which reads inverse: its "owned by" is not for alpha's "Owns".
+    const owns = relationshipsOf(neighbourhood([alpha, node('gadgets', 'child', 1)], [link(0, 1, 'owns', { sense: 'inverse', label: 'owned by' })]), NAMES);
+    expect(detailOf(groupOf(owns.groups, 'Owns'))).toBe('Gadget');
+    // `user` uses alpha and holds the relationship, which reads forward: its "mounts" is not for alpha's "Used by".
+    const used = relationshipsOf(neighbourhood([alpha, node('gadgets', 'user', -1)], [link(1, 0, 'uses', { label: 'mounts' })]), NAMES);
+    expect(detailOf(groupOf(used.groups, 'Used by'))).toBe('Gadget');
+  });
+
+  it('are said for a relationship that reads both ways, which has no end that holds it', () => {
+    const read = relationshipsOf(neighbourhood([alpha, node('gadgets', 'twin', 1)], [link(0, 1, 'same_resource', { sense: 'symmetric', label: 'is the same thing as' })]), NAMES);
+
+    expect(detailOf(groupOf(read.groups, 'Same as'))).toBe('Gadget · is the same thing as');
+  });
+
+  it('are those of the edges that hold it from the right end, when a resource is related both ways', () => {
+    // g holds one `uses` of alpha ("mounts"), and alpha holds one of g ("reads variables from"): each is said under the group that reads from its holder.
+    const read = relationshipsOf(
+      neighbourhood([alpha, node('gadgets', 'g', 0)], [link(1, 0, 'uses', { label: 'mounts' }), link(0, 1, 'uses', { label: 'reads variables from' })]),
+      NAMES,
+    );
+
+    expect(detailOf(groupOf(read.groups, 'Used by'))).toBe('Gadget');
+    expect(detailOf(groupOf(read.groups, 'Uses'))).toBe('Gadget · reads variables from');
+  });
+
+  it('are the owner\'s own, when the owner recorded the relationship too: the owned resource\'s words for it are left out of the row, which stands once', () => {
+    // The owner recorded `owns` as well, forward, in words of its own ("owns"): both edges are one row of "Owns", and only the words of the end the group reads from are its.
+    const read = relationshipsOf(neighbourhood([alpha, node('gadgets', 'child', 1)], [link(0, 1, 'owns', { sense: 'inverse', label: 'owned by' }), link(0, 1, 'owns', { label: 'owns' })]), NAMES);
+
+    expect(read.groups.map((group) => [group.label, group.count])).toEqual([['Owns', 1]]);
+    expect(detailOf(groupOf(read.groups, 'Owns'))).toBe('Gadget · owns');
+  });
+});
+
 describe('the rows of a group', () => {
   it('stand in the order a person looks for one: by the name of the kind, then where it is, then its name, numbers as numbers', () => {
     const read = relationshipsOf(
@@ -239,6 +287,57 @@ describe('what stands of a resource', () => {
     expect(read(node('gadgets', 'g', 1, 'live', [['bay', 'east']]), coverage)?.states).toEqual(['last-known']);
     expect(read(node('gadgets', 'g', 1, 'live', [['bay', 'west']]), coverage)?.states).toEqual([]);
     expect(read(node('gadgets', 'g', 1, 'live', [['bay', 'east']], true), coverage)?.states).toEqual(['only-referenced']);
+  });
+});
+
+describe('the resource a row opens', () => {
+  const rowOf = (target: GraphHistoryNode, edge: Partial<GraphHistoryEdge> = {}) => relationshipsOf(neighbourhood([alpha, target], [link(0, 1, 'uses', edge)]), NAMES).groups[0]?.rows[0];
+
+  it('is the plugin that owns it, the connection it is in and its address', () => {
+    const row = rowOf(node('gadgets', 'g', 1, 'live', [['bay', 'east']]));
+
+    expect(row?.resource).toEqual({ plugin: 'acme', connection: 'north', address: { provider: 'acme', authority: 'north-authority', type: 'gadgets', scope: [{ dimension: 'bay', value: 'east' }], id: 'g' } });
+  });
+
+  it('is there for a resource that exists, and one that only a relationship names and something of that name exists now', () => {
+    expect(rowOf(node('gadgets', 'g', 1))?.resource).toBeDefined();
+    expect(rowOf(node('gadgets', 'g', 1, 'live', [], true))?.resource).toBeDefined();
+  });
+
+  it('is there for a resource that only a live read cited, whatever the hub marked it with: the walk did not check that nothing of that name exists', () => {
+    expect(rowOf(node('gadgets', 'g', 1, 'removed', [], true), { origin: 'live', from: '' })?.resource).toBeDefined();
+  });
+
+  it('is not there for one that is gone: one that was removed, one that nothing of its name stands for, and one whose name holds another object, which opening it would open', () => {
+    expect(rowOf(node('gadgets', 'g', 1, 'removed'))?.resource).toBeUndefined();
+    expect(rowOf(node('gadgets', 'g', 1, 'removed', [], true))?.resource).toBeUndefined();
+    expect(rowOf(node('gadgets', 'g', 1, 'historical'))?.resource).toBeUndefined();
+  });
+});
+
+describe('a resource that a link reaches and the caller may not read', () => {
+  // What the hub answers for it: the plugin and the type, and nothing else. A nil `Reference` is left out of the answer (the window's type for it says there is always one), so there is no address to name it, place it or order it by: it is no row. Rows for a stub are G5b's.
+  const stub = (depth: number): GraphHistoryNode => ({
+    resource: { pluginID: 'other', route: { connection: '' }, addressKey: '' } as unknown as GraphHistoryNode['resource'],
+    depth,
+    state: 'live',
+    unresolved: false,
+    stub: { plugin: 'other', type: 'gadgets' },
+  });
+
+  it('is no row, and the answer is read without it: the groups, their rows and the count are the resources that can be read', () => {
+    const read = relationshipsOf(
+      neighbourhood(
+        [alpha, node('gadgets', 'g', 1), stub(1), node('gadgets', 'h', 1)],
+        // The stub is reached by a `uses` of the group that the two resources that can be read stand in, and by a link that keys made, a relationship of a group that only it would make.
+        [link(0, 1, 'uses'), link(0, 2, 'uses'), link(0, 3, 'uses'), link(0, 2, 'same_resource', { sense: 'symmetric', origin: 'keys' })],
+      ),
+      NAMES,
+    );
+
+    // No row of it, and no group that only it makes.
+    expect(read.groups.map((group) => [group.label, rowsOf(group), group.count])).toEqual([['Uses', ['g', 'h'], 2]]);
+    expect(read.count).toBe(2);
   });
 });
 

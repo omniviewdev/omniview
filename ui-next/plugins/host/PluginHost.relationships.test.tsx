@@ -41,6 +41,26 @@ const plugins = (reference: ResourceReference | undefined) => {
   return { getSnapshot: () => entries, subscribe: () => () => undefined };
 };
 
+/** A detail page of the plugin that shows a gadget. The plugin's own mapping of an address to its page (`palette.resourceTarget`) gives it for a gadget, and none for any other kind. */
+const gadgetPage: DetailPageV1 = {
+  kind: 'detail',
+  definition: { kind: 'Gadget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  usePage: (context: ContextV1) => ({
+    scope: [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' }],
+    source: { state: { kind: 'ready' }, view, refreshing: false, refresh: async () => undefined },
+  }),
+};
+
+/** The plugin with the page of a gadget, and the page of the sprocket that reports `reference`. */
+const pluginsWithGadgets = (reference: ResourceReference) => {
+  const contribution = acme({
+    pages: { ...acme().pages, sprocket: pageOf(reference), gadget: gadgetPage },
+    palette: { resourceTarget: ({ type, id }) => (type === 'gadgets' ? { page: 'gadget', params: { name: id } } : undefined) },
+  });
+  const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution }];
+  return { getSnapshot: () => entries, subscribe: () => () => undefined };
+};
+
 const noShells = Object.freeze([]);
 
 /** The page, its lazily read section and the reads behind it each take turns, and a first render of the host is slow on a busy machine: what is waited for is an event, with room. */
@@ -109,6 +129,26 @@ describe('the Relationships section of a detail page', () => {
     await waitFor(() => {
       expect(asked).toHaveLength(3);
     }, LONG);
+  });
+
+  it('opens the page of a related resource, as a link does, when the plugin has a page that shows it, and leaves the other rows plain', async () => {
+    const abroad = node('gadgets', 'z', 1);
+    const answerOf = neighbourhood(
+      [ALPHA, node('gadgets', 'g', 1), node('gizmos', 'x', 1), { ...abroad, resource: { ...abroad.resource, pluginID: 'other' } }],
+      [link(0, 1, 'uses', { origin: 'live', from: '' }), link(0, 2, 'uses', { origin: 'live', from: '' }), link(0, 3, 'uses', { origin: 'live', from: '' })],
+    );
+    const { source } = sourceOf(() => answerOf);
+    const { user } = mount(pluginsWithGadgets(REFERENCE), source);
+
+    const list = await screen.findByRole('list', { name: 'Uses' }, LONG);
+    // A gadget has a page of the plugin; a gizmo has none, and a gadget of another plugin is not a page of this one.
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    const [opens] = within(list).getAllByRole('link');
+    expect(within(list).getAllByRole('link')).toHaveLength(1);
+    expect(opens).toHaveAttribute('href', '#/acme/gadget?connection=north&name=g');
+    await user.click(opens);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'g' }, LONG)).toBeInTheDocument();
   });
 
   it('is not drawn when the object has nothing related to it, and nothing is said of a page that reports no object', async () => {

@@ -1,10 +1,11 @@
+import { LinkProvider, type LinkHandler } from '@omniviewdev/kit';
 import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
 import { createRefreshes } from './refreshes';
-import { RelationshipsSection } from './RelationshipsSection';
+import { RelationshipsSection, type PageOf } from './RelationshipsSection';
 import { createPortDouble, incarnate, link, REQUEST, type PortDouble } from './testing';
 
 // The Relationships section as a person meets it, over invented resources: what it draws for an answer, by marks and rows, and what it reads and when. Every read waits for the test to answer it.
@@ -76,14 +77,14 @@ describe('what is drawn', () => {
     expect(within(screen.getByRole('region', { name: 'Owned by' })).queryByRole('button')).toBeNull();
   });
 
-  it('says the name of each resource, with its kind and how it is related, and leads nowhere', async () => {
+  it('says the name of each resource, with its kind and how it is related, and is plain text where the window opens nothing', async () => {
     const double = open();
     await answer(double, 0, neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [['bay', 'east']])], [link(0, 1, 'uses', { label: 'mounts' })]));
 
     const [row] = within(screen.getByRole('list', { name: 'Uses' })).getAllByRole('listitem');
     expect(row).toHaveTextContent('g');
     expect(row).toHaveTextContent('Gadget · east · mounts');
-    expect(row?.querySelector('a')).toBeNull();
+    expect(row?.querySelector('[data-ov-action]')).toBeNull();
   });
 
   it('says it was read live once, in the heading, for an answer that is live throughout, and shows no age for it', async () => {
@@ -165,6 +166,121 @@ describe('what is drawn', () => {
     expect([stepsOf(within(owner).getByText('owner')), stepsOf(within(child).getByText('child')), stepsOf(within(leaf).getByText('leaf'))]).toEqual([0, 1, 2]);
     // The detail of a row stands in as its name does.
     expect(stepsOf(within(leaf).getByText('Widget'))).toBe(2);
+  });
+});
+
+describe('what a row opens', () => {
+  /** The page of a gadget, as a plugin's own mapping of an address to its page gives it; nothing shows any other kind. */
+  const pageOf: PageOf = ({ address }) => (address.type === 'gadgets' ? { page: 'gadget', params: { name: address.id, connection: 'north' } } : undefined);
+
+  function openWith(page: PageOf | undefined = pageOf) {
+    const double = createPortDouble();
+    const links: LinkHandler = { hrefOf: (target) => `#/acme/${target.page}/${target.params?.name ?? ''}`, onOpen: vi.fn<LinkHandler['onOpen']>() };
+    const view = render(
+      <LinkProvider handler={links}>
+        <RelationshipsSection port={double.port} request={REQUEST} refreshes={createRefreshes()} pageOf={page} />
+      </LinkProvider>,
+    );
+    return { ...double, links, view, user: userEvent.setup() };
+  }
+
+  const rowsOf = (list: string): HTMLElement[] => within(screen.getByRole('list', { name: list })).getAllByRole('listitem');
+
+  it('is the page that shows the resource: a click on the row opens it as a link of the page does, and the row shows its address', async () => {
+    const double = openWith();
+    await answer(double, 0, neighbourhood([alpha, node('gadgets', 'g', 1)], uses(1)));
+
+    const link = within(screen.getByRole('list', { name: 'Uses' })).getByRole('link');
+    expect(link).toHaveAttribute('href', '#/acme/gadget/g');
+    await double.user.click(link);
+    expect(double.links.onOpen).toHaveBeenCalledTimes(1);
+    expect(double.links.onOpen).toHaveBeenCalledWith({ page: 'gadget', params: { name: 'g', connection: 'north' } }, expect.objectContaining({ button: 0 }));
+  });
+
+  it('is the same from the keyboard: the row is one Tab stop and Enter on it opens the page, and the marks of a row that opens are not Tab stops of their own', async () => {
+    const double = openWith();
+    await answer(double, 0, neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [], true)], uses(1)));
+
+    const [row] = rowsOf('Uses');
+    const link = within(row).getByRole('link');
+    // The row says its mark by its name, and the mark is not a stop of its own.
+    expect(link).toHaveAccessibleName(expect.stringContaining('Only referenced'));
+    expect(within(link).getByRole('img', { name: 'Only referenced' })).not.toHaveAttribute('tabindex');
+    await double.user.tab();
+    expect(link).toHaveFocus();
+    await double.user.keyboard('{Enter}');
+    expect(double.links.onOpen).toHaveBeenCalledTimes(1);
+    expect(double.links.onOpen).toHaveBeenCalledWith({ page: 'gadget', params: { name: 'g', connection: 'north' } }, expect.anything());
+    // The next Tab leaves the section: the row held the one stop.
+    await double.user.tab();
+    expect(link).not.toHaveFocus();
+  });
+
+  it('is nothing for a resource that no page shows, one that was removed and one whose name holds another object: each row is plain text, with no control and nothing said of it but what it is', async () => {
+    const double = openWith();
+    await answer(
+      double,
+      0,
+      neighbourhood(
+        [alpha, node('gadgets', 'g', 1), node('sprockets', 's', 1), node('gadgets', 'gone', 1, 'removed'), node('gadgets', 'other', 1, 'historical')],
+        uses(4),
+      ),
+    );
+
+    // Gadgets by name (g, gone, other), then the sprocket; only g has a page that shows it.
+    const [shown, gone, replaced, unpaged] = rowsOf('Uses');
+    expect(within(shown).getByRole('link')).toBeInTheDocument();
+    for (const row of [gone, replaced, unpaged]) {
+      expect(row.querySelector('a, button, [data-ov-action], [aria-disabled]')).toBeNull();
+      expect(row).not.toHaveTextContent(/open|unavailable/i);
+    }
+
+    expect(gone).toHaveTextContent('goneGadget');
+    expect(within(gone).getByRole('img', { name: 'Removed' })).toBeInTheDocument();
+    expect(replaced).toHaveTextContent('otherGadget');
+    expect(within(replaced).getByRole('img', { name: 'Replaced' })).toBeInTheDocument();
+    expect(unpaged).toHaveTextContent('sSprocket');
+    expect(within(screen.getByRole('list', { name: 'Uses' })).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('keeps the marks of a row that opens nothing a Tab stop each, so that what they say can be reached', async () => {
+    const double = openWith();
+    await answer(double, 0, neighbourhood([alpha, node('sprockets', 's', 1, 'live', [], true)], uses(1)));
+
+    await double.user.tab();
+    expect(within(screen.getByRole('list', { name: 'Uses' })).getByRole('img', { name: 'Only referenced' })).toHaveFocus();
+  });
+
+  it('is asked of the window with the resource of the row, for each row drawn', async () => {
+    const asked = vi.fn<PageOf>(() => undefined);
+    const double = openWith(asked);
+    await answer(double, 0, neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [['bay', 'east']])], uses(1)));
+
+    expect(asked).toHaveBeenCalledWith({ plugin: 'acme', connection: 'north', address: expect.objectContaining({ type: 'gadgets', id: 'g', scope: [{ dimension: 'bay', value: 'east' }] }) });
+  });
+});
+
+describe('what a row says of how it is related', () => {
+  it('reads as one sentence with the name of its group, from either end: "Owns" over a resource that is owned, "Owned by" over the one that owns', async () => {
+    const double = open();
+    await answer(
+      double,
+      0,
+      neighbourhood(
+        [alpha, node('widgets', 'owner', -1), node('gadgets', 'child', 1)],
+        // The owned resource holds `owns`, so each edge comes with its words: "owned by", from the resource that is owned to its owner.
+        [link(1, 0, 'owns', { sense: 'inverse', label: 'owned by' }), link(0, 2, 'owns', { sense: 'inverse', label: 'owned by' })],
+      ),
+    );
+
+    expect(screen.getAllByRole('heading', { level: 3 }).map((head) => head.textContent)).toEqual(['Owned by', 'Owns']);
+    // The owner is "Owned by" over it, and says "owned by" as the group does: alpha is the one that holds the relationship.
+    expect(within(screen.getByRole('list', { name: 'Owned by' })).getByRole('listitem')).toHaveTextContent('Widget · owned by');
+    // The child holds it, and its "owned by" is the other way round from "Owns": the row says what it is, and the group says how it is owned.
+    const [child] = within(screen.getByRole('list', { name: 'Owns' })).getAllByRole('listitem');
+    expect(child).toHaveTextContent('child');
+    expect(child).toHaveTextContent('Gadget');
+    expect(child).not.toHaveTextContent('owned by');
   });
 });
 

@@ -43,7 +43,11 @@ const nameOf = (type: string): string => {
   return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 };
 
-/** What a relationship is called from the resource the section is about. A relation this build has no words for is its own name. */
+/**
+ * What a relationship is called from the resource the section is about, so that the name and the resources under it read as one sentence: "Owns" over the ones it owns, "Owned by" over its owners. The core relationships have the words of the vocabulary for each way. A relation of a
+ * plugin's own has its name for the way it reads, and its name and that it is incoming for the other: the history keeps the words of the resource that holds a relationship and none of the plugin's for the other end, so the section has no sentence to say it with. A relation this
+ * build has no words for is its own name.
+ */
 export function relationshipName(type: string, reading: Reading): string {
   if (reading === 'symmetric') {
     return Object.hasOwn(BOTH, type) ? (BOTH[type] ?? nameOf(type)) : nameOf(type);
