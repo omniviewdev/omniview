@@ -100,18 +100,45 @@ func TestReadCutsTheFactsOfAnEdgeAtTheBoundsOfItsAttributesAndSaysSo(t *testing.
 	assert.Equal(t, 2, sized.FactsCut)
 }
 
+func TestReadCutsOnlyTheLinkFactsThatExceedTheCollectionBound(t *testing.T) {
+	for _, size := range []int{graphhistory.MaxEdgeFactItems, graphhistory.MaxEdgeFactItems + 1} {
+		entries := make(map[string]string, size)
+		for i := range size {
+			entries[fmt.Sprintf("k%d", i)] = ""
+		}
+		member := Member{Provider: "acme", Links: linksOf(t, usesGizmo("g1", map[string]resourcev2.FactValue{
+			"aGood": resourcev2.StringFact("ok"),
+			"list":  resourcev2.StringsFact(make([]string, size)),
+			"map":   resourcev2.StringMapFact(entries),
+			"zGood": resourcev2.BoolFact(true),
+		}))}
+		result := factReader("aGood", "list", "map", "zGood").Read(environment, member, nil, edgeLimit)
+		require.Len(t, result.Edges, 1)
+		require.NoError(t, result.Edges[0].Validate())
+		held := string(result.Edges[0].Attributes)
+		if size == graphhistory.MaxEdgeFactItems {
+			assert.Zero(t, result.FactsCut)
+			assert.Contains(t, held, `"list":[`)
+			assert.Contains(t, held, `"map":{`)
+		} else {
+			assert.Equal(t, 2, result.FactsCut)
+			assert.JSONEq(t, `{"aGood":"ok","zGood":true}`, held)
+		}
+	}
+}
+
 func TestReadWithholdsUnsafeTextsInEveryLinkFactShape(t *testing.T) {
 	const private = "Bearer private-value"
 	member := Member{Provider: "acme", Links: linksOf(t, usesGizmo("g1", map[string]resourcev2.FactValue{
-		"label":     resourcev2.StringFact(private),
-		"list":      resourcev2.StringsFact([]string{"a", private}),
-		"mapKey":    resourcev2.StringMapFact(map[string]string{private: "visible"}),
-		"mapValue":  resourcev2.StringMapFact(map[string]string{"key": private}),
-		"mapSecret": resourcev2.StringMapFact(map[string]string{"password": "opaque"}),
-		"token":     resourcev2.StringFact("opaque"),
-		"plain":     resourcev2.StringMapFact(map[string]string{"name": "visible"}),
+		"label":    resourcev2.StringFact(private),
+		"list":     resourcev2.StringsFact([]string{"a", private}),
+		"mapField": resourcev2.StringMapFact(map[string]string{"password": ""}),
+		"mapKey":   resourcev2.StringMapFact(map[string]string{private: "visible"}),
+		"mapValue": resourcev2.StringMapFact(map[string]string{"key": private}),
+		"token":    resourcev2.StringFact("opaque"),
+		"plain":    resourcev2.StringMapFact(map[string]string{"name": "visible"}),
 	}))}
-	result := factReader("label", "list", "mapKey", "mapSecret", "mapValue", "plain", "token").Read(environment, member, nil, edgeLimit)
+	result := factReader("label", "list", "mapField", "mapKey", "mapValue", "plain", "token").Read(environment, member, nil, edgeLimit)
 	require.Len(t, result.Edges, 1)
 	assert.JSONEq(t, `{"plain":{"name":"visible"}}`, string(result.Edges[0].Attributes))
 	assert.Equal(t, 6, result.FactsCut)

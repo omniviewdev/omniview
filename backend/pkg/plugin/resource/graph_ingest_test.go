@@ -73,6 +73,7 @@ type ingestSink struct {
 	capped         map[graphhistory.Environment]int64
 	capErr         error
 	paceErr        error
+	infoErr        error
 	edgeAttributes bool
 
 	actionRows   []graphhistory.ActionRun
@@ -142,7 +143,7 @@ func (s *ingestSink) emit(event graphhistory.Event) {
 }
 
 func (s *ingestSink) Info(context.Context) (graphhistory.Info, error) {
-	return graphhistory.Info{Available: true, EdgeAttributes: s.edgeAttributes}, nil
+	return graphhistory.Info{Available: true, EdgeAttributes: s.edgeAttributes}, s.infoErr
 }
 
 // Find reads nothing: what a run of the host left in the host environment is not what the tests of the ingest are about.

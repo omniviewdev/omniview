@@ -298,13 +298,17 @@ func foldLinks(declared, links []graphhistory.Edge) []graphhistory.Edge {
 	return kept
 }
 
-// Keep each fact whole. The same plain-text and credential rules used for
-// agent output apply before JSON escaping, including to keys inside a map.
-func recordableText(key, text string) bool {
-	if key != "" && (devdiag.SensitiveKey(key) || !safeText(key)) {
-		return false
-	}
-	return safeText(text)
+// AllText visits each list item or map entry once. Reject a whole fact that
+// exceeds the item bound or fails the text policy before JSON escaping.
+func recordableFact(value derived.Value) bool {
+	items := 0
+	return value.AllText(func(key, text string) bool {
+		items++
+		if items > graphhistory.MaxEdgeFactItems || (key != "" && (devdiag.SensitiveKey(key) || !safeText(key))) {
+			return false
+		}
+		return safeText(text)
+	})
 }
 
 func safeText(text string) bool {
@@ -322,7 +326,7 @@ func (l *Links) attachFacts(edge *graphhistory.Edge, link *derived.Link, factsCu
 		if !found {
 			continue
 		}
-		if held == graphhistory.MaxEdgeAttributeFacts || devdiag.SensitiveKey(name) || !value.AllText(recordableText) {
+		if held == graphhistory.MaxEdgeAttributeFacts || devdiag.SensitiveKey(name) || !recordableFact(value) {
 			*factsCut++
 			continue
 		}
