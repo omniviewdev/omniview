@@ -7,8 +7,8 @@ import { openSourceView, type SourceViewClient } from './sourceView';
 // Exercise real collection delivery, structural sharing, owner accessor and broker entry. Only the native transport is substituted.
 const io = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn() }));
 vi.mock('@wailsio/runtime', async original => ({ ...(await original<object>()), Events: { On: io.on } }));
-vi.mock('./client', async original => ({ ...(await original<object>()),
-  OpenSourceView: io.open, SyncSourceView: io.sync, RefreshSourceView: io.refresh, CloseSourceView: io.close,
+vi.mock('../../viewdata/client', async original => ({ ...(await original<object>()),
+  Open: io.open, Sync: io.sync, Refresh: io.refresh, Close: io.close,
 }));
 
 const request: HostSourceViewRequest = { targetId: 'collection', updates: 'ifSupported', target: {
@@ -27,7 +27,7 @@ const send = (kind: ViewDataEvent['kind'], sequence: string, other: Partial<View
   deliver({ data: { events: [{ viewId: 'view', viewGeneration: 'first', sequence, kind,
     memberRevisions: (other.records ?? other.upserts)?.map(() => sequence), ...other }] } });
 async function open(snapshotOnly = false) {
-  io.open.mockResolvedValue({ viewId: 'view', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates', pullCursor: 'cursor' });
+  io.open.mockResolvedValue({ viewId: 'view', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target });
   client = await openSourceView('owner', request);
   return client;
 }

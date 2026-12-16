@@ -236,8 +236,8 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	t.Cleanup(func() { require.NoError(t, ctrl.OnPluginShutdown(otherID, defaultMeta())) })
 	seedRuntime := func(plugin, connection string) (*sourceSession, resource.ResourceReference, func(context.Context) error) {
 		resolved := admittedReadTarget(t, ctrl, plugin, connection, resourceKey)
-		admitted, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget(plugin, resolved.Target))
-		require.NoError(t, err)
+		admitted, admitErr := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget(plugin, resolved.Target))
+		require.NoError(t, admitErr)
 		_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, plugin, resolved.Target, "ifSupported")
 		require.NoError(t, err)
 		t.Cleanup(cancel)

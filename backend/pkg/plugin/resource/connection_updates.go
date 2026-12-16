@@ -71,7 +71,7 @@ func (c *controller) startConnectionUpdates(ctx context.Context, pluginID string
 				return err
 			}
 			target := resourcev2.ReadTarget{Route: route, Provider: catalog.Provider, Authority: authority.Authority, Type: descriptor.Type, Scope: capability.Scope, Representation: descriptor.DefaultRepresentation}
-			admitted, err := c.admit(ctx, "resource.OpenSourceView", readTarget(pluginID, target))
+			admitted, err := c.admit(ctx, viewdata.OperationOpen, readTarget(pluginID, target))
 			if err != nil {
 				c.sources.connectionInterestFailure(pluginID, route, descriptor.Type, err)
 				if first == nil {

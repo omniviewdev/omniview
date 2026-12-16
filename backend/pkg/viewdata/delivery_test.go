@@ -584,7 +584,7 @@ func TestDeliveryRetentionCannotKeepCountsOrCoverageAcrossRevisions(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			d := newDeliveryUnderTest()
 			d.windows.reach("page", &deliveredPage{deliveredWindow: newDeliveredWindow()})
-			v := &fakeView{id: "view", owner: "page", cursors: Cursors{Current: "initial"}}
+			v := &fakeView{id: "view", owner: "page", cursors: Cursors{Current: "initial"}, admitter: &fakeAdmitter{d: d, allow: true}}
 			event := viewEventOf(v.id, "status", "1")
 			event.Status = status
 			d.Add(Item{View: v, Event: event, Bytes: ControlBytes, Retained: true})
@@ -604,13 +604,13 @@ func TestDeliveryPageCannotReplayStaleStatus(t *testing.T) {
 	count := "123"
 	status := viewEventOf("view", "status", "1")
 	status.Status = &HostSourceStatus{State: "following", Count: resourcev2.Count{Kind: "exact", Value: &count}}
-	d.add("page", status, ControlBytes, noCharge)
+	v := &fakeView{id: "view", owner: "page", cursors: Cursors{Current: "initial"}, admitter: &fakeAdmitter{d: d, allow: true}}
+	d.addFor(v, status, ControlBytes, noCharge)
 	offered := d.pageBatch("page", "view", "initial")
 	require.Equal(t, []string{"view/status/1"}, eventsOf(offered.Events))
 
 	// The consumer missed the reply. Advance the generation after handoff to
 	// the outbox, before replay, without relying on the producer to purge it.
-	v := d.views["view"]
 	v.mu.Lock()
 	v.deliveryRevision++
 	v.mu.Unlock()

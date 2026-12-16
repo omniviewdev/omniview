@@ -352,19 +352,25 @@ export function servePods(initial: Pod[]): PodsFixture {
     'resource/servicewrapper.GetSourceStates': (_plugin: string, route: unknown) => ({
       route, types: { [type]: { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count } },
     }),
-    'resource/servicewrapper.OpenSourceView': (_plugin: string, request: HostSourceViewRequest) => {
-      if (request.target.type !== type) throw new Error(`Unsupported benchmark resource type: ${request.target.type}`);
+    // The runtime's client of the data service is hand-written (`Call.ByName`), so its handlers are named by the end of the Go method, as `actions.Service.Run` is.
+    'viewdata.Service.Open': ({ binding, targetId }: { binding: string; targetId?: string }) => {
+      const bound = JSON.parse(binding) as Pick<HostSourceViewRequest, 'updates'> & { connection: string; type: string; scope: HostSourceViewRequest['target']['scope']; representation: string };
+      if (bound.type !== type) throw new Error(`Unsupported benchmark resource type: ${bound.type}`);
       const viewId = `bench-${++nextView}`;
-      const mode = request.updates === 'none' ? 'snapshot' : 'snapshotAndUpdates';
+      const mode = bound.updates === 'none' ? 'snapshot' : 'snapshotAndUpdates';
+      const request: HostSourceViewRequest = {
+        targetId: targetId ?? viewId, updates: bound.updates,
+        target: { route: { connection: bound.connection }, provider, authority, type: bound.type, scope: bound.scope ?? [], representation: bound.representation },
+      };
       views.set(viewId, {
         request, mode, generation: 0, sequence: 0, complete: false, following: false,
         snapshotBatches: 0, snapshotRecords: 0, snapshotEnds: 0, changeEvents: 0, upserts: 0, removes: 0, resets: 0,
       });
-      return { viewId, mode };
+      return { viewId, mode, target: request.target };
     },
-    'resource/servicewrapper.SyncSourceView': (_plugin: string, viewId: string) => sync(viewId),
-    'resource/servicewrapper.RefreshSourceView': (_plugin: string, viewId: string) => sync(viewId),
-    'resource/servicewrapper.CloseSourceView': (_plugin: string, viewId: string) => {
+    'viewdata.Service.Sync': (viewId: string) => sync(viewId),
+    'viewdata.Service.Refresh': (viewId: string) => sync(viewId),
+    'viewdata.Service.Close': (viewId: string) => {
       const view = views.get(viewId);
       if (view) {
         view.following = false;

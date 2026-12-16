@@ -14,18 +14,18 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-func openCoverageView(ctx context.Context, t *testing.T, ctrl *controller, target ResolvedTarget) (HostSourceViewOpened, *sourceSession) {
+func openCoverageView(ctx context.Context, t *testing.T, ctrl *controller, target ResolvedTarget) (viewdata.Opened, *sourceSession) {
 	t.Helper()
-	view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	view, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
 	require.Equal(t, resourcev2.SourceModeSnapshotAndUpdates, view.Mode)
-	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.syncView(ctx, "p1", view.ViewID))
 	session := retryTestSession(ctrl, view.ViewID)
 	t.Cleanup(session.close)
 	return view, session
 }
 
-func finishCoverageSnapshot(t *testing.T, events *recordingEmitter, view HostSourceViewOpened, stream *scriptedSourceStream, enumeration, limitation string, observations ...resourcev2.SourceObservation) viewdata.Event {
+func finishCoverageSnapshot(t *testing.T, events *recordingEmitter, view viewdata.Opened, stream *scriptedSourceStream, enumeration, limitation string, observations ...resourcev2.SourceObservation) viewdata.Event {
 	t.Helper()
 	if len(observations) != 0 {
 		sourceSend(stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
@@ -39,7 +39,7 @@ func finishCoverageSnapshot(t *testing.T, events *recordingEmitter, view HostSou
 	})
 }
 
-func requireCoverageRows(t *testing.T, events *recordingEmitter, view HostSourceViewOpened, end viewdata.Event, want ...string) map[string]ExtensionRootProof {
+func requireCoverageRows(t *testing.T, events *recordingEmitter, view viewdata.Opened, end viewdata.Event, want ...string) map[string]ExtensionRootProof {
 	t.Helper()
 	count := strconv.Itoa(len(want))
 	require.Equal(t, resourcev2.Count{Kind: "exact", Value: &count}, end.Status.Count)
@@ -136,7 +136,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	otherGuard, err := ctrl.GuardObservedReference(otherCtx, "metric.Query", "p1", otherTarget.Target.Route, otherA.Record.Reference)
 	require.NoError(t, err)
 
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	partial := sourceNextOpen(t, provider)
 	b2 := coverageObservation(target.Target, "B", "uid-b2", "opaque:a/b")
 	c := coverageObservation(target.Target, "C", "uid-c", "opaque:c")
@@ -185,7 +185,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.Equal(t, partial.request.Generation, progressStamp.generation)
 	require.Equal(t, *progress, progressStamp.coverage)
 
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	unknown := sourceNextOpen(t, provider)
 	unknownEnd := finishCoverageSnapshot(t, events, view, unknown.stream, resourcev2.EnumerationUnknown, "unknown")
 	requireCoverageRows(t, events, view, unknownEnd)
@@ -199,7 +199,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.Equal(t, unknown.request.SessionID, unknownStamp.sessionID)
 	require.Equal(t, unknown.request.Generation, unknownStamp.generation)
 
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	complete := sourceNextOpen(t, provider)
 	completeEnd := finishCoverageSnapshot(t, events, view, complete.stream, resourcev2.EnumerationExhausted, "empty commit")
 	requireCoverageRows(t, events, view, completeEnd)
@@ -212,7 +212,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.NotEqual(t, unknownStamp.generation, completeStamp.generation)
 	require.NotEqual(t, unknownEnd.ViewGeneration, completeEnd.ViewGeneration)
 	require.NoError(t, otherGuard(otherCtx))
-	require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 	waitCoverageViewClosed(t, events, view)
 	endLingers(ctrl)
 	require.Zero(t, sourceCoverageLedgerBytes(s))
@@ -239,7 +239,7 @@ func TestSourceCoverageReplacementSparseRetiresOnlyTouchedEvidence(t *testing.T)
 	d := coverageObservation(target.Target, "D", "d", "d:old")
 	first := sourceNextOpen(t, provider)
 	finishCoverageSnapshot(t, events, view, first.stream, resourcev2.EnumerationExhausted, "initial", a, b, c, d)
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	partial := sourceNextOpen(t, provider)
 	partialEnd := finishCoverageSnapshot(t, events, view, partial.stream, resourcev2.EnumerationPartial, "empty partial")
 	keyA, keyB, keyC := coverageAddress(t, a), coverageAddress(t, b), coverageAddress(t, c)
@@ -276,7 +276,7 @@ func TestSourceCoverageReplacementSparseRetiresOnlyTouchedEvidence(t *testing.T)
 	require.Same(t, beforeC.ref, untouched.ref)
 	require.Equal(t, fresh.Record.SourceRevision, current.header.sourceRevision)
 
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	overlap := sourceNextOpen(t, provider)
 	end := finishCoverageSnapshot(t, events, view, overlap.stream, resourcev2.EnumerationPartial, "overlap", fresh, d)
 	requireCoverageRows(t, events, view, end, "B", "D")
@@ -337,7 +337,7 @@ func TestSourceCoverageReplacementRefreshesFullPopulationWithLatePin(t *testing.
 	first := sourceNextOpen(t, provider)
 	finishCoverageSnapshot(t, events, view, first.stream, resourcev2.EnumerationExhausted, "full baseline", a, b)
 
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	refresh := sourceNextOpen(t, provider)
 	fresh := coverageObservation(target.Target, "A", "a", "new-a")
 	fresh.Record.Body.Map["name"] = resourcev2.Value{Kind: "string", String: "refreshed A"}
@@ -375,7 +375,7 @@ func TestSourceCoverageReplacementRefreshesFullPopulationWithLatePin(t *testing.
 	require.Equal(t, []string{"refreshed A"}, names)
 	require.Equal(t, populationLimit+1, sourceCoverageLedgerItems(s), "the late pin still owns its retired row")
 
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	blocked := sourceNextOpen(t, provider)
 	sourceSend(blocked.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{fresh}}})
 	sourceSend(blocked.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{b}}})
@@ -388,7 +388,7 @@ func TestSourceCoverageReplacementRefreshesFullPopulationWithLatePin(t *testing.
 
 	pinned.release()
 	pinned = sourceMember{}
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	retry := sourceNextOpen(t, provider)
 	end = finishCoverageSnapshot(t, events, view, retry.stream, resourcev2.EnumerationExhausted, "after pin release", fresh, b)
 	requireCoverageRows(t, events, view, end, "A", "B")
@@ -406,7 +406,7 @@ func TestSourceCoverageReplacementRejectsOversizedCommittedUnion(t *testing.T) {
 	b := coverageObservation(target.Target, "B", "b", "old-b")
 	first := sourceNextOpen(t, provider)
 	finishCoverageSnapshot(t, events, view, first.stream, resourcev2.EnumerationExhausted, "full baseline", a, b)
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	partial := sourceNextOpen(t, provider)
 	end := finishCoverageSnapshot(t, events, view, partial.stream, resourcev2.EnumerationPartial, "overlap fits", b)
 	requireCoverageRows(t, events, view, end, "B")
@@ -415,7 +415,7 @@ func TestSourceCoverageReplacementRejectsOversizedCommittedUnion(t *testing.T) {
 	stale, current, committed := s.stale[keyA], s.members[keyB], s.provenance
 	s.mu.Unlock()
 
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	refresh := sourceNextOpen(t, provider)
 	c := coverageObservation(target.Target, "C", "c", "new-c")
 	sourceSend(refresh.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{c}}})
@@ -471,7 +471,7 @@ func TestSourceCoverageReplacementBudgetRejectsAtomicallyAndRecovers(t *testing.
 	s.mu.Unlock()
 	t.Cleanup(func() { pinned.release() })
 
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	partial := sourceNextOpen(t, provider)
 	newB := coverageObservation(target.Target, "B", "b", "new-b")
 	const limitation = "current and stale"
@@ -501,7 +501,7 @@ func TestSourceCoverageReplacementBudgetRejectsAtomicallyAndRecovers(t *testing.
 		{bytes: exactBytes, items: exactItems, reachCommit: true},
 	} {
 		require.True(t, s.memberLedger.reserveMembers(tc.bytes, tc.items))
-		require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 		attempt := sourceNextOpen(t, provider)
 		sourceSend(attempt.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{candidate}}})
 		if tc.reachCommit {
@@ -521,13 +521,13 @@ func TestSourceCoverageReplacementBudgetRejectsAtomicallyAndRecovers(t *testing.
 		s.memberLedger.releaseMembers(tc.bytes, tc.items)
 	}
 
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	retry := sourceNextOpen(t, provider)
 	require.True(t, s.memberLedger.reserveMembers(exactBytes, exactItems))
 	end := finishCoverageSnapshot(t, events, view, retry.stream, resourcev2.EnumerationPartial, strings.Repeat("y", len(limitation)), candidate)
 	requireCoverageRows(t, events, view, end, "C")
 	s.memberLedger.releaseMembers(exactBytes, exactItems)
-	require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 	waitCoverageViewClosed(t, events, view)
 	endLingers(ctrl)
 	require.Equal(t, pinned.size+pinned.ref.provenance.ownership.size, sourceCoverageLedgerBytes(s))
@@ -562,7 +562,7 @@ func TestSourceCoverageReplacementRetiresOnDenialCloseAndUnload(t *testing.T) {
 			b := coverageObservation(target.Target, "B", "b", "new-b")
 			first := sourceNextOpen(t, provider)
 			finishCoverageSnapshot(t, events, view, first.stream, resourcev2.EnumerationExhausted, "before retirement", a)
-			require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+			require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 			partial := sourceNextOpen(t, provider)
 			end := finishCoverageSnapshot(t, events, view, partial.stream, resourcev2.EnumerationPartial, "partially replaced", b)
 			s.mu.Lock()
@@ -576,7 +576,7 @@ func TestSourceCoverageReplacementRetiresOnDenialCloseAndUnload(t *testing.T) {
 				sourceSend(partial.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN"}})
 				requireSourceAccessEnd(t, events, view.ViewID, end.ViewGeneration, "FORBIDDEN", start)
 			case "close":
-				require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+				require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 				waitCoverageViewClosed(t, events, view)
 				endLingers(ctrl)
 			case "unload":
@@ -634,7 +634,7 @@ func TestSourceCoverageReplacementCoveragePinSurvivesEmptyDelivery(t *testing.T)
 	require.Equal(t, []string{"provider witness"}, provenance.coverage.Limitations)
 	require.Equal(t, provenance.ownership.size, sourceCoverageLedgerBytes(s))
 	require.Zero(t, sourceCoverageLedgerItems(s))
-	require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 	require.Equal(t, provenance.ownership.size, sourceCoverageLedgerBytes(s), "in-flight empty status still owns its coverage")
 	close(release)
 	release = nil
@@ -656,7 +656,7 @@ func TestSourceCoverageReplacementSeparatesReloadedBindingIdentity(t *testing.T)
 	pinned.retain()
 	s.mu.Unlock()
 	defer pinned.release()
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	partial := sourceNextOpen(t, provider)
 	finishCoverageSnapshot(t, events, view, partial.stream, resourcev2.EnumerationPartial, "now stale")
 	connection := target.Target.Route.Connection
@@ -687,7 +687,7 @@ func TestSourceCoverageReplacementSeparatesReloadedBindingIdentity(t *testing.T)
 	require.Equal(t, reloaded.request.SessionID, current.sessionID)
 }
 
-func waitCoverageViewClosed(t *testing.T, events *recordingEmitter, view HostSourceViewOpened) {
+func waitCoverageViewClosed(t *testing.T, events *recordingEmitter, view viewdata.Opened) {
 	t.Helper()
 	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "reset" && e.Reset.Reason == "closed"

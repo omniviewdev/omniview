@@ -243,7 +243,7 @@ func TestGraphLiveDropsTheOtherScopesOfATypeWhoseSessionThePluginAlreadyRefused(
 		ctrl.RetireSourceOwner(reader.Principal().Owner())
 		ctrl.RetireSourceOwner(walker.Principal().Owner())
 	})
-	_, err := ctrl.OpenSourceView(reader.Context(t.Context()), "p1", HostSourceViewRequest{TargetID: teamA.TargetID, Target: teamA.Target, Updates: "ifSupported"})
+	_, err := ctrl.openView(reader.Context(t.Context()), "p1", HostSourceViewRequest{TargetID: teamA.TargetID, Target: teamA.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
 		states, statesErr := ctrl.GetSourceStates(testInvocationContext(), "p1", route)

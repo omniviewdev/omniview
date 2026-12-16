@@ -51,6 +51,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -154,6 +155,7 @@ func boundServiceTypes() []any {
 		(*actions.Service)(nil),
 		(*activity.FrontendService)(nil),
 		(*resource.ServiceWrapper)(nil),
+		(*viewdata.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.ExtensionReadService)(nil),
@@ -1094,6 +1096,11 @@ func main() {
 	uiInspection := uiinspection.New(app, uiInspectionEnabled)
 	processInventory := processinfo.New(app, pluginManager)
 
+	// One service opens the data of every window's panels. The sources of resources and objects are the resource controller's source sessions; a window's pull reads the one
+	// delivery that every arm gives its events to.
+	resourceViews := resourceController.ViewArm()
+	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews)
+
 	// Register controllers before bootstrap: bootstrap loads plugins and their
 	// controllers need initialized contexts. Registration remains before Run.
 	// Service registration order matters: Wails calls ServiceStartup in order.
@@ -1114,6 +1121,7 @@ func main() {
 			Realm:           resourceUIRealm,
 			MutationWindows: authenticatedWindows,
 		}),
+		application.NewService(viewData),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
 		application.NewService(extensionReads),

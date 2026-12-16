@@ -70,7 +70,7 @@ func TestSourceAutomaticReopenTransientFailures(t *testing.T) {
 				states, err := ctrl.GetSourceStates(testInvocationContext(), "p1", target.Target.Route)
 				return err == nil && states.Types[target.Target.Type].State == "following"
 			}, 5*time.Second, time.Millisecond)
-			require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+			require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 		})
 	}
 }
@@ -97,7 +97,7 @@ func TestSourceAutomaticReopenOpenErrorsExhaustBudget(t *testing.T) {
 		status := states.Types[target.Target.Type]
 		return err == nil && status.State == "failed" && status.Error != nil && status.Error.Code == "RESET_REQUIRED"
 	}, 5*time.Second, time.Millisecond)
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceTransientFailureOutsideReopenAndPermanentFailure(t *testing.T) {
@@ -124,7 +124,7 @@ func TestSourceTransientFailureOutsideReopenAndPermanentFailure(t *testing.T) {
 				status := states.Types[target.Target.Type]
 				return err == nil && status.State == "failed" && status.Error != nil && status.Error.Code == tc.code
 			}, 5*time.Second, time.Millisecond)
-			require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+			require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 		})
 	}
 }
@@ -158,14 +158,19 @@ func testSourceRefreshDuringRetirement(t *testing.T, whileClosing bool) {
 		})
 		ctx := testInvocationContext()
 		view := sourceTestOpen(t, ctrl, target)
-		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", view.ViewID) }()
+		defer func() { _ = ctrl.closeView(ctx, "p1", view.ViewID) }()
 		original := sourceNextOpen(t, provider)
 		sourceSend(original.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		synctest.Wait()
 
 		var refreshed chan error
 		var resumeClose func()
+		var retry func() error
 		if whileClosing {
+			_, other := windowScope(t, ctrl)
+			second, err := ctrl.openView(other, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+			require.NoError(t, err)
+			retry = func() error { return ctrl.ViewArm().Refresh(other, second.ViewID) }
 			s := retryTestSession(ctrl, view.ViewID)
 			closeGate := refreshCloseGate{SourceStream: original.stream, entered: make(chan struct{}), release: make(chan struct{})}
 			resumeClose = sync.OnceFunc(func() { close(closeGate.release) })
@@ -174,7 +179,7 @@ func testSourceRefreshDuringRetirement(t *testing.T, whileClosing bool) {
 			s.stream = closeGate
 			s.mu.Unlock()
 			refreshed = make(chan error, 1)
-			go func() { refreshed <- ctrl.RefreshSourceView(ctx, "p1", view.ViewID) }()
+			go func() { refreshed <- ctrl.refreshView(ctx, "p1", view.ViewID) }()
 			<-closeGate.entered
 		}
 
@@ -198,8 +203,9 @@ func testSourceRefreshDuringRetirement(t *testing.T, whileClosing bool) {
 			resumeClose()
 			require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(<-refreshed))
 			synctest.Wait()
+			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(retry()), "the failed start cannot serve a second reader's refresh")
 		} else {
-			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(ctrl.RefreshSourceView(ctx, "p1", view.ViewID)))
+			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(ctrl.refreshView(ctx, "p1", view.ViewID)))
 			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(ctrl.RetryConnectionSources(ctx, "p1", route)))
 			select {
 			case <-original.stream.closed:
@@ -266,7 +272,7 @@ func TestSourceReopenRetiredEpochDoesNotOpen(t *testing.T) {
 		t.Fatal("retired epoch opened a source")
 	default:
 	}
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceBindingInvalidationBudgetSurvivesRebind(t *testing.T) {
@@ -311,5 +317,5 @@ func TestSourceBindingInvalidationBudgetSurvivesRebind(t *testing.T) {
 		t.Fatal("exhausted binding recovery reopened the source")
 	default:
 	}
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }

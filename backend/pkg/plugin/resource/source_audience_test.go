@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -52,16 +53,16 @@ func (r *audienceRig) window(t *testing.T) (*invocation.Scope, context.Context) 
 }
 
 // open opens the view of the list for a window and syncs it, as a page does.
-func (r *audienceRig) open(ctx context.Context, t *testing.T) HostSourceViewOpened {
+func (r *audienceRig) open(ctx context.Context, t *testing.T) viewdata.Opened {
 	t.Helper()
-	view, err := r.ctrl.OpenSourceView(ctx, "p1", r.request)
+	view, err := r.ctrl.openView(ctx, "p1", r.request)
 	require.NoError(t, err)
-	require.NoError(t, r.ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, r.ctrl.syncView(ctx, "p1", view.ViewID))
 	return view
 }
 
 // sessionOf is the session that a view reads.
-func (r *audienceRig) sessionOf(view HostSourceViewOpened) *sourceSession {
+func (r *audienceRig) sessionOf(view viewdata.Opened) *sourceSession {
 	r.ctrl.sources.mu.Lock()
 	defer r.ctrl.sources.mu.Unlock()
 	return r.ctrl.sources.views[view.ViewID].session
@@ -97,7 +98,7 @@ func upserted(open scriptedSourceOpen, observation resourcev2.SourceObservation)
 }
 
 // rows are the rows that a view holds: what its events say, applied in order.
-func (r *audienceRig) rows(t *testing.T, view HostSourceViewOpened) []string {
+func (r *audienceRig) rows(t *testing.T, view viewdata.Opened) []string {
 	t.Helper()
 	held, byAddress := map[string]bool{}, map[string]string{}
 	for _, emitted := range r.events.EventsWithKey(view.ViewID) {
@@ -174,7 +175,7 @@ func TestWindowsOfOneAudienceShareOneUpstreamAndKeepTheirViewsApart(t *testing.T
 		require.True(t, opener.OwnedBy(session.ctx))
 		require.Nil(t, session.principal.WindowLifetime().Done(), "the session's principal has no window to end with")
 
-		keyOf := func(view HostSourceViewOpened) string {
+		keyOf := func(view viewdata.Opened) string {
 			for _, emitted := range rig.events.EventsWithKey(view.ViewID) {
 				if event := requireSourceViewEvent(t, emitted); event.Kind == "snapshot" {
 					return event.Records[0].Key
@@ -184,9 +185,9 @@ func TestWindowsOfOneAudienceShareOneUpstreamAndKeepTheirViewsApart(t *testing.T
 		}
 		require.NotEmpty(t, keyOf(viewA))
 		require.NotEqual(t, keyOf(viewA), keyOf(viewB), "a row of one window is not the row of another: each window keys the rows it reads")
-		requireCode(t, "NOT_FOUND", rig.ctrl.SyncSourceView(actx, "p1", viewB.ViewID))
-		requireCode(t, "NOT_FOUND", rig.ctrl.RefreshSourceView(actx, "p1", viewB.ViewID))
-		require.NoError(t, rig.ctrl.CloseSourceView(actx, "p1", viewB.ViewID))
+		requireCode(t, "NOT_FOUND", rig.ctrl.syncView(actx, "p1", viewB.ViewID))
+		requireCode(t, "NOT_FOUND", rig.ctrl.refreshView(actx, "p1", viewB.ViewID))
+		require.NoError(t, rig.ctrl.closeView(actx, "p1", viewB.ViewID))
 		require.Equal(t, []string{"r1", "r2"}, rig.rows(t, viewB), "a window cannot close the view of another")
 	})
 }
@@ -203,10 +204,10 @@ func TestTwentyPanelsOnEightBindingsOpenEightUpstreams(t *testing.T) {
 		for i := range 8 {
 			targets = append(targets, admittedReadTarget(t, rig.ctrl, "p1", fmt.Sprintf("conn-%d", i+1), "native::Pod"))
 		}
-		var views []HostSourceViewOpened
+		var views []viewdata.Opened
 		for panel := range 20 {
 			target := targets[panel%8]
-			view, err := rig.ctrl.OpenSourceView(windows[panel%4], "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+			view, err := rig.ctrl.openView(windows[panel%4], "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 			require.NoError(t, err)
 			views = append(views, view)
 		}
@@ -214,8 +215,8 @@ func TestTwentyPanelsOnEightBindingsOpenEightUpstreams(t *testing.T) {
 		opens, _ := rig.provider.drain()
 		require.Len(t, opens, 8, "twenty panels on eight distinct bindings are eight plugin watches")
 		require.Equal(t, 8, rig.sessions())
-		for _, view := range views {
-			require.NoError(t, rig.ctrl.CloseSourceView(windows[slices.Index(views, view)%4], "p1", view.ViewID))
+		for panel, view := range views {
+			require.NoError(t, rig.ctrl.closeView(windows[panel%4], "p1", view.ViewID))
 		}
 		synctest.Wait()
 		require.Zero(t, rig.sessions(), "the last reader of each binding closes it")
@@ -274,7 +275,7 @@ func TestTheWindowThatOpenedASessionClosesFirstAndTheOtherKeepsRowsVisualsSearch
 		require.Equal(t, []string{"web-1", "web-2"}, searched(t, searchB, "web"), "its search follows the upstream")
 
 		// A refresh by the window that stays reopens the upstream, as the session and not as the window that left.
-		require.NoError(t, rig.ctrl.RefreshSourceView(bctx, "p1", viewB.ViewID))
+		require.NoError(t, rig.ctrl.refreshView(bctx, "p1", viewB.ViewID))
 		synctest.Wait()
 		opens, requesters := rig.provider.drain()
 		require.Len(t, opens, 1)
@@ -301,7 +302,7 @@ func TestTheWindowThatOpenedASessionClosesFirstAndTheOtherKeepsRowsVisualsSearch
 		require.Equal(t, []string{"web-4"}, rig.rows(t, viewB))
 		require.Equal(t, []string{"web-4"}, searched(t, searchB, "web"))
 
-		require.NoError(t, rig.ctrl.CloseSourceView(bctx, "p1", viewB.ViewID))
+		require.NoError(t, rig.ctrl.closeView(bctx, "p1", viewB.ViewID))
 		synctest.Wait()
 		require.False(t, streamClosed(third), "the session stays for a reader that returns")
 		time.Sleep(sourceSessionLinger)
@@ -365,12 +366,12 @@ func TestGraphIngestAndTwoWindowListsShareOneSessionWhateverLeavesFirst(t *testi
 				rig := newAudienceRig(t, nil)
 				a, actx := rig.window(t)
 				b, bctx := rig.window(t)
-				hostCtx, err := rig.ctrl.admit(invocation.HostContext(t.Context()), "resource.OpenSourceView", readTarget("p1", rig.target.Target))
+				hostCtx, err := rig.ctrl.admit(invocation.HostContext(t.Context()), "viewdata.Open", readTarget("p1", rig.target.Target))
 				require.NoError(t, err)
 				ingest, err := rig.ctrl.sources.acquire(hostCtx, "p1", rig.target.Target, "required")
 				require.NoError(t, err)
 				t.Cleanup(func() { rig.ctrl.sources.releaseInterest(ingest) })
-				views := map[string]HostSourceViewOpened{"first window": rig.open(actx, t), "second window": rig.open(bctx, t)}
+				views := map[string]viewdata.Opened{"first window": rig.open(actx, t), "second window": rig.open(bctx, t)}
 				synctest.Wait()
 				opens, _ := rig.provider.drain()
 				require.Len(t, opens, 1, "the ingest and the two windows read one upstream")
@@ -396,7 +397,7 @@ func TestGraphIngestAndTwoWindowListsShareOneSessionWhateverLeavesFirst(t *testi
 }
 
 // requireStillRead holds that the session is open while any reader is left: it follows the upstream for each of them, and closes with the last.
-func (r *audienceRig) requireStillRead(t *testing.T, upstream scriptedSourceOpen, views map[string]HostSourceViewOpened, reading map[string]bool, left string, step int) {
+func (r *audienceRig) requireStillRead(t *testing.T, upstream scriptedSourceOpen, views map[string]viewdata.Opened, reading map[string]bool, left string, step int) {
 	t.Helper()
 	if len(reading) == 0 {
 		time.Sleep(sourceSessionLinger)
@@ -444,7 +445,7 @@ func TestAReaderThatLosesItsAccessLeavesTheSessionTheOthersKeepReading(t *testin
 		synctest.Wait()
 
 		revoked.Store(true)
-		requireCode(t, "FORBIDDEN", rig.ctrl.RefreshSourceView(bctx, "p1", viewB.ViewID))
+		requireCode(t, "FORBIDDEN", rig.ctrl.refreshView(bctx, "p1", viewB.ViewID))
 		synctest.Wait()
 		opens, _ = rig.provider.drain()
 		require.Empty(t, opens, "a reader that is refused does not refresh the session")
@@ -468,7 +469,7 @@ func TestAReaderThatLosesItsAccessLeavesTheSessionTheOthersKeepReading(t *testin
 		snapshot(opens[0], "r2")
 		synctest.Wait()
 		require.Equal(t, []string{"r2"}, rig.rows(t, viewA))
-		requireCode(t, "NOT_FOUND", rig.ctrl.SyncSourceView(bctx, "p1", viewB.ViewID))
+		requireCode(t, "NOT_FOUND", rig.ctrl.syncView(bctx, "p1", viewB.ViewID))
 	})
 }
 
@@ -502,7 +503,7 @@ func TestAWindowThatJoinsASessionMidSnapshotOrMidRefreshEndsWithTheCurrentRows(t
 		require.Equal(t, []string{"r1", "r2"}, rig.rows(t, viewC))
 
 		// Mid-refresh: the session reads the upstream again, and has been told nothing yet.
-		require.NoError(t, rig.ctrl.RefreshSourceView(actx, "p1", viewA.ViewID))
+		require.NoError(t, rig.ctrl.refreshView(actx, "p1", viewA.ViewID))
 		synctest.Wait()
 		opens, _ = rig.provider.drain()
 		require.Len(t, opens, 1)
@@ -511,7 +512,7 @@ func TestAWindowThatJoinsASessionMidSnapshotOrMidRefreshEndsWithTheCurrentRows(t
 		synctest.Wait()
 		snapshot(opens[0], "r3")
 		synctest.Wait()
-		for name, view := range map[string]HostSourceViewOpened{"a": viewA, "b": viewB, "c": viewC, "d": viewD} {
+		for name, view := range map[string]viewdata.Opened{"a": viewA, "b": viewB, "c": viewC, "d": viewD} {
 			require.Equal(t, []string{"r3"}, rig.rows(t, view), "window %s ends with the rows of the new snapshot and none of the old", name)
 		}
 	})
@@ -560,9 +561,9 @@ func TestAWindowThatLeavesASessionTakesNoneOfTheDemandsOfItsOtherReaders(t *test
 		})
 		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
 		for _, scope := range []*invocation.Scope{a, b} {
-			view, err := ctrl.OpenSourceView(scope.Context(t.Context()), "p1", request)
+			view, err := ctrl.openView(scope.Context(t.Context()), "p1", request)
 			require.NoError(t, err)
-			require.NoError(t, ctrl.SyncSourceView(scope.Context(t.Context()), "p1", view.ViewID))
+			require.NoError(t, ctrl.syncView(scope.Context(t.Context()), "p1", view.ViewID))
 		}
 		pods := nextOpenOf(t, provider, visualPodType)
 		sourceSend(pods.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
@@ -653,13 +654,13 @@ func TestWindowsThatComeAndGoLeaveNoSessionInterestViewOrOwner(t *testing.T) {
 			for i := range 12 {
 				scope := invocation.NewScope(invocation.KindWindow)
 				ctx := scope.Context(context.Background())
-				view, err := rig.ctrl.OpenSourceView(ctx, "p1", rig.request)
+				view, err := rig.ctrl.openView(ctx, "p1", rig.request)
 				if err != nil {
 					continue
 				}
-				_ = rig.ctrl.SyncSourceView(ctx, "p1", view.ViewID)
+				_ = rig.ctrl.syncView(ctx, "p1", view.ViewID)
 				if (w+i)%2 == 0 {
-					_ = rig.ctrl.CloseSourceView(ctx, "p1", view.ViewID)
+					_ = rig.ctrl.closeView(ctx, "p1", view.ViewID)
 				}
 				rig.ctrl.RetireSourceOwner(scope.Principal().Owner())
 			}

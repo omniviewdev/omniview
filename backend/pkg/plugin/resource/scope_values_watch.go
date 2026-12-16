@@ -512,7 +512,7 @@ func (c *controller) WatchScopeValues(ctx context.Context, pluginID string, rout
 	return interest.id, nil
 }
 
-// CloseScopeValuesWatch lets go of an interest. An id that is none, another plugin's, or another window's, is no error and no effect, as for a source view. It is admitted as CloseSourceView is: against the interest's own target, and before the
+// CloseScopeValuesWatch lets go of an interest. An id that is none, another plugin's, or another window's, is no error and no effect, as for a source view. It is admitted as closeView is: against the interest's own target, and before the
 // owner is compared, so a policy that refuses that target refuses the let go whoever asks (the realm allows every window), and the ids are random UUIDs.
 //
 //nolint:nonamedreturns // Deferred span completion observes the returned error.

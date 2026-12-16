@@ -48,7 +48,7 @@ func (r *audienceRig) runEnds(t *testing.T, plugin, connection, id string, outco
 }
 
 // currentRows are the rows that a view holds in the generation it is in now: the snapshot of a new generation replaces what the view held, as the page's does.
-func (r *audienceRig) currentRows(t *testing.T, view HostSourceViewOpened) []string {
+func (r *audienceRig) currentRows(t *testing.T, view viewdata.Opened) []string {
 	t.Helper()
 	held, generation := map[string]bool{}, ""
 	for _, emitted := range r.events.EventsWithKey(view.ViewID) {
@@ -71,7 +71,7 @@ func (r *audienceRig) currentRows(t *testing.T, view HostSourceViewOpened) []str
 }
 
 // awaitCurrentRows waits until the view holds exactly the rows in the generation it is in: the events it emits are what the wait is for.
-func (r *audienceRig) awaitCurrentRows(t *testing.T, view HostSourceViewOpened, ids ...string) {
+func (r *audienceRig) awaitCurrentRows(t *testing.T, view viewdata.Opened, ids ...string) {
 	t.Helper()
 	for {
 		emitted := r.events.CountEvents(view.ViewID)
@@ -318,9 +318,9 @@ func TestSourceRunRefreshCoalescesBeforeAWorkerWaitsForAdmission(t *testing.T) {
 		_, bctx := rig.window(t)
 		rig.open(actx, t)
 		other := admittedReadTarget(t, rig.ctrl, "p1", "conn-2", "native::Pod")
-		open, err := rig.ctrl.OpenSourceView(bctx, "p1", HostSourceViewRequest{TargetID: other.TargetID, Target: other.Target, Updates: "none"})
+		open, err := rig.ctrl.openView(bctx, "p1", HostSourceViewRequest{TargetID: other.TargetID, Target: other.Target, Updates: "none"})
 		require.NoError(t, err)
-		require.NoError(t, rig.ctrl.SyncSourceView(bctx, "p1", open.ViewID))
+		require.NoError(t, rig.ctrl.syncView(bctx, "p1", open.ViewID))
 		synctest.Wait()
 		opens, _ := rig.provider.drain()
 		require.Len(t, opens, 2)
@@ -390,7 +390,7 @@ func checkRefreshHandoff(t *testing.T, sink string) {
 	ids := []string{viewB.ViewID, secondB.ViewID}
 	since := map[string]string{viewB.ViewID: viewB.PullCursor, secondB.ViewID: secondB.PullCursor}
 	pull := func() viewdata.Batch {
-		reply, err := rig.ctrl.PullSourceViewEvents(bctx, ids, since)
+		reply, err := rig.ctrl.pullViewEvents(bctx, ids, since)
 		require.NoError(t, err)
 		return reply
 	}

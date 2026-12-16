@@ -461,20 +461,20 @@ func TestSourceChangesRejectMembershipBeyondSnapshotLimit(t *testing.T) {
 func TestSourceSnapshotInvalidLaterObservationLeavesMembershipAndAccountingUntouched(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
 	view := sourceTestOpen(t, ctrl, target)
-	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID)) })
+	t.Cleanup(func() { require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID)) })
 	firstOpen := sourceNextOpen(t, provider)
 	original := sourceTestRecord(target.Target, "original", "original-incarnation")
 	sourceSend(firstOpen.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(original)}}}})
 	sourceSend(firstOpen.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool { return event.Kind == "snapshotEnd" })
-	current, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "resource.SyncSourceView")
+	current, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "viewdata.Sync")
 	require.NoError(t, err)
 	session := current.session
 	session.mu.Lock()
 	retained := session.memberBytes
 	session.mu.Unlock()
 
-	require.NoError(t, ctrl.RefreshSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(testInvocationContext(), "p1", view.ViewID))
 	refresh := sourceNextOpen(t, provider)
 	valid := sourceTestRecord(target.Target, "valid-prefix", "")
 	sourceSend(refresh.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(valid)}}}})
@@ -552,7 +552,7 @@ func TestSourceSnapshotRetainedLimitCheckedBeforeApply(t *testing.T) {
 
 func TestSourceDenseSnapshotUsesPackedRetentionBudget(t *testing.T) {
 	ctrl, _, _, target := sourceTestFixture(t)
-	admitted, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget("p1", target.Target))
+	admitted, err := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget("p1", target.Target))
 	require.NoError(t, err)
 	_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, "p1", target.Target, "none")
 	require.NoError(t, err)

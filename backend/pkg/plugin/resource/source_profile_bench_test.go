@@ -97,10 +97,10 @@ func hostSourceProfileIteration(b *testing.B, svc *appstate.Service, captureHeap
 	// pprof can isolate the real pipeline from fixture encoding and teardown.
 	pipelineLabels := pprof.Labels("host_source_profile", "pipeline")
 	pprof.Do(testInvocationContext(), pipelineLabels, func(ctx context.Context) { ctrl.Run(ctx) })
-	var opened HostSourceViewOpened
+	var opened viewdata.Opened
 	defer func() {
 		if opened.ViewID != "" {
-			if err := ctrl.CloseSourceView(testInvocationContext(), "p1", opened.ViewID); err != nil {
+			if err := ctrl.closeView(testInvocationContext(), "p1", opened.ViewID); err != nil {
 				b.Errorf("close source view: %v", err)
 			}
 			select {
@@ -144,7 +144,7 @@ func hostSourceProfileIteration(b *testing.B, svc *appstate.Service, captureHeap
 		b.Fatal(err)
 	}
 	pprof.Do(ctx, pipelineLabels, func(ctx context.Context) {
-		opened, err = ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		opened, err = ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	})
 	if err != nil {
 		b.Fatal(err)
@@ -152,8 +152,8 @@ func hostSourceProfileIteration(b *testing.B, svc *appstate.Service, captureHeap
 	emitter.mu.Lock()
 	emitter.topic = opened.ViewID
 	emitter.mu.Unlock()
-	if err := ctrl.SyncSourceView(ctx, "p1", opened.ViewID); err != nil {
-		b.Fatal(err)
+	if syncErr := ctrl.syncView(ctx, "p1", opened.ViewID); syncErr != nil {
+		b.Fatal(syncErr)
 	}
 	var open hostSourceProfileOpen
 	select {
@@ -161,7 +161,7 @@ func hostSourceProfileIteration(b *testing.B, svc *appstate.Service, captureHeap
 	case <-time.After(5 * time.Second):
 		b.Fatal("source stream did not open")
 	}
-	view, err := ctrl.sourceView(ctx, "p1", opened.ViewID, "resource.SyncSourceView")
+	view, err := ctrl.sourceView(ctx, "p1", opened.ViewID, "viewdata.Sync")
 	if err != nil || view == nil {
 		b.Fatalf("source view lookup: view=%v error=%v", view, err)
 	}

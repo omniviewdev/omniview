@@ -481,6 +481,106 @@ export class HostSourceViewReset {
 }
 
 /**
+ * OpenRequest is what a window asks to open.
+ */
+export class OpenRequest {
+    /**
+     * Binding is the binding to read, as the text of the JSON value omniview.binding/v1 ([Decode] reads it, with its strictness).
+     */
+    "binding": string;
+
+    /**
+     * Projection is what the reader takes of each record, as the text of a JSON value ([DecodeProjection] reads it). Empty names nothing: the reader takes whole records.
+     */
+    "projection"?: string;
+
+    /**
+     * TargetID is the label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with the one of its target:
+     * the runtime's useResources does. Empty lets the host make one. The label moves from each record to the view with the record's envelope, and this member goes with it.
+     */
+    "targetId"?: string;
+
+    /**
+     * ExpectedProvider and ExpectedAuthority pin a previously resolved target. A mismatch requires the page to resolve it again. A reader that gives a TargetID holds a resolved target,
+     * and gives both: the host refuses the label of a target that does not say which provider and authority it was resolved for. A reader that holds no target may give neither.
+     */
+    "expectedProvider"?: string | null;
+    "expectedAuthority"?: string | null;
+
+    /** Creates a new OpenRequest instance. */
+    constructor($$source: Partial<OpenRequest> = {}) {
+        if (!("binding" in $$source)) {
+            this["binding"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpenRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpenRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new OpenRequest($$parsedSource as Partial<OpenRequest>);
+    }
+}
+
+/**
+ * Opened is what opening a view answers. The events of the view come on the window's topic ([EventViewData]) with the view's ID, once the window asks the view to sync.
+ */
+export class Opened {
+    /**
+     * ViewID names the view to the window that opened it, and to no other window.
+     */
+    "viewId": string;
+
+    /**
+     * Mode says how the upstream reads its source: a snapshot only, or a snapshot and the updates that follow it.
+     */
+    "mode": string;
+
+    /**
+     * PullCursor is private to the opener. It is the right to read the view's events from a page of a browser, which the host cannot address, and it is never part of an event.
+     */
+    "pullCursor": string;
+
+    /**
+     * Target is the resource target resolved by the host for this view.
+     */
+    "target": resourcev2$0.ReadTarget;
+
+    /** Creates a new Opened instance. */
+    constructor($$source: Partial<Opened> = {}) {
+        if (!("viewId" in $$source)) {
+            this["viewId"] = "";
+        }
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+        if (!("pullCursor" in $$source)) {
+            this["pullCursor"] = "";
+        }
+        if (!("target" in $$source)) {
+            this["target"] = (new resourcev2$0.ReadTarget());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Opened instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Opened {
+        const $$createField3_0 = $$createType32;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
+        }
+        return new Opened($$parsedSource as Partial<Opened>);
+    }
+}
+
+/**
  * Phase says where a binding is in answering its reader. The words are the plan's, and not-found is added for a binding whose subject is gone, or never was.
  */
 export enum Phase {
@@ -525,6 +625,11 @@ export enum Phase {
      * PhaseNotFound means the object or the graph subject that the binding names is gone, or never was.
      */
     PhaseNotFound = "not-found",
+
+    /**
+     * PhaseReplaced means the address exists, but it belongs to a different incarnation than the one the binding names.
+     */
+    PhaseReplaced = "replaced",
 };
 
 /**
@@ -695,3 +800,4 @@ const $$createType28 = $Create.Nullable($$createType27);
 const $$createType29 = resourcev2$0.Count.createFrom;
 const $$createType30 = resourcev2$0.ResourceOperationError.createFrom;
 const $$createType31 = $Create.Nullable($$createType30);
+const $$createType32 = resourcev2$0.ReadTarget.createFrom;

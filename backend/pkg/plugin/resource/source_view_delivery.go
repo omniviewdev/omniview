@@ -56,14 +56,14 @@ func (c *controller) SetViewWindows(windows viewdata.Windows) {
 	}
 }
 
-// PullSourceViewEvents returns one batch for the requested views of the admitted owner.
+// pullViewEvents returns one batch for the requested views of the admitted owner.
 // Start with each open's private pullCursor. After processing a reply, merge its cursors
 // into since and pull again, even for the last batch. Retry a lost reply with since unchanged.
 //
 //nolint:nonamedreturns // Deferred completion of the admitted request observes the returned error.
-func (c *controller) PullSourceViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (_batch viewdata.Batch, retErr error) {
+func (c *controller) pullViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (_batch viewdata.Batch, retErr error) {
 	var target invocation.Target
-	ctx, admissionErr := c.admit(ctx, "resource.PullSourceViewEvents", target)
+	ctx, admissionErr := c.admit(ctx, viewdata.OperationPull, target)
 	if admissionErr != nil {
 		return _batch, admissionErr
 	}

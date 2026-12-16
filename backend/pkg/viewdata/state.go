@@ -25,6 +25,8 @@ const (
 	PhaseUnavailable Phase = "unavailable"
 	// PhaseNotFound means the object or the graph subject that the binding names is gone, or never was.
 	PhaseNotFound Phase = "not-found"
+	// PhaseReplaced means the address exists, but it belongs to a different incarnation than the one the binding names.
+	PhaseReplaced Phase = "replaced"
 )
 
 // Freshness says how the rows a reader holds stand to their owner: kept current, the last that the owner confirmed, or not kept while the panel is hidden.
@@ -69,6 +71,9 @@ const (
 	// TruncationTime means the owner's records begin later than the time that was asked for.
 	TruncationTime Truncation = "time"
 )
+
+// StateBytes is what the DataState of an event is taken to weigh on the wire: the delivery's budget charges it with the event, whatever the text of its key and error.
+const StateBytes = 512
 
 // DataOwner says which owner of the data answers a binding: the source sessions, the graph hub, the action hub or the catalog. It is not the owner of a window's
 // views. Each arm names the owner that it routes to, and adds its own word here with its mapping table.

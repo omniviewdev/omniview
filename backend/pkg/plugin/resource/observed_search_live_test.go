@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -19,13 +20,13 @@ func TestObservedSearchLiveMembershipExpiresOnlyAfterLastViewCloses(t *testing.T
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
-		first, err := ctrl.OpenSourceView(ctx, "p1", request)
+		first, err := ctrl.openView(ctx, "p1", request)
 		require.NoError(t, err)
-		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", first.ViewID) }()
+		defer func() { _ = ctrl.closeView(ctx, "p1", first.ViewID) }()
 		stream := sourceNextOpen(t, provider).stream
-		second, err := ctrl.OpenSourceView(ctx, "p1", request)
+		second, err := ctrl.openView(ctx, "p1", request)
 		require.NoError(t, err)
-		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", second.ViewID) }()
+		defer func() { _ = ctrl.closeView(ctx, "p1", second.ViewID) }()
 		// A graph reader shares this native stream, but does not own a list view.
 		admitted, err := ctrl.admit(ctx, "resource.GetRelated", readTarget("p1", target.Target))
 		require.NoError(t, err)
@@ -47,10 +48,10 @@ func TestObservedSearchLiveMembershipExpiresOnlyAfterLastViewCloses(t *testing.T
 		}
 		time.Sleep(observedSearchTTL + time.Second)
 		assertLive()
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", first.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", first.ViewID))
 		time.Sleep(observedSearchTTL + time.Second)
 		assertLive()
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", second.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", second.ViewID))
 		select {
 		case <-stream.closed:
 			t.Fatal("closing list views must not close the graph reader's stream")
@@ -90,9 +91,9 @@ func TestObservedSearchKeepsIndependentLiveProofWhenOneWatchCloses(t *testing.T)
 		require.NoError(t, err)
 		record := sourceTestRecord(all.Target, "Cart", "uid-1")
 		record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "dev"}}
-		open := func(target ResolvedTarget, name string) (HostSourceViewOpened, *scriptedSourceStream) {
+		open := func(target ResolvedTarget, name string) (viewdata.Opened, *scriptedSourceStream) {
 			t.Helper()
-			view, openErr := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+			view, openErr := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 			require.NoError(t, openErr)
 			stream := sourceNextOpen(t, provider).stream
 			observation := resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record), DisplayName: &name}
@@ -102,14 +103,14 @@ func TestObservedSearchKeepsIndependentLiveProofWhenOneWatchCloses(t *testing.T)
 			return view, stream
 		}
 		first, _ := open(all, "Cart wide")
-		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", first.ViewID) }()
+		defer func() { _ = ctrl.closeView(ctx, "p1", first.ViewID) }()
 		second, stream := open(one, "Cart scoped")
-		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", second.ViewID) }()
+		defer func() { _ = ctrl.closeView(ctx, "p1", second.ViewID) }()
 		result, err := service.SearchObservedResources(t.Context(), "cart", 2, ObservedResourceScope{})
 		require.NoError(t, err)
 		hits := result.Hits
 		require.Len(t, hits, 1, "overlapping watches share one identity result")
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", first.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", first.ViewID))
 		time.Sleep(observedSearchTTL + time.Second)
 		remaining := searchObserved(t, service, "cart scoped", ObservedResourceScope{}).Hits
 		require.Len(t, remaining, 1)
@@ -141,9 +142,9 @@ func TestObservedSearchBatchedRemovalsInvalidateFiniteObservation(t *testing.T) 
 		}
 		_, err := ctrl.Enumerate(ctx, "p1", HostEnumerateRequest{TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 1}})
 		require.NoError(t, err)
-		view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		view, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 		require.NoError(t, err)
-		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", view.ViewID) }()
+		defer func() { _ = ctrl.closeView(ctx, "p1", view.ViewID) }()
 		stream := sourceNextOpen(t, provider).stream
 		sourceSend(stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		synctest.Wait()

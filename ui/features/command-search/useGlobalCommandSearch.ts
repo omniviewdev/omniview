@@ -659,7 +659,7 @@ export function useGlobalCommandSearch() {
 
           const view = await openSourceView(pluginId, { targetId, target, updates: 'ifSupported' });
           if (!active) {
-            view.close();
+            void view.close();
             return undefined;
           }
 
@@ -708,7 +708,7 @@ export function useGlobalCommandSearch() {
           failedSubscriptions.current.delete(subscriptionKey);
           void acquired.then((subscription) => {
             subscription?.stop();
-            subscription?.view.close();
+            void subscription?.view.close();
           });
         });
       }

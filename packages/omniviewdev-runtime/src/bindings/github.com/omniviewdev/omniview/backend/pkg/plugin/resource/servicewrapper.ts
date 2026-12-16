@@ -42,10 +42,6 @@ export function CloseScopeValuesWatch(pluginID: string, watchID: string): $Cance
     return $Call.ByID(3285525846, pluginID, watchID);
 }
 
-export function CloseSourceView(pluginID: string, viewID: string): $CancellablePromise<void> {
-    return $Call.ByID(3301013431, pluginID, viewID);
-}
-
 /**
  * CompletePredicate is the authoring transport: one cancellable request per call,
  * admitted, bounded and identity-checked by the host (omniview.authoring.v1).
@@ -192,21 +188,9 @@ export function NativeQuery(pluginID: string, encoded: string): $CancellableProm
     });
 }
 
-export function OpenSourceView(pluginID: string, request: $models.HostSourceViewRequest): $CancellablePromise<$models.HostSourceViewOpened> {
-    return $Call.ByID(1143238621, pluginID, request).then(($result: any) => {
-        return $$createType29($result);
-    });
-}
-
-export function PullSourceViewEvents(viewIDs: string[], since: { [_ in string]?: string }): $CancellablePromise<viewdata$0.Batch> {
-    return $Call.ByID(1143200435, viewIDs, since).then(($result: any) => {
-        return $$createType30($result);
-    });
-}
-
 export function QueryOnce(pluginID: string, encoded: string): $CancellablePromise<$models.FiniteQueryResult> {
     return $Call.ByID(1222385526, pluginID, encoded).then(($result: any) => {
-        return $$createType31($result);
+        return $$createType29($result);
     });
 }
 
@@ -214,10 +198,6 @@ export function RefreshConnectionMetadata(pluginID: string, connectionID: string
     return $Call.ByID(1074464833, pluginID, connectionID).then(($result: any) => {
         return $$createType9($result);
     });
-}
-
-export function RefreshSourceView(pluginID: string, viewID: string): $CancellablePromise<void> {
-    return $Call.ByID(806273116, pluginID, viewID);
 }
 
 export function RemoveConnection(pluginID: string, connectionID: string): $CancellablePromise<void> {
@@ -236,13 +216,13 @@ export function ResetConnectionProfile(pluginID: string, connectionID: string): 
 
 export function ResolveEditorSchema(pluginID: string, request: resourcev2$0.SchemaRequest): $CancellablePromise<$models.EditorSchemaResult> {
     return $Call.ByID(1610235441, pluginID, request).then(($result: any) => {
-        return $$createType32($result);
+        return $$createType30($result);
     });
 }
 
 export function ResolveReference(pluginID: string, request: $models.ResolveReferenceRequest): $CancellablePromise<$models.ResolvedReference> {
     return $Call.ByID(189149880, pluginID, request).then(($result: any) => {
-        return $$createType33($result);
+        return $$createType31($result);
     });
 }
 
@@ -252,13 +232,13 @@ export function ResolveSchema(pluginID: string, request: resourcev2$0.SchemaRequ
 
 export function ResolveTarget(pluginID: string, request: $models.ResolveTargetRequest): $CancellablePromise<$models.ResolvedTarget> {
     return $Call.ByID(2601101110, pluginID, request).then(($result: any) => {
-        return $$createType34($result);
+        return $$createType32($result);
     });
 }
 
 export function ResolveTargetEditorSchema(pluginID: string, request: $models.TargetEditorSchemaRequest): $CancellablePromise<$models.TargetEditorSchemaResult> {
     return $Call.ByID(2867750008, pluginID, request).then(($result: any) => {
-        return $$createType35($result);
+        return $$createType33($result);
     });
 }
 
@@ -288,10 +268,6 @@ export function StopConnection(pluginID: string, connectionID: string): $Cancell
     return $Call.ByID(794258089, pluginID, connectionID).then(($result: any) => {
         return $$createType8($result);
     });
-}
-
-export function SyncSourceView(pluginID: string, viewID: string): $CancellablePromise<void> {
-    return $Call.ByID(425657618, pluginID, viewID);
 }
 
 export function WatchScopeValues(pluginID: string, route: resourcev2$0.AccessRoute, dimension: string): $CancellablePromise<string> {
@@ -328,10 +304,8 @@ const $$createType25 = $models.ConnectionProfile.createFrom;
 const $$createType26 = $Create.Array($$createType25);
 const $$createType27 = $Create.Array($Create.Any);
 const $$createType28 = resourcev2$0.Record.createFrom;
-const $$createType29 = $models.HostSourceViewOpened.createFrom;
-const $$createType30 = viewdata$0.Batch.createFrom;
-const $$createType31 = $models.FiniteQueryResult.createFrom;
-const $$createType32 = $models.EditorSchemaResult.createFrom;
-const $$createType33 = $models.ResolvedReference.createFrom;
-const $$createType34 = $models.ResolvedTarget.createFrom;
-const $$createType35 = $models.TargetEditorSchemaResult.createFrom;
+const $$createType29 = $models.FiniteQueryResult.createFrom;
+const $$createType30 = $models.EditorSchemaResult.createFrom;
+const $$createType31 = $models.ResolvedReference.createFrom;
+const $$createType32 = $models.ResolvedTarget.createFrom;
+const $$createType33 = $models.TargetEditorSchemaResult.createFrom;

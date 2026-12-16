@@ -353,9 +353,9 @@ func TestProviderSentenceInASourceAndAWatchFailureReachesNoUngatedSink(t *testin
 	registerMockPlugin(ctrl, "p1", setupGRPCProvider(t, provider))
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 
-	opened, err := ctrl.OpenSourceView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	opened, err := ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
-	require.NoError(t, ctrl.SyncSourceView(testInvocationContext(), "p1", opened.ViewID))
+	require.NoError(t, ctrl.syncView(testInvocationContext(), "p1", opened.ViewID))
 
 	ctrl.pluginsMu.RLock()
 	state := ctrl.plugins["p1"]

@@ -37,7 +37,7 @@ func observedProjectionFixture(t *testing.T) (*controller, *scriptedSourceProvid
 			return resourcev2.Record{}, errors.New("resource Get must not execute")
 		}
 	})
-	admitted, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget("p1", target.Target))
+	admitted, err := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget("p1", target.Target))
 	require.NoError(t, err)
 	_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, "p1", target.Target, "ifSupported")
 	require.NoError(t, err)

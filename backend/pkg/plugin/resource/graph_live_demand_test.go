@@ -26,7 +26,7 @@ func TestGraphLiveAggregateRetentionPressureFailsOnlyGraph(t *testing.T) {
 	registerMockPlugin(ctrl, "p1", provider)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	view := sourceTestOpen(t, ctrl, target)
-	defer func() { _ = ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID) }()
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", view.ViewID) }()
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	record := sourceTestRecord(target.Target, "pod", "")
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
@@ -114,11 +114,11 @@ func TestGraphLiveWalkSharesThePersonsSessionWithAnotherWindowsViewAndLeavingKee
 		ctrl.RetireSourceOwner(b.Principal().Owner())
 	})
 	bctx := b.Context(t.Context())
-	view, err := ctrl.OpenSourceView(bctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	view, err := ctrl.openView(bctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	demandSnapshot(open, record)
-	require.NoError(t, ctrl.SyncSourceView(bctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.syncView(bctx, "p1", view.ViewID))
 
 	done := demandRelated(a.Context(t.Context()), NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
 	require.Len(t, demandRelatedDone(t, done), 1)
@@ -208,7 +208,7 @@ func TestGraphLivePopulationUsesOriginalOperationAndRejectsDeniedScope(t *testin
 	seen := false
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
 		require.Equal(t, original.Principal(), p)
-		require.NotEqual(t, "resource.OpenSourceView", operation)
+		require.NotEqual(t, "viewdata.Open", operation)
 		if target.ResourceType == "native::Peer" {
 			seen = true
 			require.Equal(t, graphquery.OperationNeighbourhood, operation)

@@ -161,7 +161,7 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 	// A refresh re-reads the source; a member the new snapshot keeps is never retracted in between.
 	key := derived.ResourceKeyPrefix + gold.AddressKey
 	before := log.cleared(key)
-	require.NoError(t, ctrl.RefreshSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(testInvocationContext(), "p1", view.ViewID))
 	again := nextOpenOf(t, provider, visualPodType)
 	sourceSend(again.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{tiered(target.Target, "gold", "gold", nil)}}})
 	sourceSend(again.stream, sourceBoundary(resourcev2.EnumerationExhausted))
@@ -170,7 +170,7 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 	})
 	require.NotNil(t, refreshed.Records[0].Visuals)
 	require.Equal(t, before, log.cleared(key), "the refresh retracted a member it kept")
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func controllerLink(target resourcev2.ReadTarget, id, uid string) resourcev2.DerivedLink {
@@ -209,7 +209,7 @@ func TestVisualIncompleteSnapshotStopsHoldingUnseenMembers(t *testing.T) {
 	}
 	require.Contains(t, opened, visualOwnerType)
 
-	require.NoError(t, ctrl.RefreshSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(testInvocationContext(), "p1", view.ViewID))
 	partial := nextOpenOf(t, provider, visualPodType)
 	sourceSend(partial.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
 		tiered(target.Target, "db-1", "gold", nil, controllerLink(target.Target, "db", "d2")),
@@ -224,7 +224,7 @@ func TestVisualIncompleteSnapshotStopsHoldingUnseenMembers(t *testing.T) {
 	require.Eventually(t, func() bool { return streamClosed(opened[visualOwnerType]) }, 5*time.Second, time.Millisecond,
 		"the controller type outlived the last link that names it")
 
-	require.NoError(t, ctrl.RefreshSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(testInvocationContext(), "p1", view.ViewID))
 	complete := nextOpenOf(t, provider, visualPodType)
 	sourceSend(complete.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
 		tiered(target.Target, "web-1", "gold", nil),
@@ -236,7 +236,7 @@ func TestVisualIncompleteSnapshotStopsHoldingUnseenMembers(t *testing.T) {
 	_, held = engine.Facts(db.AddressKey)
 	require.False(t, held)
 	require.Positive(t, log.cleared(derived.ResourceKeyPrefix+db.AddressKey), "a complete snapshot kept a member it no longer has")
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 // A session that loses access to its source retires its members: the store
@@ -258,7 +258,7 @@ func TestVisualAccessLossDetachesMembers(t *testing.T) {
 		return !held
 	}, 5*time.Second, time.Millisecond, "the store holds the members of a session that lost access")
 	require.Zero(t, log.cleared(derived.ResourceKeyPrefix+web.AddressKey))
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestVisualDemandOpensLinkedAndReleaseTypesAndReleasesThem(t *testing.T) {
@@ -289,7 +289,7 @@ func TestVisualDemandOpensLinkedAndReleaseTypesAndReleasesThem(t *testing.T) {
 	require.Eventually(t, func() bool { return streamClosed(opened[visualOwnerType]) }, 5*time.Second, time.Millisecond)
 	require.False(t, streamClosed(opened[visualReleaseType]))
 
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 	require.Eventually(t, func() bool {
 		endLingers(ctrl)
 		return streamClosed(opened[visualReleaseType]) && streamClosed(pods)
@@ -328,7 +328,7 @@ func namespacedCatalog(ctx context.Context, request resourcev2.CatalogRequest) (
 func namespaceOnly(namespace string) *invocation.Boundary {
 	return invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 		encoded, ok := target.Scope["query-scope"]
-		if operation != "resource.OpenSourceView" || !ok {
+		if operation != "viewdata.Open" || !ok {
 			return nil
 		}
 		var scope resourcev2.QueryScope
@@ -385,7 +385,7 @@ func TestVisualDemandScopesLikeItsViewAndBindsLinkAuthorities(t *testing.T) {
 		style := engine.Visual(derived.ResourceKeyPrefix + key)
 		return style != nil && style.Identity == "web"
 	}, 5*time.Second, time.Millisecond, "the pod inherits its owner's identity")
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestVisualDemandRefreshUsesReboundSnapshot(t *testing.T) {
@@ -409,9 +409,9 @@ func TestVisualDemandRefreshUsesReboundSnapshot(t *testing.T) {
 			}
 			return nil
 		}))
-		view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		view, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 		require.NoError(t, err)
-		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", view.ViewID) }()
+		defer func() { _ = ctrl.closeView(ctx, "p1", view.ViewID) }()
 		pods := nextOpenOf(t, provider, visualPodType)
 		sourceSend(pods.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		before := nextOpenOf(t, provider, visualReleaseType)
@@ -470,5 +470,5 @@ func TestVisualDemandKeepsWhatItHoldsWhileTheCatalogFails(t *testing.T) {
 	failing.Store(false)
 	require.Eventually(t, func() bool { return streamClosed(opened[visualOwnerType]) }, 5*time.Second, time.Millisecond)
 	require.False(t, streamClosed(opened[visualReleaseType]), "the release type is still named")
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }

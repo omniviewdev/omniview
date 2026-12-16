@@ -15,12 +15,12 @@ import (
 )
 
 // Obtain the proof from the actual enveloped snapshot, not an invented source key or generation.
-func openRootFixture(ctx context.Context, t *testing.T, ctrl *controller, events *recordingEmitter, provider *scriptedSourceProvider, target ResolvedTarget, updates, uid string) (ExtensionRootProof, HostSourceViewOpened, *scriptedSourceStream) {
+func openRootFixture(ctx context.Context, t *testing.T, ctrl *controller, events *recordingEmitter, provider *scriptedSourceProvider, target ResolvedTarget, updates, uid string) (ExtensionRootProof, viewdata.Opened, *scriptedSourceStream) {
 	t.Helper()
-	view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: updates})
+	view, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: updates})
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID)) })
-	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+	t.Cleanup(func() { require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID)) })
+	require.NoError(t, ctrl.syncView(ctx, "p1", view.ViewID))
 	stream := sourceNextOpen(t, provider).stream
 	record := sourceTestRecord(target.Target, "same-name", uid)
 	sourceSend(stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
@@ -119,7 +119,7 @@ func TestExtensionRootOwnsWindowRouteAndLiveMember(t *testing.T) {
 	require.Equal(t, other.Reference, actual)
 	require.Equal(t, otherTarget.Target.Route, otherRoute)
 
-	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.syncView(ctx, "p1", view.ViewID))
 	require.Error(t, guard(ctx))
 	denied(ctx, "p1", proof)
 	require.EqualValues(t, 3, gets.Load())
@@ -151,7 +151,7 @@ func TestExtensionRootRequiresFollowingIncarnationAndCurrentGet(t *testing.T) {
 	refuse(finished)
 	missing, missingView, _ := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "")
 	refuse(missing)
-	require.NoError(t, ctrl.CloseSourceView(ctx, "p1", missingView.ViewID))
+	require.NoError(t, ctrl.closeView(ctx, "p1", missingView.ViewID))
 	endLingers(ctrl)
 	require.Zero(t, calls)
 	proof, _, stream := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "uid-1")
@@ -321,9 +321,9 @@ func TestExtensionRootWatchCancelsOnlyItsNativeDemand(t *testing.T) {
 				sourceSend(stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "unavailable"}})
 				waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Status != nil && e.Status.State == "failed" })
 			case "resync":
-				require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+				require.NoError(t, ctrl.syncView(ctx, "p1", view.ViewID))
 			case "close":
-				require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+				require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 			case "window":
 				ctrl.RetireSourceOwner(window.Principal().Owner())
 			}

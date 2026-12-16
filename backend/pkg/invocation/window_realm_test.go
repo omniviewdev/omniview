@@ -49,7 +49,7 @@ func TestWindowRealmRejectsMissingWindowWithoutRetainingOtherGrant(t *testing.T)
 	realm := NewWindowRealm(nil)
 	boundary := NewBoundary(AuthorizeFunc(func(Principal, string, Target) error { return nil }))
 	for _, kind := range []Kind{KindHost, KindWindow, KindAgent} {
-		_, err := boundary.Admit(realm.Context(NewScope(kind).Context(context.Background())), "resource.OpenSourceView", Target{})
+		_, err := boundary.Admit(realm.Context(NewScope(kind).Context(context.Background())), "viewdata.Open", Target{})
 		require.Error(t, err)
 	}
 }

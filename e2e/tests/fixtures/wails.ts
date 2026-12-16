@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { APIRequestContext, Page, Route } from '@playwright/test';
+import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
 import type { CommitResult, Snapshot } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/settings/models';
 
 // Generated Wails bindings for the app's own Go packages. Each exported function
@@ -19,6 +19,7 @@ export const Service = {
   plugins: 'backend/pkg/plugin/servicewrapper.ts',
   resource: 'backend/pkg/plugin/resource/servicewrapper.ts',
   settings: 'backend/pkg/settings/binding.ts',
+  viewdata: 'backend/pkg/viewdata/service.ts',
   windows: 'backend/window/service.ts',
 } as const;
 
@@ -47,8 +48,32 @@ export function methodId(service: ServiceFile, method: string): number {
 type RuntimeCall = {
   object: number;
   method: number;
-  args?: { methodID?: number; args?: unknown[] };
+  args?: { methodID?: number; methodName?: string; args?: unknown[] };
 };
+
+/** The call a page's runtime request carries, or nothing for a body that is not one: chunked or non-JSON bodies are never ours. */
+function runtimeCallOf(request: Request): RuntimeCall | undefined {
+  try {
+    return request.postDataJSON() as RuntimeCall;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The methods of the host's one service for the data of a window's panels, and the name its Go type gives them. */
+const VIEW_DATA_METHODS = ['Open', 'Sync', 'Refresh', 'Close', 'Visible', 'Pull'] as const;
+const VIEW_DATA_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/viewdata.Service';
+let viewDataIds: ReadonlySet<number> | undefined;
+
+/** Whether a call is one of the data service's, by the name the runtime's own client calls it by, or by the ID of its generated binding. */
+function isViewDataCall({ methodID, methodName }: NonNullable<RuntimeCall['args']> = {}): boolean {
+  if (methodName !== undefined) {
+    return VIEW_DATA_METHODS.some(method => methodName === `${VIEW_DATA_SERVICE}.${method}`);
+  }
+
+  viewDataIds ??= new Set(VIEW_DATA_METHODS.map(method => methodId(Service.viewdata, method)));
+  return methodID !== undefined && viewDataIds.has(methodID);
+}
 
 /**
  * Calls a Go binding over the server-mode runtime endpoint, the same way the
@@ -78,9 +103,18 @@ export async function callBinding<T = unknown>(
  * Select a real registered native window through the server runtime transport.
  * Browser event sockets otherwise take precedence over the window-name header.
  * Keep their event connection, but use an unmapped HTTP client marker.
+ *
+ * The calls of the data service are the exception: the host answers them only for the document that made them, by the events socket the document
+ * registered, and refuses a call that names a window (in server mode any browser could name `main`). They go out as the page's own, with its
+ * client ID and no window name, so the views a table opens are the page's and its events are the page's.
  */
 export async function bindWindowContext(page: Page, name: string): Promise<void> {
   await page.route('**/wails/runtime', async route => {
+    if (isViewDataCall(runtimeCallOf(route.request())?.args)) {
+      await route.fallback();
+      return;
+    }
+
     const headers = route.request().headers();
     await route.fallback({ headers: {
       ...headers,
@@ -142,13 +176,7 @@ export async function mockBindings(
   const byId = new Map(Object.entries(results).map(([method, result]) => [methodId(service, method), result]));
 
   await page.route('**/wails/runtime', async (route: Route) => {
-    let call: RuntimeCall | undefined;
-    try {
-      call = route.request().postDataJSON() as RuntimeCall;
-    } catch {
-      // chunked or non-JSON bodies are never ours
-    }
-
+    const call = runtimeCallOf(route.request());
     const id = call?.args?.methodID;
     if (id === undefined || !byId.has(id)) {
       await route.fallback();

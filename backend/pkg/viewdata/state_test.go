@@ -193,8 +193,8 @@ func TestADataStateIsWrittenWithTheNamesOfThePlan(t *testing.T) {
 
 // The words of the plan are the words of the constants, and a word is written once.
 func TestTheWordsOfAStateAreThePlansWords(t *testing.T) {
-	phases := []Phase{PhaseIdle, PhaseLoading, PhaseReady, PhaseFailed, PhaseDenied, PhaseUnavailable, PhaseNotFound}
-	require.Equal(t, []string{"idle", "loading", "ready", "failed", "denied", "unavailable", "not-found"}, texts(phases))
+	phases := []Phase{PhaseIdle, PhaseLoading, PhaseReady, PhaseFailed, PhaseDenied, PhaseUnavailable, PhaseNotFound, PhaseReplaced}
+	require.Equal(t, []string{"idle", "loading", "ready", "failed", "denied", "unavailable", "not-found", "replaced"}, texts(phases))
 	require.Equal(t, []string{"live", "stale", "paused"}, texts([]Freshness{FreshnessLive, FreshnessStale, FreshnessPaused}))
 	require.Equal(t, []string{"complete", "partial", "unknown"}, texts([]Coverage{CoverageComplete, CoveragePartial, CoverageUnknown}))
 	require.Equal(t, []string{"", "limit", "budget", "reach", "time"}, texts([]Truncation{TruncationNone, TruncationLimit, TruncationBudget, TruncationReach, TruncationTime}))

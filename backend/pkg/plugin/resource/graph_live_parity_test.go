@@ -728,10 +728,10 @@ func TestDeleteReviewSharesThePodListWithoutTakingItsVisuals(t *testing.T) {
 	ctx := scope.Context(t.Context())
 	namespace := []string{k8sNamespace}
 	target := reachResolve(t, rig.ctrl, k8sPods, resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &namespace}})
-	view, err := rig.ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "none"})
+	view, err := rig.ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "none"})
 	require.NoError(t, err)
-	defer func() { assert.NoError(t, rig.ctrl.CloseSourceView(ctx, "p1", view.ViewID)) }()
-	require.NoError(t, rig.ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+	defer func() { assert.NoError(t, rig.ctrl.closeView(ctx, "p1", view.ViewID)) }()
+	require.NoError(t, rig.ctrl.syncView(ctx, "p1", view.ViewID))
 	require.Eventually(t, func() bool { return watches.Load() == 3 }, 5*time.Second, time.Millisecond, "the Pod list follows its owners for visuals")
 
 	live := NewGraphLive(rig.ctrl, rig.ctrl.boundary)

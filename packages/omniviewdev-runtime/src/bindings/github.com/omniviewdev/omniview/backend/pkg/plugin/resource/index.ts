@@ -57,8 +57,6 @@ export {
     HostSourcePage,
     HostSourceStateEvent,
     HostSourceStates,
-    HostSourceViewOpened,
-    HostSourceViewRequest,
     ObservedResourceHit,
     ObservedResourceKindHints,
     ObservedResourceRankingContext,
