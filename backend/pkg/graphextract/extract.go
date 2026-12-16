@@ -128,7 +128,7 @@ func (r Reader) ReadDoc(environment graphhistory.Environment, member Member, doc
 			if rule.Selecting() {
 				edges = rule.selected(environment, member, doc, index, limit, edges, &result)
 			} else {
-				edges = rule.referenced(environment, doc, &member, edges)
+				edges = rule.referenced(environment, doc, &member, edges, i+1 < len(r.Rules))
 			}
 		}
 	}
@@ -174,8 +174,8 @@ func (r *Rule) edge(target graphhistory.Ref) graphhistory.Edge {
 }
 
 // referenced reads the edges of a field path: the resources of the environment that the body names.
-func (r *Rule) referenced(environment graphhistory.Environment, doc *Doc, member *Member, into []graphhistory.Edge) []graphhistory.Edge {
-	reading := ReadDoc(r.Descriptor, doc)
+func (r *Rule) referenced(environment graphhistory.Environment, doc *Doc, member *Member, into []graphhistory.Edge, moreRules bool) []graphhistory.Edge {
+	reading := readDoc(r.Descriptor, doc, make([]string, 0, 1))
 	if len(reading.Names) == 0 {
 		return into
 	}
@@ -187,10 +187,16 @@ func (r *Rule) referenced(environment graphhistory.Environment, doc *Doc, member
 	if member.Keep != nil && !member.Keep(r.Target, key) {
 		return into
 	}
-	for _, name := range reading.Names {
+	for i, name := range reading.Names {
 		target := graphhistory.Ref{Environment: environment, Type: r.Target, Scope: key, Name: name}
 		if target.Validate() != nil || member.Admit != nil && !member.Admit(target) {
 			continue
+		}
+		// Wait for an admitted edge. If another can follow, leave room for
+		// it without reserving a whole catalog of optional relationships.
+		if into == nil && (moreRules || i+1 < len(reading.Names)) {
+			const edgePair = 2
+			into = make([]graphhistory.Edge, 0, edgePair)
 		}
 		into = append(into, r.edge(target))
 	}

@@ -18,11 +18,12 @@ type pathSet struct {
 	root    pathNode
 	paths   []string
 	flatten []int
-	depth   int
 }
 
 type pathNode struct {
-	children []pathStep
+	name     string
+	index    int
+	children []*pathNode
 	leaves   []int
 	// below includes the leaves of every child. A # opens a projection
 	// for each of these slots, even when the array or the result is empty.
@@ -30,12 +31,6 @@ type pathNode struct {
 	// For #, gjson looks up the remaining path on each item's raw JSON.
 	// Keep that path for the unusual case of brackets inside quoted items.
 	projections []pathSuffix
-}
-
-type pathStep struct {
-	name  string
-	index int
-	node  *pathNode
 }
 
 type pathSuffix struct {
@@ -90,8 +85,7 @@ func (p *pathSet) add(path string) {
 	if flatten {
 		p.flatten = append(p.flatten, slot)
 	}
-	for depth := 1; ; depth++ {
-		p.depth = max(p.depth, depth)
+	for {
 		node.below = append(node.below, slot)
 		part, tail, _ := pathPart(rest)
 		node = node.child(part, tail == "")
@@ -224,11 +218,12 @@ func (n *pathNode) child(part string, last bool) *pathNode {
 	}
 	for _, step := range n.children {
 		if step.name == part && step.index == index {
-			return step.node
+			return step
 		}
 	}
 	child := new(pathNode)
-	n.children = append(n.children, pathStep{name: part, index: index, node: child})
+	child.name, child.index = part, index
+	n.children = append(n.children, child)
 	return child
 }
 
@@ -369,12 +364,7 @@ func (d *Doc) scan(body []byte, paths *pathSet, valid bool) {
 	for _, id := range paths.flatten {
 		d.slots[id].flatten = true
 	}
-	if cap(d.stack) <= paths.depth {
-		d.stack = make([]*pathNode, 1, paths.depth+1)
-	}
-	d.stack = d.stack[:1]
-	d.stack[0] = &paths.root
-	d.walk(start, 0)
+	d.walk(start, []*pathNode{&paths.root})
 }
 
 // Get returns a path with gjson's syntax. Paths outside the compiled set
@@ -418,8 +408,7 @@ func (d *Doc) lookup(path string) *docSlot {
 
 // walk starts at the first byte of a value. The active nodes normally
 // number one; an array item can match both a numeric step and #.
-func (d *Doc) walk(start, base int) int {
-	nodes := d.stack[base:]
+func (d *Doc) walk(start int, nodes []*pathNode) int {
 	var end int
 	switch {
 	case len(nodes) == 1 && len(nodes[0].children) == 0:
@@ -444,6 +433,10 @@ func (d *Doc) walk(start, base int) int {
 
 func (d *Doc) object(i int, nodes []*pathNode) int {
 	body := d.body
+	var children []*pathNode
+	if len(nodes) == 1 {
+		children = nodes[0].children
+	}
 	for i = space(body, i); i < len(body); i = space(body, i) {
 		if body[i] == '}' {
 			return i + 1
@@ -455,14 +448,37 @@ func (d *Doc) object(i int, nodes []*pathNode) int {
 		if end < 0 {
 			return -1
 		}
-		base := len(d.stack)
-		d.match(nodes, body[i:end])
+		key := body[i+1 : end-1]
+		// Decoding a JSON escape can only shorten a name.
+		if (len(children) != 1 || len(key) >= len(children[0].name)) && bytes.IndexByte(key, '\\') >= 0 {
+			key = []byte(gjson.Parse(string(body[i:end])).Str)
+		}
 		i = space(body, end)
 		if i >= len(body) || body[i] != ':' {
 			return -1
 		}
-		matched := base != len(d.stack)
-		i = d.next(space(body, i+1), base)
+		i = space(body, i+1)
+		if i >= len(body) {
+			return -1
+		}
+		var matched bool
+		// A literal name selects one child, except that "#" can be
+		// compiled for both a count and a projection. Overlapping
+		// paths (including a numeric index alongside #) use the stack.
+		if children != nil && string(key) != "#" {
+			child := namedChild(children, key)
+			matched = child != nil
+			if matched {
+				i = d.walk(i, child)
+			} else {
+				i = skipValue(body, i)
+			}
+		} else {
+			base := len(d.stack)
+			d.match(nodes, key)
+			matched = base != len(d.stack)
+			i = d.next(i, base)
+		}
 		if i < 0 || d.left == 0 {
 			return i
 		}
@@ -474,15 +490,20 @@ func (d *Doc) object(i int, nodes []*pathNode) int {
 	return -1
 }
 
-func (d *Doc) match(nodes []*pathNode, raw []byte) {
-	key := raw[1 : len(raw)-1]
-	if bytes.IndexByte(key, '\\') >= 0 {
-		key = []byte(gjson.Parse(string(raw)).Str)
+func namedChild(children []*pathNode, key []byte) []*pathNode {
+	for i, child := range children {
+		if child.name == string(key) {
+			return children[i : i+1]
+		}
 	}
+	return nil
+}
+
+func (d *Doc) match(nodes []*pathNode, key []byte) {
 	for _, node := range nodes {
 		for _, step := range node.children {
 			if step.name == string(key) {
-				d.stack = append(d.stack, step.node)
+				d.stack = append(d.stack, step)
 			}
 		}
 	}
@@ -504,7 +525,7 @@ func (d *Doc) next(start, base int) int {
 	if base == len(d.stack) {
 		return skipValue(d.body, start)
 	}
-	end := d.walk(start, base)
+	end := d.walk(start, d.stack[base:])
 	d.stack = d.stack[:base]
 	return end
 }
@@ -535,9 +556,9 @@ func (d *Doc) finishArray(nodes []*pathNode, start, count int) {
 		for _, step := range node.children {
 			switch step.index {
 			case eachItem:
-				d.group(step.node, start, closeArray)
+				d.group(step, start, closeArray)
 			case countItems:
-				for _, id := range step.node.leaves {
+				for _, id := range step.leaves {
 					var result gjson.Result
 					result.Type, result.Num, result.Raw = gjson.Number, float64(count), strconv.Itoa(count)
 					if slot := &d.slots[id]; slot.depth != 0 {
@@ -569,7 +590,7 @@ func (d *Doc) arrayItem(nodes []*pathNode, start, base int) int {
 func (d *Doc) quotedItem(nodes []*pathNode, start, end int) {
 	for _, node := range nodes {
 		for _, step := range node.children {
-			for _, path := range step.node.projections {
+			for _, path := range step.projections {
 				value := gjson.GetBytes(d.body[start:end], path.expr)
 				if value.Exists() {
 					d.computedValue(path.slot, start, value)
@@ -598,7 +619,7 @@ func (d *Doc) matchIndex(nodes []*pathNode, index int) {
 	for _, node := range nodes {
 		for _, step := range node.children {
 			if step.index == eachItem || step.index == index {
-				d.stack = append(d.stack, step.node)
+				d.stack = append(d.stack, step)
 			}
 		}
 	}
@@ -610,7 +631,7 @@ func (d *Doc) project(nodes []*pathNode, start, event int) {
 	for _, node := range nodes {
 		for _, step := range node.children {
 			if step.index == eachItem {
-				d.group(step.node, start, event)
+				d.group(step, start, event)
 			}
 		}
 	}

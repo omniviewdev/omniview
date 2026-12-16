@@ -219,7 +219,8 @@ func NewKeyReader(table *link.Table, fields []link.KeyField, sensitive []string,
 		reader.fields[i] = keyField{kind: kind, path: field.Path, split: 0, relationship: field.Relationship, condition: 0, hashed: reader.sensitiveKind(kind.Name)}
 		if field.Split != "" {
 			reader.fields[i].split = field.Split[0]
-			reader.hint++
+			// Leave one spare for lists, not one per field that allows a list.
+			reader.hint = len(fields) + 1
 		}
 		if field.When != nil {
 			// The path of the condition is scanned for with the paths of the fields, so that the member is read once for both.
@@ -325,8 +326,15 @@ type keyRun struct {
 func (k *keyRun) raw(slot *docSlot, raw []byte, depth int) {
 	switch raw[0] {
 	case '"':
-		if bytes.IndexByte(raw, '\\') < 0 {
-			k.plain(slot, raw[1:len(raw)-1])
+		text := raw[1 : len(raw)-1]
+		// Only unescaped, canonical public values enter the memo. An
+		// exact match needs neither unescaping nor another normalization.
+		if slot.previous == k.field && string(text) == slot.public {
+			k.emit(slot.public)
+			return
+		}
+		if bytes.IndexByte(text, '\\') < 0 {
+			k.plain(slot, text)
 			return
 		}
 		k.text(gjson.Parse(string(raw)).Str, false)
@@ -385,15 +393,17 @@ func (k *keyRun) public(slot *docSlot, text []byte) {
 		k.left(KeyTooLong)
 		return
 	}
-	// Compare directly: converting the slice to a switch operand would
-	// copy it even on a hit.
-	if slot.previous == k.field && string(text) == slot.public {
-		k.emit(slot.public)
-		return
-	}
-	if slot.previous == k.field && string(text) == slot.second {
-		k.emit(slot.second)
-		return
+	// raw already compared the whole token. Check the first memo again
+	// only for an item taken from a list.
+	if slot.previous == k.field {
+		if k.field.split != 0 && string(text) == slot.public {
+			k.emit(slot.public)
+			return
+		}
+		if string(text) == slot.second {
+			k.emit(slot.second)
+			return
+		}
 	}
 	if k.field.kind.Name == link.KindOCIRepository && k.repository(slot, text) {
 		return
