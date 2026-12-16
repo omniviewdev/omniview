@@ -25,25 +25,32 @@ func (c *call) completeLinks(ctx context.Context, j *joiner) error {
 // coverage uses the same admitted connections as the join. A timeout is reported even if it occurred after observation.
 // Left and Dropped from the index are connection-wide and type-wide totals, not counts of admitted resources. Neither is passed on.
 func (j *joiner) coverage() {
-	now := j.c.hub.watches.clock.Now()
-	coverage := &j.hood.Coverage
+	j.c.linkCoverage(&j.hood.Coverage, j.atNow, j.seam)
+}
+
+// linkCoverage says how far to trust the links of an answer that follows links, for the connections of its reach alone: the types whose keys the index does not know as of now (read at now), or
+// the types that are live only (read at another instant, which has no live end), and the connections that stalled. seam says that the history made the answer, so that a connection it did not
+// read is not named twice.
+func (c *call) linkCoverage(coverage *Coverage, atNow, seam bool) {
+	l := c.link
+	now := c.hub.watches.clock.Now()
 	var total int
-	for _, connection := range j.c.reach.Connections() {
+	for _, connection := range c.reach.Connections() {
 		key := connection.Key
-		if j.l.walk.Stalled(key) {
+		if l.walk.Stalled(key) {
 			coverage.Partial = true
-			if j.seam && connection.Reason != access.Reads && !j.l.linkedOnly(key) {
+			if seam && connection.Reason != access.Reads && !l.linkedOnly(key) {
 				continue // skipped already named this connection before a stub lookup encountered its backoff.
 			}
 			coverage.Skipped = append(coverage.Skipped, Skipped{Plugin: key.Plugin, Connection: key.Connection, Reason: SkipNotObserved})
 			continue
 		}
-		if len(j.l.indexed[key]) == 0 || (connection.Reason != access.Reads && connection.Reason != access.NeverRecorded) {
+		if len(l.indexed[key]) == 0 || (connection.Reason != access.Reads && connection.Reason != access.NeverRecorded) {
 			continue
 		}
-		held := j.l.src.Indexing(key.Plugin, key.Connection, j.c.person && j.atNow && j.l.used[key])
+		held := l.src.Indexing(key.Plugin, key.Connection, c.person && atNow && l.used[key])
 		for i := range held.Types {
-			if j.tell(key, &held.Types[i], now) {
+			if c.tell(coverage, atNow, key, &held.Types[i], now) {
 				total++
 			}
 		}
@@ -54,19 +61,19 @@ func (j *joiner) coverage() {
 }
 
 // tell reports only types that the reach observes or the host explicitly follows for keys alone.
-func (j *joiner) tell(key access.Key, state *links.TypeState, now time.Time) bool {
+func (c *call) tell(coverage *Coverage, atNow bool, key access.Key, state *links.TypeState, now time.Time) bool {
+	l := c.link
 	route := resourcev2.AccessRoute{Connection: key.Connection}
 	reference := resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "", Authority: "", Type: state.Type, Scope: nil, ID: ""}, Incarnation: nil}
-	_, why := j.c.reach.Ref(key.Plugin, route, reference)
-	live := why == access.NeverRecorded && j.l.hasLive(key)
+	_, why := c.reach.Ref(key.Plugin, route, reference)
+	live := why == access.NeverRecorded && l.hasLive(key)
 	if live {
-		_, live = j.l.live[key][state.Type]
+		_, live = l.live[key][state.Type]
 	}
 	if !live && why != access.Reads && why != access.Unlisted {
 		return false
 	}
-	coverage := &j.hood.Coverage
-	if !j.atNow {
+	if !atNow {
 		if live && len(coverage.Left) < MaxUnobserved {
 			coverage.Left = append(coverage.Left, LeftOut{Plugin: key.Plugin, Connection: key.Connection, Type: state.Type})
 		}

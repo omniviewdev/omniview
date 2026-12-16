@@ -42,10 +42,6 @@ const (
 // The tests of the hub that run the hub half of a case: the one that holds the hub to the SDK's cases.
 const hubCases = "TestTheHubMakesTheLinksOfTheCasesOfTheSDK"
 
-// What the hub half of a case waits for. The evidence of a pair is the least shared value of each of its kinds, which the host's live index, which holds digests, does not hold: a read that goes to
-// the live end for the value says it, which is the reads of G4 that G5b adds the key reasons to.
-const pendingPair = "the evidence of a pair is the least shared value of each kind, which the live index does not hold: a read that tells the values (Explain) says it"
-
 // LinkCoverages says what covers each case of linktest.Cases(), by the name of the case. A test holds it to the cases: every case has an entry, and an entry names a case.
 func LinkCoverages() map[string]LinkCoverage {
 	return map[string]LinkCoverage{
@@ -54,7 +50,7 @@ func LinkCoverages() map[string]LinkCoverage {
 		"removal of either key closes the link":             {Sentences: []string{sentenceLinkLasts, sentenceKeysEnd}, HubTests: []string{hubCases}, Pending: ""},
 		"same_resource is symmetric and returned once":      {Sentences: []string{sentenceHoldersJoin, sentenceRuleSense}, HubTests: []string{hubCases}, Pending: ""},
 		"same_resource writes no extra key rows":            {Sentences: []string{sentenceLinkWritesNoKey}, HubTests: nil, Pending: ""},
-		"combined spki and origin rule":                     {Sentences: []string{sentencePairJoin, sentencePairEvidence, sentenceSymmetricCap}, HubTests: nil, Pending: pendingPair},
+		"combined spki and origin rule":                     {Sentences: []string{sentencePairJoin, sentencePairEvidence, sentenceSymmetricCap}, HubTests: []string{hubCases}, Pending: ""},
 		"no self link":                                      {Sentences: []string{sentenceRuleJoins, sentenceHoldersJoin}, HubTests: []string{hubCases}, Pending: ""},
 		"out of reach gives a stub without value":           {Sentences: []string{sentenceBeyondTold}, HubTests: []string{hubCases}, Pending: ""},
 		"weak is marked weak":                               {Sentences: []string{sentenceRuleEvidence}, HubTests: []string{hubCases}, Pending: ""},
@@ -71,10 +67,10 @@ func LinkCoverages() map[string]LinkCoverage {
 		"exclusive same_resource across two profiles of one account": {Sentences: []string{sentenceHoldersJoin}, HubTests: []string{hubCases}, Pending: ""},
 		"reach precedes the fan-out cap":                             {Sentences: []string{sentenceReachBeforeCap, sentenceBeyondTold}, HubTests: []string{hubCases}, Pending: ""},
 		"conflict follows agreement keys over time":                  {Sentences: []string{sentenceConflictPieces}, HubTests: nil, Pending: ""},
-		"a pair reports one link with the least shared values":       {Sentences: []string{sentencePairEvidence}, HubTests: nil, Pending: pendingPair},
+		"a pair reports one link with the least shared values":       {Sentences: []string{sentencePairEvidence}, HubTests: []string{hubCases}, Pending: ""},
 		"holders sort by environment type scope and name":            {Sentences: []string{sentenceReachBeforeCap}, HubTests: []string{hubCases}, Pending: ""},
 		"holders cap visible peers per shared key":                   {Sentences: []string{sentenceSymmetricCap}, HubTests: []string{hubCases}, Pending: ""},
-		"pairs cap visible peers after matching both keys":           {Sentences: []string{sentenceSymmetricCap}, HubTests: nil, Pending: pendingPair},
+		"pairs cap visible peers after matching both keys":           {Sentences: []string{sentenceSymmetricCap}, HubTests: []string{hubCases}, Pending: ""},
 		"strength precedes caps and dangling counts are per rule":    {Sentences: []string{sentenceStrongOnly, sentenceDangling}, HubTests: []string{hubCases}, Pending: ""},
 		"a window cuts distinct holders at either endpoint":          {Sentences: []string{sentenceWindowCut}, HubTests: nil, Pending: ""},
 		"beyond links are distinct under each near end":              {Sentences: []string{sentenceBeyondTold}, HubTests: []string{hubCases}, Pending: ""},

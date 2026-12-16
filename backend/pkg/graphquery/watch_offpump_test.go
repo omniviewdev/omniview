@@ -675,16 +675,15 @@ func TestWatchTwoAutomationsOfDifferentGrantsShareNoEntryAndNoCursorAndEachReads
 	require.NoError(t, err, "and continues for a grant of the same connection")
 }
 
-func TestWatchAWindowThatNeverReadsItsResetDoesNotKeepTheWatchesThatShareItsEntryNudged(t *testing.T) {
+func TestWatchAnUnreadResetDoesNotKeepTheWatchesThatShareItsEntryNudged(t *testing.T) {
 	rig := newWatchRig(t, true)
 	rig.listPods("web-0", "web-1")
 	rig.settle()
 	changes := rig.rootOf("web-0", false)
-	never, neverCtx := rig.window()
 	reads, readsCtx := rig.window()
-	neverWatch := rig.watchRoot(never, neverCtx, changes)
+	neverWatch := rig.watchRoot(reads, readsCtx, changes)
 	readsWatch := rig.watchRoot(reads, readsCtx, changes)
-	require.Len(t, rig.hub.watches.entries, 1, "the two windows share an entry")
+	require.Len(t, rig.hub.watches.entries, 1, "two watches of one window share an entry")
 
 	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired, Populations: []graphhistory.Population{rig.pods()}})
 	rig.step()

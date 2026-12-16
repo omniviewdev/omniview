@@ -1,5 +1,5 @@
 import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryResource, GraphHistoryStatementRequest, GraphHistoryTypeState, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
+import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryResource, GraphHistoryStatementRequest, GraphHistoryTypeState, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v2';
 import {
   axisChangesOf,
@@ -14,6 +14,7 @@ import {
   versionDetailOf,
   versionRowsOf,
   withGhost,
+  type GraphHistoryFollowed,
   type GraphHistoryFollower,
   type Scene,
   type SceneGhost,
@@ -34,6 +35,7 @@ import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeIns
 import { readCarriers, CARRIERS_STATEMENT, type Carrier } from './carriers';
 import { readJoins, JOINS_STATEMENT, type Join } from './joins';
 import { cancellable, createLane, type Cancellable } from './lane';
+import { linkedConnectionsOf } from './linked';
 import { invalidatesHistoryAccess, mayBeClosed, problemOf, type Problem } from './problem';
 import { answerOf, failureOf, LIST_ROWS, moreRowsOf, STATEMENT_PAGE, STATEMENT_SIZES, type Sent, type StatementView } from './statement';
 import type { ZoneMode } from './time';
@@ -84,6 +86,11 @@ import type {
 // for what came while it was not. What the host records of the connection (the `recording` of its signal) is asked again when the host says so, which is how a history that is starting, or was cleared, is found out. The page's instant while it follows now is the instant
 // the last answer says it is complete up to (`settled`), or the clock when it names none: it moves when the page reads, and never by itself.
 //
+// WHAT IT FOLLOWS BESIDES ITS CONNECTION. A link opens or closes when keys change at either end of it, and the host tells the window only of the connections that its watch names. The page names, with its own connection, the connections that the links of the graph it shows reach
+// (`followLinks`, at most as many as one watch may name, the nearest first), and is told of a change of keys there as of its own: it reads the graph again. A link that opens to a connection that no link of the graph reaches is found by the next read, whatever caused it. The host
+// tells a link reset at most once a second for a watch, and each one reads what the page keeps current again (see `docs/graph/budgets.md`). When the watch leaves out some of the connections (more than it names, or ones that the host refused) the page is told of the rest and says that it is
+// not live (`whole`): what it shows through the ones that are left out may be out of date.
+//
 // WHAT IS REFUSED. A read that failed, was refused, or was left waiting is asked again for the next signal the page is told of, whatever the page shows. A refusal that can mean that the host closed the history (it has nothing recorded for the connection, it is not reading the kind
 // just now, the connection changed) is not told as a failure at once: the page asks what the host records of the connection again (`doubted`), and tells the refusal only if the host says the same. A clearing is said in that answer: the page ends every read, draws nothing of the
 // history but that it is clearing, and keeps what the person typed in the finder and selected. A read about a kind the host is listing or trying again (`starting`, `interrupted`) waits for it instead of failing, and the finder asks about no kind that is not recorded.
@@ -116,6 +123,7 @@ export const REMEMBER_MS = 500;
 /** The longest statement the host reads, in bytes. */
 const STATEMENT_BYTES = 16 * 1024;
 const NO_MARKERS: readonly CodeEditorMarker[] = Object.freeze([]);
+const NO_LINKED: readonly GraphHistoryFollowed[] = Object.freeze([]);
 
 export type GraphSnapshot = {
   readonly request: GraphRequest;
@@ -410,8 +418,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   // ---- State ----
   let request = first.request;
-  // Whether the host's signal reaches the page, as the follower says (see `follow`): true when the page follows nothing.
+  // Whether the host's signal reaches the page, as the follower says (see `follow`): true when the page follows nothing. `whole`: the watch names every connection that the links of what the page shows reach; when it does not, the page is told of the rest and says that what
+  // it shows through the others may be out of date, and reads for what it is told as it always does.
   let told = true;
+  let whole = true;
   let ignored = first.ignored;
   let ui = remembered.ui;
   let selection = remembered.selection;
@@ -422,6 +432,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let clearedSeen: string | undefined;
   let kindNames: ReadonlyMap<string, string> = new Map();
   let graph: GraphView = { kind: 'idle' };
+  /** The connections, besides its own, that the links of the graph the page shows reach, and the answer they were taken from (`followLinks`). */
+  let linked: readonly GraphHistoryFollowed[] = NO_LINKED;
+  let linkedFrom: GraphHistoryNeighbourhood | undefined;
   let coverage: CoverageHeld = IDLE_COVERAGE;
   let changes: ChangesHeld = IDLE_CHANGES;
   let details: Details | undefined;
@@ -900,8 +913,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       finder: finderOf(access),
       ui,
       now: nowInstant,
-      following: access.kind === 'ready' && request.resource !== undefined && request.view === 'explore' && (request.compare === undefined ? request.at === undefined : request.compare === 'live') && told,
-      live: told,
+      following: access.kind === 'ready' && request.resource !== undefined && request.view === 'explore' && (request.compare === undefined ? request.at === undefined : request.compare === 'live') && told && whole,
+      live: told && whole,
       updating,
     };
   };
@@ -1916,6 +1929,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const access = accessOf(view);
     syncKinds(access);
     syncGraph(access);
+    followLinks();
     syncSelection();
     syncAxis(access);
     syncDetails(access);
@@ -1949,6 +1963,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     kindNames = new Map();
     graph = { kind: 'idle' };
     graphBase = '';
+    linked = NO_LINKED;
+    linkedFrom = undefined;
     coverage = IDLE_COVERAGE;
     changes = IDLE_CHANGES;
     ghost = undefined;
@@ -2000,7 +2016,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   }
 
   // ---- The host's signal ----
-  let following: { readonly key: string; readonly stop: () => void } | undefined;
+  let following: { readonly key: string; readonly stop: () => void; readonly links: (connections: readonly GraphHistoryFollowed[]) => void } | undefined;
   /**
    * Whether anything the page shows is read again for the host's word that the history changed: what is shown now (the graph, its axis and details, the catalog of the Query view), a comparison that ends now, and the versions the History view lists. A page that shows a time
    * in the past asks only to be told what the host records of the connection, which is also how it learns that it is not live.
@@ -2022,6 +2038,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     following?.stop();
     following = undefined;
     told = true;
+    whole = true;
     if (key !== undefined) {
       const target = { pluginID: request.plugin, connectionID: request.connection };
       // The page is not told until the follower says that it is.
@@ -2044,12 +2061,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
             emit();
           }
         },
-        { data: wantsData },
+        { data: wantsData, links: linked },
       );
       let starting = true;
       // A page that is told again is told once, with everything it follows, and reads what it is owed for that: it makes no read of its own when it is, which would be a second one.
-      const stopLive = follower.onLive(target, (isLive) => {
+      const stopLive = follower.onLive(target, (isLive, complete) => {
         told = isLive;
+        whole = complete;
         if (!starting) {
           emit();
         }
@@ -2061,9 +2079,29 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           stopChanges();
           stopLive();
         },
+        links: stopChanges.links,
       };
     }
   };
+
+  /**
+   * Follows what the links of the graph reach. A link opens or closes when keys change at either end of it, and the host tells the page only of the connections it names: the page names the ones that the links of the graph it shows reach, with its own, and says them again each time a
+   * graph is read and they are others (`linkedConnectionsOf`). What it has not read it cannot name: a link that opens to a connection that no link of the graph reaches is found by the next read. A graph that is being read keeps the connections of the one before it, so that
+   * a person who moves to another resource does not make the host take the watch back and give it again; no graph (nothing is chosen, or the connection is another) follows none.
+   */
+  function followLinks(): void {
+    if (graph.kind === 'ready') {
+      if (graph.data.read !== linkedFrom) {
+        linkedFrom = graph.data.read;
+        linked = linkedConnectionsOf(linkedFrom, { pluginID: request.plugin, connectionID: request.connection });
+        following?.links(linked);
+      }
+    } else if (graph.kind === 'idle' && linkedFrom !== undefined) {
+      linkedFrom = undefined;
+      linked = NO_LINKED;
+      following?.links(linked);
+    }
+  }
 
   /** Makes `next` what the page shows, and tells the route when the person did it. */
   const move = (next: GraphRequest, how: 'replace' | 'push' | undefined): void => {

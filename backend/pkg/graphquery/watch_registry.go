@@ -22,15 +22,15 @@ import (
 // The registry of watches. It is one for the hub, and it decides, for every surface alike (a window, the host's checks, an agent), that something a watch follows moved.
 //
 // WHAT IT KEEPS. A watch is one interest of one principal: it has a token, an owner, a page load and, for the part that follows changes, an entry. An entry is what the watches
-// that follow the same thing share: the same changes, for a principal of the same kind, plugin and session (its reach key, which is every fact the rules of the reach read of a
-// caller), with the same projection of action runs. It holds the reach that was computed for it, which the wake index is built from, and what the registry reads for it: one
-// entry costs one row of the index, and one production for each wake, however many windows follow it.
+// that follow the same thing share: the same changes, reach key and projection of action runs. Windows share only within
+// one owner, since the admitting boundary can distinguish owners. Each entry holds the reach used by the wake index.
 //
-// WHAT WAKES IT. Four inputs of the [Upkeep], each called from a goroutine of the sink or under the locks of the ingest: Committed (the sink's notice of populations), ReachChanged (what a
-// connection observes changed), Maintained (what a read returns changed, with no write) and StateChanged (what the host says of the history of a connection changed). Each is
-// non-blocking, takes only the registry's lock, reads nothing and waits for nothing; with no watch each returns after one atomic load. The wake index maps a population to the
-// entries whose reach holds it (an empty scope is every scope of its type), the environments of the reach to the entries for an overflow, and a connection to the entries and the
-// state watches that name it.
+// WHAT WAKES IT. Five inputs of the [Upkeep], each called from a goroutine of the sink or of a source of the ingest, or under the locks of the ingest: Committed (the sink's notice of
+// populations), ReachChanged (what a connection observes changed), Maintained (what a read returns changed, with no write), StateChanged (what the host says of the history of a connection
+// changed) and LinksChanged (what the host's live key index holds of a connection changed). Each is non-blocking, takes only the registry's lock, reads nothing of any caller and
+// waits for nothing; with no watch each returns after one atomic load, and LinksChanged with no watch that follows links. The wake index maps a population to the entries whose reach holds
+// it (an empty scope is every scope of its type), the environments of the reach to the entries for an overflow, and a connection to the entries and the state watches that name it. The
+// entries that follow links are held on a list of their own, which LinksChanged walks: the index of keys changes by connection and kind, and no entry is held by a kind.
 //
 // WHEN IT SPEAKS. One goroutine, the pump, and at most one armed timer for the registry, never one for each watch. The pump asks nobody anything that a plugin answers: the reach of
 // an entry that must be computed again is computed by a few workers off the pump (MaxReachWorkers), which hand what they computed back to be applied by a later turn, so that a slow
@@ -39,9 +39,11 @@ import (
 // nudge for everything that was marked meanwhile, so that however many entries and parts a watch follows, it is told at most four times a second. Between commits nothing runs. The
 // nudges leave by goroutines of their own, one for each owner that has any to tell, so that a window that does not hear holds up its own nudges and nobody's.
 //
-// WHAT IT TELLS. A watch is told of what it reads and of nothing else: a commit or maintenance of a population that its reach holds, a reach of its own that is another, and the state it
-// follows. What happens to a connection that the watch cannot read (a listing, a stop, a switch of recording) marks nothing for it and moves no nudge and no wake, not even by the
-// time at which it comes: a nudge that the watch could not have had without that connection would tell it of the connection.
+// WHAT IT TELLS. A watch is told of what it reads and of nothing else: a commit or maintenance of a population that its reach holds, a reach of its own that is another, the state it
+// follows, and, when it follows links, a change of the keys of a connection that its reach reads, of a kind that a rule it follows joins. What happens to a connection that the watch
+// cannot read (a listing, a stop, a switch of recording, a key that appears) marks nothing for it and moves no nudge and no wake, not even by the time at which it comes: a nudge that the
+// watch could not have had without that connection would tell it of the connection. A change of the live key index is no change that the history holds, so the nudge it makes is a reset
+// (see [ResetLinks]): the delta of the watch holds no link of the index, and what the watcher follows is read again.
 //
 // WHAT IT HOLDS BACK. The registry's lock is a leaf: only the access rule itself is consulted under it, never the sources,
 // the history or the emitter. A hook that is called under the locks of the ingest never waits for another.
@@ -109,6 +111,8 @@ type watch struct {
 	// unread are the flags of the state part that no read has taken yet, and resets the causes of a reset that none has.
 	unread flags
 	resets resets
+	// Unread marks and unsent nudges have independent lifetimes. Each carries its own immutable origins.
+	links, telling *linkBatch
 	// last is when the watch was last told. lastReach is the reach of its most recent successful read, initially the cursor's.
 	last      time.Time
 	lastReach uint64
@@ -130,6 +134,7 @@ type entry struct {
 	changes   WatchChanges
 	targets   []invocation.Target
 	admission *invocation.Request
+	linking   bool
 
 	// Everything below is guarded by the lock of the registry.
 	live bool
@@ -148,6 +153,9 @@ type entry struct {
 	marked, dirty, computing bool
 	// Marks from the old index are provisional. Retain their origin until we know which ones still apply.
 	deferred map[graphhistory.Population]resets
+	// Link marks keep their origin until publication, including across reach changes. They never delay a data mark.
+	linkMarks []linkMark
+	lastLinks time.Time
 	// generation counts invalidations, resolved the latest one covered by a successful refresh.
 	generation, resolved uint64
 	// applied counts all successful refreshes, including retries that raced a read without an invalidation.
@@ -253,15 +261,19 @@ type registry struct {
 	// every connection.
 	every    []*entry
 	stateAll []*watch
+	// linking are the entries that follow links, which LinksChanged walks, and linkers their number, which it reads before it takes the lock.
+	linking []*entry
+	linkers atomic.Int64
 	// joining contains only live state watches that still need their post-admission comparison.
 	joining map[*watch]struct{}
 
 	// What waits for the pump: the entries that were marked, the entries whose reach must be computed again, the watches that have something to be told, and the state that changed by
 	// connection.
-	marked     []*entry
-	dirty      []*entry
-	pending    []*watch
-	stateMarks map[access.Key]stateMark
+	marked      []*entry
+	linkPending []*entry
+	dirty       []*entry
+	pending     []*watch
+	stateMarks  map[access.Key]stateMark
 	// reaching counts the computations of reaches that run, and reached holds what they computed until a turn of the pump applies it.
 	reaching int
 	reached  []reachDone
@@ -292,8 +304,9 @@ func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge), state StateRe
 		mu: sync.Mutex{}, closed: false, pumping: false, ctx: ctx, cancel: cancel, wg: sync.WaitGroup{}, workers: sync.WaitGroup{}, wake: make(chan struct{}, 1),
 		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), stateAdmitting: 0, owners: make(map[string]*ownerWatches),
 		agents: make(map[string]*agentWatches), stopAgents: nil, retired: nil, entries: make(map[string]*entry), seq: 0,
-		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil, joining: nil,
-		marked: nil, dirty: nil, pending: nil, stateMarks: nil, reaching: 0, reached: nil, reachGen: atomic.Uint64{}, outboxes: make(map[string]*outbox), senders: sync.WaitGroup{},
+		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil, linking: nil,
+		linkers: atomic.Int64{}, joining: nil,
+		marked: nil, linkPending: nil, dirty: nil, pending: nil, stateMarks: nil, reaching: 0, reached: nil, reachGen: atomic.Uint64{}, outboxes: make(map[string]*outbox), senders: sync.WaitGroup{},
 		timer: nil, armed: false, armedAt: time.Time{},
 	}
 }
@@ -345,6 +358,23 @@ func (u *Upkeep) AgentReachChanged(session string) {
 	if u.registry.listening.Load() != 0 {
 		u.registry.reachChanged(nil, session)
 	}
+}
+
+// LinksChanged tells the registry that what the host's live key index holds of a connection changed: keys of some kinds began or ended on its resources, or a list of one of its types
+// ended or failed (state), so that what the index says of how far its links are known changed as well. It is the index's own change, which no commit of the history says: a resource that no
+// history holds has its links from the index alone.
+//
+// It names the connection and the kinds, and nothing else: no value, no digest, no resource and no type, so that what the registry knows of a change is not what a read would tell, and
+// nothing that a nudge could carry. A watch that follows links is told when it may read the connection (its reach lists it, as one that reads, is not observed now or has nothing recorded:
+// the reach of this watch and no other's, which the boundary of the window that took it has narrowed) and when a rule that it follows joins one of the kinds: the strong rules of the
+// relationships it names, and every one of them when only the state of a list changed. A watch that cannot read the connection is told nothing, not even by the time at which the change
+// comes. It is called from the goroutine of the source that fed the index, after the index let go of its locks; it takes the rules in force, which the host holds ready, and the registry's
+// lock, and waits for nothing.
+func (u *Upkeep) LinksChanged(plugin, connection string, kinds []string, state bool) {
+	if u.registry.linkers.Load() == 0 || (len(kinds) == 0 && !state) {
+		return
+	}
+	u.registry.linksChanged(access.Key{Plugin: plugin, Connection: connection}, kinds, state)
 }
 
 // Maintained tells the registry that maintenance changed what a read returns with no write: history was expired, redacted or compacted, an environment was cleared, or the rules
@@ -626,6 +656,95 @@ func (r *registry) markLocked(e *entry, reset resets) bool {
 	e.marked = true
 	r.marked = append(r.marked, e)
 	return true
+}
+
+// A mark belongs only to watches present when it arrived. Repeated changes of the same connection coalesce.
+type linkMark struct {
+	key   access.Key
+	order uint64
+}
+
+type linkBatch struct{ keys []access.Key }
+
+// linksChanged runs on the source goroutine. Only the pump can publish a reset, after the interval
+// and the owner's boundary checks. A named target being gained can have no recorded population at all.
+func (r *registry) linksChanged(key access.Key, kinds []string, state bool) {
+	if r.hub.links == nil {
+		return
+	}
+	rules := r.hub.links.Rules()
+	r.mu.Lock()
+	woke := false
+	for _, e := range r.linking {
+		if !e.reads(key) && (!e.suspended() || !e.names(key)) {
+			continue
+		}
+		var relationships []string
+		if root := e.changes.Root; root != nil {
+			relationships = root.Relationships
+		}
+		if followsKinds(rules, relationships, kinds, state) {
+			woke = r.holdLinkLocked(e, linkMark{key: key, order: r.seq}) || woke
+		}
+	}
+	r.mu.Unlock()
+	if woke {
+		r.signal()
+	}
+}
+
+func (e *entry) names(key access.Key) bool {
+	return slices.ContainsFunc(e.targets, func(t invocation.Target) bool {
+		return t.Provider == key.Plugin && t.Connection == key.Connection
+	})
+}
+
+func (r *registry) holdLinkLocked(e *entry, mark linkMark) bool {
+	for i := range e.linkMarks {
+		if held := &e.linkMarks[i]; held.key == mark.key {
+			held.order = max(held.order, mark.order)
+			return false
+		}
+	}
+	if len(e.linkMarks) == 0 {
+		r.linkPending = append(r.linkPending, e)
+	}
+	e.linkMarks = append(e.linkMarks, mark)
+	return len(e.linkMarks) == 1
+}
+
+func (e *entry) reads(key access.Key) bool { return readsConnection(e.reach, key) }
+
+// Live-only connections are absent from the population signature. Keep checking their actual reach.
+func readsConnection(reach access.Reach, key access.Key) bool {
+	for _, connection := range reach.Connections() {
+		if connection.Key == key {
+			return readsReason(connection.Reason)
+		}
+	}
+	return false
+}
+
+// readsReason says whether a connection that a reach lists is one the caller may read as far as keys go: it is open and not refused by the rules or the boundary, and the call was not cut
+// before it. The history of what it observes may not be read just now, or hold nothing: the keys of its live types are read from the index.
+func readsReason(reason access.Reason) bool {
+	return reason == access.Reads || reason == access.NotObserved || reason == access.NeverRecorded
+}
+
+// followsKinds says whether a watch that follows the strong links of the relationships it names crosses a rule over one of the kinds, or, for a change of how far a list is known,
+// any rule: with no rule in force, or none that the watch follows, a read follows no link, and a change of the index is nothing to it.
+func followsKinds(rules []graphhistory.KeyLinkRule, relationships, kinds []string, state bool) bool {
+	for i := range rules {
+		rule := &rules[i]
+		if !followed(rule, LinksStrong, relationships) {
+			continue
+		}
+		if state || slices.Contains(kinds, rule.Kind) || (rule.Join == graphhistory.JoinPair && slices.Contains(kinds, rule.With)) ||
+			(rule.Join == graphhistory.JoinHolders && slices.ContainsFunc(rule.Agree, func(kind string) bool { return slices.Contains(kinds, kind) })) {
+			return true
+		}
+	}
+	return false
 }
 
 // A nil connection is a change of the relay's policy, not a change in what a source observes.
@@ -1114,7 +1233,7 @@ func (r *registry) takeLocked(n *newWatchFor, held *ownerWatches) (*watch, bool)
 	r.seq++
 	w := &watch{
 		token: uuid.NewString(), principal: n.principal, owner: owner, load: request.Load, notify: request.Notify, detail: n.detail, entry: nil, state: n.state, start: n.start, base: n.base,
-		live: true, narrowed: 0, order: r.seq, seen: r.seq, nudge: 0, queued: false, unread: 0, resets: 0, last: time.Time{}, lastReach: n.base, waiters: 0, wake: nil,
+		live: true, narrowed: 0, order: r.seq, seen: r.seq, nudge: 0, queued: false, unread: 0, resets: 0, links: nil, telling: nil, last: time.Time{}, lastReach: n.base, waiters: 0, wake: nil,
 		cleared: n.cleared, health: 0,
 	}
 	r.tokens[w.token] = w
@@ -1150,15 +1269,20 @@ func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
 		changes := cloneChanges(n.request.Changes)
 		e = &entry{
 			key: key, changes: changes, targets: changes.targets(), admission: n.admission,
-			live: true, principal: n.principal, watches: nil, reach: n.reach, signature: r.signatureOf(n.reach.Allow()),
+			linking: linksFor(n.principal.Kind()) && (changes.Root == nil || changes.Root.Links),
+			live:    true, principal: n.principal, watches: nil, reach: n.reach, signature: r.signatureOf(n.reach.Allow()),
 			root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, rooted: false, marked: false, dirty: false, computing: false, last: time.Time{},
-			deferred: nil, generation: 0, resolved: 0, applied: 0, retryAt: time.Time{}, backoff: 0, peeked: n.start, peekedAt: 0, failing: false,
+			deferred: nil, linkMarks: nil, lastLinks: time.Time{}, generation: 0, resolved: 0, applied: 0, retryAt: time.Time{}, backoff: 0, peeked: n.start, peekedAt: 0, failing: false,
 		}
 		e.root, e.rooted = e.resolveRoot(&n.reach)
 		e.peekedAt, _ = e.peeked.Micros()
 		r.entries[key] = e
 		r.indexLocked(e)
 		r.indexConnectionsLocked(e)
+		if e.linking {
+			r.linking = append(r.linking, e)
+			r.linkers.Add(1)
+		}
 		// The entry is held by the reach the call computed. If the host said that a connection changed since the call began, that reach may be from before it, and nothing else would
 		// compute it again: it is computed now, and the watches are told if it is another.
 		if n.gen != r.reachGen.Load() {
@@ -1351,7 +1475,7 @@ func (r *registry) endLocked(w *watch, cause EndCause) {
 	}
 	r.removeLocked(w)
 	if cause != "" && w.notify && r.endedWaitingLocked(w.owner) < maxEndedPending {
-		r.tellLocked(w.owner, Nudge{Token: w.token, Data: false, Recording: false, Record: false, Ended: cause})
+		r.tellLocked(w.owner, Nudge{Token: w.token, Data: false, Recording: false, Record: false, Ended: cause}, nil)
 	}
 }
 
@@ -1441,6 +1565,13 @@ func (r *registry) dropEntryLocked(e *entry) {
 	e.live = false
 	delete(r.entries, e.key)
 	r.unindexLocked(e, e.reach.Allow())
+	if e.linking {
+		if len(e.linkMarks) > 0 {
+			r.linkPending = without(r.linkPending, e)
+		}
+		r.linking = without(r.linking, e)
+		r.linkers.Add(-1)
+	}
 	if len(e.targets) == 0 {
 		r.every = without(r.every, e)
 		return

@@ -5,8 +5,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 )
 
-// What the ingest tells the hub's registry of watches: that the history committed, that what a connection observes changed, that maintenance changed what a read returns, that a window
-// is gone and that the host is closing. They are the registry's inputs ([graphquery.Upkeep]), which only the code that builds the hub holds: [NewGraphHub] hands them to the ingest,
+// What the ingest tells the hub's registry of watches: that the history committed, that what a connection observes changed, that maintenance changed what a read returns, that the live
+// key index changed, that a window is gone and that the host is closing. They are the registry's inputs ([graphquery.Upkeep]), which only the code that builds the hub holds: [NewGraphHub] hands them to the ingest,
 // and the ingest holds them from the moment the hub is built, and none before. Nothing follows a watch until the hub exists, so a notice that comes earlier tells nobody anything.
 //
 // Every one is called from a goroutine of the sink or under the locks of the ingest: it is non-blocking, reads nothing and waits for nothing, and the ingest holds none of its locks
@@ -39,6 +39,15 @@ func (g *GraphIngest) watchCommitted(event graphhistory.Event) {
 	if feed := g.watchFeed(); feed != nil {
 		feed.upkeep.Committed(event)
 		feed.state.committed(event.Populations, event.Overflow)
+	}
+}
+
+// watchLinksChanged tells the registry that what the live key index holds of a connection changed. It is given the connection, the kinds of the keys that began or ended, and whether a list of one of its
+// types ended or failed, and nothing of a value, a digest or a resource: the index is not seen from here, and the file that fills it hands these over ([GraphIngest.linksChanged]). It is called from the
+// goroutine of the source that fed the index, with no lock of the index held, and the registry's input takes its own leaf lock and waits for nothing.
+func (g *GraphIngest) watchLinksChanged(plugin, connection string, kinds []string, state bool) {
+	if feed := g.watchFeed(); feed != nil {
+		feed.upkeep.LinksChanged(plugin, connection, kinds, state)
 	}
 }
 

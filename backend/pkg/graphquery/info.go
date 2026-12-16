@@ -85,7 +85,7 @@ func (c *call) infoReach(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if c.primaryNotPermitted(reach) || (len(reach.Allow()) == 0 && (c.target.Route.Connection == "" || firstReason(reach) == access.NotPermitted)) {
+	if c.primaryNotPermitted(reach) || (len(reach.Allow()) == 0 && (c.target.Route.Connection == "" || firstReason(reach, true) == access.NotPermitted)) {
 		return c.refusal(ctx, access.NotPermitted)
 	}
 	c.reach = reach

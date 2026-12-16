@@ -9,8 +9,10 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
@@ -249,6 +251,27 @@ func (k *graphKeyCatalog) drop(key ingestConnectionKey) {
 	defer k.mu.Unlock()
 	delete(k.contributions, key)
 	k.derive()
+}
+
+// kinds merges declarations after admission. Rules used to join keys are derived separately, from every contribution.
+func (k *graphKeyCatalog) kinds(allowed []access.Key) []graphquery.KeyKind {
+	k.mu.Lock()
+	var visible []keyContribution
+	for _, key := range allowed {
+		if contribution, ok := k.contributions[ingestConnectionKey{pluginID: key.Plugin, connection: key.Connection}]; ok {
+			visible = append(visible, contribution)
+		}
+	}
+	k.mu.Unlock()
+	merged, refused := mergedKeyKinds(visible)
+	var kinds []graphquery.KeyKind
+	for _, name := range slices.Sorted(maps.Keys(merged)) {
+		if !refused[name] {
+			kind := merged[name]
+			kinds = append(kinds, graphquery.KeyKind{Name: name, Cardinality: string(kind.cardinality), Strength: string(kind.strength), Sensitive: false})
+		}
+	}
+	return kinds
 }
 
 // all lists the contributions in the order of the connections that gave them, so that the same set of catalogs makes the same rules.

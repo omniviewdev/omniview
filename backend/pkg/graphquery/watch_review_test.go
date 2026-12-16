@@ -430,7 +430,7 @@ func TestWatchAWindowThatDoesNotHearHoldsUpItsOwnNudgesAndNobodyElses(t *testing
 	box := registry.outboxes[deaf.Owner()]
 	require.NotNil(t, box)
 	assert.Len(t, box.tokens, 1, "what waits for the window that does not hear is one nudge: a nudge carries no data, so those that come are merged")
-	assert.Equal(t, Nudge{Token: deafWatch.Token, Data: true}, box.nudges[deafWatch.Token])
+	assert.Equal(t, Nudge{Token: deafWatch.Token, Data: true}, box.nudges[deafWatch.Token].Nudge)
 	registry.mu.Unlock()
 
 	rig.hub.Close()

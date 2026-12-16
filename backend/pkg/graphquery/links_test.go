@@ -277,7 +277,6 @@ func TestAPairIsOneLinkWhoeverJoinsIt(t *testing.T) {
 			}
 			assert.Equal(t, 1, links)
 			assert.Len(t, hood.Nodes, 2)
-			assert.Equal(t, live, strings.Contains(answerJSON(t, hood), `"linksUnwatched":true`))
 		})
 	}
 }

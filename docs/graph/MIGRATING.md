@@ -671,3 +671,15 @@ of it.
   `scripts/check-ui-v2.ts` names the kit in the source and the declarations of `ui/v2` for these types and not in its scripts.
 - **For the Kubernetes plugin** (G8's pull request, not this one): `ui/src/history/topology.ts`, `ui/src/history/versions.ts` and `ui/src/history/refresh.ts` each have a runtime counterpart (`sceneOf` and the scene it returns; `versionRowsOf`,
   `versionDetailOf` and `versionsCompare`; `sameNeighbourhood` and `settledMillis`) and can go. The plugin's words are the `words` argument of each.
+
+## G5b PR 8: windows and the watch input of the links (additive, one removal)
+
+- **Removed: `Coverage.linksUnwatched`** (Go `Coverage.LinksUnwatched`, the runtime's `GraphHistoryCoverage.linksUnwatched`). Nothing replaces it: a watch that follows links is told when the host's live key index changes (see `DECISIONS.md`), and a stub is told of
+  no change by anything. A window that read the member reads nothing in its place.
+- **Added.** `ResetCause` `links` (`GraphWatchResetCause`) in the reset of a watch that follows links; `Upkeep.LinksChanged` (the registry's fifth input, called by the ingest for `links.Index.OnChange`); `ChangesRequest.Links`; `CatalogResult.KeyKinds`;
+  `LinkSource.Kinds`. The hub's `links.Reader` consumers are unchanged. `graphhistorytest.LinkCoverages` no longer has `pendingPair`: the three pair cases name the hub test that runs them. The runtime's `GraphHistoryEdgeChange` declares `sense`, `origin` and `via`, all
+  optional: the host has always sent the first two, and `via` is set on a change of the origin `keys`.
+- **For a window.** A delta whose `reset.cause` is `links` holds no change: read again the neighbourhood the watch follows. Every new member is absent when not asked.
+- **For a page of a window (the follower).** A watch is told of a change of keys on the connections it names and no others, so the Graph page and the Relationships section name, with the connection they follow, the connections that the links of the answer they last read reach
+  (`GraphHistoryFollowOptions.links`, said again with `GraphHistoryFollowing.links`; at most `GRAPH_WATCH_MAX_TARGETS`, 32, for one watch). `GraphHistoryFollower.onLive` tells its listener whether the page is `complete`, and the page says that it is not live when the watch leaves some of them out
+  or the host refused it (`FORBIDDEN`: the window may not read one of them, and the follower follows the connection alone). `ctx.history.onChange` and `onLive` for a plugin are as they were. A link that opens to a connection that no link of the answer reaches is found by the next read. What the resets cost a page is in `budgets.md`.

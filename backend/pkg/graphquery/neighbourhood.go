@@ -154,13 +154,18 @@ func (j *joiner) admitRecorded(ctx context.Context, out *graphhistory.Neighbourh
 		}
 		ends[link.Source], ends[link.Target] = true, true
 	}
+	if len(ends) == 0 && !j.l.widened {
+		// All neighbours are declared and in the original reach. nodesOf already admits them.
+		return ctx.Err()
+	}
 	denied := make(map[graphhistory.Ref]bool)
 	for i := range out.Nodes {
 		ref := out.Nodes[i].Ref
-		if denied[ref] {
+		keyEnd := ends[ref]
+		if (!keyEnd && !j.l.widened) || denied[ref] {
 			continue
 		}
-		ok, err := j.c.admitEnd(ctx, ref, ends[ref])
+		ok, err := j.c.admitEnd(ctx, ref, keyEnd)
 		if err != nil {
 			return err
 		}

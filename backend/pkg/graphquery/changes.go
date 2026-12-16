@@ -1,16 +1,29 @@
 package graphquery
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a page at a time. The neighbours are those of
 // the resource as it was at the start of the window and as it was at its end: a resource linked to it only inside the window may be missing. As for a
 // neighbourhood, a resource that the connection does not observe, and a relationship that reaches one, is not among them. The cursor of a page is the hub's, sealed for
-// the caller and the request it continues.
+// caller and the request it continues.
+//
+// A request that follows links (its mode is not off, and the host has rules that join keys) is answered with the links that keys make as it is with the edges that resources declare: a link
+// opens and closes in the window as an edge does, and says what made it (the kind of the key, the rule, its strength, and the kind of the second key of a pair, never a value). The history joins
+// the keys of the resources it records, at every instant of the window; a resource that is live only has no history, so its links are left out, and the coverage names the types that were:
+// the live key index holds what is now, and a window is no instant. The reach is widened to the connections the caller may read that bear keys, as a neighbourhood's is, each end of a link is
+// admitted for the caller again, and what the history counts of the holders it left out is withheld, as a neighbourhood withholds it: it counts resources the hub cannot check. Only a window
+// or the host follows links, and a stub is no part of the answer.
 func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, request ChangesRequest, opts ...Option) (Changes, error) {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return Changes{}, err
@@ -18,29 +31,342 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 	if err := validateWalk(request.Up, request.Down, request.Relationships); err != nil {
 		return Changes{}, err
 	}
+	if !request.Links.Valid() {
+		return Changes{}, Invalid("Changes follow links in the mode off, strong or all.")
+	}
 	if err := validateWindow(request.From, request.To); err != nil {
 		return Changes{}, err
 	}
 	if err := validatePage(request.Limit, MaxChangeEntries, request.Cursor); err != nil {
 		return Changes{}, err
 	}
-	c, cursor, err := h.openPage(ctx, OperationChanges, principal, request.Target, request.Cursor, func(f *fields) *fields {
-		return f.target(&request.Target).count(request.Up).count(request.Down).list(request.Relationships).text(string(request.From), string(request.To))
-	}, opts)
+	c, cursor, err := h.openPage(ctx, OperationChanges, principal, request.Target, request.Cursor, request.bindChanges, opts)
 	if err != nil {
 		return Changes{}, err
 	}
-	out, err := h.reader.Changes(ctx, graphhistory.ChangesQuery{
-		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false, Weak: false,
+	c.beginLinks(request.Links, request.Relationships)
+	if c.link != nil {
+		if err = c.reachLinked(ctx); err != nil {
+			return Changes{}, err
+		}
+	}
+	query := graphhistory.ChangesQuery{
+		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(),
 		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow(),
-	})
-	if err != nil {
-		return Changes{}, c.words(ctx, err)
 	}
-	if err = checkBounds(len(out.Nodes)+len(out.Links)+len(out.Keys), MaxChangeEntries, out.Coverage, c.reach.Allow()); err != nil {
+	// The history fixes an open window on its first page. Keep that same end for the two walks on every subsequent page.
+	if query.Links && cursor != "" {
+		end, next, ok := strings.Cut(cursor, ":")
+		if !ok {
+			return Changes{}, connectionChanged()
+		}
+		query.To, query.Cursor = graphhistory.Instant(end), next
+	}
+	out, err := c.changePage(ctx, query, nil)
+	if err != nil {
 		return Changes{}, err
 	}
-	return c.changesOf(ctx, out)
+	if query.Links && out.Next != "" {
+		out.Next = string(cmp.Or(query.To, graphhistory.Instant(settledOf(out.Settled)))) + ":" + out.Next
+	}
+	changes, err := c.changesOf(ctx, out)
+	if err != nil {
+		return Changes{}, err
+	}
+	if c.link != nil {
+		c.linkCoverage(&changes.Coverage, false, true)
+	}
+	return changes, nil
+}
+
+func (request *ChangesRequest) bindChanges(f *fields) *fields {
+	return f.target(&request.Target).count(request.Up).count(request.Down).list(request.Relationships).text(string(request.From), string(request.To), string(request.Links))
+}
+
+func changeCount(page *graphhistory.ChangesResult) int {
+	return len(page.Nodes) + len(page.Links) + len(page.Keys)
+}
+
+// changePage uses the same admission for a typed read and a watch. A pump peek checks only the boundary; it
+// never calls a plugin. Only the read that translates the page can disclose resources.
+func (c *call) changePage(ctx context.Context, query graphhistory.ChangesQuery, peek *invocation.Request) (graphhistory.ChangesResult, error) {
+	page, err := c.readChanges(ctx, query)
+	if err != nil {
+		return graphhistory.ChangesResult{}, err
+	}
+	if !query.Links {
+		if len(page.LinkCuts) != 0 {
+			return graphhistory.ChangesResult{}, resourcev2.NewError("INTERNAL", "Graph history counted links that were not asked for.")
+		}
+		return page, nil
+	}
+	scope := changeScope{
+		c: c, peek: peek, members: map[graphhistory.Ref]bool{query.Root: true},
+		walked: max(query.Up, query.Down) > 1 || page.Coverage.Partial,
+	}
+	if scope.walked {
+		if err = scope.expand(ctx, &query, &page); err != nil {
+			return graphhistory.ChangesResult{}, err
+		}
+	}
+	if err = scope.admit(ctx, &page); err != nil {
+		return graphhistory.ChangesResult{}, err
+	}
+	if page.Next == "" {
+		return page, nil
+	}
+	return scope.fill(ctx, query, page)
+}
+
+func (c *call) readChanges(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
+	page, err := c.hub.reader.Changes(ctx, query)
+	if err != nil {
+		return graphhistory.ChangesResult{}, c.changeError(ctx, err)
+	}
+	if page.Next != "" && (page.Next == query.Cursor || len(page.Next) > graphhistory.MaxCursorBytes || !utf8.ValidString(page.Next)) {
+		return graphhistory.ChangesResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an invalid change cursor.")
+	}
+	return page, checkBounds(changeCount(&page), cmp.Or(query.Limit, graphhistory.DefaultChangeEntries), page.Coverage, query.Allow)
+}
+
+// A watch needs the original history error to recognize a clearing or an outage.
+func (c *call) changeError(ctx context.Context, err error) error {
+	if c.operation == OperationWatch {
+		return err
+	}
+	return c.words(ctx, err)
+}
+
+// changeScope is the union of two independent walks, never a walk over the union. A one-hop read has no
+// intermediate resources: admission of the individual changes suffices unless coverage needs the whole scope.
+type changeScope struct {
+	c       *call
+	peek    *invocation.Request
+	members map[graphhistory.Ref]bool
+	walked  bool
+}
+
+// Each refill asks for at most the remaining room. When the page fills the cursor therefore points at its
+// last visible entry. Look ahead for a visible successor before promising another page.
+func (s *changeScope) fill(ctx context.Context, query graphhistory.ChangesQuery, out graphhistory.ChangesResult) (graphhistory.ChangesResult, error) {
+	limit := cmp.Or(query.Limit, graphhistory.DefaultChangeEntries)
+	for next := out.Next; next != ""; {
+		room := limit - changeCount(&out)
+		query.Cursor, query.Limit = next, cmp.Or(room, graphhistory.DefaultChangeEntries)
+		if s.peek != nil {
+			if changeCount(&out) != 0 {
+				return out, nil
+			}
+			query.Limit = graphhistory.DefaultChangeEntries
+		}
+		page, err := s.c.readChanges(ctx, query)
+		if err != nil {
+			return graphhistory.ChangesResult{}, err
+		}
+		if err = s.admit(ctx, &page); err != nil {
+			return graphhistory.ChangesResult{}, err
+		}
+		next = page.Next
+		if room == 0 {
+			if changeCount(&page) != 0 {
+				return out, nil
+			}
+			continue
+		}
+		out.Nodes = append(out.Nodes, page.Nodes...)
+		out.Links = append(out.Links, page.Links...)
+		out.Keys = append(out.Keys, page.Keys...)
+		out.Next = next
+	}
+	out.Next = ""
+	out.Truncation.Causes = slices.DeleteFunc(out.Truncation.Causes, func(cause graphhistory.Cause) bool { return cause == graphhistory.CauseRows })
+	out.Truncation.Truncated = len(out.Truncation.Causes) != 0
+	return out, nil
+}
+
+func (s *changeScope) expand(ctx context.Context, q *graphhistory.ChangesQuery, page *graphhistory.ChangesResult) error {
+	from := q.From
+	for _, horizon := range s.c.horizons {
+		if horizon.Environment == q.Root.Environment {
+			from = latest(from, horizon.HistoryStart)
+			break
+		}
+	}
+	end := cmp.Or(q.To, graphhistory.Instant(settledOf(page.Settled)))
+	for i, at := range [...]graphhistory.Instant{end, from} {
+		if i != 0 && (at == "" || at == end) {
+			continue
+		}
+		hood, err := s.c.hub.reader.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
+			Root: q.Root, At: at, Up: q.Up, Down: q.Down, Relationships: q.Relationships,
+			Links: true, Weak: q.Weak, Beyond: false, MaxNodes: 0, Allow: q.Allow, Attributes: nil,
+		})
+		if err != nil {
+			return s.c.changeError(ctx, err)
+		}
+		if err = checkBounds(len(hood.Nodes), MaxNeighbourhoodNodes, hood.Coverage, q.Allow); err != nil {
+			return err
+		}
+		if err = s.walk(ctx, q, hood.Links); err != nil {
+			return err
+		}
+	}
+	coverage := &page.Coverage
+	if coverage.Partial {
+		coverage.Unobserved = slices.DeleteFunc(coverage.Unobserved, s.outside)
+		coverage.UnobservedTotal = len(coverage.Unobserved)
+		coverage.Partial = coverage.UnobservedTotal > 0
+	}
+	return nil
+}
+
+func (s *changeScope) outside(pop graphhistory.Population) bool {
+	for ref, visible := range s.members {
+		if visible && ref.Environment == pop.Environment && ref.Type == pop.Type && (pop.Scope == "" || pop.Scope == ref.Scope) {
+			return false
+		}
+	}
+	return true
+}
+
+// Walk down and up separately. A refused resource is never a bridge, even when its descendant's
+// change appears on an earlier page than the link to it.
+func (s *changeScope) walk(ctx context.Context, q *graphhistory.ChangesQuery, links []graphhistory.Link) error {
+	for i := range links {
+		if err := s.validate(&links[i]); err != nil {
+			return err
+		}
+	}
+	for direction, depth := range [...]int{q.Down, q.Up} {
+		if depth == 0 {
+			continue
+		}
+		reached := map[graphhistory.Ref]int{q.Root: 0}
+		for step := range depth {
+			before := len(reached)
+			for i := range links {
+				if err := s.cross(ctx, &links[i], reached, step, direction == 1); err != nil {
+					return err
+				}
+			}
+			if len(reached) == before {
+				break
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+func (s *changeScope) cross(ctx context.Context, link *graphhistory.Link, reached map[graphhistory.Ref]int, step int, up bool) error {
+	a, b := link.Source, link.Target
+	if up != (link.Sense == graphhistory.SenseInverse) {
+		a, b = b, a
+	}
+	if _, ok := reached[a]; !ok && link.Sense == graphhistory.SenseSymmetric {
+		a, b = b, a
+	}
+	if level, ok := reached[a]; !ok || level != step {
+		return nil
+	}
+	if _, seen := reached[b]; seen {
+		return nil
+	}
+	if err := s.check(ctx, b); err != nil {
+		return err
+	}
+	if s.members[b] {
+		reached[b] = step + 1
+	}
+	return nil
+}
+
+func (s *changeScope) validate(link *graphhistory.Link) error {
+	if link.Via != nil && s.c.link != nil {
+		_, err := s.c.link.rules.check(link)
+		return err
+	}
+	return nil
+}
+
+func (s *changeScope) check(ctx context.Context, ref graphhistory.Ref) error {
+	if _, known := s.members[ref]; known {
+		return nil
+	}
+	if s.peek == nil {
+		ok, err := s.c.admitEnd(ctx, ref, true)
+		s.members[ref] = ok
+		return err
+	}
+	location, err := s.c.locate(ref)
+	if err != nil {
+		return err
+	}
+	key := access.Key{Plugin: location.PluginID, Connection: location.Route.Connection}
+	s.members[ref] = permitsConnection(ctx, s.peek, key) &&
+		s.peek.PermitsTarget(ctx, invocation.ResourceTarget(key.Plugin, key.Connection, location.Reference.Address))
+	return ctx.Err()
+}
+
+func (s *changeScope) checkMember(ctx context.Context, ref graphhistory.Ref) error {
+	if !s.c.within(ref) {
+		return resourcev2.NewError("INTERNAL", "Graph history returned a resource the caller may not read.")
+	}
+	if s.walked {
+		return nil
+	}
+	return s.check(ctx, ref)
+}
+
+func (s *changeScope) admit(ctx context.Context, page *graphhistory.ChangesResult) error {
+	for i := range page.Nodes {
+		if err := s.checkMember(ctx, page.Nodes[i].Ref); err != nil {
+			return err
+		}
+	}
+	for i := range page.Links {
+		link := &page.Links[i].Link
+		if err := s.validate(link); err != nil {
+			return err
+		}
+		for _, ref := range [...]graphhistory.Ref{link.Source, link.Target} {
+			if err := s.checkMember(ctx, ref); err != nil {
+				return err
+			}
+		}
+	}
+	if err := s.admitKeys(ctx, page); err != nil {
+		return err
+	}
+	page.Nodes = slices.DeleteFunc(page.Nodes, func(change graphhistory.NodeChange) bool { return !s.members[change.Ref] })
+	page.Links = slices.DeleteFunc(page.Links, func(change graphhistory.LinkChange) bool {
+		return !s.members[change.Link.Source] || !s.members[change.Link.Target]
+	})
+	// The history's traversal bounds include holders it cannot admit for us. Never vary their presence on refusal.
+	page.Truncation.Causes = slices.DeleteFunc(page.Truncation.Causes, func(cause graphhistory.Cause) bool {
+		return cause == graphhistory.CauseFanOut || cause == graphhistory.CauseNodes || cause == graphhistory.CauseEdges
+	})
+	page.Truncation.Truncated = len(page.Truncation.Causes) != 0
+	return ctx.Err()
+}
+
+func (s *changeScope) admitKeys(ctx context.Context, page *graphhistory.ChangesResult) error {
+	for _, cut := range page.LinkCuts {
+		if cut.Count <= 0 || (s.c.link != nil && s.c.link.rules.byName[cut.Rule] == nil) {
+			return resourcev2.NewError("INTERNAL", "Graph history counted links that no rule in force makes.")
+		}
+	}
+	if s.c.operation != OperationWatch {
+		// The typed response does not expose keys. They cannot consume slots or make an empty page.
+		page.Keys = nil
+		return nil
+	}
+	for i := range page.Keys {
+		if err := s.checkMember(ctx, page.Keys[i].Ref); err != nil {
+			return err
+		}
+	}
+	page.Keys = slices.DeleteFunc(page.Keys, func(change graphhistory.KeyChange) bool { return !s.members[change.Ref] })
+	return nil
 }
 
 // changesOf names the resources of every change in the caller's terms and admits each of them again. The changes of keys are no part of the answer: a read that
@@ -50,7 +376,7 @@ func (c *call) changesOf(ctx context.Context, out graphhistory.ChangesResult) (C
 	if err != nil {
 		return Changes{}, err
 	}
-	edges, err := c.edgeChangesOf(ctx, out.Links, false)
+	edges, err := c.edgeChangesOf(ctx, out.Links, c.link != nil)
 	if err != nil {
 		return Changes{}, err
 	}
@@ -105,6 +431,9 @@ func (c *call) edgeChangeOf(ctx context.Context, change *graphhistory.LinkChange
 	if keyed && change.Link.Via != nil {
 		sense, err = keyedLink(&change.Link)
 		origin, via = OriginKeys, &Via{Kind: change.Link.Via.Kind, Value: "", Rule: change.Link.Via.Rule, Strength: string(change.Link.Via.Strength), With: nil}
+		if with := change.Link.Via.With; with != nil {
+			via.With = &ViaKey{Kind: with.Kind, Value: ""}
+		}
 	} else {
 		sense, err = storedLink(&change.Link)
 	}

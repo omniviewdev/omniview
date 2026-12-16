@@ -34,6 +34,8 @@ type LinkSource interface {
 	Rules() []graphhistory.KeyLinkRule
 	// Sensitive says whether the values of a kind are stored as a keyed hash and never told to a window.
 	Sensitive(kind string) bool
+	// Kinds merges only the declarations of the given connections, sorted by name. The rules used for joins remain global.
+	Kinds(allowed []access.Key) []KeyKind
 	// Binding says what the host names the resources of a type of a connection by: the provider and the authority their addresses carry. It reports false for a connection that is not open
 	// or a type that the host does not follow.
 	Binding(ctx context.Context, plugin, connection, typ string) (provider, authority string, ok bool)
@@ -67,11 +69,20 @@ type linkRules struct {
 	byKind map[string][]*graphhistory.KeyLinkRule
 }
 
+// followed says whether a read in a mode, over the relationships it names, crosses the links of a rule: a weak rule only in the mode that follows weak links, and, when the read names
+// relationships, the rules of those alone. The rules a watch follows are decided by it as the rules of a read are.
+func followed(rule *graphhistory.KeyLinkRule, mode LinkMode, relationships []string) bool {
+	if rule.Strength == graphhistory.KeyWeak && mode != LinksAll {
+		return false
+	}
+	return len(relationships) == 0 || slices.Contains(relationships, rule.Relationship)
+}
+
 func newLinkRules(rules []graphhistory.KeyLinkRule, mode LinkMode, relationships []string) *linkRules {
 	held := &linkRules{byName: make(map[string]*graphhistory.KeyLinkRule, len(rules)), byKind: make(map[string][]*graphhistory.KeyLinkRule)}
 	for i := range rules {
 		rule := &rules[i]
-		if (rule.Strength == graphhistory.KeyWeak && mode != LinksAll) || (len(relationships) > 0 && !slices.Contains(relationships, rule.Relationship)) {
+		if !followed(rule, mode, relationships) {
 			continue
 		}
 		held.byName[rule.Name] = rule
@@ -105,6 +116,8 @@ type linkCall struct {
 	// only holds the connections that the call added to its reach for the far ends of links: they are not ones the call named, and a read does not say they were skipped.
 	only map[access.Key]struct{}
 	walk *access.LinkWalk
+	// widened says the link walk added recorded populations, not just live-only types.
+	widened bool
 	// indexed is the snapshot of the types that the index follows. A live-only type needs its own positive listing.
 	indexed map[access.Key][]links.TypeState
 	live    map[access.Key]map[string][]string
@@ -152,7 +165,7 @@ func (c *call) beginLinks(mode LinkMode, relationships []string) {
 		return
 	}
 	c.link = &linkCall{
-		rules: rules, src: src, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(),
+		rules: rules, src: src, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false,
 		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key]map[string][]string), used: make(map[access.Key]bool),
 	}
 }
@@ -187,6 +200,7 @@ func (c *call) reachLinked(ctx context.Context) error {
 			return c.words(ctx, err)
 		}
 	}
+	l.widened = len(reach.Allow()) > len(c.reach.Allow())
 	c.reach, c.isLaid = reach, false
 	return nil
 }
@@ -238,10 +252,15 @@ func (c *call) admitEnd(ctx context.Context, ref graphhistory.Ref, keyEnd bool) 
 	if !keyEnd && !c.link.linkedOnly(key) {
 		return true, nil // A declared neighbour in the original reach keeps the ordinary admission in resourceOf.
 	}
-	checked := c.link.walk.Check(ctx, key, func(part context.Context) {
+	if c.link == nil {
+		// A watch can follow the history's keys even without a live index.
+		err = c.hub.admit(ctx, c.operation, location)
+	} else if !c.link.walk.Check(ctx, key, func(part context.Context) {
 		err = c.hub.admit(part, c.operation, location)
-	})
-	if !checked || err != nil {
+	}) {
+		return false, ctx.Err()
+	}
+	if err != nil {
 		return false, ctx.Err()
 	}
 	resource, err := namedResource(location)

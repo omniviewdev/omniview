@@ -462,7 +462,7 @@ func TestGraphWatchEveryFiltersBoundary(t *testing.T) {
 		delta, err := rig.b.service.WatchNext(rig.b.ctx, watched.Token, watched.Cursor)
 		require.NoError(t, err, "the denied row must never reach translation")
 		assert.Empty(t, delta.Nodes)
-		assert.Equal(t, []graphquery.Skipped{{Plugin: "p1", Connection: "busy", Reason: graphquery.SkipNotPermitted}}, delta.Coverage.Skipped)
+		assert.Empty(t, delta.Coverage.Skipped, "an expanded watch cannot name a boundary-denied connection")
 
 		rig.ingest.stateChangedOf(ingestConnectionKey{pluginID: "p1", connection: "busy"})
 		synctest.Wait()

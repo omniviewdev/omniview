@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 )
 
 // The benchmarks of the registry of watches, over the in-memory reference of the seam and the clock of a test. Run them with
@@ -108,6 +110,102 @@ func BenchmarkWatchFanout(b *testing.B) {
 			}
 		})
 	}
+}
+
+// followLinks takes a watch of the neighbourhood of each of n pods that follows links, for the host, each with an entry of its own: the first reading of them also name the connection b1 of another plugin, which
+// the others do not read. The nudges are dropped, as followPods drops them.
+func (r *watchRig) followLinks(n, reading int) {
+	r.t.Helper()
+	r.hub.watches.nudge = func(string, Nudge) {}
+	names := make([]string, n)
+	for i := range names {
+		names[i] = fmt.Sprintf("pod-%04d", i)
+	}
+	r.listPods(names...)
+	r.settle()
+	r.sources.set(accesstest.Observing("bulk", "b1", r.env, "pods"))
+	host, ctx := r.principal(invocation.KindHost, "")
+	for i, name := range names {
+		var also []WatchConnection
+		if i < reading {
+			also = []WatchConnection{{PluginID: "bulk", Connection: "b1", Types: nil}}
+		}
+		if _, err := r.hub.Watch(ctx, host, WatchRequest{Changes: r.rootOf(name, true, also...), State: nil, Notify: true, Load: "", Replaces: "", Cursor: ""}, DetailTrimmed); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkWatchLinksChanged is one change of the host's live key index, told to a registry that holds a thousand watches that follow links, each of a neighbourhood of its own, with eight rules in force of which the
+// last joins the kind that changed: the call walks the entries that follow links under the registry's lock and marks those whose reach reads the connection that changed, and "reading" is how many of the watches do.
+// "first" is the call that comes after a quiet interval, which marks them and wakes the pump (the turn of the pump that tells them is outside the timer); "marked" is a call that comes while they are marked already, which
+// is what each change after the first of an interval costs the goroutine of the source that fed the index; "delivered" is the call and the turn of the pump that tells the watches that read the connection, to the
+// nudge handed to the goroutine of their owner.
+func BenchmarkWatchLinksChanged(b *testing.B) {
+	const watches = 1000
+	for _, reading := range []int{10, watches} {
+		for _, state := range []string{"first", "marked", "delivered"} {
+			b.Run(fmt.Sprintf("watches=%d/reading=%d/%s", watches, reading, state), func(b *testing.B) { benchLinksChanged(b, watches, reading, state) })
+		}
+	}
+}
+
+// benchLinksChanged is a leaf of BenchmarkWatchLinksChanged: it holds the registry to the watches it says, and times the change in the state.
+func benchLinksChanged(b *testing.B, watches, reading int, state string) {
+	b.Helper()
+	rules := make([]graphhistory.KeyLinkRule, 8)
+	for i := range rules {
+		kind := fmt.Sprintf("bench.kind-%d", i)
+		rules[i] = graphhistory.KeyLinkRule{
+			Name: "uses-" + kind, Join: graphhistory.JoinReference, Kind: kind, With: "", Agree: nil, Relationship: "uses", Sense: graphhistory.SenseForward, Strength: graphhistory.KeyStrong,
+		}
+	}
+	kinds, changed := []string{rules[len(rules)-1].Kind}, access.Key{Plugin: "bulk", Connection: "b1"}
+	rig := newWatchRig(b, true)
+	source := &worldSource{Index: links.New(links.DefaultLimits()), rules: rules}
+	b.Cleanup(source.Close)
+	rig.hub.links = source
+	rig.followLinks(watches, reading)
+	rig.step()
+	if followers, readers := rig.hub.watches.linkReaders(changed); followers != watches || readers != reading {
+		b.Fatalf("%d entries follow links, of which %d read the connection: expected %d and %d", followers, readers, watches, reading)
+	}
+	change := func() { rig.hub.LinksChanged(changed.Plugin, changed.Connection, kinds, false) }
+	b.ReportAllocs()
+	switch state {
+	case "marked":
+		change()
+		for b.Loop() {
+			change()
+		}
+	case "delivered":
+		for b.Loop() {
+			rig.clock.Advance(linkInterval)
+			change()
+			rig.step()
+		}
+	default:
+		for b.Loop() {
+			b.StopTimer()
+			rig.clock.Advance(linkInterval)
+			rig.step()
+			b.StartTimer()
+			change()
+		}
+	}
+}
+
+// linkReaders says how many entries follow links, and how many of them read a connection as far as their links go.
+func (r *registry) linkReaders(key access.Key) (int, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	reading := 0
+	for _, e := range r.linking {
+		if e.reads(key) {
+			reading++
+		}
+	}
+	return len(r.linking), reading
 }
 
 func BenchmarkWatchCommitToNudge(b *testing.B) {

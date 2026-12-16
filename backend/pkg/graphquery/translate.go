@@ -29,7 +29,7 @@ func (c *call) coverageOf(in graphhistory.Coverage) (Coverage, error) {
 	return Coverage{
 		Partial: in.Partial, Unobserved: unobserved, UnobservedTotal: in.UnobservedTotal,
 		HistoryStart: Instant(in.HistoryStart), BeforeHistoryStart: in.BeforeHistoryStart, Skipped: c.skipped(),
-		Unread: nil, Indexing: nil, IndexingTotal: 0, LinksUnwatched: false, KeysLeft: nil, Dangling: nil, Left: nil,
+		Unread: nil, Indexing: nil, IndexingTotal: 0, KeysLeft: nil, Dangling: nil, Left: nil,
 	}, nil
 }
 
@@ -39,7 +39,11 @@ func (c *call) skipped() []Skipped {
 	connections := c.reach.Connections()
 	skipped := []Skipped{}
 	for i := range connections {
-		if connection := &connections[i]; connection.Reason != access.Reads && !c.link.linkedOnly(connection.Key) {
+		connection := &connections[i]
+		if connection.Reason == access.NotPermitted && len(c.extra) == 0 && c.target.Route.Connection == "" {
+			continue // An expansion must not name a connection that the caller cannot read.
+		}
+		if connection.Reason != access.Reads && !c.link.linkedOnly(connection.Key) {
 			skipped = append(skipped, Skipped{Plugin: connection.Plugin, Connection: connection.Connection, Reason: SkipReason(connection.Reason)})
 		}
 	}

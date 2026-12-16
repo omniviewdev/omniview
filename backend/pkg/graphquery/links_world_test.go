@@ -39,12 +39,21 @@ func (worldGate) ClearedIn([]graphhistory.Environment) graphhistory.Instant { re
 
 func (worldGate) ClearingIn(graphhistory.Environment) bool { return false }
 
+// LinkKind is one fixture declaration, shared by the named connections.
+type LinkKind struct {
+	Name        string
+	Cardinality string
+	Strength    string
+	Connections []access.Key
+}
+
 // worldSource is the host's side of the links of a world: the live index, the rules and the kinds the host stores as a hash.
 type worldSource struct {
 	*links.Index
 	rules     []graphhistory.KeyLinkRule
 	sensitive map[string]bool
 
+	kinds    []LinkKind
 	mu       sync.Mutex
 	left     map[access.Key][]KeyLeft
 	person   []access.Key
@@ -54,6 +63,16 @@ type worldSource struct {
 func (s *worldSource) Rules() []graphhistory.KeyLinkRule { return s.rules }
 
 func (s *worldSource) Sensitive(kind string) bool { return s.sensitive[kind] }
+
+func (s *worldSource) Kinds(allowed []access.Key) []KeyKind {
+	var kinds []KeyKind
+	for _, kind := range s.kinds {
+		if slices.ContainsFunc(kind.Connections, func(key access.Key) bool { return slices.Contains(allowed, key) }) {
+			kinds = append(kinds, KeyKind{Name: kind.Name, Cardinality: kind.Cardinality, Strength: kind.Strength, Sensitive: s.Sensitive(kind.Name)})
+		}
+	}
+	return kinds
+}
 
 func (s *worldSource) Binding(_ context.Context, plugin, connection, _ string) (string, string, bool) {
 	return plugin, "authority:" + connection, true
@@ -332,11 +351,17 @@ func (w *hubWorld) target(r *linktest.Resource) Target {
 	return Target{PluginID: r.Plugin, Route: resourcev2.AccessRoute{Connection: w.connectionOf(r)}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: nil}}
 }
 
-// caller makes a caller of a kind with its own call context, as the boundary admits it.
+// caller makes a caller of a kind with its own call context, as the boundary admits it for a neighbourhood.
 func (w *hubWorld) caller(scope *invocation.Scope, r *linktest.Resource) (invocation.Principal, context.Context) {
 	w.t.Helper()
+	return w.callerFor(OperationNeighbourhood, scope, r)
+}
+
+// callerFor makes a caller of a kind with its own call context, as the boundary admits it for an operation.
+func (w *hubWorld) callerFor(operation string, scope *invocation.Scope, r *linktest.Resource) (invocation.Principal, context.Context) {
+	w.t.Helper()
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
-	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), OperationNeighbourhood, invocation.Target{
+	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), operation, invocation.Target{
 		Provider: r.Plugin, Connection: w.connectionOf(r), ResourceType: "", Object: "", Action: "", Scope: nil,
 	})
 	require.NoError(w.t, err)

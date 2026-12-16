@@ -12,12 +12,21 @@ export const NOT_LIVE = 'Not live';
 /** What it means, read to assistive technology after its name and drawn nowhere. */
 export const NOT_LIVE_DESCRIPTION = 'Changes are not arriving, so what is shown may be out of date.';
 
-/** Whether the follower tells the page of the changes of `target` (the recording and the record of every connection when none), which is false until the host has granted what the page follows with. */
+/**
+ * Whether the follower tells the page of the changes of `target` (the recording and the record of every connection when none), which is false until the host has granted what the page follows with, and whether what the page shows through the connections its links
+ * reach is told of as well: a page that is told of less than it shows may be out of date, as one that is told of nothing may.
+ */
 export function useLive(changes: GraphHistoryFollower, target?: GraphHistoryFollowed): boolean {
   const [live, setLive] = useState(false);
   const pluginID = target?.pluginID;
   const connectionID = target?.connectionID;
-  useEffect(() => changes.onLive(pluginID === undefined || connectionID === undefined ? undefined : { pluginID, connectionID }, setLive), [changes, pluginID, connectionID]);
+  useEffect(
+    () =>
+      changes.onLive(pluginID === undefined || connectionID === undefined ? undefined : { pluginID, connectionID }, (isLive, complete) => {
+        setLive(isLive && complete);
+      }),
+    [changes, pluginID, connectionID],
+  );
   return live;
 }
 

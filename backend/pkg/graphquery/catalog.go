@@ -3,6 +3,7 @@ package graphquery
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -31,7 +32,23 @@ func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return CatalogResult{}, err
 	}
-	return CatalogResult{Page: page, Types: entriesOf(out.Types), Relationships: entriesOf(out.Relationships), LabelKeys: entriesOf(out.LabelKeys)}, nil
+	return CatalogResult{Page: page, Types: entriesOf(out.Types), Relationships: entriesOf(out.Relationships), LabelKeys: entriesOf(out.LabelKeys), KeyKinds: c.keyKinds()}, nil
+}
+
+// keyKinds lists the kinds of key that the catalogs of the connections the call may read declare. Reach decides before anything is listed: a kind that no connection of the reach names is
+// not in the answer, whatever the host holds, and nothing is counted. Only a window or the host is told of keys, as only they follow links.
+func (c *call) keyKinds() []KeyKind {
+	src := c.hub.links
+	if src == nil || !linksFor(c.principal.Kind()) || !c.hub.gate.Active() {
+		return nil
+	}
+	var allowed []access.Key
+	for _, connection := range c.reach.Connections() {
+		if readsReason(connection.Reason) {
+			allowed = append(allowed, connection.Key)
+		}
+	}
+	return src.Kinds(allowed)
 }
 
 func entriesOf(entries []graphhistory.CatalogEntry) []CatalogEntry {

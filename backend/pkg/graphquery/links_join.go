@@ -61,6 +61,12 @@ type farEnd struct {
 	named Resource
 }
 
+// An admission is good only for this read, and never past a stall of the connection.
+type endAdmission struct {
+	named   Resource
+	refused bool
+}
+
 // joiner makes the links of one neighbourhood that the history does not make: the links of the pairs that have an end that is live only, from the live key index, and the stubs of what lies
 // beyond the reach. It starts from the nodes of an answer, which are the history's (or the live walk's), and adds the far ends it finds: it follows no link from a far end it adds.
 type joiner struct {
@@ -78,7 +84,7 @@ type joiner struct {
 	live map[int][]graphhistory.Key
 
 	edges  []Edge
-	stubs  map[stubKey]bool // true only when the live index supplied the stub
+	stubs  map[stubKey]struct{}
 	cuts   map[string]map[links.Resource]struct{}
 	causes []Cause
 
@@ -86,9 +92,14 @@ type joiner struct {
 	matched  map[matchKey]int
 	places   map[servedKey]served
 
-	hits    []links.Hit
-	keys    []links.Key
-	farKeys []links.Key
+	// All groups reuse the same scratch space. A resource can be a candidate for many near nodes.
+	ends       map[links.Resource]endAdmission
+	candidates map[links.Resource]links.Key
+	visible    []farEnd
+	hidden     []links.Resource
+	hits       []links.Hit
+	keys       []links.Key
+	farKeys    []links.Key
 }
 
 func newJoiner(c *call, request *NeighbourhoodRequest, seam bool) *joiner {
@@ -98,8 +109,9 @@ func newJoiner(c *call, request *NeighbourhoodRequest, seam bool) *joiner {
 	}
 	return &joiner{
 		c: c, l: c.link, request: request, hood: nil, seam: seam, atNow: request.At == "", maxNodes: maxNodes, near: 0, ids: make(map[nodeID]int), live: nil,
-		edges: nil, stubs: make(map[stubKey]bool), cuts: make(map[string]map[links.Resource]struct{}), causes: nil,
+		edges: nil, stubs: make(map[stubKey]struct{}), cuts: make(map[string]map[links.Resource]struct{}), causes: nil,
 		dangling: nil, matched: make(map[matchKey]int), places: make(map[servedKey]served), hits: nil, keys: nil, farKeys: nil,
+		ends: nil, candidates: nil, visible: nil, hidden: nil,
 	}
 }
 
@@ -184,7 +196,7 @@ func (j *joiner) takeBeyond(ctx context.Context, node int, beyond []graphhistory
 			return resourcev2.NewError("INTERNAL", "Graph history returned a link beyond the reach that no rule in force makes.")
 		}
 		if plugin, found := j.serving(ctx, link.Environment, link.Type); found {
-			j.stubs[stubKey{near: node, kind: rule.Kind, rule: rule.Name, strength: rule.Strength, plugin: plugin, typ: link.Type}] = false
+			j.stubs[stubKey{near: node, kind: rule.Kind, rule: rule.Name, strength: rule.Strength, plugin: plugin, typ: link.Type}] = struct{}{}
 		}
 	}
 	return ctx.Err()
@@ -307,16 +319,13 @@ func (j *joiner) group(ctx context.Context, node int, self links.Resource, key l
 		j.link(node, self, far, far.key, rule, as)
 	}
 	for _, far := range hidden {
-		stub := stubKey{near: node, kind: rule.Kind, rule: rule.Name, strength: rule.Strength, plugin: far.Plugin, typ: far.Type}
-		if _, known := j.stubs[stub]; !known {
-			j.stubs[stub] = true
-		}
+		j.stubs[stubKey{near: node, kind: rule.Kind, rule: rule.Name, strength: rule.Strength, plugin: far.Plugin, typ: far.Type}] = struct{}{}
 	}
 	return nil
 }
 
-// candidates collects each distinct hit once. A pair takes the union across all primary values before the one cap.
-func (j *joiner) candidates(self links.Resource, key links.Key, rule *graphhistory.KeyLinkRule, as role) map[links.Resource]links.Key {
+// collect collects each distinct hit once. A pair takes the union across all primary values before the one cap.
+func (j *joiner) collect(self links.Resource, key links.Key, rule *graphhistory.KeyLinkRule, as role) {
 	want := ""
 	if as == roleHeld {
 		want = rule.Relationship
@@ -325,7 +334,7 @@ func (j *joiner) candidates(self links.Resource, key links.Key, rule *graphhisto
 	if rule.Join == graphhistory.JoinPair {
 		keys = j.keys
 	}
-	var ends map[links.Resource]links.Key
+	clear(j.candidates)
 	for _, primary := range keys {
 		if primary.Kind != key.Kind || primary.Relationship != key.Relationship {
 			continue
@@ -335,16 +344,14 @@ func (j *joiner) candidates(self links.Resource, key links.Key, rule *graphhisto
 			if hit.Relationship != want || hit.Resource == self {
 				continue
 			}
-			if _, seen := ends[hit.Resource]; seen {
-				continue
+			if j.candidates == nil {
+				j.candidates = make(map[links.Resource]links.Key)
 			}
-			if ends == nil {
-				ends = make(map[links.Resource]links.Key)
+			if _, seen := j.candidates[hit.Resource]; !seen {
+				j.candidates[hit.Resource] = primary
 			}
-			ends[hit.Resource] = primary
 		}
 	}
-	return ends
 }
 
 // sharesHeld says whether two sets of keys hold one value of a kind.
@@ -364,9 +371,9 @@ func sharesHeld(a, b []links.Key, kind string) bool {
 
 // partition distinguishes a refusal (eligible for a stub) from a stale, unobserved or capped end (not a match at all).
 func (j *joiner) partition(ctx context.Context, self links.Resource, key links.Key, rule *graphhistory.KeyLinkRule, as role) ([]farEnd, []links.Resource, error) {
-	var visible []farEnd
-	var hidden []links.Resource
-	for far, primary := range j.candidates(self, key, rule, as) {
+	j.collect(self, key, rule, as)
+	j.visible, j.hidden = j.visible[:0], j.hidden[:0]
+	for far, primary := range j.candidates {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
@@ -376,24 +383,32 @@ func (j *joiner) partition(ctx context.Context, self links.Resource, key links.K
 				continue
 			}
 		}
-		named, refused := j.reads(ctx, far)
-		if named.Reference != nil {
-			j.l.used[access.Key{Plugin: far.Plugin, Connection: far.Connection}] = true
-			visible = append(visible, farEnd{res: far, key: primary, named: named})
-		} else if refused && j.l.stubsTold() {
-			hidden = append(hidden, far)
+		connection := access.Key{Plugin: far.Plugin, Connection: far.Connection}
+		if !j.l.current(connection, far.Type) {
+			continue
+		}
+		end, known := j.ends[far]
+		if !known {
+			end.named, end.refused = j.reads(ctx, far)
+			if j.ends == nil {
+				j.ends = make(map[links.Resource]endAdmission)
+			}
+			j.ends[far] = end
+		}
+		if end.named.Reference != nil {
+			j.l.used[connection] = true
+			j.visible = append(j.visible, farEnd{res: far, key: primary, named: end.named})
+		} else if end.refused && j.l.stubsTold() {
+			j.hidden = append(j.hidden, far)
 		}
 	}
-	return visible, hidden, nil
+	return j.visible, j.hidden, nil
 }
 
 // reads checks the population before asking the plugin for a binding. A missing recording does not imply a live listing.
 func (j *joiner) reads(ctx context.Context, far links.Resource) (Resource, bool) {
 	var none Resource
 	connection := access.Key{Plugin: far.Plugin, Connection: far.Connection}
-	if !j.l.current(connection, far.Type) {
-		return none, false
-	}
 	scope, err := graphhistory.ParseScopeKey(far.Scope)
 	if err != nil {
 		return none, false
@@ -472,13 +487,55 @@ func (j *joiner) link(node int, self links.Resource, far farEnd, key links.Key, 
 	source, last := edgeEnds(sense, held, target)
 	via := j.viaOf(rule, j.valueOf(node, key), nil)
 	if rule.Join == graphhistory.JoinPair {
-		via.With = &ViaKey{Kind: rule.With, Value: ""}
+		via = j.pairVia(node, far.res, rule)
 	}
-	j.hood.Coverage.LinksUnwatched = true
 	j.edges = append(j.edges, Edge{
 		Source: source, Target: last, Type: rule.Relationship, Label: "", Sense: sense, Origin: OriginKeys, Via: via, Conflict: j.disagree(self, far.res, rule),
 		From: "", To: "",
 	})
+}
+
+// pairVia says what made the link of a pair: the two kinds, and the least value of each that both ends hold, in byte order, as the history says it of a pair it joins. The index holds the digests of
+// values and no value, so the values are told when the near node is one that the live walk read the keys of: its values are the shared ones where the far end holds their digests. A link of a near
+// node that is recorded says the two kinds and the rule and no value: the values are the live end's, and a neighbourhood does not go to its plugin for them.
+func (j *joiner) pairVia(node int, far links.Resource, rule *graphhistory.KeyLinkRule) *Via {
+	primary, secondary, told := j.pairValues(node, far, rule)
+	if !told {
+		primary, secondary = "", ""
+	}
+	return j.viaOf(rule, primary, &graphhistory.LinkKey{Kind: rule.With, Value: secondary})
+}
+
+// pairValues is the least shared value of each kind of a rule of a pair, from the keys that the live walk read of the near node, and false when there are none or when they share nothing of a kind
+// with the far end.
+func (j *joiner) pairValues(node int, far links.Resource, rule *graphhistory.KeyLinkRule) (string, string, bool) {
+	held := j.live[node]
+	if len(held) == 0 {
+		return "", "", false
+	}
+	j.farKeys, _ = j.l.src.Keys(far, j.farKeys[:0])
+	primary, foundPrimary := leastShared(held, j.farKeys, rule.Kind)
+	secondary, foundSecondary := leastShared(held, j.farKeys, rule.With)
+	return primary, secondary, foundPrimary && foundSecondary
+}
+
+// leastShared is the least value, in byte order, of a kind that the keys of a node hold and that the other end holds too: the digest of a value says whether the other end holds it.
+func leastShared(held []graphhistory.Key, other []links.Key, kind string) (string, bool) {
+	var least string
+	found := false
+	for i := range held {
+		key := &held[i]
+		if key.Kind != kind || key.Relationship != "" || (found && key.Value >= least) {
+			continue
+		}
+		digest := links.DigestOf(kind, key.Value)
+		if slices.ContainsFunc(other, func(shared links.Key) bool {
+			return shared.Kind == kind && shared.Relationship == "" && shared.Digest == digest
+		}) {
+			least, found = key.Value, true
+		}
+	}
+	return least, found
 }
 
 // valueOf is the value of a key of a node, when the node is one the live walk read and holds the keys of: the index holds digests and no value, and a window is told what the host can say.
@@ -618,9 +675,6 @@ func (j *joiner) addStubs() {
 			return
 		}
 		made++
-		if j.stubs[stub] {
-			j.hood.Coverage.LinksUnwatched = true
-		}
 		rule := j.l.rules.byName[stub.rule]
 		j.hood.Nodes = append(j.hood.Nodes, Node{
 			Resource: Resource{PluginID: stub.plugin, Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil, Part: nil}, AddressKey: ""},

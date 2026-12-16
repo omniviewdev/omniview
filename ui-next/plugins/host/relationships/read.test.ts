@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import type { GraphHistoryNode } from '@omniviewdev/runtime/models';
 import { neighbourhood, node } from '../../../graph/testing';
 import { createRelationshipsRead, problemOf, type RelationshipsState } from './read';
 import { createPortDouble, incarnate, link, REQUEST } from './testing';
@@ -79,6 +80,74 @@ describe('the first read', () => {
 
     const state = read.getSnapshot();
     expect(state.kind === 'ready' ? state.relationships.groups[0]?.rows[0]?.detail : state).toEqual({ kind: 'text', text: 'gadgets' });
+  });
+});
+
+/** A resource of a connection of another plugin, as a link of keys reaches it. */
+const faraway = (plugin: string, key: string): GraphHistoryNode => {
+  const near = node('gadgets', `${plugin}-${key}`, 1);
+  return { ...near, resource: { ...near.resource, pluginID: plugin, route: { connection: key } } };
+};
+
+/** The object with a link of keys to each of the resources that are given. */
+const reaching = (...ends: readonly GraphHistoryNode[]) =>
+  neighbourhood(
+    [alpha, ...ends],
+    ends.map((_, index) => link(0, index + 1, 'uses', { origin: 'keys' })),
+  );
+
+const NORTH = { pluginID: 'acme', connectionID: 'north' };
+const EAST = { pluginID: 'globex', connectionID: 'east' };
+const SOUTH = { pluginID: 'initech', connectionID: 'south' };
+
+describe('what it follows', () => {
+  it('is the connection of the object, and the connections that the links of what it has read reach once it has read them', async () => {
+    const { asked, follower } = started();
+    expect(follower.linked(), 'before it has read anything it can name only the connection').toEqual([{ target: NORTH, links: [] }]);
+
+    asked[0]?.answer(reaching(faraway('globex', 'east'), faraway('initech', 'south')));
+    await settled();
+    expect(follower.linked()).toEqual([{ target: NORTH, links: [EAST, SOUTH] }]);
+  });
+
+  it('is read again when a connection that its links reach changes, and by no other connection that it does not follow', async () => {
+    const { asked, follower } = started();
+    asked[0]?.answer(reaching(faraway('globex', 'east')));
+    await settled();
+
+    follower.signal({ data: true }, SOUTH);
+    expect(asked, 'a connection that no link of the answer reaches is not one it follows').toHaveLength(1);
+    follower.signal({ recording: true }, EAST);
+    expect(asked, 'and what the host records of a connection it does not follow is not its business: only its data is').toHaveLength(1);
+    follower.signal({ data: true }, EAST);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('is the connections of the answer that came last: none when it reaches no link, and what it had when a read failed', async () => {
+    const { asked, follower } = started();
+    asked[0]?.answer(reaching(faraway('globex', 'east')));
+    await settled();
+
+    follower.signal({ data: true });
+    asked[1]?.fail(unavailable);
+    await settled();
+    expect(follower.linked(), 'a failure says nothing of what its links reach').toEqual([{ target: NORTH, links: [EAST] }]);
+
+    follower.signal({ data: true });
+    asked[2]?.answer(one);
+    await settled();
+    expect(follower.linked()).toEqual([{ target: NORTH, links: [] }]);
+  });
+
+  it('begins again with the connections of the last answer it read, which it follows from the start', async () => {
+    const { asked, follower, read, stop } = started();
+    asked[0]?.answer(reaching(faraway('globex', 'east')));
+    await settled();
+
+    stop();
+    expect(follower.linked(), 'a section that is not drawn follows nothing').toEqual([]);
+    running.push(read.start());
+    expect(follower.linked()).toEqual([{ target: NORTH, links: [EAST] }]);
   });
 });
 

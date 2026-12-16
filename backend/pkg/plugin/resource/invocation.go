@@ -17,11 +17,7 @@ const invocationAuthority = "authority"
 // Admission retains the declared sequence until domain validation rejects
 // duplicate dimensions. Invocation targets are route inputs, never grants.
 func referenceTarget(pluginID string, route sdkresource.AccessRoute, reference sdkresource.ResourceReference) invocation.Target {
-	// Address scope contains only strings, so JSON encoding cannot fail.
-	encoded, _ := json.Marshal(reference.Address.Scope)
-	return invocation.Target{Provider: pluginID, Connection: route.Connection,
-		ResourceType: reference.Address.Type, Object: reference.Address.ID,
-		Scope: map[string]string{"resource-scope": string(encoded), invocationAuthority: reference.Address.Authority}}
+	return invocation.ResourceTarget(pluginID, route.Connection, reference.Address)
 }
 
 func referenceQueryTarget(pluginID string, target sdkresource.ReadTarget, reference sdkresource.ResourceReference) invocation.Target {

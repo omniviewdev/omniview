@@ -111,6 +111,9 @@ const (
 	// ResetOverflow means more populations were committed at once than a notice of the history can name: the watcher reads again what it follows, as it would for a delta
 	// that is as large as the history.
 	ResetOverflow ResetCause = "overflow"
+	// ResetLinks means the host's live key index changed what it holds of a connection the watch reads, in keys of a kind that a link the watch follows is joined through, or how far
+	// the index knows a list: links that no history holds opened or closed, and no delta can hold them. The watcher reads again what it follows.
+	ResetLinks ResetCause = "links"
 	// ResetUnavailable means the history became unavailable, or became available again: off, closed, or failed.
 	ResetUnavailable ResetCause = "unavailable"
 )
@@ -264,6 +267,7 @@ const (
 	flagData flags = 1 << iota
 	flagRecording
 	flagRecord
+	flagLinks
 	flagsState = flagRecording | flagRecord
 )
 
@@ -292,6 +296,7 @@ const (
 	resetRules
 	resetOverflow
 	resetUnavailable
+	resetLinks
 )
 
 func (c ResetCause) bit() resets {
@@ -308,6 +313,8 @@ func (c ResetCause) bit() resets {
 		return resetOverflow
 	case ResetUnavailable:
 		return resetUnavailable
+	case ResetLinks:
+		return resetLinks
 	}
 	return 0
 }
@@ -316,7 +323,7 @@ func (c ResetCause) bit() resets {
 // everything it follows, so the others are told with it.
 //
 //nolint:gochecknoglobals // A fixed order that nothing writes.
-var resetOrder = [...]ResetCause{ResetCleared, ResetUnavailable, ResetReach, ResetRules, ResetExpired, ResetOverflow}
+var resetOrder = [...]ResetCause{ResetCleared, ResetUnavailable, ResetReach, ResetRules, ResetExpired, ResetOverflow, ResetLinks}
 
 // causeOf is the cause a read reports for the causes it holds: the first of resetOrder.
 func (s resets) causeOf() ResetCause {

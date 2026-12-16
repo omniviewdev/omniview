@@ -366,21 +366,47 @@ value. The hub (`backend/pkg/graphquery/links*.go`) makes the links of a pair th
 - **Order and the cap.** Recorded holders come first. Live holders are ordered by connection, type, scope and name, byte for byte. Together they use one `MaxLinksPerReference` (8) per reference, shared value or pair rule;
   matches for all primary values of a pair are united before the cap. The side of a reference that holds the value is not capped; the room of the answer bounds it. A live-only far end ends the walk.
 - **For the permissions phase: resource-level admission needs a seam member.** The host silently drops refused recorded holders; the history has already capped them, so fewer than eight may show despite more readable holders.
+  Window and host access is by population today. `Changes` refills pages after dropping refused holders and paths through them, but cannot recover readable holders beyond a history-internal traversal cap.
 - **For the permissions phase: per-reference resolution needs a seam member.** The host withholds recorded dangling and key fan-out totals for everyone: changing their presence on refusal would reveal it.
 - **One link for a pair of resources**, of the least kind, then the least second kind, then the least rule, across what the history and the hub made. An edge that a resource declared is not one of them.
 - **What is told of the value.** `Via.Value` is empty for a kind that the host stores as a hash, and for a link the hub made from the index, which holds a digest of a value. It is told when the near end is a node of a live walk,
   which holds the keys it read. The value of a link that joins a recorded end to a live end is for a read that goes to the live end for it: `Explain`, which G4 builds (it is not on main yet).
 - **Dangling.** Only a live walk reports unresolved references. A holder the caller may not read resolves one only when stubs are told. Only the live join reports cuts, after admission.
 - **Coverage tells what was not read, for the caller's reach alone.** `Indexing` lists readable types that are cold, being listed, failed, or polled (with `listedAt` and `stale`); `Left` says what a read of another instant left out.
-  Plugin and connection together identify a source. Connection-wide `KeysLeft` and dropped counts are withheld because the index cannot attribute them to readable resources. `LinksUnwatched` says the answer uses live index links:
-  until PR 8 wires `Index.OnChange`, those links can open or close without a watch nudge. A person's read at now requests stale lists only for connections whose keys it used. Failed lists back off exponentially, up to five minutes.
+  Plugin and connection together identify a source. Connection-wide `KeysLeft` and dropped counts are withheld because the index cannot attribute them to readable resources. A person's read at now requests stale lists
+  only for connections whose keys it used. Failed lists back off exponentially, up to five minutes.
+- **The watch registry's fifth input (G5b PR 8).** `Upkeep.LinksChanged(plugin, connection, kinds, state)` reports key kinds added or lost, or a list that finished or failed. It carries no value, digest, resource or type.
+  For windows and the host, a connection watch follows the links of the connections it names, and no others: a watch is marked only if its own reach reads the connection whose keys changed. A neighbourhood watch follows links only with `Root.Links`, and only for the relationships it names.
+  A change to a strong rule's primary, pair or agreement kind qualifies, as does a list change for any such rule. Guests never join keys or receive link resets.
+  Each window keeps its own admission. Marks retain the connection through refresh, delivery and the next read, even for live-only connections without a recorded population.
+  During a refresh, pending changes for named targets can include newly gained connections. Only marks still in reach and permitted by the boundary can be told.
+  The pump coalesces link resets per entry over a **one-second floor**, even if a caller polls `Next` between turns. Data resets do not wait for that floor. Nudges still share the watch's 250 ms interval.
+  `ResetLinks` carries no changes: the watcher reads again because the history cannot describe a live-index change. Recovery, expiry and other history resets take precedence.
+  **`Coverage.linksUnwatched` is removed:** watch the connections whose links the page follows. Changes outside the watch's reach, including changes behind stubs, never nudge it.
+  **A page names the connections its links reach.** A link opens or closes when keys change at either end of it, so a watch that names only the connection a page follows is not marked by a change on the far one. The follower of a window therefore also names them, for the Graph page
+  and for the Relationships section: the plugin and connection of the far ends of the link edges (`origin: keys`) of the answer the page last read (`ui-next/graph/core/linked.ts`), each once, the nearest first, the page's own connection first of all, and at most `MaxWatchTargets` (32) in all.
+  The watch is taken again when that set changes (`GraphHistoryFollowing.links`), and once: an answer that reaches the same connections asks the host for nothing, and a connection the answer gained is read again when the host grants the watch, because what changed in it since the
+  read is not known. Naming a far connection whole also tells the page of its commits, as for its own. **A link that opens to a connection that no link of the current answer reaches is not heard**: the next read finds it, whatever caused it. A page that shows a time in the past, or
+  a view that reads no graph, names none.
+  **Past the bound, or refused.** The connections past the 32nd are not followed. The host refuses a whole watch with `FORBIDDEN` when the window may not read a connection it names, and does not say which: the follower follows the connection alone, and tries the set again only when the page says
+  another one or is shown again. In both cases the page is told of the rest, reads for it as before, and says that it is not live (`onLive` tells `complete: false`): what it shows through the connections that are left out may be out of date. What a churning connection costs a page is in
+  `budgets.md` ("A connection whose keys keep changing").
+- **Changes with links (PR 8).** `ChangesRequest.Links` (`LinkMode`): a link opens and closes in the window as an edge does (`origin: keys`, `via` with the kind, rule, strength and the kind of the second key, never a value). The reach is widened as a
+  neighbourhood's is, each end of a link and each node of an added connection is admitted for the caller again (a refused change is left out), a rule not in force is the history's fault, and what the history counts of the holders it cut is withheld. A
+  live-only resource has no history, so a window leaves it out and `Coverage.Left` names the types. A stub is no part of the changes.
+- **Catalog key kinds (PR 8).** `CatalogResult.KeyKinds` tells a window or the host the name, cardinality, strength and sensitivity of each kind declared in its reach. No count.
+  The window boundary applies before expansion. Merge only the admitted declarations for this answer; a hidden declaration cannot weaken or suppress a visible kind.
+  The rules in force for joining remain global so that the history and the live index agree on which links exist.
+- **The evidence of a pair (PR 8).** The least shared value of each kind of a pair rule is told by the hub when the near node of the link is a node of a live walk, whose keys the walk read with their values; the far end's digests say which are shared. A link
+  from a recorded near end to a live end says the kinds and the rule and no value, as every link the index makes: the values are the live end's, and a neighbourhood does not call its plugin for them. The three pair cases of the SDK run through the hub,
+  and are held to the values by reading the same pair from its live end in a world where every resource is live.
 - **The lying history.** A link by a rule that is not in force, of a kind the rule does not join, stronger than its rule, reading another way, with a conflict where no holders are joined, with a second key where the rule has one, a
   link when none was asked for, a far end outside the list, cuts and dangling counts of a rule that is not in force, and links beyond the reach that were not asked for or that no rule makes are the history's fault: the call fails with `INTERNAL` and
   shows nothing of the answer.
 
-What is not here, and why. `Path`, `Linked`, `Explain` and `Diff` are not hub reads on main (G4 PRs 7, 9 and 14 have not merged), so the hub joins `Neighbourhood` alone; `Changes` and `Diff` with links, `StatementRequest.Links`, `Find` by identifier, the key
-kinds in `Catalog` and the watch registry's fifth input are PR 8. The evidence of a pair rule is the least shared value of each kind, which the index does not hold: the hub makes the pair link with no value, and the two cases of the
-SDK that name the values are pending a read that tells them.
+What is not here, and why. `Path`, `Linked`, `Explain` and `Diff` are not hub reads on main (G4 PRs 7, 9 and 14 have not merged), so the hub joins `Neighbourhood` and `Changes` alone. Waiting for G4: `Diff` with links and `Path`, `Linked` and `Explain`
+(G4 PR 7 and PR 9: the reads themselves, and the key reasons of `Explain`); `Find` by identifier (G4 PR 7: the hub's find by key and by name, whose request and result the identifier arm extends); `StatementRequest.Links` (G4 PR 10, the explain-first
+check, and PR 11, envelope version 3, which types `via` and is where its values are withheld: the envelope of version 2 would carry a `via` through untouched).
 
 ## Not done in this change
 

@@ -204,11 +204,20 @@ function handleFor(plugin: string, connection: string, reads: GraphHistoryReads,
       return open(paramsOf({ ...NO_REQUEST, plugin, connection, resource: request.reference.address, at: typeof request.at === 'string' && request.at !== '' ? request.at : undefined }));
     },
     // The handle follows ITS connection and no other: the target is fixed here, and what the page is given is a copy of the flags, never the follower's own.
-    onChange: (listener: (change: HistoryChangeV1) => void) =>
-      changes.onChange({ pluginID: plugin, connectionID: connection }, ({ data, recording, record }) => {
+    onChange: (listener: (change: HistoryChangeV1) => void) => {
+      const following = changes.onChange({ pluginID: plugin, connectionID: connection }, ({ data, recording, record }) => {
         listener({ data, recording, record });
-      }, { data: true }),
-    onLive: (listener: (live: boolean) => void) => changes.onLive({ pluginID: plugin, connectionID: connection }, listener),
+      }, { data: true });
+      // What the plugin stops with is a function and no more: the follower's own can also name other connections to follow, which is the window's to say and not a plugin's.
+      return () => {
+        following();
+      };
+    },
+    // What a plugin is told is whether it is told: what the window's pages follow besides the connection is theirs.
+    onLive: (listener: (live: boolean) => void) =>
+      changes.onLive({ pluginID: plugin, connectionID: connection }, (live) => {
+        listener(live);
+      }),
   });
 }
 

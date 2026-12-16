@@ -274,7 +274,7 @@ func (c *call) liveOf(ctx context.Context, request NeighbourhoodRequest, maxNode
 	}
 	coverage := Coverage{
 		Partial: len(out.Unread) > 0, Unobserved: []Population{}, UnobservedTotal: 0, HistoryStart: "", BeforeHistoryStart: false, Skipped: []Skipped{}, Unread: slices.Clone(out.Unread),
-		Indexing: nil, IndexingTotal: 0, LinksUnwatched: false, KeysLeft: nil, Dangling: nil, Left: nil,
+		Indexing: nil, IndexingTotal: 0, KeysLeft: nil, Dangling: nil, Left: nil,
 	}
 	page := Page{Next: "", Coverage: coverage, Truncation: Truncation{Truncated: out.Truncation.Truncated, Causes: causes}, Settled: ""}
 	return Neighbourhood{Page: page, Nodes: out.Nodes, Edges: edges, LinkCuts: nil}, nil
