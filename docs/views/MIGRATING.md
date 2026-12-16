@@ -125,6 +125,17 @@ Replacement:
 
 What a plugin or the runtime changes: nothing. A row still has a key for each window (`HostRecord.Key` holds the window), a view is the window's own and no other window can sync, refresh or close it, and every event of a view still reaches the window that owns it (on one topic for the window, see the entry above). The AWS and Vault plugins are pinned behind this host and need nothing.
 
+## A detail reads the list that holds its object, and `QueryOnce` reads a live session
+
+Changed:
+
+- An `object` binding (the detail page's) is read from a synced session that follows its source, whose scope holds the object and whose audience, plugin generation and representation are the binding's. The detail is a session of its own, with its own readers, its own admission of each reader and its own state (`ready`, `replaced`, `not-found` or `unavailable`); it reads the rows of the list and not the plugin. A Pods list with a Pod's detail open is one plugin watch. A list that the plugin filters, a list of other values of an identity dimension and a session of another audience never serve a detail, which then opens its own stream. When the list's last reader leaves, the detail opens its own stream and tells its readers nothing until that snapshot replaces its rows (one resync).
+- `QueryOnce` is answered from a synced session of the caller's audience that holds the rows of its target, in any update mode, and then asks the plugin nothing. Its rows are read at one revision, pinned under the session's lock: a later change or refresh of the session does not make it answer `RESET_REQUIRED`. It answers `RESET_REQUIRED` only when the session's read ended (the plugin or the binding changed, or continuity was lost before the read was done). A caller whose grant lapses is refused whatever session its rows came from.
+
+Why: a detail opened its own watch of the whole collection beside the list that already held the object, and a query of a list that changes without pause was refused again and again.
+
+What a plugin or the runtime changes: nothing. A plugin sees fewer source streams. A page sees no new call, and no event for a detail that its list leaves, except the resync that replaces its rows with the rows of its own stream.
+
 ## One cell vocabulary for lists, sections and documents
 
 Added:

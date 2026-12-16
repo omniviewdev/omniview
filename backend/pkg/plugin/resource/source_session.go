@@ -132,6 +132,12 @@ type sourceSession struct {
 	runTimer       *sourceRunTimer
 	runKeys        map[string]struct{}
 	runQueued      bool
+	// taps are the sessions of objects that read their object from this session (source_tap.go). The session's lock guards them.
+	taps map[*sourceTap]struct{}
+	// silent is the generation of the attempt whose opening and snapshot the readers are not told, while a session that read from a cover opens a stream of its own, and silentNext asks
+	// the next attempt to be that one (switchUpstreamLocked).
+	silent     string
+	silentNext bool
 }
 
 func (s *sourceSession) updateCount() {
@@ -160,6 +166,7 @@ func (s *sourceSession) discardStagingLocked() {
 }
 
 func (s *sourceSession) retireMembersLocked() {
+	s.endTapsLocked()
 	s.visualDetachLocked()
 	releaseSourceMembers(s.members)
 	releaseSourceMembers(s.stale)
@@ -179,12 +186,19 @@ func (s *sourceSession) retireMembersLocked() {
 }
 
 func (s *sourceSession) statusLocked(state string, err error) {
+	if s.silent != "" && s.silent == s.generation && err == nil && (state == sourceStateOpening || state == sourceStateSnapshotting) {
+		return
+	}
 	s.advanceReadLocked()
 	s.publishStatusLocked(state, err)
 }
 
 func (s *sourceSession) publishStatusLocked(state string, err error) {
 	lostContinuity := s.status.State == sourceStateFollowing && (state == sourceStateFailed || state == sourceStateResetRequired)
+	s.silent = ""
+	if state == sourceStateFailed || state == sourceStateResetRequired {
+		s.endTapsLocked()
+	}
 	s.status.State = state
 	if state == sourceStateFailed {
 		s.discardStagingLocked()
@@ -285,8 +299,13 @@ func (s *sourceSession) openAttemptLocked(refresh *sourceSearchRefresh) {
 	}
 	done := make(chan struct{})
 	s.done = done
-	s.status.Continuity = ""
-	s.status.Coverage = nil
+	if s.silentNext {
+		s.silent, s.silentNext = generation, false
+	} else {
+		s.silent = ""
+		s.status.Continuity = ""
+		s.status.Coverage = nil
+	}
 	s.statusLocked("opening", nil)
 	binding := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
 	req := s.sourceOpenRequest(binding, uuid.NewString(), generation)
@@ -448,6 +467,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				)
 			}
 		}
+		tapFacts, tapped := tapFactsOf(stream)
 		givesRows := frame.SnapshotEnd != nil || frame.Changes != nil || frame.Reset != nil || frame.Failed != nil
 		searchable := searchCatalog.revision != "" && (frame.SnapshotEnd != nil || frame.Changes != nil)
 		if !s.lockAdmitted(givesRows, searchable) {
@@ -497,7 +517,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				return true, true
 			}
 			terminal, applyErr := s.applyLocked(frame, sourceFrameContext{
-				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, search: s.ticket.search,
+				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, search: s.ticket.search, tapped: tapped, facts: tapFacts,
 			})
 			if applyErr != nil {
 				if errors.Is(applyErr, errSourceReadTransition) {
@@ -883,6 +903,10 @@ type sourceFrameContext struct {
 	// search are the window owners whose search stores the frame may be published to: the owners that the host admits to observe the source, asked of each one's own
 	// principal (frameAdmission).
 	search readerSet
+	// tapped says that the frame came from a tap on another session (source_tap.go), and facts are the facts of its member: a row that is read back from the session that holds it does
+	// not carry the facts that the plugin derived, so they travel beside the frame.
+	tapped bool
+	facts  *derived.FactSet
 }
 
 // searches says that the frame may be published to the search store of the owner.
@@ -1006,6 +1030,7 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 		s.publishStatusLocked(sourceStateFollowing, nil)
 	}
 	s.deliverSnapshotLocked("resync")
+	s.tapSnapshotLocked()
 	return nil
 }
 
@@ -1504,6 +1529,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		s.emitStateLocked()
 		if s.object == nil || len(touched) != 0 || provenance != previous {
 			s.deliverChangesLocked(upserts, removes)
+			s.tapChangesLocked(upserts, removes, frame.Changes.Coverage)
 		}
 	case frame.Reset != nil:
 		s.resetLocked("Source continuity lost.")

@@ -57,7 +57,13 @@ func (c *controller) linkAuthoritiesFor(pluginID, connectionID string) linkAutho
 // did not change. A Derived that fails the type's declaration is dropped with a
 // log line; the observation itself is kept.
 func (s *sourceSession) memberFacts(o resourcev2.SourceObservation, prior *derived.FactSet, frame sourceFrameContext) *derived.FactSet {
-	if s.visuals == nil || prior.Same(o.Derived, &s.links) {
+	if s.visuals == nil {
+		return prior
+	}
+	if frame.tapped {
+		return frame.facts
+	}
+	if prior.Same(o.Derived, &s.links) {
 		return prior
 	}
 	if o.Derived == nil || frame.descriptor == nil {

@@ -395,6 +395,17 @@ func sourceInterestTarget(target resourcev2.ReadTarget) resourcev2.ReadTarget {
 }
 
 func (sc *sourceCoordinator) acquireBinding(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding) (*sourceInterest, error) {
+	return sc.acquireInterestFor(ctx, pluginID, target, updates, viewBinding, false)
+}
+
+// acquireCovering is acquire for a read that happens once and asks for the rows of a target (a finite query). It is served by a session of the caller's audience that has read a
+// snapshot of a target that holds them and either follows its source or has read it once, whatever its update mode, and asks the plugin nothing: only when no such session is synced does
+// it join or open a session of its own, as acquire does (source_cover.go).
+func (sc *sourceCoordinator) acquireCovering(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string) (*sourceInterest, error) {
+	return sc.acquireInterestFor(ctx, pluginID, target, updates, nil, true)
+}
+
+func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding, covering bool) (*sourceInterest, error) {
 	request, audience, err := sourceRequester(ctx)
 	if err != nil {
 		return nil, err
@@ -406,6 +417,7 @@ func (sc *sourceCoordinator) acquireBinding(ctx context.Context, pluginID string
 	target = sourceInterestTarget(target)
 	//nolint:exhaustruct // An interest starts with no session, open, with no admission and no read: the zero value of each.
 	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil}
+	interest.covering = covering
 	if err = sc.registerInterest(interest); err != nil {
 		return nil, err
 	}
@@ -427,6 +439,10 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 	binding, _ := opctx.Value(sourceBindingKey{}).(sourceBinding)
 	key := boundSourceKey(pluginID, audience, target, mode, binding, viewKey)
 	links := sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
+	if interest.covering && sc.attachCover(opctx, interest, sourceCover{pluginID: pluginID, audience: audience, generation: generation, binding: binding, target: target, live: false, exact: true}) {
+		cancel()
+		return nil
+	}
 	// The context and the principal of a session this call opens, when there is none to join.
 	var (
 		sessionCtx       context.Context
@@ -473,6 +489,11 @@ retry:
 	//nolint:exhaustruct // A session starts with the zero value of everything it has not read, held or opened yet.
 	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, audience: audience, principal: sessionPrincipal, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: sessionCtx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 	s.viewKey, s.object = viewKey, object
+	if object != nil && mode == resourcev2.SourceModeSnapshotAndUpdates {
+		tapOpener := new(sourceTapOpener)
+		tapOpener.sc, tapOpener.session, tapOpener.inner = sc, s, opener
+		s.opener = tapOpener
+	}
 	s.visuals, s.links = sc.ctrl.newVisualHolder(), links
 	sc.attachInterestLocked(interest, s)
 	interest.readAdmission = captureCatalogAdmission(opctx, generation)
@@ -571,6 +592,8 @@ type sourceInterest struct {
 	holdsView bool
 	// demand says that the interest keeps open a source that the rows of a session link to (visualDemand).
 	demand bool
+	// covering says that the interest reads once, and may read a session that holds more than its target (acquireCovering).
+	covering bool
 	// retired says that the owner's principal was refused and the interest ended for it (retireReadersLocked).
 	retired       atomic.Bool
 	ctx           context.Context
@@ -639,6 +662,10 @@ func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sou
 		}
 	}
 	sc.mu.Unlock()
+	// A session that has lost its last reader lets go of the objects that it feeds before it lingers or closes (source_tap.go).
+	for s := range candidates {
+		s.settleTaps()
+	}
 	for _, interest := range closedReads {
 		s := interest.session
 		s.mu.Lock()
@@ -860,6 +887,10 @@ func (c *controller) RetireSourceOwner(owner string) {
 		}
 	}
 	sc.mu.Unlock()
+	// A session that the window was the last to read lets go of the objects that it feeds.
+	for s := range left {
+		s.settleTaps()
+	}
 	// What a session that stays keeps for the owner goes with the owner: the reads it held, its views, its search actor and its route in the derived store.
 	for s, interests := range staying {
 		s.mu.Lock()
