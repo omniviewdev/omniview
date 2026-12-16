@@ -39,9 +39,21 @@ func (v *sourceView) Admitter() viewdata.Admitter {
 	return v.session
 }
 
-// SetViewWindows installs the windows that the events of the source views are told to. Native composition only.
+// SetViewWindows installs the windows that the controller tells its events of a window to: the events of the source views, and the estate inventory's ([EventEstateInventoryChanged]).
+// Native composition only.
 func (c *controller) SetViewWindows(windows viewdata.Windows) {
 	c.sources.delivery.SetWindows(windows)
+	st := &c.searchObservations
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !c.estateNotices.setWindows(windows) {
+		st.detachNoticesLocked()
+		return
+	}
+	st.notices = &c.estateNotices
+	for _, actor := range st.actors {
+		st.scheduleExpiryLocked(actor)
+	}
 }
 
 // PullSourceViewEvents returns one batch for the requested views of the admitted owner.

@@ -1167,7 +1167,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     remember(shown);
     const stops = [
       // Invalidate context-dependent evidence before tab or connection listeners publish their new state.
-      ...(deps.resources === undefined ? [] : [refreshObservedResources(store, deps.resources.context)]),
+      ...(deps.resources === undefined ? [] : [refreshObservedResources(store, deps.resources.context, deps.resources.transport)]),
       tabs.subscribe(() => {
         const route = activeRoute(tabs);
         const moved = route !== shown;

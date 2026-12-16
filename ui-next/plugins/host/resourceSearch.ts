@@ -1,6 +1,6 @@
 import { scoreExactTextMatch, TEXT_MATCH_MAX_WORDS, TEXT_MATCH_PHRASE_BONUS } from '@omniviewdev/kit';
 import { resourceVisualKey, typeVisualKey, type ScopeEntry } from '@omniviewdev/runtime/ui/v2';
-import { Call, onEventsReconnect } from '@omniviewdev/runtime/runtime';
+import { Call, Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import type { CancellablePromise } from '@wailsio/runtime';
 import { addressOfKey } from '../../graph/route';
 import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, PaletteStore, Route, TabsStore } from '../../shell';
@@ -16,9 +16,9 @@ import type { AskDiscard } from './useViewNavigation';
 
 const OBSERVED_UNAVAILABLE = 'This observed resource is no longer available.';
 const DETAIL_UNAVAILABLE = 'No detail page is available for this resource.';
-const REFRESH_MS = 1_000;
 const SOURCE = 'host:resources';
 const SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ObservedResourceSearch';
+const INVENTORY_CHANGED = 'resource/estate-inventory/changed';
 const SEARCH_FAILED = 'Observed resources could not be searched.';
 const MAX_KIND_HINTS = 64;
 const MAX_HINT_KEY_BYTES = 1024;
@@ -54,6 +54,11 @@ type ObservedRanking = Pick<ObservedSearchScope, 'rankingContext' | 'kindHints'>
 export type ObservedResourceTransport = {
   readonly search: (query: string, limit: number, scope: ObservedSearchScope, signal: AbortSignal) => Promise<unknown>;
   readonly resolve: (handle: string, signal: AbortSignal) => Promise<unknown>;
+  /**
+   * Calls `listener` when the host says that the index `search` reads changed, and when the events connection comes back, since what the host said while it was down is lost. The host's event carries nothing and comes at most once in
+   * 250 ms. Answers the function that stops listening.
+   */
+  readonly changed: (listener: () => void) => () => void;
 };
 
 function isTypeHint(value: unknown): value is string {
@@ -148,10 +153,26 @@ async function receive(method: string, signal: AbortSignal, ...args: readonly un
   }
 }
 
-/** These locators and calls belong to this window, not to plugin providers. */
+/** These locators, calls and this event belong to this window, not to plugin providers. */
 export const observedResourceTransport: ObservedResourceTransport = {
   search: async (query, limit, scope, signal) => receive(`${SERVICE}.SearchObservedResources`, signal, query, limit, scope),
   resolve: async (handle, signal) => receive(`${SERVICE}.ResolveObservedResource`, signal, handle),
+  changed: (listener) => {
+    const stops = [
+      // Only what the host emitted is heard: Wails names the window that emitted an event (`sender`), and it is empty when the host did.
+      Events.On(INVENTORY_CHANGED, ({ sender }) => {
+        if (sender === undefined || sender === '') {
+          listener();
+        }
+      }),
+      onEventsReconnect(listener),
+    ];
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  },
 };
 
 const ATTACH_INVENTORY = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.EstateInventoryBinding.AttachEstateInventory';
@@ -378,55 +399,72 @@ export function observedResourceSource(transport: ObservedResourceTransport, con
   };
 }
 
-/** Poll for index activity while visible; refresh separately when the shell context moves. */
-export function refreshObservedResources(store: PaletteStore, context: ObservedRankingContextSource): () => void {
-  const queryOf = (state: PaletteState): string => state.open && !state.composing && eligibleKind(state.kind) ? state.query.trim() : '';
-  const visibleQuery = (state: PaletteState): string => state.view === 'results' ? queryOf(state) : '';
-  const pluginOf = (state: PaletteState): string | null => state.chips[0]?.plugin ?? null;
+/** Keep one trailing change while a batch is pending or Sources hides the results. A new search reads the current index itself. */
+export function refreshObservedResources(store: PaletteStore, context: ObservedRankingContextSource, transport: Pick<ObservedResourceTransport, 'changed'>): () => void {
+  const tracksResources = (state: PaletteState): boolean => state.open && !state.composing && eligibleKind(state.kind) && state.query.trim() !== '';
   let rankedIn: ObservedRanking | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const tick = (): void => {
-    timer = setTimeout(tick, REFRESH_MS);
-    store.refreshSource(SOURCE);
+  let listening: (() => void) | undefined;
+  let stale = false;
+
+  const flush = (state: PaletteState): void => {
+    if (stale && state.view === 'results' && !state.searching) {
+      // A refresh publishes a new snapshot synchronously.
+      stale = false;
+      store.refreshSource(SOURCE);
+    }
   };
 
-  const schedule = (query: string): void => {
-    clearTimeout(timer);
-    if (query !== '') {
-      rankedIn = rankingFor(context, pluginOf(store.getSnapshot()));
+  const follow = (state: PaletteState): void => {
+    stale = false;
+    if (!tracksResources(state)) {
+      listening?.();
+      listening = undefined;
+      return;
     }
 
-    timer = query === '' ? undefined : setTimeout(tick, REFRESH_MS);
+    rankedIn = rankingFor(context, state.chips[0]?.plugin ?? null);
+    listening ??= transport.changed(() => {
+      if (listening !== undefined) {
+        stale = true;
+        flush(store.getSnapshot());
+      }
+    });
   };
 
-  const stop = store.subscribeTo(visibleQuery, schedule);
-  const stopScope = store.subscribeTo(pluginOf, (plugin) => {
-    if (queryOf(store.getSnapshot()) !== '') {
-      rankedIn = rankingFor(context, plugin);
+  let current = store.getSnapshot();
+  const stop = store.subscribe(() => {
+    const before = current;
+    current = store.getSnapshot();
+    if (current.query !== before.query || current.open !== before.open || current.composing !== before.composing ||
+        current.kind !== before.kind || current.chips !== before.chips) {
+      follow(current);
+    } else {
+      flush(current);
     }
   });
   const stopContext = context.subscribe(() => {
     const state = store.getSnapshot();
-    if (queryOf(state) === '') {
+    if (!tracksResources(state)) {
       return;
     }
 
-    const next = rankingFor(context, pluginOf(state));
+    const next = rankingFor(context, state.chips[0]?.plugin ?? null);
     const before = rankedIn?.rankingContext;
     const after = next.rankingContext;
     if (next.kindHints !== rankedIn?.kindHints || after?.activeTypeVisualKey !== before?.activeTypeVisualKey ||
         after?.pluginID !== before?.pluginID || after?.connectionID !== before?.connectionID ||
         after?.scopeDimension !== before?.scopeDimension || after?.scopeValue !== before?.scopeValue) {
       rankedIn = next;
+      stale = false;
       store.refreshSource(SOURCE, true);
     }
   });
-  schedule(visibleQuery(store.getSnapshot()));
+  follow(current);
   return () => {
     stop();
-    stopScope();
     stopContext();
-    clearTimeout(timer);
+    listening?.();
+    listening = undefined;
   };
 }
 

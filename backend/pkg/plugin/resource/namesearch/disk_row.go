@@ -176,6 +176,22 @@ func (r *DiskRead) Row(partition, row uint64) (DiskRow, bool, error) {
 	return loaded, true, nil
 }
 
+// NextExpiry returns the earliest retained deadline at or after from, or zero.
+// This includes expired proofs not yet reclaimed by Prune. Run zero's coverage
+// keys group all rows with the same deadline, so no row scan is needed.
+func (r *DiskRead) NextExpiry(partition uint64, from time.Time) time.Time {
+	part := r.partition(partition).bucket
+	if part == nil {
+		return time.Time{}
+	}
+	key := diskLocation(0, diskTime(from))
+	k, _ := part.Bucket(diskCounts).Cursor().Seek(key[:])
+	if len(k) != diskLocationBytes || binary.BigEndian.Uint64(k) != 0 {
+		return time.Time{}
+	}
+	return diskTimeFromKey(binary.BigEndian.Uint64(k[diskRowKeyBytes:]))
+}
+
 // Coverage counts live rows last attested by run. Run zero counts the whole
 // partition. The fast path reads an aggregate and the first deadline bucket;
 // if the first deadline expired, only aggregated expired deadlines are read.

@@ -53,6 +53,9 @@ const (
 	EventSourceState      = "source/STATE"
 	// EventScopeValuesChanged says that the values of a scope dimension of a connection changed, so a window that shows them reads again (ScopeValuesChangedPayload).
 	EventScopeValuesChanged = "resource/scope-values/changed"
+	// EventEstateInventoryChanged says that the index of names a window searches changed: a listing of its estate landed, or the entries of a connection went. It carries nothing, and a
+	// window that shows results searches again (estate_inventory_notice.go).
+	EventEstateInventoryChanged = "resource/estate-inventory/changed"
 )
 
 // ConnectionStatusPayload is emitted when a connection's status changes.
@@ -77,6 +80,7 @@ func init() {
 	application.RegisterEvent[ConnectionStatusPayload](EventConnectionStatus)
 	application.RegisterEvent[HostSourceStateEvent](EventSourceState)
 	application.RegisterEvent[ScopeValuesChangedPayload](EventScopeValuesChanged)
+	application.RegisterEvent[application.Void](EventEstateInventoryChanged)
 	application.RegisterEvent[graphquery.Nudge](EventGraphWatchChanged)
 	application.RegisterEvent[viewdata.Batch](viewdata.EventViewData)
 }
@@ -122,7 +126,8 @@ type Controller interface {
 	GuardObservedReference(context.Context, string, string, resource.AccessRoute, resource.ResourceReference) (func(context.Context) error, error)
 	// SetDerived installs the derived-metadata store every source session feeds. Native composition only.
 	SetDerived(*derived.Engine)
-	// SetViewWindows installs the windows that the events of the source views are told to: each window is told those of its own views, and no other. Native composition only.
+	// SetViewWindows installs the windows that the controller tells its events of a window to: the events of the source views, and the estate inventory's (EventEstateInventoryChanged). Each
+	// window is told those of its own, and no other. Native composition only.
 	SetViewWindows(viewdata.Windows)
 	// RefreshAfterRuns is the history of action runs that refreshes the sources that read what a run changed, when the run ends (source_run_refresh.go). It is composed with the other
 	// histories of runs by actions.JoinRunHistories. Native composition only.
@@ -233,6 +238,8 @@ type controller struct {
 	estateInventory  atomic.Pointer[EstateInventory]
 	// live is the walk of the live graph, which the review of a deletion asks what a resource owns. NewGraphLive sets it.
 	live atomic.Pointer[GraphLive]
+	// estateNotices tells a window that the index it searches changed (estate_inventory_notice.go). Its mutex is a leaf lock: never call into the controller or the search store while holding it.
+	estateNotices estateInventoryNotices
 
 	searchObservations observedSearchStore
 
@@ -350,6 +357,8 @@ func (c *controller) ServiceShutdown() error {
 	if c.unobserveSources != nil {
 		c.unobserveSources()
 	}
+	c.estateNotices.close()
+	c.searchObservations.stopNotices()
 	c.estateInventory.Load().Close()
 	ctx, cancel := context.WithTimeout(context.Background(), actionDrainTimeout)
 	err := c.ShutdownActions(ctx)

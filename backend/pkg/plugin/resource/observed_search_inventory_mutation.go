@@ -287,6 +287,8 @@ func (changes *inventoryMemberChanges) stageLocked() *inventoryMutationBatch {
 	st.inventoryMutations[mutation] = struct{}{}
 	st.inventoryDeleting += len(deletions)
 	st.inventoryReportVersion++
+	// The removal is in force now, before the disk catches up: a search no longer returns what it names.
+	st.inventoryChangedLocked(changes.actor)
 	return mutation
 }
 

@@ -519,6 +519,12 @@ func (c *controller) tryAcknowledgeInventoryWrite(ctx context.Context, run *inve
 	}
 	if revision := write.admission.Revision; revision != 0 {
 		st.inventoryProofRevision, scope.proofRevision = revision, revision
+		// All rows projected from a page share one deadline.
+		expires := write.rows[0].ExpiresAt
+		scope.nextExpiry = earlierEstateInventory(scope.nextExpiry, expires)
+		run.actor.inventoryExpiry = earlierEstateInventory(run.actor.inventoryExpiry, expires)
+		st.scheduleExpiryLocked(run.actor)
+		st.inventoryChangedLocked(run.actor)
 	}
 	out, err := st.accountInventoryPageLocked(ctx, run, page, write)
 	return out, nil, false, err

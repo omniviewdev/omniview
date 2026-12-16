@@ -96,6 +96,7 @@ declare module "@wailsio/runtime" {
             "plugin/update_started": plugin$0.UpdatePayload;
             "resource-visuals": derived$0.VisualsEvent;
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
+            "resource/estate-inventory/changed": void;
             "resource/graph-watch/changed": graphquery$0.Nudge;
             "resource/scope-values/changed": resource$0.ScopeValuesChangedPayload;
             "settings/changed": settings$0.Change;
