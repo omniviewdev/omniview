@@ -55,7 +55,7 @@ type peekWork struct {
 	signature uint64
 	root      graphhistory.Ref
 	walk      *WatchRoot
-	allow     []graphhistory.Population
+	reach     access.Reach
 	// from is the Settled of the last read, empty when there is none and the read learns where the entry stands.
 	from graphhistory.Instant
 }
@@ -105,19 +105,24 @@ func (r *registry) step(ctx context.Context) {
 		}
 	}
 	peeks, waiting, carried := r.dueEntriesLocked(now)
+	links, linkWait := r.takeLinksLocked(now)
 	r.mu.Unlock()
 
 	done := r.peeksOf(ctx, peeks)
+	for i := range links {
+		links[i].admit(ctx)
+	}
 	if ctx.Err() != nil {
 		return
 	}
 
 	r.mu.Lock()
 	r.applyPeeksLocked(done)
+	r.publishLinksLocked(links, now)
 	wait := r.dueWatchesLocked(now)
 	r.mu.Unlock()
 
-	r.arm(now, sooner(retry, sooner(wait, waiting)))
+	r.arm(now, sooner(sooner(retry, linkWait), sooner(wait, waiting)))
 	if carried {
 		// The entries that this turn left unread are read by the next, at once: they are due, and nothing else would wake the pump for them.
 		r.signal()
@@ -309,10 +314,12 @@ func (r *registry) applyReachedLocked(now time.Time) {
 		if e.deferred != nil {
 			r.replayLocked(e, changed)
 		}
-		if e.deferredLinks != nil {
-			r.replayLinksLocked(e)
-		}
 		for _, w := range e.watches {
+			w.links = w.links.retained(e)
+			w.telling = w.telling.retained(e)
+			if w.telling == nil {
+				w.nudge &^= flagLinks
+			}
 			if w.lastReach != done.signature && w.interested() {
 				w.nudge |= flagData
 				r.queueLocked(w)
@@ -368,6 +375,147 @@ func (r *registry) replayLocked(e *entry, changed bool) {
 	if marked {
 		r.markLocked(e, reset)
 	}
+}
+
+// A key change is coarser than a history commit. Coalesce it independently; it never spends a data interval.
+const linkInterval = time.Second
+
+type linkWork struct {
+	e     *entry
+	marks []linkMark
+}
+
+func (r *registry) takeLinksLocked(now time.Time) ([]linkWork, time.Time) {
+	var work []linkWork
+	var waiting time.Time
+	kept := r.linkPending[:0]
+	for _, e := range r.linkPending {
+		if e.suspended() {
+			kept = append(kept, e)
+			continue
+		}
+		if root := e.changes.Root; root != nil && !e.reads(rootKey(root)) {
+			e.linkMarks = nil
+			continue
+		}
+		e.linkMarks = slices.DeleteFunc(e.linkMarks, func(mark linkMark) bool { return !e.reads(mark.key) })
+		if len(e.linkMarks) == 0 {
+			continue
+		}
+		if due := e.lastLinks.Add(linkInterval); !e.lastLinks.IsZero() && now.Before(due) {
+			waiting = sooner(waiting, due)
+			kept = append(kept, e)
+			continue
+		}
+		work = append(work, linkWork{e: e, marks: e.linkMarks})
+		e.linkMarks = nil
+	}
+	clear(r.linkPending[len(kept):])
+	r.linkPending = kept
+	return work, waiting
+}
+
+func rootKey(root *WatchRoot) access.Key {
+	return access.Key{Plugin: root.Target.PluginID, Connection: root.Target.Route.Connection}
+}
+
+// Boundary callbacks must never run under the registry lock or on a source goroutine.
+func (work *linkWork) admit(ctx context.Context) {
+	e := work.e
+	if !permitsRoot(ctx, e.admission, e.changes.Root) {
+		work.marks = nil
+		return
+	}
+	work.marks = slices.DeleteFunc(work.marks, func(mark linkMark) bool {
+		return !permitsConnection(ctx, e.admission, mark.key)
+	})
+}
+
+func (r *registry) publishLinksLocked(work []linkWork, now time.Time) {
+	for _, item := range work {
+		e := item.e
+		if !e.live || len(item.marks) == 0 {
+			continue
+		}
+		if e.suspended() {
+			for _, mark := range item.marks {
+				r.holdLinkLocked(e, mark)
+			}
+			continue
+		}
+		for _, w := range e.watches {
+			batch := item.forWatch(w.order)
+			if batch == nil {
+				continue
+			}
+			e.lastLinks, w.links = now, batch.merged(w.links)
+			if w.interested() {
+				w.telling = batch.merged(w.telling)
+				w.nudge |= flagLinks
+				r.queueLocked(w)
+			}
+		}
+	}
+}
+
+func (work *linkWork) forWatch(order uint64) *linkBatch {
+	var keys []access.Key
+	for _, mark := range work.marks {
+		if order <= mark.order {
+			keys = append(keys, mark.key)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	return &linkBatch{keys: keys}
+}
+
+// Never modify a batch while a read or the outbox can be checking it outside the registry lock.
+func (b *linkBatch) merged(previous *linkBatch) *linkBatch {
+	if previous == nil {
+		return b
+	}
+	if b == nil {
+		return previous
+	}
+	keys := b.keys
+	for _, key := range previous.keys {
+		if !slices.Contains(keys, key) {
+			if len(keys) == len(b.keys) {
+				keys = slices.Clone(keys)
+			}
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == len(b.keys) {
+		return b
+	}
+	return &linkBatch{keys: keys}
+}
+
+func (b *linkBatch) permitted(ctx context.Context, e *entry) bool {
+	if !permitsRoot(ctx, e.admission, e.changes.Root) {
+		return false
+	}
+	return slices.ContainsFunc(b.keys, func(key access.Key) bool { return permitsConnection(ctx, e.admission, key) })
+}
+
+func (b *linkBatch) readable(reach access.Reach, root *WatchRoot) bool {
+	return (root == nil || readsConnection(reach, rootKey(root))) &&
+		slices.ContainsFunc(b.keys, func(key access.Key) bool { return readsConnection(reach, key) })
+}
+
+// A batch already published can still be waiting for a read, a watch interval or an outbox.
+func (b *linkBatch) retained(e *entry) *linkBatch {
+	if b == nil || !b.readable(e.reach, e.changes.Root) {
+		return nil
+	}
+	denied := func(key access.Key) bool { return !e.reads(key) }
+	if !slices.ContainsFunc(b.keys, denied) {
+		return b
+	}
+	return &linkBatch{keys: slices.DeleteFunc(slices.Clone(b.keys), denied)}
 }
 
 // stateLocked puts state on a watch: it holds it until a read takes it, and tells the watch when it is told of things.
@@ -479,7 +627,7 @@ func (r *registry) peekOf(e *entry) *peekWork {
 	if !e.rooted || len(allow) == 0 {
 		return nil
 	}
-	return &peekWork{e: e, signature: e.signature, root: e.root, walk: e.changes.Root, allow: allow, from: e.peeked}
+	return &peekWork{e: e, signature: e.signature, root: e.root, walk: e.changes.Root, reach: e.reach, from: e.peeked}
 }
 
 // peeksOf makes the reads of the entries of neighbourhoods, one at a time: the pump holds no more than one read of the history for all the watches.
@@ -502,16 +650,29 @@ func (r *registry) peek(ctx context.Context, work *peekWork) peekDone {
 	}
 	ctx, release := r.bounded(ctx)
 	defer release()
+	if !permitsRoot(ctx, work.e.admission, work.walk) {
+		return peekDone{work: work, changed: false, settled: "", failed: false}
+	}
+	allow := work.reach.Allow()
 	if work.from == "" {
 		out, err := r.hub.reader.PopulationChanges(ctx, graphhistory.PopulationChangesQuery{
-			Populations: work.allow[:1], From: "", To: "", Limit: 1, Cursor: "", Allow: work.allow,
+			Populations: allow, From: "", To: "", Limit: 1, Cursor: "", Allow: allow,
 		})
-		return peekDone{work: work, changed: true, settled: out.Settled, failed: err != nil}
+		return peekDone{work: work, changed: err == nil, settled: out.Settled, failed: err != nil}
 	}
-	out, err := r.hub.reader.Changes(ctx, graphhistory.ChangesQuery{
-		Root: work.root, Up: work.walk.Up, Down: work.walk.Down, Relationships: work.walk.Relationships, Links: work.walk.Links,
-		From: work.from, To: "", Limit: 1, Cursor: "", Allow: work.allow,
-	})
+	query := graphhistory.ChangesQuery{
+		Root: work.root, Up: work.walk.Up, Down: work.walk.Down, Relationships: work.walk.Relationships, Links: work.e.linking, Weak: false,
+		From: work.from, To: "", Limit: 1, Cursor: "", Allow: allow,
+	}
+	var out graphhistory.ChangesResult
+	var err error
+	if admission := work.e.admission; admission != nil && query.Links {
+		c := r.hub.begin(OperationWatch, admission.Principal(), work.walk.Target, nil)
+		c.root, c.reach = work.root, work.reach
+		out, err = c.changePage(ctx, query, admission)
+	} else {
+		out, err = r.hub.reader.Changes(ctx, query)
+	}
 	if err != nil {
 		return peekDone{work: work, changed: false, settled: "", failed: true}
 	}
@@ -562,7 +723,7 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 		}
 		bits := w.nudge
 		if w.entry != nil && w.entry.suspended() {
-			bits &^= flagData
+			bits &^= flagData | flagLinks
 			if bits == 0 {
 				kept = append(kept, w)
 				continue
@@ -573,10 +734,14 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 			waiting = sooner(waiting, due)
 			continue
 		}
+		var links *linkBatch
+		if bits&flagLinks != 0 {
+			links, w.telling = w.telling, nil
+		}
 		if w.notify {
 			r.tellLocked(w.owner, Nudge{
 				Token: w.token, Data: bits&flagData != 0, Recording: bits&flagRecording != 0, Record: bits&flagRecord != 0, Ended: "",
-			})
+			}, links)
 		}
 		w.nudge &^= bits
 		w.queued, w.last = w.nudge != 0, now

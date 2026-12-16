@@ -34,9 +34,8 @@ type LinkSource interface {
 	Rules() []graphhistory.KeyLinkRule
 	// Sensitive says whether the values of a kind are stored as a keyed hash and never told to a window.
 	Sensitive(kind string) bool
-	// Kinds lists the kinds of key that the catalogs the host admitted declare, sorted by name, each with the connections whose catalogs name it. It is what a read of the catalog tells of keys,
-	// for the connections the caller may read alone.
-	Kinds() []LinkKind
+	// Kinds merges only the declarations of the given connections, sorted by name. The rules used for joins remain global.
+	Kinds(allowed []access.Key) []KeyKind
 	// Binding says what the host names the resources of a type of a connection by: the provider and the authority their addresses carry. It reports false for a connection that is not open
 	// or a type that the host does not follow.
 	Binding(ctx context.Context, plugin, connection, typ string) (provider, authority string, ok bool)
@@ -46,17 +45,6 @@ type LinkSource interface {
 	// true, a person reads, and the host lists again, once and without waiting, the polled types of the connection that the index holds older than its bound; it never lists on a timer.
 	// It checks no reach of its own: the hub calls it for the connections the caller may read.
 	Indexing(plugin, connection string, person bool) LinkIndexing
-}
-
-// LinkKind is a kind of key that the host's catalogs declare: what a read of the catalog tells of it, and the connections whose catalogs name it, which decide who is told.
-type LinkKind struct {
-	Name string
-	// Cardinality is "exclusive" when one thing holds a value of the kind, and "shared" when many do.
-	Cardinality string
-	// Strength is "strong" when a link of the kind is sure, and "weak" when it is evidence.
-	Strength string
-	// Connections are the connections whose catalogs name the kind, sorted. A caller that reads none of them is not told of the kind.
-	Connections []access.Key
 }
 
 // LinkIndexing is what the host says of the keys of one connection (see [LinkSource.Indexing]).
@@ -128,6 +116,8 @@ type linkCall struct {
 	// only holds the connections that the call added to its reach for the far ends of links: they are not ones the call named, and a read does not say they were skipped.
 	only map[access.Key]struct{}
 	walk *access.LinkWalk
+	// widened says the link walk added recorded populations, not just live-only types.
+	widened bool
 	// indexed is the snapshot of the types that the index follows. A live-only type needs its own positive listing.
 	indexed map[access.Key][]links.TypeState
 	live    map[access.Key]map[string][]string
@@ -175,7 +165,7 @@ func (c *call) beginLinks(mode LinkMode, relationships []string) {
 		return
 	}
 	c.link = &linkCall{
-		rules: rules, src: src, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(),
+		rules: rules, src: src, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false,
 		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key]map[string][]string), used: make(map[access.Key]bool),
 	}
 }
@@ -210,6 +200,7 @@ func (c *call) reachLinked(ctx context.Context) error {
 			return c.words(ctx, err)
 		}
 	}
+	l.widened = len(reach.Allow()) > len(c.reach.Allow())
 	c.reach, c.isLaid = reach, false
 	return nil
 }
@@ -261,10 +252,15 @@ func (c *call) admitEnd(ctx context.Context, ref graphhistory.Ref, keyEnd bool) 
 	if !keyEnd && !c.link.linkedOnly(key) {
 		return true, nil // A declared neighbour in the original reach keeps the ordinary admission in resourceOf.
 	}
-	checked := c.link.walk.Check(ctx, key, func(part context.Context) {
+	if c.link == nil {
+		// A watch can follow the history's keys even without a live index.
+		err = c.hub.admit(ctx, c.operation, location)
+	} else if !c.link.walk.Check(ctx, key, func(part context.Context) {
 		err = c.hub.admit(part, c.operation, location)
-	})
-	if !checked || err != nil {
+	}) {
+		return false, ctx.Err()
+	}
+	if err != nil {
 		return false, ctx.Err()
 	}
 	resource, err := namedResource(location)

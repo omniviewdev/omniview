@@ -39,6 +39,14 @@ func (worldGate) ClearedIn([]graphhistory.Environment) graphhistory.Instant { re
 
 func (worldGate) ClearingIn(graphhistory.Environment) bool { return false }
 
+// LinkKind is one fixture declaration, shared by the named connections.
+type LinkKind struct {
+	Name        string
+	Cardinality string
+	Strength    string
+	Connections []access.Key
+}
+
 // worldSource is the host's side of the links of a world: the live index, the rules and the kinds the host stores as a hash.
 type worldSource struct {
 	*links.Index
@@ -56,7 +64,15 @@ func (s *worldSource) Rules() []graphhistory.KeyLinkRule { return s.rules }
 
 func (s *worldSource) Sensitive(kind string) bool { return s.sensitive[kind] }
 
-func (s *worldSource) Kinds() []LinkKind { return s.kinds }
+func (s *worldSource) Kinds(allowed []access.Key) []KeyKind {
+	var kinds []KeyKind
+	for _, kind := range s.kinds {
+		if slices.ContainsFunc(kind.Connections, func(key access.Key) bool { return slices.Contains(allowed, key) }) {
+			kinds = append(kinds, KeyKind{Name: kind.Name, Cardinality: kind.Cardinality, Strength: kind.Strength, Sensitive: s.Sensitive(kind.Name)})
+		}
+	}
+	return kinds
+}
 
 func (s *worldSource) Binding(_ context.Context, plugin, connection, _ string) (string, string, bool) {
 	return plugin, "authority:" + connection, true

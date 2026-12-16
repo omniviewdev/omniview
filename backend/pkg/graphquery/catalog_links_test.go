@@ -26,6 +26,32 @@ func (r *ingressRig) catalogOf(kind invocation.Kind) (CatalogResult, error) {
 	return r.hub.Catalog(ctx, scope.Principal(), CatalogRequest{Target: Target{PluginID: "", Route: connectionRoute(""), Reference: nil}})
 }
 
+func TestCatalogLinksExcludeDeniedConnectionsBeforeExpansion(t *testing.T) {
+	rig := newIngressRig(t)
+	source := rig.linkSource(nil)
+	denied := access.Key{Plugin: "aws", Connection: "a1"}
+	source.kinds = []LinkKind{{Name: serialKind, Cardinality: "exclusive", Strength: "strong", Connections: []access.Key{denied}}}
+	scope := invocation.NewScope(invocation.KindWindow)
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if target.Connection == denied.Connection {
+			return access.ErrNotPermitted
+		}
+		return nil
+	}))
+	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationCatalog, invocation.Target{})
+	require.NoError(t, err)
+	rig.sources.observed = func(key access.Key) { assert.NotEqual(t, denied, key) }
+	read := func() CatalogResult {
+		result, readErr := rig.hub.Catalog(ctx, scope.Principal(), CatalogRequest{})
+		require.NoError(t, readErr)
+		return result
+	}
+	with := read()
+	rig.sources.remove(denied)
+	assert.Equal(t, read(), with, "not even a skipped connection or a count")
+	assert.Empty(t, with.KeyKinds)
+}
+
 func TestCatalogListsTheKeyKindsOfTheConnectionsTheCallerMayRead(t *testing.T) {
 	rig := newIngressRig(t)
 	source := rig.linkSource(nil)

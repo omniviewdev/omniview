@@ -365,7 +365,7 @@ func (c *call) resolve(ctx context.Context) (access.Reach, graphhistory.Ref, acc
 	if reference := c.target.Reference; reference != nil {
 		root, why = reach.Ref(c.target.PluginID, c.target.Route, *reference)
 	} else if len(reach.Allow()) == 0 {
-		why = firstReason(reach)
+		why = firstReason(reach, c.target.Route.Connection != "" || len(c.extra) != 0)
 	}
 	return reach, root, why, nil
 }
@@ -417,7 +417,15 @@ func (c *call) reachable(ctx context.Context) error {
 
 // readsOf computes the reach of a call: what its caller may read of the connections it names, and of every one it may read when it names none.
 func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
-	reach, err := c.hub.policy.Reach(ctx, c.principal, c.targets())
+	targets := c.targets()
+	var reach access.Reach
+	var err error
+	if c.operation == OperationCatalog && len(targets) == 0 && c.principal.Kind() == invocation.KindWindow {
+		request, _ := invocation.FromContext(ctx)
+		reach, err = c.hub.policy.ExpandedWatch(ctx, &request)
+	} else {
+		reach, err = c.hub.policy.Reach(ctx, c.principal, targets)
+	}
 	if err != nil {
 		return reach, c.words(ctx, err)
 	}
@@ -435,9 +443,9 @@ func (c *call) targets() []invocation.Target {
 
 // firstReason is why the first connection of a reach that reads nothing does not read, in the order the call named them. A call that reached no connection at all reads
 // from none: it is answered as the call of a connection that is not connected, which is what it names none of.
-func firstReason(reach access.Reach) access.Reason {
+func firstReason(reach access.Reach, named bool) access.Reason {
 	for _, connection := range reach.Connections() {
-		if connection.Reason != access.Reads {
+		if connection.Reason != access.Reads && (named || connection.Reason != access.NotPermitted) {
 			return connection.Reason
 		}
 	}

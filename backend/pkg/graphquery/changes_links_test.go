@@ -9,11 +9,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
+	"github.com/omniviewdev/plugin-sdk/pkg/link/linktest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -128,6 +130,71 @@ func TestChangesThatFollowLinksAreTheChangesThatFollowNoneWhenThereIsNoRule(t *t
 	off, err := rig.changesOfIngress(LinksOff)
 	require.NoError(t, err)
 	assert.Equal(t, jsonOf(t, off), jsonOf(t, linked), "with no rule in force a read that follows links is the read that does not")
+}
+
+// Compare the complete pages, including the authenticated position rather than its random nonce.
+func (w *hubWorld) changePages(ctx context.Context, principal invocation.Principal, request ChangesRequest) []Changes {
+	w.t.Helper()
+	var pages []Changes
+	for {
+		page, err := w.hub.Changes(ctx, principal, request)
+		require.NoError(w.t, err)
+		request.Cursor = page.Next
+		if page.Next != "" {
+			c := w.hub.begin(OperationChanges, principal, request.Target, nil)
+			_, page.Next, err = c.continuesAt(request.Cursor, request.bindChanges, false)
+			require.NoError(w.t, err)
+		}
+		pages = append(pages, page)
+		if request.Cursor == "" {
+			return pages
+		}
+		require.Less(w.t, len(pages), 10)
+	}
+}
+
+func TestChangesLinksDeniedBridgeDoesNotChangePages(t *testing.T) {
+	root := gadget()
+	far := widget("far", farName, false, false)
+	bridge := widget("bridge", hiddenName, false, true)
+	bridge.Keys = append(bridge.Keys, keyOf(serialKind, "second", "uses"))
+	child := widget("child", "only-behind-bridge", false, false)
+	child.Keys = []linktest.Key{keyOf(serialKind, "second", "")}
+	read := func(resources []linktest.Resource, limit int) []Changes {
+		w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, resources, 1)
+		principal, ctx := w.callerFor(OperationChanges, invocation.NewScope(invocation.KindWindow), &root)
+		return w.changePages(ctx, principal, ChangesRequest{Target: w.target(&root), Down: 2, Limit: limit})
+	}
+	for _, limit := range []int{1, 2, 3, 0} {
+		want := read([]linktest.Resource{root, far, child}, limit)
+		require.Contains(t, jsonOf(t, want), farName)
+		require.NotContains(t, jsonOf(t, want), child.Name)
+		got := read([]linktest.Resource{root, far, child, bridge}, limit)
+		assert.Equal(t, want, got, "a denied bridge, its keys and its descendants cannot spend a slot, alter a cursor or set a cut")
+	}
+}
+
+func TestChangesLinksHiddenConnectionDoesNotChangePages(t *testing.T) {
+	root := gadget()
+	far := widget("far", farName, false, false)
+	hidden := widget("hidden", hiddenName, false, false)
+	hidden.Environment = "separate"
+	scope := invocation.NewScope(invocation.KindWindow)
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if target.Connection == "c-"+hidden.Environment {
+			return access.ErrNotPermitted
+		}
+		return nil
+	}))
+	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationChanges, invocation.Target{})
+	require.NoError(t, err)
+	read := func(resources ...linktest.Resource) []Changes {
+		w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, resources, 1)
+		return w.changePages(ctx, scope.Principal(), ChangesRequest{Target: w.target(&root), Down: 1, Limit: 1})
+	}
+	with := read(root, far, hidden)
+	require.NotContains(t, jsonOf(t, with), hiddenName)
+	assert.Equal(t, read(root, far), with)
 }
 
 func TestChangesNameAModeThatIsOneOrAreRefused(t *testing.T) {

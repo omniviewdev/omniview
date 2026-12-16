@@ -1,14 +1,18 @@
 package graphquery
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 // The fifth input of the registry: what the host's live key index holds of a connection changed. A resource that no history holds has its links from the index alone, so a commit never
@@ -51,7 +55,7 @@ func (r *ingressRig) deferred(token string) (int, int) {
 	registry := r.hub.watches
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
-	return len(registry.tokens[token].entry.deferredLinks), len(registry.marked)
+	return len(registry.tokens[token].entry.linkMarks), len(registry.marked)
 }
 
 // resetsOf is the causes of a reset that the watch holds and no read has told.
@@ -60,7 +64,303 @@ func (r *ingressRig) resetsOf(token string) resets {
 	registry := r.hub.watches
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
-	return registry.tokens[token].resets
+	w := registry.tokens[token]
+	if w.links != nil {
+		return w.resets | resetLinks
+	}
+	return w.resets
+}
+
+func TestWatchLinksRecheckOwnerAtDeliveryAndRead(t *testing.T) {
+	for _, root := range []bool{true, false} {
+		rig := newLinkedRig(t, usesGroupRule())
+		rig.sources.set(accesstest.Connection{Key: access.Key{Plugin: "aws", Connection: "a1"}, Provider: "aws"})
+		changes := rig.root()
+		if !root {
+			changes.Root = nil
+		}
+		scope := invocation.NewScope(invocation.KindWindow)
+		deny := false
+		boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+			if deny && target.Connection == "a1" {
+				return access.ErrNotPermitted
+			}
+			return nil
+		}))
+		ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+		require.NoError(t, err)
+		owner := scope.Principal()
+		watch := rig.watchRoot(owner, ctx, changes)
+		other, otherCtx := rig.window()
+		allowed := rig.watchRoot(other, otherCtx, changes)
+		rig.hub.LinksChanged("aws", "a1", nil, true)
+		deny = true
+		rig.step()
+		assert.Empty(t, rig.log.of(watch.Token), "the mark predated revocation, not delivery")
+		assert.Equal(t, []Nudge{{Token: allowed.Token, Data: true}}, rig.log.of(allowed.Token))
+		delta := rig.next(owner, ctx, watch, watch.Cursor)
+		assert.Nil(t, delta.Reset)
+		assert.NotContains(t, jsonOf(t, delta), "a1")
+		heard := rig.next(other, otherCtx, allowed, allowed.Cursor)
+		require.NotNil(t, heard.Reset)
+		assert.Equal(t, ResetLinks, heard.Reset.Cause)
+		_, err = rig.hub.Watch(ctx, owner, WatchRequest{Changes: changes}, DetailTrimmed)
+		require.Error(t, err, "a named connection must be admitted at registration")
+		deny = false
+		rig.hub.LinksChanged("aws", "a1", nil, true)
+		rig.advance(time.Second)
+		require.Len(t, rig.log.of(watch.Token), 1)
+		deny = true
+		assert.Nil(t, rig.next(owner, ctx, watch, watch.Cursor).Reset, "Next rechecks even a reset the pump published")
+	}
+}
+
+func TestWatchLinksRootRevocationBlocksFarMarks(t *testing.T) {
+	for _, kind := range []invocation.Kind{invocation.KindWindow, invocation.KindHost} {
+		rig := newLinkedRig(t, usesGroupRule())
+		scope := invocation.NewScope(kind)
+		deny := false
+		boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+			if deny && target.Object == rig.ingress {
+				return access.ErrNotPermitted
+			}
+			return nil
+		}))
+		ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+		require.NoError(t, err)
+		watched := rig.watchRoot(scope.Principal(), ctx, rig.root())
+		rig.hub.LinksChanged("aws", "a1", nil, true)
+		deny = true
+		rig.step()
+		assert.Empty(t, rig.log.of(watched.Token))
+		assert.Nil(t, rig.next(scope.Principal(), ctx, watched, watched.Cursor).Reset)
+	}
+}
+
+func TestWatchLinksOutboxRechecksOnlyTheConnectionsThatChanged(t *testing.T) {
+	rig := newLinkedRig(t, usesGroupRule())
+	scope := invocation.NewScope(invocation.KindWindow)
+	deny := false
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if deny && target.Connection == "a1" {
+			return access.ErrNotPermitted
+		}
+		return nil
+	}))
+	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+	require.NoError(t, err)
+	owner := scope.Principal()
+	watched := rig.watchRoot(owner, ctx, rig.root())
+	// The first change was readable and is still unread. It must not authorize a later change to another connection.
+	rig.hub.LinksChanged("kubernetes", "k1", nil, true)
+	rig.step()
+	require.Len(t, rig.log.of(watched.Token), 1)
+	settings, err := rig.hub.Watch(ctx, owner, WatchRequest{State: &WatchState{}, Notify: true, Load: "settings"}, DetailTrimmed)
+	require.NoError(t, err)
+	registry := rig.hub.watches
+	entered, release := make(chan struct{}), make(chan struct{})
+	registry.nudge = func(owner string, n Nudge) {
+		if n.Token == settings.Token {
+			close(entered)
+			<-release
+		}
+		rig.log.add(owner, n)
+	}
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Record: true})
+	registry.step(ctx)
+	<-entered
+	rig.clock.Advance(time.Second)
+	rig.hub.LinksChanged("aws", "a1", nil, true)
+	registry.step(ctx)
+	deny = true
+	close(release)
+	registry.senders.Wait()
+	assert.Len(t, rig.log.of(watched.Token), 1)
+}
+
+func TestWatchLinksRecordedRefusalsCannotExposeChanges(t *testing.T) {
+	for _, atBoundary := range []bool{true, false} {
+		rig := newIngressRig(t)
+		rig.linkSource(rig.fixture.Rules())
+		scope := invocation.NewScope(invocation.KindWindow)
+		boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+			if atBoundary && target.Connection == "a1" && target.Object != "" {
+				return access.ErrNotPermitted
+			}
+			return nil
+		}))
+		ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+		require.NoError(t, err)
+		watched := rig.watchRoot(scope.Principal(), ctx, rig.root())
+		admissions := 0
+		rig.hub.admit = func(_ context.Context, _ string, location access.Location) error {
+			admissions++
+			if location.Route.Connection == "a1" {
+				return access.ErrNotPermitted
+			}
+			return nil
+		}
+		rig.securityGroup(rig.fixture.SharedSecurityGroup(), false)
+		rig.settle()
+		rig.step()
+		assert.Zero(t, admissions, "the pump never calls a plugin")
+		if atBoundary {
+			assert.Empty(t, rig.log.of(watched.Token))
+		} else {
+			assert.Equal(t, []Nudge{{Token: watched.Token, Data: true}}, rig.log.of(watched.Token), "only the same bare nudge as for a readable change")
+		}
+		delta := rig.next(scope.Principal(), ctx, watched, watched.Cursor)
+		assert.True(t, delta.quiet())
+		assert.False(t, delta.More)
+		assert.False(t, delta.Truncation.Truncated)
+		assert.Positive(t, admissions)
+	}
+}
+
+func TestWatchLinksLiveOnlyLossDropsPendingMarks(t *testing.T) {
+	for _, afterPump := range []bool{true, false} {
+		rig := newLinkedRig(t, usesGroupRule())
+		key := access.Key{Plugin: "aws", Connection: "a1"}
+		rig.sources.set(accesstest.Connection{Key: key, Provider: key.Plugin})
+		window, ctx := rig.window()
+		watched := rig.watchRoot(window, ctx, rig.root())
+		rig.hub.LinksChanged(key.Plugin, key.Connection, nil, true)
+		if afterPump {
+			rig.step()
+		}
+		already := rig.log.of(watched.Token)
+		rig.sources.remove(key)
+		rig.hub.ReachChanged(key.Plugin, key.Connection)
+		rig.step()
+		assert.Equal(t, already, rig.log.of(watched.Token))
+		assert.Nil(t, rig.next(window, ctx, watched, watched.Cursor).Reset)
+		rig.sources.set(accesstest.Connection{Key: key, Provider: key.Plugin})
+		rig.hub.ReachChanged(key.Plugin, key.Connection)
+		rig.hub.LinksChanged(key.Plugin, key.Connection, nil, true)
+		rig.advance(time.Second)
+		require.Len(t, rig.log.of(watched.Token), len(already)+1, "a newly readable live connection has no new population to trigger a reach reset")
+		delta := rig.next(window, ctx, watched, watched.Cursor)
+		require.NotNil(t, delta.Reset)
+		assert.Equal(t, ResetLinks, delta.Reset.Cause)
+	}
+}
+
+func TestWatchLinksHiddenConnectionLeavesWholeDeltaUnchanged(t *testing.T) {
+	rig := newLinkedRig(t, usesGroupRule())
+	scope := invocation.NewScope(invocation.KindWindow)
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if target.Connection == "private" {
+			return access.ErrNotPermitted
+		}
+		return nil
+	}))
+	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+	require.NoError(t, err)
+	window := scope.Principal()
+	watched := rig.watchRoot(window, ctx, &WatchChanges{})
+	read := func() Delta {
+		delta := rig.next(window, ctx, watched, watched.Cursor)
+		position := rig.positionOfCursor(window, watched, delta.Cursor)
+		delta.Cursor = position.text()
+		return delta
+	}
+	want := read()
+	rig.sources.set(accesstest.Observing("aws", "private", rig.other, "hidden"))
+	rig.hub.ReachChanged("aws", "private")
+	rig.hub.LinksChanged("aws", "private", nil, true)
+	rig.step()
+	assert.Empty(t, rig.log.all())
+	assert.Equal(t, want, read())
+}
+
+func TestWatchLinksGuestsDoNotFollowKeyedChanges(t *testing.T) {
+	window := invocation.ForWindow(nil, "", nil).Principal()
+	for _, scope := range []*invocation.Scope{
+		invocation.ForPluginUI("kubernetes", window), invocation.ForPlugin("kubernetes"), invocation.ForAgent("session"),
+		invocation.ForAutomation(invocation.NewGrantHandle("grant-k1", "kubernetes", "k1")),
+	} {
+		rig := newLinkedRig(t, usesGroupRule())
+		rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents(
+			access.Key{Plugin: "kubernetes", Connection: "k1"}, access.Key{Plugin: "aws", Connection: "a1"},
+		)))
+		principal, ctx := rig.admitted(scope)
+		changes := rig.root()
+		if principal.Kind() != invocation.KindAgent {
+			changes.Connections = nil
+		}
+		watched := rig.watchRoot(principal, ctx, changes)
+		rig.hub.LinksChanged("kubernetes", "k1", nil, true)
+		rig.step()
+		assert.Empty(t, rig.log.of(watched.Token))
+		before := rig.cursorAfter(principal, watched, "")
+		delta := rig.next(principal, ctx, watched, before)
+		assert.Nil(t, delta.Reset)
+		require.NotEmpty(t, delta.Nodes, "the ordinary root still reads")
+		for _, edge := range delta.Edges {
+			assert.NotEqual(t, OriginKeys, edge.Origin)
+		}
+		rig.securityGroup(rig.fixture.SharedSecurityGroup(), false)
+		rig.settle()
+		rig.advance(time.Second)
+		assert.Empty(t, rig.log.of(watched.Token), "peeks must not follow links either")
+		require.NoError(t, rig.hub.watches.invariants())
+	}
+}
+
+func TestWatchLinksAgreementAndThrottle(t *testing.T) {
+	rule := usesGroupRule()
+	rule.Join, rule.Agree, rule.Sense = graphhistory.JoinHolders, []string{"aws.account"}, graphhistory.SenseSymmetric
+	rig := newLinkedRig(t, rule)
+	window, ctx := rig.window()
+	watched := rig.watchRoot(window, ctx, rig.root())
+	cursor := watched.Cursor
+	mark := func() { rig.hub.LinksChanged("aws", "a1", []string{"aws.account"}, false) }
+	mark()
+	rig.step()
+	delta := rig.next(window, ctx, watched, cursor)
+	require.NotNil(t, delta.Reset)
+	assert.Equal(t, ResetLinks, delta.Reset.Cause)
+	cursor = delta.Cursor
+	for range 3 {
+		mark()
+		assert.Nil(t, rig.next(window, ctx, watched, cursor).Reset, "a read cannot publish an early reset")
+		rig.advance(WatchInterval)
+		assert.Nil(t, rig.next(window, ctx, watched, cursor).Reset)
+	}
+	require.Len(t, rig.log.of(watched.Token), 1)
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceRules})
+	rig.step()
+	delta = rig.next(window, ctx, watched, cursor)
+	require.NotNil(t, delta.Reset)
+	assert.Equal(t, ResetRules, delta.Reset.Cause, "data resets do not wait for links")
+	rig.advance(WatchInterval)
+	delta = rig.next(window, ctx, watched, delta.Cursor)
+	require.NotNil(t, delta.Reset)
+	assert.Equal(t, ResetLinks, delta.Reset.Cause)
+	require.Len(t, rig.log.of(watched.Token), 3)
+}
+
+func TestWatchLinksNeverMaskRecoveryOrExpiry(t *testing.T) {
+	for _, cause := range []ResetCause{ResetExpired, ResetUnavailable} {
+		rig := newLinkedRig(t, usesGroupRule())
+		window, ctx := rig.window()
+		watched := rig.watchRoot(window, ctx, rig.root())
+		cursor := rig.cursorAfter(window, watched, "1000")
+		if cause == ResetUnavailable {
+			rig.reader.fail(graphhistory.ErrUnavailable)
+			delta := rig.next(window, ctx, watched, watched.Cursor)
+			require.NotNil(t, delta.Reset)
+			require.Equal(t, ResetUnavailable, delta.Reset.Cause)
+			rig.reader.fail(nil)
+			cursor = delta.Cursor
+		}
+		rig.hub.LinksChanged("aws", "a1", nil, true)
+		rig.step()
+		delta := rig.next(window, ctx, watched, cursor)
+		require.NotNil(t, delta.Reset)
+		assert.Equal(t, cause, delta.Reset.Cause)
+		assert.Nil(t, rig.next(window, ctx, watched, delta.Cursor).Reset)
+	}
 }
 
 func TestWatchAKeyThatAppearsInTheLiveIndexNudgesTheWatchesThatFollowLinksOverItsKindOnce(t *testing.T) {
@@ -71,7 +371,7 @@ func TestWatchAKeyThatAppearsInTheLiveIndexNudgesTheWatchesThatFollowLinksOverIt
 	narrow := rig.watchRoot(window, ctx, rig.narrow())
 	connection := rig.watchConnection(window, ctx, "connection-load")
 	registry := rig.hub.watches
-	require.EqualValues(t, 2, registry.linkers.Load(), "two entries follow links: the one that crosses every relationship, and the one that names a relationship")
+	require.EqualValues(t, 3, registry.linkers.Load(), "both linked roots and the connection watch follow links")
 	require.NoError(t, registry.invariants())
 	reads := rig.reader.calls("Changes")
 	armed := rig.clock.armed()
@@ -85,7 +385,7 @@ func TestWatchAKeyThatAppearsInTheLiveIndexNudgesTheWatchesThatFollowLinksOverIt
 	rig.step()
 	require.Equal(t, []Nudge{{Token: following.Token, Data: true, Recording: false, Record: false, Ended: ""}}, rig.log.all(), "only the watch that follows links over the kind is told, and the nudge says nothing but that")
 	assert.Empty(t, rig.log.of(narrow.Token), "a watch whose relationships no rule over the kind makes follows no link of it")
-	assert.Empty(t, rig.log.of(connection.Token), "a watch of populations follows no link")
+	assert.Empty(t, rig.log.of(connection.Token), "a connection watch follows no other connection")
 	assert.Equal(t, reads, rig.reader.calls("Changes"), "the history is not asked: what the index changed is no change that it holds")
 
 	delta := rig.next(window, ctx, following, following.Cursor)
@@ -115,7 +415,7 @@ func TestWatchTheChangesOfTheLiveIndexThatComeWhileANudgeWaitsAreOneNudge(t *tes
 	}
 	rig.step()
 	require.Len(t, rig.log.of(watched.Token), 1, "what comes while the interval runs is held")
-	rig.advance(WatchInterval)
+	rig.advance(time.Second)
 	require.Len(t, rig.log.of(watched.Token), 2, "and told once when it ends, for all of it")
 	rig.advance(WatchInterval)
 	assert.Len(t, rig.log.of(watched.Token), 2, "and no more")
@@ -208,7 +508,7 @@ func TestWatchAChangeOfTheLiveIndexThatComesWhileTheReachIsComputedAgainIsHeldAg
 		assert.Equal(t, ResetReach, delta.Reset.Cause, "what it is told is that its reach changed, which it was told of anyway")
 		require.NoError(t, registry.invariants())
 	})
-	t.Run("a connection that the old reach did not read is held for nothing", func(t *testing.T) {
+	t.Run("a connection the watch never named is held for nothing", func(t *testing.T) {
 		rig := newLinkedRig(t, usesGroupRule())
 		window, ctx := rig.window()
 		watched := rig.watchRoot(window, ctx, rig.root())
@@ -217,7 +517,7 @@ func TestWatchAChangeOfTheLiveIndexThatComesWhileTheReachIsComputedAgainIsHeldAg
 		rig.hub.ReachChanged("aws", "a1")
 		rig.hub.LinksChanged("aws", "a2", kinds, false)
 		held, _ := rig.deferred(watched.Token)
-		assert.Zero(t, held, "a connection the reach did not read is not held, whatever reach comes: the reach that changed tells the watch of what it reads")
+		assert.Zero(t, held, "a connection the watch never named cannot enter its reach")
 		rig.step()
 		assert.Empty(t, rig.log.of(watched.Token))
 		require.NoError(t, registry.invariants())

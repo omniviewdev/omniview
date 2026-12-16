@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -148,6 +149,35 @@ func TestAdmissionRulesOfOnePluginCannotFillTheRulesInForceAndLeaveTheOthersNone
 	assert.Len(t, rules, maxKeyReferenceRulesPerPlugin+1, "a plugin adds at most the bound, and the rest is left out")
 	assert.Contains(t, ruleNames(rules), "uses aws.vpc.id", "the rules of another plugin stay")
 	require.NoError(t, graphhistory.ValidateKeyLinkRules(rules))
+}
+
+func TestCatalogKeyRulesMergeOnlyReadableContributions(t *testing.T) {
+	visible := ingestConnectionKey{pluginID: "p1", connection: "visible"}
+	hidden := ingestConnectionKey{pluginID: "p1", connection: "hidden"}
+	allowed := []access.Key{{Plugin: visible.pluginID, Connection: visible.connection}}
+	spec := link.KindSpec{Name: "p1.serial", Form: link.FormExact, Cardinality: link.Exclusive, Strength: link.Strong}
+	contribution := func(kind link.KindSpec) keyContribution {
+		catalog := keysCatalog("p1", map[string][]link.KeyField{"widgets": {refers("uses", kind.Name)}})
+		catalog.KeyKinds = []link.KindSpec{kind}
+		return contributionOf(t, "p1", catalog)
+	}
+	catalog := &graphKeyCatalog{contributions: map[ingestConnectionKey]keyContribution{visible: contribution(spec)}}
+	want := catalog.kinds(allowed)
+	require.Len(t, want, 1)
+	require.Equal(t, "strong", want[0].Strength)
+	spec.Strength = link.Weak
+	other := contribution(spec)
+	catalog.set(hidden, &other)
+	assert.Equal(t, want, catalog.kinds(allowed))
+	assert.Equal(t, graphhistory.KeyWeak, ruleNamed(t, catalog.rules(), "uses p1.serial").Strength, "rules remain global")
+	all := []access.Key{allowed[0], {Plugin: hidden.pluginID, Connection: hidden.connection}}
+	require.Equal(t, "weak", catalog.kinds(all)[0].Strength)
+	spec.Cardinality = link.Shared
+	other = contribution(spec)
+	catalog.set(hidden, &other)
+	assert.Equal(t, want, catalog.kinds(allowed))
+	assert.Empty(t, catalog.kinds(all))
+	assert.Empty(t, catalog.rules(), "a global cardinality conflict still prevents joining")
 }
 
 func TestAdmissionRulesLeaveOutAKindThatTwoCatalogsDeclareWithAnotherCardinality(t *testing.T) {

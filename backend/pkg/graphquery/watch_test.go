@@ -137,7 +137,7 @@ func TestWatchNothingRunsForAHistoryNobodyFollows(t *testing.T) {
 	assert.LessOrEqual(t, runtime.NumGoroutine(), baseline)
 }
 
-func TestWatchTwoWindowsOnOneConnectionShareOneEntryAndAreEachNudged(t *testing.T) {
+func TestWatchTwoWindowsOnOneConnectionKeepSeparateAdmissionAndAreEachNudged(t *testing.T) {
 	rig := newWatchRig(t, true)
 	rig.listPods("web-0")
 	rig.settle()
@@ -145,7 +145,7 @@ func TestWatchTwoWindowsOnOneConnectionShareOneEntryAndAreEachNudged(t *testing.
 	second, secondCtx := rig.window()
 	one := rig.watchConnection(first, firstCtx, "load")
 	two := rig.watchConnection(second, secondCtx, "load")
-	require.Len(t, rig.hub.watches.entries, 1, "the same request of principals of one reach key is one entry")
+	require.Len(t, rig.hub.watches.entries, 2, "the boundary can distinguish owners with the same reach key")
 
 	rig.updatePod("web-0", "2")
 	rig.settle()
@@ -193,14 +193,14 @@ func (r *watchRig) watchRoot(principal invocation.Principal, ctx context.Context
 	return watched
 }
 
-func TestWatchOneProductionForEachWakeWhateverNumberOfWindowsFollowTheEntry(t *testing.T) {
+func TestWatchOneProductionForEachWakeWhateverNumberOfWatchesFollowTheEntry(t *testing.T) {
 	rig := newWatchRig(t, true)
 	rig.listPods("web-0", "web-1")
 	rig.settle()
 	changes := rig.rootOf("web-0", false)
 	var tokens []string
+	window, ctx := rig.window()
 	for range 5 {
-		window, ctx := rig.window()
 		tokens = append(tokens, rig.watchRoot(window, ctx, changes).Token)
 	}
 	require.Len(t, rig.hub.watches.entries, 1)
@@ -208,9 +208,9 @@ func TestWatchOneProductionForEachWakeWhateverNumberOfWindowsFollowTheEntry(t *t
 	rig.updatePod("web-0", "2")
 	rig.settle()
 	rig.step()
-	assert.Equal(t, 1, rig.reader.calls("Changes"), "one read of the history for the wake, and not one for each window")
+	assert.Equal(t, 1, rig.reader.calls("Changes"), "one read of the history for the wake, and not one for each watch")
 	for _, token := range tokens {
-		assert.Len(t, rig.log.of(token), 1, "each window is nudged")
+		assert.Len(t, rig.log.of(token), 1, "each watch is nudged")
 	}
 }
 
@@ -1436,7 +1436,7 @@ func TestWatchTheRegistryHoldsOneGoroutineAndBoundedStateUnderLoad(t *testing.T)
 			rig.watchConnection(window, ctx, fmt.Sprintf("load-%d", load))
 		}
 	}
-	assert.Len(t, rig.hub.watches.entries, 1, "forty windows that follow the same thing are one entry")
+	assert.Len(t, rig.hub.watches.entries, len(windows), "each window has one admission for its watches")
 	rig.hub.watches.senders.Wait()
 	for runtime.NumGoroutine() > baseline+1 {
 		// The goroutines that told the nudges of the owners have told them all and are returning: the scheduler only has to retire them. What is left is the pump, and none for a watch.

@@ -134,16 +134,20 @@ func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, ch
 		}
 		n.start, n.base, n.resumed = position.after, position.reach, true
 	}
-	if len(c.extra) == 0 && principal.Kind() == invocation.KindWindow {
+	if linksFor(principal.Kind()) {
 		request, _ := invocation.FromContext(ctx)
 		n.admission = &request
+		if !permitsRoot(ctx, n.admission, changes.Root) {
+			return nil, c.refusal(ctx, access.NotPermitted)
+		}
 	}
 	n.gen = h.watches.reachGen.Load()
 	reach, err := h.watchReach(ctx, principal, c.extra, n.admission)
 	if err != nil {
 		return nil, c.words(ctx, err)
 	}
-	if n.admission == nil && (deniedWatch(reach) || (principal.Kind() == invocation.KindAgent && len(reach.Connections()) == 0)) {
+	if (len(c.extra) > 0 && (len(reach.Connections()) != len(c.extra) || deniedWatch(reach))) ||
+		(principal.Kind() == invocation.KindAgent && len(reach.Connections()) == 0) {
 		// A watch is held for what its caller may read and for nothing else, so that nothing that happens to a connection that it may not is ever told to it: it is refused as a
 		// read of the connection is.
 		return nil, c.refusal(ctx, access.NotPermitted)
@@ -164,10 +168,42 @@ func deniedWatch(reach access.Reach) bool {
 
 // watchReach applies the same boundary on registration, on every refresh and on each read.
 func (h *Hub) watchReach(ctx context.Context, principal invocation.Principal, targets []invocation.Target, admission *invocation.Request) (access.Reach, error) {
-	if admission != nil {
+	if admission == nil {
+		return h.policy.Reach(ctx, principal, targets)
+	}
+	if len(targets) == 0 {
 		return h.policy.ExpandedWatch(ctx, admission)
 	}
-	return h.policy.Reach(ctx, principal, targets)
+	// Filter before observation. A denied last target is an empty reach, never a request to expand.
+	allowed := targets
+	for i, target := range targets {
+		key := access.Key{Plugin: target.Provider, Connection: target.Connection}
+		if !permitsConnection(ctx, admission, key) {
+			if len(allowed) == len(targets) {
+				allowed = make([]invocation.Target, i, len(targets)-1)
+				copy(allowed, targets[:i])
+			}
+		} else if len(allowed) < len(targets) {
+			allowed = append(allowed, target)
+		}
+	}
+	if len(allowed) == 0 || ctx.Err() != nil {
+		return access.Reach{}, ctx.Err()
+	}
+	return h.policy.Reach(ctx, principal, allowed)
+}
+
+func permitsConnection(ctx context.Context, admission *invocation.Request, key access.Key) bool {
+	return admission == nil || key == access.HostKey() || admission.PermitsConnection(ctx, key.Plugin, key.Connection)
+}
+
+func permitsRoot(ctx context.Context, admission *invocation.Request, root *WatchRoot) bool {
+	if admission == nil || root == nil {
+		return true
+	}
+	key := rootKey(root)
+	return permitsConnection(ctx, admission, key) &&
+		admission.PermitsTarget(ctx, invocation.ResourceTarget(key.Plugin, key.Connection, root.Target.Reference.Address))
 }
 
 func everyPopulation(graphhistory.Population) bool { return true }
@@ -325,6 +361,7 @@ func emptyCoverageOf(c *call) Coverage {
 type watchRead struct {
 	state     flags
 	events    resets
+	links     *linkBatch
 	cleared   graphhistory.Instant
 	health    health
 	detail    Detail
@@ -341,7 +378,7 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail) 
 		return Delta{}, false, unknownWatch()
 	}
 	narrowed := w.narrowed
-	held := watchRead{state: w.unread, events: w.resets, cleared: w.cleared, health: w.health, detail: detail, signature: w.lastReach, applied: 0}
+	held := watchRead{state: w.unread, events: w.resets, links: w.links, cleared: w.cleared, health: w.health, detail: detail, signature: w.lastReach, applied: 0}
 	if w.entry != nil {
 		held.applied = w.entry.applied
 	}
@@ -365,6 +402,10 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail) 
 	}
 	w.unread &^= held.state
 	w.resets &^= held.events
+	if w.links == held.links {
+		w.links, w.telling = nil, nil
+		w.nudge &^= flagLinks
+	}
 	w.cleared, w.health, w.lastReach = next.cleared, next.health, next.signature
 	// A worker may have restored the reach while this read was still returning a different one.
 	if e := w.entry; e != nil && w.live && e.applied != held.applied && !e.suspended() && e.signature != w.lastReach && w.interested() {
@@ -396,6 +437,9 @@ func (h *Hub) deltaOf(ctx context.Context, w *watch, cursor string, held watchRe
 	environments := environmentsWhere(allow, everyPopulation)
 	next := held
 	causes := held.events
+	if held.links != nil && held.links.readable(c.reach, entry.changes.Root) && permitsRoot(ctx, entry.admission, entry.changes.Root) {
+		next.events |= resetLinks
+	}
 	// What the cursor stands for was read under the reach it was made under: a reach that is another says that the watcher must read again. From here the position is that of the
 	// reach of this moment, so that every cursor made from it says so.
 	next.signature = h.watches.signatureOf(allow)
@@ -427,6 +471,8 @@ func (h *Hub) deltaOf(ctx context.Context, w *watch, cursor string, held watchRe
 	switch {
 	case causes != 0:
 		return next, h.resetOf(ctx, c, causes, &position, cursor, !unavailable, out)
+	case next.events&resetLinks != 0 && (unavailable || len(allow) == 0):
+		return next, h.resetOf(ctx, c, resetLinks, &position, cursor, false, out)
 	case unavailable || len(allow) == 0:
 		// Nothing says that the watcher must read again, and nothing can be read: the cursor stays where it is.
 		out.Coverage = emptyCoverageOf(c)
@@ -445,9 +491,10 @@ func (c *call) positionOf(w *watch, cursor string) (watchPosition, error) {
 
 // unavailable says that the history cannot be read just now: it is off, closed, or failed. What else it says is the host's words.
 func (h *Hub) unavailable(ctx context.Context, c *call) (bool, error) {
-	_, err := h.available(ctx, Target{PluginID: "", Route: connectionRoute(""), Reference: nil})
+	info, err := h.available(ctx, Target{PluginID: "", Route: connectionRoute(""), Reference: nil})
 	switch {
 	case err == nil:
+		c.horizons = info.Horizons
 		return false, nil
 	case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
 		return true, nil
@@ -506,7 +553,7 @@ func (h *Hub) windowOf(
 	ctx context.Context, c *call, entry *entry, position *watchPosition, held health, next *watchRead, cursor string, out *Delta,
 ) error {
 	win := windowRead{c: c, entry: entry, position: position, held: held, next: next, cursor: cursor, out: out}
-	if position.nodes.state != feedDone {
+	if position.nodes.state != feedDone || next.events&resetLinks != 0 {
 		if stop, err := h.takeNodes(ctx, &win); err != nil || stop {
 			return err
 		}
@@ -543,12 +590,16 @@ type windowRead struct {
 // takeNodes reads one page of the feed of changes and puts it in the delta. A window that reaches before the start of the history, which the history says, is no delta but a reset:
 // what it says would be incomplete. It says that the window ends here: for a reset, and for a history that cannot be read (see failedWindow).
 func (h *Hub) takeNodes(ctx context.Context, win *windowRead) (bool, error) {
-	page, read, err := h.readNodes(ctx, win.c, win.entry, win.position)
+	links := win.next.events&resetLinks != 0
+	page, read, err := h.readNodes(ctx, win.c, win.entry, win.position, links)
 	if err != nil {
 		return true, h.failedWindow(ctx, win, err)
 	}
 	win.position.nodes = feedPosition{state: feedDone, cursor: ""}
 	if !read {
+		if links {
+			return true, h.resetOf(ctx, win.c, resetLinks, win.position, win.cursor, true, win.out)
+		}
 		return false, nil
 	}
 	switch {
@@ -559,9 +610,11 @@ func (h *Hub) takeNodes(ctx context.Context, win *windowRead) (bool, error) {
 	case page.Coverage.BeforeHistoryStart:
 		win.resetAt(ResetExpired, page.Settled)
 		return true, nil
+	case links:
+		win.resetAt(ResetLinks, page.Settled)
+		return true, nil
 	}
-	root := win.entry.changes.Root
-	return false, h.takePage(ctx, win.c, &page, root != nil && root.Links, win.position, win.out)
+	return false, h.takePage(ctx, win.c, &page, win.entry.changes.Root != nil && win.entry.linking, win.position, win.out)
 }
 
 // resetAt tells the watcher to read again, with the cause, and goes on from the instant a read that was made says its answer is complete up to.
@@ -574,26 +627,36 @@ func (win *windowRead) resetAt(cause ResetCause, settled graphhistory.Instant) {
 
 // readNodes reads one page of the feed of the changes of a watch: those of its populations, or those around its root. It says that nothing was read for a root that the reach does
 // not name, which is followed once it does.
-func (h *Hub) readNodes(ctx context.Context, c *call, entry *entry, position *watchPosition) (graphhistory.ChangesResult, bool, error) {
+func (h *Hub) readNodes(ctx context.Context, c *call, entry *entry, position *watchPosition, resetting bool) (graphhistory.ChangesResult, bool, error) {
 	allow := c.reach.Allow()
-	cursor := ""
-	if position.nodes.state == feedMore {
+	cursor, limit := "", 0
+	if resetting {
+		// A link reset still has to notice an expired window or recovery. One row suffices.
+		limit = 1
+	} else if position.nodes.state == feedMore {
 		cursor = position.nodes.cursor
 	}
 	if root := entry.changes.Root; root != nil {
 		ref, why := c.reach.Ref(root.Target.PluginID, root.Target.Route, *root.Target.Reference)
-		if why != access.Reads {
+		if why != access.Reads || !permitsRoot(ctx, entry.admission, root) {
 			var none graphhistory.ChangesResult
 			return none, false, nil
 		}
-		out, err := h.reader.Changes(ctx, graphhistory.ChangesQuery{
-			Root: ref, Up: root.Up, Down: root.Down, Relationships: root.Relationships, Links: root.Links,
-			From: position.after, To: "", Limit: 0, Cursor: cursor, Allow: allow,
-		})
+		query := graphhistory.ChangesQuery{
+			Root: ref, Up: root.Up, Down: root.Down, Relationships: root.Relationships, Links: entry.linking, Weak: false,
+			From: position.after, To: "", Limit: limit, Cursor: cursor, Allow: allow,
+		}
+		if entry.linking && !resetting {
+			c.root, query.To = ref, position.end
+			c.beginLinks(LinksStrong, root.Relationships)
+			out, err := c.changePage(ctx, query, nil)
+			return out, true, err
+		}
+		out, err := h.reader.Changes(ctx, query)
 		return out, true, err
 	}
 	out, err := h.reader.PopulationChanges(ctx, graphhistory.PopulationChangesQuery{
-		Populations: allow, From: position.after, To: "", Limit: 0, Cursor: cursor, Allow: allow,
+		Populations: allow, From: position.after, To: "", Limit: limit, Cursor: cursor, Allow: allow,
 	})
 	return out, true, err
 }

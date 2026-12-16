@@ -267,6 +267,7 @@ const (
 	flagData flags = 1 << iota
 	flagRecording
 	flagRecord
+	flagLinks
 	flagsState = flagRecording | flagRecord
 )
 

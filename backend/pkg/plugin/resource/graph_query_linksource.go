@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
@@ -65,12 +66,16 @@ func (s graphLinkSource) Sensitive(kind string) bool {
 	return policy != nil && policy.listed != nil && policy.listed(kind)
 }
 
-// Kinds lists the kinds of key that the catalogs the host admitted declare, each with the connections whose catalogs name it: the hub tells a caller of the kinds of the connections it may read.
-func (s graphLinkSource) Kinds() []graphquery.LinkKind {
+// Kinds describes just the catalogs this caller can read. Sensitivity is host policy, not a plugin declaration.
+func (s graphLinkSource) Kinds(allowed []access.Key) []graphquery.KeyKind {
 	if s.ingest.ruleSet == nil {
 		return nil
 	}
-	return s.ingest.ruleSet.kinds()
+	kinds := s.ingest.ruleSet.kinds(allowed)
+	for i := range kinds {
+		kinds[i].Sensitive = s.Sensitive(kinds[i].Name)
+	}
+	return kinds
 }
 
 // LiveScopes never promotes a missing recording to a live population. Only a current keys-only source can supply one.

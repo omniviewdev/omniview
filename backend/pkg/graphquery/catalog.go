@@ -2,7 +2,6 @@ package graphquery
 
 import (
 	"context"
-	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -43,24 +42,13 @@ func (c *call) keyKinds() []KeyKind {
 	if src == nil || !linksFor(c.principal.Kind()) || !c.hub.gate.Active() {
 		return nil
 	}
-	var listed []KeyKind
-	for _, kind := range src.Kinds() {
-		if !slices.ContainsFunc(kind.Connections, c.readsConnection) {
-			continue
-		}
-		listed = append(listed, KeyKind{Name: kind.Name, Cardinality: kind.Cardinality, Strength: kind.Strength, Sensitive: src.Sensitive(kind.Name)})
-	}
-	return listed
-}
-
-// readsConnection says whether the reach of the call reads the connection as far as its keys go (see [readsReason]).
-func (c *call) readsConnection(key access.Key) bool {
+	var allowed []access.Key
 	for _, connection := range c.reach.Connections() {
-		if connection.Key == key {
-			return readsReason(connection.Reason)
+		if readsReason(connection.Reason) {
+			allowed = append(allowed, connection.Key)
 		}
 	}
-	return false
+	return src.Kinds(allowed)
 }
 
 func entriesOf(entries []graphhistory.CatalogEntry) []CatalogEntry {

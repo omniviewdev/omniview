@@ -4,11 +4,13 @@ package invocation
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 
 	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Kind says what a caller is: the host itself, a window of the host, the UI of a plugin, the backend of a plugin, an
@@ -144,6 +146,16 @@ type Target struct {
 
 func (t Target) clone() Target { t.Scope = maps.Clone(t.Scope); return t }
 
+// ResourceTarget preserves the declared scope sequence until domain validation rejects duplicate dimensions.
+// A background boundary check must name exactly the same target as a full admission.
+func ResourceTarget(provider, connection string, address resourcev2.ResourceAddress) Target {
+	encoded, _ := json.Marshal(address.Scope) // Scope entries contain only strings.
+	return Target{
+		Provider: provider, Connection: connection, ResourceType: address.Type, Object: address.ID, Action: "",
+		Scope: map[string]string{"resource-scope": string(encoded), "authority": address.Authority},
+	}
+}
+
 type Request struct {
 	id        string
 	operation string
@@ -262,13 +274,17 @@ func (b *Boundary) Admit(ctx context.Context, operation string, target Target) (
 	return context.WithValue(ctx, requestKey{}, request), nil
 }
 
-// PermitsConnection repeats the original boundary admission for one connection of an expanded watch. It decides
-// nothing new: the same principal, operation and boundary are used, without keeping the window's call context.
+// PermitsConnection repeats the original boundary admission for one connection of a read or watch.
 func (r Request) PermitsConnection(ctx context.Context, provider, connection string) bool {
+	return r.PermitsTarget(ctx, Target{Provider: provider, Connection: connection, ResourceType: "", Object: "", Action: "", Scope: nil})
+}
+
+// PermitsTarget repeats the original boundary check without retaining a caller's context or asking a plugin.
+// A watch peek may use this only to send the same bare nudge an admitted change would have sent. Full admission
+// can still refuse the resource when the caller reads: the nudge grants nothing and discloses no change.
+func (r Request) PermitsTarget(ctx context.Context, target Target) bool {
 	scope := Scope{principal: r.principal}
-	_, err := r.boundary.Admit(scope.Context(ctx), r.operation, Target{
-		Provider: provider, Connection: connection, ResourceType: "", Object: "", Action: "", Scope: nil,
-	})
+	_, err := r.boundary.Admit(scope.Context(ctx), r.operation, target)
 	return err == nil
 }
 

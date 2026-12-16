@@ -253,25 +253,23 @@ func (k *graphKeyCatalog) drop(key ingestConnectionKey) {
 	k.derive()
 }
 
-// kinds lists the kinds of key that the contributions name, as the rules merge them: a kind that the catalogs declare with another cardinality is left out, as no rule uses it, and one that
-// they declare with another strength is weak. Each carries the connections whose catalogs name it, so that the hub tells a caller of the kinds of the connections it may read alone.
-func (k *graphKeyCatalog) kinds() []graphquery.LinkKind {
+// kinds merges declarations after admission. Rules used to join keys are derived separately, from every contribution.
+func (k *graphKeyCatalog) kinds(allowed []access.Key) []graphquery.KeyKind {
 	k.mu.Lock()
-	defer k.mu.Unlock()
-	merged, refused := mergedKeyKinds(k.sortedLocked())
-	named := make(map[string][]access.Key)
-	for _, key := range slices.SortedFunc(maps.Keys(k.contributions), func(a, b ingestConnectionKey) int {
-		return cmp.Or(cmp.Compare(a.pluginID, b.pluginID), cmp.Compare(a.connection, b.connection))
-	}) {
-		for _, kind := range k.contributions[key].kinds {
-			if !refused[kind.name] {
-				named[kind.name] = append(named[kind.name], access.Key{Plugin: key.pluginID, Connection: key.connection})
-			}
+	var visible []keyContribution
+	for _, key := range allowed {
+		if contribution, ok := k.contributions[ingestConnectionKey{pluginID: key.Plugin, connection: key.Connection}]; ok {
+			visible = append(visible, contribution)
 		}
 	}
-	kinds := make([]graphquery.LinkKind, 0, len(named))
-	for _, name := range slices.Sorted(maps.Keys(named)) {
-		kinds = append(kinds, graphquery.LinkKind{Name: name, Cardinality: string(merged[name].cardinality), Strength: string(merged[name].strength), Connections: named[name]})
+	k.mu.Unlock()
+	merged, refused := mergedKeyKinds(visible)
+	var kinds []graphquery.KeyKind
+	for _, name := range slices.Sorted(maps.Keys(merged)) {
+		if !refused[name] {
+			kind := merged[name]
+			kinds = append(kinds, graphquery.KeyKind{Name: name, Cardinality: string(kind.cardinality), Strength: string(kind.strength), Sensitive: false})
+		}
 	}
 	return kinds
 }

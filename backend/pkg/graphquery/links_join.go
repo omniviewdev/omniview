@@ -61,6 +61,12 @@ type farEnd struct {
 	named Resource
 }
 
+// An admission is good only for this read, and never past a stall of the connection.
+type endAdmission struct {
+	named   Resource
+	refused bool
+}
+
 // joiner makes the links of one neighbourhood that the history does not make: the links of the pairs that have an end that is live only, from the live key index, and the stubs of what lies
 // beyond the reach. It starts from the nodes of an answer, which are the history's (or the live walk's), and adds the far ends it finds: it follows no link from a far end it adds.
 type joiner struct {
@@ -86,9 +92,14 @@ type joiner struct {
 	matched  map[matchKey]int
 	places   map[servedKey]served
 
-	hits    []links.Hit
-	keys    []links.Key
-	farKeys []links.Key
+	// All groups reuse the same scratch space. A resource can be a candidate for many near nodes.
+	ends       map[links.Resource]endAdmission
+	candidates map[links.Resource]links.Key
+	visible    []farEnd
+	hidden     []links.Resource
+	hits       []links.Hit
+	keys       []links.Key
+	farKeys    []links.Key
 }
 
 func newJoiner(c *call, request *NeighbourhoodRequest, seam bool) *joiner {
@@ -100,6 +111,7 @@ func newJoiner(c *call, request *NeighbourhoodRequest, seam bool) *joiner {
 		c: c, l: c.link, request: request, hood: nil, seam: seam, atNow: request.At == "", maxNodes: maxNodes, near: 0, ids: make(map[nodeID]int), live: nil,
 		edges: nil, stubs: make(map[stubKey]struct{}), cuts: make(map[string]map[links.Resource]struct{}), causes: nil,
 		dangling: nil, matched: make(map[matchKey]int), places: make(map[servedKey]served), hits: nil, keys: nil, farKeys: nil,
+		ends: nil, candidates: nil, visible: nil, hidden: nil,
 	}
 }
 
@@ -312,8 +324,8 @@ func (j *joiner) group(ctx context.Context, node int, self links.Resource, key l
 	return nil
 }
 
-// candidates collects each distinct hit once. A pair takes the union across all primary values before the one cap.
-func (j *joiner) candidates(self links.Resource, key links.Key, rule *graphhistory.KeyLinkRule, as role) map[links.Resource]links.Key {
+// collect collects each distinct hit once. A pair takes the union across all primary values before the one cap.
+func (j *joiner) collect(self links.Resource, key links.Key, rule *graphhistory.KeyLinkRule, as role) {
 	want := ""
 	if as == roleHeld {
 		want = rule.Relationship
@@ -322,7 +334,7 @@ func (j *joiner) candidates(self links.Resource, key links.Key, rule *graphhisto
 	if rule.Join == graphhistory.JoinPair {
 		keys = j.keys
 	}
-	var ends map[links.Resource]links.Key
+	clear(j.candidates)
 	for _, primary := range keys {
 		if primary.Kind != key.Kind || primary.Relationship != key.Relationship {
 			continue
@@ -332,16 +344,14 @@ func (j *joiner) candidates(self links.Resource, key links.Key, rule *graphhisto
 			if hit.Relationship != want || hit.Resource == self {
 				continue
 			}
-			if _, seen := ends[hit.Resource]; seen {
-				continue
+			if j.candidates == nil {
+				j.candidates = make(map[links.Resource]links.Key)
 			}
-			if ends == nil {
-				ends = make(map[links.Resource]links.Key)
+			if _, seen := j.candidates[hit.Resource]; !seen {
+				j.candidates[hit.Resource] = primary
 			}
-			ends[hit.Resource] = primary
 		}
 	}
-	return ends
 }
 
 // sharesHeld says whether two sets of keys hold one value of a kind.
@@ -361,9 +371,9 @@ func sharesHeld(a, b []links.Key, kind string) bool {
 
 // partition distinguishes a refusal (eligible for a stub) from a stale, unobserved or capped end (not a match at all).
 func (j *joiner) partition(ctx context.Context, self links.Resource, key links.Key, rule *graphhistory.KeyLinkRule, as role) ([]farEnd, []links.Resource, error) {
-	var visible []farEnd
-	var hidden []links.Resource
-	for far, primary := range j.candidates(self, key, rule, as) {
+	j.collect(self, key, rule, as)
+	j.visible, j.hidden = j.visible[:0], j.hidden[:0]
+	for far, primary := range j.candidates {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
@@ -373,24 +383,32 @@ func (j *joiner) partition(ctx context.Context, self links.Resource, key links.K
 				continue
 			}
 		}
-		named, refused := j.reads(ctx, far)
-		if named.Reference != nil {
-			j.l.used[access.Key{Plugin: far.Plugin, Connection: far.Connection}] = true
-			visible = append(visible, farEnd{res: far, key: primary, named: named})
-		} else if refused && j.l.stubsTold() {
-			hidden = append(hidden, far)
+		connection := access.Key{Plugin: far.Plugin, Connection: far.Connection}
+		if !j.l.current(connection, far.Type) {
+			continue
+		}
+		end, known := j.ends[far]
+		if !known {
+			end.named, end.refused = j.reads(ctx, far)
+			if j.ends == nil {
+				j.ends = make(map[links.Resource]endAdmission)
+			}
+			j.ends[far] = end
+		}
+		if end.named.Reference != nil {
+			j.l.used[connection] = true
+			j.visible = append(j.visible, farEnd{res: far, key: primary, named: end.named})
+		} else if end.refused && j.l.stubsTold() {
+			j.hidden = append(j.hidden, far)
 		}
 	}
-	return visible, hidden, nil
+	return j.visible, j.hidden, nil
 }
 
 // reads checks the population before asking the plugin for a binding. A missing recording does not imply a live listing.
 func (j *joiner) reads(ctx context.Context, far links.Resource) (Resource, bool) {
 	var none Resource
 	connection := access.Key{Plugin: far.Plugin, Connection: far.Connection}
-	if !j.l.current(connection, far.Type) {
-		return none, false
-	}
 	scope, err := graphhistory.ParseScopeKey(far.Scope)
 	if err != nil {
 		return none, false

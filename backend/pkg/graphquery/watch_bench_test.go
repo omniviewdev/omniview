@@ -180,14 +180,14 @@ func benchLinksChanged(b *testing.B, watches, reading int, state string) {
 		}
 	case "delivered":
 		for b.Loop() {
-			rig.clock.Advance(WatchInterval)
+			rig.clock.Advance(linkInterval)
 			change()
 			rig.step()
 		}
 	default:
 		for b.Loop() {
 			b.StopTimer()
-			rig.clock.Advance(WatchInterval)
+			rig.clock.Advance(linkInterval)
 			rig.step()
 			b.StartTimer()
 			change()

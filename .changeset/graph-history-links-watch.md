@@ -2,6 +2,6 @@
 '@omniviewdev/runtime': minor
 ---
 
-A watch that follows links is told when the host's live key index changes. `GraphWatchResetCause` gains `links`: a delta of such a watch whose `reset.cause` is `links` holds no change, and says that the keys of a connection the watch reads changed, of a kind that a link it follows is joined through, or that a list of one of its types ended or failed, so that links that no history holds opened or closed; the watcher reads again what it follows. The nudge carries no data, and a watcher is told only of the connections its own reach reads.
+`GraphWatchResetCause` gains `links`. Window and host connection watches, including the Graph page's follower, now hear about changes to live links on the connections they can read. Neighbourhood watches opt in with `Root.Links`. A matching key or list change can open or close links that history cannot describe. The nudge carries no data; a `links` reset tells the watcher to read again.
 
-`GraphHistoryCoverage.linksUnwatched` is removed: a link of the live index is followed by the watch of its neighbourhood, so nothing it marked is unwatched.
+`GraphHistoryCoverage.linksUnwatched` is removed. Watch the connections whose links you display. Link resets coalesce over at least one second per watch entry; history resets do not wait for them.
