@@ -205,8 +205,10 @@ type graphKeyCatalog struct {
 	// mu guards the contributions and nothing else: it is a leaf lock, never held across the call into the sink.
 	mu            sync.Mutex
 	contributions map[ingestConnectionKey]keyContribution
-	// configured holds, for each plugin, what the keys its connections hold from its own configuration add to the rules: one contribution for all its connections, as they are held by no catalog.
-	configured map[string]keyContribution
+	// configured holds the kinds of the keys that each connection the host records holds from its plugin's own configuration, as they are held by no catalog. configuredRules is what they add to the rules, for each plugin:
+	// one contribution for all its connections, made again whenever configured changes.
+	configured      map[ingestConnectionKey][]string
+	configuredRules map[string]keyContribution
 	// derived is the set of rules that the contributions make now, which the hub reads to join the keys of resources that are live only: it is made under mu whenever a contribution is
 	// given or taken back, and read without any lock.
 	derived atomic.Pointer[[]graphhistory.KeyLinkRule]
@@ -220,7 +222,7 @@ type graphKeyCatalog struct {
 
 func newGraphKeyCatalog(sink graphhistory.Sink, log logging.Logger) *graphKeyCatalog {
 	return &graphKeyCatalog{
-		sink: sink, log: log, mu: sync.Mutex{}, contributions: make(map[ingestConnectionKey]keyContribution), configured: make(map[string]keyContribution),
+		sink: sink, log: log, mu: sync.Mutex{}, contributions: make(map[ingestConnectionKey]keyContribution), configured: make(map[ingestConnectionKey][]string), configuredRules: make(map[string]keyContribution),
 		derived: atomic.Pointer[[]graphhistory.KeyLinkRule]{}, sendMu: sync.Mutex{}, sent: nil, sentAny: false,
 	}
 }
@@ -280,44 +282,56 @@ func (k *graphKeyCatalog) declaredKind(allowed []access.Key, name string) (link.
 	return spec, owner
 }
 
-// replaceConfigured takes what the connections of the plugins the topic names hold from their plugins' own configuration, in place of what they held before: all the plugins when the topic is empty, and the
-// one plugin it names otherwise, the others being as they were. A plugin that next does not name adds nothing from now on. The rules are made again only when what the plugins add changed.
-func (k *graphKeyCatalog) replaceConfigured(topic string, next map[string]keyContribution) {
+// replaceConfigured takes the kinds of the keys that the connections of the plugins the topic names hold from their plugins' own configuration, in place of what they held before: all the plugins when the topic
+// is empty, and the one plugin it names otherwise, the others being as they were. A connection that next does not name, or names with no kind, holds none from now on. The rules are made again only when what
+// the connections hold changed.
+func (k *graphKeyCatalog) replaceConfigured(topic string, next map[ingestConnectionKey][]string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	held := make(map[string]keyContribution, len(k.configured)+len(next))
-	for plugin, contribution := range k.configured {
-		if topic != "" && plugin != topic {
-			held[plugin] = contribution
+	held := make(map[ingestConnectionKey][]string, len(k.configured)+len(next))
+	for key, kinds := range k.configured {
+		if topic != "" && key.pluginID != topic {
+			held[key] = kinds
 		}
 	}
-	for plugin, contribution := range next {
-		if topic == "" || plugin == topic {
-			held[plugin] = contribution
+	for key, kinds := range next {
+		if (topic == "" || key.pluginID == topic) && len(kinds) != 0 {
+			held[key] = kinds
 		}
 	}
-	if maps.EqualFunc(k.configured, held, keyContribution.same) {
+	if maps.EqualFunc(k.configured, held, slices.Equal[[]string]) {
 		return
 	}
-	k.configured = held
+	byPlugin := make(map[string][][]string)
+	for key, kinds := range held {
+		byPlugin[key.pluginID] = append(byPlugin[key.pluginID], kinds)
+	}
+	rules := make(map[string]keyContribution, len(byPlugin))
+	for plugin, kinds := range byPlugin {
+		if contribution := configuredKeyContribution(plugin, kinds); contribution != nil {
+			rules[plugin] = *contribution
+		}
+	}
+	k.configured, k.configuredRules = held, rules
 	k.derive()
 }
 
-// same says whether two contributions add the same to the rules.
-func (c keyContribution) same(other keyContribution) bool {
-	return c.plugin == other.plugin && slices.Equal(c.kinds, other.kinds) && slices.Equal(c.references, other.references) &&
-		slices.EqualFunc(c.holders, other.holders, func(a, b keyHolder) bool {
-			return a.name == b.name && a.connection == b.connection && slices.Equal(a.kinds, b.kinds)
-		})
-}
-
-// kinds merges declarations after admission. Rules used to join keys are derived separately, from every contribution.
+// kinds merges declarations after admission. Rules used to join keys are derived separately, from every contribution. The keys that a connection holds from its plugin's own configuration are in its node of
+// the host environment, which only the host and the windows it created read, and are no declaration of a catalog: a caller is told the kinds that they hold only for the connections of its reach, and only
+// when its reach includes the host's own source. A caller that may not read the host environment is told no kind that only such keys hold.
 func (k *graphKeyCatalog) kinds(allowed []access.Key) []graphquery.KeyKind {
 	k.mu.Lock()
 	var visible []keyContribution
 	for _, key := range allowed {
 		if contribution, ok := k.contributions[ingestConnectionKey{pluginID: key.Plugin, connection: key.Connection}]; ok {
 			visible = append(visible, contribution)
+		}
+	}
+	if slices.Contains(allowed, access.HostKey()) {
+		for _, key := range allowed {
+			if held, ok := k.configured[ingestConnectionKey{pluginID: key.Plugin, connection: key.Connection}]; ok {
+				visible = append(visible, *configuredKeyContribution(key.Plugin, [][]string{held}))
+			}
 		}
 	}
 	k.mu.Unlock()
@@ -344,12 +358,12 @@ func (k *graphKeyCatalog) sortedLocked() []keyContribution {
 	keys := slices.SortedFunc(maps.Keys(k.contributions), func(a, b ingestConnectionKey) int {
 		return cmp.Or(cmp.Compare(a.pluginID, b.pluginID), cmp.Compare(a.connection, b.connection))
 	})
-	contributions := make([]keyContribution, 0, len(keys)+len(k.configured))
+	contributions := make([]keyContribution, 0, len(keys)+len(k.configuredRules))
 	for _, key := range keys {
 		contributions = append(contributions, k.contributions[key])
 	}
-	for _, plugin := range slices.Sorted(maps.Keys(k.configured)) {
-		contributions = append(contributions, k.configured[plugin])
+	for _, plugin := range slices.Sorted(maps.Keys(k.configuredRules)) {
+		contributions = append(contributions, k.configuredRules[plugin])
 	}
 	return contributions
 }

@@ -256,15 +256,14 @@ func TestHostConnectionsConfiguredKeysReachDecidesBeforeTheBoundAndBuildsNothing
 // closed when the plugin is absent.
 func TestKeyRulesConfiguredKeysReachNothingForAPluginThatIsAbsent(t *testing.T) {
 	catalog := newGraphKeyCatalog(newIngestSink(), logging.NewNop())
-	held := configuredKeyContribution("acme", [][]string{{link.KindHTTPOrigin, link.KindX509SPKI}})
-	require.NotNil(t, held)
-	catalog.replaceConfigured("acme", map[string]keyContribution{"acme": *held})
+	held := map[ingestConnectionKey][]string{{pluginID: "acme", connection: "north"}: {link.KindHTTPOrigin, link.KindX509SPKI}}
+	catalog.replaceConfigured("acme", held)
 	require.Equal(t, []string{pairRuleName}, ruleNames(catalog.rules()))
 
-	catalog.replaceConfigured("widgets", map[string]keyContribution{"acme": *held})
-	assert.Equal(t, []string{pairRuleName}, ruleNames(catalog.rules()), "a listing of one plugin sets the contribution of that plugin and of no other")
-	catalog.replaceConfigured("acme", map[string]keyContribution{"widgets": *held})
-	assert.Empty(t, catalog.rules(), "and a plugin that the listing does not name adds nothing, so that what a name does not say is not in force")
+	catalog.replaceConfigured("widgets", held)
+	assert.Equal(t, []string{pairRuleName}, ruleNames(catalog.rules()), "a listing of one plugin sets what the connections of that plugin hold and of no other")
+	catalog.replaceConfigured("acme", map[ingestConnectionKey][]string{{pluginID: "widgets", connection: "gear"}: {link.KindHTTPOrigin, link.KindX509SPKI}})
+	assert.Empty(t, catalog.rules(), "and a connection that the listing does not name holds nothing, so that what a name does not say is not in force")
 }
 
 // The test cluster that holds the pair that a connection of the host holds too, and the other values that the tests above and below name.
@@ -292,6 +291,10 @@ func newConnectionNodeWorld(t *testing.T, connectionKeys []link.ConnectionKey) *
 		Fingerprints: []graphhistory.Fingerprint{{Scheme: "test.target", Value: "widgets-env", Strong: true, Exclusive: false}}, DisplayName: "widgets-env",
 	})
 	require.NoError(t, err)
+	acmeEnvironment, err := rig.sink.Reference.EnsureEnvironment(context.Background(), graphhistory.EnvironmentSpec{
+		Fingerprints: []graphhistory.Fingerprint{{Scheme: "test.target", Value: "acme-env", Strong: true, Exclusive: false}}, DisplayName: "acme-env",
+	})
+	require.NoError(t, err)
 	population := graphhistory.Population{Environment: environment, Type: "clusters", Scope: ""}
 	pair := []graphhistory.Key{heldKey(link.KindHTTPOrigin, northOrigin), heldKey(link.KindX509SPKI, northAuthority)}
 	require.NoError(t, rig.sink.Reference.BeginSnapshot(population))
@@ -300,7 +303,7 @@ func newConnectionNodeWorld(t *testing.T, connectionKeys []link.ConnectionKey) *
 
 	windows, _, _ := hostWindow(t)
 	policy := access.New(
-		accesstest.NewSources(accesstest.Observing("widgets", "z", environment, "clusters")),
+		accesstest.NewSources(accesstest.Observing("widgets", "z", environment, "clusters"), accesstest.Observing("acme", "north", acmeEnvironment, "nodes")),
 		access.WithHost(rig.ingest), access.WithAgents(allowEveryConnection{}), access.WithHostWindows(windows),
 	)
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
@@ -393,4 +396,88 @@ func TestConnectionWriterConfiguredKeysReachNoLinkCountOrStubOfAConnectionNodeFo
 			assert.NotContains(t, withoutInstants(t, seen), word, "%s: nothing of the host or of the connection is said", name)
 		}
 	}
+}
+
+// kinds asks for the catalog as a caller of a scope, and returns the names of the kinds of keys that it is told of.
+func (w *connectionNodeWorld) kinds(t *testing.T, scope *invocation.Scope) []string {
+	t.Helper()
+	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), graphquery.OperationCatalog, invocation.Target{})
+	require.NoError(t, err)
+	catalog, err := w.hub.Catalog(ctx, scope.Principal(), graphquery.CatalogRequest{})
+	require.NoError(t, err)
+	names := make([]string, 0, len(catalog.KeyKinds))
+	for _, kind := range catalog.KeyKinds {
+		names = append(names, kind.Name)
+	}
+	return names
+}
+
+// The hub tells the host, which may read the host environment, the kinds that the keys of the connection of its reach hold from its plugin's own configuration, and tells a page of a browser, which may not,
+// none that only those keys hold.
+func TestConnectionWriterConfiguredKeysAreToldAsKindsToTheHostAndNotToAWindowThatMayNotReadTheHostEnvironment(t *testing.T) {
+	world := newConnectionNodeWorld(t, append(serverKeys(northOrigin, northAuthority), configuredKey(link.KindAWSAccount, acmeAccount)))
+
+	assert.Equal(t, []string{link.KindAWSAccount, link.KindHTTPOrigin, link.KindX509SPKI}, world.kinds(t, invocation.NewScope(invocation.KindHost)),
+		"the host is told the kinds that the keys of the connection of its reach hold")
+	assert.Empty(t, world.kinds(t, invocation.NewScope(invocation.KindWindow)), "a page of a browser is told no kind that only those keys hold")
+}
+
+// What a caller is told of the kinds of keys is merged over the connections of its reach (see [graphKeyCatalog.kinds]). The keys that a connection holds from its plugin's own configuration are in a node of the
+// host's own, and no catalog declares them: a caller is told the kinds that they hold for the connections of its reach, when its reach includes the host's own source, and for no other connection; a caller
+// that may not read the host environment is told no kind that only they hold. The rules that join keys are the ones of every connection, whoever asks.
+func TestKeyKindsToldToACallerCountConfiguredKeysOnlyForTheConnectionsOfItsReachAndOnlyWhenItMayReadTheHostEnvironment(t *testing.T) {
+	north, south := ingestConnectionKey{pluginID: "acme", connection: "north"}, ingestConnectionKey{pluginID: "acme", connection: "south"}
+	northKey, southKey, host := access.Key{Plugin: "acme", Connection: "north"}, access.Key{Plugin: "acme", Connection: "south"}, access.HostKey()
+	named := func(kinds []graphquery.KeyKind) []string {
+		names := make([]string, 0, len(kinds))
+		for _, kind := range kinds {
+			names = append(names, kind.Name)
+		}
+		return names
+	}
+	catalog := newGraphKeyCatalog(newIngestSink(), logging.NewNop())
+	catalog.replaceConfigured("", map[ingestConnectionKey][]string{north: {link.KindHTTPOrigin, link.KindX509SPKI}, south: {link.KindAWSAccount}})
+
+	assert.Equal(t, []string{link.KindHTTPOrigin, link.KindX509SPKI}, named(catalog.kinds([]access.Key{host, northKey})), "the host is told the kinds that the keys of a connection of its reach hold")
+	assert.Equal(t, []string{link.KindAWSAccount, link.KindHTTPOrigin, link.KindX509SPKI}, named(catalog.kinds([]access.Key{host, northKey, southKey})), "and merges them over the connections of its reach")
+	assert.Empty(t, catalog.kinds([]access.Key{host}), "and none for a connection that is not in the reach")
+	assert.Empty(t, catalog.kinds([]access.Key{northKey, southKey}), "a caller that may not read the host environment is told no kind that only the keys of a connection hold")
+	assert.Equal(t, []string{"same aws.account", pairRuleName}, ruleNames(catalog.rules()), "while the rules that join keys are the ones of every connection, whoever asks")
+
+	declared := contributionOf(t, "acme", keysCatalog("acme", nil, serverKeys(northOrigin, northAuthority)...))
+	catalog.set(north, &declared)
+	assert.Equal(t, []string{link.KindHTTPOrigin, link.KindX509SPKI}, named(catalog.kinds([]access.Key{northKey, southKey})),
+		"what a catalog declares is told to whoever reads its connection, and the account that only a configured key holds is not")
+}
+
+// The kinds that a caller is told of follow the connections that the person records: a connection that it does not record holds nothing that is told to anyone, and one that it records from now on does.
+func TestKeyKindsToldFollowTheConnectionsThePersonRecordsAndNotThoseItDoesNot(t *testing.T) {
+	rig := startKeysRig(t, "acme")
+	rig.settings.set(true, "acme/north")
+	rig.connections("acme",
+		acmeConnection("north", append(serverKeys(northOrigin, northAuthority), configuredKey(link.KindAWSAccount, acmeAccount))...),
+		acmeConnection("south", configuredKey(link.KindAWSAccount, acmeAccount)))
+	rig.ctrl.emitConnectionSync("acme")
+	rig.waitEvents(t, 1)
+	rig.settle()
+	source := graphLinkSource{ingest: rig.ingest}
+	kinds := func(keys ...access.Key) []string {
+		names := make([]string, 0, 3)
+		for _, kind := range source.Kinds(keys) {
+			names = append(names, kind.Name)
+		}
+		return names
+	}
+	northKey, southKey, host := access.Key{Plugin: "acme", Connection: "north"}, access.Key{Plugin: "acme", Connection: "south"}, access.HostKey()
+
+	assert.Equal(t, []string{link.KindAWSAccount, link.KindHTTPOrigin, link.KindX509SPKI}, kinds(host, northKey))
+	assert.Empty(t, kinds(host, southKey), "a connection that the person does not record is told of to no one")
+	assert.Empty(t, kinds(northKey), "and nothing is told to a caller that may not read the host environment")
+
+	rig.settings.set(true, "acme/north", "acme/south")
+	rig.ingest.SettingsChanged()
+	rig.waitEvents(t, 1)
+	rig.settle()
+	assert.Equal(t, []string{link.KindAWSAccount}, kinds(host, southKey), "and it is told once the person records the connection")
 }

@@ -369,29 +369,27 @@ func TestKeyRulesAreSentOnceWhileConnectionsOpenAndCloseAndTheKindsThePluginsCon
 	catalog := newGraphKeyCatalog(sink, logging.NewNop())
 	ctx := context.Background()
 	server := []string{link.KindHTTPOrigin, link.KindX509SPKI}
-	held := configuredKeyContribution("acme", [][]string{server})
-	require.NotNil(t, held)
+	north, south := ingestConnectionKey{pluginID: "acme", connection: "north"}, ingestConnectionKey{pluginID: "acme", connection: "south"}
+	held := map[ingestConnectionKey][]string{north: server}
 
-	catalog.replaceConfigured("", map[string]keyContribution{"acme": *held})
+	catalog.replaceConfigured("", held)
 	catalog.send(ctx)
 	require.Len(t, sink.ruleCalls(), 1)
 	assert.Equal(t, []string{pairRuleName}, ruleNames(sink.ruleCalls()[0]))
 
-	connection := ingestConnectionKey{pluginID: "acme", connection: "north"}
 	declared := contributionOf(t, "acme", keysCatalog("acme", nil, serverKeys(northOrigin, northAuthority)...))
-	catalog.set(connection, &declared)
+	catalog.set(north, &declared)
 	catalog.send(ctx)
 	assert.Len(t, sink.ruleCalls(), 1, "a connection that connects with the same kinds in its catalog changes nothing")
-	catalog.drop(connection)
+	catalog.drop(north)
 	catalog.send(ctx)
 	assert.Len(t, sink.ruleCalls(), 1, "and one that disconnects leaves the rules of its configuration in force")
-	catalog.replaceConfigured("acme", map[string]keyContribution{"acme": *held})
+	catalog.replaceConfigured("acme", held)
 	catalog.replaceConfigured("widgets", nil)
 	catalog.send(ctx)
 	assert.Len(t, sink.ruleCalls(), 1, "a listing of the same kinds is no change, and a plugin that adds nothing and is told to add nothing is none")
 
-	more := configuredKeyContribution("acme", [][]string{server, {link.KindAWSAccount}})
-	catalog.replaceConfigured("acme", map[string]keyContribution{"acme": *more})
+	catalog.replaceConfigured("acme", map[ingestConnectionKey][]string{north: server, south: {link.KindAWSAccount}})
 	catalog.send(ctx)
 	require.Len(t, sink.ruleCalls(), 2, "a connection that holds another kind changes the set, and the set is sent")
 	assert.Equal(t, []string{"same aws.account", pairRuleName}, ruleNames(sink.ruleCalls()[1]))

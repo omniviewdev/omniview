@@ -71,7 +71,7 @@ func configuredKeyContribution(plugin string, configured [][]string) *keyContrib
 	}
 	slices.SortFunc(kinds, func(a, b keyKind) int { return cmp.Compare(a.name, b.name) })
 	slices.SortFunc(holders, func(a, b keyHolder) int { return slices.Compare(a.kinds, b.kinds) })
-	return &keyContribution{plugin: plugin, kinds: kinds, references: nil, holders: holders}
+	return &keyContribution{plugin: plugin, specs: nil, kinds: kinds, references: nil, holders: holders}
 }
 
 // onceKeyHasher returns what asks the key custody for its key at most once in a call, when the first value of a sensitive kind is hashed, and not before: the connections of one listing share the answer,
@@ -88,11 +88,11 @@ func (g *GraphIngest) onceKeyHasher() func() graphextract.KeyHasher {
 	}
 }
 
-// configuredContributions says, for each plugin that the topic names (all of them when it is empty) that runs and whose list the host knows, what the keys that the connections the person records
-// hold from their plugin's own configuration add to the rules: the connections that are inside the bound of a plugin, whatever order it lists them in, and none that the person does not record. A plugin
-// that is not among them adds nothing. It reads the switches as they are in recording, and holds only kinds.
-func (g *GraphIngest) configuredContributions(topic string, recording func(pluginID, connection string) bool) map[string]keyContribution {
-	contributions := make(map[string]keyContribution)
+// configuredKindsHeld says, for each plugin that the topic names (all of them when it is empty) that runs and whose list the host knows, the kinds that the keys of each connection hold from their plugin's
+// own configuration: the connections that are inside the bound of a plugin, whatever order it lists them in, and none that the person does not record. A connection that holds no kind is not among them, nor
+// is a plugin that is not running. It reads the switches as they are in recording, and holds only kinds.
+func (g *GraphIngest) configuredKindsHeld(topic string, recording func(pluginID, connection string) bool) map[ingestConnectionKey][]string {
+	held := make(map[ingestConnectionKey][]string)
 	for _, pluginID := range g.listedPlugins(topic) {
 		// A plugin that is not running is not vouched for, whatever list the host still holds of it.
 		if _, err := g.ctrl.getProvider(pluginID); err != nil {
@@ -100,15 +100,13 @@ func (g *GraphIngest) configuredContributions(topic string, recording func(plugi
 		}
 		connections := g.ctrl.getConnections(pluginID)
 		_, chosen := chooseRecorded(pluginID, connections, hostgraph.MaxPerPlugin, recording)
-		held := make([][]string, 0, len(chosen))
 		for _, i := range chosen {
-			held = append(held, configuredKindsOf(connections[i]))
-		}
-		if contribution := configuredKeyContribution(pluginID, held); contribution != nil {
-			contributions[pluginID] = *contribution
+			if kinds := configuredKindsOf(connections[i]); len(kinds) != 0 {
+				held[ingestConnectionKey{pluginID: pluginID, connection: connections[i].ID}] = kinds
+			}
 		}
 	}
-	return contributions
+	return held
 }
 
 // followConfiguredKeys gives the key catalog what the connections that the person records hold from their plugins' own configuration, for the plugins that the topic names, or all of them when it is
@@ -120,7 +118,7 @@ func (g *GraphIngest) followConfiguredKeys(topic string, recording func(pluginID
 	if g.ruleSet == nil || g.ctrl == nil {
 		return
 	}
-	g.ruleSet.replaceConfigured(topic, g.configuredContributions(topic, recording))
+	g.ruleSet.replaceConfigured(topic, g.configuredKindsHeld(topic, recording))
 	g.ruleSet.send(g.ctx)
 }
 
@@ -131,5 +129,5 @@ func (g *GraphIngest) refreshConfiguredKeys() {
 	if g.ruleSet == nil || g.ctrl == nil {
 		return
 	}
-	g.ruleSet.replaceConfigured("", g.configuredContributions("", g.settings.Recording()))
+	g.ruleSet.replaceConfigured("", g.configuredKindsHeld("", g.settings.Recording()))
 }
