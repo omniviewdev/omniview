@@ -273,7 +273,8 @@ There is no alias and no second reader: every caller moved.
   package gives it, and `StatementResult.Validate` refuses an envelope whose object names a member twice, or names one that the host reads in another case (`"Graph"`, `"VALID_TO"`,
   a second `"KIND"` in a `via`, an `"edges"` with a long s): `graphhistory.EnvelopeObject.MisspellsMember` is the one rule, and the hub's translation applies it to the objects it
   reads. A name that the host does not read (`id`, `attrs`) may be spelt as the implementation likes, and the keys of a label stay data.
-- A column or cell that holds the handle of an environment in reach fails the call. Hidden environments do not affect this check. See "The statement language names no environment (G4)".
+- A statement needs permission to read every member of each population in reach. A partial grant is refused before planning, even when the population is empty.
+- Text in a reserved environment handle form fails the call, whether or not the handle was issued. This includes columns, cells, labels, attributes and relationship text.
 - A read of versions is bounded by `MaxHistoryVersions` of `backend/pkg/graphquery/limits.go`, which is 1000: the host's own bound was 500, so a read that asked for more than
   500 versions now gets up to 1000.
 - A statement over a remote window stays denied; `GraphQueryService.ActionRuns` is allowed to a remote window as the list without the session labels and the parameter
@@ -423,8 +424,8 @@ for what the history says `env`. Version 3 (typed, with the references of the gr
 
 - The hub's masking of the rows of a statement: `translation.rowsValue`, `environmentHandles`, `handleClass`, `maskedLengths`, `checkString` and `call.populationOfEnvironment` are deleted, with the tests that pinned them
   (`TestNoEnvironmentHandleReachesAWindowInTheRowOfAStatement`, `TestARowThatHoldsTheEnvironmentOfTheCallIsAnsweredWithItsConnection`, `TestARowThatHoldsAnEnvironmentOfAnotherConnectionOfTheCallSaysThatConnection`,
-  `TestARowThatHoldsAnotherEnvironmentTheHubKnowsIsAnsweredWithTheEmptyText` and `TestARowThatHoldsTheEnvironmentOfTheCallIsAnsweredWithItsConnectionWhateverTheHistoryTellsOfIt`). `handleGuard` replaces them: a
-  string of a column or a row that is a handle the hub knows fails the call as `INTERNAL`, "Graph history returned an answer that cannot be shown.", and the host is told that the history broke a rule. Nothing says the
+  `TestARowThatHoldsAnotherEnvironmentTheHubKnowsIsAnsweredWithTheEmptyText` and `TestARowThatHoldsTheEnvironmentOfTheCallIsAnsweredWithItsConnectionWhateverTheHistoryTellsOfIt`). A
+  string in a reserved handle form fails the call as `INTERNAL`, "Graph history returned an answer that cannot be shown.", and the host is told that the history broke a rule. Nothing says the
   connection or the empty text in place of a handle any more.
 - `graphquery.positionIn` is `graphhistory.Diagnostic.PlaceIn`.
 

@@ -230,6 +230,26 @@ func (c *clusters) open() *clusters {
 	return c
 }
 
+func TestStatementUnobservedPopulationsKeepTheirScopeOwner(t *testing.T) {
+	c := clusterWorld(t, false)
+	for i, scope := range []string{"namespace=a", "namespace=b"} {
+		c.sources[i].Observed = []access.Observed{{Type: "pods", Authority: "authority-of-" + c.sources[i].Key.Connection, Environment: c.east, Scopes: []string{scope}}}
+	}
+	c.open()
+	answer := scriptedStatementOf("[]", 0)
+	answer.Envelope = seamEnvelope(`"meta":{"unobserved":[{"env":"` + string(c.east) + `","kind":"pods","scope":"namespace=a"},{"env":"` + string(c.east) + `","kind":"pods","scope":"namespace=b"}]}`)
+	c.seam.Reader = scriptedAnswer{Reader: c.ref, result: answer, environments: []graphhistory.Environment{c.east}}
+
+	got, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: clusterTarget("e1"), Text: "MATCH (p:pods) RETURN p.name"}, WithTargets(alsoTarget("e2", "pods")))
+	require.NoError(t, err)
+	envelope, err := ReadEnvelope(got.Envelope)
+	require.NoError(t, err)
+	assert.Equal(t, []Population{
+		{Connection: "e1", Type: "pods", Scope: "namespace=a"},
+		{Connection: "e2", Type: "pods", Scope: "namespace=b"},
+	}, envelope.Meta.Unobserved)
+}
+
 func connectionsOf(matches []Match) map[string]string {
 	named := make(map[string]string, len(matches))
 	for _, match := range matches {

@@ -13,7 +13,8 @@ import (
 // after it has held it to the bounds of the request and to the rules of the seam, and checked it against the allow list for every resource and population it names (see [call.envelopeOf]):
 // every node is a resource that the host names and admits, every population names its connection, and no environment handle is passed on: the language names none, so a cell of a row that is
 // one fails the call. It is for the host's own Graph page and for the agents: a plugin's views use the typed reads. The statement reads the environments of the connection that the request names,
-// and of every connection the caller may read when it names none: it never selects one itself.
+// and of every connection the caller may read when it names none: it never selects one itself. Before planning, the host must certify that the caller may read every member of
+// every population passed to the history, including those that may contribute only a scalar to the answer.
 //
 // A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, with its code and its place, so that an editor can show what is wrong beside
 // the text, whether the statement was to run or to be explained. Any other failure is told by its class and nothing else.
@@ -41,10 +42,11 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 	if diagnostic != nil {
 		return StatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: diagnostic, Cost: StatementCost{Rounds: 0, Operations: 0, Anchors: 0, Rows: 0}, Budget: budget, Settled: "", Skipped: c.skipped()}, nil
 	}
-	if err = out.ValidateWithin(c.reach.Allow()); err != nil {
-		// The text of the error says which rule of the seam was broken in fixed words, and holds nothing of the answer.
-		h.report.Broke(ctx, c.operation, err)
-		return StatementResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an answer that cannot be shown.")
+	// The translation enforces the seam's document rules and allow list as it reads. Decoding
+	// the document into the seam's model first would allocate unbounded labels before the check.
+	if out.EnvelopeVersion != graphhistory.StatementEnvelopeVersion {
+		h.report.Broke(ctx, c.operation, graphhistory.ErrStatementAnswer)
+		return StatementResult{}, envelopeBroken()
 	}
 	envelope, err := c.envelopeOf(ctx, out.Envelope)
 	if err != nil {
@@ -141,7 +143,7 @@ func diagnosticOf(text string, err error) (Diagnostic, bool) {
 		return Diagnostic{Message: "", Code: "", Line: 0, Column: 0, EndLine: 0, EndColumn: 0}, false
 	}
 	message, admitted := apperror.PublicText(diagnostic.Message, graphhistory.MaxDiagnosticRunes)
-	if !admitted || !graphhistory.ValidDiagnosticCode(diagnostic.Code) || !diagnostic.PlaceIn(text) {
+	if !admitted || reservedHandle(message) || !graphhistory.ValidDiagnosticCode(diagnostic.Code) || !diagnostic.PlaceIn(text) {
 		return Diagnostic{Message: "", Code: "", Line: 0, Column: 0, EndLine: 0, EndColumn: 0}, false
 	}
 	return Diagnostic{Message: message, Code: diagnostic.Code, Line: diagnostic.Line, Column: diagnostic.Column, EndLine: diagnostic.EndLine, EndColumn: diagnostic.EndColumn}, true

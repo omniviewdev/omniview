@@ -514,12 +514,12 @@ describe('what came of a statement', () => {
     const answer = await run();
     answer.host.calls.statement[0]?.resolve({ envelopeVersion: 4, envelope: { version: 4 }, diagnostic: null, skipped: [] });
     await settle();
-    expect(snapshot(answer).view).toEqual({ kind: 'version', version: 4 });
+    expect(snapshot(answer).view).toEqual({ kind: 'version' });
 
     const inside = await run();
     inside.host.calls.statement[0]?.resolve({ envelopeVersion: 3, envelope: { version: 4 }, diagnostic: null, skipped: [] });
     await settle();
-    expect(snapshot(inside).view).toEqual({ kind: 'version', version: 4 });
+    expect(snapshot(inside).view).toEqual({ kind: 'version' });
   });
 
   it('is read with the nodes it names, which a link to them is made from', async () => {

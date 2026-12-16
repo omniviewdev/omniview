@@ -829,11 +829,7 @@ export const STATEMENT = {
   denied: { icon: 'lock', title: 'Not allowed', description: 'Running a statement is not allowed in this window. The other views of the page still work.' },
   failed: { title: 'Run failed', retry: 'Run again', whatValue: 'Running the statement' },
   unreadable: { icon: 'triangle-alert', title: 'Answer unreadable', description: 'The history answered, but not in a form Omniview can read, so none of it is drawn. Nothing is known about what it held.' },
-  version: (version: number): { readonly icon: 'triangle-alert'; readonly title: string; readonly description: string } => ({
-    icon: 'triangle-alert',
-    title: 'Unknown answer form',
-    description: `The history answered in form ${String(version)}, which this version of Omniview can’t read, so none of it is drawn. Update Omniview so that it and the history agree.`,
-  }),
+  version: { icon: 'triangle-alert', title: 'Unknown answer form', description: 'This version of Omniview can’t read the statement answer.' },
   beforeStart: (start: string): { readonly icon: 'history'; readonly title: string; readonly description: string; readonly action: string } => ({
     icon: 'history',
     title: `History starts ${start}`,

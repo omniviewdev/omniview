@@ -72,7 +72,7 @@ func ownedPods() LiveNeighbourhood {
 
 // withLive gives the hub of the fixture a live walk and a table of holders.
 func (f *fixture) withLive(live Live, holders Holders) {
-	f.hub, _ = New(Config{Reader: f.reader, Policy: access.New(f), Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter, Live: live, Holders: holders})
+	f.hub, _ = New(Config{Reader: f.reader, Policy: access.New(f), Admit: f.admit, WholePopulation: f.wholePopulation, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter, Live: live, Holders: holders})
 }
 
 func (f *fixture) replicaSet() Target {
@@ -361,7 +361,7 @@ func TestLiveRouteIsNotTakenWhenTheHistoryIsDownForWantOfItsFile(t *testing.T) {
 	f := newFixture(t, false)
 	live := &scriptedLive{answer: ownedPods()}
 	f.hub, _ = New(Config{
-		Reader: graphhistory.NewUnavailable(graphhistory.ReasonFile), Policy: access.New(f), Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter, Live: live,
+		Reader: graphhistory.NewUnavailable(graphhistory.ReasonFile), Policy: access.New(f), Admit: f.admit, WholePopulation: f.wholePopulation, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter, Live: live,
 	})
 
 	_, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})

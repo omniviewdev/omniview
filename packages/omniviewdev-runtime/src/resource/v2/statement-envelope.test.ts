@@ -312,6 +312,16 @@ const golden = (name: string): { readonly envelopeVersion: number; readonly enve
 };
 
 describe('the golden files of the hub', () => {
+  it('rejects the same malformed envelopes as the Go reader', () => {
+    const cases = JSON.parse(readFileSync(resolve(__dirname, '../../../../../backend/pkg/graphquery/testdata/badEnvelopes.json'), 'utf8')) as Record<string, Record<string, unknown>>;
+    const base = { ...(golden('statement.json').envelope as Record<string, unknown>), columns: [{ name: 'c', type: 'any' }], rows: [[{ path: { nodes: [0, 1], edges: [0] } }]] };
+    expect(readEnvelope(base)?.rows[0]?.[0]).toMatchObject({ tag: 'path', hops: 1 });
+    for (const [name, change] of Object.entries(cases)) {
+      const bad = typeof change.omit === 'string' ? Object.fromEntries(Object.entries(base).filter(([key]) => key !== change.omit)) : { ...base, ...change };
+      expect(readEnvelope(bad), name).toBeUndefined();
+    }
+  });
+
   it.each(['statement.json', 'statementNodes.json', 'statementCut.json'])('%s is an envelope of this version that is read', (name) => {
     const answer = golden(name);
 

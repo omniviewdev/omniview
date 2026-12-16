@@ -642,12 +642,13 @@ describe('what came of a statement', () => {
     expect(result().queryByRole('table')).toBeNull();
   });
 
-  it('says the answer is of a form this version does not know, with the form', async () => {
+  it('refuses an unknown version without repeating it', async () => {
     const made = await inQuery();
     await ran(made, { envelopeVersion: 7, envelope: { version: 7 }, diagnostic: null, skipped: [] });
 
     expect(result().getByText('Unknown answer form')).toBeDefined();
-    expect(result().getByText(/form 7/u)).toBeDefined();
+    expect(result().getByText('This version of Omniview can’t read the statement answer.')).toBeDefined();
+    expect(result().queryByText(/form 7/u)).toBeNull();
   });
 
   it('says there is no history for a time before it starts, and offers to read now, which runs the statement as of now', async () => {

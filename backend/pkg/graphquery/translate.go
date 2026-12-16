@@ -11,7 +11,7 @@ import (
 // no handle reaches a window.
 
 func (c *call) populationOf(population graphhistory.Population) (Population, error) {
-	connection, err := c.connectionOf(graphhistory.Ref{Environment: population.Environment, Type: population.Type, Scope: population.Scope, Name: ""})
+	connection, err := c.connectionOf(population)
 	if err != nil {
 		return Population{Connection: "", Type: "", Scope: ""}, err
 	}

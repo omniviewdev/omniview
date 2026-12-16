@@ -131,8 +131,10 @@ connection that the call names, so a window selects an environment by the connec
 - **A refusal says where.** `Diagnostic` carries `Code` (at most 32 characters, `A` to `Z` and `_`, opaque to the host), the place of the fault from its beginning (`Line`, `Column`) to just past its end (`EndLine`,
   `EndColumn`), counted in code points from one, and a message. The hub keeps a diagnostic only when its message is text for a person, its code is a token and its place lies in the statement that was sent, with the end
   not before the beginning (`Diagnostic.PlaceIn`).
-- **The guard.** The hub checks column names and row strings against the handles of environments in reach only. A match fails the call (`INTERNAL`) and the host is told that the history broke a rule.
-  Checking hidden environments would let a caller test for their existence with an alias or a literal.
+- **Whole populations.** A statement may project a resource as a scalar or count it without naming it in the result. The hub refuses to plan or run a statement if the grant reads
+  only some members of any population in its reach. This decision depends on the grant, not on which members exist.
+- **The guard.** The hub rejects text in a reserved environment handle form (`INTERNAL`), including aliases, cells, labels, attributes and relationship text.
+  Checking issued handles, even only visible ones, would let a caller detect a hidden environment that changed the numbering.
 
 **Why.** The rule that stood here let a statement read `env` as an opaque value, and held the cells of a row to that by masking: the handle of the reach became the connection, every other became the empty text. A string
 that an expression builds from a handle, joined to another text or cut, is none the hub can know, so the masking could not be complete, and a window that wrote a handle into its statement as a literal could tell the empty
@@ -141,7 +143,7 @@ a history alone. The place of every refusal, the code and the end, is what an ed
 
 Tested by the sentences `statement: the language names no environment`, `statement: no column, cell, line of a plan or notice`, `statement: a node that a pattern names is one resource` and `statement: a refusal says
 what is wrong and where`, each with the mutations that break it (`mutStatementReadsEnvironment`, `mutStatementRowNamesEnvironment`, `mutStatementAmbiguityIgnored`, `mutRefusalNoPlace` and the others of the table of the
-kit); in the hub by `TestStatementCellsAreGuardedOnlyAgainstHandlesInReach`, `TestStatementAliasDoesNotRevealHiddenHandles` and `TestARefusalIsAnsweredWithItsCodeAndItsPlaceWhenTheyAreWhatTheSeamSays`.
+kit); in the hub by `TestStatementCellsRejectReservedHandles`, `TestStatementReservedTextIsIndependentOfEnvironmentNumbering`, `TestStatementRequiresWholePopulationsBeforePlanning` and `TestARefusalIsAnsweredWithItsCodeAndItsPlaceWhenTheyAreWhatTheSeamSays`.
 
 ## The host environment and its writers
 

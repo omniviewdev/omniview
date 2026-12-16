@@ -13,7 +13,7 @@ import (
 )
 
 func ingestAdmitAll() *invocation.Boundary {
-	return invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+	return invocation.NewBoundary(historyTestAuthority{AuthorizeFunc: func(invocation.Principal, string, invocation.Target) error { return nil }, unfiltered: true})
 }
 
 func ingestErrorCode(err error) string {

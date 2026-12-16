@@ -417,8 +417,7 @@ func requireNoHandle(t *testing.T, shown map[string]string, handles []string) {
 	}
 }
 
-// A string that matches a handle outside the call's reach is just text. Refusing it would disclose that environment.
-func TestAStatementRefusesOnlyTheHandlesOfEnvironmentsInReach(t *testing.T) {
+func TestAStatementRefusesReservedHandlesInsideAndOutsideReach(t *testing.T) {
 	for name, handleOf := range map[string]func(*fixture) graphhistory.Environment{
 		"the environment of the call":        func(f *fixture) graphhistory.Environment { return f.env },
 		"another environment of the history": func(f *fixture) graphhistory.Environment { return f.other },
@@ -431,17 +430,12 @@ func TestAStatementRefusesOnlyTheHandlesOfEnvironmentsInReach(t *testing.T) {
 				require.NotEmpty(t, rows, "the statement returns a row to put the handle in")
 				row, _ := rows[0].([]any)
 				require.GreaterOrEqual(t, len(row), 1)
-				row[0] = string(handle)
+				row[0] = map[string]string{"string": string(handle)}
 			})}
 
 			result, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
 
-			if handle == f.other {
-				require.NoError(t, err)
-				assert.Contains(t, string(result.Envelope), string(handle))
-				return
-			}
-			require.Error(t, err, "a handle in reach is never answered")
+			require.Error(t, err, "a reserved handle is never answered")
 			assert.Equal(t, "INTERNAL", codeOf(err))
 			assert.Contains(t, err.Error(), "Graph history returned an answer that cannot be shown.")
 			assert.Nil(t, result.Envelope)
@@ -505,7 +499,7 @@ func TestAHandleThatDoesNotLocateFailsTheCall(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := c.locate(ref)
 			assert.Equal(t, "RESET_REQUIRED", codeOf(err))
-			_, err = c.connectionFor(ref)
+			_, err = c.connectionOf(graphhistory.Population{Environment: ref.Environment, Type: ref.Type, Scope: ref.Scope})
 			assert.Equal(t, "RESET_REQUIRED", codeOf(err))
 			_, err = c.populationOf(graphhistory.Population{Environment: ref.Environment, Type: ref.Type, Scope: ""})
 			assert.Equal(t, "RESET_REQUIRED", codeOf(err))

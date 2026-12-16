@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
@@ -178,7 +180,7 @@ func (c Cell) Position() (int, bool) {
 		return 0, false
 	}
 	var position int
-	if err := json.Unmarshal(c.Value, &position); err != nil || position < 0 {
+	if err := json.Unmarshal(c.Value, &position); err != nil || position < 0 || bytes.Equal(bytes.TrimSpace(c.Value), []byte("null")) {
 		return 0, false
 	}
 	return position, true
@@ -193,7 +195,15 @@ func ReadEnvelope(raw []byte) (Envelope, error) {
 		return Envelope{}, envelopeRule("the document is not an envelope")
 	}
 	if envelope.Version != StatementEnvelopeVersion {
-		return Envelope{}, envelopeRule("the envelope is not of the version the hub writes")
+		return Envelope{}, envelopeRule("This version of Omniview can’t read the statement answer.")
+	}
+	// encoding/json maps null and absence to the same zero values as a valid position, flag or
+	// empty instant. Check the wire shape and cells before exposing any part of the decoded answer.
+	var scan translation
+	scan.src, scan.depthLimit, scan.lastNode, scan.lastEdge = raw, maxEnvelopeDepth, -1, -1
+	scan.space()
+	if scan.document() != nil || scan.lastNode >= len(envelope.Graph.Nodes) || scan.lastEdge >= len(envelope.Graph.Edges) {
+		return Envelope{}, envelopeRule("a required member, cell or graph position is invalid")
 	}
 	if err := envelope.validate(); err != nil {
 		return Envelope{}, err
@@ -205,11 +215,6 @@ func (e *Envelope) validate() error {
 	for _, row := range e.Rows {
 		if len(row) != len(e.Columns) {
 			return envelopeRule("a row has another number of cells than the envelope has columns")
-		}
-		for _, cell := range row {
-			if !cell.valid(len(e.Graph.Nodes), len(e.Graph.Edges)) {
-				return envelopeRule("a cell is not a value of its type, or names a position that the graph does not have")
-			}
 		}
 	}
 	for i := range e.Graph.Nodes {
@@ -225,25 +230,28 @@ func (e *Envelope) validate() error {
 	return e.Meta.validate()
 }
 
-// validInstants reports whether each of the instants is in the form the hub writes, or empty.
-func validInstants(instants ...Instant) bool {
-	for _, instant := range instants {
-		if _, err := graphhistory.Instant(instant).Micros(); err != nil {
-			return false
-		}
-	}
-	return true
+func validBound(at, gap Instant) bool {
+	instant, atErr := graphhistory.Instant(at).Micros()
+	after, gapErr := graphhistory.Instant(gap).Micros()
+	return atErr == nil && gapErr == nil && gapQualifies(instant, after)
 }
 
 func (n *EnvelopeNode) validate() error {
-	if n.Resource.Reference == nil || n.Resource.AddressKey == "" || !validInstants(n.From, n.To, n.FromGap, n.ToGap) {
+	if n.Resource.Reference == nil || n.Resource.AddressKey == "" || n.Resource.PluginID == "" || n.Resource.Route.Connection == "" || !validBound(n.From, n.FromGap) || !validBound(n.To, n.ToGap) {
 		return envelopeRule("a node is a resource that has a reference and a key, and its instants are the hub's")
+	}
+	address := n.Resource.Reference.Address
+	if address.Provider == "" || address.Authority == "" || address.Type == "" || address.ID == "" || address.Scope == nil {
+		return envelopeRule("a resource names its full address")
+	}
+	if !bytes.Equal(n.Attributes, []byte("null")) && (len(n.Attributes) == 0 || n.Attributes[0] != '{') {
+		return envelopeRule("attributes are an object or null")
 	}
 	return nil
 }
 
 func (e *EnvelopeEdge) validate(nodes int) error {
-	if e.Source < 0 || e.Source >= nodes || e.Target < 0 || e.Target >= nodes || e.Type == "" || !validInstants(e.From, e.To, e.FromGap, e.ToGap) {
+	if e.Source < 0 || e.Source >= nodes || e.Target < 0 || e.Target >= nodes || e.Type == "" || !validBound(e.From, e.FromGap) || !validBound(e.To, e.ToGap) {
 		return envelopeRule("a relationship has a type, ends that are nodes of the graph and instants that are the hub's")
 	}
 	if _, valid := edgeSense(graphhistory.Sense(e.Sense)); !valid {
@@ -256,8 +264,13 @@ func (e *EnvelopeEdge) validate(nodes int) error {
 }
 
 func (m *EnvelopeMeta) validate() error {
-	if !validInstants(m.AsOf) || m.UnobservedTotal < len(m.Unobserved) || m.MaxRows < 0 {
+	if _, err := graphhistory.Instant(m.AsOf).Micros(); err != nil || m.UnobservedTotal < len(m.Unobserved) || m.MaxRows < 0 {
 		return envelopeRule("the meta says an instant that is the hub's, and lists no more populations than it counts")
+	}
+	for _, cut := range m.Cuts {
+		if cut.Effect != CutBound && cut.Effect != CutIncomplete {
+			return envelopeRule("a cut names a known effect")
+		}
 	}
 	for _, population := range m.Unobserved {
 		if population.Connection == "" || population.Type == "" {
@@ -267,68 +280,79 @@ func (m *EnvelopeMeta) validate() error {
 	return nil
 }
 
-// valid reports whether a cell holds a value of its type, and names positions that the graph has.
-func (c Cell) valid(nodes, edges int) bool {
-	switch c.Tag {
-	case "":
-		return len(c.Value) == 0
-	case CellString, CellTime:
-		var text string
-		return json.Unmarshal(c.Value, &text) == nil
-	case CellInt, CellFloat:
-		var number json.Number
-		return json.Unmarshal(c.Value, &number) == nil
-	case CellBool:
-		var flag bool
-		return json.Unmarshal(c.Value, &flag) == nil
-	case CellWithheld:
-		return string(c.Value) == "true"
-	case CellList:
-		var items []Cell
-		return json.Unmarshal(c.Value, &items) == nil && cellsValid(items, nodes, edges)
-	case CellMap:
-		var entries map[string]Cell
-		if json.Unmarshal(c.Value, &entries) != nil {
-			return false
-		}
-		for _, cell := range entries {
-			if !cell.valid(nodes, edges) {
-				return false
+// required checks the fields whose zero values cannot distinguish missing members from present
+// ones. Unknown optional fields are ignored, but not a second spelling of a required member.
+func (t *translation) required(names ...string) error {
+	found := 0
+	err := t.object(0, func(key []byte) error {
+		name := string(key)
+		if !slices.Contains(names, name) {
+			for _, known := range names {
+				if strings.EqualFold(known, name) {
+					return envelopeBroken()
+				}
 			}
+			return t.skip()
 		}
-		return true
-	case CellNode:
-		position, ok := c.Position()
-		return ok && position < nodes
-	case CellEdge:
-		position, ok := c.Position()
-		return ok && position < edges
-	case CellPath:
-		var path struct {
-			Nodes []int `json:"nodes"`
-			Edges []int `json:"edges"`
+		found++
+		if name != "attributes" && t.at() == 'n' {
+			return envelopeBroken()
 		}
-		return json.Unmarshal(c.Value, &path) == nil && positionsWithin(path.Nodes, nodes) && positionsWithin(path.Edges, edges)
-	case CellJSON:
-		return true
+		return t.wireMember(name)
+	})
+	if err != nil || found != len(names) {
+		return envelopeBroken()
 	}
-	return true
+	return nil
 }
 
-func cellsValid(cells []Cell, nodes, edges int) bool {
-	for _, cell := range cells {
-		if !cell.valid(nodes, edges) {
-			return false
-		}
-	}
-	return true
+func (t *translation) document() error {
+	return t.required("version", "columns", memberRows, "graph", "meta")
 }
 
-func positionsWithin(positions []int, held int) bool {
-	for _, position := range positions {
-		if position < 0 || position >= held {
-			return false
+func (t *translation) wireMember(name string) error {
+	switch name {
+	case "columns":
+		return t.list(func() error { return t.required("name", "type") })
+	case memberRows:
+		return t.list(func() error { return t.list(t.nestedCell) })
+	case "graph":
+		return t.required(memberNodes, memberEdges)
+	case memberNodes:
+		return t.list(func() error {
+			return t.required("resource", "from", "to", "fromGap", "toGap", "labels", "withheldLabels", "attributes", "unresolved")
+		})
+	case memberEdges:
+		return t.list(func() error {
+			return t.required("source", "target", "type", "label", "sense", "origin", "from", "to", "fromGap", "toGap")
+		})
+	case "resource":
+		return t.required("pluginID", "route", "reference", "addressKey")
+	case "route":
+		return t.required("connection")
+	case "reference":
+		return t.required("address")
+	case "address":
+		return t.required("provider", "authority", "type", "scope", "id")
+	case "scope":
+		if t.at() == '[' {
+			return t.list(func() error { return t.required("dimension", "value") })
 		}
+	case "labels":
+		return t.object(0, func([]byte) error { return t.wireString() })
+	case "withheldLabels", "truncated", "causes":
+		return t.list(t.wireString)
+	case "meta":
+		return t.required("asOf", "live", "complete", "truncated", "cuts", "limitReached", "partial", "unobserved", "unobservedTotal", "maxRows", "boundedInstants")
+	case "cuts":
+		return t.list(func() error { return t.required("op", "causes", "effect") })
+	case "unobserved":
+		return t.list(func() error { return t.required("connection", "type", "scope") })
 	}
-	return true
+	return t.skip()
+}
+
+func (t *translation) wireString() error {
+	_, err := t.str()
+	return err
 }

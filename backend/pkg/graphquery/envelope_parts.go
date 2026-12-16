@@ -10,46 +10,11 @@ import (
 
 // The graph and the meta of an envelope, read and written in the hub's terms (see [call.envelopeOf]).
 
-// The members of a node that the pass reads, as a bit each.
-const (
-	nodeRefBit uint8 = 1 << iota
-	nodeLabelsBit
-	nodeWithheldBit
-	nodeFromBit
-	nodeToBit
-	nodeFromGapBit
-	nodeToGapBit
-	nodeAttrsBit
-)
-
 // nodeFacts is what the pass has read of a node of the graph that the history listed.
 type nodeFacts struct {
 	ref refSlots
 	// from, to, fromGap and toGap are instants as microseconds since the epoch, zero for one that the node does not give.
 	from, to, fromGap, toGap int64
-}
-
-// nodeBit says which member of a node a name is, and is zero for a member that the pass does not read.
-func nodeBit(name []byte) uint8 {
-	switch string(name) {
-	case "ref":
-		return nodeRefBit
-	case "labels":
-		return nodeLabelsBit
-	case "withheld_labels":
-		return nodeWithheldBit
-	case "valid_from":
-		return nodeFromBit
-	case "valid_to":
-		return nodeToBit
-	case "valid_from_gap":
-		return nodeFromGapBit
-	case "valid_to_gap":
-		return nodeToGapBit
-	case "attrs":
-		return nodeAttrsBit
-	}
-	return 0
 }
 
 // nodeList reads the nodes of the graph, or null, which is none.
@@ -64,8 +29,8 @@ func (t *translation) nodeList() error {
 func (t *translation) node() error {
 	var facts nodeFacts
 	t.labels, t.withheld, t.attrs = t.labels[:0], t.withheld[:0], t.attrs[:0]
-	var seen uint8
-	err := t.members(graphhistory.EnvelopeNode, true, func(name []byte) error { return t.nodeMember(&facts, &seen, name) })
+	clear(t.labelKeys)
+	err := t.members(graphhistory.EnvelopeNode, true, func(name []byte) error { return t.nodeMember(&facts, name) })
 	if err != nil {
 		return err
 	}
@@ -73,35 +38,49 @@ func (t *translation) node() error {
 }
 
 // nodeMember reads a member of a node that the pass reads, and skips one that it does not.
-func (t *translation) nodeMember(facts *nodeFacts, seen *uint8, name []byte) error {
-	bit := nodeBit(name)
-	if bit == 0 {
+func (t *translation) nodeMember(facts *nodeFacts, name []byte) error {
+	var err error
+	switch string(name) {
+	case "ref":
+		return t.refObject(&facts.ref)
+	case "labels":
+		return t.labelMap()
+	case "withheld_labels":
+		return t.withheldList()
+	case "attrs":
+		return t.attributes()
+	case "valid_from":
+		facts.from, err = t.instant()
+	case "valid_to":
+		facts.to, err = t.instant()
+	case "valid_from_gap":
+		facts.fromGap, err = t.instant()
+	case "valid_to_gap":
+		facts.toGap, err = t.instant()
+	default:
 		return t.skip()
 	}
-	if *seen&bit != 0 {
+	return err
+}
+
+// Recorded and withheld labels share one limit and one key space, in either member order.
+func (t *translation) labelKey(key []byte) error {
+	if len(t.labelKeys) >= graphhistory.MaxLabels || len(key) == 0 || !graphhistory.ValidText(string(key)) || reservedHandle(string(key)) {
 		return envelopeBroken()
 	}
-	*seen |= bit
-	var err error
-	switch bit {
-	case nodeRefBit:
-		return t.refObject(&facts.ref)
-	case nodeLabelsBit:
-		return t.labelMap()
-	case nodeWithheldBit:
-		return t.withheldList()
-	case nodeAttrsBit:
-		return t.attributes()
-	case nodeFromBit:
-		facts.from, err = t.instant()
-	case nodeToBit:
-		facts.to, err = t.instant()
-	case nodeFromGapBit:
-		facts.fromGap, err = t.instant()
-	default:
-		facts.toGap, err = t.instant()
+	if _, duplicate := t.labelKeys[string(key)]; duplicate {
+		return envelopeBroken()
 	}
-	return err
+	t.labelKeys[string(key)] = struct{}{}
+	return nil
+}
+
+func (t *translation) labelValue(q quoted, limit int) ([]byte, error) {
+	text, err := t.boundedText(q, limit)
+	if err != nil || !graphhistory.ValidLabelValue(string(text)) || reservedHandle(string(text)) {
+		return nil, envelopeBroken()
+	}
+	return text, nil
 }
 
 // labelMap reads the labels of a node, or null, which is none, and writes them in order of their names, as a map of them is written. A label that is named twice, or whose value is not
@@ -112,14 +91,16 @@ func (t *translation) labelMap() error {
 	}
 	t.pairs = t.pairs[:0]
 	err := t.members(graphhistory.EnvelopeRoot, false, func(key []byte) error {
-		value, err := t.str()
+		if err := t.labelKey(key); err != nil {
+			return err
+		}
+		q, err := t.str()
 		if err != nil {
 			return err
 		}
-		for _, earlier := range t.pairs {
-			if bytes.Equal(earlier.key, key) {
-				return envelopeBroken()
-			}
+		value, err := t.labelValue(q, graphhistory.MaxNameBytes)
+		if err != nil {
+			return err
 		}
 		t.pairs = append(t.pairs, labelPair{key: key, value: value})
 		return nil
@@ -134,9 +115,7 @@ func (t *translation) labelMap() error {
 			t.labels = append(t.labels, ',')
 		}
 		t.labels = append(appendQuoted(t.labels, pair.key), ':')
-		if t.labels, err = t.appendText(t.labels, pair.value); err != nil {
-			return err
-		}
+		t.labels = appendQuoted(t.labels, pair.value)
 	}
 	t.labels = append(t.labels, '}')
 	return nil
@@ -149,15 +128,22 @@ func (t *translation) withheldList() error {
 	}
 	t.withheld = append(t.withheld, '[')
 	err := t.list(func() error {
-		key, err := t.str()
+		q, err := t.str()
 		if err != nil {
+			return err
+		}
+		key, err := t.boundedText(q, graphhistory.MaxNameBytes)
+		if err != nil {
+			return err
+		}
+		if err = t.labelKey(key); err != nil {
 			return err
 		}
 		if len(t.withheld) > 1 {
 			t.withheld = append(t.withheld, ',')
 		}
-		t.withheld, err = t.appendText(t.withheld, key)
-		return err
+		t.withheld = appendQuoted(t.withheld, key)
+		return nil
 	})
 	t.withheld = append(t.withheld, ']')
 	return err
@@ -171,15 +157,38 @@ func (t *translation) attributes() error {
 	if t.at() != '{' {
 		return envelopeBroken()
 	}
-	saved := t.out
+	// Limit the input visible to the parser before it decodes a string or grows the output.
+	src, limit, saved := t.src, t.depthLimit, t.out
+	t.src = src[:min(len(src), t.pos+graphhistory.MaxAttributesBytes)]
+	t.depthLimit = t.depth + graphhistory.MaxAttributesDepth
 	t.out = t.attrs
-	err := t.copyValue(false)
-	t.attrs, t.out = t.out, saved
+	err := t.copyValue()
+	t.attrs, t.out, t.src, t.depthLimit = t.out, saved, src, limit
+	if len(t.attrs) > graphhistory.MaxAttributesBytes {
+		return envelopeBroken()
+	}
 	return err
 }
 
 // gapQualifies reports whether the gap of an instant is a gap that the seam says: none, or the start of a gap that falls no later than an instant that is given.
 func gapQualifies(at, gap int64) bool { return gap == 0 || at != 0 && gap <= at }
+
+// A scope key is decoded by the reach. Check the actual strings the window receives, too.
+func (t *translation) resource(ref graphhistory.Ref) (Resource, error) {
+	if !t.call.within(ref) {
+		return Resource{}, envelopeBroken()
+	}
+	resource, err := t.call.resourceOf(t.ctx, ref, "")
+	if err != nil {
+		return Resource{}, err
+	}
+	for _, entry := range resource.Reference.Address.Scope {
+		if reservedHandle(entry.Dimension) || reservedHandle(entry.Value) {
+			return Resource{}, envelopeBroken()
+		}
+	}
+	return resource, nil
+}
 
 // addNode names a node that the history listed, admits it, and writes it. The graph holds a node once: a reference that it lists twice is the history's fault.
 func (t *translation) addNode(facts *nodeFacts) error {
@@ -194,12 +203,13 @@ func (t *translation) addNode(facts *nodeFacts) error {
 	if _, listed := t.index[string(t.key)]; listed || !gapQualifies(facts.from, facts.fromGap) || !gapQualifies(facts.to, facts.toGap) {
 		return envelopeBroken()
 	}
-	resource, err := t.call.resourceOf(t.ctx, ref, "")
+	resource, err := t.resource(ref)
 	if err != nil {
 		return err
 	}
 	t.index[string(t.key)] = t.nodeCount
 	t.nodeCount++
+	t.listedNodes++
 	t.appendNode(&resource, facts)
 	return nil
 }
@@ -236,21 +246,6 @@ func appendOr(dst, written []byte, none string) []byte {
 	return append(dst, written...)
 }
 
-// The members of an edge that the pass reads, as a bit each.
-const (
-	edgeTypeBit uint16 = 1 << iota
-	edgeLabelBit
-	edgeSenseBit
-	edgeInverseBit
-	edgeViaBit
-	edgeSrcBit
-	edgeDstBit
-	edgeFromBit
-	edgeToBit
-	edgeFromGapBit
-	edgeToGapBit
-)
-
 // edgeFacts is what the pass has read of an edge of the graph.
 type edgeFacts struct {
 	src, dst           refSlots
@@ -260,92 +255,57 @@ type edgeFacts struct {
 	fromGap, toGap     int64
 }
 
-// edgeBit says which member of an edge a name is, and is zero for a member that the pass does not read.
-func edgeBit(name []byte) uint16 {
-	switch string(name) {
-	case "type":
-		return edgeTypeBit
-	case "label":
-		return edgeLabelBit
-	case "sense":
-		return edgeSenseBit
-	case "inverse":
-		return edgeInverseBit
-	case "via":
-		return edgeViaBit
-	case "src_ref":
-		return edgeSrcBit
-	case "dst_ref":
-		return edgeDstBit
-	case "valid_from":
-		return edgeFromBit
-	case "valid_to":
-		return edgeToBit
-	case "valid_from_gap":
-		return edgeFromGapBit
-	case "valid_to_gap":
-		return edgeToGapBit
-	}
-	return 0
-}
-
-// edgeList reads the edges of the graph, or null, which is none.
-func (t *translation) edgeList() error {
+// Only an edge list that precedes the node list must wait to resolve its ends. Hold the offsets
+// of its fields in the source rather than tokenizing the list a second time.
+func (t *translation) edgeList(nodesRead bool, pending *[]edgeFacts) error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
-	return t.list(t.edge)
-}
-
-// edge reads an edge of the graph, points it at its nodes, and writes it.
-func (t *translation) edge() error {
-	var facts edgeFacts
-	var seen uint16
-	err := t.members(graphhistory.EnvelopeEdge, true, func(name []byte) error { return t.edgeMember(&facts, &seen, name) })
-	if err != nil {
-		return err
-	}
-	return t.addEdge(&facts)
-}
-
-// edgeMember reads a member of an edge that the pass reads, and skips one that it does not. A statement asks for no links that keys make (see [StatementRequest]), so an edge that says what joined
-// its ends is the history's fault.
-func (t *translation) edgeMember(facts *edgeFacts, seen *uint16, name []byte) error {
-	bit := edgeBit(name)
-	if bit == 0 {
-		return t.skip()
-	}
-	if *seen&bit != 0 {
-		return envelopeBroken()
-	}
-	*seen |= bit
-	var err error
-	switch bit {
-	case edgeTypeBit:
-		facts.kind, err = t.optionalString()
-	case edgeLabelBit:
-		facts.label, err = t.optionalString()
-	case edgeSenseBit:
-		facts.sense, err = t.optionalString()
-	case edgeInverseBit:
-		facts.inverse, err = t.boolean()
-	case edgeViaBit:
-		if t.at() != 'n' {
+	return t.list(func() error {
+		var facts edgeFacts
+		err := t.members(graphhistory.EnvelopeEdge, true, func(name []byte) error { return t.edgeMember(&facts, name) })
+		if err != nil {
+			return err
+		}
+		if nodesRead {
+			return t.addEdge(&facts)
+		}
+		if facts.kind.end == 0 || facts.src[refName].end == 0 || facts.dst[refName].end == 0 {
 			return envelopeBroken()
 		}
+		*pending = append(*pending, facts)
+		return nil
+	})
+}
+
+// A statement asks for no links that keys make, so an edge that says what joined its ends is the history's fault.
+func (t *translation) edgeMember(facts *edgeFacts, name []byte) error {
+	var err error
+	switch string(name) {
+	case "type":
+		facts.kind, err = t.optionalString()
+	case "label":
+		facts.label, err = t.optionalString()
+	case "sense":
+		facts.sense, err = t.optionalString()
+	case "inverse":
+		facts.inverse, err = t.boolean()
+	case "via":
 		return t.literal("null")
-	case edgeSrcBit:
+	case "src_ref":
 		return t.refObject(&facts.src)
-	case edgeDstBit:
+	case "dst_ref":
 		return t.refObject(&facts.dst)
-	case edgeFromBit:
+	case "valid_from":
 		facts.from, err = t.instant()
-	case edgeToBit:
+	case "valid_to":
 		facts.to, err = t.instant()
-	case edgeFromGapBit:
+	case "valid_from_gap":
 		facts.fromGap, err = t.instant()
-	default:
+	case "valid_to_gap":
 		facts.toGap, err = t.instant()
+	default:
+		return t.skip()
 	}
 	return err
 }
@@ -358,7 +318,7 @@ func (t *translation) senseOf(facts *edgeFacts) (Sense, error) {
 		}
 		return SenseForward, nil
 	}
-	text, err := t.decoded(facts.sense)
+	text, err := t.boundedText(facts.sense, maxToken)
 	if err != nil {
 		return "", err
 	}
@@ -383,7 +343,7 @@ func (t *translation) endAt(fields *refSlots) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	resource, err := t.call.resourceOf(t.ctx, ref, "")
+	resource, err := t.resource(ref)
 	if err != nil {
 		return 0, err
 	}
@@ -399,6 +359,14 @@ func (t *translation) addEdge(facts *edgeFacts) error {
 	if facts.kind.end-facts.kind.start <= len(`""`) || !gapQualifies(facts.from, facts.fromGap) || !gapQualifies(facts.to, facts.toGap) {
 		return envelopeBroken()
 	}
+	kind, err := t.boundedText(facts.kind, graphhistory.MaxNameBytes)
+	if err != nil || !graphhistory.ValidText(string(kind)) || reservedHandle(string(kind)) {
+		return envelopeBroken()
+	}
+	label, err := t.labelValue(facts.label, graphhistory.MaxEdgeLabelBytes)
+	if err != nil {
+		return err
+	}
 	sense, err := t.senseOf(facts)
 	if err != nil {
 		return err
@@ -412,19 +380,14 @@ func (t *translation) addEdge(facts *edgeFacts) error {
 		return err
 	}
 	source, end := edgeEnds(sense, held, target)
+	t.edgeCount++
 	if len(t.edges) > 0 {
 		t.edges = append(t.edges, ',')
 	}
 	t.edges = strconv.AppendInt(append(t.edges, `{"source":`...), int64(source), decimal)
 	t.edges = strconv.AppendInt(append(t.edges, `,"target":`...), int64(end), decimal)
-	t.edges = append(t.edges, `,"type":`...)
-	if t.edges, err = t.appendText(t.edges, facts.kind); err != nil {
-		return err
-	}
-	t.edges = append(t.edges, `,"label":`...)
-	if t.edges, err = t.appendText(t.edges, facts.label); err != nil {
-		return err
-	}
+	t.edges = appendQuoted(append(t.edges, `,"type":`...), kind)
+	t.edges = appendQuoted(append(t.edges, `,"label":`...), label)
 	t.edges = appendQuoted(append(t.edges, `,"sense":`...), string(sense))
 	t.edges = append(t.edges, `,"origin":`...)
 	t.edges = appendQuoted(t.edges, string(OriginStored))
@@ -442,66 +405,29 @@ func (t *translation) graph() error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
-	var seen uint8
-	pending := -1
+	var pending []edgeFacts
+	nodesRead := false
 	err := t.members(graphhistory.EnvelopeGraph, true, func(name []byte) error {
 		switch string(name) {
-		case "nodes":
-			if seen&1 != 0 {
-				return envelopeBroken()
-			}
-			seen |= 1
-			if err := t.nodeList(); err != nil {
-				return err
-			}
-			if pending < 0 {
-				return nil
-			}
-			at := pending
-			pending = -1
-			return t.edgesAt(at)
-		case "edges":
-			if seen&2 != 0 {
-				return envelopeBroken()
-			}
-			seen |= 2
-			if seen&1 == 0 {
-				pending = t.pos
-				return t.skip()
-			}
-			return t.edgeList()
+		case memberNodes:
+			nodesRead = true
+			return t.nodeList()
+		case memberEdges:
+			return t.edgeList(nodesRead, &pending)
+		default:
+			return t.skip()
 		}
-		return t.skip()
 	})
-	if err != nil || pending < 0 {
+	if err != nil {
 		return err
 	}
-	return t.edgesAt(pending)
+	for i := range pending {
+		if err = t.addEdge(&pending[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
-
-// edgesAt reads the edges that lie at a position, and goes back to where it was.
-func (t *translation) edgesAt(at int) error {
-	back := t.pos
-	t.pos = at
-	err := t.edgeList()
-	t.pos = back
-	return err
-}
-
-// The members of a meta that the pass reads, as a bit each.
-const (
-	metaAsOf uint16 = 1 << iota
-	metaLive
-	metaComplete
-	metaTruncated
-	metaCuts
-	metaLimit
-	metaPartial
-	metaUnobserved
-	metaTotal
-	metaBudgets
-	metaBounded
-)
 
 // metaFacts is what the pass has read of the meta.
 type metaFacts struct {
@@ -513,35 +439,6 @@ type metaFacts struct {
 	maxRows                    int
 }
 
-// metaBit says which member of a meta a name is, and is zero for a member that the pass does not read: the notices are the history's words and are never told.
-func metaBit(name []byte) uint16 {
-	switch string(name) {
-	case "as_of":
-		return metaAsOf
-	case "live":
-		return metaLive
-	case "complete":
-		return metaComplete
-	case "truncated":
-		return metaTruncated
-	case "cuts":
-		return metaCuts
-	case "limit_reached":
-		return metaLimit
-	case "partial":
-		return metaPartial
-	case "unobserved":
-		return metaUnobserved
-	case "unobserved_total":
-		return metaTotal
-	case "budgets":
-		return metaBudgets
-	case "bounded_instants":
-		return metaBounded
-	}
-	return 0
-}
-
 // metaObject reads the meta, or null, which says nothing, and writes it.
 func (t *translation) metaObject() error {
 	facts := metaFacts{asOf: 0, live: false, complete: false, partial: false, limitReached: false, bounded: false, truncated: 0, observed: 0, total: 0, hasTotal: false, maxRows: 0}
@@ -551,51 +448,52 @@ func (t *translation) metaObject() error {
 			return err
 		}
 	} else {
-		var seen uint16
-		err := t.members(graphhistory.EnvelopeMeta, true, func(name []byte) error { return t.metaMember(&facts, &seen, name) })
+		err := t.members(graphhistory.EnvelopeMeta, true, func(name []byte) error { return t.metaMember(&facts, name) })
 		if err != nil {
 			return err
 		}
+	}
+	if facts.hasTotal && facts.total < facts.observed {
+		return envelopeBroken()
 	}
 	t.writeMeta(&facts)
 	return nil
 }
 
 // metaMember reads a member of the meta that the pass reads, and skips one that it does not.
-func (t *translation) metaMember(facts *metaFacts, seen *uint16, name []byte) error {
-	bit := metaBit(name)
-	if bit == 0 {
-		return t.skip()
-	}
-	if *seen&bit != 0 {
-		return envelopeBroken()
-	}
-	*seen |= bit
+func (t *translation) metaMember(facts *metaFacts, name []byte) error {
 	var err error
-	switch bit {
-	case metaAsOf:
+	switch string(name) {
+	case "as_of":
 		facts.asOf, err = t.instant()
-	case metaLive:
+	case "live":
 		facts.live, err = t.boolean()
-	case metaComplete:
+	case "complete":
 		facts.complete, err = t.boolean()
-	case metaTruncated:
+	case "truncated":
 		facts.truncated, err = t.causeList(&t.truncated)
-	case metaCuts:
+	case "cuts":
 		err = t.cutList()
-	case metaLimit:
+	case "limit_reached":
 		facts.limitReached, err = t.boolean()
-	case metaPartial:
+	case "partial":
 		facts.partial, err = t.boolean()
-	case metaUnobserved:
+	case "unobserved":
 		facts.observed, err = t.unobservedList()
-	case metaTotal:
+	case "unobserved_total":
 		facts.total, err = t.count()
 		facts.hasTotal = true
-	case metaBudgets:
+	case "budgets":
 		facts.maxRows, err = t.budgets()
-	default:
+	case "notices":
+		if t.at() == 'n' {
+			return t.literal("null")
+		}
+		return t.list(envelopeBroken)
+	case "bounded_instants":
 		facts.bounded, err = t.boolean()
+	default:
+		return t.skip()
 	}
 	return err
 }
@@ -635,13 +533,13 @@ func causeOf(name []byte) (Cause, bool) {
 	switch string(name) {
 	case "depth":
 		return CauseDepth, true
-	case "nodes":
+	case string(CauseNodes):
 		return CauseNodes, true
-	case "edges":
+	case string(CauseEdges):
 		return CauseEdges, true
 	case "fan_out":
 		return CauseFanOut, true
-	case "rows":
+	case string(CauseRows):
 		return CauseRows, true
 	case "scan":
 		return CauseScan, true
@@ -752,7 +650,7 @@ func (t *translation) token() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	name, err := t.decoded(q)
+	name, err := t.boundedText(q, maxToken)
 	if err != nil {
 		return nil, err
 	}
@@ -776,22 +674,26 @@ func (t *translation) unobservedList() (int, error) {
 		if err := t.refObject(&fields); err != nil {
 			return err
 		}
-		environment, err := t.field(fields[refEnv])
+		environment, err := t.refText(&fields, refEnv)
 		if err != nil {
 			return err
 		}
-		kind, err := t.field(fields[refKind])
+		kind, err := t.refText(&fields, refKind)
 		if err != nil {
 			return err
 		}
-		scope, err := t.field(fields[refScope])
+		scope, err := t.refText(&fields, refScope)
 		if err != nil {
 			return err
 		}
 		if len(environment) == 0 || len(kind) == 0 {
 			return envelopeBroken()
 		}
-		population, err := t.call.populationOf(graphhistory.Population{Environment: graphhistory.Environment(environment), Type: string(kind), Scope: string(scope)})
+		pop := graphhistory.Population{Environment: graphhistory.Environment(environment), Type: string(kind), Scope: string(scope)}
+		if !t.call.within(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""}) {
+			return envelopeBroken()
+		}
+		population, err := t.call.populationOf(pop)
 		if err != nil {
 			return err
 		}

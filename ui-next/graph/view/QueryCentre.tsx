@@ -133,7 +133,7 @@ function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps
         </Screen>
       );
     case 'version': {
-      const words = STATEMENT.version(view.version);
+      const words = STATEMENT.version;
       return (
         <Screen description={words.description}>
           <EmptyState icon={words.icon} title={words.title} />

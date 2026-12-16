@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -23,7 +24,7 @@ func envelopeBroken() error {
 // caller through the reach and admitted again, once (see [call.resourceOf]), so that a statement's node is what an action, a link or an open takes, as a neighbourhood's is. Every relationship
 // is the hub's own: its two ends are positions among the nodes, in the order its type reads, and an end that the history did not list is a node that is only referred to (see
 // [EnvelopeNode.Unresolved]). Every population that was not observed names its connection, and no handle of an environment is passed on: the language names none, so a column or a cell of a row
-// that is one fails the call (see [handleGuard]). The instants are the hub's. Whatever the hub does not read is not passed on: not the members of a node that it does not name, not the ids, not the
+// that is one fails the call (see [reservedHandle]). The instants are the hub's. Whatever the hub does not read is not passed on: not the members of a node that it does not name, not the ids, not the
 // notices or the words of a bound, which are the history's own, and not a link that keys made, which a statement does not ask for (see [StatementRequest]).
 //
 // The names of the members are exact, as the host's check of the envelope holds them to be (see [graphhistory.EnvelopeObject.MisspellsMember]): an object that spells the name of a member that
@@ -32,9 +33,10 @@ func envelopeBroken() error {
 // resource that cannot be named does.
 func (c *call) envelopeOf(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	t := translation{
-		call: c, ctx: ctx, src: raw, pos: 0, depth: 0, guard: c.handleGuard(), rows: 0, out: nil,
+		call: c, ctx: ctx, src: raw, pos: 0, depth: 0, depthLimit: maxEnvelopeDepth, rows: 0, out: nil, emit: true,
+		allowed: nil, kinds: nil, listedNodes: 0, edgeCount: 0, lastNode: -1, lastEdge: -1,
 		columns: nil, rowList: nil, nodes: nil, edges: nil, meta: nil, metaWritten: false, nodeCount: 0, index: make(map[string]int), key: nil, types: nil,
-		labels: nil, withheld: nil, attrs: nil, pairs: nil,
+		labels: nil, withheld: nil, attrs: nil, pairs: nil, labelKeys: make(map[string]struct{}),
 		truncated: nil, cuts: nil, unobserved: nil, causes: nil,
 	}
 	t.space()
@@ -42,7 +44,7 @@ func (c *call) envelopeOf(ctx context.Context, raw json.RawMessage) (json.RawMes
 		return nil, err
 	}
 	t.space()
-	if t.pos != len(t.src) {
+	if t.pos != len(t.src) || !t.rowsFit() {
 		return nil, envelopeBroken()
 	}
 	if !t.metaWritten {
@@ -53,7 +55,7 @@ func (c *call) envelopeOf(ctx context.Context, raw json.RawMessage) (json.RawMes
 
 // The limits and sizes of a pass.
 const (
-	// maxEnvelopeDepth is how deep a document may nest for encoding/json to read it, which the history's own check of the envelope does first: a deeper one is refused.
+	// maxEnvelopeDepth is how deep a document may nest for encoding/json to read it.
 	maxEnvelopeDepth = 10_000
 	// hexDigitsOfEscape is how many hexadecimal digits follow \u in a JSON string.
 	hexDigitsOfEscape = 4
@@ -65,6 +67,13 @@ const (
 
 // envelopeRole is what an object of the envelope is to the pass: one of the objects of which the host reads members by their names.
 type envelopeRole = graphhistory.EnvelopeObject
+
+// These list names are shared by the two versions of the envelope and by path cells.
+const (
+	memberRows  = "rows"
+	memberNodes = "nodes"
+	memberEdges = "edges"
+)
 
 // caseBit is the bit by which the capital and the small form of an ASCII letter differ.
 const caseBit = 'a' - 'A'
@@ -83,15 +92,20 @@ type refSlots [refFields]quoted
 
 // translation is the state of the pass over one envelope.
 type translation struct {
-	call  *call
-	ctx   context.Context
-	src   []byte
-	pos   int
-	depth int
-	guard *handleGuard
-	rows  int
-	// out is where a value that is copied is written: the part of the answer that is being copied.
-	out []byte
+	call       *call
+	ctx        context.Context
+	src        []byte
+	pos        int
+	depth      int
+	depthLimit int
+	rows       int
+	// emit is false while skipping an unknown member or validating an already translated cell.
+	emit bool
+	out  []byte
+	// See rowsFit. Only nodes listed by the provider can be named by positions in its rows.
+	allowed, kinds         []cellKinds
+	listedNodes, edgeCount int
+	lastNode, lastEdge     int
 	// columns, rowList, nodes, edges and meta are the parts of the answer that the pass has written, which it puts in the order a window reads them when it ends. The columns, the
 	// nodes and the edges are the members of lists, each followed by a comma but the last.
 	columns, rowList, nodes, edges, meta []byte
@@ -106,6 +120,7 @@ type translation struct {
 	// labels, withheld and attrs are the parts of the node that is being read, and pairs its labels.
 	labels, withheld, attrs []byte
 	pairs                   []labelPair
+	labelKeys               map[string]struct{}
 	// truncated, cuts and unobserved are the lists of the meta that is being read, and causes the list of one cut.
 	truncated, cuts, unobserved, causes []byte
 }
@@ -113,11 +128,8 @@ type translation struct {
 // typeName is a type of an environment as the pass names them.
 type typeName struct{ environment, kind string }
 
-// labelPair is a label of a node as it was read: its name, and the string that holds its value.
-type labelPair struct {
-	key   []byte
-	value quoted
-}
+// labelPair holds the decoded key and value of a recorded label.
+type labelPair struct{ key, value []byte }
 
 func (t *translation) space() {
 	for t.pos < len(t.src) {
@@ -140,7 +152,7 @@ func (t *translation) at() byte {
 
 // enter counts a level of nesting, and refuses one that is too deep.
 func (t *translation) enter() error {
-	if t.depth++; t.depth > maxEnvelopeDepth {
+	if t.depth++; t.depth > t.depthLimit {
 		return envelopeBroken()
 	}
 	return nil
@@ -152,8 +164,6 @@ type quoted struct {
 	// escaped says it holds an escape, and high that it holds a byte that is not ASCII.
 	escaped, high bool
 }
-
-func (q quoted) plain() bool { return !q.escaped && !q.high }
 
 // str reads the JSON string at the position.
 func (t *translation) str() (quoted, error) {
@@ -178,7 +188,12 @@ func (t *translation) str() (quoted, error) {
 			}
 			i += n
 		case c >= utf8.RuneSelf:
+			_, width := utf8.DecodeRune(t.src[i:])
+			if width == 1 {
+				return broken, envelopeBroken()
+			}
 			q.high = true
+			i += width - 1
 		default:
 			return broken, envelopeBroken()
 		}
@@ -215,10 +230,9 @@ func isHexDigit(c byte) bool {
 // text is what lies between the quotes of a string, as written.
 func (t *translation) text(q quoted) []byte { return t.src[q.start+1 : q.end-1] }
 
-// decoded is the text of a string with its escapes undone, as encoding/json reads it: what is not valid UTF-8 is read as the replacement character. It is a slice of the envelope when the
-// string holds no escape and nothing that is not ASCII, which nearly every one does not, and its own text when it does.
+// decoded borrows unescaped UTF-8 directly from the envelope.
 func (t *translation) decoded(q quoted) ([]byte, error) {
-	if q.plain() {
+	if !q.escaped {
 		return t.text(q), nil
 	}
 	var text string
@@ -228,34 +242,33 @@ func (t *translation) decoded(q quoted) ([]byte, error) {
 	return []byte(text), nil
 }
 
-// field is the text of a string that may be absent: the empty one for a string that is.
-func (t *translation) field(q quoted) ([]byte, error) {
+// boundedText checks the wire length before unescaping. One decoded byte can cost at most six
+// bytes on the wire (\u00xx). An absent optional field is the empty string.
+func (t *translation) boundedText(q quoted, limit int) ([]byte, error) {
 	if q.end == 0 {
 		return nil, nil
 	}
-	return t.decoded(q)
-}
-
-// appendText writes a string of the envelope as a JSON string, in the form the hub writes one: as it came when it is in that form, and otherwise as the text it holds is written. A string that is
-// not there is the empty one.
-func (t *translation) appendText(dst []byte, q quoted) ([]byte, error) {
-	switch {
-	case q.end == 0:
-		return append(dst, '"', '"'), nil
-	case q.plain() || !q.escaped && t.clean(q):
-		return append(dst, t.src[q.start:q.end]...), nil
+	wireLimit := limit
+	if q.escaped {
+		wireLimit *= len(`\u0000`)
+	}
+	if q.end-q.start-len(`""`) > wireLimit {
+		return nil, envelopeBroken()
 	}
 	text, err := t.decoded(q)
-	if err != nil {
-		return dst, err
+	if err != nil || len(text) > limit {
+		return nil, envelopeBroken()
 	}
-	return appendQuoted(dst, text), nil
+	return text, nil
 }
 
-// clean reports whether a string that holds no escape can be written as it came, as a string that is read and written again would be: it is valid UTF-8, and holds neither separator.
-func (t *translation) clean(q quoted) bool {
-	text := t.text(q)
-	return utf8.Valid(text) && indexSeparator(text) < 0
+// refText reads a name of the seam. Only the environment slot itself may hold a handle.
+func (t *translation) refText(fields *refSlots, slot int) ([]byte, error) {
+	text, err := t.boundedText(fields[slot], graphhistory.MaxNameBytes)
+	if err != nil || !graphhistory.ValidText(string(text)) || slot != refEnv && reservedHandle(string(text)) {
+		return nil, envelopeBroken()
+	}
+	return text, nil
 }
 
 // indexSeparator finds the first line separator or paragraph separator of a text, and is negative when it holds none.
@@ -274,7 +287,7 @@ func indexSeparator(text []byte) int {
 }
 
 // appendString writes a string of the rows as it came, with the one change that encoding/json makes of a string it copies: the line separator and the paragraph separator are written as
-// escapes. The escapes it holds are kept, and so is a byte that is not valid UTF-8.
+// escapes. The escapes it holds are kept.
 func (t *translation) appendString(q quoted) {
 	raw := t.src[q.start:q.end]
 	if q.high {
@@ -294,126 +307,83 @@ func (t *translation) appendString(q quoted) {
 	t.out = append(t.out, raw...)
 }
 
-// copyValue writes the JSON value at the position as it came, without its white space, and holds it to the grammar of JSON. A value that is checked is one of the rows or the columns.
-func (t *translation) copyValue(checked bool) error {
-	c := t.at()
-	switch {
-	case c == '"':
-		return t.copyString(checked)
-	case c == '{':
-		return t.copyObject(checked)
-	case c == '[':
-		return t.copyArray(checked)
-	case c == '-' || '0' <= c && c <= '9':
-		return t.copyNumber()
-	case c == 't':
+// copyValue reads the JSON of a document cell or projection. Even in a nested object, both
+// keys and string values are provider text.
+func (t *translation) copyValue() error {
+	switch t.at() {
+	case '"':
+		q, err := t.str()
+		if err != nil || !t.emit {
+			return err
+		}
+		if err = t.guarded(q); err != nil {
+			return err
+		}
+		t.appendString(q)
+		return nil
+	case '{':
+		return t.copyObject(t.copyValue)
+	case '[':
+		return t.writeList(t.copyValue)
+	case 't':
 		return t.copyLiteral("true")
-	case c == 'f':
+	case 'f':
 		return t.copyLiteral("false")
-	case c == 'n':
+	case 'n':
 		return t.copyLiteral("null")
+	default:
+		return t.copyNumber(false)
 	}
-	return envelopeBroken()
 }
 
-// skip reads the JSON value at the position, holds it to the grammar of JSON and writes nothing.
+// skip checks JSON syntax and duplicate keys, without allocating a discarded copy.
 func (t *translation) skip() error {
-	mark := len(t.out)
-	err := t.copyValue(false)
-	t.out = t.out[:mark]
+	emit := t.emit
+	t.emit = false
+	err := t.copyValue()
+	t.emit = emit
 	return err
 }
 
-func (t *translation) copyString(checked bool) error {
-	q, err := t.str()
-	if err != nil {
-		return err
+func (t *translation) copyObject(value func() error) error {
+	if t.emit {
+		t.out = append(t.out, '{')
 	}
-	if checked && t.guard != nil {
-		if guardErr := t.guarded(q); guardErr != nil {
-			return guardErr
+	first := true
+	err := t.object(0, func(key []byte) error {
+		if t.emit {
+			if reservedHandle(string(key)) {
+				return envelopeBroken()
+			}
+			if !first {
+				t.out = append(t.out, ',')
+			}
+			first = false
+			t.out = append(appendQuoted(t.out, key), ':')
 		}
-	}
-	t.appendString(q)
-	return nil
-}
-
-func (t *translation) copyObject(checked bool) error {
-	if err := t.enter(); err != nil {
-		return err
-	}
-	t.pos++
-	t.out = append(t.out, '{')
-	t.space()
-	if t.at() == '}' {
-		t.pos++
+		return value()
+	})
+	if t.emit {
 		t.out = append(t.out, '}')
-		t.depth--
-		return nil
 	}
-	for {
-		if err := t.copyString(checked); err != nil {
-			return err
-		}
-		t.space()
-		if t.at() != ':' {
-			return envelopeBroken()
-		}
-		t.pos++
-		t.out = append(t.out, ':')
-		t.space()
-		if err := t.copyValue(checked); err != nil {
-			return err
-		}
-		t.space()
-		next := t.at()
-		t.pos++
-		if next == '}' {
-			break
-		}
-		if next != ',' {
-			return envelopeBroken()
-		}
-		t.out = append(t.out, ',')
-		t.space()
-	}
-	t.out = append(t.out, '}')
-	t.depth--
-	return nil
+	return err
 }
 
-func (t *translation) copyArray(checked bool) error {
-	if err := t.enter(); err != nil {
-		return err
+func (t *translation) writeList(element func() error) error {
+	if !t.emit {
+		return t.list(element)
 	}
-	t.pos++
 	t.out = append(t.out, '[')
-	t.space()
-	if t.at() == ']' {
-		t.pos++
-		t.out = append(t.out, ']')
-		t.depth--
-		return nil
-	}
-	for {
-		if err := t.copyValue(checked); err != nil {
-			return err
+	first := true
+	err := t.list(func() error {
+		if !first {
+			t.out = append(t.out, ',')
 		}
-		t.space()
-		next := t.at()
-		t.pos++
-		if next == ']' {
-			break
-		}
-		if next != ',' {
-			return envelopeBroken()
-		}
-		t.out = append(t.out, ',')
-		t.space()
-	}
+		first = false
+		return element()
+	})
 	t.out = append(t.out, ']')
-	t.depth--
-	return nil
+	return err
 }
 
 // literal reads true, false or null.
@@ -429,13 +399,14 @@ func (t *translation) copyLiteral(word string) error {
 	if err := t.literal(word); err != nil {
 		return err
 	}
-	t.out = append(t.out, word...)
+	if t.emit {
+		t.out = append(t.out, word...)
+	}
 	return nil
 }
 
-// copyNumber writes a number as JSON writes one: an integer part with no leading zero, and then a fraction and an exponent, each with a digit at least.
-func (t *translation) copyNumber() error {
-	start := t.pos
+// number reads a JSON number, leaving the position just after its last digit.
+func (t *translation) number() error {
 	if t.at() == '-' {
 		t.pos++
 	}
@@ -462,7 +433,6 @@ func (t *translation) copyNumber() error {
 			return envelopeBroken()
 		}
 	}
-	t.out = append(t.out, t.src[start:t.pos]...)
 	return nil
 }
 
@@ -480,16 +450,12 @@ func (t *translation) count() (int, error) {
 	if t.at() == 'n' {
 		return 0, t.literal("null")
 	}
-	scratch := t.out
-	t.out = t.out[len(t.out):]
-	err := t.copyNumber()
-	text := t.out
-	t.out = scratch
-	if err != nil {
+	start := t.pos
+	if err := t.number(); err != nil {
 		return 0, err
 	}
-	n, parseErr := strconv.Atoi(string(text))
-	if parseErr != nil || n < 0 {
+	n, parseErr := strconv.Atoi(string(t.src[start:t.pos]))
+	if parseErr != nil || n < 0 || int64(n) > maxSafeInteger {
 		return 0, envelopeBroken()
 	}
 	return n, nil
@@ -539,6 +505,47 @@ func (t *translation) optionalString() (quoted, error) {
 // members reads the object at the position member by member: read is told the name of each, with its escapes undone, and reads the value that follows it. When the object is one that the
 // host reads members of (see [graphhistory.EnvelopeObject]), a member that is spelt as one of them in another case than the seam writes it fails the call.
 func (t *translation) members(role envelopeRole, tabled bool, read func(name []byte) error) error {
+	return t.object(graphhistory.MaxNameBytes, func(name []byte) error {
+		if tabled && role.MisspellsMember(name) {
+			return envelopeBroken()
+		}
+		return read(name)
+	})
+}
+
+// memberSet borrows the decoded names of a small object. Large maps switch to a set, so even
+// hostile keys take linear work, without making a map and a string per key for every reference.
+type memberSet struct {
+	small [8][]byte
+	count int
+	large map[string]struct{}
+}
+
+func (s *memberSet) duplicate(key []byte) bool {
+	if s.large == nil {
+		for _, previous := range s.small[:s.count] {
+			if bytes.Equal(previous, key) {
+				return true
+			}
+		}
+		if s.count < len(s.small) {
+			s.small[s.count] = key
+			s.count++
+			return false
+		}
+		s.large = make(map[string]struct{}, s.count+1)
+		for _, name := range s.small {
+			s.large[string(name)] = struct{}{}
+		}
+	}
+	if _, exists := s.large[string(key)]; exists {
+		return true
+	}
+	s.large[string(key)] = struct{}{}
+	return false
+}
+
+func (t *translation) object(limit int, read func([]byte) error) error {
 	if t.at() != '{' {
 		return envelopeBroken()
 	}
@@ -552,12 +559,13 @@ func (t *translation) members(role envelopeRole, tabled bool, read func(name []b
 		t.depth--
 		return nil
 	}
+	var seen memberSet
 	for {
-		name, err := t.memberName()
+		name, err := t.memberName(limit)
 		if err != nil {
 			return err
 		}
-		if tabled && role.MisspellsMember(name) {
+		if seen.duplicate(name) {
 			return envelopeBroken()
 		}
 		if err = read(name); err != nil {
@@ -579,12 +587,17 @@ func (t *translation) members(role envelopeRole, tabled bool, read func(name []b
 }
 
 // memberName reads the name of a member and the colon after it, and leaves the position at its value.
-func (t *translation) memberName() ([]byte, error) {
+func (t *translation) memberName(limit int) ([]byte, error) {
 	q, err := t.str()
 	if err != nil {
 		return nil, err
 	}
-	name, err := t.decoded(q)
+	var name []byte
+	if limit == 0 {
+		name, err = t.decoded(q)
+	} else {
+		name, err = t.boundedText(q, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -631,38 +644,31 @@ func (t *translation) list(element func() error) error {
 	return nil
 }
 
-// The members of the envelope that the pass reads, as a bit each of the members that an object has named.
-const (
-	rootColumns = 1 << iota
-	rootRows
-	rootGraph
-	rootMeta
-)
-
-// root reads the envelope itself.
+// root reads the envelope itself. The outer answer and this document must both name the seam version.
 func (t *translation) root() error {
-	var seen uint8
-	return t.members(graphhistory.EnvelopeRoot, true, func(name []byte) error {
-		var bit uint8
-		var read func() error
+	var version int
+	err := t.members(graphhistory.EnvelopeRoot, true, func(name []byte) error {
 		switch string(name) {
+		case "version":
+			var readErr error
+			version, readErr = t.count()
+			return readErr
 		case "columns":
-			bit, read = rootColumns, t.columnList
-		case "rows":
-			bit, read = rootRows, t.rowsPart
+			return t.columnList()
+		case memberRows:
+			return t.rowsPart()
 		case "graph":
-			bit, read = rootGraph, t.graph
+			return t.graph()
 		case "meta":
-			bit, read = rootMeta, t.metaObject
+			return t.metaObject()
 		default:
 			return t.skip()
 		}
-		if seen&bit != 0 {
-			return envelopeBroken()
-		}
-		seen |= bit
-		return read()
 	})
+	if err == nil && version != graphhistory.StatementEnvelopeVersion {
+		return envelopeBroken()
+	}
+	return err
 }
 
 // assemble puts the parts of the answer in the order a window reads them.
@@ -683,207 +689,102 @@ func (t *translation) assemble() []byte {
 	return append(out, '}')
 }
 
-// columnList reads the columns, or null, which is none, and writes each as the hub writes it. The name and the type of a column are held to the guard of the handles of environments.
+// columnList reads the columns, or null, which is none.
 func (t *translation) columnList() error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
-	return t.list(func() error {
-		var name, kind quoted
-		var seen uint8
-		err := t.members(graphhistory.EnvelopeColumn, true, func(member []byte) error {
-			var dst *quoted
-			bit := uint8(1)
-			switch string(member) {
-			case "name":
-				dst = &name
-			case "type":
-				dst, bit = &kind, 2
-			default:
-				return t.skip()
-			}
-			if seen&bit != 0 {
-				return envelopeBroken()
-			}
-			seen |= bit
-			var err error
-			if *dst, err = t.optionalString(); err != nil || dst.end == 0 {
-				return err
-			}
-			return t.guardOf(*dst)
-		})
-		if err != nil {
-			return err
-		}
-		if len(t.columns) > 0 {
-			t.columns = append(t.columns, ',')
-		}
-		t.columns = append(t.columns, `{"name":`...)
-		if t.columns, err = t.appendText(t.columns, name); err != nil {
-			return err
-		}
-		t.columns = append(t.columns, `,"type":`...)
-		if t.columns, err = t.appendText(t.columns, kind); err != nil {
-			return err
-		}
-		t.columns = append(t.columns, '}')
-		return nil
-	})
+	return t.list(t.column)
 }
 
-// guardOf holds a string of the columns or the rows to the guard of the handles of environments, when the call reads one.
-func (t *translation) guardOf(q quoted) error {
-	if t.guard == nil {
-		return nil
+func (t *translation) column() error {
+	var name, kind quoted
+	err := t.members(graphhistory.EnvelopeColumn, true, func(member []byte) error {
+		var readErr error
+		switch string(member) {
+		case "name":
+			name, readErr = t.str()
+		case "type":
+			kind, readErr = t.str()
+		default:
+			return t.skip()
+		}
+		return readErr
+	})
+	if err != nil || name.end == 0 {
+		return envelopeBroken()
 	}
-	return t.guarded(q)
+	text, err := t.decoded(name)
+	if err != nil || reservedHandle(string(text)) {
+		return envelopeBroken()
+	}
+	columnType, err := t.boundedText(kind, maxToken)
+	if err != nil {
+		return err
+	}
+	kinds := columnKinds(columnType)
+	if kinds == 0 {
+		return envelopeBroken()
+	}
+	t.allowed = append(t.allowed, kinds)
+	if len(t.columns) > 0 {
+		t.columns = append(t.columns, ',')
+	}
+	t.columns = appendQuoted(append(t.columns, `{"name":`...), text)
+	t.columns = appendQuoted(append(t.columns, `,"type":`...), columnType)
+	t.columns = append(t.columns, '}')
+	return nil
 }
 
 // rowsPart reads the rows, or null, which is none, and writes them as they came.
 func (t *translation) rowsPart() error {
+	if t.at() == 'n' {
+		return t.literal("null")
+	}
 	saved := t.out
 	t.out = t.rowList
-	err := t.copyRows()
+	err := t.writeList(t.row)
 	t.rowList, t.out = t.out, saved
 	return err
 }
 
-// copyRows counts rows against the admitted plan for a run, or the request for an explanation. Every string of the rows, the text of a cell and the key of a map in it, is held to the guard
-// of the handles of environments.
-func (t *translation) copyRows() error {
-	if t.at() == 'n' {
-		return t.literal("null")
-	}
-	if t.at() != '[' {
-		return envelopeBroken()
-	}
-	if err := t.enter(); err != nil {
-		return err
-	}
-	t.pos++
-	t.out = append(t.out, '[')
-	t.space()
-	if t.at() == ']' {
-		t.pos++
-		t.out = append(t.out, ']')
-		t.depth--
-		return nil
-	}
-	bound := t.call.rowBound()
-	for {
-		if t.rows++; t.rows > bound {
-			if t.call.running {
-				return runBeyondPlan()
+// reservedHandle is a property of the text alone. In particular, the number issued by the reference
+// history changes when an inaccessible environment is created first. The store uses canonical UUIDs.
+func reservedHandle(text string) bool {
+	if digits, ok := strings.CutPrefix(text, "env-ref-"); ok {
+		for i := range len(digits) {
+			if digits[i] < '0' || digits[i] > '9' {
+				return false
 			}
-			return answerOverBounds()
 		}
-		if err := t.copyValue(true); err != nil {
-			return err
-		}
-		t.space()
-		next := t.at()
-		t.pos++
-		if next == ']' {
-			break
-		}
-		if next != ',' {
-			return envelopeBroken()
-		}
-		t.out = append(t.out, ',')
-		t.space()
+		return digits != ""
 	}
-	t.out = append(t.out, ']')
-	t.depth--
-	return nil
-}
-
-// handleGuard refuses a column or cell that names an environment of the call. It must not consult the history's
-// full list of environments: a caller could then test for a hidden handle by choosing it as an alias or a literal.
-type handleGuard struct {
-	// known are the handles.
-	known map[string]struct{}
-	// lengths says which lengths below guardLengths a handle has, and long that one is longer: a string of another length is none, and is not looked up.
-	lengths  uint64
-	long     bool
-	shortest int
-}
-
-// guardLengths is how many lengths the set of the lengths of the handles holds.
-const guardLengths = 64
-
-// handleGuard collects the handles of the environments in reach, or returns nil when there are none.
-func (c *call) handleGuard() *handleGuard {
-	guard := &handleGuard{known: nil, lengths: 0, long: false, shortest: 0}
-	var previous graphhistory.Environment
-	for _, population := range c.reach.Allow() {
-		if population.Environment != previous {
-			guard.add(string(population.Environment))
-			previous = population.Environment
+	const uuidForm = "00000000-0000-0000-0000-000000000000"
+	if len(text) != len(uuidForm) {
+		return false
+	}
+	for i := range len(text) {
+		c := text[i]
+		if uuidForm[i] == '-' {
+			if c != '-' {
+				return false
+			}
+		} else if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
 		}
 	}
-	if guard.known == nil {
-		return nil
-	}
-	return guard
+	return true
 }
 
-// add takes a handle into the guard, unless it is empty.
-func (g *handleGuard) add(handle string) {
-	if handle == "" {
-		return
-	}
-	if g.known == nil {
-		g.known = make(map[string]struct{})
-	}
-	g.known[handle] = struct{}{}
-	if n := len(handle); n < guardLengths {
-		g.lengths |= 1 << n
-	} else {
-		g.long = true
-	}
-	if n := len(handle); g.shortest == 0 || n < g.shortest {
-		g.shortest = n
-	}
-}
-
-// candidate reports whether a text of this length may be a handle.
-func (g *handleGuard) candidate(n int) bool {
-	if n < guardLengths {
-		return g.lengths&(1<<n) != 0
-	}
-	return g.long
-}
-
-// guarded fails the call when a string of the columns or the rows is a handle in reach. It allocates nothing for a string that is not of the length of a handle.
 func (t *translation) guarded(q quoted) error {
-	guard := t.guard
-	length := q.end - q.start - len(`""`)
-	if q.escaped && length < guard.shortest || !q.escaped && !guard.candidate(length) {
+	if q.end-q.start < len(`"env-ref-1"`) {
 		return nil
 	}
 	text, err := t.decoded(q)
-	if err != nil {
-		return err
-	}
-	if _, isHandle := guard.known[string(text)]; isHandle {
+	if err != nil || reservedHandle(string(text)) {
 		return envelopeBroken()
 	}
 	return nil
-}
-
-// refMember reads a member of a reference, when it is one the seam describes: a member that is null is as one that is absent.
-func (t *translation) refMember(fields *refSlots, seen *uint8, name []byte) error {
-	slot := refSlot(name)
-	if slot < 0 {
-		return t.skip()
-	}
-	if *seen&(1<<slot) != 0 {
-		return envelopeBroken()
-	}
-	*seen |= 1 << slot
-	q, err := t.optionalString()
-	fields[slot] = q
-	return err
 }
 
 // refObject reads a reference of the envelope into the slots of its members, and skips the members the seam does not describe. A reference that is null names nothing.
@@ -891,8 +792,15 @@ func (t *translation) refObject(fields *refSlots) error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
-	var seen uint8
-	return t.members(graphhistory.EnvelopeRef, true, func(name []byte) error { return t.refMember(fields, &seen, name) })
+	return t.members(graphhistory.EnvelopeRef, true, func(name []byte) error {
+		slot := refSlot(name)
+		if slot < 0 {
+			return t.skip()
+		}
+		q, err := t.optionalString()
+		fields[slot] = q
+		return err
+	})
 }
 
 // refSlot says which member of a reference a name is, and is negative for a member the seam does not describe.
@@ -921,7 +829,7 @@ func (t *translation) partsOf(fields *refSlots) (refParts, error) {
 		part *[]byte
 		slot int
 	}{{&parts.environment, refEnv}, {&parts.kind, refKind}, {&parts.scope, refScope}, {&parts.name, refName}} {
-		if *one.part, err = t.field(fields[one.slot]); err != nil {
+		if *one.part, err = t.refText(fields, one.slot); err != nil {
 			return refParts{environment: nil, kind: nil, scope: nil, name: nil}, err
 		}
 	}
