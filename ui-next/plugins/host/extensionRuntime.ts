@@ -23,8 +23,8 @@ export type RuntimeScope = {
 };
 
 /** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
-type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope' | 'typeVisualKey'
-  | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
+type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'detailStateOf' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'listSourceStateOf' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope'
+  | 'typeVisualKey' | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
 /** The pure helpers that draw the history's graph: they read what they are given and take no plugin ID either. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis',
   'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
@@ -133,6 +133,12 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
       ready('useResources');
       return fence(runtime.useResources({ ...options, pluginID: contributor }), 'useResources');
     },
+    // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's. A source whose binding names no plugin of its own (the graph's) is refused by the host for the member
+    // that this adds, and so is out of a contributor's reach until this file says how a contributor reads it.
+    useBinding: <B extends Runtime.Binding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
+      ready('useBinding');
+      return fence(runtime.useBinding(binding && { ...binding, plugin: contributor }, projection), 'useBinding') as Runtime.BindingResult<Runtime.BindingData<B>>;
+    },
     // The measurements of the contributor's own resources: the owner a metric hook names is the plugin whose resources are measured.
     useMetricCatalog: options => {
       ready('useMetricCatalog');
@@ -161,9 +167,9 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
 
   const graph = Object.fromEntries(GRAPH.map((name) => [name, runtime[name]]));
 
-  const { addressKey, connectionVisualKey, coverageUnitsOf, folderVisualKey, isCancelledError, jsonToValue, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
+  const { addressKey, connectionVisualKey, coverageUnitsOf, detailStateOf, folderVisualKey, isCancelledError, jsonToValue, listSourceStateOf, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
   return Object.freeze(Object.assign(Object.create(null) as Record<string, unknown>, bound, {
-    addressKey, connectionVisualKey, coverageUnitsOf, folderVisualKey, isCancelledError, jsonToValue, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource,
+    addressKey, connectionVisualKey, coverageUnitsOf, detailStateOf, folderVisualKey, isCancelledError, jsonToValue, listSourceStateOf, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource,
     ErrorTypes: Object.freeze({ ...runtime.ErrorTypes }),
     ...graph,
   }));

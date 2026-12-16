@@ -21,7 +21,7 @@ vi.mock('../useResolvedPluginId', () => ({ useResolvedPluginId: (id?: string) =>
 
 import { resetConnectionReadinessForTests } from '../../connection/connectionReadiness';
 import { parseAppError } from '../../errors/parseAppError';
-import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { VIEW_LINGER_MS } from '../../viewdata/limits';
 import type { HostRecord, HostSourceStatus, HostSourceViewRequest } from '../../resource/v2/host';
 import { useResolvedResourceTarget } from './useResolvedResourceTarget';
 import { useResources } from './useResources';

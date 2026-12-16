@@ -45,7 +45,7 @@ const provenance = new WeakMap<CollectionRecord, Member>();
 const issued = new WeakMap<ExtensionRootV1, Witness>();
 const unsubscribeNone = () => {};
 
-/** Private to openSourceView: neither the owner entry nor the internal broker entry exports an issuer. */
+/** Private to the binding store (`openView`): neither the owner entry nor the internal broker entry exports an issuer. */
 export class CollectionRootSource {
   private records?: ReadonlyMap<string, CollectionRecord>;
   private generation?: string;

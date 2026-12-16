@@ -3,7 +3,7 @@ import type { ViewDataBatch, ViewDataOpened } from '../resource/v2/host';
 
 /**
  * The calls of the host's one service for the data of a window's panels (`viewdata.Service`). Nothing exports this module: `@omniviewdev/runtime/api` shares `resource/v2/client` with the
- * plugins' UI, and the pull of a page of a browser is the right of the view's opener alone, so the binding store (`openSourceView`, for now) is the only caller.
+ * plugins' UI, and the pull of a page of a browser is the right of the view's opener alone, so the binding store (`store.ts`) is the only caller.
  */
 const service = 'github.com/omniviewdev/omniview/backend/pkg/viewdata.Service';
 

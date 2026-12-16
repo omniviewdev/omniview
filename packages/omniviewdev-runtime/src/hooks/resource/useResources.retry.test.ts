@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parseAppError } from '../../errors/parseAppError';
 import { resourceQueryKeys } from '../../resourceQueryKeys';
-import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { VIEW_LINGER_MS } from '../../viewdata/limits';
 import { useResources } from './useResources';
 import type { HostEnumerateRequest, HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ResourceView } from '../../resource/v2/host';
 import { jsonToValue, valueToJSONText } from '../../resource/v2/value';

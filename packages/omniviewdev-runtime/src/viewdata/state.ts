@@ -1,0 +1,107 @@
+/**
+ * The one state that every binding reports, and the two words of the page contract that it maps onto.
+ *
+ * The host tells a binding's state with each event that carries a status, in the words below (`viewdata.DataState`). A page reads this value and never an owner's words. The words are written here as
+ * text, so that a plugin compares them without importing the generated enums.
+ */
+
+/** Where a binding is in answering its reader. `idle` means no upstream runs for it: it is not opened yet, or it was closed. A ready binding with no rows is an empty result, and never looks like a failed one. */
+export type DataPhase = 'idle' | 'loading' | 'ready' | 'failed' | 'denied' | 'unavailable' | 'not-found' | 'replaced';
+/** How the data stands to its owner: kept current, the last that the owner confirmed, or not kept while the panel is hidden. */
+export type DataFreshness = 'live' | 'stale' | 'paused';
+/** Whether the data is all of what the binding names. `unknown` is never a healthy answer: the data may be incomplete, and nothing says so. */
+export type DataCoverage = 'complete' | 'partial' | 'unknown';
+/** Which bound cut the data short. */
+export type DataTruncation = 'limit' | 'budget' | 'reach' | 'time';
+
+/** What one binding reports to the reader that holds it. */
+export interface DataState {
+  readonly phase: DataPhase;
+  readonly freshness: DataFreshness;
+  readonly coverage: DataCoverage;
+  /** Left out when no bound cut the data short. */
+  readonly truncated?: DataTruncation;
+  /** When the owner last confirmed the data (RFC 3339). Left out when the owner never has. */
+  readonly asOf?: string;
+  /** The owner that answers the binding and the key of its upstream, for a provenance line: the key names the audience and a digest, and nothing of the binding. */
+  readonly source: { readonly owner: string; readonly key: string };
+  /** The code and the host's own sentence of a failure. Text that a plugin wrote never reaches a page through it. */
+  readonly error?: { readonly code: string; readonly message: string };
+}
+
+const NONE = Object.freeze({ owner: 'sessions', key: '' });
+
+/**
+ * A state that the runtime says in its own words, where the host's last word is not the current one: nothing is kept current and nothing is known of the coverage. `held` is the last state the host told: its owner and
+ * key stay, and so does the time it last confirmed the data, except for a denial, which tells nothing of what it withheld. What the host said before (a bound that cut the data short, a failure) is not said again.
+ */
+export function ownState(phase: DataPhase, held?: DataState, error?: DataState['error']): DataState {
+  return {
+    phase, freshness: 'stale', coverage: 'unknown',
+    ...(held?.asOf !== undefined && phase !== 'denied' ? { asOf: held.asOf } : {}),
+    source: held?.source ?? NONE,
+    ...(error ? { error } : {}),
+  };
+}
+
+/** The state of a binding before the host has said anything of it: the first answer is on its way. */
+export const loadingState: DataState = Object.freeze(ownState('loading'));
+/** The state of a binding that no upstream runs for: it names nothing yet, its connection is not ready, or its view was closed. */
+export const idleState: DataState = Object.freeze(ownState('idle'));
+
+// The codes that the host maps to a denial and to an owner that cannot be reached (`viewdata.failureOf`): every other code is a failure.
+const DENIED = /^(FORBIDDEN|PERMISSION_DENIED|UNAUTHORIZED|GRANT_DENIED|DELEGATION_NOT_ACTIVE)$/;
+const UNREACHABLE = /^(UNAVAILABLE|CONNECTION_ERROR|CONNECTION_NOT_STARTED|OWNER_UNAVAILABLE|TIMEOUT|CERTIFICATE_ERROR)$/;
+const UNREAD = 'This data could not be read.';
+
+/**
+ * The state of a binding that failed where the runtime saw it, before or beside anything the host said: an open that was refused, or a view whose events could not be kept in order. It says what the host says for the same
+ * codes: a denial, an owner that cannot be reached, or a failure, with the runtime's own sentence and never the text that came with the error (that may be a plugin's). The host's refusal of a binding is the exception:
+ * it names the field that it refuses and never repeats a value, so `refusal` is told as the host wrote it.
+ */
+export function failedState(code = 'INTERNAL', held?: DataState, refusal?: string): DataState {
+  const phase = DENIED.test(code) ? 'denied' : UNREACHABLE.test(code) ? 'unavailable' : 'failed';
+  const message = refusal && /^(INVALID_REQUEST|UNSUPPORTED)$/.test(code) ? refusal
+    : phase === 'denied' ? 'Access to this data was refused.' : phase === 'unavailable' ? 'This data cannot be reached right now.' : UNREAD;
+  return ownState(phase, held, { code, message });
+}
+
+/** What the page contract of a list says of its source (`ListSourceState`). */
+export type BindingListState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'failed'; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+
+/** What the page contract of a detail page says of its object (`DetailState`). */
+export type BindingDetailState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
+  | { readonly kind: 'denied'; readonly message?: string | undefined }
+  | { readonly kind: 'failed'; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+
+/**
+ * The state of a list's source, as the page contract words it, for the state of a binding. `idle` and `loading` are `loading`; `ready` is `ready`, whatever the freshness (the rows that there are are on screen, and the
+ * list's own `complete` says whether they are all of it: only `coverage` `complete` says that, and `partial` and `unknown` never do). A denial and every failure are `failed` with the host's sentence; a binding of a list has no
+ * object to lose, so `not-found` and `replaced` are failures there too. `retry` is given to a failure that asking again can help, and not to a denial.
+ */
+export function listSourceStateOf(state: DataState, retry?: () => void): BindingListState {
+  const { phase, error } = state;
+  if (phase === 'ready') return { kind: 'ready' };
+  if (phase === 'idle' || phase === 'loading') return { kind: 'loading' };
+  return phase === 'denied' ? { kind: 'failed', message: error?.message } : { kind: 'failed', message: error?.message ?? UNREAD, ...(retry && { retry }) };
+}
+
+/**
+ * The state of a detail page's object, as the page contract words it, for the state of a binding. `idle` and `loading` are `loading`; `ready` is `ready`; `not-found` is `not-found`, and so is `replaced` (the address
+ * exists, but another object has it: the one the page names is gone). A denial is `denied`, and `failed` and `unavailable` are `failed` with the host's sentence. `retry` is given to a failure that asking again can help,
+ * and not to the others.
+ */
+export function detailStateOf(state: DataState, retry?: () => void): BindingDetailState {
+  const { phase, error } = state;
+  if (phase === 'ready') return { kind: 'ready' };
+  if (phase === 'idle' || phase === 'loading') return { kind: 'loading' };
+  if (phase === 'not-found') return { kind: 'not-found' };
+  if (phase === 'replaced') return { kind: 'not-found', message: 'Another object has taken its place.' };
+  return phase === 'denied' ? { kind: 'denied', message: error?.message } : { kind: 'failed', message: error?.message ?? UNREAD, ...(retry && { retry }) };
+}

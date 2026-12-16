@@ -1,0 +1,126 @@
+import React from 'react';
+import { CancelledError, hashKey, useQueryClient } from '@tanstack/react-query';
+import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
+import { PluginContext } from '../context/plugins/PluginContext';
+import { parseAppError } from '../errors/parseAppError';
+import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
+import { useInResourcePrefetchScope } from '../hooks/resource/prefetchScope';
+import { useConnectionGeneration } from '../hooks/resource/useConnectionGeneration';
+import type { HostRecord } from '../resource/v2/host';
+import type { Binding, BindingProjection, ObjectBinding, ResourcesBinding } from './binding';
+import { openSourceDenial } from './failure';
+import { bindingOpenOf } from './open';
+import { acquireView, refreshView, registryFor, releaseView, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
+import { failedState, idleState, loadingState, type DataState } from './state';
+import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
+
+/** What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, and nothing of no binding. */
+export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : undefined;
+
+/** What a panel gets of a binding. `data` and `state` are the same objects for as long as nothing about them changes. */
+export interface BindingResult<Data> {
+  readonly data: Data;
+  /** The one state of the binding. Map it onto the words of a list or a detail page with `listSourceStateOf` and `detailStateOf`. */
+  readonly state: DataState;
+  /**
+   * Reads the upstream again, once for every reader of it and at most once in 5 s for an upstream. It resolves when the host has taken the request and rejects when it could not; a view that went away
+   * meanwhile is no failure. A binding that is not open reads nothing.
+   */
+  readonly refresh: () => Promise<void>;
+}
+
+type Shown = { readonly data: readonly HostRecord[] | HostRecord | undefined; readonly state: DataState };
+type Published = Shown & { readonly key: string; readonly entry: ViewEntry };
+
+const emptyRecords: readonly HostRecord[] = [];
+
+/** What the shared registry holds a binding's view by. */
+const specOf = (open: ViewOpen): ViewSpec => ({ pluginID: open.pluginID, connectionID: open.connection ?? '', open: () => openView(open) });
+
+const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown => ({
+  data: source === 'resources' ? recordsOf(snapshot.records) : snapshot.records.values().next().value,
+  state: snapshot.state,
+});
+
+/**
+ * Reads a binding: the data it names and the one state it is in. The host keeps one upstream for every reader of a binding, and the reader's `projection` never changes which; a binding that is `undefined` reads nothing (the state is
+ * `idle`), so that a panel opens its data once it knows what it names. The binding opens once its connection is ready, and again when the connection is replaced. A plugin's own pages read the data of their own plugin, as `useResources`
+ * does: the plugin of the page is the plugin of the binding.
+ *
+ * Its views are held with those of `useResources`: a view that its last reader left stays open for the same linger, within the same bounds, and a remount in that time shows the rows it already holds in its first commit.
+ * An equal delivery changes nothing: the data and the state are the same objects, and nothing renders.
+ */
+export function useBinding<B extends Binding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
+  // The compiler's cache would only hold what the state below already holds, in the bytes of every window's entry.
+  'use no memo';
+  const queryClient = useQueryClient();
+  const speculative = useInResourcePrefetchScope();
+  const context = React.useContext(PluginContext);
+  const named = binding && { ...binding, plugin: context?.pluginId ?? binding.plugin };
+  const key = named ? hashKey([named, projection ?? null]) : '';
+  /** What the first render of a key held: the open that its binding says. */
+  const select = () => ({ key, source: named?.source, open: named && bindingOpenOf(named, projection) });
+  const [held, setHeld] = React.useState(select);
+  let selection = held;
+  if (held.key !== key) {
+    selection = select();
+    setHeld(selection);
+  }
+  const { open, source } = selection;
+  // A plugin to name keeps the readiness hook from reading the page's context for none, and a binding that is not open reads no readiness.
+  const pluginID = open?.pluginID ?? 'none';
+  const connectionID = open?.connection ?? '';
+  const { phase } = useConnectionReadiness({ pluginID, connectionID, enabled: open !== undefined });
+  const generation = useConnectionGeneration(pluginID, connectionID, open !== undefined);
+  const registry = open && phase === 'connected' ? registryFor(queryClient) : undefined;
+  const viewKey = open && generation !== undefined ? hashKey([key, generation]) : '';
+  const [published, setPublished] = React.useState<Published>();
+
+  React.useEffect(() => {
+    if (!registry || !open || !source || generation === undefined) return;
+    const entry = acquireView(registry, viewKey, specOf(open), generation, speculative);
+    let active = true;
+    let unsubscribe = () => {};
+    const publish = (shown: Shown) => { setPublished({ key: viewKey, entry, ...shown }); };
+    const observe = (attempt: ViewAttempt) => {
+      unsubscribe();
+      const current = () => active && entry.attempt === attempt && isConnectionReadinessCurrent(pluginID, connectionID, generation);
+      void attempt.client.then((client) => {
+        if (!current()) return;
+        let last: Shown | undefined;
+        const update = () => {
+          if (!current()) return;
+          const next = shownOf(client.getSnapshot(), source);
+          // Avoid dispatching even an equal state: React may render once before bailing out.
+          if (last && last.data === next.data && last.state === next.state) return;
+          publish(last = next);
+        };
+        unsubscribe = client.subscribe(update);
+        update();
+      }, (error: unknown) => {
+        if (!current()) return;
+        const problem = parseAppError(error);
+        publish({ data: source === 'resources' ? emptyRecords : undefined, state: failedState(openSourceDenial(error)?.cause.code ?? problem.code, loadingState, problem.detail) });
+      });
+    };
+    entry.listeners.add(observe);
+    observe(entry.attempt);
+    return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, entry); };
+  }, [registry, open, source, generation, viewKey, pluginID, connectionID, speculative]);
+
+  const entry = registry?.views.get(viewKey);
+  const told = published?.key === viewKey && published.entry === entry ? published : undefined;
+  // A view that stayed open since its last reader left shows its rows in the first commit of the next, once it has read them all.
+  const snapshot = told ? undefined : entry?.attempt.view?.getSnapshot();
+  const shown = told ?? (snapshot?.complete && source ? shownOf(snapshot, source) : undefined);
+  const refresh = React.useCallback(async () => {
+    const live = registry?.views.get(viewKey);
+    if (!registry || !open || !live || generation === undefined) return;
+    await refreshView(registry, viewKey, live, specOf(open), generation).catch((error: unknown) => {
+      if (!(error instanceof CancelledError)) throw error;
+    });
+  }, [registry, open, viewKey, generation]);
+  return {
+    data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined), state: shown?.state ?? (registry ? loadingState : idleState), refresh,
+  } as BindingResult<BindingData<B>>;
+}

@@ -1,6 +1,6 @@
 import { skipToken, useQuery, useQueryClient, type QueryClient, type QueryFilters } from '@tanstack/react-query';
 import { ResolveTarget } from '../../resource/v2/client';
-import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { VIEW_LINGER_MS } from '../../viewdata/limits';
 import type { ResolvedResourceTarget, ResolveTargetRequest } from '../../resource/v2/host';
 import { parseAppError } from '../../errors/parseAppError';
 import { useResolvedPluginId } from '../useResolvedPluginId';

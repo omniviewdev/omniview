@@ -51,6 +51,16 @@ export { useResourceTypes } from '../hooks/resource/useResourceTypes';
 export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResourceTarget';
 export { useResources } from '../hooks/resource/useResources';
 export type { AcquiredResourcePage, UseResourcesOptions } from '../hooks/resource/useResources';
+
+// What a panel reads, as a plain value (`omniview.binding/v1`), and the one state it is in. `useBinding(binding, projection?)` answers `{ data, state, refresh }`: the records of a `resources` binding, or the one record (or none) of an `object` binding, and a `DataState` that
+// says where the binding is (`phase`), how it stands to its owner (`freshness`), whether it is all of what it names (`coverage`, never healthy while `unknown`), which bound cut it short (`truncated`), when the owner last confirmed it (`asOf`), who answers it and a failure in
+// the host's own words (`error`). `listSourceStateOf` and `detailStateOf` map that state onto the words of the page contract (`ListSourceState`, `DetailState`), so that no plugin writes its own. The host refuses a field that the binding's source does not define, and a source
+// that no arm reads yet, and `state` says which field. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
+export { useBinding } from '../viewdata/useBinding';
+export type { BindingData, BindingResult } from '../viewdata/useBinding';
+export type { Binding, BindingProjection, ObjectBinding, ResourcesBinding } from '../viewdata/binding';
+export { detailStateOf, listSourceStateOf } from '../viewdata/state';
+export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';
 /** Returns an opaque handle only for the original record of a currently following native collection view. */
 export function extensionRootOf(record: HostRecord): ExtensionRootV1 | undefined {
   return collectionRootOf(record);

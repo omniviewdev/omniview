@@ -9,7 +9,7 @@ import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
 import { observeEventsLink, onEventsReconnect, type EventsLink } from '../eventsReconnect';
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
-import { VIEW_LINGER_MS } from '../resource/v2/sourceViewLimits';
+import { VIEW_LINGER_MS } from '../viewdata/limits';
 
 /**
  * How long a connection's readiness outlives its last observer: its snapshot and generation, with the lifecycle events still followed,

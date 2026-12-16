@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostRecord, ViewDataBatch, ViewDataEvent, HostSourceViewRequest } from './host';
+import type { HostRecord, ViewDataBatch, ViewDataEvent, HostSourceViewRequest } from '../resource/v2/host';
 
 const mocks = vi.hoisted(() => ({
   on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), call: vi.fn(), pull: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
@@ -7,16 +7,17 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@wailsio/runtime', async importOriginal => ({ ...(await importOriginal<object>()), Events: { On: mocks.on }, Call: { ByName: mocks.call } }));
 // The pull is the real call, through the mocked `Call.ByName`: only the calls that the host answers are substituted.
-vi.mock('../../viewdata/client', async importOriginal => ({ ...(await importOriginal<object>()),
+vi.mock('./client', async importOriginal => ({ ...(await importOriginal<object>()),
   Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Close: mocks.close,
 }));
-vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
-vi.mock('../../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
-import { openSourceView, type SourceViewClient } from './sourceView';
-import { resourcesOpenRequest } from '../../viewdata/binding';
-import type { OpenRequest } from '../../viewdata/client';
-import { parseAppError } from '../../errors/parseAppError';
-import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
+vi.mock('../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
+vi.mock('../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
+import { openSourceView } from '../resource/v2/sourceView';
+import { resourcesOpenRequest } from './open';
+import type { SourceViewClient } from './store';
+import type { OpenRequest } from './client';
+import { parseAppError } from '../errors/parseAppError';
+import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
 
 const request = { targetId: 'target', target: { provider: 'provider', authority: 'authority' }, updates: 'ifSupported' } as HostSourceViewRequest;
 /** What the view asks the host to open, for a plugin and a request: the binding that the request says, the label of its records, and the provider and authority it holds. */
@@ -1253,6 +1254,68 @@ describe('a page of a browser, which pulls the events of its own views', () => {
     expect(view.getSnapshot().status?.state).toBe('following');
     expect(keysOf(view)).toEqual(['b']);
     expect(mocks.pull.mock.calls).toEqual([[['new'], { new: 'new-0' }], [['new'], { new: 'new-0' }], [['new'], { new: 'new-1' }]]);
+  });
+});
+
+describe('the state of the binding a source view reads', () => {
+  const live = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-16T01:00:00Z', source: { owner: 'sessions', key: 'audience:digest' } } as const;
+
+  it('is `loading` until the host tells its first, then the host\'s own words, the same object while they are equal', async () => {
+    const view = await openSourceView('plugin', request);
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'loading', freshness: 'stale', coverage: 'unknown' });
+    event('one', '1', 'snapshot', { records: [record('a')] });
+    expect(view.getSnapshot().state.phase).toBe('loading');
+    event('one', '2', 'snapshotEnd', { status, state: live });
+    const told = view.getSnapshot().state;
+    expect(told).toEqual(live);
+    expect(Object.isFrozen(told)).toBe(true);
+    // An event that says what it said before changes nothing, and is not told to the readers; one that changes the state changes only the state.
+    const listener = vi.fn();
+    view.subscribe(listener);
+    event('one', '3', 'status', { status: { ...status }, state: { ...live, source: { ...live.source } } });
+    frame?.(0);
+    expect(listener).not.toHaveBeenCalled();
+    expect(view.getSnapshot().state).toBe(told);
+    event('one', '4', 'status', { status, state: { ...live, freshness: 'stale' } });
+    frame?.(0);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().state).toEqual({ ...live, freshness: 'stale' });
+    view.close();
+  });
+
+  it('is `loading` while a snapshot is awaited again, as of the time the host last confirmed the rows it holds, and says nothing of what the host told before', async () => {
+    const view = await openSourceView('plugin', request);
+    event('one', '1', 'snapshot', { records: [record('a')] });
+    event('one', '2', 'snapshotEnd', { status, state: { ...live, truncated: 'limit' } });
+    event('one', '9', 'changes', { upserts: [record('lost')] });
+    expect(view.getSnapshot().state).toEqual({ phase: 'loading', freshness: 'stale', coverage: 'unknown', asOf: live.asOf, source: live.source });
+    event('one', '1', 'reset', { reset: { reason: 'resync', message: 'The host asks for a new snapshot.' } });
+    expect(view.getSnapshot().state.phase).toBe('loading');
+    event('two', '1', 'snapshot', { records: [record('b')] });
+    event('two', '2', 'snapshotEnd', { status, state: live });
+    expect(view.getSnapshot().state).toEqual(live);
+    view.close();
+  });
+
+  it('is `denied` once access lapsed, whatever the host said before and with the host\'s sentence, and the rows are gone', async () => {
+    const view = await openSourceView('plugin', request);
+    event('one', '1', 'snapshot', { records: [record('a')] });
+    event('one', '2', 'snapshotEnd', { status, state: live });
+    event('one', '3', 'status', { status: { ...status, state: 'failed', count: { kind: 'unknown' }, error: { code: 'GRANT_DENIED', title: '', message: 'private text' } } });
+    expect(view.getSnapshot().state).toEqual({
+      phase: 'denied', freshness: 'stale', coverage: 'unknown', source: live.source, error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' },
+    });
+    expect(view.recordCount()).toBe(0);
+    view.close();
+  });
+
+  it('is `idle` once the host closed the view', async () => {
+    const view = await openSourceView('plugin', request);
+    event('one', '1', 'snapshot', { records: [record('a')] });
+    event('one', '2', 'snapshotEnd', { status, state: live });
+    event('one', '1', 'reset', { reset: { reason: 'closed', message: 'closed' } });
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'idle', freshness: 'stale', coverage: 'unknown', asOf: live.asOf });
+    view.close();
   });
 });
 

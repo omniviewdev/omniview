@@ -20,7 +20,7 @@ vi.mock('../../resource/v2/sourceView', () => ({ openSourceView: native.open }))
 vi.mock('../useResolvedPluginId', () => ({ useResolvedPluginId: (id?: string) => id ?? 'provider' }));
 
 import { READINESS_FRESH_MS, READINESS_LINGER_MS, resetConnectionReadinessForTests } from '../../connection/connectionReadiness';
-import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { VIEW_LINGER_MS } from '../../viewdata/limits';
 import type { HostRecord, HostSourceStatus } from '../../resource/v2/host';
 import { useResolvedResourceTarget } from './useResolvedResourceTarget';
 import { useResourceTypes } from './useResourceTypes';

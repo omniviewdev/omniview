@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extensionRootOf, type ExtensionRootV1 } from '../../ui/v2';
 import { extensionRootProof, subscribeExtensionRoot } from '../../ui/extensions/wire';
 import type { HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent, HostSourceViewRequest } from './host';
-import { openSourceView, type SourceViewClient } from './sourceView';
+import { bindingOpenOf } from '../../viewdata/open';
+import { openView, type SourceViewClient } from '../../viewdata/store';
+import { openSourceView } from './sourceView';
 
 // Exercise real collection delivery, structural sharing, owner accessor and broker entry. Only the native transport is substituted.
 const io = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn() }));
@@ -71,6 +73,15 @@ describe('native extension root', () => {
     expect(Reflect.set(row.route, 'connection', 'substituted')).toBe(false);
     expect(Reflect.defineProperty(row, 'key', { get: () => 'substituted' })).toBe(false);
     expect(extensionRootProof(root!)).toBe(proof);
+  });
+
+  it('issues no root for a view of a binding: its reader holds no target, so nothing proves that a record is of one', async () => {
+    io.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target });
+    client = await openView(bindingOpenOf({ source: 'resources', plugin: 'owner', connection: 'west', type: 'object' }));
+    const row = record();
+    snapshot(row);
+    expect(client.getSnapshot().records.get(row.key)).toBeDefined();
+    expect(extensionRootOf(client.getSnapshot().records.get(row.key)!)).toBeUndefined();
   });
 
   it('resolves and rechecks a selected member without traversing or copying the collection', async () => {
