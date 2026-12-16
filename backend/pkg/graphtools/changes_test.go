@@ -783,6 +783,64 @@ func TestCutFollowResumesWithinOversizedInstantAndCutWindowRestarts(t *testing.T
 	require.Contains(t, asObject(t, big["omitted"])["note"], "without the cursor")
 }
 
+// A single run that is larger than a reply, a run of the most resources that a delta lists with names as long as a name may be, must not stop the follow at it for good. It is told with the links
+// that fit and says that rows cut it, as the hub says of a run that touched more resources than a delta lists, and the follow goes on past it to what came after.
+func TestAFollowTellsARunThatIsLargerThanAReplyWithTheLinksThatFit(t *testing.T) {
+	w := newWorld(t, false)
+	scope := connectionScope()
+	names := make([]string, graphquery.MaxWatchRunLinks)
+	upserts := make([]graphhistory.Upsert, len(names))
+	for i := range names {
+		// A name that is shown as it is, so that nothing of it is withheld.
+		names[i] = fmt.Sprintf("workload-%02d-%s", i, strings.Repeat("name-", 90))
+		require.Equal(t, names[i], agentout.Redact(names[i]))
+		upserts[i] = upsertOf(defaultScope(), names[i], "1", "uid-"+names[i])
+	}
+	require.NoError(t, w.ref.Update(population(w.env, "pods"), upserts, nil))
+	require.True(t, w.ref.Drain(time.Minute))
+	// The window holds the pods with their long names, which a page of five holds.
+	follow := followOf(t, w.window(with(scope, map[string]any{"limit": 5})))
+
+	links := make([]graphhistory.ActionLink, len(names))
+	for i, name := range names {
+		links[i] = graphhistory.ActionLink{Node: podRef(w.env, name), Incarnation: "uid-" + name, Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted}
+	}
+	links[0].Role, links[0].Disposition = graphhistory.ActionRoleTarget, ""
+	w.ref.Advance(time.Second)
+	digest := strings.Repeat("d", 64)
+	require.NoError(t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
+		Environment: w.env, RunID: "run-wide", PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "0a1b2c3d",
+		Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(), Links: links,
+	}))
+	w.commit("web-1", "2")
+
+	reply := w.call("changes", with(scope, map[string]any{"follow": follow, "wait_seconds": 0}))
+	read := answer(t, reply)
+	require.LessOrEqual(t, len(quoted(reply)), agentout.DefaultResponseBytes)
+	runs := asList(t, read["runs"])
+	require.Len(t, runs, 1, "the run is told")
+	told := []string{}
+	for _, link := range asList(t, asObject(t, runs[0])["links"]) {
+		name, isText := asObject(t, link)["name"].(string)
+		require.True(t, isText)
+		told = append(told, name)
+	}
+	require.NotEmpty(t, told)
+	require.Less(t, len(told), len(names), "with the links that fit")
+	require.Subset(t, names, told)
+	cut := asObject(t, read["truncation"])
+	require.Equal(t, true, cut["truncated"], "and it says that it was cut")
+	require.Contains(t, asList(t, cut["causes"]), "rows")
+	require.Equal(t, true, read["more"])
+	require.Empty(t, changedOf(t, read), "what came after the run waits for the next call")
+
+	next := answer(t, w.call("changes", with(scope, map[string]any{"follow": followOf(t, read), "wait_seconds": 0})))
+	require.Equal(t, []string{"modified web-1"}, changedOf(t, next), "the follow went on past the run")
+	require.NotContains(t, next, "runs")
+	require.NotContains(t, next, "more")
+	require.Equal(t, false, asObject(t, next["truncation"])["truncated"])
+}
+
 // What no read would accept is refused in the host's words, before the history is asked.
 func TestChangesRefusesWhatNoReadWouldAccept(t *testing.T) {
 	w := newWorld(t, false)

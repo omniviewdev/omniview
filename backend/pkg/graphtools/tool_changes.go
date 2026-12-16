@@ -35,6 +35,7 @@ func changesSpec() spec {
 			"A window gives cursor for its next page and, if it ends now, follow on its last page. " +
 			"Pass follow with the same target or connections. Call again at once only when more is true; otherwise pass wait_seconds " +
 			"(default " + strconv.Itoa(defaultWaitSeconds) + ", up to " + strconv.Itoa(maxWaitSeconds) + "). " +
+			"At most two follows of a session wait at once; a third is refused: wait for one to return, or pass wait_seconds 0. " +
 			"A follow of connections tells action runs, without who ran them or with what. A follow around a resource tells none.",
 		operation: graphquery.OperationChanges,
 		params: closed(map[string]sdkaction.SchemaProperty{
@@ -412,6 +413,7 @@ func (r *changesResult) cutFollow(budget int) error {
 		if at != last {
 			complete, previous = kept, last
 		}
+		available -= r.trimOversized(item, kept, available)
 		available -= sizeOf(item)
 		if available < 0 {
 			break
@@ -435,6 +437,25 @@ func (r *changesResult) cutFollow(budget int) error {
 	}
 	r.Follow, err = r.resume(at, kept, split)
 	return err
+}
+
+// trimOversized makes the first entry of a cut follow fit when it is larger than all the room there is. Such a run would stop the follow at it for good: it is told with the links that fit, and
+// says that rows cut it, as the hub says it of a run that touched more resources than a delta lists. Any other entry is left as it is. It answers how many bytes the mark adds to the answer.
+func (r *changesResult) trimOversized(item any, kept [3]int, available int) int {
+	run, isRun := item.(*changeRun)
+	if !isRun || kept != [3]int{} || sizeOf(run) <= available {
+		return 0
+	}
+	before := sizeOf(r)
+	r.Truncation.Truncated = true
+	if cause := string(graphquery.CauseRows); !slices.Contains(r.Truncation.Causes, cause) {
+		r.Truncation.Causes = append(r.Truncation.Causes, cause)
+	}
+	marked := sizeOf(r) - before
+	links := run.Links
+	run.Links = []runLink{}
+	run.Links = links[:prefix(sizesOf(links), available-marked-sizeOf(run))]
+	return marked
 }
 
 // cut keeps the first changes of each list, a list at a time in turn, until none of them fits another. A cursor of the page and the cursor to follow from go on after the whole answer, so they
