@@ -69,11 +69,11 @@ describe('LivePlayground', () => {
       fireEvent.click(command('Open playground'));
       fireEvent.click(command('Play'));
       act(() => {
-        vi.advanceTimersByTime(1000); 
+        vi.advanceTimersByTime(1000);
       });
       fireEvent.click(command('Pause'));
       act(() => {
-        vi.advanceTimersByTime(5000); 
+        vi.advanceTimersByTime(5000);
       });
       expect(stages().getByRole('button', { name: /Running 0:01$/, pressed: true })).toBeTruthy();
       fireEvent.click(command('Play'));
@@ -85,7 +85,7 @@ describe('LivePlayground', () => {
       fireEvent.click(command('Apply JSON'));
       fireEvent.click(command('Play'));
       act(() => {
-        vi.advanceTimersByTime(1000); 
+        vi.advanceTimersByTime(1000);
       });
       expect(stages().getByRole('button', { name: 'short Complete 0:01' })).toBeTruthy();
       expect(vi.getTimerCount()).toBe(0);

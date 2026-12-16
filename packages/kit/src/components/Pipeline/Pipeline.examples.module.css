@@ -120,7 +120,8 @@
     min-inline-size: 460px;
   }
 
-  @container (min-width: 840px) {
+  /* A 300px tree and a 460px lane plus its insets fit in the standard desktop reference frame. */
+  @container (min-width: 790px) {
     .views {
       grid-template-columns: minmax(300px, 32%) minmax(0, 1fr);
     }
