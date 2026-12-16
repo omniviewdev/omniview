@@ -168,6 +168,14 @@ const (
 	deleteSnapshotBatch  = 8
 )
 
+// cutAt marks a gap shared by every root of the projection. A review logs the kind once where its read failed, not once per selected object.
+func (w *liveWalk) cutAt(typ, reason string, err error) {
+	w.cut = true
+	if w.review {
+		w.live.ctrl.logDeleteGap(typ, reason, err)
+	}
+}
+
 // ownership builds one projection per scope. Stop waiting for sources at the read deadline; use the remaining review budget to verify what arrived.
 func (l *GraphLive) ownership(proof, read context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, limit int) (*liveWalk, error) {
 	walk, err := l.prepareWalk(read, graphquery.LiveRequest{
@@ -182,10 +190,6 @@ func (l *GraphLive) ownership(proof, read context.Context, pluginID string, rout
 	read = context.WithValue(WithObservation(read, walk.observation), skipVisualDemandKey{}, true)
 	proof = WithObservation(proof, walk.observation)
 	for batch := range slices.Chunk(walk.ownershipTargets(), deleteSnapshotBatch) {
-		if read.Err() != nil {
-			walk.cut = true
-			break
-		}
 		walk.ownershipBatch(proof, read, batch, seen, &metadataBytes)
 	}
 	if err = walk.projectMembers(proof, seen, metadataBytes); err != nil {
@@ -199,11 +203,16 @@ func (l *GraphLive) ownership(proof, read context.Context, pluginID string, rout
 func (w *liveWalk) owned(ctx context.Context, reference resourcev2.ResourceReference) ([]resourcev2.ResourceReference, bool) {
 	root, err := nodeAt(reference.Address)
 	if err != nil {
+		w.live.ctrl.logDeleteGap(reference.Address.Type, "root address", err)
 		return nil, false
 	}
 	walked, err := w.traverse(ctx, root, reference.Incarnation)
 	if err != nil {
+		w.live.ctrl.logDeleteGap(reference.Address.Type, "ownership traversal", err)
 		return nil, false
+	}
+	if walked.causes != 0 {
+		w.live.ctrl.logDeleteGap(reference.Address.Type, "traversal limit", nil)
 	}
 	complete := !w.cut && walked.causes == 0
 	owned := make([]resourcev2.ResourceReference, 0, len(walked.refs)-1)
@@ -211,6 +220,7 @@ func (w *liveWalk) owned(ctx context.Context, reference resourcev2.ResourceRefer
 		if observed := w.observed[ref]; observed != nil {
 			owned = append(owned, observed.reference)
 		} else {
+			w.live.ctrl.logDeleteGap(ref.Type, "unresolved dependent", nil)
 			complete = false
 		}
 	}
@@ -242,12 +252,12 @@ func (w *liveWalk) ownershipTargets() []resourcev2.ReadTarget {
 			continue
 		}
 		if len(targets) == maxDeletePopulations {
-			w.cut = true
+			w.cutAt(d.Type, "population limit", nil)
 			break
 		}
 		target, err := w.typeTarget(d.Type, root.Scope)
 		if err != nil {
-			w.cut = true
+			w.cutAt(d.Type, "population target", err)
 			continue
 		}
 		kept[d.Type], w.whole[d.Type] = true, true
@@ -272,13 +282,13 @@ func ownershipPopulation(d resourcev2.ResourceType, scope []resourcev2.ScopeEntr
 func (w *liveWalk) ownershipBatch(proof, read context.Context, batch []resourcev2.ReadTarget, seen map[string]sourceMember, metadataBytes *int) {
 	interests := make([]*sourceInterest, 0, len(batch))
 	for _, target := range batch {
-		if read.Err() != nil {
-			w.cut = true
-			break
+		if err := read.Err(); err != nil {
+			w.cutAt(target.Type, "read deadline", err)
+			continue
 		}
 		interest, err := w.openPopulation(read, target, "none")
 		if err != nil {
-			w.cut = true
+			w.cutAt(target.Type, "open snapshot", err)
 			if interest != nil {
 				w.live.ctrl.sources.releaseInterest(interest)
 			}
@@ -297,7 +307,11 @@ func (w *liveWalk) ownershipBatch(proof, read context.Context, batch []resourcev
 			err = w.live.ctrl.sources.graphPopulationCurrent(p)
 		}
 		if err != nil {
-			w.cut = true
+			reason := "read snapshot"
+			if p.enumeration == readCoveragePartial || p.enumeration == resourcev2.EnumerationUnknown {
+				reason = p.enumeration + " enumeration"
+			}
+			w.cutAt(interest.target.Type, reason, err)
 			p.release()
 			// A failed snapshot may have delivered rows before it failed. Each type is listed exactly once.
 			if *metadataBytes != before {

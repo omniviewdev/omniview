@@ -285,7 +285,7 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 		})
 		if err != nil {
 			if w.review && ctx.Err() == nil {
-				w.cut = true
+				w.cutAt(descriptor.Type, "declaration admission", err)
 				continue
 			}
 			return err
@@ -294,7 +294,7 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 		if err != nil {
 			if w.review && ctx.Err() == nil {
 				// The listing can still supply derived ownership links even if the declarations are unavailable.
-				w.cut = true
+				w.cutAt(descriptor.Type, "relationship declarations", err)
 				w.declarations[descriptor.Type] = nil
 				continue
 			}
@@ -1201,7 +1201,9 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 	defer w.doc.Clear()
 	if reads {
 		result := reader.ReadDoc(liveEnvironment, read, &w.doc, w.index, maxGraphIngestEdges)
-		w.cut = w.cut || result.Cut > 0
+		if result.Cut > 0 && !w.cut {
+			w.cutAt(typ, "edge limit", nil)
+		}
 		// An edge to a type that the connection has no authority for names a resource that nothing can name.
 		edges := slices.DeleteFunc(result.Edges, func(edge graphhistory.Edge) bool { _, bound := w.authorities[edge.Target.Type]; return !bound })
 		if err := w.holdEdges(ref, edges); err != nil {

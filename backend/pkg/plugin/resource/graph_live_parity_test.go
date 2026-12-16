@@ -21,6 +21,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -277,6 +278,7 @@ func (s parityShape) agrees(recorded parityShape) bool {
 const (
 	k8sServices       = "k8s:/services"
 	k8sAccounts       = "k8s:/serviceaccounts"
+	k8sSecrets        = "k8s:/secrets"
 	k8sRevisions      = "k8s:apps/controllerrevisions"
 	k8sCustomOwners   = "k8s:example.io/operators"
 	k8sCustomChildren = "k8s:example.io/auxiliaries"
@@ -523,6 +525,168 @@ func TestGraphLiveKubernetesOwners(t *testing.T) {
 			}
 			assert.Equal(t, test.want, evidence.Dependents)
 			assert.Equal(t, int32(namespaced), listed.Load(), "one list per stored kind in the namespace, including for a leaf")
+		})
+	}
+}
+
+// The native populations and verbs from Kubernetes v1.34 api/discovery (core and preferred stable versions).
+// As in buildNativeTypes, every native kind declares owns; name selects within a scope but is not part of identity.
+func kubernetesReviewCatalog() resourcev2.Catalog {
+	catalog := canonicalTestCatalog("p1", k8sPods)
+	catalog.Types = nil
+	add := func(resources string, namespaced, createOnly bool) {
+		scope := resourcev2.QueryScope{{Dimension: "name", Match: resourcev2.ScopeAny}}
+		identity := []resourcev2.Dimension{}
+		if namespaced {
+			scope = append(resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}, scope...)
+			identity = ingestDimensions([]string{"namespace"})
+		}
+		for _, resource := range strings.Fields(resources) {
+			group, _, _ := strings.Cut(resource, "/")
+			version := "v1"
+			if group == "autoscaling" {
+				version = "v2"
+			}
+			if group != "" {
+				version = group + "/" + version
+			}
+			rep := "kubernetes.object.v1/" + version
+			d := resourcev2.ResourceType{
+				Type: "k8s:" + resource, DisplayName: resource, Environment: ingestTestEnvironment("uid-1"),
+				IdentityDimensions: identity, QueryDimensions: append(slices.Clone(identity), resourcev2.Dimension{Name: "name"}),
+				DefaultRepresentation: rep, Representations: []resourcev2.Representation{{ID: rep, Revision: rep}},
+				Links: []string{resourcev2.LinkRelationOwns},
+			}
+			if d.Type == k8sSecrets || d.Type == k8sConfigMaps {
+				d.History = &resourcev2.HistoryPolicy{Sensitive: true}
+			}
+			if createOnly {
+				d.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationCreate, Scope: scope}}
+				catalog.Types = append(catalog.Types, d)
+				continue
+			}
+			d.Capabilities = []resourcev2.Capability{
+				{Operation: resourcev2.OperationGet, Scope: scope}, {Operation: resourcev2.OperationEnumerate, Scope: scope},
+				{Operation: resourcev2.OperationNativeQuery, Scope: scope},
+			}
+			if resource != "/componentstatuses" {
+				d.Capabilities = append(d.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationCreate, Scope: scope},
+					resourcev2.Capability{Operation: resourcev2.OperationMutationUpdate, Scope: scope}, resourcev2.Capability{Operation: resourcev2.OperationDelete, Scope: scope},
+					resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: scope, Guarantee: resourcev2.ContinuityBestEffort})
+			}
+			catalog.Types = append(catalog.Types, d)
+		}
+	}
+	add(`/configmaps /endpoints /events /limitranges /persistentvolumeclaims /pods /podtemplates /replicationcontrollers /resourcequotas /secrets /serviceaccounts /services
+		apps/controllerrevisions apps/daemonsets apps/deployments apps/replicasets apps/statefulsets events.k8s.io/events autoscaling/horizontalpodautoscalers batch/cronjobs batch/jobs
+		networking.k8s.io/ingresses networking.k8s.io/networkpolicies policy/poddisruptionbudgets rbac.authorization.k8s.io/rolebindings rbac.authorization.k8s.io/roles
+		storage.k8s.io/csistoragecapacities coordination.k8s.io/leases discovery.k8s.io/endpointslices resource.k8s.io/resourceclaims resource.k8s.io/resourceclaimtemplates`, true, false)
+	add(`/bindings authorization.k8s.io/localsubjectaccessreviews`, true, true)
+	add(`/componentstatuses /namespaces /nodes /persistentvolumes apiregistration.k8s.io/apiservices certificates.k8s.io/certificatesigningrequests
+		networking.k8s.io/ingressclasses networking.k8s.io/ipaddresses networking.k8s.io/servicecidrs rbac.authorization.k8s.io/clusterrolebindings rbac.authorization.k8s.io/clusterroles
+		storage.k8s.io/csidrivers storage.k8s.io/csinodes storage.k8s.io/storageclasses storage.k8s.io/volumeattachments storage.k8s.io/volumeattributesclasses
+		admissionregistration.k8s.io/mutatingwebhookconfigurations admissionregistration.k8s.io/validatingadmissionpolicies admissionregistration.k8s.io/validatingadmissionpolicybindings
+		admissionregistration.k8s.io/validatingwebhookconfigurations apiextensions.k8s.io/customresourcedefinitions scheduling.k8s.io/priorityclasses node.k8s.io/runtimeclasses
+		resource.k8s.io/deviceclasses resource.k8s.io/resourceslices flowcontrol.apiserver.k8s.io/flowschemas flowcontrol.apiserver.k8s.io/prioritylevelconfigurations`, false, false)
+	add(`authentication.k8s.io/selfsubjectreviews authentication.k8s.io/tokenreviews authorization.k8s.io/selfsubjectaccessreviews
+		authorization.k8s.io/selfsubjectrulesreviews authorization.k8s.io/subjectaccessreviews`, false, true)
+	return catalog
+}
+
+func serveReviewSnapshots(t *testing.T, rig *ingestRig, scope resourcev2.QueryScope, secretEnumeration string, rows map[string][]resourcev2.SourceObservation) *atomic.Int32 {
+	t.Helper()
+	listed := new(atomic.Int32)
+	go func() {
+		for {
+			select {
+			case <-t.Context().Done():
+				return
+			case open := <-rig.provider.opens:
+				assert.Equal(t, scope, open.request.Target.Scope)
+				listed.Add(1)
+				typ := open.request.Target.Type
+				enumeration := resourcev2.EnumerationExhausted
+				if typ == k8sSecrets {
+					enumeration = secretEnumeration
+				}
+				polledSnapshot(open, enumeration, rows[typ]...)
+			}
+		}
+	}()
+	return listed
+}
+
+func TestDeleteReviewSecretProjection(t *testing.T) {
+	for _, enumeration := range []string{resourcev2.EnumerationPartial, resourcev2.EnumerationExhausted} {
+		t.Run(enumeration, func(t *testing.T) {
+			rig := newIngestRig(t, resourcev2.QueryScope{})
+			rig.ctrl.logger = logging.New(logging.Config{Backend: logging.NewSinkBackend(rig.logs), Level: logging.NewLevelController(logging.LevelDebug)})
+			catalog := kubernetesReviewCatalog()
+			rig.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+			rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+				record := batchDeleteRecord(req)
+				record.Representation = resourcev2.Representation{ID: req.Representation, Revision: req.Representation}
+				return record, nil
+			}
+			rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{k8sPods: {k8sOwnedBy(k8sReplicaSets, "ReplicaSet")}})
+			NewGraphLive(rig.ctrl, rig.ctrl.boundary)
+			newTestActionRecorder(t, rig.ctrl)
+			namespace := []string{k8sNamespace}
+			scope := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &namespace}, {Dimension: "name", Match: resourcev2.ScopeAny}}
+			pods := reachResolve(t, rig.ctrl, k8sPods, scope).Target
+			secrets := reachResolve(t, rig.ctrl, k8sSecrets, scope).Target
+			row := func(target resourcev2.ReadTarget, id string) resourcev2.SourceObservation {
+				record := sourceTestRecord(target, id, "uid-"+id)
+				record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: k8sNamespace}}
+				record.Representation = resourcev2.Representation{ID: target.Representation, Revision: target.Representation}
+				return resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}
+			}
+			owner, leaf, secret := row(pods, "private-owner"), row(pods, "private-leaf"), row(secrets, "private-secret")
+			secret.Record.Coverage = resourcev2.Coverage{Kind: "partial", Paths: []string{"/data", "/stringData", "/metadata/annotations/kubectl.kubernetes.io~1last-applied-configuration"}, Reason: "Secret values are not sent"}
+			secret.Derived = &resourcev2.DerivedFacts{Links: []resourcev2.DerivedLink{{
+				Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: *owner.Record.Reference.Incarnation,
+				Target: resourcev2.ResourceReference{Address: owner.Record.Reference.Address},
+			}}}
+			listed := serveReviewSnapshots(t, rig, scope, enumeration, map[string][]resourcev2.SourceObservation{
+				k8sPods: {owner, leaf}, k8sSecrets: {secret},
+			})
+			var arguments string
+			rig.ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
+				arguments = confirmation.ArgumentsJSON
+				return false, nil
+			})))
+			_, err := rig.ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", actions.DeleteBatchRequest{
+				Route: pods.Route, Token: nativeDeleteBatchToken(), Targets: []actions.DeleteBatchTarget{
+					{Reference: owner.Record.Reference, ExpectedRevision: new("revision-private-owner")},
+					{Reference: leaf.Record.Reference, ExpectedRevision: new("revision-private-leaf")},
+				},
+			})
+			require.Equal(t, "DECLINED", requireAppError(t, err).Code)
+			var shown struct {
+				Targets []struct {
+					Evidence actions.DeleteEvidence `json:"evidence"`
+				} `json:"targets"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(arguments), &shown))
+			require.Len(t, shown.Targets, 2)
+			assert.Equal(t, int32(31), listed.Load(), "only stored namespaced populations, once for both roots")
+			assert.Empty(t, shown.Targets[1].Evidence.Dependents)
+			gaps := slices.DeleteFunc(loggedLines(rig.logs), func(line string) bool { return !strings.HasPrefix(line, "delete review incomplete") })
+			if enumeration == resourcev2.EnumerationPartial {
+				for _, target := range shown.Targets {
+					assert.Equal(t, []string{deleteEvidenceLimited}, target.Evidence.Warnings)
+					assert.Empty(t, target.Evidence.Dependents, "an incomplete listing cannot prove ownership")
+				}
+				require.Len(t, gaps, 1, "one diagnostic for both roots")
+				assert.Contains(t, gaps[0], "resourceType=k8s:/secrets")
+				assert.Contains(t, gaps[0], "reason=partial enumeration")
+				assert.NotContains(t, gaps[0], "private-")
+			} else {
+				assert.Empty(t, shown.Targets[0].Evidence.Warnings)
+				assert.Empty(t, shown.Targets[1].Evidence.Warnings)
+				assert.Equal(t, []resourcev2.ResourceReference{secret.Record.Reference}, shown.Targets[0].Evidence.Dependents)
+				assert.Empty(t, gaps)
+			}
 		})
 	}
 }
