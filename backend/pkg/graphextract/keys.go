@@ -104,8 +104,10 @@ func (m KeyMarks) Counts() []KeyCount {
 type KeyReader struct {
 	// fields are the keys the type declares, in the order it declares them, each with its kind resolved once.
 	fields []keyField
-	paths  pathSet
-	hint   int
+	// conditions are the distinct conditions of the fields, each of which holds its place among them: fields that share a condition read a member for it once.
+	conditions []keyCondition
+	paths      pathSet
+	hint       int
 	// sensitive holds the kinds whose values are stored as a keyed hash, sorted.
 	sensitive []string
 	hasher    KeyHasher
@@ -117,8 +119,90 @@ type keyField struct {
 	path         string
 	split        byte
 	relationship string
+	// condition is the place of the condition of the field among the conditions of the reader, counted from 1. Zero says that the field has none.
+	condition int
 	// hashed says that the values of the field are stored as a keyed hash.
 	hashed bool
+}
+
+// keyCondition says when the fields that hold it are read: only for a member that has, at path, a text that is one of values or, with prefix set, begins with one of them. It is the condition of the
+// SDK ([link.KeyCondition]) as the reader keeps it: its path is one of the paths the member is scanned for, and the text it finds there is compared where it lies.
+type keyCondition struct {
+	path   string
+	values []string
+	prefix bool
+}
+
+// is reports whether the condition is the one that a field declares: the same path, the same values in the same order and the same comparison.
+func (c *keyCondition) is(when *link.KeyCondition) bool {
+	return c.path == when.Path && c.prefix == when.Prefix && slices.Equal(c.values, when.Values)
+}
+
+// verdict is what a member is known to say of one condition.
+type verdict uint8
+
+// The verdicts. A member is read for a condition the first time a field asks, and not again.
+const (
+	verdictUnknown verdict = iota
+	verdictMet
+	verdictNotMet
+)
+
+// metBy reports whether the member that doc holds meets the condition, and keeps what it found in known, so that the fields that share the condition read the member for it once.
+func (c *keyCondition) metBy(doc *Doc, known *verdict) bool {
+	if *known == verdictUnknown {
+		*known = verdictNotMet
+		if c.meets(doc) {
+			*known = verdictMet
+		}
+	}
+	return *known == verdictMet
+}
+
+// meets reports whether the text at the path of the condition is one of its values, or begins with one when the condition has a prefix. A path that reads no text does not meet it: the member has
+// nothing there, or null, a number, a flag, an object or a list. The path is looked up as the path of a field is: one that the Doc scanned for is read where the scan found it, and any other is read by gjson.
+func (c *keyCondition) meets(doc *Doc) bool {
+	slot := doc.lookup(c.path)
+	switch {
+	case slot == nil:
+		return c.holdsResult(doc.Get(c.path))
+	case slot.result.Exists():
+		return c.holdsResult(slot.result)
+	case slot.end > 0:
+		return c.holdsRaw(doc.body[slot.at-1 : slot.end])
+	}
+	return false
+}
+
+func (c *keyCondition) holdsResult(found gjson.Result) bool {
+	return found.Type == gjson.String && c.holds(found.Str)
+}
+
+// holdsRaw is holds for the JSON of a value. A text with no escape is compared where it lies in the member and copied nowhere.
+func (c *keyCondition) holdsRaw(raw []byte) bool {
+	if raw[0] != '"' {
+		return false
+	}
+	if bytes.IndexByte(raw, '\\') >= 0 {
+		return c.holds(gjson.Parse(string(raw)).Str)
+	}
+	text := raw[1 : len(raw)-1]
+	for _, value := range c.values {
+		// A conversion to a string that is only compared copies nothing.
+		if string(text) == value || c.prefix && len(text) >= len(value) && string(text[:len(value)]) == value {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *keyCondition) holds(text string) bool {
+	for _, value := range c.values {
+		if text == value || c.prefix && strings.HasPrefix(text, value) {
+			return true
+		}
+	}
+	return false
 }
 
 // NewKeyReader makes the reader of the keys of a type from the fields it declares, which are validated as [link.Validate] validates them with the kinds of table. sensitive names the kinds
@@ -128,17 +212,33 @@ func NewKeyReader(table *link.Table, fields []link.KeyField, sensitive []string,
 		return nil, err
 	}
 	var paths pathSet
-	reader := &KeyReader{fields: make([]keyField, len(fields)), paths: paths, hint: len(fields), sensitive: slices.Sorted(slices.Values(sensitive)), hasher: hasher}
+	reader := &KeyReader{fields: make([]keyField, len(fields)), conditions: nil, paths: paths, hint: len(fields), sensitive: slices.Sorted(slices.Values(sensitive)), hasher: hasher}
 	for i, field := range fields {
 		reader.paths.add(field.Path)
 		kind, _ := table.Lookup(field.Kind)
-		reader.fields[i] = keyField{kind: kind, path: field.Path, split: 0, relationship: field.Relationship, hashed: reader.sensitiveKind(kind.Name)}
+		reader.fields[i] = keyField{kind: kind, path: field.Path, split: 0, relationship: field.Relationship, condition: 0, hashed: reader.sensitiveKind(kind.Name)}
 		if field.Split != "" {
 			reader.fields[i].split = field.Split[0]
 			reader.hint++
 		}
+		if field.When != nil {
+			// The path of the condition is scanned for with the paths of the fields, so that the member is read once for both.
+			reader.paths.add(field.When.Path)
+			reader.fields[i].condition = reader.conditionOf(field.When)
+		}
 	}
 	return reader, nil
+}
+
+// conditionOf returns the place of a condition among the conditions of the reader, counted from 1, and adds it when no field has one that is the same. The reader keeps its own copy of the values.
+func (r *KeyReader) conditionOf(when *link.KeyCondition) int {
+	for i := range r.conditions {
+		if r.conditions[i].is(when) {
+			return i + 1
+		}
+	}
+	r.conditions = append(r.conditions, keyCondition{path: when.Path, values: slices.Clone(when.Values), prefix: when.Prefix})
+	return len(r.conditions)
 }
 
 // maxKeyArrayDepth is how many arrays deep a path may reach: "#" over "#" reads an array of arrays. It is the bound of the SDK's extractor.
@@ -150,10 +250,13 @@ func (r *KeyReader) Read(body []byte, into []graphhistory.Key, marks *KeyMarks) 
 	return r.ReadDoc(&doc, into, marks)
 }
 
-// ReadDoc appends to into the keys of a member whose body is looked up through doc, and returns the result: the paths of the fields are looked up in the Doc the edges of the member are read
-// through, so that the body is scanned for a path once whichever of them asks. A key is held or referred to as its field says, its value is written as its kind writes it, a key that the
+// ReadDoc appends to into the keys of a member whose body is looked up through doc, and returns the result: the paths of the fields and of their conditions are looked up in the Doc the edges of the
+// member are read through, so that the body is scanned for a path once whichever of them asks. A key is held or referred to as its field says, its value is written as its kind writes it, a key that the
 // body names twice is one, and a member holds at most [graphhistory.MaxKeys], counted from the length of into. A value that is no key is left out and counted in marks, which may be nil.
 // A value of a sensitive kind is stored as the hash the hasher makes of it, and is left out when there is none: the plain value is in no result and in no mark.
+//
+// A field with a condition that the member does not meet is not read: it gives no key and leaves nothing out, as a path that the member does not have does, for a value that is not read is not one that its
+// kind refuses.
 //
 // It reads as the SDK's extractor does ([link.Extractor.Extract]), and is held to it by a test that compares the two over bodies of every shape the SDK bounds.
 func (r *KeyReader) ReadDoc(doc *Doc, into []graphhistory.Key, marks *KeyMarks) []graphhistory.Key {
@@ -161,8 +264,13 @@ func (r *KeyReader) ReadDoc(doc *Doc, into []graphhistory.Key, marks *KeyMarks) 
 		doc.scan(doc.body, &r.paths, doc.valid)
 	}
 	run := keyRun{reader: r, keys: into, start: len(into), marks: marks, field: nil}
+	// A type declares at most link.MaxKeyFieldsPerType fields, so it has at most that many conditions.
+	var verdicts [link.MaxKeyFieldsPerType]verdict
 	for i := range r.fields {
 		run.field = &r.fields[i]
+		if place := run.field.condition; place != 0 && !r.conditions[place-1].metBy(doc, &verdicts[place-1]) {
+			continue
+		}
 		slot := doc.lookup(run.field.path)
 		switch {
 		case slot == nil:

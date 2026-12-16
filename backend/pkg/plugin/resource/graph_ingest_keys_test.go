@@ -254,6 +254,82 @@ func TestIngestKeysCountWhatIsLeftOutAndTheCoverageSaysSoWithoutAValue(t *testin
 	assert.Empty(t, rig.ingest.KeyCoverage("p1", "no-such-connection").Left)
 }
 
+// A field with a condition is read for the members that meet it. The history and the feed of the live index are told the same keys, and a member that does not meet the condition of a field gives no key of it and
+// leaves nothing out: the coverage of the connection counts the one value of a member that meets it that no key is made of, and not the same value of the members that do not.
+func TestIngestKeysAFieldWithAConditionIsReadForTheMembersThatMeetItAndLeavesNothingOutForTheOthers(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	feed := new(recordingFeed)
+	rig.ingest.SetKeyFeed(feed)
+	rig.provider.declareKeys("r1", map[string][]link.KeyField{"pods": {
+		{Kind: link.KindAWSVPCID, Path: "spec.groups", Split: ",", Relationship: "uses", When: &link.KeyCondition{Path: "spec.mode", Values: []string{"balanced"}, Prefix: false}},
+		{Kind: "p1.serial", Path: "spec.serial", Split: "", Relationship: ""},
+	}}, []link.KindSpec{ownKind("serial")}, nil)
+	rig.ingest.connectionReady("p1", "conn-1")
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted, ingestObservation(nodes, "node-1", "", map[string]resourcev2.Value{}, nil))
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted,
+		ingestObservation(pods, "pod-1", "", keyedBody(map[string]string{"mode": "balanced", "groups": groupA + ", web-group", "serial": "sn-0001"}), nil),
+		ingestObservation(pods, "pod-2", "", keyedBody(map[string]string{"mode": "plain", "groups": groupA + ", web-group", "serial": "sn-0002"}), nil),
+		ingestObservation(pods, "pod-3", "", keyedBody(map[string]string{"groups": groupB, "serial": "sn-0003"}), nil))
+	rig.waitFrames(t, "both types listed", func(sink *ingestSink) bool {
+		return len(sink.of("end", "nodes")) == 1 && len(sink.of("end", "pods")) == 1
+	})
+
+	written := keysOf(rig.sink.of("part", "pods"))
+	assert.Equal(t, map[string][]graphhistory.Key{
+		"pod-1": {{Kind: link.KindAWSVPCID, Value: groupA, Relationship: "uses"}, {Kind: "p1.serial", Value: "sn-0001", Relationship: ""}},
+		"pod-2": {{Kind: "p1.serial", Value: "sn-0002", Relationship: ""}},
+		"pod-3": {{Kind: "p1.serial", Value: "sn-0003", Relationship: ""}},
+	}, written, "the group of a member is a key when the member meets the condition of its field, and the serial, which has none, is a key of all of them")
+	require.Eventually(t, func() bool { return len(feed.kinds("pods")) >= 3 }, 10*time.Second, time.Millisecond)
+	told := make(map[string][]graphhistory.Key)
+	for _, member := range feed.of("pods")[1].members {
+		told[member.Name] = member.Keys
+	}
+	assert.Equal(t, written, told, "the feed of the live index is told what the history is told")
+
+	require.Eventually(t, func() bool { return rig.ingest.KeyCoverage("p1", "conn-1").Left != nil }, 10*time.Second, time.Millisecond, "the pass says what it left out")
+	assert.Equal(t, []GraphKeyLeft{{Kind: link.KindAWSVPCID, Reason: "unresolved", Count: 1}}, rig.ingest.KeyCoverage("p1", "conn-1").Left,
+		"the name that the member that meets the condition holds is counted once: the name that two members that do not hold is not read")
+}
+
+// A plan holds what a type declares as data and is compared with the one before it to decide whether a source goes on. A catalog that is read again says the same conditions in other values, and is the same plan; a
+// condition that changed is another plan, so that the source of the type starts again and reads its members with the new one.
+func TestIngestKeysPlanIsTheSameForAConditionThatIsReadAgainAndAnotherForOneThatChanged(t *testing.T) {
+	planOf := func(when link.KeyCondition) ingestPlan {
+		catalog := resourcev2.Catalog{Revision: "r1", Provider: "p1", Types: []resourcev2.ResourceType{ingestTestType("pods", "namespace"), ingestTestType("nodes")}}
+		catalog.Types[0].Keys = []link.KeyField{{Kind: link.KindAWSVPCID, Path: "spec.groups", Split: ",", Relationship: "uses", When: &when}}
+		declared := map[string][]resourcev2.RelationshipDescriptor{"pods": {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))}}
+		plan := planIngest(catalog, declared, maxGraphIngestTypes)
+		keys, contribution, err := ingestKeysOf("p1", catalog, nil)
+		require.NoError(t, err)
+		plan.bearKeys(catalog, keys, contribution, maxGraphIngestTypes)
+		return plan
+	}
+	typeOf := func(plan ingestPlan, token string) ingestType {
+		return plan.types[slices.IndexFunc(plan.types, func(held ingestType) bool { return held.typ == token })]
+	}
+
+	first := planOf(link.KeyCondition{Path: "spec.mode", Values: []string{"balanced"}, Prefix: false})
+	again := planOf(link.KeyCondition{Path: "spec.mode", Values: []string{"balanced"}, Prefix: false})
+
+	assert.True(t, reflect.DeepEqual(typeOf(first, "pods"), typeOf(again, "pods")), "a condition that a catalog says again is the one it said, though it is another value")
+	for name, changed := range map[string]link.KeyCondition{
+		"its path":       {Path: "spec.other", Values: []string{"balanced"}, Prefix: false},
+		"its values":     {Path: "spec.mode", Values: []string{"balanced", "plain"}, Prefix: false},
+		"its comparison": {Path: "spec.mode", Values: []string{"balanced"}, Prefix: true},
+	} {
+		assert.False(t, reflect.DeepEqual(typeOf(first, "pods"), typeOf(planOf(changed), "pods")), "a source goes on with a reader that reads %s as it was", name)
+	}
+	assert.True(t, reflect.DeepEqual(typeOf(first, "nodes"), typeOf(planOf(link.KeyCondition{Path: "spec.other", Values: []string{"plain"}, Prefix: true}), "nodes")), "a type that declares none is the same whatever another declares")
+
+	reader, err := typeOf(first, "pods").keys.reader(nil)
+	require.NoError(t, err)
+	assert.Len(t, reader.Read([]byte(`{"spec":{"mode":"balanced","groups":"`+groupA+`"}}`), nil, nil), 1, "the source makes the reader from the plan, and the reader holds the condition")
+	assert.Empty(t, reader.Read([]byte(`{"spec":{"mode":"plain","groups":"`+groupA+`"}}`), nil, nil))
+}
+
 func TestIngestKeysOfASensitiveKindAreStoredAsTheHashAndNeverAsThePlainValue(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	hasher := &fakeKeyHasher{ready: true}

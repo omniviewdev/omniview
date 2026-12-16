@@ -49,8 +49,9 @@ const (
 	countItems = -3
 )
 
-// Compile groups the edge, scope and key paths of a type for [Reader.Scan].
-// Call it after setting Rules and before sharing the reader.
+// Compile groups the edge, scope and key paths of a type, and the paths of the
+// conditions of its keys, for [Reader.Scan]. Call it after setting Rules and
+// before sharing the reader.
 func (r *Reader) Compile(fields []link.KeyField) {
 	var paths pathSet
 	for i := range r.Rules {
@@ -64,6 +65,9 @@ func (r *Reader) Compile(fields []link.KeyField) {
 	}
 	for _, field := range fields {
 		paths.add(field.Path)
+		if field.When != nil {
+			paths.add(field.When.Path)
+		}
 	}
 	r.paths = &paths
 }

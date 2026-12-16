@@ -49,7 +49,7 @@ The figures move with the load of the host. Read them as an order of magnitude. 
 | Budget | Plan target | Today | State | What the number is, or what it waits on |
 | --- | --- | --- | --- | --- |
 | Key extraction during ingest | At most 5% more ingest CPU than without keys | Ingest without keys: 2,612 ns a member (`project`), under "Ingest CPU without keys" below | See budgets.md | Row "Ingest with keys" of `budgets.md`, which cites the figure here. `BenchmarkIngestWithKeys` (G5b) compares with `BenchmarkGraphIngest/project`: 5% is 2,743 ns a member. |
-| Keys per resource | At most 32 declared, typical 2 to 6 | Not measurable: nothing declares a key | Waiting on G5b | `linktest.Validate` and the histogram in diagnostics. For scale only: the most key-heavy resource of the estate, the Ingress `web`, holds 5 keys (2 security groups, 2 certificates, 1 name). |
+| Keys per resource | At most 32 declared (the SDK's bounds: 16 fields a type, 32 values a record), typical 2 to 6 | 0.4 to 2.0 a resource over the shapes under "Keys per resource" below, at most 4 | Measured | Counted from the key sets of the benches, under "Keys per resource" below. The most key-heavy resource of the estate, the Ingress `web`, holds 5 keys (2 security groups, 2 certificates, 1 name). `linktest.Validate` and the histogram in diagnostics hold the plugins to the bounds. |
 | Key rows in the store | At most 1.5 times today's `node_key` rows at Large (4.5M rows, 479 MiB); no extra rows for `same_resource` | 4,508,464 rows, 1.46 GiB (SQLite) | Measured | Under "Key rows" below. The row count is the plan's. The 479 MiB is not today's size: it is 3 times less. Joshua decides whether to correct the plan text. |
 | Find by an exclusive key across environments | graph-store's Q8 target, 30 ms | Store figures under "Store numbers" below | See budgets.md | The read through the seam is the row "Find by exclusive key" of `budgets.md`. |
 | Find by a shared key with many holders (`oci.digest`) | p95 at most 100 ms on Postgres for the first page of 50 | Store figures under "Store numbers" below | See budgets.md | The read through the seam is the same row of `budgets.md`. The plan's 29.8 ms is the median of three p95s, not a p50. |
@@ -76,6 +76,19 @@ The figures move with the load of the host. Read them as an order of magnitude. 
 | `BenchmarkGraphIngest/project` | 8,358,012 | 2,612 | 5,222,481 | 108,800 |
 
 `project` is the whole path of a member (`upsertOf`, `attach` and `digestOf`), and the row that `BenchmarkIngestWithKeys` compares with. Run it with `GOWORK=off go test -run '^$' -bench GraphIngest -benchmem ./backend/pkg/plugin/resource/`, or as the container run described in `docs/graph/budgets.md` ("Run them") with the flags above.
+
+## Keys per resource
+
+Counted from the key sets that the benches give, with the declarations of the Kubernetes plugin as links L3 declares them, conditions included. The first two rows are the listing of `BenchmarkIngestWithKeys` (the 3,200 members of the estate-eks-small shapes) read by the `estate` and the `pods` declarations; the last two are the generators of `BenchmarkLinksIndex` (the Large estate's 266,819 resources). They are counts, not timings, and the same on every run.
+
+| Shape | Resources | With a key | Keys | A resource | A resource with a key | Most |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ingest listing, `estate` declarations | 3,200 | 700 | 1,300 | 0.41 | 1.86 | 4 |
+| Ingest listing, `pods` declarations | 3,200 | 3,100 | 3,700 | 1.16 | 1.19 | 4 |
+| Index, `estate`: a quarter of Large | 66,704 | 66,704 | 133,408 | 2.00 | 2.00 | 4 |
+| Index, `pods`: all of Large | 266,819 | 266,819 | 266,819 | 1.00 | 1.00 | 1 |
+
+A node, a service account, a Pod (one key for each distinct repository, so two containers of one image make one) and an Ingress hold 1, 1, 1 and 4 keys. The 100 Services of the listing are of type ClusterIP, so each reads its conditions and no key; a Service of type LoadBalancer reads up to three fields, and one of type ExternalName a fourth. The listing has no volume. The most that a type declares is 4 fields, of 16 allowed, and the most that a resource holds is 4 values, of 32. Graph G5b's declarations, which read a node name for each Pod and gave an Ingress a fifth key, counted 2.13 (estate) and 1.75 (pods) at Large.
 
 ## Store numbers
 

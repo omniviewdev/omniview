@@ -31,6 +31,16 @@ func equivalenceFields() []link.KeyField {
 		{Kind: link.KindAWSVPCID, Path: "many", Split: " ", Relationship: "uses"},
 		{Kind: link.KindDNSName, Path: "spec.host", Split: ";", Relationship: ""},
 		{Kind: link.KindOCIRepository, Path: "spec.containers.#.image", Split: "", Relationship: "uses"},
+		// The fields with a condition: a provider id read when it begins as an instance's does, a handle read as the kind of the driver that serves it (two fields that share a condition, and one that does not), a
+		// list read for one type of member, an alternative among several values, a condition at an index of an array and one at an escaped name with a prefix.
+		{Kind: link.KindAWSEC2Instance, Path: "spec.providerID", Split: "", Relationship: "runs_on", When: &link.KeyCondition{Path: "spec.providerID", Values: []string{"aws://"}, Prefix: true}},
+		{Kind: link.KindAWSEBSVolume, Path: "spec.csi.volumeHandle", Split: "", Relationship: "backed_by", When: &link.KeyCondition{Path: "spec.csi.driver", Values: []string{"ebs.csi.example.test"}}},
+		{Kind: link.KindAWSEFSFileSystem, Path: "spec.csi.volumeHandle", Split: "", Relationship: "backed_by", When: &link.KeyCondition{Path: "spec.csi.driver", Values: []string{"efs.csi.example.test"}}},
+		{Kind: link.KindAWSEFSAccessPoint, Path: "spec.csi.volumeHandle", Split: "", Relationship: "backed_by", When: &link.KeyCondition{Path: "spec.csi.driver", Values: []string{"efs.csi.example.test"}}},
+		{Kind: link.KindAWSVPCID, Path: `metadata.annotations.example\.test/groups`, Split: ",", Relationship: "uses", When: &link.KeyCondition{Path: "spec.type", Values: []string{"LoadBalancer"}}},
+		{Kind: link.KindDNSName, Path: "spec.externalName", Split: "", Relationship: "exposes", When: &link.KeyCondition{Path: "spec.type", Values: []string{"ExternalName", "Alias"}}},
+		{Kind: link.KindOCIRepository, Path: "spec.initContainers.#.image", Split: "", Relationship: "uses", When: &link.KeyCondition{Path: "spec.containers.0.name", Values: []string{"web"}}},
+		{Kind: link.KindDNSName, Path: "spec.rules.#.host", Split: "", Relationship: "exposes", When: &link.KeyCondition{Path: `metadata.annotations.example\.test/class`, Values: []string{"web"}, Prefix: true}},
 	}
 }
 
@@ -55,6 +65,50 @@ func equivalenceBodies() map[string]string {
 		"images":           `{"spec":{"containers":[{"image":"r.example/repo/team:tag"},{"image":"r.example/repo/team:new"},{"image":"r.example/repo/team@bad"},{"image":"other.example/repo:latest"},{"image":"index.docker.io/user/image"},{"image":"docker.io/library/web"},{"image":"NGINX"},{"image":"docker.io/user//bad"}]}}`,
 		"dns labels":       `{"spec":{"host":"*.example.net;a.123;www.example.com.;-a.test;a.test-;www.example..;a._tcp;bücher.example"}}`,
 		"escapes":          `{"spec":{"host":"sh\u006fp.example.test"},"metadata":{"annotations":{"role":"arn:aws:iam::111122223333:role\/shop"}}}`,
+
+		"provider of an instance":              `{"spec":{"providerID":"aws:///eu-west-1a/i-0a1b2c3d4e5f60718"}}`,
+		"provider of an instance, short form":  `{"spec":{"providerID":"aws://eu-west-1a/i-0a1b2c3d4e5f60718"}}`,
+		"provider of another cloud":            `{"spec":{"providerID":"gce://project/europe-west1-b/node-1"}}`,
+		"provider that is no instance":         `{"spec":{"providerID":"aws:///eu-west-1a/fargate-ip-10-0-1-1.eu-west-1.compute.internal"}}`,
+		"provider in capitals":                 `{"spec":{"providerID":"aws:///eu-west-1a/I-0A1B2C3D4E5F60718"}}`,
+		"provider with an escape":              `{"spec":{"providerID":"aw\u0073:///eu-west-1a/i-0a1b2c3d4e5f60718"}}`,
+		"provider that is not text":            `{"spec":{"providerID":7}}`,
+		"provider that is a list":              `{"spec":{"providerID":["aws:///eu-west-1a/i-0a1b2c3d4e5f60718"]}}`,
+		"volume of the first driver":           `{"spec":{"csi":{"driver":"ebs.csi.example.test","volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"volume whose handle comes first":      `{"spec":{"csi":{"volumeHandle":"vol-0a1b2c3d4e5f60718","driver":"ebs.csi.example.test"}}}`,
+		"volume of the second driver":          `{"spec":{"csi":{"driver":"efs.csi.example.test","volumeHandle":"fs-0a1b2c3d::fsap-0a1b2c3d4e5f60718"}}}`,
+		"volume of the second driver, no ap":   `{"spec":{"csi":{"driver":"efs.csi.example.test","volumeHandle":"fs-0a1b2c3d"}}}`,
+		"volume of a driver that is none":      `{"spec":{"csi":{"driver":"other.csi.example.test","volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"volume with no driver":                `{"spec":{"csi":{"volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"volume whose driver is not text":      `{"spec":{"csi":{"driver":7,"volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"volume whose driver is a list":        `{"spec":{"csi":{"driver":["ebs.csi.example.test"],"volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"volume whose driver is an object":     `{"spec":{"csi":{"driver":{"name":"ebs.csi.example.test"},"volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"volume whose driver is null":          `{"spec":{"csi":{"driver":null,"volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"volume whose driver is in capitals":   `{"spec":{"csi":{"driver":"EBS.CSI.EXAMPLE.TEST","volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"volume whose driver has an escape":    `{"spec":{"csi":{"driver":"ebs.csi.exampl\u0065.test","volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"volume whose driver is named twice":   `{"spec":{"csi":{"driver":"other.csi.example.test","driver":"ebs.csi.example.test","volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"volume of a driver that is too long":  `{"spec":{"csi":{"driver":"` + strings.Repeat("d", 3000) + `","volumeHandle":"vol-0a1b2c3d4e5f60718"}}}`,
+		"service with a load balancer":         `{"spec":{"type":"LoadBalancer"},"metadata":{"annotations":{"example.test/groups":"sg-0123456789abcdef0, web, sg-0fedcba9876543210"}}}`,
+		"service of another type":              `{"spec":{"type":"ClusterIP"},"metadata":{"annotations":{"example.test/groups":"sg-0123456789abcdef0, web"}}}`,
+		"service whose type has another case":  `{"spec":{"type":"loadbalancer"},"metadata":{"annotations":{"example.test/groups":"sg-0123456789abcdef0"}}}`,
+		"service with no type":                 `{"metadata":{"annotations":{"example.test/groups":"sg-0123456789abcdef0"}}}`,
+		"service whose type is a list":         `{"spec":{"type":["LoadBalancer"]},"metadata":{"annotations":{"example.test/groups":"sg-0123456789abcdef0"}}}`,
+		"service whose type is named twice":    `{"spec":{"type":"ClusterIP","type":"LoadBalancer"},"metadata":{"annotations":{"example.test/groups":"sg-0123456789abcdef0"}}}`,
+		"service that is an external name":     `{"spec":{"type":"ExternalName","externalName":"Db.Example.Test"}}`,
+		"service that is the other value":      `{"spec":{"type":"Alias","externalName":"db.example.test"}}`,
+		"service with a name and a type none":  `{"spec":{"type":"ClusterIP","externalName":"db.example.test"}}`,
+		"service whose name is not text":       `{"spec":{"type":"ExternalName","externalName":5}}`,
+		"service of one type and the other":    `{"spec":{"type":"LoadBalancer","externalName":"db.example.test"},"metadata":{"annotations":{"example.test/groups":"sg-0123456789abcdef0"}}}`,
+		"pod whose first container is web":     `{"spec":{"containers":[{"name":"web","image":"r.example/repo/team:tag"}],"initContainers":[{"image":"r.example/repo/init:tag"},{"image":"r.example/repo/init:other"}]}}`,
+		"pod whose first container is other":   `{"spec":{"containers":[{"name":"other","image":"r.example/repo/team:tag"},{"name":"web"}],"initContainers":[{"image":"r.example/repo/init:tag"}]}}`,
+		"pod whose container has no name":      `{"spec":{"containers":[{"image":"r.example/repo/team:tag"}],"initContainers":[{"image":"r.example/repo/init:tag"}]}}`,
+		"ingress of the web class":             `{"metadata":{"annotations":{"example.test/class":"web-tier"}},"spec":{"rules":[{"host":"a.example.test"},{"host":"b.example.test"}]}}`,
+		"ingress of the class itself":          `{"metadata":{"annotations":{"example.test/class":"web"}},"spec":{"rules":[{"host":"a.example.test"}]}}`,
+		"ingress of another class":             `{"metadata":{"annotations":{"example.test/class":"batch-web"}},"spec":{"rules":[{"host":"a.example.test"}]}}`,
+		"ingress of a class that is too short": `{"metadata":{"annotations":{"example.test/class":"we"}},"spec":{"rules":[{"host":"a.example.test"}]}}`,
+		"ingress of a class that is a number":  `{"metadata":{"annotations":{"example.test/class":5}},"spec":{"rules":[{"host":"a.example.test"}]}}`,
+		"conditions that are all met":          `{"spec":{"providerID":"aws:///eu-west-1a/i-0a1b2c3d4e5f60718","type":"LoadBalancer","externalName":"db.example.test","csi":{"driver":"efs.csi.example.test","volumeHandle":"fs-0a1b2c3d:/data:fsap-0a1b2c3d4e5f60718"},"containers":[{"name":"web"}],"initContainers":[{"image":"r.example/repo/init:tag"}],"rules":[{"host":"a.example.test"}]},"metadata":{"annotations":{"example.test/groups":"sg-0123456789abcdef0","example.test/class":"web"}}}`,
+		"conditions that fill the member":      `{"many":[` + strings.Join(many, ",") + `],"spec":{"providerID":"aws:///eu-west-1a/i-0a1b2c3d4e5f60718","type":"ExternalName","externalName":"db.example.test"}}`,
 	}
 }
 
@@ -88,6 +142,87 @@ func TestKeysReadAsTheExtractorOfTheSDKReadsThem(t *testing.T) {
 
 				var marks graphextract.KeyMarks
 				got := reader.Read([]byte(body), before, &marks)
+
+				require.Len(t, got, len(want))
+				for i := range want {
+					assert.Equal(t, graphhistory.Key{Kind: want[i].Kind, Value: want[i].Value, Relationship: want[i].Relationship}, got[i], "key %d", i)
+				}
+				assert.Equal(t, marksOf(drops).Counts(), marks.Counts(), "the values that were left out, by kind and reason")
+			})
+		}
+	}
+}
+
+// The reader of the host and the extractor of the SDK read any body, whatever its shape, as one: the same keys in the same order, and the same values left out. The conditions of the fields are among what
+// they read, and the seeds are the bodies of the table above, so that a run of the tests holds them to it and a run of the fuzzer goes on from them.
+func FuzzKeysReadAsTheExtractorOfTheSDKReadsThem(f *testing.F) {
+	table := link.Core()
+	fields := equivalenceFields()
+	sdk, err := link.NewExtractor(table, fields)
+	require.NoError(f, err)
+	reader, err := graphextract.NewKeyReader(table, fields, nil, nil)
+	require.NoError(f, err)
+	for _, body := range equivalenceBodies() {
+		f.Add([]byte(body))
+	}
+	f.Fuzz(func(t *testing.T, body []byte) {
+		if len(body) > 1<<18 {
+			t.Skip()
+		}
+		drops := make(map[string]int)
+		want := sdk.Extract(body, nil, func(drop link.Drop) { drops[drop.Kind+"|"+string(drop.Reason)]++ })
+
+		var marks graphextract.KeyMarks
+		got := reader.Read(body, nil, &marks)
+
+		require.Len(t, got, len(want))
+		for i := range want {
+			require.Equal(t, graphhistory.Key{Kind: want[i].Kind, Value: want[i].Value, Relationship: want[i].Relationship}, got[i], "key %d of %s", i, body)
+		}
+		require.Equal(t, marksOf(drops).Counts(), marks.Counts(), "the values that were left out of %s", body)
+	})
+}
+
+// The keys of a member are read through the Doc that its edges are read through, in the order the ingest reads them in or in the other, and the Doc is scanned for the paths of the conditions of the keys with
+// the others. A condition is read there as the extractor of the SDK reads it, whether the path was already looked up for an edge or not.
+func TestKeysWithConditionsReadThroughTheDocOfTheEdgesAsTheExtractorOfTheSDKReadsThem(t *testing.T) {
+	table := link.Core()
+	fields := equivalenceFields()
+	sdk, err := link.NewExtractor(table, fields)
+	require.NoError(t, err)
+	keys, err := graphextract.NewKeyReader(table, fields, nil, nil)
+	require.NoError(t, err)
+	// The declarations of the edges read a path that a condition reads and a path that a key reads, so that what a lookup for an edge found is what the condition is read from.
+	var reader graphextract.Reader
+	for _, path := range []string{"spec.providerID", "spec.csi.driver", "spec.type", "spec.csi.volumeHandle"} {
+		reader.Rules = append(reader.Rules, graphextract.NewRule(resourcev2.RelationshipDescriptor{
+			Type: resourcev2.RelUses, TargetType: "target", Direction: resourcev2.EdgeOutgoing,
+			Extractor: &resourcev2.RelationshipExtractor{Method: resourcev2.MethodFieldPath, FieldPath: path}, ScopeExtractors: nil,
+		}, nil))
+	}
+	reader.Compile(fields)
+	edgeOf := func(doc *graphextract.Doc) {
+		for _, rule := range reader.Rules {
+			graphextract.ReadDoc(rule.Descriptor, doc)
+		}
+	}
+	var doc graphextract.Doc
+	for name, body := range equivalenceBodies() {
+		for _, edgesFirst := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, edges first %t", name, edgesFirst), func(t *testing.T) {
+				drops := make(map[string]int)
+				want := sdk.Extract([]byte(body), nil, func(drop link.Drop) { drops[drop.Kind+"|"+string(drop.Reason)]++ })
+
+				reader.Scan(&doc, []byte(body))
+				defer doc.Clear()
+				if edgesFirst {
+					edgeOf(&doc)
+				}
+				var marks graphextract.KeyMarks
+				got := keys.ReadDoc(&doc, nil, &marks)
+				if !edgesFirst {
+					edgeOf(&doc)
+				}
 
 				require.Len(t, got, len(want))
 				for i := range want {
@@ -232,6 +367,9 @@ func compileCase(paths ...string) docCase {
 	paths = append(paths, "meta.zone")
 	for _, field := range keys {
 		paths = append(paths, field.Path)
+		if field.When != nil {
+			paths = append(paths, field.When.Path)
+		}
 	}
 	return docCase{reader: reader, paths: paths}
 }
