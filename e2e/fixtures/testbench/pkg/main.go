@@ -105,7 +105,7 @@ func (p *provider) connect(ctx context.Context, connection types.Connection) (*c
 }
 
 func representation() resource.Representation {
-	return resource.Representation{ID: "native", Revision: "1", Schema: resource.SchemaBinding{State: "absent"}}
+	return resource.Representation{ID: "native", Revision: "1"}
 }
 
 func (p *provider) catalog(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
@@ -170,7 +170,7 @@ func (p *provider) diagnostics(ctx context.Context, target resource.ReadTarget) 
 		return resource.Record{}, err
 	}
 	bodyJSON, err := json.Marshal(map[string]any{
-		"testOnly": true, "pluginID": pluginID, "sdkVersion": "v0.16.0",
+		"testOnly": true, "pluginID": pluginID, "sdkVersion": "v0.47.0",
 		"capabilities": []string{"resource"}, "operations": []string{"enumerate", "get"},
 		"stateIsolationContract": config.StateIsolationCapability,
 		"stateRoot":              root, "pluginRoot": pluginRoot.Name(), "dataRoot": dataRoot.Name(), "storageRoot": storePath,

@@ -7,6 +7,9 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as link$0 from "../link/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as time$0 from "../../../../../time/models.js";
 
 /**
@@ -122,6 +125,23 @@ export class Connection {
     "lifecycle": ConnectionLifecycle;
 
     /**
+     * Keys are the keys that identify what the connection reaches: the origin and the certificate authority of the API
+     * server of a cluster, the account of a cloud profile. The plugin reads them from its own configuration, without a
+     * call to the target, so they are known while the connection is not connected. The keys that the plugin declares in
+     * its catalog (Catalog.ConnectionKeys) come in addition, once the connection is connected. The connection holds
+     * them, as it holds its other keys: two things that hold one value of an exclusive kind are one thing seen twice.
+     * 
+     * Only core kinds (link.Core) may be listed, at most link.MaxConnectionKeys, each with a value its kind accepts
+     * and no two alike. The metadata checks refuse any other, on encode and on decode (link.ValidateConnectionKeys).
+     * A plugin sends them only to a host that announced resourcev2.FeatureConnectionKeys; a host that did not is sent
+     * the connection without them. The keys are the plugin's, not the host's: a host that overrides a connection does
+     * not set them, and the controller gives an override that keeps the client configuration of a native connection
+     * the keys of that connection.
+     * +optional
+     */
+    "keys"?: link$0.ConnectionKey[];
+
+    /**
      * ID is the unique identifier for the connection that makes sense to the plugin implementation.
      * +required
      */
@@ -209,6 +229,7 @@ export class Connection {
         const $$createField1_0 = $$createType0;
         const $$createField2_0 = $$createType0;
         const $$createField3_0 = $$createType1;
+        const $$createField4_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("data" in $$parsedSource) {
             $$parsedSource["data"] = $$createField1_0($$parsedSource["data"]);
@@ -218,6 +239,9 @@ export class Connection {
         }
         if ("lifecycle" in $$parsedSource) {
             $$parsedSource["lifecycle"] = $$createField3_0($$parsedSource["lifecycle"]);
+        }
+        if ("keys" in $$parsedSource) {
+            $$parsedSource["keys"] = $$createField4_0($$parsedSource["keys"]);
         }
         return new Connection($$parsedSource as Partial<Connection>);
     }
@@ -250,7 +274,7 @@ export class ConnectionAutoConnect {
      * Creates a new ConnectionAutoConnect instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionAutoConnect {
-        const $$createField1_0 = $$createType2;
+        const $$createField1_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("triggers" in $$parsedSource) {
             $$parsedSource["triggers"] = $$createField1_0($$parsedSource["triggers"]);
@@ -315,7 +339,7 @@ export class ConnectionLifecycle {
      * Creates a new ConnectionLifecycle instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionLifecycle {
-        const $$createField0_0 = $$createType4;
+        const $$createField0_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("auto_connect" in $$parsedSource) {
             $$parsedSource["auto_connect"] = $$createField0_0($$parsedSource["auto_connect"]);
@@ -370,7 +394,7 @@ export class ConnectionStatus {
      * Creates a new ConnectionStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionStatus {
-        const $$createField0_0 = $$createType6;
+        const $$createField0_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
@@ -457,8 +481,10 @@ export enum ConnectionStatusCode {
 // Private type creation functions
 const $$createType0 = $Create.Map($Create.Any, $Create.Any);
 const $$createType1 = ConnectionLifecycle.createFrom;
-const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = ConnectionAutoConnect.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = Connection.createFrom;
+const $$createType2 = link$0.ConnectionKey.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = $Create.Array($Create.Any);
+const $$createType5 = ConnectionAutoConnect.createFrom;
 const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = Connection.createFrom;
+const $$createType8 = $Create.Nullable($$createType7);

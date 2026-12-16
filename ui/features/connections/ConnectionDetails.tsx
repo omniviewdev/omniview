@@ -131,7 +131,7 @@ function ConnectionDetailsForTarget({ pluginID, connectionID }: { pluginID: stri
               throw new Error('Source configuration must be a JSON object.');
             }
 
-            await saveConnectionProfile(Connection.createFrom({ ...profile.connection, name, description, data }));
+            await saveConnectionProfile(new Connection({ ...profile.connection, name, description, data }));
           });
         }}
       />}

@@ -272,6 +272,8 @@ export class Connection {
     // Warning: (ae-forgotten-export) The symbol "time$0" needs to be exported by the entry point v2.d.ts
     "expiry_time": time$0.Duration;
     "id": string;
+    // Warning: (ae-forgotten-export) The symbol "link$0" needs to be exported by the entry point v2.d.ts
+    "keys"?: link$0.ConnectionKey[];
     "labels": {
         [_ in string]?: any;
     };
