@@ -677,5 +677,6 @@ of it.
 - **Removed: `Coverage.linksUnwatched`** (Go `Coverage.LinksUnwatched`, the runtime's `GraphHistoryCoverage.linksUnwatched`). Nothing replaces it: a watch that follows links is told when the host's live key index changes (see `DECISIONS.md`), and a stub is told of
   no change by anything. A window that read the member reads nothing in its place.
 - **Added.** `ResetCause` `links` (`GraphWatchResetCause`) in the reset of a watch that follows links; `Upkeep.LinksChanged` (the registry's fifth input, called by the ingest for `links.Index.OnChange`); `ChangesRequest.Links`; `CatalogResult.KeyKinds`;
-  `LinkSource.Kinds`. The hub's `links.Reader` consumers are unchanged. `graphhistorytest.LinkCoverages` no longer has `pendingPair`: the three pair cases name the hub test that runs them.
+  `LinkSource.Kinds`. The hub's `links.Reader` consumers are unchanged. `graphhistorytest.LinkCoverages` no longer has `pendingPair`: the three pair cases name the hub test that runs them. The runtime's `GraphHistoryEdgeChange` declares `sense`, `origin` and `via`, all
+  optional: the host has always sent the first two, and `via` is set on a change of the origin `keys`.
 - **For a window.** A delta whose `reset.cause` is `links` holds no change: read again the neighbourhood the watch follows. Every new member is absent when not asked.

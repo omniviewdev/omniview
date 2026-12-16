@@ -685,6 +685,12 @@ export type GraphHistoryEdgeChange = {
   readonly target: GraphHistoryResource;
   readonly type: string;
   readonly label: string;
+  /** The sense the relationship was stored in, as `GraphHistoryEdge.sense`: an edge of the `inverse` sense is returned with its ends swapped. The host always sets it: it is optional here because the type predates it. */
+  readonly sense?: GraphHistorySense;
+  /** Where the change came from: `stored`, a resource declared the relationship, or `keys`, a link that keys made, which a read that follows links returns with the edges that resources declare. The host always sets it: it is optional here because the type predates it. */
+  readonly origin?: GraphHistoryOrigin;
+  /** What joined the two ends of a link that keys made, and never a value that a window may not be told. Set only for the `keys` origin. */
+  readonly via?: GraphHistoryVia;
 };
 
 /** A page of changes in order of time. `next` is the cursor of the next page, empty on the last. */

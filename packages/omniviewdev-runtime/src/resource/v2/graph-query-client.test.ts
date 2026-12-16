@@ -13,10 +13,14 @@ import type {
   GraphActionRun,
   GraphActionRunsResult,
   GraphHistoryCatalog,
+  GraphHistoryChanges,
   GraphHistoryCoverage,
   GraphHistoryCoverageResult,
   GraphHistoryEdge,
+  GraphHistoryEdgeChange,
   GraphHistoryInfo,
+  GraphHistoryKeyKind,
+  GraphHistoryLeftOut,
   GraphHistoryMatch,
   GraphHistoryMatches,
   GraphHistoryNeighbourhood,
@@ -26,6 +30,8 @@ import type {
   GraphHistoryResource,
   GraphHistoryVersion,
   GraphHistoryVersions,
+  GraphHistoryVia,
+  GraphHistoryViaKey,
   GraphWatch,
   GraphWatchDelta,
   GraphWatchEdgeChange,
@@ -105,6 +111,43 @@ describe('what a window is sent', () => {
       expect(edge.origin).toBe('keys');
       readsAs(edge.via, keysOf<NonNullable<GraphHistoryEdge['via']>>('kind', 'value', 'rule', 'strength'), keysOf<NonNullable<GraphHistoryEdge['via']>>('with'));
     }
+  });
+
+  it('reads the changes that follow links as the hand-written type', () => {
+    // The file is what the hub answers and the type is what is under test: `readsAs` holds the keys of the one to the other, and the cast lets the test read the members it looks into.
+    const answer = golden('changesLinks.json') as unknown as GraphHistoryChanges;
+    readsAs(answer, keysOf<GraphHistoryChanges>('nodes', 'edges', 'next', 'coverage', 'truncation'), keysOf<GraphHistoryChanges>('settled'));
+    readsAsCoverage(answer.coverage);
+    expect(answer.coverage.left, 'a type that is live only has no history, and the coverage names it').toHaveLength(1);
+    readsAs(answer.coverage.left?.[0], keysOf<GraphHistoryLeftOut>('plugin', 'connection', 'type'));
+    for (const change of answer.nodes) {
+      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'));
+    }
+    expect(answer.edges, 'a link opens in the window as an edge does').toHaveLength(3);
+    for (const edge of answer.edges) {
+      readsAs(edge, keysOf<GraphHistoryEdgeChange>('kind', 'at', 'atGap', 'source', 'target', 'type', 'label'), keysOf<GraphHistoryEdgeChange>('sense', 'origin', 'via'));
+      readsAs(edge.source, resourceKeys, [], ['part']);
+      readsAs(edge.target, resourceKeys, [], ['part']);
+      expect(edge.origin).toBe('keys');
+      readsAs(edge.via, keysOf<GraphHistoryVia>('kind', 'value', 'rule', 'strength'), keysOf<GraphHistoryVia>('with'));
+      expect(edge.via?.value, 'a change says what made a link and never the value of the key').toBe('');
+    }
+    const paired = answer.edges.filter((edge) => edge.via?.with !== undefined);
+    expect(paired, 'a link of a pair tells the kind of its second key').toHaveLength(1);
+    readsAs(paired[0].via?.with, keysOf<GraphHistoryViaKey>('kind', 'value'));
+    expect(paired[0].via?.with?.value).toBe('');
+  });
+
+  it('reads the key kinds of the catalog as the hand-written type', () => {
+    // As for the changes: the file is read as the type that `readsAs` holds its keys to.
+    const answer = golden('catalogKeyKinds.json') as unknown as GraphHistoryCatalog;
+    readsAs(answer, keysOf<GraphHistoryCatalog>('types', 'relationships', 'labelKeys', 'coverage', 'truncation'), keysOf<GraphHistoryCatalog>('keyKinds', 'settled'), ['next']);
+    readsAsCoverage(answer.coverage);
+    expect(answer.keyKinds?.map((kind) => kind.name), 'the kinds of the connections the caller reads, sorted by name').toEqual(['acme.host', 'acme.secret', 'acme.serial']);
+    for (const kind of answer.keyKinds ?? []) {
+      readsAs(kind, keysOf<GraphHistoryKeyKind>('name', 'cardinality', 'strength', 'sensitive'));
+    }
+    expect(golden('catalog.json'), 'a host that follows no link tells of no kind, and the member is absent').not.toHaveProperty('keyKinds');
   });
 
   it('reads the history, the changes, the find, the coverage and the catalog as the hand-written types', () => {

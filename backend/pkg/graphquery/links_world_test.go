@@ -335,11 +335,17 @@ func (w *hubWorld) target(r *linktest.Resource) Target {
 	return Target{PluginID: r.Plugin, Route: resourcev2.AccessRoute{Connection: w.connectionOf(r)}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: nil}}
 }
 
-// caller makes a caller of a kind with its own call context, as the boundary admits it.
+// caller makes a caller of a kind with its own call context, as the boundary admits it for a neighbourhood.
 func (w *hubWorld) caller(scope *invocation.Scope, r *linktest.Resource) (invocation.Principal, context.Context) {
 	w.t.Helper()
+	return w.callerFor(OperationNeighbourhood, scope, r)
+}
+
+// callerFor makes a caller of a kind with its own call context, as the boundary admits it for an operation.
+func (w *hubWorld) callerFor(operation string, scope *invocation.Scope, r *linktest.Resource) (invocation.Principal, context.Context) {
+	w.t.Helper()
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
-	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), OperationNeighbourhood, invocation.Target{
+	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), operation, invocation.Target{
 		Provider: r.Plugin, Connection: w.connectionOf(r), ResourceType: "", Object: "", Action: "", Scope: nil,
 	})
 	require.NoError(w.t, err)
