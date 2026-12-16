@@ -130,7 +130,7 @@ function metaOf(held: unknown): Meta | undefined {
 
   const asOf = instantOf(held.asOf);
   const populations = allOf(held.unobserved, (one) => (isRecord(one) && typeof one.connection === 'string' && typeof one.type === 'string' && typeof one.scope === 'string' ? { connection: one.connection, type: one.type, scope: one.scope } : undefined));
-  if (asOf === undefined || populations === undefined || !isStrings(held.truncated) || typeof held.unobservedTotal !== 'number' || typeof held.maxRows !== 'number') {
+  if (asOf === undefined || populations === undefined || !isStrings(held.truncated) || typeof held.unobservedTotal !== 'number' || held.unobservedTotal < populations.length || typeof held.maxRows !== 'number') {
     return undefined;
   }
 
@@ -210,7 +210,7 @@ function nodeOf(held: unknown): EnvelopeNode | undefined {
 const SENSES: readonly GraphSense[] = ['forward', 'inverse', 'symmetric'];
 
 function edgeOf(held: unknown, nodes: readonly EnvelopeNode[]): EnvelopeEdge | undefined {
-  if (!isRecord(held) || typeof held.type !== 'string' || typeof held.label !== 'string' || typeof held.source !== 'number' || typeof held.target !== 'number') {
+  if (!isRecord(held) || typeof held.type !== 'string' || held.type === '' || typeof held.label !== 'string' || typeof held.source !== 'number' || typeof held.target !== 'number') {
     return undefined;
   }
 

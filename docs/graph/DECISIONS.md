@@ -70,7 +70,7 @@ value at the instant of the read, so that the same read returns the same holders
 Count}`, summed by rule over the references that it followed) and names `CauseFanOut`. The reverse side is not capped: a resource that holds a value is linked to every resource that refers to it,
 as far as the bounds of the read allow, which is how the holder that the cap leaves out of one resource is still reached from itself, and a page of the changes around it holds all of them once, in an order
 that does not move. A reference is counted only when the read follows it: a resource at the last level of a walk, which a walk looks at to see whether the depth cut it, tells no cut. A path, the neighbourhoods
-that scope a window and a statement follow the cap as a neighbourhood does, and say it (`LinkCuts` of each result, and `fan_out` in the meta of a statement). The links between two resources that a window already holds are
+that scope a window and a statement follow the cap as a neighbourhood does, and say it (`LinkCuts` of each result, and `fanOut` in the meta of a statement: it was `fan_out` before envelope version 3). The links between two resources that a window already holds are
 not cut: the cap bounds what a walk reaches, and a window reads what happened between the resources that the walks reached.
 
 **What lies beyond the allow list.** `NeighbourhoodQuery.Beyond`, with `Links`, asks for the links that keys made between a resource of the walk and one that the list leaves out. Each is a
@@ -345,6 +345,14 @@ A cheaper run still reports the admitted cost. A plan over budget is not run: th
 Tested by `TestAStatementIsExplainedFirstAndRunsOnlyWhatItsPlanSaid`, `TestAStatementIsHeldToEachNumberOfTheBudgetOfItsCaller`, `TestAStatementRunsUnderTheGuestBudgetForACallerThatIsNotThePersonsOwnWindow`, `TestAStatementOfAKindOfCallerThatRunsNoneIsRefusedBeforeTheReachIsComputed`,
 `TestAStatementThatRunsForMoreThanItsPlanSaidIsTheFaultOfTheHistory`, `TestAStatementAnswerWhoseCostNoPlanHasIsTheFaultOfTheHistory`, the lies of `statementLies`, the agent in `TestAgentRevocationFencesPathsExplanationsDiffsAndFilteredFinds`, and the root's `TestTheGraphReadsKeepTheirDecisionsForARemoteWindow`.
 
+## The envelope of a statement is typed, and is version 3: decided (G4)
+
+**Rule.** The hub reads the envelope of the history (version 1) into the typed model and writes its own, version 3 (`graphquery.StatementEnvelopeVersion`): each node is a resource that the host names and admits once (`resourceOf`: located, admitted, `AddressKey`), a relationship reads from its `source` to its `target` with the `sense` it was stored in, an instant is the hub's, and a population names its connection. The notices, the words of a cut, `ops`, `keys` and every member the hub does not read are not passed on. A relationship that says what joined its ends (`via`) is refused (`INTERNAL`), as statements ask for no links (`Links: false`): they stay off until `via` is typed in the runtime's reader (`statement-envelope.ts`) and the joiner's rule for sensitive kinds (`viaOf` in `links_join.go`) is applied to what a statement tells.
+
+**Accepted exception to the hub's overhead budget.** The row of the budget is 2 ms at p95 (`docs/graph/budgets.md`). Naming each node once costs about 0.4 ms at p95 on the `Statement/relationships` leaf: 2.59 ms against 2.25 before, so that leaf does not meet the row. The orchestrator accepted it for the typed envelope; a later change may batch the naming.
+
+Tested by `TestTheStatementEnvelopeIsVersionThreeAndNamesEveryNodeAsAResource`, `TestTheEnvelopeOfAnAnswerNamesTheConnectionOfEveryResourceOfIt`, `FuzzTheReaderOfAnEnvelope` and `FuzzTheEnvelopeIsWrittenAsTheOracleReadsIt`.
+
 ## Facts, counts, links of many resources and dependents in the hub: decided (G4)
 
 Decided in the brief of G4 (G4-1, G4-3, G4-4, G4-6, G4-7, G4-8) and used as written:
@@ -532,7 +540,7 @@ value. The hub (`backend/pkg/graphquery/links*.go`) makes the links of a pair th
 
 What is not here, and why. `Path`, `Linked`, `Explain` and `Diff` are not hub reads on main (G4 PRs 7, 9 and 14 have not merged), so the hub joins `Neighbourhood` and `Changes` alone. Waiting for G4: `Diff` with links and `Path`, `Linked` and `Explain`
 (G4 PR 7 and PR 9: the reads themselves, and the key reasons of `Explain`); `Find` by identifier (G4 PR 7: the hub's find by key and by name, whose request and result the identifier arm extends); `StatementRequest.Links` (G4 PR 10, the explain-first
-check, and PR 11, envelope version 3, which types `via` and is where its values are withheld: the envelope of version 2 would carry a `via` through untouched).
+check; PR 11, envelope version 3, did not turn it on: the hub refuses a relationship of a statement that carries a `via`, and links stay off until `via` is typed in the runtime's reader and the joiner's rule for sensitive kinds (`viaOf` in `links_join.go`) is applied to what a statement tells).
 
 ## Not done in this change
 

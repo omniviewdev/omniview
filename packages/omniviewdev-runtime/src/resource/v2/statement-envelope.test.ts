@@ -179,6 +179,7 @@ describe('the envelope', () => {
     ['with a node whose resource has no address', envelope({ graph: { nodes: [{ ...WIDGET, resource: { ...WIDGET.resource, reference: {} } }], edges: [] } })],
     ['with a node whose instant is not the hub’s', envelope({ graph: { nodes: [{ ...WIDGET, from: '2026-11-17T02:14:00.000000Z' }], edges: [] } })],
     ['with an edge to a node the graph does not have', envelope({ graph: { nodes: [WIDGET], edges: [edge({ target: 4 })] } })],
+    ['with an edge that has no type', envelope({ graph: { nodes: [WIDGET, SPROCKET], edges: [edge({ type: '' })] } })],
     ['with an edge of no sense', envelope({ graph: { nodes: [WIDGET, SPROCKET], edges: [edge({ sense: 'sideways' })] } })],
     ['without a meta', envelope({ meta: undefined })],
     ['with a meta that has no instant', envelope({ meta: { ...META, asOf: undefined } })],
@@ -223,6 +224,11 @@ describe('the meta', () => {
       unobserved: [{ connection: 'c1', type: 'widgets', scope: 'bay=east' }],
       unobservedTotal: 4,
     });
+  });
+
+  it('refuses a total that is fewer than the populations it counts', () => {
+    expect(metaOf({ unobserved: [{ connection: 'c1', type: 'widgets', scope: '' }], unobservedTotal: 0 })).toBeUndefined();
+    expect(metaOf({ unobserved: [{ connection: 'c1', type: 'widgets', scope: '' }], unobservedTotal: 1 })?.unobservedTotal).toBe(1);
   });
 
   it('says the bound on the rows that the history applied', () => {
