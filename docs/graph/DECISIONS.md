@@ -334,12 +334,11 @@ value. The hub (`backend/pkg/graphquery/links*.go`) makes the links of a pair th
 - **Order and the cap.** Recorded holders come first. Live holders are ordered by connection, type, scope and name, byte for byte. Together they use one `MaxLinksPerReference` (8) per reference, shared value or pair rule;
   matches for all primary values of a pair are united before the cap. The side of a reference that holds the value is not capped; the room of the answer bounds it. A live-only far end ends the walk.
 - **For the permissions phase: resource-level admission needs a seam member.** The host silently drops refused recorded holders; the history has already capped them, so fewer than eight may show despite more readable holders.
-- **For the permissions phase: per-reference resolution needs a seam member.** Where aggregate dangling counts and a match beyond reach leave the resolved value ambiguous, the host withholds that rule's count.
+- **For the permissions phase: per-reference resolution needs a seam member.** The host withholds recorded dangling and key fan-out totals for everyone: changing their presence on refusal would reveal it.
 - **One link for a pair of resources**, of the least kind, then the least second kind, then the least rule, across what the history and the hub made. An edge that a resource declared is not one of them.
 - **What is told of the value.** `Via.Value` is empty for a kind that the host stores as a hash, and for a link the hub made from the index, which holds a digest of a value. It is told when the near end is a node of a live walk,
   which holds the keys it read. The value of a link that joins a recorded end to a live end is for a read that goes to the live end for it: `Explain`, which G4 builds (it is not on main yet).
-- **Dangling.** The history counts the references that match no holder it holds; the hub takes back the ones that a live holder resolves (a holder the caller may not read resolves one only when stubs are told), and for a live
-  walk, which the history has not seen, counts the references no holder was found for.
+- **Dangling.** Only a live walk reports unresolved references. A holder the caller may not read resolves one only when stubs are told. Only the live join reports cuts, after admission.
 - **Coverage tells what was not read, for the caller's reach alone.** `Indexing` lists readable types that are cold, being listed, failed, or polled (with `listedAt` and `stale`); `Left` says what a read of another instant left out.
   Plugin and connection together identify a source. Connection-wide `KeysLeft` and dropped counts are withheld because the index cannot attribute them to readable resources. `LinksUnwatched` says the answer uses live index links:
   until PR 8 wires `Index.OnChange`, those links can open or close without a watch nudge. A person's read at now requests stale lists only for connections whose keys it used. Failed lists back off exponentially, up to five minutes.

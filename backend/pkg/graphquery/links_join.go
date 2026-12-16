@@ -22,12 +22,6 @@ type matchKey struct {
 	digest links.Digest
 }
 
-// beyondKey is a node and a rule the history told a link beyond the reach for.
-type beyondKey struct {
-	node int
-	rule string
-}
-
 // stubKey is one stub under a near node: each distinct combination is told once, however many resources stand behind it.
 type stubKey struct {
 	near     int
@@ -88,13 +82,9 @@ type joiner struct {
 	cuts   map[string]map[links.Resource]struct{}
 	causes []Cause
 
-	seamCuts     map[string]int
-	seamDangling map[string]int
-	adjust       map[string]int
-	matched      map[matchKey]int
-	beyond       map[beyondKey]struct{}
-	uncertain    map[string]bool
-	places       map[servedKey]served
+	dangling map[string]int
+	matched  map[matchKey]int
+	places   map[servedKey]served
 
 	hits    []links.Hit
 	keys    []links.Key
@@ -109,8 +99,7 @@ func newJoiner(c *call, request *NeighbourhoodRequest, seam bool) *joiner {
 	return &joiner{
 		c: c, l: c.link, request: request, hood: nil, seam: seam, atNow: request.At == "", maxNodes: maxNodes, near: 0, ids: make(map[nodeID]int), live: nil,
 		edges: nil, stubs: make(map[stubKey]bool), cuts: make(map[string]map[links.Resource]struct{}), causes: nil,
-		seamCuts: make(map[string]int), seamDangling: make(map[string]int), adjust: make(map[string]int), matched: make(map[matchKey]int),
-		beyond: make(map[beyondKey]struct{}), uncertain: make(map[string]bool), places: make(map[servedKey]served), hits: nil, keys: nil, farKeys: nil,
+		dangling: nil, matched: make(map[matchKey]int), places: make(map[servedKey]served), hits: nil, keys: nil, farKeys: nil,
 	}
 }
 
@@ -160,20 +149,23 @@ func (j *joiner) viaOf(rule *graphhistory.KeyLinkRule, value string, with *graph
 	return via
 }
 
-// takeSeam holds what the history says of the links beyond the links themselves: how many holders it left out, which references it found no holder for, and where it says that a link
-// leaves the reach. What names a rule that is not in force is the history's fault.
-func (j *joiner) takeSeam(ctx context.Context, cuts []graphhistory.LinkCut, dangling []graphhistory.DanglingCount) error {
-	for _, cut := range cuts {
+// checkSeam validates the history's aggregates but never publishes them. They include resources the hub cannot
+// check. Withholding them only after a refusal would itself reveal the refusal. Keep unrelated bounds intact.
+func (j *joiner) checkSeam(ctx context.Context, out *graphhistory.NeighbourhoodResult) error {
+	for _, cut := range out.LinkCuts {
 		if j.l.rules.byName[cut.Rule] == nil || cut.Count <= 0 {
 			return resourcev2.NewError("INTERNAL", "Graph history counted links that no rule in force makes.")
 		}
-		j.seamCuts[cut.Rule] += cut.Count
 	}
-	for _, count := range dangling {
+	for _, count := range out.Coverage.Dangling {
 		if j.l.rules.byName[count.Rule] == nil || count.Count <= 0 {
 			return resourcev2.NewError("INTERNAL", "Graph history counted references that no rule in force joins.")
 		}
-		j.seamDangling[count.Rule] += count.Count
+	}
+	if len(out.LinkCuts) != 0 {
+		truncation := &out.Truncation
+		truncation.Causes = slices.DeleteFunc(truncation.Causes, func(cause graphhistory.Cause) bool { return cause == graphhistory.CauseFanOut })
+		truncation.Truncated = len(truncation.Causes) > 0
 	}
 	return ctx.Err()
 }
@@ -191,7 +183,6 @@ func (j *joiner) takeBeyond(ctx context.Context, node int, beyond []graphhistory
 		if rule == nil || rule.Kind != link.Kind || rule.Strength != link.Strength {
 			return resourcev2.NewError("INTERNAL", "Graph history returned a link beyond the reach that no rule in force makes.")
 		}
-		j.beyond[beyondKey{node: node, rule: rule.Name}] = struct{}{}
 		if plugin, found := j.serving(ctx, link.Environment, link.Type); found {
 			j.stubs[stubKey{near: node, kind: rule.Kind, rule: rule.Name, strength: rule.Strength, plugin: plugin, typ: link.Type}] = false
 		}
@@ -298,8 +289,11 @@ func (j *joiner) group(ctx context.Context, node int, self links.Resource, key l
 	if err != nil {
 		return err
 	}
-	if as == roleRefers {
-		j.reference(node, rule, key.Digest, len(visible) > 0 || len(hidden) > 0)
+	if !j.seam && as == roleRefers && len(visible) == 0 && len(hidden) == 0 {
+		if j.dangling == nil {
+			j.dangling = make(map[string]int)
+		}
+		j.dangling[rule.Name]++
 	}
 	slices.SortFunc(visible, func(a, b farEnd) int { return compareResources(a.res, b.res) })
 	room := max(0, graphhistory.MaxLinksPerReference-j.matched[groupKey(node, rule, key.Digest)])
@@ -447,24 +441,6 @@ func (j *joiner) reads(ctx context.Context, far links.Resource) (Resource, bool)
 	return named, refused
 }
 
-// reference corrects only the count of this value. Beyond omits the value, so an overlapping correction can be ambiguous.
-func (j *joiner) reference(node int, rule *graphhistory.KeyLinkRule, digest links.Digest, found bool) {
-	if !j.seam {
-		if !found {
-			j.adjust[rule.Name]++
-		}
-		return
-	}
-	if !found || j.matched[groupKey(node, rule, digest)] > 0 {
-		return
-	}
-	if _, beyond := j.beyond[beyondKey{node: node, rule: rule.Name}]; beyond {
-		j.uncertain[rule.Name] = true
-		return
-	}
-	j.adjust[rule.Name]--
-}
-
 func (j *joiner) cut(rule string, far links.Resource) {
 	if j.cuts[rule] == nil {
 		j.cuts[rule] = make(map[links.Resource]struct{})
@@ -577,8 +553,7 @@ func (j *joiner) finish() {
 	})
 	j.hood.Edges = keepLeast(append(j.hood.Edges, j.edges...))
 	j.addStubs()
-	j.mergeCuts()
-	j.mergeDangling()
+	j.reportCounts()
 	if len(j.causes) > 0 {
 		j.hood.Truncation.Truncated = true
 		for _, cause := range j.causes {
@@ -669,33 +644,16 @@ func (j *joiner) stubDepth(node int) (int, bool) {
 	return 0, false
 }
 
-// mergeCuts adds the resources this join cut to the ones the history cut: they are different pairs, and each is counted once.
-func (j *joiner) mergeCuts() {
-	counts := maps.Clone(j.seamCuts)
-	for rule, ends := range j.cuts {
-		counts[rule] += len(ends)
+// reportCounts includes only cuts of admitted live matches and unresolved references of a live walk.
+func (j *joiner) reportCounts() {
+	for _, rule := range slices.Sorted(maps.Keys(j.cuts)) {
+		j.hood.LinkCuts = append(j.hood.LinkCuts, LinkCut{Rule: rule, Count: len(j.cuts[rule])})
 	}
-	for _, rule := range slices.Sorted(maps.Keys(counts)) {
-		j.hood.LinkCuts = append(j.hood.LinkCuts, LinkCut{Rule: rule, Count: counts[rule]})
-	}
-	if len(counts) > 0 {
+	if len(j.cuts) > 0 {
 		j.cause(CauseFanOut)
 	}
-}
-
-// mergeDangling says how many references of the nodes found no holder the caller may read: the history's count, less the references that a live end holds, which it cannot see.
-func (j *joiner) mergeDangling() {
-	rules := make(map[string]struct{}, len(j.seamDangling)+len(j.adjust))
-	for rule := range j.seamDangling {
-		rules[rule] = struct{}{}
-	}
-	for rule := range j.adjust {
-		rules[rule] = struct{}{}
-	}
-	for _, name := range slices.Sorted(maps.Keys(rules)) {
-		if count := j.seamDangling[name] + j.adjust[name]; count > 0 && !j.uncertain[name] {
-			j.hood.Coverage.Dangling = append(j.hood.Coverage.Dangling, Dangling{Kind: j.l.rules.byName[name].Kind, Rule: name, Count: count})
-		}
+	for _, name := range slices.Sorted(maps.Keys(j.dangling)) {
+		j.hood.Coverage.Dangling = append(j.hood.Coverage.Dangling, Dangling{Kind: j.l.rules.byName[name].Kind, Rule: name, Count: j.dangling[name]})
 	}
 }
 

@@ -223,7 +223,7 @@ func (l *linkCall) current(key access.Key, typ string) bool {
 	})
 }
 
-func (c *call) admitEnd(ctx context.Context, ref graphhistory.Ref) (bool, error) {
+func (c *call) admitEnd(ctx context.Context, ref graphhistory.Ref, keyEnd bool) (bool, error) {
 	if _, known := c.located[ref]; known || ref == c.root {
 		return true, nil
 	}
@@ -235,6 +235,9 @@ func (c *call) admitEnd(ctx context.Context, ref graphhistory.Ref) (bool, error)
 		return false, err
 	}
 	key := access.Key{Plugin: location.PluginID, Connection: location.Route.Connection}
+	if !keyEnd && !c.link.linkedOnly(key) {
+		return true, nil // A declared neighbour in the original reach keeps the ordinary admission in resourceOf.
+	}
 	checked := c.link.walk.Check(ctx, key, func(part context.Context) {
 		err = c.hub.admit(part, c.operation, location)
 	})

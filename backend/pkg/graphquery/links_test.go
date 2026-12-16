@@ -439,7 +439,11 @@ func TestLinkedPopulationRequiresListedScopeAndType(t *testing.T) {
 			require.NoError(t, err)
 			assert.Len(t, answer.Nodes, 1)
 			assert.NotContains(t, w.admitted, farName)
-			assert.Equal(t, []Dangling{{Kind: serialKind, Rule: usesSerialRule().Name, Count: 1}}, answer.Coverage.Dangling)
+			if live {
+				assert.Equal(t, []Dangling{{Kind: serialKind, Rule: usesSerialRule().Name, Count: 1}}, answer.Coverage.Dangling)
+			} else {
+				assert.Empty(t, answer.Coverage.Dangling, "recorded aggregates do not identify the references admitted by the hub")
+			}
 		}
 	}
 }
@@ -511,6 +515,88 @@ func TestLinkedStallsSkipOnlyThatConnectionAndBackOff(t *testing.T) {
 				assert.Equal(t, 1, source.calls+binding.calls+admissions, "never probe a stalled connection again during its backoff")
 			})
 		})
+	}
+}
+
+func TestLinkedDeclaredDescendantUsesTheCatalogDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		root, far := gadget(), widget("far", farName, false, false)
+		w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{root, far}, 1)
+		pop := graphhistory.Population{Environment: w.envs[globexEnv], Type: far.Type}
+		child := graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Name: "child"}
+		require.NoError(t, w.ref.BeginSnapshot(pop))
+		require.NoError(t, w.ref.SnapshotPart(pop, []graphhistory.Upsert{
+			{Name: farName, Keys: w.keysOf(&far), EdgeOrigins: []string{"declared"}, Edges: []graphhistory.Edge{
+				{Relationship: "uses", Sense: graphhistory.SenseForward, Target: child, Origin: "declared"},
+			}},
+			{Name: child.Name},
+		}))
+		require.NoError(t, w.ref.EndSnapshot(pop, true))
+		var probes []string
+		w.hub.admit = func(ctx context.Context, operation string, location access.Location) error {
+			if location.PluginID == "globex" {
+				id := location.Reference.Address.ID
+				probes = append(probes, id)
+				if id == child.Name {
+					<-ctx.Done()
+					return ctx.Err()
+				}
+			}
+			return w.admit(ctx, operation, location)
+		}
+		principal, ctx := w.caller(invocation.NewScope(invocation.KindWindow), &root)
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		answer, err := w.hub.Neighbourhood(ctx, principal, NeighbourhoodRequest{Target: w.target(&root), Down: 2})
+		require.NoError(t, err)
+		require.NoError(t, ctx.Err())
+		assert.Equal(t, []string{farName, child.Name}, probes, "each node is admitted once, even after the catalog stalls")
+		assert.NotContains(t, answerJSON(t, answer), child.Name)
+		assert.Equal(t, []Skipped{{Plugin: "globex", Connection: "c-" + globexEnv, Reason: SkipNotObserved}}, answer.Coverage.Skipped)
+		assert.True(t, answer.Coverage.Partial)
+	})
+}
+
+func TestLinkedStubLookupListsANamedStallOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, false, false)}, 1)
+		source := &stalledLinkCatalog{Sources: accesstest.NewSources(
+			accesstest.Observing("acme", "c-"+acmeEnv, w.envs[acmeEnv], "gadgets"),
+			accesstest.Observing("globex", "c-"+globexEnv, w.envs[globexEnv], "widgets"),
+		)}
+		w.hub.policy = access.New(source)
+		extra := WithTargets(invocation.Target{Provider: "globex", Connection: "c-" + globexEnv})
+		for range 2 {
+			answer, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Down: 1}, extra, WithStubs())
+			require.NoError(t, err)
+			assert.Equal(t, []Skipped{{Plugin: "globex", Connection: "c-" + globexEnv, Reason: SkipNotObserved}}, answer.Coverage.Skipped)
+			assert.True(t, answer.Coverage.Partial)
+			assert.Len(t, answer.Nodes, 1)
+		}
+		assert.Equal(t, 1, source.calls)
+	})
+}
+
+func TestLinkedRecordedMarksDoNotDiscloseRefusals(t *testing.T) {
+	root := gadget()
+	root.Keys = append(root.Keys, keyOf(serialKind, "missing", "uses"), keyOf(serialKind, "another", "uses"))
+	hidden := widget("hidden", hiddenName, false, true)
+	hidden.Keys = []linktest.Key{keyOf(serialKind, "another", "")}
+	for _, holders := range []int{0, graphhistory.MaxLinksPerReference + 1} {
+		resources := []linktest.Resource{root}
+		for i := range holders {
+			name := fmt.Sprintf("visible-%02d", i)
+			resources = append(resources, widget(name, name, false, false))
+		}
+		read := func(world []linktest.Resource) Neighbourhood {
+			w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, world, 1)
+			answer, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Down: 1})
+			require.NoError(t, err)
+			assert.Empty(t, answer.Coverage.Dangling, "the history's count cannot be attributed to visible references")
+			return answer
+		}
+		without, with := read(resources), read(append(resources, hidden))
+		assert.JSONEq(t, answerJSON(t, without), answerJSON(t, with))
 	}
 }
 

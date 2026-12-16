@@ -36,31 +36,52 @@ func hubEvaluator(t testing.TB, c linktest.Case, s linktest.Scenario, e linktest
 	if e.Beyond {
 		opts = append(opts, WithStubs())
 	}
-	roots := []string{e.Root}
-	if e.Root == "" {
-		roots = nil
-		for i := range s.Resources {
-			if !s.Resources[i].Outside {
-				roots = append(roots, s.Resources[i].ID)
-			}
-		}
-	}
 	result := linktest.Result{BeyondLinks: map[string][]linktest.BeyondLink{}}
 	seen := make(map[string]bool)
-	for _, root := range roots {
+	var live *hubWorld
+	for _, root := range caseRoots(e.Root, s.Resources) {
 		hood, err := w.read(invocation.NewScope(invocation.KindWindow), root, NeighbourhoodRequest{Up: 1, Down: 1, Links: mode, MaxNodes: e.MaxNodes}, opts...)
 		require.NoError(t, err)
 		w.collect(&result, &hood, &c, seen)
 		if e.Root != "" {
-			result.Dangling, result.Cuts = danglingOf(hood.Coverage.Dangling), cutsOf(hood.LinkCuts)
-			continue
+			result.Cuts = cutsOf(hood.LinkCuts)
 		}
-		alone, aloneErr := w.read(invocation.NewScope(invocation.KindWindow), root, NeighbourhoodRequest{Up: 0, Down: 0, Links: mode}, opts...)
-		require.NoError(t, aloneErr)
-		result.Dangling = sumDangling(result.Dangling, danglingOf(alone.Coverage.Dangling))
+		// A recorded read must withhold the history's aggregates. Exercise the SDK's per-reference
+		// expectations through an actual live walk of the same keys, where the hub sees each reference.
+		from := w
+		if !w.byID(root).LiveAt(e.At) {
+			require.Empty(t, hood.Coverage.Dangling)
+			if live == nil {
+				resources := slices.Clone(s.Resources)
+				for i := range resources {
+					resources[i].Live, resources[i].RecordedFrom = true, 0
+				}
+				live = newHubWorld(t, c.Rules, c.Sensitive, resources, e.At)
+			}
+			from = live
+		}
+		if e.Root == "" || from != w {
+			hood, err = from.read(invocation.NewScope(invocation.KindWindow), root, NeighbourhoodRequest{Links: mode}, opts...)
+			require.NoError(t, err)
+		}
+		result.Dangling = sumDangling(result.Dangling, danglingOf(hood.Coverage.Dangling))
 	}
 	w.completeValues(&result, e.Links)
 	return result
+}
+
+// caseRoots expands a whole-world expectation to a read of each resource in reach.
+func caseRoots(root string, resources []linktest.Resource) []string {
+	if root != "" {
+		return []string{root}
+	}
+	roots := make([]string, 0, len(resources))
+	for i := range resources {
+		if !resources[i].Outside {
+			roots = append(roots, resources[i].ID)
+		}
+	}
+	return roots
 }
 
 func danglingOf(held []Dangling) []linktest.Dangling {

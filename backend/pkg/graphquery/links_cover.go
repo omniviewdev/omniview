@@ -32,6 +32,9 @@ func (j *joiner) coverage() {
 		key := connection.Key
 		if j.l.walk.Stalled(key) {
 			coverage.Partial = true
+			if j.seam && connection.Reason != access.Reads && !j.l.linkedOnly(key) {
+				continue // skipped already named this connection before a stub lookup encountered its backoff.
+			}
 			coverage.Skipped = append(coverage.Skipped, Skipped{Plugin: key.Plugin, Connection: key.Connection, Reason: SkipNotObserved})
 			continue
 		}

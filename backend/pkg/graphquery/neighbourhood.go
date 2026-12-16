@@ -129,7 +129,7 @@ func (c *call) neighbourhoodOf(ctx context.Context, request *NeighbourhoodReques
 		return Neighbourhood{}, nil, err
 	}
 	if join != nil {
-		if err = join.takeSeam(ctx, out.LinkCuts, out.Coverage.Dangling); err != nil {
+		if err = join.checkSeam(ctx, &out); err != nil {
 			return Neighbourhood{}, nil, err
 		}
 	}
@@ -140,10 +140,10 @@ func (c *call) neighbourhoodOf(ctx context.Context, request *NeighbourhoodReques
 	return Neighbourhood{Page: page, Nodes: nodes, Edges: edges, LinkCuts: nil}, join, nil
 }
 
-// admitRecorded checks both orientations of a key link before assigning positions, counting matches or making stubs.
-// An out-of-reach reference is still a broken history answer. Only a subsequent resource refusal is silent.
+// admitRecorded checks key ends in both orientations and every node reached in an added connection, even through
+// declared edges. The admitted names are reused when assigning positions, counting matches and making stubs.
 func (j *joiner) admitRecorded(ctx context.Context, out *graphhistory.NeighbourhoodResult) error {
-	denied := make(map[graphhistory.Ref]bool)
+	ends := make(map[graphhistory.Ref]bool)
 	for i := range out.Links {
 		link := &out.Links[i]
 		if link.Via == nil {
@@ -152,17 +152,20 @@ func (j *joiner) admitRecorded(ctx context.Context, out *graphhistory.Neighbourh
 		if _, err := j.l.rules.check(link); err != nil {
 			return err
 		}
-		for _, ref := range [...]graphhistory.Ref{link.Source, link.Target} {
-			if denied[ref] {
-				continue
-			}
-			ok, err := j.c.admitEnd(ctx, ref)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				denied[ref] = true
-			}
+		ends[link.Source], ends[link.Target] = true, true
+	}
+	denied := make(map[graphhistory.Ref]bool)
+	for i := range out.Nodes {
+		ref := out.Nodes[i].Ref
+		if denied[ref] {
+			continue
+		}
+		ok, err := j.c.admitEnd(ctx, ref, ends[ref])
+		if err != nil {
+			return err
+		}
+		if !ok {
+			denied[ref] = true
 		}
 	}
 	if len(denied) > 0 {
@@ -171,8 +174,7 @@ func (j *joiner) admitRecorded(ctx context.Context, out *graphhistory.Neighbourh
 	return ctx.Err()
 }
 
-// dropDenied keeps only nodes reachable without a refused resource. The history already capped its walk; it cannot say
-// which cuts came from a discarded branch, so those marks are withheld.
+// dropDenied keeps only nodes reachable without a refused resource. A refusal never changes how cuts are reported.
 func (j *joiner) dropDenied(out *graphhistory.NeighbourhoodResult, denied map[graphhistory.Ref]bool) {
 	kept := map[graphhistory.Ref]bool{j.c.root: true}
 	for changed := true; changed; {
@@ -184,35 +186,9 @@ func (j *joiner) dropDenied(out *graphhistory.NeighbourhoodResult, denied map[gr
 			}
 		}
 	}
-	j.restoreReferences(out.Links, kept)
 	out.Nodes = slices.DeleteFunc(out.Nodes, func(node graphhistory.Node) bool { return !kept[node.Ref] })
 	out.Links = slices.DeleteFunc(out.Links, func(link graphhistory.Link) bool { return !kept[link.Source] || !kept[link.Target] })
-	out.LinkCuts = nil
-	out.Truncation = graphhistory.Cut()
 	j.retainedCoverage(&out.Coverage, kept)
-}
-
-// restoreReferences puts back one dangling reference for each value whose last recorded holder was refused.
-// A live holder can still resolve that same reference in the join.
-func (j *joiner) restoreReferences(edges []graphhistory.Link, kept map[graphhistory.Ref]bool) {
-	type reference struct {
-		source      graphhistory.Ref
-		rule, value string
-	}
-	resolved := make(map[reference]bool)
-	for i := range edges {
-		edge := &edges[i]
-		if edge.Via == nil || !kept[edge.Source] || j.l.rules.byName[edge.Via.Rule].Join != graphhistory.JoinReference {
-			continue
-		}
-		key := reference{source: edge.Source, rule: edge.Via.Rule, value: edge.Via.Value}
-		resolved[key] = resolved[key] || kept[edge.Target]
-	}
-	for key, held := range resolved {
-		if !held {
-			j.adjust[key.rule]++
-		}
-	}
 }
 
 func (j *joiner) retainedCoverage(coverage *graphhistory.Coverage, kept map[graphhistory.Ref]bool) {
@@ -229,8 +205,6 @@ func (j *joiner) retainedCoverage(coverage *graphhistory.Coverage, kept map[grap
 	})
 	coverage.UnobservedTotal = len(coverage.Unobserved)
 	coverage.Partial = len(coverage.Unobserved) != 0
-	// An aggregate over discarded nodes cannot be attributed to the nodes that remain.
-	coverage.Dangling = nil
 }
 
 // nodesOf names the nodes of an answer, and tells the joiner the links beyond the reach that the history says of each. It returns the position of each resource among them.
