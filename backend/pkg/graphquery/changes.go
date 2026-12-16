@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -16,7 +15,7 @@ import (
 // Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a page at a time. The neighbours are those of
 // the resource as it was at the start of the window and as it was at its end: a resource linked to it only inside the window may be missing. As for a
 // neighbourhood, a resource that the connection does not observe, and a relationship that reaches one, is not among them. The cursor of a page is the hub's, sealed for
-// caller and the request it continues. The first page holds the root to the incarnation its reference names: when the history recorded another at the address as of the end of the window, the
+// the holder and the request it continues. The first page holds the root to the incarnation its reference names: when the history recorded another at the address as of the end of the window, the
 // read is answered as a history of a resource that was never recorded is (see [staleIncarnation]).
 //
 // A request that follows links (its mode is not off, and the host has rules that join keys) is answered with the links that keys make as it is with the edges that resources declare: a link
@@ -25,59 +24,18 @@ import (
 // the live key index holds what is now, and a window is no instant. The reach is widened to the connections the caller may read that bear keys, as a neighbourhood's is, each end of a link is
 // admitted for the caller again, and what the history counts of the holders it left out is withheld, as a neighbourhood withholds it: it counts resources the hub cannot check. Only a window
 // or the host follows links, and a stub is no part of the answer.
+//
+// A request that names connections reads their admitted populations. The runs of actions touching resources in the window are told in the same order. The cursor holds where
+// both feeds of the history stand; the page is complete up to the earlier of the instants that the two feeds are (see [changesWindow]).
 func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, request ChangesRequest, opts ...Option) (Changes, error) {
-	if err := ValidateTarget(request.Target, TargetResource); err != nil {
+	if err := request.validate(); err != nil {
 		return Changes{}, err
 	}
-	if err := validateWalk(request.Up, request.Down, request.Relationships); err != nil {
-		return Changes{}, err
-	}
-	if !request.Links.Valid() {
-		return Changes{}, Invalid("Changes follow links in the mode off, strong or all.")
-	}
-	if err := validateWindow(request.From, request.To); err != nil {
-		return Changes{}, err
-	}
-	if err := validatePage(request.Limit, MaxChangeEntries, request.Cursor); err != nil {
-		return Changes{}, err
-	}
-	c, cursor, err := h.openPage(ctx, OperationChanges, principal, request.Target, request.Cursor, request.bindChanges, opts)
+	w, err := h.openWindow(ctx, principal, &request, opts)
 	if err != nil {
 		return Changes{}, err
 	}
-	c.beginLinks(request.Links, request.Relationships)
-	if c.link != nil {
-		if err = c.reachLinked(ctx); err != nil {
-			return Changes{}, err
-		}
-	}
-	query := graphhistory.ChangesQuery{
-		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(),
-		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow(),
-	}
-	// The history fixes an open window on its first page. Keep that same end for the two walks on every subsequent page.
-	if query.Links && cursor != "" {
-		end, next, ok := strings.Cut(cursor, ":")
-		if !ok {
-			return Changes{}, connectionChanged()
-		}
-		query.To, query.Cursor = graphhistory.Instant(end), next
-	}
-	out, err := c.changePage(ctx, query, nil)
-	if err != nil {
-		return Changes{}, err
-	}
-	if query.Links && out.Next != "" {
-		out.Next = string(cmp.Or(query.To, graphhistory.Instant(settledOf(out.Settled)))) + ":" + out.Next
-	}
-	changes, err := c.changesOf(ctx, out)
-	if err != nil {
-		return Changes{}, err
-	}
-	if c.link != nil {
-		c.linkCoverage(&changes.Coverage, false, true)
-	}
-	return changes, nil
+	return w.page(ctx)
 }
 
 func (request *ChangesRequest) bindChanges(f *fields) *fields {
@@ -396,24 +354,6 @@ func (s *changeScope) admitKeys(ctx context.Context, page *graphhistory.ChangesR
 	}
 	page.Keys = slices.DeleteFunc(page.Keys, func(change graphhistory.KeyChange) bool { return !s.members[change.Ref] })
 	return nil
-}
-
-// changesOf names the resources of every change in the caller's terms and admits each of them again. The changes of keys are no part of the answer: a read that
-// follows no link has none to tell of, and the history's own are of resources of the caller's reach alone.
-func (c *call) changesOf(ctx context.Context, out graphhistory.ChangesResult) (Changes, error) {
-	nodes, err := c.nodeChangesOf(ctx, out.Nodes)
-	if err != nil {
-		return Changes{}, err
-	}
-	edges, err := c.edgeChangesOf(ctx, out.Links, c.link != nil)
-	if err != nil {
-		return Changes{}, err
-	}
-	page, err := c.pageOf(out.Next, out.Coverage, out.Truncation, out.Settled)
-	if err != nil {
-		return Changes{}, err
-	}
-	return Changes{Page: page, Nodes: nodes, Edges: edges}, nil
 }
 
 // nodeChangesOf names the resources of the changes of resources in the caller's terms. The feed of the changes of populations, which a watch reads, is translated by the same

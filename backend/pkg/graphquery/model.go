@@ -321,6 +321,9 @@ type ActionRun struct {
 	Role        string        `json:"role"`
 	Disposition string        `json:"disposition"`
 	Incomplete  bool          `json:"incomplete"`
+	// Links are the resources of the populations asked about that the run touched, at most MaxWatchRunLinks, and are told only of a run that a read of populations returned: a run
+	// of one resource says its Role and Disposition for that resource and no more.
+	Links []RunLink `json:"links,omitempty"`
 }
 
 // ActionRunsResult is a page of action runs at the requested incarnation, newest first.
@@ -329,6 +332,9 @@ type ActionRunsResult struct {
 	Next string      `json:"next"`
 	// Trimmed certifies that RunID and OfRun are keyed names, never Activity identifiers.
 	Trimmed bool `json:"trimmed,omitempty"`
+	// Settled is the instant up to which the answer to a read of populations is complete, for what the caller may read: a window that follows the runs reads on from it. It is empty
+	// for the runs of one resource, and when the history cannot say.
+	Settled Instant `json:"settled,omitempty"`
 	// Skipped lists the connections the read reached for and did not read, each with why: empty when every one was read. It is never null.
 	Skipped []Skipped `json:"skipped"`
 }
@@ -505,15 +511,19 @@ type Matches struct {
 	Matches []Match `json:"matches"`
 }
 
-// ChangesRequest asks what changed among one resource and its neighbours in a window.
+// ChangesRequest asks what changed in a window: among one resource and its neighbours, when its Target names a resource, and otherwise in the populations that the caller may read of
+// Connections, which are the scope a watch names (see [WatchChanges]). Either way the runs of actions that touched what the changes are of come with them (see [ChangeRun]).
 type ChangesRequest struct {
-	// Target names the connection and the resource. The resource is required.
+	// Target names the connection and the resource of a read of one resource's neighbourhood. A read of populations leaves it out, with Up, Down and Relationships.
 	Target Target `json:"target"`
 	// Up and Down are how far to follow the edges around the resource, as a neighbourhood follows them. Zero and zero is the resource alone.
 	Up   int `json:"up"`
 	Down int `json:"down"`
 	// Relationships limits the edges followed. Empty follows every relationship.
 	Relationships []string `json:"relationships"`
+	// Connections are the connections of a read of populations, each narrowed to some of its types when it names any: as a watch names its connections (see [WatchConnection]). A read
+	// of populations that names none reads every connection that the caller may read. It is left out of a read of one resource.
+	Connections []WatchConnection `json:"connections,omitempty"`
 	// From is the start of the window, exclusive, and To its end, inclusive. Empty To means now.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
@@ -570,11 +580,15 @@ type EdgeChange struct {
 	Depth int `json:"depth"`
 }
 
-// Changes is a page of changes in order of time.
+// Changes is a page of changes in order of time. A page is a stretch of the order that the window has: the entries of Nodes and Edges and the runs of Runs of one page come before
+// every entry of the page after, in order of the instant of each and, for the entries of one instant, the changes before the runs and then by the identifier of the run, so that the
+// pages of a window, read to the last, hold each entry once and in order.
 type Changes struct {
 	Page
 	Nodes []NodeChange `json:"nodes"`
 	Edges []EdgeChange `json:"edges"`
+	// Runs are the action runs that touched the resources the changes are of, as a second kind of change, each at the instant the history recorded it.
+	Runs []ChangeRun `json:"runs"`
 }
 
 // Unit names a population of a connection: the resources of one type in one scope.

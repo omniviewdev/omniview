@@ -326,6 +326,13 @@ func (f *fixture) recordOutside(t *testing.T) {
 	require.NoError(t, f.ref.Update(graphhistory.Population{Environment: f.env, Type: "pods", Scope: ""}, []graphhistory.Upsert{
 		upsertOf(namespaceDefault, "web-1", "1", "uid-web-1", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward), edgeOf(secret, "mounts", graphhistory.SenseForward)),
 	}, nil))
+	// A run of an action touched the secret and nothing the caller may read: no read of runs tells of it.
+	f.ref.Advance(time.Second)
+	stamp, digest := f.ref.Clock(), strings.Repeat("a", 64)
+	require.NoError(t, f.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
+		Environment: f.env, RunID: "run-secret", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person", Outcome: "succeeded",
+		Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{{Node: secret, Incarnation: "uid-token", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
+	}))
 }
 
 // Connected says that the host has the connection of the fixture open: the one connection there is.
@@ -407,13 +414,14 @@ func (f *fixture) answers() map[string]string {
 	put("info", info, err)
 	history, err := f.hub.History(ctx, p, HistoryRequest{Target: f.pod("web-0")})
 	put("history", history, err)
-	runs, err := f.hub.ActionRuns(ctx, p, HistoryRequest{Target: f.pod("web-0")}, DetailFull)
+	runs, err := f.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: f.pod("web-0")}, DetailFull)
 	put("actionRuns", runs, err)
 	hood, err := f.hub.Neighbourhood(ctx, p, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
 	put("neighbourhood", hood, err)
 	found, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Type: "pods", IncludeRemoved: true})
 	put("find", found, err)
-	changes, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
+	// The runs are told whole to the person's own window, so that the answer is the same on every run: the name a trimmed run gets is a digest with a key that is random for the hub.
+	changes, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1}, WithDetail(DetailFull))
 	put("changes", changes, err)
 	path, err := f.hub.Path(ctx, p, PathRequest{From: f.pod("web-0"), To: f.pod("web-1"), Direction: PathAny, Hops: 2})
 	put("path", path, err)
@@ -427,6 +435,10 @@ func (f *fixture) answers() map[string]string {
 	put("findFiltered", filtered, err)
 	named, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Name: "web-1"})
 	put("findNamed", named, err)
+	populationChanges, err := f.hub.Changes(ctx, p, ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}}, WithDetail(DetailFull))
+	put("changesPopulations", populationChanges, err)
+	populationRuns, err := f.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: f.connection()}, DetailFull)
+	put("actionRunsPopulations", populationRuns, err)
 	coverage, err := f.hub.Coverage(ctx, p, CoverageRequest{Target: f.connection()})
 	put("coverage", coverage, err)
 	statement, err := f.hub.Statement(ctx, p, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})

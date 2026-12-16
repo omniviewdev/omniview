@@ -3,8 +3,9 @@ import type {
   GraphActionRunsResult,
   GraphHistoryCatalog,
   GraphHistoryCatalogRequest,
+  GraphHistoryActionRunsRequest,
   GraphHistoryChanges,
-  GraphHistoryChangesRequest,
+  GraphHistoryChangesReadRequest,
   GraphHistoryCoverageRequest,
   GraphHistoryCoverageResult,
   GraphHistoryDiffRequest,
@@ -43,8 +44,8 @@ export function Info(request: GraphHistoryInfoRequest): CancellablePromise<Graph
 export function History(request: GraphHistoryRequest): CancellablePromise<GraphHistoryVersions> {
   return Call.ByName(`${service}.History`, request);
 }
-/** Terminal action runs linked to one exact resource incarnation, newest first. */
-export function actionRuns(request: GraphHistoryRequest): CancellablePromise<GraphActionRunsResult> {
+/** Terminal action runs linked to one exact resource incarnation, newest first, or those that touched resources of the populations of a connection, oldest first. */
+export function actionRuns(request: GraphHistoryActionRunsRequest): CancellablePromise<GraphActionRunsResult> {
   return Call.ByName(`${service}.ActionRuns`, request);
 }
 /** The resources around one resource at an instant. */
@@ -70,8 +71,8 @@ export function Explain(request: GraphHistoryExplainRequest): CancellablePromise
 export function Diff(request: GraphHistoryDiffRequest): CancellablePromise<GraphHistoryChanges> {
   return Call.ByName(`${service}.Diff`, request);
 }
-/** What changed in a window, for a connection. */
-export function Changes(request: GraphHistoryChangesRequest): CancellablePromise<GraphHistoryChanges> {
+/** What changed in a window, among one resource and its neighbours or in the populations of some connections, with the runs of the actions that touched them. */
+export function Changes(request: GraphHistoryChangesReadRequest): CancellablePromise<GraphHistoryChanges> {
   return Call.ByName(`${service}.Changes`, request);
 }
 /** Since when, and when not, the populations of a connection were observed. */

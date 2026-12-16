@@ -9,6 +9,7 @@ import type {
   GraphHistoryMatches,
   GraphHistoryNeighbourhood,
   GraphHistoryNeighbourhoodRequest,
+  GraphHistoryActionRunsRequest,
   GraphHistoryRequest,
   GraphHistoryTarget,
   GraphHistoryVersions,
@@ -69,7 +70,7 @@ function window() {
   };
   const neighbourhoods: Array<{ readonly request: GraphHistoryNeighbourhoodRequest; readonly answer: Deferred<GraphHistoryNeighbourhood> }> = [];
   const versionReads: Array<{ readonly request: GraphHistoryRequest; readonly answer: Deferred<GraphHistoryVersions> }> = [];
-  const actionRunReads: Array<{ readonly request: GraphHistoryRequest; readonly answer: Deferred<GraphActionRunsResult> }> = [];
+  const actionRunReads: Array<{ readonly request: GraphHistoryActionRunsRequest; readonly answer: Deferred<GraphActionRunsResult> }> = [];
   const finds: GraphHistoryFindRequest[] = [];
   const info = vi.fn((): Deferred<GraphHistoryInfo> => deferred());
   const reads: GraphHistoryReads = {

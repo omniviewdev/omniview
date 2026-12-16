@@ -31,10 +31,14 @@ func (h *Hub) actionDetail(ctx context.Context, principal invocation.Principal, 
 	return DetailTrimmed
 }
 
-// ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first. The caller may read the resource, and the incarnation is
+// ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first, when the request names a resource, and otherwise the attempts that touched
+// resources of the populations of a connection, oldest first (see [Hub.populationRuns]). The caller may read the resource, and the incarnation is
 // required. A run that was recorded against another name of the resource is never mixed in. A clearing of the history, started or finished while the read
 // ran, ends the read without an answer. The cursor of a page is the hub's, sealed for the caller and the request it continues.
-func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, request HistoryRequest, detail Detail, opts ...Option) (ActionRunsResult, error) {
+func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, request ActionRunsRequest, detail Detail, opts ...Option) (ActionRunsResult, error) {
+	if request.Target.Reference == nil {
+		return h.populationRuns(ctx, principal, &request, detail, opts)
+	}
 	if err := validateActionRuns(request); err != nil {
 		return ActionRunsResult{}, err
 	}
@@ -74,9 +78,12 @@ func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, re
 	return result, nil
 }
 
-func validateActionRuns(request HistoryRequest) error {
+func validateActionRuns(request ActionRunsRequest) error {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return err
+	}
+	if len(request.Units) != 0 {
+		return Invalid("A read of the runs of one resource names no unit: name a connection for the runs of populations.")
 	}
 	if uid := request.Target.Reference.Incarnation; uid == nil || *uid == "" || !ValidText(*uid) {
 		return Invalid("Action history requires a valid resource incarnation.")
@@ -140,7 +147,7 @@ func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory
 		}
 		runs[i] = ActionRun{
 			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "", Origin: projectOrigin(run.Origin, names),
-			Started: Instant(run.Started), Finished: Instant(run.Finished), Outcome: run.Outcome, Role: link.Role, Disposition: link.Disposition, Incomplete: run.Incomplete,
+			Started: Instant(run.Started), Finished: Instant(run.Finished), Outcome: run.Outcome, Role: link.Role, Disposition: link.Disposition, Incomplete: run.Incomplete, Links: nil,
 		}
 		if detail == DetailFull {
 			runs[i].RunID, runs[i].SessionLabel, runs[i].ParamsHash = run.RunID, run.SessionLabel, run.ParamsHash
@@ -152,7 +159,7 @@ func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
-	return ActionRunsResult{Runs: runs, Next: next, Trimmed: names != nil, Skipped: c.skipped()}, nil
+	return ActionRunsResult{Runs: runs, Next: next, Trimmed: names != nil, Settled: "", Skipped: c.skipped()}, nil
 }
 
 func projectOrigin(origin *graphhistory.ActionOrigin, names hash.Hash) *ActionOrigin {

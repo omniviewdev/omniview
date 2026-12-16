@@ -129,9 +129,41 @@ var pagedReads = []pagedRead{
 		},
 	},
 	{
+		name: "changesOfPopulations",
+		read: func(f *fixture, ctx context.Context, principal invocation.Principal, cursor string, other bool) (answer, error) {
+			request := ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}, Limit: 1, Cursor: cursor}
+			if other {
+				request.Connections[0].Types = []string{"pods"}
+			}
+			page, err := f.hub.Changes(ctx, principal, request)
+			return answerOf(f.t, page.Next, page, err)
+		},
+		seam: func(f *fixture) string {
+			out, err := f.ref.PopulationChanges(context.Background(), graphhistory.PopulationChangesQuery{Populations: f.allow, Limit: 1, Allow: f.allow})
+			require.NoError(f.t, err)
+			return out.Next
+		},
+	},
+	{
+		name: "actionRunsOfPopulations",
+		read: func(f *fixture, ctx context.Context, principal invocation.Principal, cursor string, other bool) (answer, error) {
+			request := ActionRunsRequest{Target: f.connection(), Limit: 1, Cursor: cursor}
+			if other {
+				request.Units = []Unit{{Type: "pods", Scope: nil}}
+			}
+			page, err := f.hub.ActionRuns(ctx, principal, request, DetailFull)
+			return answerOf(f.t, page.Next, page, err)
+		},
+		seam: func(f *fixture) string {
+			out, err := f.ref.PopulationActionRuns(context.Background(), graphhistory.PopulationActionRunsQuery{Populations: f.allow, Limit: 1, Allow: f.allow})
+			require.NoError(f.t, err)
+			return out.Next
+		},
+	},
+	{
 		name: "actionRuns",
 		read: func(f *fixture, ctx context.Context, principal invocation.Principal, cursor string, other bool) (answer, error) {
-			page, err := f.hub.ActionRuns(ctx, principal, HistoryRequest{Target: f.podNamed(other), Limit: 1, Cursor: cursor}, DetailFull)
+			page, err := f.hub.ActionRuns(ctx, principal, ActionRunsRequest{Target: f.podNamed(other), Limit: 1, Cursor: cursor}, DetailFull)
 			return answerOf(f.t, page.Next, page, err)
 		},
 		seam: func(f *fixture) string {
@@ -349,7 +381,7 @@ func TestEveryExportedReadOfTheHubNamesAPrincipal(t *testing.T) {
 // that a list keeps its rows when it pages, and unlike the identifier of the record the host keeps of the run, which says who made it, and unlike a plain hash of it.
 func TestARunIsNamedByAKeyedDigestForACallerThatIsNotShownTheWholeOfIt(t *testing.T) {
 	f := newFixture(t, false)
-	request := HistoryRequest{Target: f.pod("web-0")}
+	request := ActionRunsRequest{Target: f.pod("web-0")}
 
 	trimmed, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailTrimmed)
 	require.NoError(t, err)

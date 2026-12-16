@@ -299,7 +299,7 @@ func everyCall(ctx context.Context, f historyFixture) map[string]func() error {
 			target := historyTarget("web-0")
 			uid := "uid-web-0"
 			target.Reference.Incarnation = &uid
-			_, err := f.service.ActionRuns(ctx, graphquery.HistoryRequest{Target: target})
+			_, err := f.service.ActionRuns(ctx, graphquery.ActionRunsRequest{Target: target})
 			return err
 		},
 		"Neighbourhood": func() error {
@@ -571,7 +571,7 @@ func actionRunsOf(ctx context.Context, t *testing.T, fixture historyFixture) []g
 	target := historyTarget("web-0")
 	uid := "uid-web-0"
 	target.Reference.Incarnation = &uid
-	result, err := fixture.service.ActionRuns(ctx, graphquery.HistoryRequest{Target: target})
+	result, err := fixture.service.ActionRuns(ctx, graphquery.ActionRunsRequest{Target: target})
 	require.NoError(t, err)
 	return result.Runs
 }
@@ -594,7 +594,7 @@ func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fixture := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
 
-			runs, err := fixture.service.ActionRuns(ctx, graphquery.HistoryRequest{Target: historyTarget("web-0")})
+			runs, err := fixture.service.ActionRuns(ctx, graphquery.ActionRunsRequest{Target: historyTarget("web-0")})
 
 			if err != nil {
 				assert.NotEmpty(t, codeOf(t, err), "a caller no window admits is refused, and is shown nothing")

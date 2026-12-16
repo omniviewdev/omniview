@@ -278,6 +278,16 @@ func (h *sharedHistory) Changes(_ context.Context, query graphhistory.ChangesQue
 	return result, nil
 }
 
+// PopulationChanges answers a window with no change, which says what the history is complete up to: the reads of changes that the hub makes ask for that first, whatever they are of.
+func (h *sharedHistory) PopulationChanges(context.Context, graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+	return graphhistory.ChangesResult{Settled: "1700000000000009"}, nil
+}
+
+// PopulationActionRuns answers a window with no run: the runs that a read of changes merges in.
+func (h *sharedHistory) PopulationActionRuns(context.Context, graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+	return graphhistory.PopulationActionRunsResult{Settled: "1700000000000009"}, nil
+}
+
 func (h *sharedHistory) Coverage(_ context.Context, query graphhistory.CoverageQuery) (graphhistory.CoverageResult, error) {
 	held := h.read("coverage", query.Allow)
 	var populations []graphhistory.Population

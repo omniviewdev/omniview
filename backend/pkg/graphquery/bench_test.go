@@ -337,6 +337,8 @@ func BenchmarkGraphRead(b *testing.B) {
 	b.Run("Changes", e.benchChanges)
 	b.Run("Statement", e.benchStatement)
 	b.Run("ActionRuns", e.benchActionRuns)
+	b.Run("ChangesWindow", e.benchChangesWindow)
+	b.Run("ActionRunsOfPopulations", e.benchRunsOfPopulations)
 	b.Run("Wide", e.benchWide)
 	b.Run("Connections", e.benchConnections)
 }
@@ -533,7 +535,7 @@ func (e *estate) benchActionRuns(b *testing.B) {
 				b.Fatalf("a page of action runs holds %d: %v", len(page.Runs), err)
 			}
 		}, func() {
-			page, err := e.hub.ActionRuns(e.ctx, e.principal, HistoryRequest{Target: e.resource(e.target, "uid-"+e.target.Name), From: "", To: "", Limit: 0, Cursor: ""}, DetailTrimmed)
+			page, err := e.hub.ActionRuns(e.ctx, e.principal, ActionRunsRequest{Target: e.resource(e.target, "uid-"+e.target.Name), Units: nil, From: "", To: "", Limit: 0, Cursor: "", TrimRuns: false}, DetailTrimmed)
 			if err != nil || len(page.Runs) != graphhistory.DefaultActionRuns {
 				b.Fatalf("a page of action runs holds %d: %v", len(page.Runs), err)
 			}

@@ -17,6 +17,7 @@ import type {
   GraphHistoryNeighbourhoodRequest,
   GraphHistoryNodeState,
   GraphHistoryRecording,
+  GraphHistoryActionRunsRequest,
   GraphHistoryRequest,
   GraphHistoryStatementRequest,
   GraphHistoryStatementResult,
@@ -47,7 +48,7 @@ export type HistoryPort = {
   readonly coverage: (request: GraphHistoryCoverageRequest) => Cancellable<GraphHistoryCoverageResult>;
   readonly history: (request: GraphHistoryRequest) => Cancellable<GraphHistoryVersions>;
   /** The terminal action runs for one recorded resource incarnation. */
-  readonly actionRuns: (request: GraphHistoryRequest) => Cancellable<GraphActionRunsResult>;
+  readonly actionRuns: (request: GraphHistoryActionRunsRequest) => Cancellable<GraphActionRunsResult>;
   /** The resources of one kind whose names begin with a prefix, as of a time (now when none is given), a page at a time. */
   readonly find: (request: GraphHistoryFindRequest) => Cancellable<GraphHistoryMatches>;
   /** One read-only statement, run over what the connection records. */

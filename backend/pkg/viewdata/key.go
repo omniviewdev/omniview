@@ -100,8 +100,10 @@ func graphRequest(read string, raw []byte) ([]byte, error) {
 	switch read {
 	case "find":
 		request = new(graphquery.FindRequest)
-	case "history", "actionRuns":
+	case "history":
 		request = new(graphquery.HistoryRequest)
+	case "actionRuns":
+		request = new(graphquery.ActionRunsRequest)
 	case "changes":
 		request = new(graphquery.ChangesRequest)
 	case "neighbourhood":
@@ -123,7 +125,7 @@ func graphRequest(read string, raw []byte) ([]byte, error) {
 	if err := jsonv2.Unmarshal(raw, request, jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(jsonv2.UnmarshalFunc(graphInteger))); err != nil {
 		return nil, err
 	}
-	if !normalizeRequest(read, request) {
+	if !normalizeRequest(request) {
 		return nil, refuse("request", reasonInvalid)
 	}
 	// A scope entry's value is required even when it is the empty string. Only the request's own zero fields are implicit.
@@ -150,17 +152,16 @@ func graphInteger(raw []byte, out *int) error {
 	return nil
 }
 
-func normalizeRequest(read string, request any) bool {
+func normalizeRequest(request any) bool {
 	switch r := request.(type) {
 	case *graphquery.FindRequest:
 		return normalizeLimit(&r.Limit, graphhistory.DefaultFindResults, graphquery.MaxFindResults) && normalizeScope(&r.Scope)
 	case *graphquery.HistoryRequest:
-		if read == "actionRuns" {
-			return normalizeLimit(&r.Limit, graphhistory.DefaultActionRuns, graphquery.MaxActionRuns)
-		}
 		return normalizeLimit(&r.Limit, graphhistory.DefaultHistoryVersions, graphquery.MaxHistoryVersions)
+	case *graphquery.ActionRunsRequest:
+		return normalizeRuns(r)
 	case *graphquery.ChangesRequest:
-		return normalizeLimit(&r.Limit, graphhistory.DefaultChangeEntries, graphquery.MaxChangeEntries) && normalizeWalk(r.Up, r.Down, &r.Relationships)
+		return normalizeChanges(r)
 	case *graphquery.NeighbourhoodRequest:
 		if r.Links == graphquery.LinksStrong {
 			r.Links = ""
@@ -188,6 +189,27 @@ func normalizeLimit(limit *int, implicit, maximum int) bool {
 		*limit = 0
 	}
 	return *limit >= 0 && *limit <= maximum
+}
+
+// normalizeRuns spells a request for runs one way: no units is none, and each unit's scope is canonical.
+func normalizeRuns(r *graphquery.ActionRunsRequest) bool {
+	if len(r.Units) == 0 {
+		r.Units = nil
+	}
+	for i := range r.Units {
+		if !normalizeScope(&r.Units[i].Scope) {
+			return false
+		}
+	}
+	return normalizeLimit(&r.Limit, graphhistory.DefaultActionRuns, graphquery.MaxActionRuns)
+}
+
+// normalizeChanges spells a request for changes one way: no connections is none.
+func normalizeChanges(r *graphquery.ChangesRequest) bool {
+	if len(r.Connections) == 0 {
+		r.Connections = nil
+	}
+	return normalizeLimit(&r.Limit, graphhistory.DefaultChangeEntries, graphquery.MaxChangeEntries) && normalizeWalk(r.Up, r.Down, &r.Relationships)
 }
 
 func normalizeWalk(up, down int, relationships *[]string) bool {

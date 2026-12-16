@@ -40,6 +40,7 @@ type options struct {
 	size    bool
 	person  bool
 	stubs   bool
+	detail  Detail
 }
 
 // WithStubs says that the host asks for the links to what lies outside the reach of the call to be told as stubs (see [Stub]): the plugin and the type of the far end, and nothing else. Only the

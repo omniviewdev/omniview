@@ -279,6 +279,33 @@ history's own, sealed for the caller and bound to the whole request (the labels 
 history is asked. A key is checked for its form and no kind is looked up: the catalog of kinds is G5b's. The answer is held to the request: a resource of another type or scope, with another name, or whose name does not
 begin with the prefix, a page of more than its limit and the cursor it was asked from each fail the call.
 
+## Changes carry the runs of actions, in one order: decided (G4)
+
+**One order.** A read of changes returns the changes of resources and the runs of the actions that touched them as two lists of one page, and
+a page is a stretch of one order: the instant of each entry, with the instant a run was recorded at (`ActionRun.Recorded`) and not the host's time
+of finishing, so that the two feeds are in one clock; at one instant the changes come before the runs, and the runs by their identifier. Every
+entry of a page comes before every entry of the page after it, so a window read to its last page holds each entry once.
+
+**How a page is cut.** The hub reads a page of each feed and keeps of them what both are complete for. A change at the instant of the last change
+of its page may be followed by others at that instant, which come before every run of it, so the runs of a page are those before that instant;
+when the feed of runs has more than its page, the changes are those up to the instant of its last run. What is not kept is read again by the
+page that follows, from the cursor the feed was read from, with a limit of just what was kept, so that the history's own cursor is the one that goes on: the hub makes
+none of its own and never asks a feed for a place in the middle of its page.
+
+**One end.** A window with no end of its own is fixed by its first page at the instant the history says its answers for what the caller may read are
+complete up to (a page of one entry says it for both feeds), and the cursor carries it, so that both feeds read the same window and what is recorded while the pages are read
+is in the window that follows. Every page says that end as its `settled`, or an earlier instant if one of its feeds says one: the window that follows begins at it, whichever page it is told by.
+
+**One cursor.** The cursor holds the position of both feeds and the end, sealed for the caller and the request, and the signature of the reach the window began
+under: a window that goes on under another reach is told that the connection changed (`RESET_REQUIRED`).
+
+**Around one resource.** The runs of a read around a resource are those that touched a resource of its neighbourhood, which is read as the history reads it for the
+changes (as it was at the start of the window and at its end), and a run tells only the resources of it that it touched. The reach decides before any of it: the history is never asked
+for a population the caller may not read, and a run that touched a resource outside the reach tells nothing of it.
+
+Tested by `TestAWindowOfChangesAndRunsPagesEachOnceAndInOrderWhateverThePageSize`, `TestChangesComeBeforeRunsAtOneInstantWhateverThePageSize` (runs and changes at one
+instant, with a page that ends among the changes), `TestTheEndOfAWindowIsFixedByItsFirstPage` and the lies of `windowLies`.
+
 ## Shapes chosen where the plan names only the concept
 
 | Concept                    | Shape                                                                                                                                                  |

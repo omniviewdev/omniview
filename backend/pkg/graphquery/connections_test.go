@@ -461,7 +461,7 @@ func (c *clusters) answersOf(named ...invocation.Target) map[string]string {
 	put("info", info, err)
 	allInfo, err := c.hub.Info(c.ctx, c.caller, InfoRequest{}, WithSize())
 	put("info of every connection", allInfo, err)
-	runs, err := c.hub.ActionRuns(c.ctx, c.caller, HistoryRequest{Target: withIncarnation(pod, "uid-web-0")}, DetailFull, opts...)
+	runs, err := c.hub.ActionRuns(c.ctx, c.caller, ActionRunsRequest{Target: withIncarnation(pod, "uid-web-0")}, DetailFull, opts...)
 	put("action runs", runs, err)
 	history, err := c.hub.History(c.ctx, c.caller, HistoryRequest{Target: pod}, opts...)
 	put("history", history, err)
@@ -769,7 +769,7 @@ func (c *clusters) everyRead(connection, pod Target, opts ...Option) map[string]
 			return err
 		},
 		"ActionRuns": func() error {
-			_, err := c.hub.ActionRuns(c.ctx, c.caller, HistoryRequest{Target: withIncarnation(pod, "uid-web-0")}, DetailTrimmed, opts...)
+			_, err := c.hub.ActionRuns(c.ctx, c.caller, ActionRunsRequest{Target: withIncarnation(pod, "uid-web-0")}, DetailTrimmed, opts...)
 			return err
 		},
 		"Neighbourhood": func() error {
@@ -884,7 +884,7 @@ func TestAConnectionThatIsNotRecordedIsLeftOutOfEveryReadAndSaid(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, left, catalog.Coverage.Skipped)
 
-	runs, err := c.hub.ActionRuns(c.ctx, c.caller, HistoryRequest{Target: withIncarnation(web, "uid-web-0")}, DetailTrimmed, named)
+	runs, err := c.hub.ActionRuns(c.ctx, c.caller, ActionRunsRequest{Target: withIncarnation(web, "uid-web-0")}, DetailTrimmed, named)
 	require.NoError(t, err)
 	assert.Equal(t, left, runs.Skipped)
 

@@ -13,6 +13,7 @@ import type {
   GraphHistoryMatches,
   GraphHistoryNeighbourhood,
   GraphHistoryNeighbourhoodRequest,
+  GraphHistoryActionRunsRequest,
   GraphHistoryRequest,
   GraphHistoryTarget,
   GraphHistoryVersions,
@@ -50,7 +51,7 @@ export type GraphHistoryReads = {
   readonly changes: (request: GraphHistoryChangesRequest) => Cancellable<GraphHistoryChanges>;
   readonly coverage: (request: GraphHistoryCoverageRequest) => Cancellable<GraphHistoryCoverageResult>;
   readonly history: (request: GraphHistoryRequest) => Cancellable<GraphHistoryVersions>;
-  readonly actionRuns: (request: GraphHistoryRequest) => Cancellable<GraphActionRunsResult>;
+  readonly actionRuns: (request: GraphHistoryActionRunsRequest) => Cancellable<GraphActionRunsResult>;
   /** The resources of one kind whose names begin with a prefix, as of a time (now when none is given), a page at a time. */
   readonly find: (request: GraphHistoryFindRequest) => Cancellable<GraphHistoryMatches>;
 };
