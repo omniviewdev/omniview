@@ -1,7 +1,9 @@
 package access
 
 import (
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -71,15 +73,23 @@ type reader struct {
 	key      Key
 	provider string
 	types    []Observed
-	byType   map[string]*Observed
+	// The strictly increasing prefix is already an index. A short unordered
+	// remainder can be searched directly without indexing the whole catalog.
+	ordered int
+	byType  map[string]*Observed
 }
 
-// A whole-population grant locates every type. Keep small readers allocation
-// free, but avoid scanning a wide catalog once per population and result node.
 func newReader(key Key, provider string, types []Observed) reader {
 	const linearLimit = 32
-	r := reader{key: key, provider: provider, types: types, byType: nil}
-	if len(types) > linearLimit {
+	r := reader{key: key, provider: provider, types: types, ordered: 0, byType: nil}
+	if len(types) <= linearLimit {
+		return r
+	}
+	r.ordered = 1
+	for r.ordered < len(types) && types[r.ordered-1].Type < types[r.ordered].Type {
+		r.ordered++
+	}
+	if len(types)-r.ordered > linearLimit {
 		r.byType = make(map[string]*Observed, len(types))
 		// Preserve the first match of the linear lookup without reordering
 		// the source's slice or changing the order of the allow list.
@@ -232,7 +242,7 @@ func (c *Connection) plans(typ string) bool {
 // scope that no connection that reads observes, or whose scope key is not one the history writes. It names nothing a
 // connection that reads nothing could name, and of the connection of an anchor only the anchor and the population that holds it.
 func (r Reach) Locate(ref graphhistory.Ref) (Location, bool) {
-	return r.locate(ref, nil)
+	return r.Locator()(ref)
 }
 
 // Locator returns [Reach.Locate] for a sequence of lookups in one read.
@@ -240,27 +250,103 @@ func (r Reach) Locate(ref graphhistory.Ref) (Location, bool) {
 // returned function from one goroutine; the reach itself stays immutable.
 func (r Reach) Locator() func(graphhistory.Ref) (Location, bool) {
 	var scopes scopeLookup
+	var single *reader
+	if len(r.readers) == 1 && r.anchor == nil {
+		single = &r.readers[0]
+	}
 	return func(ref graphhistory.Ref) (Location, bool) {
-		return r.locate(ref, &scopes)
+		from := single
+		var observed *Observed
+		if from == nil {
+			from, observed = scopes.match(r.readers, r.anchor, ref)
+		} else {
+			observed = scopes.single(from, ref.Type)
+			if observed == nil {
+				observed = from.observed(ref.Type)
+			}
+			if !scopes.covers(observed, ref.Environment, ref.Scope) {
+				observed = nil
+			}
+		}
+		if observed == nil {
+			var none Location
+			return none, false
+		}
+		scope := []resourcev2.ScopeEntry{}
+		if ref.Scope != "" {
+			entries, err := scopes.parse(ref.Scope)
+			if err != nil {
+				var none Location
+				return none, false
+			}
+			scope = scopes.addressScope(entries)
+		}
+		return Location{
+			PluginID: from.key.Plugin,
+			Route:    resourcev2.AccessRoute{Connection: from.key.Connection},
+			Reference: resourcev2.ResourceReference{
+				Address:     resourcev2.ResourceAddress{Provider: from.provider, Authority: observed.Authority, Type: ref.Type, Scope: scope, ID: ref.Name},
+				Incarnation: nil,
+			},
+		}, true
 	}
 }
 
 type scopeLookup struct {
+	nextType int
 	observed *Observed
 	next     int
-	// A population or an entire answer can name just one scope.
-	first   string
+	// Adjacent resources often name the same scope. Start the dictionary
+	// only when a second distinct key displaces the first.
+	recent  string
 	entries []graphhistory.ScopeEntry
 	decoded map[string][]graphhistory.ScopeEntry
 	free    []resourcev2.ScopeEntry
 	batch   int
 }
 
+func (s *scopeLookup) match(readers []reader, a *anchored, ref graphhistory.Ref) (*reader, *Observed) {
+	// The root stays the foreign resource even when the caller also
+	// observes its population. The population itself prefers a reader.
+	if a != nil && a.reads && ref == a.root {
+		return &a.reader, &a.reader.types[0]
+	}
+	for i := range readers {
+		from := &readers[i]
+		observed := from.observed(ref.Type)
+		if s.covers(observed, ref.Environment, ref.Scope) {
+			return from, observed
+		}
+	}
+	if a != nil && a.holdsPopulation(&ref) {
+		return &a.reader, &a.reader.types[0]
+	}
+	return nil, nil
+}
+
+// With just one reader, the allow list follows its types in order. Only
+// predict the next type in the strictly increasing prefix: no earlier
+// observation can shadow it. Other orders use the normal lookup.
+func (s *scopeLookup) single(from *reader, typ string) *Observed {
+	if s.observed != nil && s.observed.Type == typ {
+		return s.observed
+	}
+	if s.nextType < from.ordered && from.types[s.nextType].Type == typ {
+		observed := &from.types[s.nextType]
+		s.nextType++
+		return observed
+	}
+	return nil
+}
+
 // A whole-population check visits scopes in the order of the observation.
 // Test that scope first, not the whole prefix again. Disjoint readers, shared
 // populations and resources in any other order still use the full check.
-func (s *scopeLookup) covers(observed *Observed, key string) bool {
-	if s != nil && len(observed.Scopes) > 1 {
+func (s *scopeLookup) covers(observed *Observed, environment graphhistory.Environment, key string) bool {
+	if observed == nil || observed.Environment != environment {
+		return false
+	}
+	if len(observed.Scopes) > 1 {
 		if s.observed != observed {
 			s.observed, s.next = observed, 0
 		}
@@ -272,29 +358,40 @@ func (s *scopeLookup) covers(observed *Observed, key string) bool {
 	return observed.covers(key)
 }
 
-func (s *scopeLookup) parse(key string) ([]graphhistory.ScopeEntry, error) {
-	if s == nil {
-		return graphhistory.ParseScopeKey(key)
+// A single unescaped dimension is canonical exactly when neither half
+// changes under the history's query escaping. Leave all other keys,
+// including escaped text and multiple dimensions, to the history parser.
+func parseScope(key string) ([]graphhistory.ScopeEntry, error) {
+	dimension, value, ok := strings.Cut(key, "=")
+	if ok && dimension != "" && url.QueryEscape(dimension) == dimension && url.QueryEscape(value) == value {
+		return []graphhistory.ScopeEntry{{Dimension: dimension, Value: value}}, nil
 	}
-	if key == s.first {
+	return graphhistory.ParseScopeKey(key)
+}
+
+func (s *scopeLookup) parse(key string) ([]graphhistory.ScopeEntry, error) {
+	if key == s.recent {
 		return s.entries, nil
 	}
 	if entries, ok := s.decoded[key]; ok {
 		return entries, nil
 	}
-	entries, err := graphhistory.ParseScopeKey(key)
+	entries, err := parseScope(key)
 	if err != nil {
 		return nil, err
 	}
 	// An observation of every scope can return arbitrarily many distinct keys.
-	if s.first == "" {
-		s.first, s.entries = key, entries
-	} else if len(s.decoded) < graphhistory.MaxAllow-1 {
+	if s.recent != "" && len(s.decoded) < graphhistory.MaxAllow-1 {
 		if s.decoded == nil {
-			s.decoded = make(map[string][]graphhistory.ScopeEntry)
+			var hint int
+			if s.observed != nil {
+				hint = min(len(s.observed.Scopes), graphhistory.MaxAllow) - 1
+			}
+			s.decoded = make(map[string][]graphhistory.ScopeEntry, hint)
 		}
-		s.decoded[key] = entries
+		s.decoded[s.recent] = s.entries
 	}
+	s.recent, s.entries = key, entries
 	return entries, nil
 }
 
@@ -302,9 +399,6 @@ func (s *scopeLookup) parse(key string) ([]graphhistory.ScopeEntry, error) {
 // slice. Allocate small batches for a sequence of lookups, not one heap
 // object per scoped population and resource.
 func (s *scopeLookup) reserve(n int) []resourcev2.ScopeEntry {
-	if s == nil || n == 0 {
-		return make([]resourcev2.ScopeEntry, n)
-	}
 	// Start with exactly one address. Only a sequence needs larger batches.
 	const maxBatch = 32
 	if len(s.free) < n {
@@ -316,38 +410,12 @@ func (s *scopeLookup) reserve(n int) []resourcev2.ScopeEntry {
 	return scope
 }
 
-func (r *Reach) locate(ref graphhistory.Ref, scopes *scopeLookup) (Location, bool) {
-	var none Location
-	// The root stays the foreign resource of the page even when the caller also observes its population.
-	if r.anchor != nil && r.anchor.reads && ref == r.anchor.root {
-		return r.anchor.locate(ref)
+func (s *scopeLookup) addressScope(entries []graphhistory.ScopeEntry) []resourcev2.ScopeEntry {
+	scope := s.reserve(len(entries))
+	for i, entry := range entries {
+		scope[i] = resourcev2.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value}
 	}
-	for i := range r.readers {
-		reader := &r.readers[i]
-		// Adjacent scopes of a type use the same observation. Only reuse it
-		// with a single reader: another reader may cover an earlier match.
-		var observed *Observed
-		if len(r.readers) == 1 && scopes != nil && scopes.observed != nil && scopes.observed.Type == ref.Type {
-			observed = scopes.observed
-		} else {
-			observed = reader.observed(ref.Type)
-		}
-		if observed == nil || observed.Environment != ref.Environment || !scopes.covers(observed, ref.Scope) {
-			continue
-		}
-		if ref.Scope == "" {
-			return reader.location(observed.Authority, ref, []resourcev2.ScopeEntry{}), true
-		}
-		entries, err := scopes.parse(ref.Scope)
-		if err != nil {
-			return none, false
-		}
-		return reader.locate(observed.Authority, ref, entries, scopes), true
-	}
-	if r.anchor != nil {
-		return r.anchor.locate(ref)
-	}
-	return none, false
+	return scope
 }
 
 // observed returns what the connection observes of a type.
@@ -355,30 +423,20 @@ func (r *reader) observed(typ string) *Observed {
 	if r.byType != nil {
 		return r.byType[typ]
 	}
-	for i := range r.types {
+	if r.ordered != 0 && r.types[0].Type <= typ && typ <= r.types[r.ordered-1].Type {
+		i, found := slices.BinarySearchFunc(r.types[:r.ordered], typ, func(o Observed, t string) int {
+			return strings.Compare(o.Type, t)
+		})
+		if found {
+			return &r.types[i]
+		}
+	}
+	for i := r.ordered; i < len(r.types); i++ {
 		if r.types[i].Type == typ {
 			return &r.types[i]
 		}
 	}
 	return nil
-}
-
-// locate names a resource of the connection in the host's terms.
-func (r *reader) locate(authority string, ref graphhistory.Ref, entries []graphhistory.ScopeEntry, scopes *scopeLookup) Location {
-	scope := scopes.reserve(len(entries))
-	for i, entry := range entries {
-		scope[i] = resourcev2.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value}
-	}
-	return r.location(authority, ref, scope)
-}
-
-func (r *reader) location(authority string, ref graphhistory.Ref, scope []resourcev2.ScopeEntry) Location {
-	address := resourcev2.ResourceAddress{Provider: r.provider, Authority: authority, Type: ref.Type, Scope: scope, ID: ref.Name}
-	return Location{
-		PluginID:  r.key.Plugin,
-		Route:     resourcev2.AccessRoute{Connection: r.key.Connection},
-		Reference: resourcev2.ResourceReference{Address: address, Incarnation: nil},
-	}
 }
 
 // covers says whether the connection listed the scope of the type, or every scope of it.
