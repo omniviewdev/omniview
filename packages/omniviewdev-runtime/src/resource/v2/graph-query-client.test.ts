@@ -18,6 +18,7 @@ import type {
   GraphHistoryCoverageResult,
   GraphHistoryEdge,
   GraphHistoryEdgeChange,
+  GraphHistoryExplanation,
   GraphHistoryInfo,
   GraphHistoryKeyKind,
   GraphHistoryLeftOut,
@@ -26,6 +27,7 @@ import type {
   GraphHistoryNeighbourhood,
   GraphHistoryNode,
   GraphHistoryNodeChange,
+  GraphHistoryPath,
   GraphHistoryPopulation,
   GraphHistoryResource,
   GraphHistoryVersion,
@@ -121,11 +123,13 @@ describe('what a window is sent', () => {
     expect(answer.coverage.left, 'a type that is live only has no history, and the coverage names it').toHaveLength(1);
     readsAs(answer.coverage.left?.[0], keysOf<GraphHistoryLeftOut>('plugin', 'connection', 'type'));
     for (const change of answer.nodes) {
-      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'));
+      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'), keysOf<GraphHistoryNodeChange>('depth'));
+      expect(change).toHaveProperty('depth');
     }
     expect(answer.edges, 'a link opens in the window as an edge does').toHaveLength(3);
     for (const edge of answer.edges) {
-      readsAs(edge, keysOf<GraphHistoryEdgeChange>('kind', 'at', 'atGap', 'source', 'target', 'type', 'label'), keysOf<GraphHistoryEdgeChange>('sense', 'origin', 'via'));
+      readsAs(edge, keysOf<GraphHistoryEdgeChange>('kind', 'at', 'atGap', 'source', 'target', 'type', 'label'), keysOf<GraphHistoryEdgeChange>('sense', 'origin', 'via', 'depth'));
+      expect(edge).toHaveProperty('depth');
       readsAs(edge.source, resourceKeys, [], ['part']);
       readsAs(edge.target, resourceKeys, [], ['part']);
       expect(edge.origin).toBe('keys');
@@ -166,7 +170,12 @@ describe('what a window is sent', () => {
     const changes = golden('changes.json');
     readsAs(changes, ['nodes', 'edges', 'next', 'coverage', 'truncation'], ['settled']);
     for (const change of changes.nodes as unknown[]) {
-      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'));
+      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'), keysOf<GraphHistoryNodeChange>('depth'));
+      expect(change, 'the host always says how far a change is from the resource of the read').toHaveProperty('depth');
+    }
+    for (const change of changes.edges as unknown[]) {
+      readsAs(change, keysOf<GraphHistoryEdgeChange>('kind', 'at', 'atGap', 'source', 'target', 'type', 'label'), keysOf<GraphHistoryEdgeChange>('sense', 'origin', 'via', 'depth'));
+      expect(change).toHaveProperty('depth');
     }
     const coverage = golden('coverage.json');
     readsAs(coverage, keysOf<GraphHistoryCoverageResult>('populations', 'coverage', 'truncation'), ['settled'], ['next']);
@@ -174,6 +183,60 @@ describe('what a window is sent', () => {
       readsAs((covered as { population: unknown }).population, populationKeys, [], ['connection']);
     }
     readsAs(golden('catalog.json'), keysOf<GraphHistoryCatalog>('types', 'relationships', 'labelKeys', 'coverage', 'truncation'), keysOf<GraphHistoryCatalog>('keyKinds', 'settled'), ['next']);
+  });
+
+  it('reads a path, an explanation, a diff and the finds by labels and by name as the hand-written types', () => {
+    const resources = (nodes: unknown[]): void => {
+      for (const node of nodes) {
+        readsAs(node, keysOf<GraphHistoryNode>('resource', 'depth', 'state', 'unresolved'));
+        if (typeof node === 'object' && node !== null && 'resource' in node) {
+          readsAs(node.resource, resourceKeys, [], ['part']);
+        }
+      }
+    };
+    const edgesOf = (edges: unknown[]): void => {
+      for (const edge of edges) {
+        readsAs(edge, keysOf<GraphHistoryEdge>('source', 'target', 'type', 'label', 'from', 'to'), keysOf<GraphHistoryEdge>('sense', 'origin', 'via'));
+      }
+    };
+
+    const path = golden('path.json');
+    readsAs(path, keysOf<GraphHistoryPath>('found', 'nodes', 'edges', 'coverage', 'truncation'), keysOf<GraphHistoryPath>('settled'), ['next']);
+    readsAsCoverage(path.coverage);
+    expect(path.found).toBe(true);
+    expect(listOf(path.edges)).toHaveLength(listOf(path.nodes).length - 1);
+    resources(listOf(path.nodes));
+    edgesOf(listOf(path.edges));
+
+    const related = golden('explain.json');
+    readsAs(related, keysOf<GraphHistoryExplanation>('related', 'nodes', 'edges', 'coverage', 'truncation'), keysOf<GraphHistoryExplanation>('reason', 'settled'), ['next']);
+    expect(related.related).toBe(true);
+    expect(related, 'two resources that are related name no reason').not.toHaveProperty('reason');
+    resources(listOf(related.nodes));
+    edgesOf(listOf(related.edges));
+
+    const outOfReach = golden('explainOutOfReach.json');
+    readsAs(outOfReach, keysOf<GraphHistoryExplanation>('related', 'nodes', 'edges', 'coverage', 'truncation'), keysOf<GraphHistoryExplanation>('reason', 'settled'), ['next']);
+    readsAsCoverage(outOfReach.coverage);
+    expect(outOfReach).toMatchObject({ related: false, reason: 'outOfReach', nodes: [], edges: [] });
+    expect(outOfReach, 'a resource that is out of reach is told as one that was never recorded: nothing of what the history knows').not.toHaveProperty('settled');
+
+    const diff = golden('diff.json');
+    readsAs(diff, keysOf<GraphHistoryChanges>('nodes', 'edges', 'next', 'coverage', 'truncation'), keysOf<GraphHistoryChanges>('settled'));
+    expect(diff.next, 'a diff has no page after it').toBe('');
+    for (const change of listOf(diff.nodes)) {
+      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'), keysOf<GraphHistoryNodeChange>('depth'));
+      expect(change).toHaveProperty('depth');
+    }
+
+    for (const name of ['findFiltered.json', 'findNamed.json']) {
+      const found = golden(name);
+      readsAs(found, keysOf<GraphHistoryMatches>('matches', 'next', 'coverage', 'truncation'), ['settled']);
+      expect(listOf(found.matches), name).not.toEqual([]);
+      for (const match of listOf(found.matches)) {
+        readsAs(match, keysOf<GraphHistoryMatch>('resource', 'state', 'removed', 'removedAt', 'removedGap'));
+      }
+    }
   });
 
   it('reads the info and the action runs as the hand-written types', () => {
@@ -191,11 +254,12 @@ describe('what a window is sent', () => {
     readsAs(delta, keysOf<GraphWatchDelta>('cursor', 'more', 'coverage', 'truncation', 'nodes', 'edges', 'keys', 'runs', 'state'), ['settled', 'reset']);
     readsAsCoverage(delta.coverage);
     for (const change of listOf(delta.nodes)) {
-      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'));
+      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'), keysOf<GraphHistoryNodeChange>('depth'));
+      expect(change, 'a feed has no root, and its changes are at zero').toMatchObject({ depth: 0 });
     }
     for (const change of listOf(delta.edges)) {
-      readsAs(change, keysOf<GraphWatchEdgeChange>('kind', 'at', 'atGap', 'source', 'target', 'type', 'label', 'sense', 'origin'), ['via']);
-      expect(change).toMatchObject({ origin: 'keys' });
+      readsAs(change, keysOf<GraphWatchEdgeChange>('kind', 'at', 'atGap', 'source', 'target', 'type', 'label', 'sense', 'origin'), keysOf<GraphWatchEdgeChange>('via', 'depth'));
+      expect(change).toMatchObject({ origin: 'keys', depth: 0 });
     }
     for (const change of listOf(delta.keys)) {
       readsAs(change, keysOf<GraphWatchKeyChange>('kind', 'at', 'atGap', 'resource', 'keyKind', 'relationship'));
@@ -241,12 +305,17 @@ describe('the calls of the graph query service', () => {
     await client.actionRuns(request);
     await client.Neighbourhood(request);
     await client.Find({ ...request, type: 't' });
+    await client.Find({ ...request, labels: { app: 'web' }, name: 'web-1', key: { kind: 'net.ip', value: '10.0.0.1' } });
+    const from = { pluginID: 'p', route: { connection: 'c' }, reference: { address: { provider: 'p', authority: 'a', type: 't', scope: [], id: 'x' } } };
+    await client.Path({ from, to: from, direction: 'any', hops: 2 });
+    await client.Explain({ from, to: from });
+    await client.Diff({ ...request, from: '1' });
     await client.Changes(request);
     await client.Coverage(request);
     await client.Statement({ ...request, text: 'MATCH (n) RETURN n' });
     await client.Catalog(request);
     expect(transport.call.mock.calls.map(([name]) => name)).toEqual(
-      ['Info', 'History', 'ActionRuns', 'Neighbourhood', 'Find', 'Changes', 'Coverage', 'Statement', 'Catalog'].map((method) => `${service}.${method}`),
+      ['Info', 'History', 'ActionRuns', 'Neighbourhood', 'Find', 'Find', 'Path', 'Explain', 'Diff', 'Changes', 'Coverage', 'Statement', 'Catalog'].map((method) => `${service}.${method}`),
     );
   });
 

@@ -23,6 +23,8 @@ type liar struct {
 	find          func(graphhistory.FindQuery) (graphhistory.FindResult, error)
 	history       func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error)
 	neighbourhood func(graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
+	path          func(graphhistory.PathQuery) (graphhistory.PathResult, error)
+	diff          func(graphhistory.DiffQuery) (graphhistory.DiffResult, error)
 	changes       func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
 	coverage      func(graphhistory.CoverageQuery) (graphhistory.CoverageResult, error)
 	statement     func(graphhistory.StatementQuery) (graphhistory.StatementResult, error)
@@ -49,6 +51,20 @@ func (l *liar) Neighbourhood(ctx context.Context, query graphhistory.Neighbourho
 		return l.Reader.Neighbourhood(ctx, query)
 	}
 	return l.neighbourhood(query)
+}
+
+func (l *liar) Path(ctx context.Context, query graphhistory.PathQuery) (graphhistory.PathResult, error) {
+	if l.path == nil {
+		return l.Reader.Path(ctx, query)
+	}
+	return l.path(query)
+}
+
+func (l *liar) Diff(ctx context.Context, query graphhistory.DiffQuery) (graphhistory.DiffResult, error) {
+	if l.diff == nil {
+		return l.Reader.Diff(ctx, query)
+	}
+	return l.diff(query)
 }
 
 func (l *liar) Changes(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
@@ -385,6 +401,7 @@ func requireClass(t *testing.T, err error, code string) {
 		require.NoError(t, err, "an answer inside the list is shown, so that the refusals are of the list and of nothing else")
 		return
 	}
+	require.Error(t, err, "a history that breaks what was asked or allowed must be refused")
 	assert.Equal(t, code, codeOf(err), "an answer that breaks what was asked or allowed is the fault of the history, and nothing of it is shown")
 }
 
@@ -475,6 +492,10 @@ func graphLies() []lie {
 		}, noLinkChanges), askChanges, internalFault},
 		{"changes with a link whose end is outside the list", changesAnswer(noNodeChanges, func(f *fixture) []graphhistory.LinkChange {
 			return []graphhistory.LinkChange{{Kind: graphhistory.ChangeAdded, At: "1700000000000002", Link: linkOf(podOf(f, "web-0"), outsideRef(f))}}
+		}), askChanges, internalFault},
+		{"changes further down than the walk goes", changesAnswer(modifiedAt(nodeRef, soon, 1), noLinkChanges), askChanges, internalFault},
+		{"changes further up than the walk goes", changesAnswer(noNodeChanges, func(f *fixture) []graphhistory.LinkChange {
+			return []graphhistory.LinkChange{{Kind: graphhistory.ChangeAdded, At: soon(f), Link: linkOf(setRef(f), nodeRef(f)), Depth: -2}}
 		}), askChanges, internalFault},
 		{"changes of the resource alone", changesAnswer(func(f *fixture) []graphhistory.NodeChange {
 			return []graphhistory.NodeChange{{Kind: graphhistory.ChangeAdded, At: "1700000000000002", Ref: podOf(f, "web-0")}}
@@ -608,7 +629,7 @@ func endedCall() lie {
 // everyLie is every answer of the history that a read must refuse, and every one that it must show.
 func everyLie() []lie {
 	var cases []lie
-	for _, group := range [][]lie{coverageLies(), graphLies(), linkLies(), findLies(), statementLies(), runLies(), {endedCall()}} {
+	for _, group := range [][]lie{coverageLies(), graphLies(), linkLies(), findLies(), findByLies(), pathLies(), explainLies(), diffLies(), statementLies(), runLies(), {endedCall()}} {
 		cases = append(cases, group...)
 	}
 	return cases

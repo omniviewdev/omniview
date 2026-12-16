@@ -19,8 +19,10 @@ type Reader interface {
 	PopulationActionRuns(ctx context.Context, query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error)
 	PopulationChanges(ctx context.Context, query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error)
 	Neighbourhood(ctx context.Context, query graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
+	Path(ctx context.Context, query graphhistory.PathQuery) (graphhistory.PathResult, error)
 	Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error)
 	Changes(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
+	Diff(ctx context.Context, query graphhistory.DiffQuery) (graphhistory.DiffResult, error)
 	Coverage(ctx context.Context, query graphhistory.CoverageQuery) (graphhistory.CoverageResult, error)
 	Statement(ctx context.Context, query graphhistory.StatementQuery) (graphhistory.StatementResult, error)
 	Catalog(ctx context.Context, query graphhistory.CatalogQuery) (graphhistory.CatalogResult, error)
@@ -115,6 +117,8 @@ type Config struct {
 	Holders Holders
 	// Links is what the hub joins the live ends of keys through (see [LinkSource]). A hub with none follows no link: a request that asks for links is answered as one that asks for none.
 	Links LinkSource
+	// Keys supplies the kinds declared by plugins and the host's policy for storing values. Without it only the SDK's core kinds are known and no sensitive value can be hashed.
+	Keys KeyPolicy
 }
 
 // Hub is the one reader of the recorded graph. A call names the principal it is made for, which must be the caller that admitted the call, and the hub computes what
@@ -135,6 +139,7 @@ type Hub struct {
 	live    Live
 	holders Holders
 	links   LinkSource
+	keys    KeyPolicy
 }
 
 // New returns the hub over what the host gives it, and the host's inputs of its registry of watches (see [Upkeep]), which only the caller that builds the hub holds. The keys of its
@@ -142,7 +147,7 @@ type Hub struct {
 func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
-		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links,
+		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys,
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
 	upkeep := &Upkeep{registry: h.watches}
@@ -521,10 +526,10 @@ func (c *call) resourceOf(ctx context.Context, ref graphhistory.Ref, incarnation
 	return known, nil
 }
 
-// namesTwice says whether the answer of the read may name a resource more than once: the changes of a window name it for each change and each edge that reaches it, and so does the
-// delta of a watch. The nodes of a neighbourhood and the matches of a find are each a resource once.
+// namesTwice says whether the answer of the read may name a resource more than once: the changes of a window and the differences between two instants name it for each change and each
+// edge that reaches it, and so does the delta of a watch. The nodes of a neighbourhood or of a path and the matches of a find are each a resource once.
 func (c *call) namesTwice() bool {
-	return c.operation == OperationChanges || c.operation == OperationWatch
+	return c.operation == OperationChanges || c.operation == OperationDiff || c.operation == OperationWatch
 }
 
 // nameOf names a resource the history returned, and admits it.

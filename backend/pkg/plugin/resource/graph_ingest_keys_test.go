@@ -665,6 +665,7 @@ func TestIngestKeysContributionNamesWhatAPluginReferencesAndHoldsAndNothingElse(
 	require.NoError(t, err)
 	assert.Equal(t, keyContribution{
 		plugin: "p1",
+		specs:  map[string]link.KindSpec{"p1.serial": ownKind("serial")},
 		kinds: []keyKind{
 			{name: link.KindAWSVPCID, cardinality: link.Exclusive, strength: link.Strong}, {name: link.KindK8sCluster, cardinality: link.Exclusive, strength: link.Strong},
 			{name: "p1.serial", cardinality: link.Exclusive, strength: link.Strong},

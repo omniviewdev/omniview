@@ -89,6 +89,22 @@ var pagedReads = []pagedRead{
 		},
 	},
 	{
+		name: "findFiltered",
+		read: func(f *fixture, ctx context.Context, principal invocation.Principal, cursor string, other bool) (answer, error) {
+			request := FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}, Limit: 1, Cursor: cursor, IncludeRemoved: true}
+			if other {
+				request.Labels = map[string]string{"rev": "2"}
+			}
+			page, err := f.hub.Find(ctx, principal, request)
+			return answerOf(f.t, page.Next, page, err)
+		},
+		seam: func(f *fixture) string {
+			out, err := f.ref.Find(context.Background(), graphhistory.FindQuery{Labels: map[string]string{"rev": "1"}, Limit: 1, Allow: f.allow, IncludeRemoved: true})
+			require.NoError(f.t, err)
+			return out.Next
+		},
+	},
+	{
 		name: "history",
 		read: func(f *fixture, ctx context.Context, principal invocation.Principal, cursor string, other bool) (answer, error) {
 			page, err := f.hub.History(ctx, principal, HistoryRequest{Target: f.podNamed(other), Limit: 1, Cursor: cursor})
@@ -322,7 +338,7 @@ func TestEveryExportedReadOfTheHubNamesAPrincipal(t *testing.T) {
 		}
 		assert.True(t, named, "%s reads the history and names no principal", method.Name)
 	}
-	assert.Equal(t, 12, reads, "the nine reads of the hub, and the three calls that take, read and let go of a watch")
+	assert.Equal(t, 15, reads, "the twelve reads of the hub (the nine, path, explain and diff), and the three calls that take, read and let go of a watch")
 	for _, host := range []string{"Holds"} {
 		_, onHub := hub.MethodByName(host)
 		assert.False(t, onHub, "%s is the host's own question, and is not on the hub", host)

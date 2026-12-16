@@ -1008,6 +1008,73 @@ export class Diagnostic {
 }
 
 /**
+ * DiffRequest asks what differs between the state of one resource and its neighbours at one instant and their state at a later one.
+ */
+export class DiffRequest {
+    /**
+     * Target names the connection and the resource. The resource is required.
+     */
+    "target": Target;
+
+    /**
+     * Up and Down are how far to follow the edges around the resource, as a neighbourhood follows them: zero and zero is the resource alone.
+     */
+    "up": number;
+    "down": number;
+
+    /**
+     * Relationships limits the edges followed. Empty follows every relationship.
+     */
+    "relationships": string[];
+
+    /**
+     * From is the earlier instant, and is required. To is the later, and now when empty. From is before To.
+     */
+    "from": Instant;
+    "to": Instant;
+
+    /** Creates a new DiffRequest instance. */
+    constructor($$source: Partial<DiffRequest> = {}) {
+        if (!("target" in $$source)) {
+            this["target"] = (new Target());
+        }
+        if (!("up" in $$source)) {
+            this["up"] = 0;
+        }
+        if (!("down" in $$source)) {
+            this["down"] = 0;
+        }
+        if (!("relationships" in $$source)) {
+            this["relationships"] = [];
+        }
+        if (!("from" in $$source)) {
+            this["from"] = "";
+        }
+        if (!("to" in $$source)) {
+            this["to"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DiffRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DiffRequest {
+        const $$createField0_0 = $$createType6;
+        const $$createField3_0 = $$createType17;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
+        }
+        if ("relationships" in $$parsedSource) {
+            $$parsedSource["relationships"] = $$createField3_0($$parsedSource["relationships"]);
+        }
+        return new DiffRequest($$parsedSource as Partial<DiffRequest>);
+    }
+}
+
+/**
  * Edge is a relationship between two nodes of a neighbourhood. It reads from Source to Target in the sense Type has, whichever end the history stored it on:
  * for "owns", Source is the owner.
  */
@@ -1108,6 +1175,12 @@ export class EdgeChange {
     "origin": Origin;
     "via"?: Via | null;
 
+    /**
+     * Depth is the distance of the nearer of the two ends of the edge, as NodeChange.Depth says it of a resource, with the sign of that end: where the read first meets the edge. It is
+     * zero in the changes of a feed.
+     */
+    "depth": number;
+
     /** Creates a new EdgeChange instance. */
     constructor($$source: Partial<EdgeChange> = {}) {
         if (!("kind" in $$source)) {
@@ -1136,6 +1209,9 @@ export class EdgeChange {
         }
         if (!("origin" in $$source)) {
             this["origin"] = Origin.$zero;
+        }
+        if (!("depth" in $$source)) {
+            this["depth"] = 0;
         }
 
         Object.assign(this, $$source);
@@ -1217,7 +1293,205 @@ export enum EndReason {
 };
 
 /**
- * FindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now.
+ * ExplainReason says why two resources are not shown to be related: the word a window chooses its sentence from.
+ */
+export enum ExplainReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The reasons that two resources are not shown to be related. They are declared together, in one block of one file.
+     *
+     * ExplainOutOfReach means that one of the two is not read: the caller may not read it, or nothing of it was ever recorded. The two are told alike, so that the answer says nothing of what
+     * exists beyond what the caller may read, and a window words them alike.
+     */
+    ExplainOutOfReach = "outOfReach",
+
+    /**
+     * ExplainNotRecorded means that the history cannot say: a population that the answer rests on was not observed at the instant, or the instant lies before the history of one, or the
+     * connection is not reading the type of one just now.
+     */
+    ExplainNotRecorded = "notRecorded",
+
+    /**
+     * ExplainUnrelated means that both were recorded and observed, and no chain of the relationships that resources declared joins them within the hops that were asked for.
+     */
+    ExplainUnrelated = "unrelated",
+};
+
+/**
+ * ExplainRequest asks whether two resources are related, and how.
+ */
+export class ExplainRequest {
+    /**
+     * From and To name the two resources, each by a target that names a plugin, a connection and the resource. The two are read through one connection: they name the same plugin and
+     * the same connection. Neither is the one that the relationship reads from: a chain is crossed either way.
+     */
+    "from": Target;
+    "to": Target;
+
+    /**
+     * At is the instant to read, and now when empty.
+     */
+    "at": Instant;
+
+    /**
+     * Hops is how many relationships the chain may cross, from zero to MaxPathHops: DefaultExplainHops when zero, which asks whether the two are related directly.
+     */
+    "hops": number;
+
+    /** Creates a new ExplainRequest instance. */
+    constructor($$source: Partial<ExplainRequest> = {}) {
+        if (!("from" in $$source)) {
+            this["from"] = (new Target());
+        }
+        if (!("to" in $$source)) {
+            this["to"] = (new Target());
+        }
+        if (!("at" in $$source)) {
+            this["at"] = "";
+        }
+        if (!("hops" in $$source)) {
+            this["hops"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ExplainRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ExplainRequest {
+        const $$createField0_0 = $$createType6;
+        const $$createField1_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("from" in $$parsedSource) {
+            $$parsedSource["from"] = $$createField0_0($$parsedSource["from"]);
+        }
+        if ("to" in $$parsedSource) {
+            $$parsedSource["to"] = $$createField1_0($$parsedSource["to"]);
+        }
+        return new ExplainRequest($$parsedSource as Partial<ExplainRequest>);
+    }
+}
+
+/**
+ * Explanation says whether two resources are related and, when they are, by which chain of relationships; when they are not, it says why not.
+ */
+export class Explanation {
+    /**
+     * Next is the cursor of the next page, empty when this is the last.
+     */
+    "next": string;
+    "coverage": Coverage;
+    "truncation": Truncation;
+
+    /**
+     * Settled is the instant up to which the answer is complete, and empty when the history cannot say.
+     */
+    "settled"?: Instant;
+
+    /**
+     * Related is true when a chain of at most the hops that were asked for joins the two.
+     */
+    "related": boolean;
+
+    /**
+     * Reason says why they are not related, and is left out when they are.
+     */
+    "reason"?: ExplainReason;
+
+    /**
+     * Nodes and Edges are the chain, as a path holds it: the resources, the first of the two first, and the relationships between them, each with its origin, its relationship, its sense
+     * and the interval it held for. They are empty, never null, when the two are not related.
+     */
+    "nodes": Node[];
+    "edges": Edge[];
+
+    /** Creates a new Explanation instance. */
+    constructor($$source: Partial<Explanation> = {}) {
+        if (!("next" in $$source)) {
+            this["next"] = "";
+        }
+        if (!("coverage" in $$source)) {
+            this["coverage"] = (new Coverage());
+        }
+        if (!("truncation" in $$source)) {
+            this["truncation"] = (new Truncation());
+        }
+        if (!("related" in $$source)) {
+            this["related"] = false;
+        }
+        if (!("nodes" in $$source)) {
+            this["nodes"] = [];
+        }
+        if (!("edges" in $$source)) {
+            this["edges"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Explanation instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Explanation {
+        const $$createField1_0 = $$createType7;
+        const $$createField2_0 = $$createType8;
+        const $$createField6_0 = $$createType45;
+        const $$createField7_0 = $$createType47;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("coverage" in $$parsedSource) {
+            $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
+        }
+        if ("truncation" in $$parsedSource) {
+            $$parsedSource["truncation"] = $$createField2_0($$parsedSource["truncation"]);
+        }
+        if ("nodes" in $$parsedSource) {
+            $$parsedSource["nodes"] = $$createField6_0($$parsedSource["nodes"]);
+        }
+        if ("edges" in $$parsedSource) {
+            $$parsedSource["edges"] = $$createField7_0($$parsedSource["edges"]);
+        }
+        return new Explanation($$parsedSource as Partial<Explanation>);
+    }
+}
+
+/**
+ * FindKey is a key a find looks for: the kind of the value, the value before normalization or hashing, and the relationship of a reference. Without a relationship it matches the resources
+ * that hold the value, and with one it matches the resources that refer to it under that relationship.
+ */
+export class FindKey {
+    "kind": string;
+    "value": string;
+    "relationship"?: string;
+
+    /** Creates a new FindKey instance. */
+    constructor($$source: Partial<FindKey> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FindKey instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FindKey {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FindKey($$parsedSource as Partial<FindKey>);
+    }
+}
+
+/**
+ * FindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now. A request that names labels, a key or a name asks for the
+ * resources that match every filter it names, in every type and every environment that the caller may read, or in the one type it names.
  */
 export class FindRequest {
     /**
@@ -1226,9 +1500,9 @@ export class FindRequest {
     "target": Target;
 
     /**
-     * Type is the resource type token of the plugin's catalog. It is required.
+     * Type is the resource type token of the plugin's catalog. It is required unless the request names labels, a key or a name.
      */
-    "type": string;
+    "type"?: string;
 
     /**
      * Scope is the identity dimensions of the resources, as their addresses have them. Empty means every scope of the type that the caller may read.
@@ -1261,13 +1535,26 @@ export class FindRequest {
      */
     "includeRemoved": boolean;
 
+    /**
+     * Name matches the resources that have exactly this name, the identifier of the resource inside its type and scope, and no other. Empty names none.
+     */
+    "name"?: string;
+
+    /**
+     * Labels matches the resources that carry every one of these labels with the value given, at most MaxFindLabels of them, among the labels whose values the history holds: a
+     * label that the host withholds is not found by its value. Empty names none.
+     */
+    "labels"?: { [_ in string]?: string };
+
+    /**
+     * Key matches the resources that hold this key, or that refer to its value under its relationship. The host normalizes the value and hashes it for sensitive kinds.
+     */
+    "key"?: FindKey | null;
+
     /** Creates a new FindRequest instance. */
     constructor($$source: Partial<FindRequest> = {}) {
         if (!("target" in $$source)) {
             this["target"] = (new Target());
-        }
-        if (!("type" in $$source)) {
-            this["type"] = "";
         }
         if (!("scope" in $$source)) {
             this["scope"] = [];
@@ -1296,13 +1583,21 @@ export class FindRequest {
      */
     static createFrom($$source: any = {}): FindRequest {
         const $$createField0_0 = $$createType6;
-        const $$createField2_0 = $$createType45;
+        const $$createField2_0 = $$createType49;
+        const $$createField9_0 = $$createType50;
+        const $$createField10_0 = $$createType52;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
         }
         if ("scope" in $$parsedSource) {
             $$parsedSource["scope"] = $$createField2_0($$parsedSource["scope"]);
+        }
+        if ("labels" in $$parsedSource) {
+            $$parsedSource["labels"] = $$createField9_0($$parsedSource["labels"]);
+        }
+        if ("key" in $$parsedSource) {
+            $$parsedSource["key"] = $$createField10_0($$parsedSource["key"]);
         }
         return new FindRequest($$parsedSource as Partial<FindRequest>);
     }
@@ -1443,7 +1738,7 @@ export class HistoryResult {
     static createFrom($$source: any = {}): HistoryResult {
         const $$createField1_0 = $$createType7;
         const $$createField2_0 = $$createType8;
-        const $$createField4_0 = $$createType47;
+        const $$createField4_0 = $$createType54;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1571,7 +1866,7 @@ export class InfoRequest {
      * Creates a new InfoRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): InfoRequest {
-        const $$createField1_0 = $$createType48;
+        const $$createField1_0 = $$createType55;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1922,7 +2217,7 @@ export class Matches {
     static createFrom($$source: any = {}): Matches {
         const $$createField1_0 = $$createType7;
         const $$createField2_0 = $$createType8;
-        const $$createField4_0 = $$createType50;
+        const $$createField4_0 = $$createType57;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1988,9 +2283,9 @@ export class Neighbourhood {
     static createFrom($$source: any = {}): Neighbourhood {
         const $$createField1_0 = $$createType7;
         const $$createField2_0 = $$createType8;
-        const $$createField4_0 = $$createType52;
-        const $$createField5_0 = $$createType54;
-        const $$createField6_0 = $$createType56;
+        const $$createField4_0 = $$createType45;
+        const $$createField5_0 = $$createType47;
+        const $$createField6_0 = $$createType59;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -2141,7 +2436,7 @@ export class Node {
      */
     static createFrom($$source: any = {}): Node {
         const $$createField0_0 = $$createType43;
-        const $$createField4_0 = $$createType58;
+        const $$createField4_0 = $$createType61;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
@@ -2167,6 +2462,12 @@ export class NodeChange {
     "atGap": Instant;
     "resource": Resource;
 
+    /**
+     * Depth is how far the resource is from the root of the read, as Node.Depth says it of a node: zero for the root, negative for a resource that Up reaches and positive for one that
+     * Down reaches. A resource that the two walks of a window both reach is at the nearer of its two distances. It is zero in the changes of a feed, which has no root.
+     */
+    "depth": number;
+
     /** Creates a new NodeChange instance. */
     constructor($$source: Partial<NodeChange> = {}) {
         if (!("kind" in $$source)) {
@@ -2180,6 +2481,9 @@ export class NodeChange {
         }
         if (!("resource" in $$source)) {
             this["resource"] = (new Resource());
+        }
+        if (!("depth" in $$source)) {
+            this["depth"] = 0;
         }
 
         Object.assign(this, $$source);
@@ -2297,6 +2601,187 @@ export enum Origin {
 };
 
 /**
+ * Path is the shortest chain of relationships between two resources, or the news that the search found none.
+ */
+export class Path {
+    /**
+     * Next is the cursor of the next page, empty when this is the last.
+     */
+    "next": string;
+    "coverage": Coverage;
+    "truncation": Truncation;
+
+    /**
+     * Settled is the instant up to which the answer is complete, and empty when the history cannot say.
+     */
+    "settled"?: Instant;
+
+    /**
+     * Found is true when a chain of at most the hops that were asked for joins the two. A chain that is not found is not shown not to exist unless the truncation of the answer is empty.
+     */
+    "found": boolean;
+
+    /**
+     * Nodes are the resources of the chain, the first resource first and the last resource last: each node's depth is the number of edges crossed to reach it, so that the first is zero. A
+     * path from a resource to itself holds that resource alone. It is empty, never null, when no chain was found.
+     */
+    "nodes": Node[];
+
+    /**
+     * Edges are the relationships crossed: Edges[i] joins Nodes[i] and Nodes[i+1], and reads from its source to its target in the sense of its relationship, whichever way the path crossed
+     * it. It is empty, never null, when no chain was found.
+     */
+    "edges": Edge[];
+
+    /** Creates a new Path instance. */
+    constructor($$source: Partial<Path> = {}) {
+        if (!("next" in $$source)) {
+            this["next"] = "";
+        }
+        if (!("coverage" in $$source)) {
+            this["coverage"] = (new Coverage());
+        }
+        if (!("truncation" in $$source)) {
+            this["truncation"] = (new Truncation());
+        }
+        if (!("found" in $$source)) {
+            this["found"] = false;
+        }
+        if (!("nodes" in $$source)) {
+            this["nodes"] = [];
+        }
+        if (!("edges" in $$source)) {
+            this["edges"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Path instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Path {
+        const $$createField1_0 = $$createType7;
+        const $$createField2_0 = $$createType8;
+        const $$createField5_0 = $$createType45;
+        const $$createField6_0 = $$createType47;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("coverage" in $$parsedSource) {
+            $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
+        }
+        if ("truncation" in $$parsedSource) {
+            $$parsedSource["truncation"] = $$createField2_0($$parsedSource["truncation"]);
+        }
+        if ("nodes" in $$parsedSource) {
+            $$parsedSource["nodes"] = $$createField5_0($$parsedSource["nodes"]);
+        }
+        if ("edges" in $$parsedSource) {
+            $$parsedSource["edges"] = $$createField6_0($$parsedSource["edges"]);
+        }
+        return new Path($$parsedSource as Partial<Path>);
+    }
+}
+
+/**
+ * PathDirection says which way a path may cross the relationships it follows.
+ */
+export enum PathDirection {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The directions of a path. They are declared together, in one block of one file.
+     *
+     * PathDown crosses each relationship in the sense it reads in, as the Down of a neighbourhood does: a path from an owner reaches what it owns, and a path from what is owned does not
+     * reach its owner. A relationship of the symmetric sense reads both ways, so a path crosses it from either end.
+     */
+    PathDown = "down",
+
+    /**
+     * PathAny crosses a relationship either way, so that two resources are joined when they are related at all, whichever reads from the other.
+     */
+    PathAny = "any",
+};
+
+/**
+ * PathRequest asks for the shortest chain of relationships between two resources: the fewest relationships that lead from one to the other, as of an instant or now.
+ */
+export class PathRequest {
+    /**
+     * From and To name the two resources, each by a target that names a plugin, a connection and the resource. The two are read through one connection: they name the same plugin and
+     * the same connection.
+     */
+    "from": Target;
+    "to": Target;
+
+    /**
+     * Direction says whether the path may cross a relationship against its sense. It is required.
+     */
+    "direction": PathDirection;
+
+    /**
+     * At is the instant to read, and now when empty.
+     */
+    "at": Instant;
+
+    /**
+     * Hops is the most relationships the path crosses, from zero to MaxPathHops: MaxPathHops when zero.
+     */
+    "hops": number;
+
+    /**
+     * Relationships limits the edges crossed. Empty crosses every relationship.
+     */
+    "relationships": string[];
+
+    /** Creates a new PathRequest instance. */
+    constructor($$source: Partial<PathRequest> = {}) {
+        if (!("from" in $$source)) {
+            this["from"] = (new Target());
+        }
+        if (!("to" in $$source)) {
+            this["to"] = (new Target());
+        }
+        if (!("direction" in $$source)) {
+            this["direction"] = PathDirection.$zero;
+        }
+        if (!("at" in $$source)) {
+            this["at"] = "";
+        }
+        if (!("hops" in $$source)) {
+            this["hops"] = 0;
+        }
+        if (!("relationships" in $$source)) {
+            this["relationships"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PathRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PathRequest {
+        const $$createField0_0 = $$createType6;
+        const $$createField1_0 = $$createType6;
+        const $$createField5_0 = $$createType17;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("from" in $$parsedSource) {
+            $$parsedSource["from"] = $$createField0_0($$parsedSource["from"]);
+        }
+        if ("to" in $$parsedSource) {
+            $$parsedSource["to"] = $$createField1_0($$parsedSource["to"]);
+        }
+        if ("relationships" in $$parsedSource) {
+            $$parsedSource["relationships"] = $$createField5_0($$parsedSource["relationships"]);
+        }
+        return new PathRequest($$parsedSource as Partial<PathRequest>);
+    }
+}
+
+/**
  * Population is the resources of one type in one scope of one connection of the caller.
  */
 export class Population {
@@ -2379,7 +2864,7 @@ export class PopulationCoverage {
      */
     static createFrom($$source: any = {}): PopulationCoverage {
         const $$createField0_0 = $$createType18;
-        const $$createField3_0 = $$createType60;
+        const $$createField3_0 = $$createType63;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("population" in $$parsedSource) {
             $$parsedSource["population"] = $$createField0_0($$parsedSource["population"]);
@@ -2446,7 +2931,7 @@ export class Reset {
      * Creates a new Reset instance from a string or object.
      */
     static createFrom($$source: any = {}): Reset {
-        const $$createField1_0 = $$createType62;
+        const $$createField1_0 = $$createType65;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField1_0($$parsedSource["connections"]);
@@ -2541,9 +3026,9 @@ export class Resource {
      * Creates a new Resource instance from a string or object.
      */
     static createFrom($$source: any = {}): Resource {
-        const $$createField1_0 = $$createType48;
-        const $$createField2_0 = $$createType64;
-        const $$createField3_0 = $$createType66;
+        const $$createField1_0 = $$createType55;
+        const $$createField2_0 = $$createType67;
+        const $$createField3_0 = $$createType69;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -2625,7 +3110,7 @@ export class RunChange {
      * Creates a new RunChange instance from a string or object.
      */
     static createFrom($$source: any = {}): RunChange {
-        const $$createField9_0 = $$createType68;
+        const $$createField9_0 = $$createType71;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("links" in $$parsedSource) {
             $$parsedSource["links"] = $$createField9_0($$parsedSource["links"]);
@@ -3014,7 +3499,7 @@ export class StatementResult {
      * Creates a new StatementResult instance from a string or object.
      */
     static createFrom($$source: any = {}): StatementResult {
-        const $$createField2_0 = $$createType70;
+        const $$createField2_0 = $$createType73;
         const $$createField4_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diagnostic" in $$parsedSource) {
@@ -3085,8 +3570,8 @@ export class Target {
      * Creates a new Target instance from a string or object.
      */
     static createFrom($$source: any = {}): Target {
-        const $$createField1_0 = $$createType48;
-        const $$createField2_0 = $$createType64;
+        const $$createField1_0 = $$createType55;
+        const $$createField2_0 = $$createType67;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -3121,7 +3606,7 @@ export class Truncation {
      * Creates a new Truncation instance from a string or object.
      */
     static createFrom($$source: any = {}): Truncation {
-        const $$createField1_0 = $$createType71;
+        const $$createField1_0 = $$createType74;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("causes" in $$parsedSource) {
             $$parsedSource["causes"] = $$createField1_0($$parsedSource["causes"]);
@@ -3157,7 +3642,7 @@ export class Unit {
      * Creates a new Unit instance from a string or object.
      */
     static createFrom($$source: any = {}): Unit {
-        const $$createField1_0 = $$createType45;
+        const $$createField1_0 = $$createType49;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("scope" in $$parsedSource) {
             $$parsedSource["scope"] = $$createField1_0($$parsedSource["scope"]);
@@ -3360,7 +3845,7 @@ export class Version {
      * Creates a new Version instance from a string or object.
      */
     static createFrom($$source: any = {}): Version {
-        const $$createField5_0 = $$createType72;
+        const $$createField5_0 = $$createType50;
         const $$createField6_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
@@ -3407,7 +3892,7 @@ export class Via {
      * Creates a new Via instance from a string or object.
      */
     static createFrom($$source: any = {}): Via {
-        const $$createField4_0 = $$createType74;
+        const $$createField4_0 = $$createType76;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("with" in $$parsedSource) {
             $$parsedSource["with"] = $$createField4_0($$parsedSource["with"]);
@@ -3514,8 +3999,8 @@ export class WatchChanges {
      * Creates a new WatchChanges instance from a string or object.
      */
     static createFrom($$source: any = {}): WatchChanges {
-        const $$createField0_0 = $$createType76;
-        const $$createField1_0 = $$createType78;
+        const $$createField0_0 = $$createType78;
+        const $$createField1_0 = $$createType80;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -3728,38 +4213,40 @@ const $$createType40 = StateFlags.createFrom;
 const $$createType41 = Via.createFrom;
 const $$createType42 = $Create.Nullable($$createType41);
 const $$createType43 = Resource.createFrom;
-const $$createType44 = resourcev2$0.ScopeEntry.createFrom;
+const $$createType44 = Node.createFrom;
 const $$createType45 = $Create.Array($$createType44);
-const $$createType46 = Version.createFrom;
+const $$createType46 = Edge.createFrom;
 const $$createType47 = $Create.Array($$createType46);
-const $$createType48 = resourcev2$0.AccessRoute.createFrom;
-const $$createType49 = Match.createFrom;
-const $$createType50 = $Create.Array($$createType49);
-const $$createType51 = Node.createFrom;
-const $$createType52 = $Create.Array($$createType51);
-const $$createType53 = Edge.createFrom;
+const $$createType48 = resourcev2$0.ScopeEntry.createFrom;
+const $$createType49 = $Create.Array($$createType48);
+const $$createType50 = $Create.Map($Create.Any, $Create.Any);
+const $$createType51 = FindKey.createFrom;
+const $$createType52 = $Create.Nullable($$createType51);
+const $$createType53 = Version.createFrom;
 const $$createType54 = $Create.Array($$createType53);
-const $$createType55 = LinkCut.createFrom;
-const $$createType56 = $Create.Array($$createType55);
-const $$createType57 = Stub.createFrom;
-const $$createType58 = $Create.Nullable($$createType57);
-const $$createType59 = Gap.createFrom;
-const $$createType60 = $Create.Array($$createType59);
-const $$createType61 = WatchedConnection.createFrom;
-const $$createType62 = $Create.Array($$createType61);
-const $$createType63 = resourcev2$0.ResourceReference.createFrom;
-const $$createType64 = $Create.Nullable($$createType63);
-const $$createType65 = resourcev2$0.Part.createFrom;
-const $$createType66 = $Create.Nullable($$createType65);
-const $$createType67 = RunLink.createFrom;
-const $$createType68 = $Create.Array($$createType67);
-const $$createType69 = Diagnostic.createFrom;
-const $$createType70 = $Create.Nullable($$createType69);
-const $$createType71 = $Create.Array($Create.Any);
-const $$createType72 = $Create.Map($Create.Any, $Create.Any);
-const $$createType73 = ViaKey.createFrom;
-const $$createType74 = $Create.Nullable($$createType73);
-const $$createType75 = WatchConnection.createFrom;
-const $$createType76 = $Create.Array($$createType75);
-const $$createType77 = WatchRoot.createFrom;
-const $$createType78 = $Create.Nullable($$createType77);
+const $$createType55 = resourcev2$0.AccessRoute.createFrom;
+const $$createType56 = Match.createFrom;
+const $$createType57 = $Create.Array($$createType56);
+const $$createType58 = LinkCut.createFrom;
+const $$createType59 = $Create.Array($$createType58);
+const $$createType60 = Stub.createFrom;
+const $$createType61 = $Create.Nullable($$createType60);
+const $$createType62 = Gap.createFrom;
+const $$createType63 = $Create.Array($$createType62);
+const $$createType64 = WatchedConnection.createFrom;
+const $$createType65 = $Create.Array($$createType64);
+const $$createType66 = resourcev2$0.ResourceReference.createFrom;
+const $$createType67 = $Create.Nullable($$createType66);
+const $$createType68 = resourcev2$0.Part.createFrom;
+const $$createType69 = $Create.Nullable($$createType68);
+const $$createType70 = RunLink.createFrom;
+const $$createType71 = $Create.Array($$createType70);
+const $$createType72 = Diagnostic.createFrom;
+const $$createType73 = $Create.Nullable($$createType72);
+const $$createType74 = $Create.Array($Create.Any);
+const $$createType75 = ViaKey.createFrom;
+const $$createType76 = $Create.Nullable($$createType75);
+const $$createType77 = WatchConnection.createFrom;
+const $$createType78 = $Create.Array($$createType77);
+const $$createType79 = WatchRoot.createFrom;
+const $$createType80 = $Create.Nullable($$createType79);

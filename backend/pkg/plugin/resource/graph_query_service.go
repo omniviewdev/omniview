@@ -17,8 +17,9 @@ type GraphQueryInfo struct {
 	Recording *GraphHistoryRecording `json:"recording,omitempty"`
 }
 
-// GraphQueryService reads the graph the host has recorded, for a window: the versions of one resource, the resources around it as of an instant, the resources of a
-// type whose names begin with a prefix, what changed in a window, since when each population was observed, the runs of actions that touched a resource, the types
+// GraphQueryService reads the graph the host has recorded, for a window: the versions of one resource, the resources around it as of an instant, the shortest chain of
+// relationships between two resources and whether they are related, the resources of a type whose names begin with a prefix or that carry labels, hold a key or have a name,
+// what changed in a window and what differs between two instants, since when each population was observed, the runs of actions that touched a resource, the types
 // the history holds and the statements a person writes over it. It also tells a window when something it follows changed: the window takes a watch ([GraphQueryService.Watch]),
 // is told by an event that carries no data ([EventGraphWatchChanged]), and reads what changed ([GraphQueryService.WatchNext]) under its own reach. It is the only way a window
 // reaches the history, and it records nothing: the ingest of the host does. What a person does to the history, clearing it, removing older details or compacting it, is
@@ -53,7 +54,16 @@ func (s *GraphQueryService) read(
 	if err := graphquery.ValidateTarget(target, kind); err != nil {
 		return err
 	}
-	return s.serve(ctx, operation, target, timeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
+	return s.serve(ctx, operation, target, nil, timeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
+}
+
+func (s *GraphQueryService) readEnds(
+	ctx context.Context, operation string, from, to graphquery.Target, run func(context.Context, invocation.Principal) error,
+) error {
+	if err := graphquery.ValidateEnds(from, to); err != nil {
+		return err
+	}
+	return s.serve(ctx, operation, from, &to, s.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
 }
 
 // Info says whether the history can be read, and why not when it cannot. See [graphquery.Hub.Info]: what the host records of the connection a request names is told
@@ -139,7 +149,40 @@ func (s *GraphQueryService) Neighbourhood(ctx context.Context, request graphquer
 	return result, err
 }
 
-// Find returns the resources of one type whose names begin with a prefix, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
+// Path returns the shortest chain of relationships between two resources of one connection, as of an instant or now. See [graphquery.Hub.Path].
+func (s *GraphQueryService) Path(ctx context.Context, request graphquery.PathRequest) (graphquery.Path, error) {
+	var result graphquery.Path
+	err := s.readEnds(ctx, graphquery.OperationPath, request.From, request.To, func(ctx context.Context, principal invocation.Principal) error {
+		var err error
+		result, err = s.hub.Path(ctx, principal, request)
+		return err
+	})
+	return result, err
+}
+
+// Explain says whether two resources of one connection are related as of an instant or now, how, and why not when they are not. See [graphquery.Hub.Explain].
+func (s *GraphQueryService) Explain(ctx context.Context, request graphquery.ExplainRequest) (graphquery.Explanation, error) {
+	var result graphquery.Explanation
+	err := s.readEnds(ctx, graphquery.OperationExplain, request.From, request.To, func(ctx context.Context, principal invocation.Principal) error {
+		var err error
+		result, err = s.hub.Explain(ctx, principal, request)
+		return err
+	})
+	return result, err
+}
+
+// Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one. See [graphquery.Hub.Diff].
+func (s *GraphQueryService) Diff(ctx context.Context, request graphquery.DiffRequest) (graphquery.Changes, error) {
+	var result graphquery.Changes
+	err := s.read(ctx, graphquery.OperationDiff, request.Target, graphquery.TargetResource, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
+		var err error
+		result, err = s.hub.Diff(ctx, principal, request)
+		return err
+	})
+	return result, err
+}
+
+// Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
 func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindRequest) (graphquery.Matches, error) {
 	var result graphquery.Matches
 	err := s.read(ctx, graphquery.OperationFind, request.Target, graphquery.TargetConnection, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {

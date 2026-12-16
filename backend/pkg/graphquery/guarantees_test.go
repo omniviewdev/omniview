@@ -129,6 +129,8 @@ func TestLimits(t *testing.T) {
 		"versions":      {MaxHistoryVersions, graphhistory.MaxHistoryVersions},
 		"changes":       {MaxChangeEntries, graphhistory.MaxChangeEntries},
 		"matches":       {MaxFindResults, graphhistory.MaxFindResults},
+		"labels":        {MaxFindLabels, graphhistory.MaxFindLabels},
+		"hops":          {MaxPathHops, graphhistory.MaxPathHops},
 		"runs":          {MaxActionRuns, graphhistory.MaxActionRuns},
 		"rows":          {MaxStatementRows, graphhistory.MaxStatementRows},
 		"statement":     {MaxStatementBytes, graphhistory.MaxStatementBytes},

@@ -58,7 +58,8 @@
           "name": "app"
         },
         "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
-      }
+      },
+      "depth": 0
     }
   ],
   "edges": [
@@ -127,7 +128,8 @@
         "value": "",
         "rule": "rule-1",
         "strength": "strong"
-      }
+      },
+      "depth": 0
     }
   ],
   "keys": [

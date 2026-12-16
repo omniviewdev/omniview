@@ -86,6 +86,16 @@ func (r *countingReader) Find(ctx context.Context, query graphhistory.FindQuery)
 	return r.Reader.Find(ctx, query)
 }
 
+func (r *countingReader) Path(ctx context.Context, query graphhistory.PathQuery) (graphhistory.PathResult, error) {
+	r.count()
+	return r.Reader.Path(ctx, query)
+}
+
+func (r *countingReader) Diff(ctx context.Context, query graphhistory.DiffQuery) (graphhistory.DiffResult, error) {
+	r.count()
+	return r.Reader.Diff(ctx, query)
+}
+
 func (r *countingReader) Changes(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
 	r.count()
 	return r.Reader.Changes(ctx, query)
@@ -196,6 +206,8 @@ type fixture struct {
 	unobserved []access.Unobserved
 	// stall makes the host wait for the end of the call when it is asked what the connection observes, as it does for a connection whose catalog does not answer.
 	stall bool
+	// began is the instant after the first listing of the cluster, before any pod changed: the instant that a difference of the fixture is read from.
+	began graphhistory.Instant
 }
 
 func podRef(env graphhistory.Environment, name string) graphhistory.Ref {
@@ -260,6 +272,10 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 		ref.Advance(time.Second)
 		require.NoError(t, ref.Update(population("pods"), []graphhistory.Upsert{upsertOf(namespaceDefault, "web-0", string(rune('0'+revision)), "uid-web-0", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward))}, nil))
 	}
+	// The first pod began at the first listing, before any change of it: a difference of the fixture is read from there. Reading the history does not move its clock.
+	first, err := ref.History(ctx, graphhistory.HistoryQuery{Node: podRef(env, "web-0"), Limit: graphhistory.MaxHistoryVersions, Allow: f.allow})
+	require.NoError(t, err)
+	f.began = first.Versions[len(first.Versions)-1].From
 	ref.Advance(time.Second)
 	stamp := ref.Clock()
 	digest := strings.Repeat("a", 64)
@@ -399,6 +415,18 @@ func (f *fixture) answers() map[string]string {
 	put("find", found, err)
 	changes, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
 	put("changes", changes, err)
+	path, err := f.hub.Path(ctx, p, PathRequest{From: f.pod("web-0"), To: f.pod("web-1"), Direction: PathAny, Hops: 2})
+	put("path", path, err)
+	explanation, err := f.hub.Explain(ctx, p, ExplainRequest{From: f.pod("web-0"), To: f.pod("web-1"), Hops: 2})
+	put("explain", explanation, err)
+	unexplained, err := f.hub.Explain(ctx, p, ExplainRequest{From: f.pod("web-0"), To: f.secret("token")})
+	put("explainOutOfReach", unexplained, err)
+	diff, err := f.hub.Diff(ctx, p, DiffRequest{Target: f.pod("web-0"), Up: 1, Down: 1, From: Instant(f.began)})
+	put("diff", diff, err)
+	filtered, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}})
+	put("findFiltered", filtered, err)
+	named, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Name: "web-1"})
+	put("findNamed", named, err)
 	coverage, err := f.hub.Coverage(ctx, p, CoverageRequest{Target: f.connection()})
 	put("coverage", coverage, err)
 	statement, err := f.hub.Statement(ctx, p, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})

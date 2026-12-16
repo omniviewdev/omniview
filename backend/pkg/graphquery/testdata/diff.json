@@ -1,0 +1,47 @@
+{
+  "next": "",
+  "coverage": {
+    "partial": false,
+    "unobserved": [],
+    "unobservedTotal": 0,
+    "historyStart": "1700000000000001",
+    "beforeHistoryStart": false,
+    "skipped": []
+  },
+  "truncation": {
+    "truncated": false,
+    "causes": []
+  },
+  "settled": "1700000004000011",
+  "nodes": [
+    {
+      "kind": "modified",
+      "at": "1700000003000009",
+      "atGap": "",
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "pods",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "web-0"
+          },
+          "incarnation": "uid-web-0"
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+      },
+      "depth": 0
+    }
+  ],
+  "edges": []
+}

@@ -18,8 +18,28 @@ type graphLinkSource struct{ ingest *GraphIngest }
 
 var _ graphquery.LinkSource = graphLinkSource{ingest: nil}
 
-func newGraphLinkSource(ingest *GraphIngest) graphquery.LinkSource {
-	return graphLinkSource{ingest: ingest}
+// DeclaredKind resolves a plugin kind only from readable catalogs. A single find cannot compare two different normalizations of the same kind.
+func (s graphLinkSource) DeclaredKind(allowed []access.Key, name string) (link.Kind, bool) {
+	var none link.Kind
+	catalog := s.ingest.ruleSet
+	if catalog == nil {
+		return none, false
+	}
+	spec, owner := catalog.declaredKind(allowed, name)
+	if owner == "" {
+		return none, false
+	}
+	kind, err := link.NewKind(owner, spec)
+	return kind, err == nil
+}
+
+// Hash uses the same bounded key preparation as the writers. A host without custody never searches by a plain value instead.
+func (s graphLinkSource) Hash(ctx context.Context, kind, value string) (string, bool) {
+	hasher := s.ingest.keyPolicy().prepared(ctx, s.ingest.clock)
+	if hasher == nil {
+		return "", false
+	}
+	return hasher.Hash(kind, value)
 }
 
 func (s graphLinkSource) index() *links.Index { return s.ingest.linkIndex.index.Load() }

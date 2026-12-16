@@ -40,7 +40,8 @@
           }
         },
         "addressKey": "[\"omniview.address.v1\",\"acme\",\"authority:c-acme-env\",\"gadgets\",[],\"gadget-1\"]"
-      }
+      },
+      "depth": 0
     },
     {
       "kind": "added",
@@ -61,7 +62,8 @@
           }
         },
         "addressKey": "[\"omniview.address.v1\",\"globex\",\"authority:c-globex-env\",\"widgets\",[],\"far-widget\"]"
-      }
+      },
+      "depth": 1
     },
     {
       "kind": "added",
@@ -82,7 +84,8 @@
           }
         },
         "addressKey": "[\"omniview.address.v1\",\"initech\",\"authority:c-initech-env\",\"records\",[],\"app\"]"
-      }
+      },
+      "depth": 1
     }
   ],
   "edges": [
@@ -131,7 +134,8 @@
         "value": "",
         "rule": "uses a serial",
         "strength": "strong"
-      }
+      },
+      "depth": 0
     },
     {
       "kind": "added",
@@ -182,7 +186,8 @@
           "kind": "acme.host",
           "value": ""
         }
-      }
+      },
+      "depth": 1
     },
     {
       "kind": "added",
@@ -229,7 +234,8 @@
         "value": "",
         "rule": "uses a serial",
         "strength": "strong"
-      }
+      },
+      "depth": 0
     }
   ]
 }

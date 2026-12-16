@@ -1,6 +1,7 @@
 package graphquery
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -66,6 +67,47 @@ func TestWatchAnErrorOfTheHistoryThatIsNoCauseOfAResetIsTheHostsWordsAndNeverThe
 	assert.NotContains(t, err.Error(), "someone", "no text of the history reaches a window")
 	assert.NotContains(t, err.Error(), "history.db")
 	assert.Len(t, rig.failed.failed, 1, "the class of the failure is reported to the host")
+}
+
+type lyingFeedDepth struct {
+	Reader
+	entry string
+}
+
+func (r lyingFeedDepth) PopulationChanges(ctx context.Context, query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+	page, err := r.Reader.PopulationChanges(ctx, query)
+	if err != nil || len(page.Nodes) == 0 {
+		return page, err
+	}
+	change := &page.Nodes[0]
+	switch r.entry {
+	case "node":
+		change.Depth = 1
+	case "edge":
+		page.Links = []graphhistory.LinkChange{{Kind: graphhistory.ChangeAdded, At: change.At, Link: linkOf(change.Ref, podRef(change.Ref.Environment, "web-1")), Depth: -1}}
+	case "key":
+		page.Keys = []graphhistory.KeyChange{{Kind: graphhistory.ChangeAdded, At: change.At, Ref: change.Ref, Key: graphhistory.Key{Kind: "id", Value: "one"}, Depth: 1}}
+	}
+	return page, nil
+}
+
+func TestWatchPopulationFeedRefusesNonzeroDepth(t *testing.T) {
+	for _, entry := range []string{"node", "edge", "key"} {
+		t.Run(entry, func(t *testing.T) {
+			rig := newWatchRig(t, true)
+			rig.hub.reader = lyingFeedDepth{Reader: rig.reader, entry: entry}
+			rig.listPods("web-0", "web-1")
+			rig.settle()
+			window, ctx := rig.window()
+			watched := rig.watchConnection(window, ctx, "a")
+			rig.updatePod("web-0", "2")
+			rig.settle()
+			delta, err := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, 0, DetailTrimmed)
+			require.Error(t, err)
+			require.Equal(t, internalFault, codeOf(err))
+			assert.Empty(t, delta)
+		})
+	}
 }
 
 func TestWatchAWatchOfANeighbourhoodWhoseHistoryCannotBeReadIsToldOnce(t *testing.T) {
