@@ -15,8 +15,7 @@ import (
 //
 // The UI of a plugin reads the connections of its own plugin, and one thing more: the resource that the page it is on is about, which belongs to another plugin. A contribution on another plugin's
 // page is asked what of its own resources that resource is linked to, and nothing it is told of the other plugin's resources is its to read. That one resource is the anchor of the call: the root that
-// the call starts from, and never a source of other resources. A call names it as a target that names an object ([invocation.Target.Object]) in a connection of another plugin, with the type of the
-// object, and the rules admit at most one for a call and only for the kind of caller that [Anchors] says may name one.
+// the call starts from, and never a source of other resources. The host supplies an [AnchorTarget] for the page or a handle it opened. The rules admit at most one per call.
 //
 // An anchor is not a connection the caller reads. It is returned apart from [Reach.Allow], so that whoever asks the history can tell the root from what the caller reads, and the one population that
 // holds the root, narrowed to the scope of the root, is what the history is asked about besides it. The rest of that population is not the caller's: whoever asks it for the resources around the
@@ -32,6 +31,13 @@ func Anchors(kind invocation.Kind) bool {
 		return false
 	}
 	return false
+}
+
+// AnchorTarget names the host-approved root for a reach. The route's plugin and the address's provider need not be the same.
+func AnchorTarget(plugin, connection string, address resourcev2.ResourceAddress) invocation.Target {
+	target := invocation.ResourceTarget(plugin, connection, address)
+	target.Scope["resource-provider"] = address.Provider
+	return target
 }
 
 // Anchor is the one resource of another plugin that a call reads as its root.
@@ -71,7 +77,7 @@ func (r Reach) Anchor() (Anchor, bool) {
 func (r Reach) refOfAnchor(plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) (graphhistory.Ref, Reason) {
 	var none graphhistory.Ref
 	a := r.anchor
-	if !sameObject(a.target, invocation.ResourceTarget(plugin, route.Connection, reference.Address)) {
+	if !sameObject(a.target, AnchorTarget(plugin, route.Connection, reference.Address)) {
 		return none, NotPermitted
 	}
 	if asked := r.asked(a.key); asked != nil && asked.Reason != Reads {
@@ -129,6 +135,9 @@ func (r rule) admitsAnchor(target *invocation.Target) bool {
 	if !r.anchors || r.plugin == "" || key.Plugin == "" || key.Connection == "" || key.Plugin == r.plugin || key == HostKey() || target.Object == "" || target.ResourceType == "" {
 		return false
 	}
+	if _, present := target.Scope["resource-provider"]; !present {
+		return false
+	}
 	if _, valid := targetScope(*target); !valid {
 		return false
 	}
@@ -167,7 +176,7 @@ func (p *Policy) withAnchor(ctx context.Context, reach Reach, target invocation.
 		held := w.readers[0]
 		observed := held.types[0]
 		scopeKey := ScopeKey(scope)
-		if observed.covers(scopeKey) {
+		if held.provider == target.Scope["resource-provider"] && observed.Authority == target.Scope["authority"] && observed.covers(scopeKey) {
 			observed.Scopes = []string{scopeKey}
 			found.reads = true
 			found.reader = reader{key: held.key, provider: held.provider, types: []Observed{observed}}

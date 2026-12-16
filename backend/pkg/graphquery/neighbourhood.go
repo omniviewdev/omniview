@@ -37,10 +37,6 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	c, err := h.openFor(ctx, OperationNeighbourhood, principal, request.Target, anchoring(OperationNeighbourhood, principal, &request.Target, opts))
 	var none noRecordError
 	if errors.As(err, &none) {
-		if c.anchor != nil {
-			// The live walk reads the whole connection of the resource it starts from, and the caller reads one resource of the connection of an anchor and no more.
-			return Neighbourhood{}, none.words
-		}
 		return h.liveNeighbourhood(ctx, c, request)
 	}
 	if err != nil {
@@ -57,8 +53,8 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 		Root: root, At: graphhistory.Instant(request.At), Up: request.Up, Down: request.Down,
 		Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(), Beyond: c.link.stubsTold(), MaxNodes: c.maxNodesAsked(request.MaxNodes), Allow: c.allow(),
 	})
-	if err != nil {
-		return Neighbourhood{}, c.words(ctx, err)
+	if err = c.walkError(ctx, err, out.Truncation, out.Coverage); err != nil {
+		return Neighbourhood{}, err
 	}
 	if err = checkBounds(len(out.Nodes), MaxNeighbourhoodNodes, out.Coverage, c.allow()); err != nil {
 		return Neighbourhood{}, err
@@ -75,7 +71,7 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 		}
 	}
 	if c.anchored != nil {
-		c.keepVisible(&out, request.MaxNodes)
+		c.keepVisible(&out, &request)
 	}
 	answer, join, err := c.neighbourhoodOf(ctx, &request, out)
 	if err != nil {
@@ -214,8 +210,13 @@ func (j *joiner) retainedCoverage(coverage *graphhistory.Coverage, kept map[grap
 	for ref := range kept {
 		visible = append(visible, graphhistory.Population{Environment: ref.Environment, Type: ref.Type, Scope: ref.Scope})
 	}
-	coverage.HistoryStart = graphhistory.Instant(historyStartOf(j.c.horizons, visible))
-	coverage.BeforeHistoryStart = !j.atNow && graphhistory.Instant(j.request.At) < coverage.HistoryStart
+	j.c.restrictCoverage(coverage, visible, j.request.At)
+}
+
+// restrictCoverage reports gaps and the history horizon only for populations still in the answer.
+func (c *call) restrictCoverage(coverage *graphhistory.Coverage, visible []graphhistory.Population, at Instant) {
+	coverage.HistoryStart = graphhistory.Instant(historyStartOf(c.horizons, visible))
+	coverage.BeforeHistoryStart = at != "" && latest(graphhistory.Instant(at), coverage.HistoryStart) != graphhistory.Instant(at)
 	coverage.Unobserved = slices.DeleteFunc(coverage.Unobserved, func(pop graphhistory.Population) bool {
 		return !slices.ContainsFunc(visible, func(one graphhistory.Population) bool {
 			return one.Environment == pop.Environment && one.Type == pop.Type && (pop.Scope == "" || one.Scope == pop.Scope)

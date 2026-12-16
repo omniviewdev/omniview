@@ -41,7 +41,7 @@ func (l *LinkWalk) Extend(ctx context.Context, request invocation.Request, base 
 			return Reach{}, err
 		}
 	}
-	return Reach{allow: w.allow, connections: w.connections, readers: w.readers, retryAt: w.retryAt, anchor: base.anchor}, ctx.Err()
+	return Reach{allow: w.allow, connections: w.connections, readers: w.readers, retryAt: w.retryAt, anchor: base.anchor, bound: base.bound}, ctx.Err()
 }
 
 // resume preserves the populations and budget consumed by the caller's original reach.

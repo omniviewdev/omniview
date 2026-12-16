@@ -40,6 +40,9 @@ func (c *call) skipped() []Skipped {
 	skipped := []Skipped{}
 	for i := range connections {
 		connection := &connections[i]
+		if c.anchor != nil && connection.Plugin != c.principal.Plugin() {
+			continue
+		}
 		if connection.Reason == access.NotPermitted && len(c.extra) == 0 && c.target.Route.Connection == "" {
 			continue // An expansion must not name a connection that the caller cannot read.
 		}

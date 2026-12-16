@@ -437,6 +437,8 @@ value. The hub (`backend/pkg/graphquery/links*.go`) makes the links of a pair th
   matches for all primary values of a pair are united before the cap. The side of a reference that holds the value is not capped; the room of the answer bounds it. A live-only far end ends the walk.
 - **For the permissions phase: resource-level admission needs a seam member.** The host silently drops refused recorded holders; the history has already capped them, so fewer than eight may show despite more readable holders.
   Window and host access is by population today. `Changes` refills pages after dropping refused holders and paths through them, but cannot recover readable holders beyond a history-internal traversal cap.
+  An anchored neighbourhood or explanation cannot recover visible resources displaced by hidden neighbours at a history cap. Until the history can admit individual resources before walking,
+  refuse the whole read with “The neighbourhood is too large to read from here.” Never return a partial answer or name the cap. The requested depth is not a cap; apply the caller's node limit only after walking visible links.
 - **For the permissions phase: per-reference resolution needs a seam member.** The host withholds recorded dangling and key fan-out totals for everyone: changing their presence on refusal would reveal it.
 - **One link for a pair of resources**, of the least kind, then the least second kind, then the least rule, across what the history and the hub made. An edge that a resource declared is not one of them.
 - **What is told of the value.** `Via.Value` is empty for a kind that the host stores as a hash, and for a link the hub made from the index, which holds a digest of a value. It is told when the near end is a node of a live walk,

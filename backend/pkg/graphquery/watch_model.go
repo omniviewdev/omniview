@@ -358,7 +358,7 @@ func (r *WatchRequest) validate() error {
 		return Invalid("A watch that follows no changes has no cursor.")
 	}
 	if r.State != nil {
-		if err := ValidateTarget(Target{PluginID: r.State.PluginID, Route: connectionRoute(r.State.Connection), Reference: nil}, TargetOptional); err != nil {
+		if err := ValidateTarget(Target{PluginID: r.State.PluginID, Route: connectionRoute(r.State.Connection), Reference: nil, page: nil}, TargetOptional); err != nil {
 			return err
 		}
 	}
@@ -397,7 +397,7 @@ func (c *WatchChanges) validate() error {
 		if connection.PluginID == "" || connection.Connection == "" {
 			return Invalid("Name a plugin and a connection together.")
 		}
-		if err := ValidateTarget(Target{PluginID: connection.PluginID, Route: connectionRoute(connection.Connection), Reference: nil}, TargetConnection); err != nil {
+		if err := ValidateTarget(Target{PluginID: connection.PluginID, Route: connectionRoute(connection.Connection), Reference: nil, page: nil}, TargetConnection); err != nil {
 			return err
 		}
 		for _, typ := range connection.Types {

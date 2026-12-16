@@ -7,6 +7,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
+	"math"
+	"strings"
+	"sync/atomic"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -29,9 +32,15 @@ import (
 type Handle string
 
 const (
-	// handleVersion is the layout of what a handle holds, the first byte of it.
-	handleVersion = 1
-	// maxHandlePlain is the most bytes of a resource that a handle holds: a plugin, a connection and an address of the sizes the history records are a few kibibytes at the most.
+	// The encrypted payload starts with its length (including the length field), then the versioned target.
+	handleVersion      = 1
+	handleLengthBytes  = 2
+	handleCounterBytes = 8
+	// Own resources use 256 B, 1 KiB, 4 KiB or 8 KiB. Every foreign resource uses 8 KiB:
+	// not even a size class may disclose the length of a private address or incarnation.
+	smallHandle    = 256
+	mediumHandle   = 1 << 10
+	largeHandle    = 4 << 10
 	maxHandlePlain = 8 << 10
 	// maxHandleScope is the most identity dimensions of an address that a handle holds.
 	maxHandleScope = 256
@@ -51,17 +60,20 @@ func handlesFor(kind invocation.Kind) bool {
 	return false
 }
 
-// handles seals and opens the handles of one hub.
-type handles struct{ aead cipher.AEAD }
+// handles seals and opens the handles of one hub. The counter belongs to this key, across all holders.
+type handles struct {
+	aead    cipher.AEAD
+	counter atomic.Uint64
+}
 
-func newHandles() handles {
+func newHandles() *handles {
 	var key [cursorKeyBytes]byte
 	// crypto/rand.Read fills the key or terminates the process.
 	_, _ = rand.Read(key[:])
 	// A key of 32 bytes is a size of AES, and the block of AES is the size GCM needs: neither can fail.
 	block, _ := aes.NewCipher(key[:])
 	aead, _ := cipher.NewGCM(block)
-	return handles{aead: aead}
+	return &handles{aead: aead, counter: atomic.Uint64{}}
 }
 
 // handleBinding is what a handle is bound to: a digest of the holder of the caller and its kind, which are what a handle opens for.
@@ -71,33 +83,61 @@ func handleBinding(principal invocation.Principal) binding {
 	return f.digest()
 }
 
-// seal turns what a handle names into the handle a caller is given: the nonce, the resource and the tag, in one buffer, written as text. The nonce is random for each handle, so that the handles of one
-// resource are never one: a nonce of 96 bits drawn for each handle does not run into another before more than 2^32 are made, which no process does.
-func (k handles) seal(target *Target, bound *binding) (Handle, error) {
-	size := sizeOfTarget(target)
-	if size > maxHandlePlain {
+// nextCounter reserves a unique nonce counter for this key. Return zero on exhaustion; never wrap, even on concurrent calls.
+func (k *handles) nextCounter() uint64 {
+	for {
+		previous := k.counter.Load()
+		if previous == math.MaxUint64 {
+			return 0
+		}
+		if k.counter.CompareAndSwap(previous, previous+1) {
+			return previous + 1
+		}
+	}
+}
+
+func handleClass(size int, foreign bool) int {
+	if !foreign {
+		for _, class := range [...]int{smallHandle, mediumHandle, largeHandle} {
+			if size <= class {
+				return class
+			}
+		}
+	}
+	return maxHandlePlain
+}
+
+// seal pads the length and target with zeros, then encrypts in place. Only the nonce precedes the ciphertext.
+func (k *handles) seal(target *Target, bound *binding, foreign bool) (Handle, error) {
+	size := handleLengthBytes + sizeOfTarget(target)
+	if size > maxHandlePlain || len(target.Reference.Address.Scope) > maxHandleScope {
 		return "", resourcev2.NewError("INTERNAL", "A resource is too large to be given a handle.")
 	}
-	plain := appendTarget(make([]byte, 0, size), target)
+	counter := k.nextCounter()
+	if counter == 0 {
+		return "", resourcev2.NewError("INTERNAL", "No more handles can be issued.")
+	}
 	n := k.aead.NonceSize()
-	sealed := make([]byte, n, n+len(plain)+k.aead.Overhead())
-	// crypto/rand.Read fills the nonce or terminates the process.
-	_, _ = rand.Read(sealed)
-	nonce := sealed[:n:n]
-	// The nonce is the head of the buffer that the encrypted resource is appended to.
-	sealed = k.aead.Seal(sealed, nonce, plain, bound[:])
+	total := n + handleClass(size, foreign)
+	sealed := make([]byte, total, total+k.aead.Overhead())
+	// The 96-bit GCM nonce is the counter in big-endian order, zero-extended on the left.
+	nonce := binary.BigEndian.AppendUint64(sealed[:n-handleCounterBytes:n], counter)
+	plain := appendTarget(sealed[n:n+handleLengthBytes], target)
+	binary.PutUvarint(plain[:handleLengthBytes], uint64(len(plain)))
+	sealed = k.aead.Seal(sealed[:n], nonce, sealed[n:], bound[:])
 	return Handle(cursorEncoding.EncodeToString(sealed)), nil
 }
 
 // open turns a handle a caller gave back into what it names, and says false for one that this hub did not seal for this binding. The length is bounded before anything is decoded, and the handle is
 // decrypted where it was decoded.
-func (k handles) open(sealed Handle, bound *binding) (Target, bool) {
+func (k *handles) open(sealed Handle, bound *binding) (Target, bool) {
 	var none Target
-	if len(sealed) > MaxHandleBytes {
+	// Strict raw URL base64 rejects every byte outside its alphabet except CR and LF.
+	if len(sealed) > MaxHandleBytes || strings.ContainsAny(string(sealed), "\r\n") {
 		return none, false
 	}
 	raw, err := cursorEncoding.DecodeString(string(sealed))
-	if err != nil || len(raw) < k.aead.NonceSize()+k.aead.Overhead() {
+	if err != nil || len(raw) < k.aead.NonceSize()+k.aead.Overhead()+handleLengthBytes {
 		return none, false
 	}
 	nonce := raw[:k.aead.NonceSize()]
@@ -105,7 +145,11 @@ func (k handles) open(sealed Handle, bound *binding) (Target, bool) {
 	if err != nil {
 		return none, false
 	}
-	return parseTarget(plain)
+	end, n := binary.Uvarint(plain[:handleLengthBytes])
+	if n <= 0 || end < handleLengthBytes || end > uint64(len(plain)) {
+		return none, false
+	}
+	return parseTarget(plain[handleLengthBytes:end])
 }
 
 // notFound is the answer to a read of a resource that is not found and to a handle that does not open, in the words of a history that holds nothing for the request: the one answer to a
@@ -117,17 +161,16 @@ func notFound() error {
 // OpenHandle names the resource that a handle was sealed for, for the caller it was sealed for: the holder and the kind of the principal must be the ones the handle was given to, and the UI of a
 // window that has closed has none. It answers the target of a read, which the read then holds to the reach of its moment as it holds every target: a handle grants nothing, and the resource that it names may be
 // one that the caller may no longer read, or one that is gone. A handle that does not open, one that was given to another caller and one that no hub sealed are answered alike, in the words of a resource that is not
-// found; and so is a caller that is told no handles. It reads nothing: it asks no history and no host.
+// found; and so is a caller that is told no handles. It rechecks admission and the window, but never reads history.
 func (h *Hub) OpenHandle(ctx context.Context, principal invocation.Principal, handle Handle) (Target, error) {
 	var none Target
+	if err := h.admits(ctx, principal); err != nil {
+		return none, notFound()
+	}
 	if err := ctx.Err(); err != nil {
 		return none, h.Words(ctx, "", err)
 	}
-	if !handlesFor(principal.Kind()) || principal.WindowLifetime().Err() != nil {
-		return none, notFound()
-	}
-	if admitted, isAdmitted := invocation.FromContext(ctx); isAdmitted && admitted.Principal() != principal {
-		// A call that was admitted for one caller opens no handle of another.
+	if !handlesFor(principal.Kind()) || invocation.Recheck(ctx) != nil {
 		return none, notFound()
 	}
 	bound := handleBinding(principal)
@@ -135,7 +178,7 @@ func (h *Hub) OpenHandle(ctx context.Context, principal invocation.Principal, ha
 	if !opened {
 		return none, notFound()
 	}
-	return target, nil
+	return h.PageAnchor(principal, target), nil
 }
 
 // shown is what a caller is told of a resource of an answer. A caller that is told handles gets one with every resource, sealed afresh; and what it is told of a resource of another plugin than its own is that
@@ -148,19 +191,20 @@ func (c *call) shown(resource Resource) (Resource, error) {
 	if !c.handled {
 		c.handleBound, c.handled = handleBinding(c.principal), true
 	}
-	target := Target{PluginID: resource.PluginID, Route: resource.Route, Reference: resource.Reference}
-	handle, err := c.hub.handles.seal(&target, &c.handleBound)
+	target := Target{PluginID: resource.PluginID, Route: resource.Route, Reference: resource.Reference, page: nil}
+	foreign := resource.PluginID != c.principal.Plugin()
+	handle, err := c.hub.handles.seal(&target, &c.handleBound, foreign)
 	if err != nil {
 		return Resource{}, err
 	}
-	if resource.PluginID != c.principal.Plugin() {
+	if foreign {
 		return Resource{PluginID: resource.PluginID, Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil, Part: nil}, AddressKey: "", Handle: handle}, nil
 	}
 	resource.Handle = handle
 	return resource, nil
 }
 
-// sizeOfTarget is how many bytes appendTarget writes for a target.
+// sizeOfTarget bounds the bytes appendTarget writes, reserving the largest varint for each length.
 func sizeOfTarget(target *Target) int {
 	size := 1 + sizeOfText(target.PluginID) + sizeOfText(target.Route.Connection)
 	reference := target.Reference
@@ -274,5 +318,5 @@ func parseTarget(data []byte) (Target, bool) {
 	if r.failed || r.at != len(data) {
 		return none, false
 	}
-	return Target{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}, Reference: &reference}, true
+	return Target{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}, Reference: &reference, page: nil}, true
 }

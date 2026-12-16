@@ -25,7 +25,7 @@ func address(plugin, connection, name string) resourcev2.ResourceAddress {
 }
 
 func anchorOf(plugin, connection, name string) invocation.Target {
-	return invocation.ResourceTarget(plugin, connection, address(plugin, connection, name))
+	return access.AnchorTarget(plugin, connection, address(plugin, connection, name))
 }
 
 func referenceOf(plugin, connection, name string) resourcev2.ResourceReference {
@@ -132,6 +132,45 @@ func connectionOf(name string) string {
 		return "b"
 	}
 	return "a"
+}
+
+func TestTheAnchorKeepsItsOwnAddressWhenTwoPluginsObserveTheSamePopulation(t *testing.T) {
+	policy := access.New(accesstest.NewSources(accesstest.Observing("p1", "a", "shared", "pods"), accesstest.Observing("p2", "b", "shared", "pods")))
+	reach, err := policy.Reach(t.Context(), pluginUI("p2"), []invocation.Target{anchorOf("p1", "a", "root")})
+	require.NoError(t, err)
+	anchor, ok := reach.Anchor()
+	require.True(t, ok)
+	location, ok := reach.Locate(anchor.Root)
+	require.True(t, ok)
+	assert.Equal(t, "p1", location.PluginID, "an anchor must not turn into a clear-text address under the caller's own plugin")
+	other := anchor.Root
+	other.Name = "other"
+	location, ok = reach.Locate(other)
+	require.True(t, ok)
+	assert.Equal(t, "p2", location.PluginID)
+}
+
+func TestAnAnchorMustMatchTheObservedProviderAndAuthority(t *testing.T) {
+	connection := accesstest.Observing("p1", "a", "env-1", "pods")
+	connection.Provider = "native"
+	policy := access.New(accesstest.NewSources(connection))
+	for _, changed := range []string{"", "provider", "authority"} {
+		resource := referenceOf("p1", "a", "web-0")
+		resource.Address.Provider = "native"
+		switch changed {
+		case "provider":
+			resource.Address.Provider = "old"
+		case "authority":
+			resource.Address.Authority = "old"
+		}
+		target := access.AnchorTarget("p1", "a", resource.Address)
+		reach, err := policy.Reach(t.Context(), pluginUI("p2"), []invocation.Target{target})
+		require.NoError(t, err)
+		_, anchored := reach.Anchor()
+		_, why := reach.Ref("p1", resourcev2.AccessRoute{Connection: "a"}, resource)
+		assert.Equal(t, changed == "", anchored, changed)
+		assert.Equal(t, changed == "", why == access.Reads, changed)
+	}
 }
 
 func TestAnAnchorIsNeverReadBeyondItsOwnTarget(t *testing.T) {

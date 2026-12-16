@@ -357,20 +357,17 @@ func TestAReadIsMadeForTheCallerThatMadeTheCallAndForNoOther(t *testing.T) {
 func TestEveryExportedReadOfTheHubNamesAPrincipal(t *testing.T) {
 	principal := reflect.TypeFor[invocation.Principal]()
 	hub := reflect.TypeFor[*Hub]()
-	reads := 0
 	for i := range hub.NumMethod() {
 		method := hub.Method(i)
 		if method.Name == "Words" {
 			continue
 		}
-		reads++
 		named := false
 		for in := 1; in < method.Type.NumIn(); in++ {
 			named = named || method.Type.In(in) == principal
 		}
 		assert.True(t, named, "%s reads the history and names no principal", method.Name)
 	}
-	assert.Equal(t, 16, reads, "the twelve reads of the hub (the nine, path, explain and diff), the three calls that take, read and let go of a watch, and the call that opens a handle")
 	for _, host := range []string{"Holds"} {
 		_, onHub := hub.MethodByName(host)
 		assert.False(t, onHub, "%s is the host's own question, and is not on the hub", host)

@@ -290,6 +290,14 @@ func TestWatchLinksGuestsDoNotFollowKeyedChanges(t *testing.T) {
 		if principal.Kind() != invocation.KindAgent {
 			changes.Connections = nil
 		}
+		if principal.Kind() == invocation.KindPluginUI {
+			watched, err := rig.hub.Watch(ctx, principal, WatchRequest{Changes: changes, Notify: true}, DetailTrimmed)
+			require.Error(t, err)
+			assert.Equal(t, "FORBIDDEN", codeOf(err))
+			assert.Empty(t, watched.Token)
+			assert.Empty(t, rig.hub.watches.entries)
+			continue
+		}
 		watched := rig.watchRoot(principal, ctx, changes)
 		rig.hub.LinksChanged("kubernetes", "k1", nil, true)
 		rig.step()

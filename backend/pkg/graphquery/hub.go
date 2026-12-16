@@ -57,6 +57,7 @@ func anchoredAt(target *Target) Option {
 // read, so that what a plugin's UI reads of another plugin's connection is one resource, as the root of a neighbourhood or of an explanation, and nothing else. A read that is added to this list must
 // drop what its answer says of the rest of the population of the anchor (see [call.keepVisible]) before it names anything.
 func takesAnchor(operation string) bool {
+	// Decide whether OperationLinked takes an anchor when G4 PR 9 adds it.
 	switch operation {
 	case OperationNeighbourhood, OperationExplain:
 		return true
@@ -91,7 +92,14 @@ func WithSize() Option {
 // of them, in the order they are named, and says in its coverage which of them it did not read and why. A target may narrow its connection to one resource type. The
 // Wails services of the host name none: a window asks about one connection at a time.
 func WithTargets(targets ...invocation.Target) Option {
-	return func(o *options) { o.targets = append(o.targets, targets...) }
+	return func(o *options) {
+		// Options name connections and types only. Never forward an object as an anchor.
+		for _, target := range targets {
+			o.targets = append(o.targets, invocation.Target{
+				Provider: target.Provider, Connection: target.Connection, ResourceType: target.ResourceType, Object: "", Action: "", Scope: nil,
+			})
+		}
+	}
 }
 
 // Gate says whether the history is open to a call, and what a person chose to clear.
@@ -168,7 +176,7 @@ type Hub struct {
 	links   LinkSource
 	keys    KeyPolicy
 	// handles seals the handles that the plugins and the UIs of plugins are told, and opens the ones they give back.
-	handles handles
+	handles *handles
 }
 
 // New returns the hub over what the host gives it, and the host's inputs of its registry of watches (see [Upkeep]), which only the caller that builds the hub holds. The keys of its
@@ -284,7 +292,7 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 		grants = h.watches.grantGen.Load()
 	}
 	var anchor *Target
-	if chosen.anchor != nil && chosen.anchor.Reference != nil && access.Anchors(principal.Kind()) && chosen.anchor.PluginID != principal.Plugin() {
+	if chosen.anchor != nil && takesAnchor(operation) && access.Anchors(principal.Kind()) && h.approved(principal, chosen.anchor) {
 		anchor = chosen.anchor
 	}
 	return &call{
@@ -411,14 +419,22 @@ func (h *Hub) openPageAt(
 // resource it was not allowed to read is never passed on.
 func (c *call) resolve(ctx context.Context) (access.Reach, graphhistory.Ref, access.Reason, error) {
 	root, why := graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, access.Reads
+	if c.anchor != nil && invocation.Recheck(ctx) != nil {
+		return access.Reach{}, root, why, notFound()
+	}
 	reach, err := c.readsOf(ctx)
 	if err != nil {
 		return reach, root, why, err
 	}
-	if reference := c.target.Reference; reference != nil {
+	if c.anchor != nil {
+		root, why = reach.Ref(c.anchor.PluginID, c.anchor.Route, *c.anchor.Reference)
+	} else if reference := c.target.Reference; reference != nil {
 		root, why = reach.Ref(c.target.PluginID, c.target.Route, *reference)
-	} else if _, anchored := reach.Anchor(); len(reach.Allow()) == 0 && !anchored {
+	} else if len(reach.Allow()) == 0 {
 		why = firstReason(reach, c.target.Route.Connection != "" || len(c.extra) != 0)
+	}
+	if why == access.Unlisted && handlesFor(c.principal.Kind()) {
+		return reach, root, why, notFound()
 	}
 	return reach, root, why, nil
 }
@@ -451,13 +467,13 @@ func (c *call) reachable(ctx context.Context) error {
 			if c.stalled(reach) {
 				return c.refusal(ctx, access.NotObserved)
 			}
-			return noRecordError{words: notRecorded(c.target.Route.Connection)}
+			return c.noRecording()
 		}
 		return c.words(ctx, err)
 	}
 	if why != access.Reads {
 		if c.holdsNothing(reach) {
-			return noRecordError{words: notRecorded(c.target.Route.Connection)}
+			return c.noRecording()
 		}
 		return c.refusal(ctx, why)
 	}
@@ -468,12 +484,26 @@ func (c *call) reachable(ctx context.Context) error {
 	return nil
 }
 
+// A page anchor never names its connection in an error or opens a live fallback over that connection.
+func (c *call) noRecording() error {
+	if c.anchor != nil {
+		return resourcev2.NewError("UNAVAILABLE", "No history is recorded for this request.")
+	}
+	return noRecordError{words: notRecorded(c.target.Route.Connection)}
+}
+
 // useReach keeps the reach of the call. A call that has an anchor is asked of the history with the populations that its caller reads and the one that holds the anchor, besides: the reach lists the second
 // apart, and the first is the only one that the caller reads.
 func (c *call) useReach(reach access.Reach) {
 	c.reach, c.isLaid, c.anchored, c.seam = reach, false, nil, nil
+	if c.anchor == nil {
+		return
+	}
 	anchor, anchored := reach.Anchor()
-	if !anchored {
+	if !anchored || anchor.Key.Plugin != c.anchor.PluginID || anchor.Key.Connection != c.anchor.Route.Connection {
+		return
+	}
+	if ref, why := reach.Ref(c.anchor.PluginID, c.anchor.Route, *c.anchor.Reference); why != access.Reads || ref != anchor.Root {
 		return
 	}
 	c.anchored = &anchor
@@ -519,7 +549,7 @@ func (c *call) targets() []invocation.Target {
 	named := make([]invocation.Target, 0, 1+len(c.extra))
 	if connection := c.target.Route.Connection; connection != "" {
 		if c.anchor != nil {
-			named = append(named, invocation.ResourceTarget(c.anchor.PluginID, c.anchor.Route.Connection, c.anchor.Reference.Address))
+			named = append(named, access.AnchorTarget(c.anchor.PluginID, c.anchor.Route.Connection, c.anchor.Reference.Address))
 		} else {
 			named = append(named, invocation.Target{Provider: c.target.PluginID, Connection: connection, ResourceType: "", Object: "", Action: "", Scope: nil})
 		}
@@ -629,6 +659,9 @@ func (c *call) nameOf(ctx context.Context, ref graphhistory.Ref) (Resource, erro
 		return Resource{}, err
 	}
 	if err = c.hub.admit(ctx, c.operation, location); err != nil {
+		if c.anchored != nil && ref == c.anchored.Root {
+			return Resource{}, notFound()
+		}
 		return Resource{}, err
 	}
 	return c.admittedResource(ref, location, c.namesTwice())

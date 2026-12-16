@@ -172,7 +172,7 @@ func TestWhatEachKindOfCallerSeesOfALinkWhoseFarEndItMayAndMayNotRead(t *testing
 					if want == seenNothing && kind.read == seenNothing {
 						plain, plainErr := w.read(kind.scope(), "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Links: LinksOff})
 						require.NoError(t, plainErr)
-						assert.JSONEq(t, answerJSON(t, plain), answerJSON(t, hood), "no widening, link counts or link coverage")
+						assert.Equal(t, answerJSON(t, plain), answerJSON(t, hood), "no widening, link counts or link coverage")
 						assert.Empty(t, w.src.asked())
 					}
 				})
@@ -227,7 +227,7 @@ func compareHiddenHolder(t *testing.T, kind caller, liveRoot bool, recorded, tot
 	if kind.read == seenNamed {
 		require.Len(t, b.Edges, total)
 	}
-	assert.JSONEq(t, answerJSON(t, b), answerJSON(t, a))
+	assert.Equal(t, answerJSON(t, b), answerJSON(t, a))
 }
 
 // withoutStubs drops the stub nodes of an answer, and the edges to them.
@@ -256,7 +256,7 @@ func answerJSON(t *testing.T, hood Neighbourhood) string {
 	t.Helper()
 	encoded, err := json.Marshal(hood)
 	require.NoError(t, err)
-	return withoutHandles(t, withoutSettled(t, string(encoded)))
+	return withoutSettled(t, string(encoded))
 }
 
 // A pair that both ends of are recorded is joined by the history and not again by the hub, and one that has an end that is live only is the hub's: whichever the world, the pair is one link,
@@ -634,7 +634,7 @@ func TestLinkedRecordedMarksDoNotDiscloseRefusals(t *testing.T) {
 			return answer
 		}
 		without, with := read(resources), read(append(resources, hidden))
-		assert.JSONEq(t, answerJSON(t, without), answerJSON(t, with))
+		assert.Equal(t, answerJSON(t, without), answerJSON(t, with))
 	}
 }
 
@@ -657,7 +657,7 @@ func TestLinkedCoverageWithholdsUnverifiedDroppedTotals(t *testing.T) {
 	w.feed()
 	state, _ := w.src.State("globex", "c-"+globexEnv, "widgets")
 	require.Equal(t, 1, state.Dropped)
-	assert.JSONEq(t, before, read())
+	assert.Equal(t, before, read())
 }
 
 func TestLinkedReadRelistsOnlyConnectionsWhoseKeysItUsed(t *testing.T) {

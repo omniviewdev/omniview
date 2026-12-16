@@ -92,17 +92,20 @@ func (h *Hub) Path(ctx context.Context, principal invocation.Principal, request 
 	return c.pathOf(ctx, &query, out)
 }
 
-// openEnds opens a read about two resources of one connection: the call is the caller's, the connection is one the caller may read and the history can serve, and what the caller may
+// openEnds opens a read about two resources: the call is the caller's, each connection is one the caller may read and the history can serve, and what the caller may
 // read of it is computed before the history is asked anything. It then names each of the two in the history's terms, or says why it cannot: that is for the read to answer, because what
 // the caller is told of a resource it may not read is the one thing that a read about two resources must keep the same for a resource that does not exist.
 func (h *Hub) openEnds(ctx context.Context, operation string, principal invocation.Principal, from, to *Target, opts []Option) (*call, [2]pathEnd, error) {
-	c, err := h.open(ctx, operation, principal, Target{PluginID: from.PluginID, Route: from.Route, Reference: nil}, opts)
+	c, err := h.open(ctx, operation, principal, Target{PluginID: from.PluginID, Route: from.Route, Reference: nil, page: nil}, opts)
 	if err != nil {
 		return nil, [2]pathEnd{}, err
 	}
 	var ends [2]pathEnd
 	for i, end := range [...]*Target{from, to} {
 		ends[i].ref, ends[i].why = c.reach.Ref(end.PluginID, end.Route, *end.Reference)
+		if ends[i].why == access.Unlisted && handlesFor(principal.Kind()) {
+			return nil, [2]pathEnd{}, notFound()
+		}
 	}
 	return c, ends, nil
 }

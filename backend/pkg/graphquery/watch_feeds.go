@@ -40,6 +40,10 @@ func (h *Hub) Watch(ctx context.Context, principal invocation.Principal, request
 	if err := h.admits(ctx, principal); err != nil {
 		return Watch{}, err
 	}
+	// Window retirement and nudge delivery currently address the window owner, not its plugin UI holders.
+	if principal.Kind() == invocation.KindPluginUI {
+		return Watch{}, resourcev2.NewError("FORBIDDEN", "A plugin UI cannot watch the graph.")
+	}
 	if err := request.validate(); err != nil {
 		return Watch{}, err
 	}
@@ -120,7 +124,8 @@ func (h *Hub) beginState(ctx context.Context, state *WatchState) (*stateTarget, 
 
 // watchCall starts a call for the delta of a watch of changes, bound to the caller and to the changes it follows.
 func (h *Hub) watchCall(principal invocation.Principal, changes *WatchChanges, targets []invocation.Target) *call {
-	c := h.begin(OperationWatch, principal, Target{PluginID: "", Route: connectionRoute(""), Reference: nil}, options{targets: targets, size: false, person: false, stubs: false, detail: DetailTrimmed})
+	var target Target
+	c := h.begin(OperationWatch, principal, target, options{targets: targets, size: false, person: false, stubs: false, detail: DetailTrimmed, anchor: nil})
 	c.bindWatch(changes)
 	return c
 }
@@ -512,7 +517,8 @@ func (c *call) positionOf(w *watch, cursor string) (watchPosition, error) {
 
 // unavailable says that the history cannot be read just now: it is off, closed, or failed. What else it says is the host's words.
 func (h *Hub) unavailable(ctx context.Context, c *call) (bool, error) {
-	info, err := h.available(ctx, Target{PluginID: "", Route: connectionRoute(""), Reference: nil})
+	var target Target
+	info, err := h.available(ctx, target)
 	switch {
 	case err == nil:
 		c.horizons = info.Horizons

@@ -58,6 +58,8 @@ type Reach struct {
 	// anchor is the one resource of another plugin that the call named and the rules admitted as its root, with what the host observes of it. It is nil for a call that named none, and for
 	// one whose caller may not name one. It is never part of the populations that the call reads: see [Reach.Anchor].
 	anchor *anchored
+	// bound holds callers that receive sealed references to the provider and authority of the current observation.
+	bound bool
 }
 
 // RetryAt is the first time to try a connection omitted for a timed-out observation again.
@@ -116,6 +118,9 @@ func (r Reach) Ref(
 			continue
 		}
 		scope := ScopeKey(address.Scope)
+		if r.bound && (reader.provider != address.Provider || observed.Authority != address.Authority) {
+			return none, Unlisted
+		}
 		if !observed.covers(scope) {
 			return none, Unlisted
 		}
@@ -149,6 +154,10 @@ func (c *Connection) plans(typ string) bool {
 // connection that reads nothing could name, and of the connection of an anchor only the anchor and the population that holds it.
 func (r Reach) Locate(ref graphhistory.Ref) (Location, bool) {
 	var none Location
+	// The root stays the foreign resource of the page even when the caller also observes its population.
+	if r.anchor != nil && r.anchor.reads && ref == r.anchor.root {
+		return r.anchor.locate(ref)
+	}
 	for i := range r.readers {
 		reader := &r.readers[i]
 		observed := reader.observed(ref.Type)

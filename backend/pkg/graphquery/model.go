@@ -61,6 +61,8 @@ type Target struct {
 	Route    resourcev2.AccessRoute `json:"route"`
 	// Reference names one resource. A call about a connection, or about every connection the caller can reach, leaves it out.
 	Reference *resourcev2.ResourceReference `json:"reference,omitempty"`
+	// page is host-issued proof of the exact object, hub and holder. It never crosses the wire.
+	page *pageProof
 }
 
 // InfoRequest asks whether the history can be served. A request that names no plugin and no connection asks about the history as a whole, and one that names

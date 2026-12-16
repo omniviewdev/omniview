@@ -1,8 +1,9 @@
 package graphquery
 
 import (
-	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -57,42 +58,42 @@ func TestAHandleOpensForTheHolderItWasSealedForAndForNoOther(t *testing.T) {
 	anchor, own := handlesOf(t, w)
 	elsewhere := invocation.ForWindow(nil, "", nil).Principal()
 	grant := invocation.NewGrantHandle("grant-0001", "acme", "a1")
-	ctx := t.Context()
+	ctx, caller := admittedAs(t, w.ui("acme"), OperationNeighbourhood)
 
 	// The next call of the UI of acme in the window is a principal of its own and holds what the last one was given.
-	target, err := w.hub.OpenHandle(ctx, w.ui("acme").Principal(), own)
+	target, err := w.hub.OpenHandle(ctx, caller, own)
 	require.NoError(t, err)
 	assert.Equal(t, w.gadget("gadget-1"), target)
-	target, err = w.hub.OpenHandle(ctx, w.ui("acme").Principal(), anchor)
+	target, err = w.hub.OpenHandle(ctx, caller, anchor)
 	require.NoError(t, err)
-	assert.Equal(t, w.pod("web-0"), target, "the handle of the anchor names it, for the caller it was sealed for, though the caller was told no reference")
+	assert.Equal(t, w.hub.PageAnchor(w.ui("acme").Principal(), w.pod("web-0")), target, "the handle names the page anchor for this holder")
 
-	refused := map[string]invocation.Principal{
-		"the UI of another plugin in the same window": w.ui("zeta").Principal(),
-		"the UI of the same plugin in another window": invocation.ForPluginUI("acme", elsewhere).Principal(),
-		"the backend of the same plugin":              invocation.ForPlugin("acme").Principal(),
-		"the window itself":                           w.page.Principal(),
-		"an agent":                                    invocation.ForAgent("acme").Principal(),
-		"an automation":                               invocation.ForAutomation(grant).Principal(),
-		"the host":                                    invocation.NewScope(invocation.KindHost).Principal(),
-		"a principal that no one issued":              {},
+	refused := map[string]*invocation.Scope{
+		"the UI of another plugin in the same window": w.ui("zeta"),
+		"the UI of the same plugin in another window": invocation.ForPluginUI("acme", elsewhere),
+		"the backend of the same plugin":              invocation.ForPlugin("acme"),
+		"the window itself":                           w.page,
+		"an agent":                                    invocation.ForAgent("acme"),
+		"an automation":                               invocation.ForAutomation(grant),
+		"the host":                                    invocation.NewScope(invocation.KindHost),
 	}
 	var words []string
-	for name, principal := range refused {
+	for name, scope := range refused {
+		otherCtx, principal := admittedAs(t, scope, OperationNeighbourhood)
 		for kind, handle := range map[string]Handle{"the resource of the plugin": own, "the anchor": anchor} {
-			_, err = w.hub.OpenHandle(ctx, principal, handle)
+			_, err = w.hub.OpenHandle(otherCtx, principal, handle)
 			require.Error(t, err, "%s, %s", name, kind)
 			assert.Equal(t, "NOT_FOUND", codeOf(err), "%s, %s", name, kind)
 			words = append(words, err.Error())
 		}
 	}
 	for _, forged := range forgeriesOf(own) {
-		_, err = w.hub.OpenHandle(ctx, w.ui("acme").Principal(), forged)
+		_, err = w.hub.OpenHandle(ctx, caller, forged)
 		require.Error(t, err, "%q", forged)
 		words = append(words, err.Error())
 	}
 	other := newAnchorWorld(t, false)
-	_, err = other.hub.OpenHandle(ctx, w.ui("acme").Principal(), own)
+	_, err = other.hub.OpenHandle(ctx, caller, own)
 	require.Error(t, err, "a handle that another hub sealed")
 	words = append(words, err.Error())
 	for _, said := range words {
@@ -108,6 +109,7 @@ func forgeriesOf(handle Handle) []Handle {
 	forged := []Handle{
 		"", "x", "AAAA", Handle(strings.Repeat("A", len(text))), Handle(strings.Repeat("A", MaxHandleBytes+1)), "////", Handle(text[:len(text)-1]), Handle(text[1:]), Handle(text + "A"),
 		Handle(text + text), Handle(flipped), Handle(strings.ToUpper(text)), Handle(strings.ReplaceAll(text, "-", "+")), Handle(text[len(text)/2:] + text[:len(text)/2]),
+		Handle("\r" + text), Handle(text + "\n"), Handle(text[:4] + "\r\n" + text[4:]), Handle(text[:4] + "\x00" + text[4:]),
 	}
 	// A change that leaves the text as it was is no forgery: a handle that has no "-" is the same with its "-" changed.
 	return slices.DeleteFunc(forged, func(candidate Handle) bool { return candidate == handle })
@@ -135,21 +137,36 @@ func TestTheHandlesOfAWindowThatClosedOpenForNobody(t *testing.T) {
 	require.NoError(t, err)
 	ui := invocation.ForPluginUI("acme", scope.Principal())
 	ctx, principal := admittedAs(t, ui, OperationNeighbourhood)
-	hood, err := w.hub.Neighbourhood(ctx, principal, NeighbourhoodRequest{Target: w.pod("web-0"), Up: 1})
+	hood, err := w.hub.Neighbourhood(ctx, principal, NeighbourhoodRequest{Target: w.hub.PageAnchor(principal, w.pod("web-0")), Up: 1})
 	require.NoError(t, err)
 	require.Len(t, hood.Nodes, 2)
 	own := hood.Nodes[1].Resource.Handle
 
-	_, err = w.hub.OpenHandle(t.Context(), principal, own)
+	_, err = w.hub.OpenHandle(ctx, principal, own)
 	require.NoError(t, err, "the window is open")
 	require.NotNil(t, window.closing)
 	window.closing(nil)
 
-	_, err = w.hub.OpenHandle(t.Context(), principal, own)
+	_, err = w.hub.OpenHandle(ctx, principal, own)
 	require.Error(t, err, "the window has closed, and a handle that was sealed for it opens for nobody")
 	assert.Equal(t, "NOT_FOUND", codeOf(err))
-	_, err = w.hub.OpenHandle(t.Context(), invocation.ForPluginUI("acme", scope.Principal()).Principal(), own)
+	later, next := admittedAs(t, invocation.ForPluginUI("acme", scope.Principal()), OperationNeighbourhood)
+	_, err = w.hub.OpenHandle(later, next, own)
 	require.Error(t, err, "nor does a later call of the plugin's UI in the window that was")
+}
+
+func TestHandlesStopOpeningAsSoonAsTheBrowserLookupChanges(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	var window application.Window = &closingWindow{id: 1}
+	w.page = invocation.ForWindow(func(string) application.Window { return window }, "browser", window)
+	_, own := handlesOf(t, w)
+	ctx, caller := admittedAs(t, w.ui("acme"), OperationNeighbourhood)
+	_, err := w.hub.OpenHandle(ctx, caller, own)
+	require.NoError(t, err)
+	window = &closingWindow{id: 2}
+	require.NoError(t, caller.WindowLifetime().Err(), "the realm has not swept the page yet")
+	_, err = w.hub.OpenHandle(ctx, caller, own)
+	require.EqualError(t, err, notFound().Error())
 }
 
 func TestAHandleDoesNotOpenInACallThatWasAdmittedForAnotherCaller(t *testing.T) {
@@ -161,6 +178,11 @@ func TestAHandleDoesNotOpenInACallThatWasAdmittedForAnotherCaller(t *testing.T) 
 	target, err := w.hub.OpenHandle(ownCtx, caller.Principal(), own)
 	require.NoError(t, err, "in a call that was admitted for the caller")
 	assert.Equal(t, w.gadget("gadget-1"), target)
+
+	_, err = w.hub.OpenHandle(t.Context(), caller.Principal(), own)
+	require.EqualError(t, err, notFound().Error(), "a principal without an admitted call opens nothing")
+	_, err = w.hub.OpenHandle(t.Context(), invocation.Principal{}, own)
+	require.EqualError(t, err, notFound().Error())
 
 	otherCtx, _ := admittedAs(t, w.ui("zeta"), OperationNeighbourhood)
 	_, err = w.hub.OpenHandle(otherCtx, caller.Principal(), own)
@@ -178,27 +200,26 @@ func TestTheHandlesOfAPluginProcessDoNotOutliveItsPrincipal(t *testing.T) {
 	handle := found.Matches[0].Resource.Handle
 	require.NotEmpty(t, handle, "every match of a plugin is told a handle")
 
-	_, err = w.hub.OpenHandle(t.Context(), principal, handle)
+	_, err = w.hub.OpenHandle(ctx, principal, handle)
 	require.NoError(t, err)
-	restarted := invocation.ForPlugin("acme").Principal()
-	_, err = w.hub.OpenHandle(t.Context(), restarted, handle)
+	after, restarted := admittedAs(t, invocation.ForPlugin("acme"), OperationFind)
+	_, err = w.hub.OpenHandle(after, restarted, handle)
 	require.Error(t, err, "the process that starts again is another principal, and holds nothing of the one before it")
 	assert.Equal(t, "NOT_FOUND", codeOf(err))
 }
 
 func TestAResourceThatIsGoneIsNotFoundAsAHandleThatDoesNotOpenIs(t *testing.T) {
 	w := newAnchorWorld(t, false)
-	principal := w.ui("acme").Principal()
+	ctx, principal := admittedAs(t, w.ui("acme"), OperationHistory)
 	bound := handleBinding(principal)
 	gone := w.gadget("gadget-9")
-	handle, err := w.hub.handles.seal(&gone, &bound)
+	handle, err := w.hub.handles.seal(&gone, &bound, false)
 	require.NoError(t, err)
 
-	target, err := w.hub.OpenHandle(t.Context(), principal, handle)
+	target, err := w.hub.OpenHandle(ctx, principal, handle)
 	require.NoError(t, err, "the handle opens: it says what it names, which is read as every target is")
-	ctx, caller := admittedAs(t, w.ui("acme"), OperationHistory)
-	_, readErr := w.hub.History(ctx, caller, HistoryRequest{Target: target})
-	_, openErr := w.hub.OpenHandle(t.Context(), principal, "forged")
+	_, readErr := w.hub.History(ctx, principal, HistoryRequest{Target: target})
+	_, openErr := w.hub.OpenHandle(ctx, principal, "forged")
 
 	require.Error(t, readErr)
 	require.Error(t, openErr)
@@ -211,40 +232,64 @@ func TestTwoHandlesOfOneResourceAreNeverEqualAndHoldNothingInClear(t *testing.T)
 	principal := w.ui("acme").Principal()
 	bound := handleBinding(principal)
 	target := w.gadget("gadget-1")
-	seen := make(map[Handle]struct{})
-	for range 2_000 {
-		handle, err := w.hub.handles.seal(&target, &bound)
+	for i := range 2_000 {
+		handle, err := w.hub.handles.seal(&target, &bound, false)
 		require.NoError(t, err)
-		seen[handle] = struct{}{}
+		raw, err := cursorEncoding.DecodeString(string(handle))
+		require.NoError(t, err)
+		// The entire unencrypted header is the nonce. Check its layout, not substrings of random ciphertext.
+		var nonce [sealedNonceBytes]byte
+		binary.BigEndian.PutUint64(nonce[sealedNonceBytes-8:], uint64(i+1))
+		require.Equal(t, nonce[:], raw[:sealedNonceBytes])
 		opened, ok := w.hub.handles.open(handle, &bound)
 		require.True(t, ok)
 		require.Equal(t, target, opened)
 	}
-	assert.Len(t, seen, 2_000)
+	w.hub.handles.counter.Store(math.MaxUint64 - 1)
+	last, err := w.hub.handles.seal(&target, &bound, false)
+	require.NoError(t, err)
+	require.NotEmpty(t, last)
+	for range 2 {
+		handle, sealErr := w.hub.handles.seal(&target, &bound, false)
+		require.Error(t, sealErr, "the counter must never wrap and reuse a nonce")
+		assert.Empty(t, handle)
+	}
+}
 
-	handle, err := w.hub.handles.seal(&target, &bound)
-	require.NoError(t, err)
-	raw, err := cursorEncoding.DecodeString(string(handle))
-	require.NoError(t, err)
-	for _, plain := range []string{"gadget-1", "gadgets", "acme", "a1", "authority-of-a1", "uid-gadget-1"} {
-		assert.False(t, bytes.Contains(raw, []byte(plain)), "%q is in a handle in clear", plain)
-		assert.NotContains(t, string(handle), plain)
+func TestAnAnchorHandleHidesTheLengthOfEveryPrivateField(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	ctx, principal := admittedAs(t, w.ui("acme"), OperationNeighbourhood)
+	c := &call{hub: w.hub, principal: principal}
+	for _, size := range []int{1, 32, 256, MaxText} {
+		value := strings.Repeat("a", size)
+		root := w.pod(value)
+		root.Route.Connection = value
+		root.Reference.Address.Authority = value
+		root.Reference.Address.Provider = value
+		root.Reference.Address.Scope[0].Value = value
+		root.Reference.Incarnation = &value
+		shown, err := c.shown(Resource{PluginID: root.PluginID, Subject: resourcev2.Subject{Route: root.Route, Reference: root.Reference}})
+		require.NoError(t, err)
+		require.Len(t, shown.Handle, MaxHandleBytes, "the same padded class even across ordinary handle boundaries")
+		actual, err := w.hub.OpenHandle(ctx, principal, shown.Handle)
+		require.NoError(t, err)
+		assert.Equal(t, w.hub.PageAnchor(principal, root), actual)
 	}
 }
 
 func TestAHandleAndACursorAreSealedWithKeysOfTheirOwn(t *testing.T) {
 	w := newAnchorWorld(t, false)
-	principal := w.ui("acme").Principal()
+	ctx, principal := admittedAs(t, w.ui("acme"), OperationNeighbourhood)
 	bound := handleBinding(principal)
 	target := w.gadget("gadget-1")
-	handle, err := w.hub.handles.seal(&target, &bound)
+	handle, err := w.hub.handles.seal(&target, &bound, false)
 	require.NoError(t, err)
 
 	_, openedAsCursor := w.hub.cursors.open(string(handle), &bound)
 	assert.False(t, openedAsCursor, "no handle is a cursor")
 
 	cursor := w.hub.cursors.sealText("a cursor of the seam", &bound)
-	_, err = w.hub.OpenHandle(t.Context(), principal, Handle(cursor))
+	_, err = w.hub.OpenHandle(ctx, principal, Handle(cursor))
 	require.Error(t, err)
 	assert.Equal(t, "NOT_FOUND", codeOf(err), "no cursor is a handle, though the two are bound to the same caller")
 }
@@ -261,7 +306,7 @@ func TestAHandleHoldsAResourceOfTheLargestSizeAndRefusesOneThatIsLarger(t *testi
 	}
 
 	largest := large(512)
-	handle, err := w.hub.handles.seal(&largest, &bound)
+	handle, err := w.hub.handles.seal(&largest, &bound, false)
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(handle), MaxHandleBytes)
 	opened, ok := w.hub.handles.open(handle, &bound)
@@ -269,7 +314,7 @@ func TestAHandleHoldsAResourceOfTheLargestSizeAndRefusesOneThatIsLarger(t *testi
 	assert.Equal(t, largest, opened)
 
 	tooLarge := large(maxHandlePlain)
-	_, err = w.hub.handles.seal(&tooLarge, &bound)
+	_, err = w.hub.handles.seal(&tooLarge, &bound, false)
 	require.Error(t, err)
 	assert.Equal(t, "INTERNAL", codeOf(err))
 }
@@ -313,21 +358,24 @@ func FuzzParseTarget(f *testing.F) {
 func FuzzOpenHandle(f *testing.F) {
 	hub, _ := New(Config{Reader: nil, Policy: access.New(accesstest.NewSources()), Admit: nil, Gate: &scriptedGate{}, Depth: func() int { return 2 }, Report: &recordedFailures{}})
 	window := invocation.ForWindow(nil, "", nil).Principal()
-	principal := invocation.ForPluginUI("acme", window).Principal()
+	ctx, principal := admittedAs(f, invocation.ForPluginUI("acme", window), OperationNeighbourhood)
 	bound := handleBinding(principal)
 	target := Target{PluginID: "acme", Route: resourcev2.AccessRoute{Connection: "a1"}, Reference: &resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: "acme", Authority: "a", Type: "gadgets", Scope: []resourcev2.ScopeEntry{}, ID: "gadget-1"}, Incarnation: nil,
 	}}
-	sealed, err := hub.handles.seal(&target, &bound)
+	sealed, err := hub.handles.seal(&target, &bound, false)
 	require.NoError(f, err)
+	f.Add(string(sealed))
 	for _, seed := range forgeriesOf(sealed) {
 		f.Add(string(seed))
 	}
 	f.Fuzz(func(t *testing.T, text string) {
+		opened, openErr := hub.OpenHandle(ctx, principal, Handle(text))
 		if text == string(sealed) {
+			require.NoError(t, openErr)
+			require.Equal(t, target, opened)
 			return
 		}
-		_, openErr := hub.OpenHandle(t.Context(), principal, Handle(text))
 		require.Error(t, openErr, "no text but a handle the hub sealed opens")
 	})
 }
@@ -345,14 +393,14 @@ func BenchmarkHandles(b *testing.B) {
 		},
 		Incarnation: &incarnation,
 	}}
-	sample, err := hub.handles.seal(&target, &bound)
+	sample, err := hub.handles.seal(&target, &bound, false)
 	require.NoError(b, err)
 
 	b.Run("seal", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ReportMetric(float64(len(sample)), "chars/handle")
 		for range b.N {
-			if _, sealErr := hub.handles.seal(&target, &bound); sealErr != nil {
+			if _, sealErr := hub.handles.seal(&target, &bound, false); sealErr != nil {
 				b.Fatal(sealErr)
 			}
 		}

@@ -27,7 +27,7 @@ import (
 // and every one after it, is listed as [Capped] and read no further. A connection named twice is read twice and counts
 // twice, and what it holds is in the union once.
 //
-// A target that names an object, with its type, in a connection of another plugin than its caller's is the anchor of the call when the caller's kind may name one ([Anchors]) and its window may read the
+// An [AnchorTarget] in a connection of another plugin is the anchor of the call when the caller's kind may name one ([Anchors]) and its window may read the
 // connection: the call reads the connections of its caller's own plugin as it would without it, every one of them when it names no other target, and the anchor besides, which [Reach.Anchor] returns
 // apart from the populations that [Reach.Allow] lists. A call names at most one: a second target that names an object of another plugin's connection is refused as every connection of another plugin is.
 //
@@ -51,6 +51,7 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 		}
 		reach, err = w.reach(ctx, targets)
 	}
+	reach.bound = permit.extent == readsOwnPlugin
 	if err != nil || anchor == nil {
 		return reach, err
 	}
@@ -174,7 +175,7 @@ func (w *walk) reach(ctx context.Context, targets []invocation.Target) (Reach, e
 	if len(targets) == 0 {
 		w.dropSilentHost()
 	}
-	return Reach{allow: w.allow, connections: w.connections, readers: w.readers, retryAt: w.retryAt, anchor: nil}, nil
+	return Reach{allow: w.allow, connections: w.connections, readers: w.readers, retryAt: w.retryAt, anchor: nil, bound: false}, nil
 }
 
 // dropSilentHost leaves the host's own source out of a call that names no target when it reads nothing of it: the call asked for no source by name, so a host that has nothing

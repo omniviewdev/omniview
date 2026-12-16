@@ -1,11 +1,16 @@
 package graphquery
 
 import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"errors"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // The anchor of a read.
@@ -16,10 +21,32 @@ import (
 // the caller could not tell from a link of what it may read. The answer is then the answer of a caller that reads its own connections and that one resource, whether or not the population holds anything
 // else, which is what a test of this package holds it to.
 //
-// What the walk says of its own cuts is held to the same rule. The depth of a walk that has an anchor is what the caller chose and never a bound that cut it, as it is for the changes around a resource, because a
-// resource at the last level that has a link to a resource of the population of the anchor looks, to the history, like one that has a link to a resource the answer lacks. The most nodes the caller asked for
-// is applied here, to the nodes the caller reads, and the history is asked for the most it holds, so that what the rest of the population holds does not take the place of a node that the caller may read. A
-// walk of more than that many nodes, hidden ones included, is still cut by the history and says so.
+// Depth is the caller's choice, not a reported cut. If the history hit an internal cap, the missing resources cannot be recovered by filtering: refuse the whole read.
+// Otherwise walk the visible edges again before ordering the answer or applying the caller's node budget.
+
+type pageProof struct {
+	issuer *handles
+	bound  binding
+}
+
+// PageAnchor marks the resource the host mounted this plugin UI on. Only native host code sets it,
+// from its own page state, never from a request. A caller can return the same resource by handle.
+func (h *Hub) PageAnchor(principal invocation.Principal, target Target) Target {
+	if access.Anchors(principal.Kind()) && target.PluginID != principal.Plugin() && target.Reference != nil {
+		target.page = &pageProof{issuer: h.handles, bound: pageBinding(principal, &target)}
+	}
+	return target
+}
+
+// Bind the full target, including the incarnation and scope, not a mutable reference pointer.
+func pageBinding(principal invocation.Principal, target *Target) binding {
+	f := &fields{sum: sha256.New()}
+	return f.text(principal.Holder(), string(principal.Kind())).target(target).digest()
+}
+
+func (h *Hub) approved(principal invocation.Principal, target *Target) bool {
+	return target.page != nil && target.page.issuer == h.handles && target.page.bound == pageBinding(principal, target)
+}
 
 // anchoring adds the anchor of a read to its options when the read takes one and its caller may name one: the target of the read, which a read that takes an anchor names as the root of what it reads.
 func anchoring(operation string, principal invocation.Principal, target *Target, opts []Option) []Option {
@@ -38,83 +65,134 @@ func (c *call) maxNodesAsked(requested int) int {
 	return requested
 }
 
-// keepVisible drops what the caller may not read from the answer of the history to an anchored neighbourhood: every node outside the populations the caller reads but the root, every node that the walk reached
-// only through one of them, and every edge of a node that is dropped. It then holds the answer to the most nodes the request asked for, and tells that cut as the history would have, and takes away the cause of
-// depth, which is what the caller chose. The nodes of the history come in the order of their distance from the root, so that what is kept of the walk is what it reached first. The coverage does not name
-// the population of the anchor as one that was not observed: that is what the plugin that holds the anchor records of itself, and the connection that holds it is not one the caller was told.
-func (c *call) keepVisible(out *graphhistory.NeighbourhoodResult, maxNodes int) {
-	c.withoutAnchorCoverage(&out.Coverage)
-	reached := c.reachedFromRoot(out)
-	out.Nodes = slices.DeleteFunc(out.Nodes, func(node graphhistory.Node) bool { _, ok := reached[node.Ref]; return !ok })
-	cut := maxNodes > 0 && len(out.Nodes) > maxNodes
-	if cut {
-		out.Nodes = out.Nodes[:maxNodes]
+// walkError refuses an incomplete anchored walk before any of it is mapped. A capped list of
+// unobserved populations can also have displaced visible entries.
+func (c *call) walkError(ctx context.Context, err error, cut graphhistory.Truncation, coverage graphhistory.Coverage) error {
+	if c.anchored != nil && (errors.Is(err, graphhistory.ErrLimit) || coverage.UnobservedTotal > len(coverage.Unobserved) ||
+		(cut.Truncated && len(cut.Causes) == 0) || slices.ContainsFunc(cut.Causes, func(cause graphhistory.Cause) bool { return cause != graphhistory.CauseDepth })) {
+		return resourcev2.NewError("RESOURCE_LIMIT", "The neighbourhood is too large to read from here.")
 	}
-	kept := make(map[graphhistory.Ref]struct{}, len(out.Nodes))
+	return c.words(ctx, err)
+}
+
+// A sweep never changes direction. Keep both distances even after one wins: the other can reach
+// different nodes and edges. On equal distances the downward sweep wins.
+const unreached = MaxNeighbourhoodDepth + 1
+
+type distances struct{ up, down int }
+
+func (d distances) depth() int {
+	if d.up < d.down {
+		return -d.up
+	}
+	return d.down
+}
+
+type visibleWalk map[graphhistory.Ref]distances
+
+// step follows a relationship that reads from a to b. Advance only from the preceding level,
+// so the order of the seam's edges cannot shorten a walk.
+func (walk visibleWalk) step(a, b graphhistory.Ref, level int, request *NeighbourhoodRequest) {
+	from, to := walk[a], walk[b]
+	if level <= request.Down && from.down == level-1 && to.down == unreached {
+		to.down = level
+		walk[b] = to
+	}
+	if level <= request.Up && to.up == level-1 && from.up == unreached {
+		from.up = level
+		walk[a] = from
+	}
+}
+
+func (c *call) visibleDistances(out *graphhistory.NeighbourhoodResult, request *NeighbourhoodRequest) visibleWalk {
+	walk := make(visibleWalk, len(out.Nodes))
 	for i := range out.Nodes {
-		kept[out.Nodes[i].Ref] = struct{}{}
+		ref := out.Nodes[i].Ref
+		if ref == c.anchored.Root {
+			walk[ref] = distances{up: 0, down: 0}
+		} else if c.within(ref) {
+			walk[ref] = distances{up: unreached, down: unreached}
+		}
 	}
 	out.Links = slices.DeleteFunc(out.Links, func(link graphhistory.Link) bool {
-		_, hasHeld := kept[link.Source]
-		_, hasTarget := kept[link.Target]
-		return !hasHeld || !hasTarget
+		_, source := walk[link.Source]
+		_, target := walk[link.Target]
+		return !source || !target
 	})
-	out.Truncation = anchoredTruncation(out.Truncation, cut)
-}
-
-// withoutAnchorCoverage takes the population of the anchor out of the populations that a coverage says were not observed, and what was said of how many.
-func (c *call) withoutAnchorCoverage(coverage *graphhistory.Coverage) {
-	listed := len(coverage.Unobserved)
-	coverage.Unobserved = slices.DeleteFunc(coverage.Unobserved, func(population graphhistory.Population) bool {
-		return slices.Contains(c.anchored.Populations, population)
-	})
-	if removed := listed - len(coverage.Unobserved); removed > 0 {
-		coverage.UnobservedTotal -= removed
-		coverage.Partial = coverage.UnobservedTotal > 0
-	}
-}
-
-// reachedFromRoot is the resources that the walk reaches from the root through links whose two ends the caller reads, the root being one of them: a resource that only a resource the caller may not read
-// links to the root is not reached.
-func (c *call) reachedFromRoot(out *graphhistory.NeighbourhoodResult) map[graphhistory.Ref]struct{} {
-	root := c.anchored.Root
-	visible := func(ref graphhistory.Ref) bool { return ref == root || c.within(ref) }
-	reached := map[graphhistory.Ref]struct{}{root: {}}
-	for changed := true; changed; {
-		changed = false
+	// Depth is at most five; scan the bounded edge set per level rather than building two adjacency lists.
+	for level := 1; level <= max(request.Up, request.Down); level++ {
 		for i := range out.Links {
-			held, target := out.Links[i].Source, out.Links[i].Target
-			_, hasHeld := reached[held]
-			_, hasTarget := reached[target]
-			if hasHeld != hasTarget && visible(held) && visible(target) {
-				reached[held], reached[target], changed = struct{}{}, struct{}{}, true
+			link := &out.Links[i]
+			a, b := edgeEnds(Sense(link.Sense), link.Source, link.Target)
+			walk.step(a, b, level, request)
+			if link.Sense == graphhistory.SenseSymmetric {
+				walk.step(b, a, level, request)
 			}
 		}
 	}
-	return reached
+	return walk
 }
 
-// anchoredTruncation is what an anchored answer says of the bounds that cut it: what the history said, without the depth, and with the cause of nodes when the answer was cut to the most nodes asked for here.
-func anchoredTruncation(truncation graphhistory.Truncation, cut bool) graphhistory.Truncation {
-	causes := make([]graphhistory.Cause, 0, len(truncation.Causes)+1)
-	if cut {
-		causes = append(causes, graphhistory.CauseNodes)
+// keepVisible reconstructs both sweeps before cutting. An edge is in the answer only if a
+// visible sweep reached both ends; a hidden detour can otherwise add an edge between sweeps.
+func (c *call) keepVisible(out *graphhistory.NeighbourhoodResult, request *NeighbourhoodRequest) {
+	walk := c.visibleDistances(out, request)
+	kept := out.Nodes[:0]
+	for i := range out.Nodes {
+		node := &out.Nodes[i]
+		dist, ok := walk[node.Ref]
+		if !ok || dist.depth() == unreached {
+			continue
+		}
+		node.Depth = dist.depth()
+		kept = append(kept, *node)
 	}
-	for _, cause := range truncation.Causes {
-		if cause != graphhistory.CauseDepth && (!cut || cause != graphhistory.CauseNodes) {
-			causes = append(causes, cause)
+	// A relationship can be the sole record of a resource. If only hidden relationships named
+	// an otherwise absent root, they cannot give it a node or a handle.
+	if len(kept) == 1 && kept[0].Unresolved {
+		delete(walk, kept[0].Ref)
+		kept = kept[:0]
+	}
+	slices.SortFunc(kept, func(a, b graphhistory.Node) int {
+		return cmp.Or(cmp.Compare(magnitude(a.Depth), magnitude(b.Depth)), cmp.Compare(b.Depth, a.Depth), compareRefs(a.Ref, b.Ref))
+	})
+	out.Truncation = graphhistory.Cut()
+	if request.MaxNodes > 0 && len(kept) > request.MaxNodes {
+		for i := request.MaxNodes; i < len(kept); i++ {
+			delete(walk, kept[i].Ref)
+		}
+		kept = kept[:request.MaxNodes]
+		out.Truncation = graphhistory.Cut(graphhistory.CauseNodes)
+	}
+	out.Nodes = kept
+	out.Links = slices.DeleteFunc(out.Links, walk.excluded)
+	slices.SortFunc(out.Links, walk.compareLinks)
+	visible := make([]graphhistory.Population, 0, len(kept))
+	for i := range kept {
+		ref := kept[i].Ref
+		if ref != c.anchored.Root {
+			visible = append(visible, graphhistory.Population{Environment: ref.Environment, Type: ref.Type, Scope: ref.Scope})
 		}
 	}
-	return graphhistory.Cut(causes...)
+	c.restrictCoverage(&out.Coverage, visible, request.At)
 }
 
-// withoutDepth is the truncation of an anchored answer without the cause of depth, which is what the caller chose and not a bound that cut it.
-func withoutDepth(truncation Truncation) Truncation {
-	causes := make([]Cause, 0, len(truncation.Causes))
-	for _, cause := range truncation.Causes {
-		if cause != CauseDepth {
-			causes = append(causes, cause)
-		}
+func (walk visibleWalk) excluded(link graphhistory.Link) bool {
+	a, source := walk[link.Source]
+	b, target := walk[link.Target]
+	return !source || !target || (max(a.up, b.up) == unreached && max(a.down, b.down) == unreached)
+}
+
+func magnitude(depth int) int { return max(depth, -depth) }
+
+func compareRefs(a, b graphhistory.Ref) int {
+	return cmp.Or(cmp.Compare(a.Environment, b.Environment), cmp.Compare(a.Type, b.Type), cmp.Compare(a.Scope, b.Scope), cmp.Compare(a.Name, b.Name))
+}
+
+func (walk visibleWalk) compareLinks(a, b graphhistory.Link) int {
+	nearest := func(link *graphhistory.Link) int {
+		return min(magnitude(walk[link.Source].depth()), magnitude(walk[link.Target].depth()))
 	}
-	return Truncation{Truncated: len(causes) > 0, Causes: causes}
+	return cmp.Or(cmp.Compare(nearest(&a), nearest(&b)), compareRefs(a.Source, b.Source), compareRefs(a.Target, b.Target),
+		cmp.Compare(a.Relationship, b.Relationship), cmp.Compare(a.Label, b.Label), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Sense, b.Sense))
 }

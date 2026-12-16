@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -200,7 +201,115 @@ func (w *anchorWorld) gadget(name string) Target {
 
 func (w *anchorWorld) neighbourhood(scope *invocation.Scope, request NeighbourhoodRequest) (Neighbourhood, error) {
 	ctx, principal := admittedAs(w.t, scope, OperationNeighbourhood)
+	if request.Target.PluginID != principal.Plugin() {
+		request.Target = w.hub.PageAnchor(principal, request.Target)
+	}
 	return w.hub.Neighbourhood(ctx, principal, request)
+}
+
+func TestOnlyTheHostPageOrAnOpenedHandleSelectsAnAnchor(t *testing.T) {
+	w := newAnchorWorld(t, true)
+	ctx, principal := admittedAs(t, w.ui("acme"), OperationNeighbourhood)
+	root := w.pod("web-0")
+	foreign := access.AnchorTarget(root.PluginID, root.Route.Connection, root.Reference.Address)
+	for _, opts := range [][]Option{nil, {WithTargets(foreign)}} {
+		_, err := w.hub.Neighbourhood(ctx, principal, NeighbourhoodRequest{Target: root, Up: 1}, opts...)
+		require.Error(t, err)
+		assert.Equal(t, "FORBIDDEN", codeOf(err))
+		_, err = w.hub.Explain(ctx, principal, ExplainRequest{From: root, To: root}, opts...)
+		require.Error(t, err)
+		assert.Equal(t, "FORBIDDEN", codeOf(err))
+	}
+	assert.Zero(t, w.reader.callCount())
+
+	approved := w.hub.PageAnchor(principal, root)
+	_, err := w.hub.Explain(ctx, principal, ExplainRequest{From: approved, To: root})
+	require.Error(t, err, "a plain second endpoint cannot be used to guess the hidden address of the root")
+	assert.Equal(t, "FORBIDDEN", codeOf(err))
+	hood, err := w.hub.Neighbourhood(ctx, principal, NeighbourhoodRequest{Target: approved, Up: 1})
+	require.NoError(t, err)
+	require.Len(t, hood.Nodes, 2)
+	next, caller := admittedAs(t, w.ui("acme"), OperationNeighbourhood)
+	opened, err := w.hub.OpenHandle(next, caller, hood.Nodes[0].Resource.Handle)
+	require.NoError(t, err)
+	again, err := w.hub.Neighbourhood(next, caller, NeighbourhoodRequest{Target: opened, Up: 1})
+	require.NoError(t, err)
+	assert.Equal(t, anchoredNames(hood), anchoredNames(again))
+
+	other, stranger := admittedAs(t, w.ui("zeta"), OperationNeighbourhood)
+	for _, target := range []Target{approved, opened} {
+		_, err = w.hub.Neighbourhood(other, stranger, NeighbourhoodRequest{Target: target})
+		require.Error(t, err, "a page or opened target of another holder")
+		encoded, marshalErr := json.Marshal(target)
+		require.NoError(t, marshalErr)
+		var copied Target
+		require.NoError(t, json.Unmarshal(encoded, &copied))
+		_, err = w.hub.Neighbourhood(ctx, principal, NeighbourhoodRequest{Target: copied})
+		require.Error(t, err, "round-tripping a request cannot grant an anchor")
+		target.Reference.Address.ID = "web-1"
+		target.Reference.Incarnation = nil
+		_, err = w.hub.Neighbourhood(ctx, principal, NeighbourhoodRequest{Target: target}, WithTargets(foreign))
+		require.Error(t, err, "changing the object cannot carry its approval")
+	}
+}
+
+func TestWithTargetsCannotAddAnAnchorToARead(t *testing.T) {
+	w := newAnchorWorld(t, true)
+	ctx, principal := admittedAs(t, w.ui("acme"), OperationNeighbourhood)
+	root := w.pod("web-0")
+	foreign := access.AnchorTarget(root.PluginID, root.Route.Connection, root.Reference.Address)
+	own := w.gadget("gadget-1")
+	hood, err := w.hub.Neighbourhood(ctx, principal, NeighbourhoodRequest{Target: own, Down: 1}, WithTargets(foreign))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"gadget-1"}, anchoredNames(hood))
+	assert.NotContains(t, w.reader.seen(), "web-0")
+	own.Reference = nil
+	c, err := w.hub.open(ctx, OperationFind, principal, own, []Option{WithTargets(foreign)})
+	require.NoError(t, err)
+	_, selected := c.reach.Anchor()
+	assert.False(t, selected)
+	assert.Equal(t, []graphhistory.Population{{Environment: w.env, Type: "gadgets"}}, c.allow())
+
+	reach, err := w.hub.policy.Reach(ctx, principal, []invocation.Target{foreign})
+	require.NoError(t, err)
+	_, selected = reach.Anchor()
+	require.True(t, selected)
+	for _, anchor := range []*Target{nil, new(w.pod("web-1"))} {
+		c.anchor = anchor
+		c.useReach(reach)
+		assert.Nil(t, c.anchored)
+		assert.Equal(t, reach.Allow(), c.allow())
+	}
+}
+
+func TestAnOpenedHandleCannotFollowAReboundConnection(t *testing.T) {
+	for _, change := range []string{"provider", "authority"} {
+		for _, foreign := range []bool{false, true} {
+			w := newAnchorWorld(t, false)
+			root, own := handlesOf(t, w)
+			ctx, principal := admittedAs(t, w.ui("acme"), OperationNeighbourhood)
+			anchor := accesstest.Observing("kubernetes", "k1", w.env, "pods")
+			gadgets := accesstest.Observing("acme", "a1", w.env, "gadgets")
+			handle, connection := own, &gadgets
+			if foreign {
+				handle, connection = root, &anchor
+			}
+			target, err := w.hub.OpenHandle(ctx, principal, handle)
+			require.NoError(t, err)
+			if change == "provider" {
+				connection.Provider = "changed"
+			} else {
+				connection.Observed[0].Authority = "changed"
+			}
+			w.sources.Sources = accesstest.NewSources(anchor, gadgets)
+			before := w.reader.readCount()
+			_, err = w.hub.Neighbourhood(ctx, principal, NeighbourhoodRequest{Target: target, Up: 1})
+			require.EqualError(t, err, notFound().Error(), "%s foreign=%v", change, foreign)
+			_, err = w.hub.Explain(ctx, principal, ExplainRequest{From: target, To: target})
+			require.EqualError(t, err, notFound().Error(), "%s foreign=%v", change, foreign)
+			assert.Equal(t, before, w.reader.readCount())
+		}
+	}
 }
 
 // shape is an answer as a person who compares two worlds reads it: what it says, without the instants and the handles that belong to one answer.
@@ -211,7 +320,7 @@ func shape(t *testing.T, answer any, err error) string {
 	}
 	encoded, marshalErr := json.Marshal(answer)
 	require.NoError(t, marshalErr)
-	return withoutHandles(t, withoutSettled(t, string(encoded)))
+	return withoutSettled(t, string(encoded))
 }
 
 func anchoredNames(hood Neighbourhood) []string {
@@ -252,8 +361,9 @@ func TestAPluginUIReadsTheResourceItsPageIsAboutAndWhatOfItsOwnPluginIsLinkedToI
 
 	encoded, err := json.Marshal(hood)
 	require.NoError(t, err)
+	plain := withoutHandles(t, string(encoded))
 	for _, hidden := range []string{"k1", "web-0", "authority-of-k1", "ENV-SHARED-HANDLE", string(w.env), "uid-web-0"} {
-		assert.NotContains(t, string(encoded), hidden, "what the UI of acme is told of the other plugin's resource holds no part of its address, and no handle of an environment")
+		assert.NotContains(t, plain, hidden, "the public fields hold neither the foreign address nor an environment handle")
 	}
 	assert.Equal(t, []string{"web-0"}, slices.DeleteFunc(w.admissions(), func(name string) bool { return strings.HasPrefix(name, "gadget") }), "the resources the hub admitted are the anchor and the caller's own")
 }
@@ -295,6 +405,134 @@ func TestAnAnchoredReadIsTheSameWhetherOrNotTheRestOfTheAnchorsPopulationHoldsAn
 	for _, hood := range without.reader.hoods {
 		assert.NotContains(t, hood.causes, graphhistory.CauseDepth, "the world without them has nothing beyond the walk")
 	}
+	for _, sense := range []graphhistory.Sense{graphhistory.SenseForward, graphhistory.SenseInverse, graphhistory.SenseSymmetric} {
+		t.Run("hidden shortcut/"+string(sense), func(t *testing.T) { compareAnchorShortcut(t, sense) })
+	}
+}
+
+// The long visible walk is R, g1, g3, g2. A hidden pod H peers with R, and g2 also uses H.
+// H moves g2 ahead of g3 at the seam. Neither its position nor its shorter distance may survive.
+func shortcutWorld(t *testing.T, sense graphhistory.Sense, shortcut bool) *anchorWorld {
+	t.Helper()
+	w := newAnchorWorld(t, shortcut)
+	gadgetRef := func(name string) graphhistory.Ref {
+		return graphhistory.Ref{Environment: w.env, Type: "gadgets", Name: name}
+	}
+	second := []graphhistory.Edge{edgeOf(gadgetRef("gadget-3"), "uses", sense)}
+	if shortcut {
+		second = append(second, edgeOf(podRef(w.env, "web-2"), "uses", sense))
+	}
+	require.NoError(t, w.ref.Update(graphhistory.Population{Environment: w.env, Type: "gadgets"}, []graphhistory.Upsert{
+		upsertOf("", "gadget-1", "2", "uid-gadget-1", edgeOf(podRef(w.env, "web-0"), "uses", sense)),
+		upsertOf("", "gadget-2", "2", "uid-gadget-2", second...),
+		upsertOf("", "gadget-3", "2", "uid-gadget-3", edgeOf(gadgetRef("gadget-1"), "uses", sense)),
+	}, nil))
+	w.ref.Advance(time.Second)
+	return w
+}
+
+func compareAnchorShortcut(t *testing.T, sense graphhistory.Sense) {
+	t.Helper()
+	without, with := shortcutWorld(t, sense, false), shortcutWorld(t, sense, true)
+	for _, request := range []NeighbourhoodRequest{
+		{Up: 2}, {Down: 2}, {Up: 3}, {Down: 3}, {Up: 2, Down: 3}, {Up: 3, Down: 2},
+		{Up: 2, Down: 2, MaxNodes: 3}, {Up: 3, Down: 3, MaxNodes: 3}, {Up: 3, Down: 3},
+	} {
+		request.Target = without.pod("web-0")
+		left, err := without.neighbourhood(without.ui("acme"), request)
+		require.NoError(t, err)
+		request.Target = with.pod("web-0")
+		right, err := with.neighbourhood(with.ui("acme"), request)
+		require.NoError(t, err)
+		assert.Equal(t, shape(t, left, nil), shape(t, right, nil), "up=%d down=%d max=%d", request.Up, request.Down, request.MaxNodes)
+		if request.Up == 3 && request.Down == 3 && request.MaxNodes == 0 {
+			require.Equal(t, []string{"<kubernetes>", "gadget-1", "gadget-3", "gadget-2"}, anchoredNames(right))
+			depth := 3
+			if sense == graphhistory.SenseForward {
+				depth = -3
+			}
+			assert.Equal(t, depth, right.Nodes[3].Depth)
+		}
+		if request.Up == 2 && request.Down == 2 {
+			assert.Equal(t, []string{"<kubernetes>", "gadget-1", "gadget-3"}, anchoredNames(right))
+			assert.False(t, right.Truncation.Truncated)
+			assert.Contains(t, with.reader.hoods[len(with.reader.hoods)-1].names, "gadget-2", "the history took the shortcut")
+		}
+	}
+}
+
+func TestAHiddenEdgeCannotIntroduceAnUnresolvedAnchor(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	missing := w.pod("missing")
+	missing.Reference.Incarnation = nil
+	read := func() Neighbourhood {
+		out, err := w.neighbourhood(w.ui("acme"), NeighbourhoodRequest{Target: missing, Up: 3})
+		require.NoError(t, err)
+		return out
+	}
+	absent := read()
+	require.Empty(t, absent.Nodes)
+	require.NoError(t, w.ref.Update(graphhistory.Population{Environment: w.env, Type: "pods"}, []graphhistory.Upsert{
+		upsertOf(namespaceDefault, "hidden", "1", "uid-hidden", edgeOf(podRef(w.env, "missing"), "uses", graphhistory.SenseForward)),
+	}, nil))
+	assert.Equal(t, shape(t, absent, nil), shape(t, read(), nil))
+	assert.Contains(t, w.reader.seen(), "missing", "the history returned the unresolved anchor because the hidden edge named it")
+	// An edge between two of the caller's resources is not evidence for the root either:
+	// the only way to reach that island is still through the hidden pod.
+	first := graphhistory.Ref{Environment: w.env, Type: "gadgets", Name: "first"}
+	require.NoError(t, w.ref.Update(graphhistory.Population{Environment: w.env, Type: "gadgets"}, []graphhistory.Upsert{
+		upsertOf("", "first", "1", "uid-first", edgeOf(podRef(w.env, "hidden"), "uses", graphhistory.SenseForward)),
+		upsertOf("", "second", "1", "uid-second", edgeOf(first, "uses", graphhistory.SenseForward)),
+	}, nil))
+	assert.Equal(t, shape(t, absent, nil), shape(t, read(), nil))
+	assert.Contains(t, w.reader.seen(), "second")
+}
+
+func TestHiddenNeighboursAtTheHistoryLimitRefuseTheWholeAnchoredWalk(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	pods := make([]graphhistory.Upsert, MaxNeighbourhoodNodes)
+	for i := range pods {
+		name := fmt.Sprintf("hidden-%03d", i)
+		pods[i] = upsertOf(namespaceDefault, name, "1", "uid-"+name, edgeOf(podRef(w.env, "web-0"), "uses", graphhistory.SenseForward))
+	}
+	require.NoError(t, w.ref.Update(graphhistory.Population{Environment: w.env, Type: "pods"}, pods, nil))
+	answer, err := w.neighbourhood(w.ui("acme"), NeighbourhoodRequest{Target: w.pod("web-0"), Up: 1, MaxNodes: 2})
+	require.Error(t, err)
+	assert.Equal(t, "RESOURCE_LIMIT", codeOf(err))
+	assert.Contains(t, err.Error(), "The neighbourhood is too large to read from here.")
+	assert.Empty(t, answer.Nodes)
+	assert.Empty(t, w.admissions())
+}
+
+func TestAnAnchoredReadRefusesEverySeamCapInTheSameWords(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	ctx, caller := admittedAs(t, w.ui("acme"), OperationExplain)
+	root := w.hub.PageAnchor(caller, w.pod("web-0"))
+	for _, cause := range []graphhistory.Cause{graphhistory.CauseNodes, graphhistory.CauseEdges, graphhistory.CauseFanOut, graphhistory.CauseScan} {
+		cut := graphhistory.Cut(graphhistory.CauseDepth, cause)
+		w.hub.reader = &liar{Reader: w.reader,
+			neighbourhood: func(q graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
+				out, err := w.reader.Neighbourhood(ctx, q)
+				out.Truncation = cut
+				return out, err
+			},
+			path: func(q graphhistory.PathQuery) (graphhistory.PathResult, error) {
+				out, err := w.reader.Path(ctx, q)
+				out.Truncation = cut
+				return out, err
+			},
+		}
+		hood, walkErr := w.hub.Neighbourhood(ctx, caller, NeighbourhoodRequest{Target: root, Up: 1})
+		answer, explainErr := w.hub.Explain(ctx, caller, ExplainRequest{From: root, To: w.gadget("gadget-1")})
+		require.Error(t, walkErr)
+		require.Error(t, explainErr)
+		assert.Equal(t, "RESOURCE_LIMIT", codeOf(walkErr))
+		assert.Contains(t, walkErr.Error(), "The neighbourhood is too large to read from here.")
+		assert.Equal(t, walkErr.Error(), explainErr.Error())
+		assert.Empty(t, hood.Nodes)
+		assert.Empty(t, answer.Nodes)
+	}
+	assert.Empty(t, w.admissions())
 }
 
 func TestTheDepthOfAnAnchoredWalkIsWhatTheCallerChoseAndNotABoundThatCutIt(t *testing.T) {
@@ -322,6 +560,19 @@ func TestAnAnchoredNeighbourhoodAsksTheHistoryForTheMostItHoldsAndCutsWhatTheCal
 	require.NoError(t, err)
 	assert.Equal(t, []string{"<kubernetes>"}, anchoredNames(hood))
 	assert.Equal(t, Truncation{Truncated: true, Causes: []Cause{CauseNodes}}, hood.Truncation)
+}
+
+func TestAPluginUICannotWatchEvenItsOwnConnection(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	ctx, caller := admittedAs(t, w.ui("acme"), OperationWatch)
+	for _, target := range []Target{w.gadget("gadget-1"), w.pod("web-0")} {
+		watch, err := w.hub.Watch(ctx, caller, WatchRequest{Changes: &WatchChanges{Root: &WatchRoot{Target: target}}}, DetailFull)
+		require.Error(t, err)
+		assert.Equal(t, "FORBIDDEN", codeOf(err))
+		assert.Contains(t, err.Error(), "A plugin UI cannot watch the graph.")
+		assert.Empty(t, watch.Token)
+	}
+	assert.Zero(t, w.reader.callCount())
 }
 
 func TestEveryReadButTheOnesThatTakeAnAnchorRefusesAResourceOfAnotherPluginsConnection(t *testing.T) {
@@ -402,7 +653,7 @@ func TestAnExplanationTakesTheAnchorAndNoOtherResourceOfItsConnection(t *testing
 		w := newAnchorWorld(t, extras)
 		explain := func(from, to Target, hops int) (Explanation, error) {
 			ctx, p := admittedAs(t, w.ui("acme"), OperationExplain)
-			return w.hub.Explain(ctx, p, ExplainRequest{From: from, To: to, Hops: hops})
+			return w.hub.Explain(ctx, p, ExplainRequest{From: w.hub.PageAnchor(p, from), To: w.hub.PageAnchor(p, to), Hops: hops})
 		}
 
 		explained, err := explain(w.pod("web-0"), w.pod("web-0"), 0)
@@ -410,6 +661,17 @@ func TestAnExplanationTakesTheAnchorAndNoOtherResourceOfItsConnection(t *testing
 		assert.True(t, explained.Related, "the anchor is related to itself")
 		assert.Equal(t, []string{"<kubernetes>"}, anchoredNames(Neighbourhood{Nodes: explained.Nodes}))
 		assert.False(t, explained.Truncation.Truncated, "the depth of an anchored chain is what the caller chose")
+
+		explained, err = explain(w.pod("web-0"), w.gadget("gadget-1"), 1)
+		require.NoError(t, err)
+		assert.True(t, explained.Related)
+		assert.Equal(t, []string{"<kubernetes>", "gadget-1"}, anchoredNames(Neighbourhood{Nodes: explained.Nodes}))
+		require.Len(t, explained.Edges, 1)
+		assert.Equal(t, "uses", explained.Edges[0].Type)
+		explained, err = explain(w.pod("web-0"), w.gadget("gadget-2"), 1)
+		require.NoError(t, err)
+		assert.False(t, explained.Related)
+		assert.Equal(t, ExplainUnrelated, explained.Reason)
 
 		for _, to := range []Target{w.pod("web-1"), w.pod("web-2"), w.pod("nothing")} {
 			_, err = explain(w.pod("web-0"), to, 0)
@@ -420,6 +682,34 @@ func TestAnExplanationTakesTheAnchorAndNoOtherResourceOfItsConnection(t *testing
 		require.Error(t, err)
 		assert.Equal(t, "INVALID_REQUEST", codeOf(err), "a chain from the anchor crosses one relationship, which the shortest chain of the history may not have crossed without a resource the caller may not read")
 	}
+}
+
+func TestExplainChecksBothIncarnationsBeforeGivingOutHandles(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	ctx, caller := admittedAs(t, w.ui("acme"), OperationExplain)
+	for _, staleFrom := range []bool{true, false} {
+		from, to := w.pod("web-0"), w.gadget("gadget-1")
+		old := "previous"
+		if staleFrom {
+			from.Reference.Incarnation = &old
+		} else {
+			to.Reference.Incarnation = &old
+		}
+		answer, err := w.hub.Explain(ctx, caller, ExplainRequest{From: w.hub.PageAnchor(caller, from), To: to})
+		require.EqualError(t, err, notFound().Error())
+		assert.Empty(t, answer.Nodes)
+	}
+	anchor := w.pod("web-0")
+	stale := w.pod("web-0")
+	old := "previous"
+	stale.Reference.Incarnation = &old
+	_, err := w.hub.Explain(ctx, caller, ExplainRequest{From: w.hub.PageAnchor(caller, anchor), To: w.hub.PageAnchor(caller, stale)})
+	require.EqualError(t, err, notFound().Error(), "a path of one node still has two claims")
+	unrelated := w.gadget("gadget-2")
+	unrelated.Reference.Incarnation = &old
+	_, err = w.hub.Explain(ctx, caller, ExplainRequest{From: w.hub.PageAnchor(caller, anchor), To: unrelated})
+	require.EqualError(t, err, notFound().Error(), "even an unsuccessful search must not answer for a replacement")
+	assert.Empty(t, w.admissions(), "the replacement was never mapped")
 }
 
 func TestTheBackendOfAPluginHasNoAnchorAndTheUIOfAPluginThatHasNoConnectionReadsTheAnchorAlone(t *testing.T) {
@@ -472,32 +762,84 @@ func TestAnAnchorThatWasReplacedByAnotherObjectIsNotFoundAsAResourceOfTheCallers
 func TestAnAnchoredAnswerDoesNotNameTheAnchorsPopulationAsOneThatWasNotObserved(t *testing.T) {
 	w := newAnchorWorld(t, false)
 	principal := w.ui("acme").Principal()
-	reach, err := w.hub.policy.Reach(t.Context(), principal, []invocation.Target{invocation.ResourceTarget("kubernetes", "k1", w.pod("web-0").Reference.Address)})
+	reach, err := w.hub.policy.Reach(t.Context(), principal, []invocation.Target{access.AnchorTarget("kubernetes", "k1", w.pod("web-0").Reference.Address)})
 	require.NoError(t, err)
-	c := &call{hub: w.hub, principal: principal}
+	target := w.hub.PageAnchor(principal, w.pod("web-0"))
+	c := &call{hub: w.hub, principal: principal, anchor: &target}
 	c.useReach(reach)
 	require.NotNil(t, c.anchored)
 
 	anchorPopulation := graphhistory.Population{Environment: w.env, Type: "pods", Scope: namespaceDefault}
 	ownPopulation := graphhistory.Population{Environment: w.env, Type: "gadgets", Scope: ""}
+	gadget := graphhistory.Ref{Environment: w.env, Type: "gadgets", Name: "gadget-1"}
 	hood := func(unobserved ...graphhistory.Population) graphhistory.NeighbourhoodResult {
 		return graphhistory.NeighbourhoodResult{
-			Nodes:    []graphhistory.Node{{Ref: c.anchored.Root, State: graphhistory.NodeLive}},
-			Coverage: graphhistory.Coverage{Partial: true, Unobserved: unobserved, UnobservedTotal: len(unobserved)},
+			Nodes: []graphhistory.Node{{Ref: c.anchored.Root, State: graphhistory.NodeLive}, {Ref: gadget, State: graphhistory.NodeLive}},
+			Links: []graphhistory.Link{{Source: gadget, Target: c.anchored.Root, Sense: graphhistory.SenseForward}},
+			Coverage: graphhistory.Coverage{
+				Partial: true, Unobserved: unobserved, UnobservedTotal: len(unobserved), HistoryStart: "999", BeforeHistoryStart: true,
+			},
 		}
 	}
 
 	both := hood(anchorPopulation, ownPopulation)
-	c.keepVisible(&both, 0)
+	c.keepVisible(&both, &NeighbourhoodRequest{Up: 1})
 	assert.Equal(t, []graphhistory.Population{ownPopulation}, both.Coverage.Unobserved, "what the caller's own plugin does not observe is said")
 	assert.Equal(t, 1, both.Coverage.UnobservedTotal)
 	assert.True(t, both.Coverage.Partial)
 
 	only := hood(anchorPopulation)
-	c.keepVisible(&only, 0)
+	c.keepVisible(&only, &NeighbourhoodRequest{Up: 1})
 	assert.Empty(t, only.Coverage.Unobserved, "what the plugin of the anchor does not observe of itself is not said")
 	assert.Zero(t, only.Coverage.UnobservedTotal)
 	assert.False(t, only.Coverage.Partial)
+	assert.False(t, only.Coverage.BeforeHistoryStart)
+	assert.Empty(t, only.Coverage.HistoryStart)
+
+	hiddenPath := hood(anchorPopulation, ownPopulation)
+	hidden := podRef(w.env, "web-2")
+	hiddenPath.Nodes = append(hiddenPath.Nodes, graphhistory.Node{Ref: hidden, State: graphhistory.NodeLive})
+	hiddenPath.Links = []graphhistory.Link{
+		{Source: hidden, Target: c.anchored.Root, Sense: graphhistory.SenseSymmetric},
+		{Source: gadget, Target: hidden, Sense: graphhistory.SenseForward},
+	}
+	c.keepVisible(&hiddenPath, &NeighbourhoodRequest{Up: 2})
+	assert.Empty(t, hiddenPath.Coverage.Unobserved)
+	assert.Zero(t, hiddenPath.Coverage.UnobservedTotal)
+	assert.False(t, hiddenPath.Coverage.Partial)
+	assert.Empty(t, hiddenPath.Coverage.HistoryStart)
+}
+
+func TestExplainCoversOnlyTheVisibleEndOfAnAnchor(t *testing.T) {
+	w := newAnchorWorld(t, true)
+	ctx, caller := admittedAs(t, w.ui("acme"), OperationExplain)
+	root := w.hub.PageAnchor(caller, w.pod("web-0"))
+	missing := []graphhistory.Population{{Environment: w.env, Type: "pods", Scope: namespaceDefault}}
+	w.hub.reader = &liar{Reader: w.reader, path: func(q graphhistory.PathQuery) (graphhistory.PathResult, error) {
+		out, err := w.reader.Path(ctx, q)
+		out.Coverage = graphhistory.Coverage{
+			Partial: true, Unobserved: slices.Clone(missing), UnobservedTotal: len(missing), BeforeHistoryStart: true, HistoryStart: "999",
+		}
+		return out, err
+	}}
+	for _, to := range []Target{root, w.gadget("gadget-1"), w.gadget("gadget-2")} {
+		answer, err := w.hub.Explain(ctx, caller, ExplainRequest{From: root, To: to})
+		require.NoError(t, err)
+		assert.Empty(t, answer.Coverage.Unobserved)
+		assert.Zero(t, answer.Coverage.UnobservedTotal)
+		assert.False(t, answer.Coverage.Partial)
+		assert.False(t, answer.Coverage.BeforeHistoryStart)
+		assert.NotEqual(t, Instant("999"), answer.Coverage.HistoryStart)
+		if !answer.Related {
+			assert.Equal(t, ExplainUnrelated, answer.Reason)
+		}
+	}
+	missing = append(missing, graphhistory.Population{Environment: w.env, Type: "gadgets"})
+	answer, err := w.hub.Explain(ctx, caller, ExplainRequest{From: root, To: w.gadget("gadget-2")})
+	require.NoError(t, err)
+	assert.Equal(t, ExplainNotRecorded, answer.Reason)
+	assert.Equal(t, []Population{{Connection: "a1", Type: "gadgets"}}, answer.Coverage.Unobserved)
+	assert.Equal(t, 1, answer.Coverage.UnobservedTotal)
 }
 
 func TestAnAnchoredReadComputesTheReachBeforeItAsksTheHistory(t *testing.T) {
@@ -536,6 +878,10 @@ func TestAnAnchoredNeighbourhoodIsNeverWalkedLive(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, "UNAVAILABLE", codeOf(err))
 	assert.Equal(t, 0, w.live.asked(), "the live walk reads the whole connection of the resource it starts from, and the caller reads one resource of the connection of an anchor")
+	assert.NotContains(t, err.Error(), "k1")
+	ctx, caller := admittedAs(t, w.ui("acme"), OperationExplain)
+	_, explainErr := w.hub.Explain(ctx, caller, ExplainRequest{From: w.hub.PageAnchor(caller, w.pod("web-0")), To: w.gadget("gadget-1")})
+	require.EqualError(t, explainErr, err.Error())
 
 	_, err = w.neighbourhood(w.ui("acme"), NeighbourhoodRequest{Target: w.gadget("gadget-1"), Up: 1})
 	require.Error(t, err)
@@ -564,8 +910,9 @@ func TestEveryReadOfAPluginAnswersForItsOwnConnectionsWithHandlesAndForAWindowWi
 		}
 		shown, marshalErr := json.Marshal(hood)
 		require.NoError(t, marshalErr)
+		plain := withoutHandles(t, string(shown))
 		for _, hidden := range []string{"ENV-SHARED-HANDLE", string(w.env), "kubernetes", "web-0"} {
-			assert.NotContains(t, string(shown), hidden, name)
+			assert.NotContains(t, plain, hidden, name)
 		}
 	}
 }
