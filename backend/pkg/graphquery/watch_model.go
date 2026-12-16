@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // The model of a watch. A watch is one interest of one principal, and it has two parts: the changes of what the caller may read of some connections, or of the neighbourhood of
@@ -47,11 +48,16 @@ type WatchChanges struct {
 	Root *WatchRoot `json:"root,omitempty"`
 }
 
-// WatchConnection names a connection of a plugin, and may narrow it to some of its resource types. Each type counts as a connection against MaxWatchTargets.
+// WatchConnection names a connection of a plugin, and may narrow it to some of its resource types, and to some of their scopes. Each type counts as a connection against MaxWatchTargets.
 type WatchConnection struct {
 	PluginID   string   `json:"pluginID"`
 	Connection string   `json:"connection"`
 	Types      []string `json:"types"`
+	// Scope narrows what the watch follows of the connection to the populations of the scope, as a read target's scope selects them: a dimension that it leaves out means any value of
+	// it, and a dimension it names with oneOf means those values. It is the scope of the resources a watcher follows, so that a change somewhere else in the connection (another
+	// namespace) is told to it no more than it would be told to a caller that does not read there. A connection that observes a type as a whole, and keys no scope for it, cannot be
+	// narrowed by oneOf: such a watch is refused. An empty scope follows every scope.
+	Scope resourcev2.QueryScope `json:"scope,omitempty"`
 }
 
 // WatchRoot is the neighbourhood of one resource: what the changes of a window around it are, as the typed read of changes says it.
@@ -405,6 +411,9 @@ func (c *WatchChanges) validate() error {
 				return Invalid("A resource type is valid text.")
 			}
 		}
+		if err := validateWatchScope(connection.Scope); err != nil {
+			return err
+		}
 	}
 	if root := c.Root; root != nil {
 		if err := ValidateTarget(root.Target, TargetResource); err != nil {
@@ -459,6 +468,7 @@ func (c *WatchChanges) key(rk reachKey, detail Detail) string {
 		write(connection.PluginID, connection.Connection)
 		count(len(connection.Types))
 		write(connection.Types...)
+		writeWatchScope(write, count, connection.Scope)
 	}
 	if c.Root == nil {
 		count(0)

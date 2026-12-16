@@ -127,6 +127,14 @@ func (d *actionRecordDiagnostic) terminalSpan() trace.Span {
 	return span
 }
 
+type readBindingKey struct{}
+
+// WithReadBinding marks automatic unary runs for debug-level lifecycle logging.
+// The read arm audits the shared upstream, not each run.
+func WithReadBinding(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readBindingKey{}, true)
+}
+
 type actionDiagnosticKey struct{}
 
 type actionDiagnostic struct {
@@ -160,7 +168,11 @@ func (d *actionDiagnostic) record(ctx context.Context, stage, outcome string, er
 	class := telemetryutil.ErrorClass(err)
 	d.span.AddEvent("resource.action."+stage, trace.WithAttributes(attribute.String("outcome", outcome), attribute.String("error_class", class)))
 	if d.host != nil {
-		d.host.Log(ctx, logging.LevelInfo, "resource action lifecycle",
+		level := logging.LevelInfo
+		if ctx.Value(readBindingKey{}) == true {
+			level = logging.LevelDebug
+		}
+		d.host.Log(ctx, level, "resource action lifecycle",
 			logging.String("pluginID", d.target.Provider), logging.String("connectionID", d.target.Connection),
 			logging.String("resourceType", d.target.ResourceType), logging.String("resourceID", d.target.Object),
 			logging.String("action", d.target.Action), logging.String("stage", stage),

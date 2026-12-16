@@ -137,7 +137,15 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     // that this adds, and so is out of a contributor's reach until this file says how a contributor reads it.
     useBinding: <B extends Runtime.Binding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
       ready('useBinding');
-      return fence(runtime.useBinding(binding && { ...binding, plugin: contributor }, projection), 'useBinding') as Runtime.BindingResult<Runtime.BindingData<B>>;
+      const own = binding && { ...binding, plugin: contributor };
+      // Like callAction, an action needs a person's press. Check the copy we pass
+      // on and refuse serialization hooks that could substitute another source.
+      if (own && (own.source === 'read' || (own.source !== undefined && typeof own.source !== 'string') || 'toJSON' in own)) {
+        scope.calls.failed++;
+        throw new Error('Extension views cannot open read actions.');
+      }
+
+      return fence(runtime.useBinding(own, projection), 'useBinding') as Runtime.BindingResult<Runtime.BindingData<B>>;
     },
     // The measurements of the contributor's own resources: the owner a metric hook names is the plugin whose resources are measured.
     useMetricCatalog: options => {

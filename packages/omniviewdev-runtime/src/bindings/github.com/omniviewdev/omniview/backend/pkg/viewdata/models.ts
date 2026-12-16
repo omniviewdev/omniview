@@ -96,6 +96,11 @@ export enum DataOwner {
      * OwnerCatalog is the resource catalog of the host: what each plugin says of the schemas of its types. It answers the bindings of the source schema.
      */
     OwnerCatalog = "catalog",
+
+    /**
+     * OwnerActions is the action hub: it answers a read binding by running a read action.
+     */
+    OwnerActions = "actions",
 };
 
 /**
@@ -644,12 +649,19 @@ export enum Phase {
 };
 
 /**
- * ReadPayload is what the read arm tells a window.
+ * ReadPayload is what the read arm tells a window: the answer of the action's last run that differs from the one before, whole.
  */
 export class ReadPayload {
+    /**
+     * Value is the output of the action, as the tagged resource value that every action output is.
+     */
+    "value": resourcev2$0.Value;
 
     /** Creates a new ReadPayload instance. */
     constructor($$source: Partial<ReadPayload> = {}) {
+        if (!("value" in $$source)) {
+            this["value"] = null;
+        }
 
         Object.assign(this, $$source);
     }

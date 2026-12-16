@@ -143,7 +143,7 @@ func (r *registry) bounded(ctx context.Context) (context.Context, func()) {
 func (r *registry) reachOf(ctx context.Context, work reachWork) (access.Reach, error) {
 	ctx, release := r.bounded(ctx)
 	defer release()
-	reach, err := r.hub.watchReach(ctx, work.principal, work.e.targets, work.e.admission)
+	reach, err := r.hub.watchReach(ctx, work.principal, &work.e.changes, work.e.targets, work.e.admission)
 	if ended := ctx.Err(); ended != nil {
 		return access.Reach{}, ended
 	}
@@ -266,8 +266,8 @@ func (r *registry) computeReaches(work []reachWork) {
 func (r *registry) computeReach(work reachWork) {
 	defer r.workers.Done()
 	reach, err := r.reachOf(r.ctx, work)
-	if errors.Is(err, access.ErrDenied) {
-		// The rules say the caller reads nothing. This is a definitive answer, not a transient failure.
+	if errors.Is(err, access.ErrDenied) || errors.Is(err, graphhistory.ErrInvalid) {
+		// Denied or no longer representable by the connection's scopes: neither is a transient failure.
 		reach, err = access.Reach{}, nil
 	}
 	done := reachDone{e: work.e, generation: work.generation, reach: reach, signature: 0, failed: err != nil}

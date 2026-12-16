@@ -85,6 +85,8 @@ const (
 	OwnerSessions DataOwner = "sessions"
 	// OwnerCatalog is the resource catalog of the host: what each plugin says of the schemas of its types. It answers the bindings of the source schema.
 	OwnerCatalog DataOwner = "catalog"
+	// OwnerActions is the action hub: it answers a read binding by running a read action.
+	OwnerActions DataOwner = "actions"
 )
 
 // DataState is what one binding reports to the reader that holds it. Every arm maps its owner's own words onto it with one table, and each table has a test: a page

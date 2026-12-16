@@ -134,6 +134,8 @@ type Controller interface {
 	// SchemaArm is the arm of the data plane that reads the schemas of the resource catalog: the bindings of the source schema. The service through which a window opens data is composed
 	// over it as well. Native composition only.
 	SchemaArm() *viewdata.SchemaArm
+	// ReadArm is the arm of the data plane that reads read bindings: it runs a read action, and follows what the action follows through the graph hub's watches. Native composition only.
+	ReadArm(*graphquery.Hub) *viewdata.ReadArm
 	// RefreshAfterRuns is the history of action runs that refreshes the sources that read what a run changed, when the run ends (source_run_refresh.go). It is composed with the other
 	// histories of runs by actions.JoinRunHistories. Native composition only.
 	RefreshAfterRuns() actions.RunHistory
@@ -234,6 +236,8 @@ type controller struct {
 	autoConnectAttempts map[string]string
 
 	sources *sourceCoordinator
+	// viewOwners are the arms of the data plane, besides the source sessions, that keep views of their own (view_owner_hooks.go).
+	viewOwners viewOwners
 	// unobserveSources ends the sampling of the source sessions by the metrics, which the service registers when it starts (source_diagnostics.go).
 	unobserveSources func()
 	boundary         *invocation.Boundary

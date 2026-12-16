@@ -367,6 +367,17 @@ func TestSchemaKeyKeepsItsCanonicalDigestRegardlessOfGraphDetail(t *testing.T) {
 	require.Equal(t, fmt.Sprintf("person/%x", sha256.Sum256([]byte(canonical))), trimmed.String())
 }
 
+func TestReadKeyKeepsItsCanonicalDigestRegardlessOfGraphDetail(t *testing.T) {
+	const canonical = `{"action":"acme.x.v1","binding":"omniview.binding/v1","params":{"kind":"string","value":"w"},"plugin":"acme","source":"read","target":{"route":{"connection":"prod"}}}`
+	binding := mustDecode(t, canonical)
+	audience := windowAudience()
+	trimmed := keyOf(t, audience, binding)
+	require.Equal(t, "person/ef91fe415ec4089c4619da00ac0f694404d738c8ea75a7f03f70f9ce741438bc", trimmed.String())
+	full, err := KeyOf(audience, binding, graphquery.DetailFull)
+	require.NoError(t, err)
+	require.Equal(t, trimmed, full)
+}
+
 func TestGraphKeysSeparateRunDetailAndPopulationLinks(t *testing.T) {
 	for _, read := range []string{"changes", "diff", "actionRuns"} {
 		request := `{"runs":true}`

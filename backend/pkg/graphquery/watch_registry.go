@@ -1367,6 +1367,7 @@ func cloneChanges(changes *WatchChanges) WatchChanges {
 	for i := range changes.Connections {
 		clone.Connections[i] = WatchConnection{
 			PluginID: changes.Connections[i].PluginID, Connection: changes.Connections[i].Connection, Types: slices.Clone(changes.Connections[i].Types),
+			Scope: cloneWatchScope(changes.Connections[i].Scope),
 		}
 	}
 	if root := changes.Root; root != nil {

@@ -1,0 +1,491 @@
+package viewdata
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// readUpstream is what the readers of one key share: the action's description, what it follows, the answer of its last run and the state of its runs. It runs under a principal of its own, and
+// its views are the readers'.
+//
+// LOCKS. mu guards everything below it, and the state of the views (readView), which are told what the upstream holds. It is taken after the arm's lock and before nothing: no call of the host,
+// of the delivery or of a follower is made while it is held.
+type readUpstream struct {
+	arm     *ReadArm
+	key     Key
+	plugin  string
+	binding ReadBinding
+	// ctx is the upstream's: it carries the principal that it runs under, and it ends with the upstream.
+	ctx           context.Context
+	cancel        context.CancelFunc
+	openingWindow string
+	auditStart    sync.Once
+
+	mu sync.Mutex
+	// The request's descriptor pointer identifies the pin, including across in-flight runs.
+	request  resourcev2.ActionRequest
+	interval time.Duration
+	// Readers attached before a pin changed must qualify again before the replacement run.
+	recheck []*readView
+	// plan is what the upstream follows, and stops the means to stop each follow. followGen counts the plans that were started, so that a follow of an old plan that tells is let go.
+	plan         followPlan
+	stops        []func()
+	followGen    uint64
+	cancelFollow context.CancelFunc
+	// followIssue explains why the current answer is no longer followed in full.
+	followIssue *StateError
+	views       map[string]*readView
+	closing     bool
+
+	// The answer of the last run that ended with one, as its canonical JSON, and when it ended. failure is the code of the last run's failure, empty when the last run answered.
+	answered   bool
+	value      resourcev2.Value
+	answerJSON []byte
+	version    uint64
+	asOf       time.Time
+	failure    string
+	// state is what the readers are told of the runs now.
+	state DataState
+
+	// running says that a run is in flight, and owed that another is wanted; immediate that the one that is wanted does not wait for the interval (a first run, a refresh), and timer stops the
+	// timer that waits for it, which exists only then. lastStart is when the last run began.
+	running, owed, immediate bool
+	lastStart                time.Time
+	timer                    func() bool
+}
+
+// requestOf is the request that runs the action, pinned to the description that was checked.
+func (u *readUpstream) requestOf() resourcev2.ActionRequest {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.request
+}
+
+// mode says how the upstream reads its source: a run, and the runs that what the action follows asks for, or a run alone.
+func (u *readUpstream) mode() string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.modeLocked()
+}
+
+func (u *readUpstream) modeLocked() string {
+	if u.plan.any() {
+		return modeSnapshotAndUpdates
+	}
+	return modeSnapshot
+}
+
+func (u *readUpstream) audit(started bool) {
+	u.arm.host.AuditRead(u.ctx, ReadAudit{
+		Audience: u.key.Audience(), Window: u.openingWindow, Plugin: u.plugin,
+		Connection: u.binding.Target.Route.Connection, Action: u.binding.Action, Started: started,
+	})
+}
+
+// The opener can retire between registration and begin. Even then the two
+// records belong to the original opener, in order, and only to the winning upstream.
+func (u *readUpstream) auditStarted() {
+	u.auditStart.Do(func() { u.audit(true) })
+}
+
+func followIssue(err error) *StateError {
+	message := "Changes to the resources this action follows are unavailable."
+	if errors.Is(err, graphquery.ErrFollowNotCovered) {
+		message = "Changes to a followed resource type are not being recorded."
+	}
+	return &StateError{Code: "UNAVAILABLE", Message: message}
+}
+
+// begin starts what the upstream follows, and its first run, which does not wait for the interval.
+func (u *readUpstream) begin() {
+	u.auditStarted()
+	u.mu.Lock()
+	u.oweLocked(false)
+	u.recomputeLocked()
+	u.mu.Unlock()
+}
+
+// follow makes the plan what the upstream follows: it lets go of what it followed, and starts the follows of the plan, before any run, so that a change while the run is in flight is a change
+// that owes another. No lock is held while a follow starts or stops, which waits for the call that it makes.
+func (u *readUpstream) follow(pin *sdkaction.Descriptor) bool {
+	u.mu.Lock()
+	if u.closing || u.request.ExpectedDescriptor != pin {
+		u.mu.Unlock()
+		return false
+	}
+	old, plan := u.stops, u.plan
+	u.stops, u.followIssue = nil, nil
+	if u.cancelFollow != nil {
+		u.cancelFollow()
+		u.cancelFollow = nil
+	}
+	ctx := u.ctx
+	if plan.any() {
+		ctx, u.cancelFollow = context.WithCancel(ctx)
+	}
+	u.followGen++
+	generation := u.followGen
+	u.mu.Unlock()
+	for _, stop := range old {
+		stop()
+	}
+	tell := func(err error) { u.followed(generation, err) }
+	var stops []func()
+	var issue *StateError
+	if plan.record != nil {
+		stop, err := u.arm.host.FollowRecord(ctx, *plan.record, tell)
+		if err != nil {
+			issue = followIssue(err)
+		} else {
+			stops = append(stops, stop)
+		}
+	}
+	if plan.types != nil {
+		stop, err := u.arm.host.FollowChanges(ctx, *plan.types, tell)
+		if err != nil {
+			issue = followIssue(err)
+		} else {
+			stops = append(stops, stop)
+		}
+	}
+	u.mu.Lock()
+	if u.closing || generation != u.followGen {
+		u.mu.Unlock()
+		for _, stop := range stops {
+			stop()
+		}
+		return false
+	}
+	u.stops = stops
+	if issue != nil {
+		u.followIssue = issue
+		u.recomputeLocked()
+	}
+	// A repaired follow does not certify the previous answer. Let the next
+	// completed run publish the live state.
+	u.mu.Unlock()
+	return true
+}
+
+// followed is what a follow says: that what it follows changed, which owes a run, or that it ended, which says that nothing keeps the answer current. A follow of a plan that was replaced is
+// let go.
+func (u *readUpstream) followed(generation uint64, err error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.closing || generation != u.followGen {
+		return
+	}
+	if err != nil {
+		u.followIssue = followIssue(err)
+		u.recomputeLocked()
+		return
+	}
+	u.oweLocked(true)
+}
+
+// oweLocked makes a run owed and starts it when it may start. A run that a followed change caused waits for the interval since the last run began; one that a reader asked for, and the
+// first, do not. A run that is owed while one is in flight starts when it ends.
+func (u *readUpstream) oweLocked(followed bool) {
+	u.owed = true
+	u.immediate = u.immediate || !followed
+	u.startLocked()
+}
+
+// startLocked starts the run that is owed, if none is in flight and the interval allows it, and otherwise arms the one timer that waits for it.
+func (u *readUpstream) startLocked() {
+	if u.closing || u.running || !u.owed {
+		return
+	}
+	now := u.arm.now()
+	if !u.immediate && !u.lastStart.IsZero() {
+		if wait := u.interval - now.Sub(u.lastStart); wait > 0 {
+			if u.timer == nil {
+				u.timer = u.arm.after(wait, u.timerDue)
+			}
+			return
+		}
+	}
+	if u.timer != nil {
+		u.timer()
+		u.timer = nil
+	}
+	establish := len(u.recheck) > 0 || u.plan.any() && (u.lastStart.IsZero() || u.immediate && u.followIssue != nil)
+	u.running, u.owed, u.immediate, u.lastStart = true, false, false, now
+	go u.execute(u.request, establish)
+}
+
+// timerDue is the end of the wait that a run that is owed had.
+func (u *readUpstream) timerDue() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.timer = nil
+	u.startLocked()
+}
+
+// A recent run, successful or not, serves a refresh. Repair a broken follow only
+// when the refresh can also obtain an answer under the new watch.
+func (u *readUpstream) refresh() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.closing || u.lastStart.IsZero() || u.arm.now().Sub(u.lastStart) < ReadRefreshInterval {
+		return
+	}
+	u.oweLocked(false)
+}
+
+// execute runs the action once. A plugin that changed its description of the action since it was checked answers RESET_REQUIRED: the action is found and checked again, and run once more on the
+// description that is current, if it is still a finite read that asks nothing.
+func (u *readUpstream) execute(request resourcev2.ActionRequest, establish bool) {
+	value, err := u.run(request, establish)
+	if err != nil && runFailureCode(err) == codeResetRequired && u.ctx.Err() == nil {
+		request, establish, err = u.rediscover(request)
+		if err == nil {
+			value, err = u.run(request, establish)
+		}
+	}
+	u.finish(request.ExpectedDescriptor, value, err)
+}
+
+func (u *readUpstream) run(request resourcev2.ActionRequest, establish bool) (resourcev2.Value, error) {
+	if establish {
+		// A Self baseline may wait for the first synchronized source snapshot.
+		// Never block Open or Refresh on it; a new pin or Close cancels the wait.
+		u.recheckReaders(request.ExpectedDescriptor)
+		if !u.follow(request.ExpectedDescriptor) {
+			return resourcev2.Value{}, context.Canceled
+		}
+	}
+	return u.arm.host.Run(u.ctx, u.plugin, request)
+}
+
+// rediscover permits one retry, but never overwrites a newer pin supplied by a join.
+func (u *readUpstream) rediscover(request resourcev2.ActionRequest) (resourcev2.ActionRequest, bool, error) {
+	desc, err := u.arm.discover(u.ctx, u.binding)
+	if err != nil {
+		return request, false, err
+	}
+	plan, err := u.arm.planFollows(u.ctx, u.binding, desc)
+	if err != nil {
+		return request, false, err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.closing || request.ExpectedDescriptor != u.request.ExpectedDescriptor {
+		return request, false, context.Canceled
+	}
+	if sameDescriptor(*request.ExpectedDescriptor, desc) {
+		return request, false, nil
+	}
+	request.ExpectedDescriptor = &desc
+	u.repinLocked(request, plan)
+	return request, true, nil
+}
+
+// repinLocked invalidates both the answer and the outstanding run. Only readers
+// already attached need rechecking; later joins validate the new pin at Open.
+func (u *readUpstream) repinLocked(request resourcev2.ActionRequest, plan followPlan) {
+	u.request, u.interval, u.plan = request, request.ExpectedDescriptor.MinInterval(), plan
+	u.followGen++
+	if u.cancelFollow != nil {
+		u.cancelFollow()
+		u.cancelFollow = nil
+	}
+	u.clearAnswerLocked()
+	u.failure, u.followIssue = "", nil
+	u.recheck = make([]*readView, 0, len(u.views))
+	for _, v := range u.views {
+		// Retire queued answers now, not after the new run completes. A
+		// previously synced reader needs a fresh boundary even on failure.
+		if v.synced {
+			v.revision++
+			v.wantSync = true
+		}
+		u.recheck = append(u.recheck, v)
+	}
+}
+
+func (u *readUpstream) recheckReaders(pin *sdkaction.Descriptor) {
+	u.mu.Lock()
+	if u.request.ExpectedDescriptor != pin {
+		u.mu.Unlock()
+		return
+	}
+	readers := u.recheck
+	u.recheck = nil
+	u.mu.Unlock()
+	for _, v := range readers {
+		if v.detached.Load() {
+			continue
+		}
+		u.arm.delivery.Cancel(v)
+		request := requestOf(v.binding)
+		request.ExpectedDescriptor = pin
+		ctx, err := u.arm.host.Admit(context.WithoutCancel(v.ctx), readRunOperation, u.plugin, request)
+		if err != nil || u.arm.host.CheckRead(ctx, u.plugin, request) != nil {
+			u.arm.detachForPin(v, detachDenied, pin)
+		}
+	}
+}
+
+func (u *readUpstream) clearAnswerLocked() {
+	var empty resourcev2.Value
+	u.value, u.answerJSON = empty, nil
+	u.answered, u.asOf = false, time.Time{}
+}
+
+// finish never publishes an obsolete run, even when it succeeded after a reader repinned the upstream.
+func (u *readUpstream) finish(pin *sdkaction.Descriptor, value resourcev2.Value, err error) {
+	var encoded []byte
+	if err == nil {
+		if encoded, err = json.Marshal(value); err == nil && len(encoded) > MaxReadAnswerBytes {
+			err = resourcev2.NewError(codeResourceLimit, "The answer of the action is larger than a binding holds.")
+		}
+	}
+	u.admitReaders(pin)
+	u.mu.Lock()
+	u.running = false
+	if u.closing || pin != u.request.ExpectedDescriptor {
+		u.startLocked()
+		u.mu.Unlock()
+		return
+	}
+	if err == nil {
+		if !u.answered || !bytes.Equal(u.answerJSON, encoded) {
+			u.value, u.answerJSON, u.answered = value, encoded, true
+			u.version++
+		}
+		u.failure, u.asOf = "", u.arm.now()
+	} else {
+		u.failure = runFailureCode(err)
+		if u.failure == codeNotFound {
+			u.clearAnswerLocked()
+		}
+	}
+	u.recomputeLocked()
+	u.startLocked()
+	u.mu.Unlock()
+}
+
+// admitReaders retires refused readers before publication. It holds no lock while it asks the host.
+func (u *readUpstream) admitReaders(pin *sdkaction.Descriptor) {
+	type reader struct {
+		owner string
+		ctx   context.Context
+	}
+	u.mu.Lock()
+	if u.closing || pin != u.request.ExpectedDescriptor {
+		u.mu.Unlock()
+		return
+	}
+	var readers []reader
+	seen := make(map[string]struct{}, len(u.views))
+	for _, v := range u.views {
+		if _, done := seen[v.owner]; !done {
+			seen[v.owner] = struct{}{}
+			readers = append(readers, reader{owner: v.owner, ctx: v.ctx})
+		}
+	}
+	request := u.request
+	u.mu.Unlock()
+	for _, r := range readers {
+		u.admitOwner(r.ctx, r.owner, request)
+	}
+}
+
+// A hand-off can be the first refusal, even after the last run. Retire every view of
+// this owner on the upstream, including queued deliveries, before returning to the sink.
+func (u *readUpstream) admitOwner(ctx context.Context, owner string, request resourcev2.ActionRequest) bool {
+	if _, err := u.arm.host.Admit(context.WithoutCancel(ctx), readRunOperation, u.plugin, request); err == nil {
+		return true
+	}
+	u.mu.Lock()
+	var denied []*readView
+	for _, v := range u.views {
+		if v.owner == owner {
+			denied = append(denied, v)
+		}
+	}
+	u.mu.Unlock()
+	for _, v := range denied {
+		u.arm.detach(v, detachDenied)
+	}
+	return false
+}
+
+// AdmitDelivery asks the host again whether the owner may be told what the upstream holds, as it was admitted for the publication: the delivery asks it when an event leaves for the owner's
+// window.
+func (u *readUpstream) AdmitDelivery(owner string) bool {
+	u.mu.Lock()
+	var ctx context.Context
+	for _, v := range u.views {
+		if v.owner == owner {
+			ctx = v.ctx
+			break
+		}
+	}
+	request := u.request
+	u.mu.Unlock()
+	if ctx == nil {
+		return false
+	}
+	return u.admitOwner(ctx, owner, request)
+}
+
+// runStatusLocked is what the runs say of the binding now.
+func (u *readUpstream) runStatusLocked() RunStatus {
+	switch {
+	case u.failure != "":
+		return RunStatus{State: RunFailed, Following: false, Code: u.failure}
+	case u.answered:
+		return RunStatus{State: RunAnswered, Following: u.plan.any() && u.followIssue == nil, Code: ""}
+	}
+	return RunStatus{State: RunLoading, Following: false, Code: ""}
+}
+
+// recomputeLocked maps the runs onto the state that the readers are told, and tells every view's worker that the upstream may hold something its view has not been told: a new answer, or
+// a new state. A view tells nothing that its reader holds already.
+func (u *readUpstream) recomputeLocked() {
+	u.state = StateOfRun(u.key, u.runStatusLocked(), u.asOf)
+	if u.state.Phase == PhaseReady {
+		u.state.Error = u.followIssue
+	}
+	for _, v := range u.views {
+		v.signal()
+	}
+}
+
+// settledLocked says that the upstream holds an answer, or the failure of a run that never gave one, which a view that asks for its snapshot is told.
+func (u *readUpstream) settledLocked() bool { return u.answered || u.failure != "" }
+
+// stop ends the upstream: its runs, its follows and its timer. It is called once, when the last view left, and with no lock held, because stopping a follow waits for its call.
+func (u *readUpstream) stop() {
+	u.auditStarted()
+	defer u.audit(false)
+	u.mu.Lock()
+	stops, timer := u.stops, u.timer
+	u.stops, u.timer = nil, nil
+	u.closing = true
+	u.mu.Unlock()
+	u.cancel()
+	if timer != nil {
+		timer()
+	}
+	for _, stop := range stops {
+		stop()
+	}
+}
+
+// sameDescriptor says that two descriptors are the one the plugin described.
+func sameDescriptor(a, b sdkaction.Descriptor) bool {
+	x, errX := sdkaction.DescriptorDigest(a)
+	y, errY := sdkaction.DescriptorDigest(b)
+	return errX == nil && errY == nil && x == y
+}
