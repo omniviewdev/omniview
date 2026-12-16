@@ -665,6 +665,27 @@ describe('GraphCanvas: activity', () => {
     expect(screenOf(container, 'cfg')).toEqual(before);
   });
 
+  it('keeps a running neighbour mounted through selection and shows a verdict arriving with deselection', () => {
+    const worker: CanvasNode = { ...cfg, activity: 'progress', sublabel: 'Verifying' };
+    const input = { ...props(), nodes: [{ ...app, activity: undefined }, worker] };
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const spinner = arc(container);
+    expect(spinner?.getAttribute('data-ov-spin')).toBe('true');
+    rerender(<GraphCanvas {...input} selectedId="cfg" />);
+    expect(arc(container)).toBe(spinner);
+    expect(screen.getByText('Verifying')).toBeDefined();
+    expect(container.querySelector('g[data-ov-id="e1"]')?.getAttribute('data-ov-selected')).toBe('true');
+
+    const failed: CanvasNode = { ...worker, activity: 'error', sublabel: 'Check failed' };
+    rerender(<GraphCanvas {...input} nodes={[input.nodes[0]!, failed]} />);
+    expect(arc(container)).toBeNull();
+    expect(pulse(container)?.parentElement?.getAttribute('data-ov-id')).toBe('cfg');
+    expect(screen.getByText('Check failed')).toBeDefined();
+    expect(container.querySelector('g[data-ov-id="e1"]')?.hasAttribute('data-ov-selected')).toBe(false);
+    rerender(<GraphCanvas {...input} nodes={[input.nodes[0]!, failed]} selectedId="cfg" />);
+    expect(pulse(container)).not.toBeNull();
+  });
+
   it('turns only the first three live progress indicators in reading order without hiding any work', () => {
     const nodes = Array.from({ length: 6 }, (_, index): CanvasNode => ({
       ...cfg, id: String(index), label: `Task ${String(index)}`, activity: 'progress', state: index === 0 ? 'last-seen' : 'present',
