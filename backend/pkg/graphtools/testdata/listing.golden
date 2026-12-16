@@ -1002,7 +1002,7 @@
     "id": "omniview/graph.find.v1",
     "mcp_name": "omniview_graph_find",
     "label": "Find resources",
-    "description": "Find resources by type, name prefix, exact name, label or key in the connections you name, as recorded at an instant. Name a type, or at least one of labels, a name or a key. Pass the cursor of an answer to read the next page.",
+    "description": "Find resources by type, name prefix, exact name, label or key in the connections you name, as recorded at an instant or live now. The page origin is stored for recorded history or live for current observations on an unrecorded connection. A match can have state live in either case. Specifying at, key or include_removed=true requires history. Name a type, or at least one of labels, a name or a key. Pass the cursor of an answer to read the next page.",
     "params": {
       "type": "object",
       "properties": {

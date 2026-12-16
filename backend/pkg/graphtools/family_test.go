@@ -238,6 +238,62 @@ func TestEachToolAnswersTheFixtureAsPinned(t *testing.T) {
 	}
 }
 
+// A history can return matches without knowing how far back it goes or how far it is complete.
+type unsettledFind struct{ graphquery.Reader }
+
+func (r unsettledFind) Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error) {
+	out, err := r.Reader.Find(ctx, query)
+	out.Settled, out.Coverage.HistoryStart = "", ""
+	return out, err
+}
+
+// Switching recording off lets the same connection answer the same request from its current listing.
+type switchingFinder struct {
+	openGate
+	graphquery.Live
+	recording bool
+	matches   []graphquery.Match
+}
+
+func (s *switchingFinder) Enabled(string, string) bool { return s.recording }
+
+func (s *switchingFinder) Find(context.Context, graphquery.LiveRequest, graphquery.FindRequest) (graphquery.Matches, error) {
+	return graphquery.Matches{Matches: s.matches}, nil
+}
+
+func TestAgentFindDistinguishesRecordedAndLiveMatches(t *testing.T) {
+	pod := resourceArg("pods", "web-0", "").hub()
+	key, err := resourcev2.AddressKey(pod.Reference.Address)
+	require.NoError(t, err)
+	row := graphquery.Resource{PluginID: pod.PluginID, Subject: resourcev2.Subject{Route: pod.Route, Reference: pod.Reference}, AddressKey: key}
+	source := &switchingFinder{recording: true, matches: []graphquery.Match{{Resource: row, State: graphquery.NodeLive}}}
+	relay := &switchable{}
+	relay.allow(access.Key{Plugin: pod.PluginID, Connection: readable})
+	w := newWorldWith(t, false, func(context.Context, string, access.Location) error { return nil }, relay, func(config *graphquery.Config) {
+		config.Reader = unsettledFind{config.Reader}
+		config.Gate, config.Live = source, source
+	})
+
+	args := map[string]any{"connections": connectionsArg(readable), "type": "pods", "name": "web-0"}
+	stored := answer(t, w.call("find", args))
+	require.Equal(t, "stored", stored["origin"])
+	require.NotContains(t, stored, "settled")
+	matches := asList(t, stored["matches"])
+	require.Len(t, matches, 1)
+	require.Equal(t, "live", asObject(t, matches[0])["state"])
+
+	source.recording = false
+	current := answer(t, w.call("find", args))
+	require.Equal(t, "live", current["origin"])
+	require.NotContains(t, current, "settled")
+	require.Equal(t, matches, current["matches"])
+
+	source.matches = nil
+	empty := answer(t, w.call("find", args))
+	require.Equal(t, "live", empty["origin"])
+	require.Empty(t, asList(t, empty["matches"]))
+}
+
 // A connection that the session may not read is refused as one that does not exist, in the same words, before anything is read, whichever end of the call it is.
 func TestAHiddenConnectionIsRefusedAsAnAbsentOne(t *testing.T) {
 	w := newWorld(t, false)

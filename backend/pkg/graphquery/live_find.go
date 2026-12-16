@@ -44,7 +44,7 @@ func (c *call) liveFind(ctx context.Context, query FindRequest, unit graphhistor
 		}
 		page.Next = liveTag + sealed
 	}
-	return Matches{Page: page, Matches: out.Matches, Counts: nil}, nil
+	return Matches{Page: page, Matches: out.Matches, Counts: nil, Live: true}, nil
 }
 
 func (c *call) liveMatch(ctx context.Context, m *Match, query *FindRequest, unit graphhistory.Unit) error {
@@ -116,7 +116,7 @@ func (c *call) liveCountRows(ctx context.Context, rows []CountRow, scope []resou
 	if err != nil {
 		return Matches{}, err
 	}
-	return Matches{Page: page, Matches: []Match{}, Counts: rows}, ctx.Err()
+	return Matches{Page: page, Matches: []Match{}, Counts: rows, Live: true}, ctx.Err()
 }
 
 func validLiveCountRow(row CountRow, cut Truncation) bool {

@@ -543,6 +543,8 @@ type Matches struct {
 	Matches []Match `json:"matches"`
 	// Counts is one row for each connection and type that a find that counts was asked for. It is left out of every other answer.
 	Counts []CountRow `json:"counts,omitempty"`
+	// Live says the hub used the live route for this page rather than history. Neither a match's state nor the absence of a settled instant identifies that route.
+	Live bool `json:"-"`
 }
 
 // ChangesRequest asks what changed in a window: among one resource and its neighbours, when its Target names a resource, and otherwise in the populations that the caller may read of

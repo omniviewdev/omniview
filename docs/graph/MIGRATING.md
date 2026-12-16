@@ -1043,6 +1043,7 @@ The hub answers the facts a caller names, counts what a bound on its nodes would
 
 - **Changed for implementers of `graphquery.Live`.** Implement `Find`, `Linked`, `Path` and `Dependents` alongside `Neighbourhood`. Honour the admission on `LiveRequest` before a member can affect a result or a bound. `LiveRequest` also carries `Attributes`, `Counts` and `CountBy`; return the requested `LiveNeighbourhood.Counts`. Read the current values of the facts that the recording policy allows. Live edges have origin `live` and no recorded interval.
 - **No new request for callers.** Omit `at` to read the current connection. `Find` can read prefixes, names, labels and population counts live. Keep a page cursor opaque and restart the find if recording changes between pages. A request for a past instant, removed resources or a recorded key still needs history.
+- **Agent Find results.** Read `origin` on each `omniview_graph_find` page, even an empty one. `stored` means the matches came from recorded history; `live` means they are current observations of an unrecorded connection. A match can have `state: "live"` in either case. A missing `settled` says nothing about the source.
 
 ## Changes carry runs, and `ActionRuns` reads populations (G4 PR 8)
 

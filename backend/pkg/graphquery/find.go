@@ -228,5 +228,5 @@ func (c *call) matchesOf(ctx context.Context, found []graphhistory.Match, next s
 	if err != nil {
 		return Matches{}, err
 	}
-	return Matches{Page: page, Matches: matches, Counts: nil}, nil
+	return Matches{Page: page, Matches: matches, Counts: nil, Live: false}, nil
 }

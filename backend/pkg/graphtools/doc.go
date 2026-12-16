@@ -1,4 +1,4 @@
-// Package graphtools is the family of host tools through which an agent reads the recorded graph.
+// Package graphtools is the family of host tools through which an agent reads graph history and current observations.
 //
 // Each tool is a host tool of the MCP relay: its id is omniview/graph.<verb>.v1 and its name in MCP is omniview_graph_<verb> (see ident.HostActionID). The family
 // reads through the graph hub, as a window does, and through nothing else: what a session may read is the access policy's to say for each call (the relay's authority
@@ -11,6 +11,9 @@
 // resource has the reference that the resource tools of the relay take, so that an agent passes it straight to a get or an action. Instants are RFC 3339 times, in
 // arguments and in answers. Every string of an answer is redacted ([agentout.Redact]) and defused ([agentout.Plain]). The text that makes a resource known is never
 // altered: a resource whose plugin, connection, type, address or incarnation would be changed by either is left out, since an altered one names another resource.
+//
+// Find names the origin of the whole page: stored for recorded history or live for a current read of an unrecorded connection. A match's state says whether the
+// resource still exists, not where the match came from. Either source can return a live resource without a settled instant.
 //
 // An answer is at most agentout.DefaultResponseBytes, the envelope of its text included. It is cut by whole entries and says what it left out. The text is wrapped
 // in the envelope of [agentout.Quote], since the names in it come from clusters and from people. The structured content is the same JSON, which the relay hands to the

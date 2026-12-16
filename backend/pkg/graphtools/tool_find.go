@@ -12,7 +12,9 @@ func findSpec() spec {
 	return spec{
 		verb:  "find",
 		label: "Find resources",
-		description: "Find resources by type, name prefix, exact name, label or key in the connections you name, as recorded at an instant. " +
+		description: "Find resources by type, name prefix, exact name, label or key in the connections you name, as recorded at an instant or live now. " +
+			"The page origin is stored for recorded history or live for current observations on an unrecorded connection. A match can have state live in either case. " +
+			"Specifying at, key or include_removed=true requires history. " +
 			"Name a type, or at least one of labels, a name or a key. Pass the cursor of an answer to read the next page.",
 		operation: graphquery.OperationFind,
 		params: closed(map[string]sdkaction.SchemaProperty{
@@ -109,7 +111,11 @@ func prepareFind(arguments json.RawMessage) (prepared, error) {
 			if readErr != nil {
 				return nil, readErr
 			}
-			return &findResult{Matches: matchesOf(r.m, out.Matches), Omitted: nil, page: r.m.page(out.Page)}, nil
+			origin := graphquery.OriginStored
+			if out.Live {
+				origin = graphquery.OriginLive
+			}
+			return &findResult{Origin: string(origin), Matches: matchesOf(r.m, out.Matches), Omitted: nil, page: r.m.page(out.Page)}, nil
 		},
 	}, nil
 }
@@ -154,6 +160,7 @@ func matchesOf(m *mapper, found []graphquery.Match) []match {
 
 // findResult is the answer of the tool: a page of resources, in the order of their scopes and names.
 type findResult struct {
+	Origin  string  `json:"origin"`
 	Matches []match `json:"matches"`
 	Omitted omitted `json:"omitted,omitempty"`
 	page

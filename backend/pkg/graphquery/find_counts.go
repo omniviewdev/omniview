@@ -180,7 +180,7 @@ func (h *Hub) findCounts(ctx context.Context, principal invocation.Principal, re
 	if err != nil {
 		return Matches{}, err
 	}
-	return Matches{Page: page, Matches: []Match{}, Counts: c.countRows(types, request.Scope, scope, totals)}, nil
+	return Matches{Page: page, Matches: []Match{}, Counts: c.countRows(types, request.Scope, scope, totals), Live: false}, nil
 }
 
 // The seam counts an overlapping wildcard separately. Its owner receives just the remainder after
