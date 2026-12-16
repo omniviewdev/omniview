@@ -72,6 +72,8 @@ type finiteQueryTarget struct {
 	representation     resourcev2.Representation
 	admission          catalogAdmission
 	catalog            resourcev2.Catalog
+	// rowScope is the scope of the query when the session that it reads holds more than that: only the rows it selects are evaluated.
+	rowScope resourcev2.QueryScope
 }
 
 type finiteQuerySchema struct {
@@ -182,7 +184,7 @@ func (c *controller) executeFiniteQuery(work *finiteQueryWork, pluginID string, 
 	if err != nil {
 		return out, err
 	}
-	sourceRevision, err := c.openFiniteQuerySource(work, &bound, schema.grant)
+	sourceRevision, err := c.openFiniteQuerySource(work, &bound, schema.grant, spec.Delivery.Fresh)
 	if err != nil {
 		return out, err
 	}
@@ -246,7 +248,7 @@ func (c *controller) bindFiniteQueryTarget(work *finiteQueryWork, pluginID strin
 	}
 	return finiteQueryTarget{
 		pluginID: pluginID, targetID: selection.TargetID, read: target, grant: effective,
-		representation: descriptor.Representations[representationIndex], admission: admission, catalog: catalog,
+		representation: descriptor.Representations[representationIndex], admission: admission, catalog: catalog, rowScope: nil,
 	}, nil
 }
 
@@ -299,7 +301,7 @@ func (c *controller) bindFiniteQuerySchema(schema *finiteQuerySchema, bound *fin
 	return nil
 }
 
-func (c *controller) openFiniteQuerySource(work *finiteQueryWork, bound *finiteQueryTarget, schemaGrant invocation.Target) (string, error) {
+func (c *controller) openFiniteQuerySource(work *finiteQueryWork, bound *finiteQueryTarget, schemaGrant invocation.Target, fresh bool) (string, error) {
 	if _, err := c.boundary.Admit(work.ctx, finiteSchemaOperation, schemaGrant); err != nil {
 		return "", err
 	}
@@ -308,7 +310,7 @@ func (c *controller) openFiniteQuerySource(work *finiteQueryWork, bound *finiteQ
 	if err != nil {
 		return "", err
 	}
-	interest, err := c.sources.acquire(ctx, bound.pluginID, bound.read, "none")
+	interest, err := c.sources.acquireCovering(ctx, bound.pluginID, bound.read, fresh)
 	if err != nil {
 		return "", err
 	}
@@ -318,7 +320,11 @@ func (c *controller) openFiniteQuerySource(work *finiteQueryWork, bound *finiteQ
 	}
 	interest.session.mu.Lock()
 	binding, ok := interest.session.ctx.Value(sourceBindingKey{}).(sourceBinding)
+	covered := !scopeSame(interest.session.target.Scope, bound.read.Scope)
 	interest.session.mu.Unlock()
+	if covered {
+		bound.rowScope = bound.read.Scope
+	}
 	if !ok || binding.Representation != bound.representation {
 		return "", errSourceReadResetRequired
 	}
@@ -345,7 +351,7 @@ func (c *controller) finishFiniteQueryRead(work *finiteQueryWork, bound *finiteQ
 			return err
 		}
 	}
-	return c.checkFiniteQueryDelivery(schema.ctx, work.interest, watermark, sourceRevision, schema.target, schema.observation)
+	return c.checkFiniteQueryDelivery(schema.ctx, work.interest, sourceRevision, schema.target, schema.observation)
 }
 
 func (c *controller) refreshFiniteQuerySchema(work *finiteQueryWork, bound *finiteQueryTarget, schema *finiteQuerySchema) error {
@@ -387,7 +393,7 @@ func readFiniteQuerySnapshot(ctx context.Context, interest *sourceInterest, plan
 	for {
 		var watermark sourceReadWatermark
 		err := interest.view(ctx, func(snapshot *sourceReadSnapshot) error {
-			source, mark, snapshotErr := finiteQuerySnapshotSource(snapshot)
+			source, mark, snapshotErr := finiteQuerySnapshotSource(snapshot, target.rowScope != nil)
 			if snapshotErr != nil || mark.epoch == "" {
 				return snapshotErr
 			}
@@ -409,7 +415,7 @@ func readFiniteQuerySnapshot(ctx context.Context, interest *sourceInterest, plan
 	}
 }
 
-func finiteQuerySnapshotSource(snapshot *sourceReadSnapshot) (FiniteQuerySource, sourceReadWatermark, error) {
+func finiteQuerySnapshotSource(snapshot *sourceReadSnapshot, wider bool) (FiniteQuerySource, sourceReadWatermark, error) {
 	var source FiniteQuerySource
 	var watermark sourceReadWatermark
 	if err := snapshot.err(); err != nil {
@@ -420,31 +426,44 @@ func finiteQuerySnapshotSource(snapshot *sourceReadSnapshot) (FiniteQuerySource,
 		return source, watermark, nil
 	}
 	coverage := snapshot.coverage()
-	if snapshot.state != sourceStateFinished || fresh.mode != resourcev2.SourceModeSnapshot || coverage.state != readCoverageComplete || coverage.consistency != resourcev2.ConsistencyPointInTime {
+	if !exactSourceState(snapshot.state, coverage.continuity) || coverage.state != readCoverageComplete || coverage.consistency != resourcev2.ConsistencyPointInTime {
 		if err := snapshot.err(); err != nil {
 			return source, watermark, err
 		}
 		return source, watermark, resourcev2.NewError("UNSUPPORTED", "Exact queries require a complete point-in-time snapshot.")
 	}
-	if snapshot.rows > maxFiniteScanRows {
+	if !wider && snapshot.rows > maxFiniteScanRows {
 		return source, watermark, resourcev2.NewError("RESOURCE_LIMIT", "Query source exceeds the scan row limit.")
 	}
-	if coverage.limitations == nil {
-		coverage.limitations = []string{}
-	}
 	watermark = snapshot.revision()
-	return FiniteQuerySource{
-		Epoch: watermark.epoch, Attempt: coverage.attempt, Revision: strconv.FormatUint(watermark.revision, 10),
-		Coverage: coverage.state, Consistency: coverage.consistency, Continuity: coverage.continuity,
-		Limitations: coverage.limitations, ObservedAt: fresh.observedAt.UTC().Format(time.RFC3339Nano),
-	}, watermark, nil
+	source.Coverage, source.Consistency, source.Continuity = coverage.state, coverage.consistency, coverage.continuity
+	source.Limitations = []string{}
+	// A broader stream's clock and identifiers change for unrelated rows.
+	// Keep its pin internal; each returned row still has its own revision.
+	if !wider {
+		source.Epoch, source.Attempt = watermark.epoch, coverage.attempt
+		source.Revision = strconv.FormatUint(watermark.revision, 10)
+		source.ObservedAt = fresh.observedAt.UTC().Format(time.RFC3339Nano)
+		if coverage.limitations != nil {
+			source.Limitations = coverage.limitations
+		}
+	}
+	return source, watermark, nil
 }
 
 func evaluateFiniteQuery(ctx context.Context, snapshot *sourceReadSnapshot, plan *query.FinitePlan, schema *resourcecatalog.Schema, target *finiteQueryTarget, out *FiniteQueryResult) error {
 	window := plan.NewWindow()
 	policy := resourcecatalog.DefaultPolicy()
 	remaining := maxFiniteScanBytes
+	remainingRows := maxFiniteScanRows
 	if err := snapshot.rangeMembers(ctx, func(member sourceReadMember) error {
+		if target.rowScope != nil && !addressWithinScope(member.member.header.reference.Address, target.rowScope) {
+			return nil
+		}
+		if remainingRows == 0 {
+			return resourcev2.NewError("RESOURCE_LIMIT", "Query source exceeds the scan row limit.")
+		}
+		remainingRows--
 		if member.stale {
 			return resourcev2.NewError("RESET_REQUIRED", "The query snapshot contains stale records.")
 		}
@@ -548,8 +567,9 @@ func finiteDocumentWithinLimits(value resourcev2.Value, depth int, nodes *int) b
 }
 
 // Recheck source and schema together after current catalog and grant admission.
-// No provider or policy callback runs under the publication fence.
-func (c *controller) checkFiniteQueryDelivery(ctx context.Context, interest *sourceInterest, watermark sourceReadWatermark, catalogRevision string, schemaTarget schemaTargetAdmission, schemaObservation string) error {
+// No provider or policy callback runs under the publication fence. The rows were read at one revision, pinned under the session's lock, and a later change of the session does not
+// withdraw them: what is checked is that the session still serves the interest (its read was not ended), has not failed and is still bound as it was when the query began.
+func (c *controller) checkFiniteQueryDelivery(ctx context.Context, interest *sourceInterest, catalogRevision string, schemaTarget schemaTargetAdmission, schemaObservation string) error {
 	s := interest.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -564,8 +584,7 @@ func (c *controller) checkFiniteQueryDelivery(ctx context.Context, interest *sou
 		return sourceReadFailure(s.readFailureCode)
 	}
 	binding, ok := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	if !ok || binding.CatalogRevision != catalogRevision ||
-		(watermark.epoch != "" && (s.status.State != sourceStateFinished || s.readWatermarkLocked() != watermark)) {
+	if !ok || binding.CatalogRevision != catalogRevision {
 		return errSourceReadResetRequired
 	}
 	return c.checkSchemaDeliveryLocked(ctx, s.pluginID, s.pluginGeneration, interest.target.Route, schemaTarget, schemaObservation)

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -84,6 +85,17 @@ type readerSelection struct {
 	pending   *sourceInterest
 }
 
+// An object binding never changes its address on recovery. Its immutable
+// reference grant is required in addition to the collection the stream reads.
+func (s *sourceSession) admitReader(ctx context.Context, operation string, collection invocation.Target) error {
+	boundary := s.coordinator.ctrl.boundary
+	_, err := boundary.Admit(ctx, operation, collection)
+	if err == nil && s.object != nil {
+		_, err = boundary.Admit(ctx, operation, s.object.grant)
+	}
+	return err
+}
+
 // askReaders asks the host about the owners that read the session, each by its own principal, for the operation of opening the source on the target. A frame that gives
 // no rows asks nothing. It holds no lock.
 func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, selection readerSelection) readerTicket {
@@ -92,7 +104,6 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, sel
 	if owners == nil || !rows {
 		return ticket
 	}
-	c := s.coordinator.ctrl
 	at := readTarget(s.pluginID, stamp.target)
 	ask := func(owner string, held sourceOwner) {
 		given := held.views > 0 || held.demands > 0
@@ -103,7 +114,7 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, sel
 		if !given && !observes {
 			return
 		}
-		_, err := c.boundary.Admit(context.WithoutCancel(held.ctx), observedWatchOperation, at)
+		err := s.admitReader(context.WithoutCancel(held.ctx), observedWatchOperation, at)
 		ticket.record(owner, given, observes, err)
 	}
 	if recipient := selection.recipient; recipient != "" {

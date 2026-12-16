@@ -10,9 +10,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// A source session is shared by every owner of one audience: the windows of the person, the callers of one plugin, the calls of one agent session. The key of a
-// session holds the audience of the caller that opened it and never the caller, so that one upstream serves every reader the rules treat alike, and a reader
-// of another audience is never given it.
+// Lists are shared by every owner of one audience: the windows of the person, the callers of one plugin, the calls of one agent session.
+// Object views also key by window, so only that window's own list may feed a detail. A reader of another audience never joins either session.
 //
 // What a session keeps of the callers that read it is kept per owner: its views, its search actor, the owners the derived store routes visuals to. What it keeps of
 // the upstream is kept once. The session runs under a principal of its own, never under a reader's, which a window's close would end with the window.
@@ -128,6 +127,9 @@ func (s *sourceSession) dropOwnerLocked(interest *sourceInterest) {
 		next[interest.owner] = held
 	}
 	s.owners.Store(&next)
+	if interest.holdsView && next[interest.owner].views == 0 && s.object == nil {
+		s.settleTaps(interest.owner)
+	}
 	if visual && held.visualReaders == 0 {
 		s.coordinator.ctrl.visualDemand.readersChanged(s)
 	}

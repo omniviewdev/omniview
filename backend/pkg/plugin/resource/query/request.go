@@ -75,6 +75,7 @@ type Delivery struct {
 	PageSize     uint32  `json:"pageSize"`
 	After        *string `json:"after,omitempty"`
 	AllowPartial *bool   `json:"allowPartial,omitempty"`
+	Fresh        bool    `json:"fresh,omitempty"`
 }
 
 const (

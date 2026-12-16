@@ -90,7 +90,7 @@ func validateRequestShape(raw []byte) error {
 			return err
 		}
 	}
-	if _, err = objectFields(root["delivery"], []string{"mode", "pageSize"}, []string{"after", "allowPartial"}); err != nil {
+	if _, err = objectFields(root["delivery"], []string{"mode", "pageSize"}, []string{"after", "allowPartial", "fresh"}); err != nil {
 		return err
 	}
 	if text, ok := root["text"]; ok {

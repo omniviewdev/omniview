@@ -394,7 +394,7 @@ func TestQueryOnceReusesAdmittedSnapshotAfterUnrelatedCatalogChange(t *testing.T
 	require.EqualValues(t, 3, fixture.pages.Load())
 }
 
-func TestQueryOnceRefusesSnapshotRefreshedDuringDelivery(t *testing.T) {
+func TestQueryOnceDeliversItsPinnedSnapshotWhenTheSessionIsRefreshedDuringDelivery(t *testing.T) {
 	awaitingCommit, commitAllowed := make(chan struct{}), make(chan struct{})
 	committed := false
 	defer func() {
@@ -458,8 +458,9 @@ func TestQueryOnceRefusesSnapshotRefreshedDuringDelivery(t *testing.T) {
 	close(commitAllowed)
 	select {
 	case o := <-completed:
-		require.Equal(t, "RESET_REQUIRED", requireAppError(t, o.err).Code)
-		require.Equal(t, FiniteQueryResult{}, o.result)
+		require.NoError(t, o.err, "the rows were read at one revision, pinned under the session's lock: a refresh after it does not withdraw them")
+		require.Equal(t, resourcev2.Count{Kind: "exact", Value: new("3")}, o.result.Count)
+		require.Equal(t, "a-first", o.result.Rows[0].Reference.Address.ID)
 		select {
 		case refreshErr := <-refreshResult:
 			require.NoError(t, refreshErr)
