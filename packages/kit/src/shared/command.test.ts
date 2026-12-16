@@ -53,13 +53,6 @@ describe('the command stylesheet (Button and IconButton)', () => {
     expect(css).not.toMatch(/:focus\s*\{/);
   });
 
-  it('spins the loader of a busy command, and holds it still under reduced motion', () => {
-    const loader = '.root > svg[data-ov-busy=\'true\']';
-    expect(declarationsOf(css, `:where(:root:not([data-ov-motion='reduced'])) ${loader}`).animation).toBe('spin 1.2s linear infinite');
-    expect(css).toMatch(/@keyframes spin/);
-    expect(declarationsOf(css, `:where(:root:not([data-ov-motion='normal'])) ${loader}`, 'prefers-reduced-motion: reduce').animation).toBe('none');
-  });
-
   it('paints the chevron of a command that opens a menu in the text colour on the filled command and in the disabled icon role on an unavailable one; a neutral command keeps the artwork\'s own chevron role', () => {
     const chevron = '> svg[data-ov-chevron] path[data-ov-stroke=\'chevron\']';
     expect(declarationsOf(css, `.root:where([data-ov-variant='primary']) ${chevron}`).stroke).toBe('var(--_icon)');

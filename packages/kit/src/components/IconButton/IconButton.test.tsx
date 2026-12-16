@@ -104,6 +104,7 @@ describe('IconButton', () => {
       });
       expect(glyph()).toBe('loader');
       expect(button.querySelector('svg')?.getAttribute('data-ov-busy')).toBe('true');
+      expect(button.querySelector('svg')?.getAttribute('data-ov-icon-motion')).toBe('spin');
       expect(button.getAttribute('aria-label')).toBe('Refresh');
       expect(button.children).toHaveLength(1);
     });

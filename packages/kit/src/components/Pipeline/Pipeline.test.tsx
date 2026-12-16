@@ -1,0 +1,120 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import axe from 'axe-core';
+import { describe, expect, it, vi } from 'vitest';
+import { Pipeline, type PipelineStage } from './Pipeline';
+import * as examples from './Pipeline.examples';
+
+const start: PipelineStage = { id: 'start', label: 'Prepare', status: 'Done', role: 'healthy', elapsed: '0:04' };
+const check: PipelineStage = { id: 'check', label: 'Check', status: 'Working', role: 'progress', elapsed: '0:07' };
+const wait: PipelineStage = { id: 'wait', label: 'Review', status: 'Queued', role: 'progress', queued: true };
+const end: PipelineStage = { id: 'end', label: 'Publish', status: 'On hold', role: 'attention' };
+
+const stage = (name: RegExp) => screen.getByRole('button', { name });
+
+describe('Pipeline', () => {
+  it('draws and describes the same fork and join; an explicit source list can omit edges or leave a stage independent', () => {
+    const columns = [
+      [start],
+      [check, wait],
+      [end, { ...check, id: 'copy', label: 'Copy', from: ['wait', 'wait', 'start'] }, { ...wait, id: 'other', label: 'Archive', from: [] }],
+    ];
+    const { container } = render(<Pipeline label="Review stages" columns={columns} onSelect={vi.fn()} />);
+    expect(stage(/^Prepare/).getAttribute('aria-description')).toBeNull();
+    expect(stage(/^Check/).getAttribute('aria-description')).toBe('Depends on: Prepare');
+    expect(stage(/^Review/).getAttribute('aria-description')).toBe('Depends on: Prepare');
+    expect(stage(/^Publish/).getAttribute('aria-description')).toBe('Depends on: Check, Review');
+    expect(stage(/^Copy/).getAttribute('aria-description')).toBe('Depends on: Review');
+    expect(stage(/^Archive/).getAttribute('aria-description')).toBeNull();
+
+    // In a three-stage column the middle stage is at half height. Only the bottom branch feeds it.
+    const connections = container.querySelectorAll('[data-ov-part="connections"]');
+    const endpoints = (index: number) => Array.from(connections.item(index).querySelectorAll('path'), (path) => {
+      const points = path.getAttribute('d')!.match(/[\d.]+/g)!.map(Number);
+      return [points[1], points.at(-1)];
+    });
+    expect(endpoints(0)).toEqual([[50, 25], [50, 75]]);
+    expect(endpoints(1)).toEqual([[25, expect.closeTo(100 / 6)], [75, expect.closeTo(100 / 6)], [75, 50]]);
+  });
+
+  it('keeps every stage reachable and follows connected branches without changing the selection on arrow keys', () => {
+    const onSelect = vi.fn();
+    const columns = [[start], [check, wait], [{ ...end, from: ['wait'] }]];
+    const { rerender } = render(<Pipeline label="Review stages" columns={columns} selectedId="start" onSelect={onSelect} />);
+    const publish = stage(/^Publish/);
+    publish.focus();
+    fireEvent.keyDown(publish, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(stage(/^Review/));
+    fireEvent.keyDown(stage(/^Review/), { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(stage(/^Check/));
+    fireEvent.keyDown(stage(/^Check/), { key: 'ArrowDown' });
+    fireEvent.keyDown(stage(/^Review/), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(publish);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('button').every((button) => button.tabIndex === 0)).toBe(true);
+    fireEvent.click(publish);
+    expect(onSelect.mock.calls).toEqual([['end']]);
+    expect(screen.getByRole('button', { pressed: true })).toBe(stage(/^Prepare Done 0:04$/));
+    rerender(<Pipeline label="Review stages" columns={columns} selectedId="end" onSelect={onSelect} />);
+    expect(screen.getByRole('button', { pressed: true })).toBe(publish);
+    expect(document.activeElement).toBe(publish);
+  });
+
+  it('does not connect across an empty column', () => {
+    const { container } = render(<Pipeline label="Independent stages" columns={[[start], [], [check]]} onSelect={vi.fn()} />);
+    expect(stage(/^Check/).getAttribute('aria-description')).toBeNull();
+    expect(container.querySelector('[data-ov-part="connections"]')).toBeNull();
+  });
+
+  it('spins only work under way, never a clock or a historical stage', () => {
+    const columns = [[start], [check, wait], [end]];
+    const { container, rerender } = render(<Pipeline label="Review stages" columns={columns} onSelect={vi.fn()} />);
+    const moving = () => container.querySelectorAll('[data-ov-icon-motion="spin"]');
+    expect(moving()).toHaveLength(0);
+    expect(stage(/^Check/).querySelector('[data-ov-glyph="loader-circle"]')).not.toBeNull();
+    rerender(<Pipeline label="Review stages" columns={columns} live onSelect={vi.fn()} />);
+    expect(moving()).toHaveLength(1);
+    expect(stage(/^Check/).contains(moving().item(0))).toBe(true);
+    expect(stage(/^Review/).querySelector('[data-ov-glyph="clock"]')).not.toBeNull();
+    rerender(<Pipeline label="Review stages" columns={columns} live={false} onSelect={vi.fn()} />);
+    expect(moving()).toHaveLength(0);
+  });
+
+  it('signals a single live status change once, not a mount, clock tick, selection, bulk update or seek', () => {
+    const onSelect = vi.fn();
+    const view = (first: PipelineStage, second: PipelineStage, selectedId: string, isLive = true) => (
+      <Pipeline label="Checks" columns={[[first], [second]]} selectedId={selectedId} onSelect={onSelect} live={isLive} />
+    );
+    const { container, rerender } = render(view(start, check, 'start'));
+    const signal = () => container.querySelector('[data-ov-part="change"]');
+    expect(signal()).toBeNull();
+    const step = { ...check, status: 'Verifying' };
+    rerender(view(start, step, 'start'));
+    const first = signal();
+    expect(stage(/^Check/).contains(first)).toBe(true);
+    rerender(view(start, { ...step, elapsed: '0:08' }, 'check'));
+    expect(signal()).toBe(first);
+    const done: PipelineStage = { ...step, status: 'Done', role: 'healthy' };
+    rerender(view(start, done, 'check'));
+    expect(signal()).not.toBeNull();
+    expect(signal()).not.toBe(first);
+    rerender(view({ ...start, status: 'Retrying' }, check, 'start'));
+    expect(signal()).toBeNull();
+    rerender(view(start, done, 'check', false));
+    rerender(view(start, check, 'check', false));
+    expect(signal()).toBeNull();
+    rerender(view(start, check, 'check'));
+    expect(signal()).toBeNull();
+  });
+});
+
+for (const [name, Example] of Object.entries(examples)) {
+  it(`offers named stage controls without accessibility violations in ${name}`, async () => {
+    const { container } = render(<Example />);
+    expect(screen.getByRole('group', { name: /\S/ })).toBeTruthy();
+    const choice = screen.getAllByRole('button', { pressed: false }).at(0)!;
+    fireEvent.click(choice);
+    expect(screen.getByRole('button', { pressed: true })).toBe(choice);
+    const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+    expect(result.violations.map((violation) => violation.id)).toEqual([]);
+  });
+}

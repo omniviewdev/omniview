@@ -519,6 +519,90 @@ describe('GraphCanvas: fitting the graph to its box', () => {
   });
 });
 
+describe('GraphCanvas: activity', () => {
+  const app: CanvasNode = { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present', activity: 'progress', live: false, mark: 'changed', hiddenConnections: 3 };
+  const cfg: CanvasNode = { id: 'cfg', kind: 'settings', label: 'settings', step: 1, state: 'present', live: true };
+  const props = () => ({ ...ready(), edges: small().edges, nodes: [app, cfg] });
+  const arc = (root: HTMLElement) => root.querySelector('[data-ov-part="activity-arc"]');
+  const pulse = (root: HTMLElement) => root.querySelector('[data-ov-part="activity-change"]');
+
+  it('distinguishes work from permission to open, retaining the comparison, selection and expansion controls', () => {
+    const input = { ...props(), selectedId: 'app', onActivate: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const working = container.querySelector('g[data-ov-id="app"][data-ov-selected="true"][data-ov-mark="changed"]');
+    expect(working?.querySelector('[data-ov-part="activity-arc"]')?.getAttribute('data-ov-spin')).toBe('true');
+    expect(working?.querySelector('path[data-ov-mark="changed"]')).not.toBeNull();
+    expect(working?.textContent).toContain('+3');
+    expect(container.querySelector('g[data-ov-id="cfg"] [data-ov-part="activity-arc"]')).toBeNull();
+    fireEvent.keyDown(canvasOf(container), { key: 'Enter' });
+    expect(input.onActivate).not.toHaveBeenCalled();
+    fireEvent.keyDown(canvasOf(container), { key: 'Home' });
+    expect(screen.getAllByRole('status')[0]?.textContent).toContain('centre, in progress, changed');
+
+    rerender(<GraphCanvas {...input} view="list" />);
+    expect(screen.getByRole('cell', { name: 'In progress · Changed' }).querySelector('[data-ov-icon-motion="spin"]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open checkout-api' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    expect(input.onActivate).toHaveBeenCalledExactlyOnceWith('cfg');
+  });
+
+  it('emphasises only a new verdict on an existing node, not first paint, selection, or a refreshed layout', () => {
+    const input = props();
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const before = screenOf(container, 'app');
+    expect(pulse(container)).toBeNull();
+    rerender(<GraphCanvas {...input} selectedId="cfg" nodes={[{ ...app }, { ...cfg, activity: 'attention' }]} />);
+    expect(pulse(container)).toBeNull();
+
+    const done: CanvasNode = { ...app, activity: 'healthy', stateLabel: 'Serving traffic' };
+    rerender(<GraphCanvas {...input} selectedId="cfg" nodes={[done, cfg]} />);
+    expect(arc(container)).toBeNull();
+    expect(screenOf(container, 'app')).toEqual(before);
+    expect(container.querySelector('g[data-ov-id="app"] [data-ov-fill="success"]')).not.toBeNull();
+    const emphasis = pulse(container)!;
+    expect(emphasis).not.toBeNull();
+    rerender(<GraphCanvas {...input} nodes={[{ ...done }, cfg]} selectedId="app" />);
+    expect(pulse(container)).toBe(emphasis);
+    // React listens for the prefixed event in DOMs that expose WebkitAnimation but not AnimationEvent.
+    const prefixed = !('AnimationEvent' in window) && 'WebkitAnimation' in document.documentElement.style;
+    fireEvent(emphasis, new Event(prefixed ? 'webkitAnimationEnd' : 'animationend', { bubbles: true }));
+    rerender(<GraphCanvas {...input} nodes={[{ ...done }, cfg]} steps={1} />);
+    expect(pulse(container)).toBeNull();
+    fireEvent.keyDown(canvasOf(container), { key: 'Home' });
+    expect(screen.getAllByRole('status')[0]?.textContent).toContain('centre, serving traffic, changed');
+    rerender(<GraphCanvas {...input} view="list" nodes={[done, cfg]} />);
+    expect(screen.getByRole('cell', { name: 'Serving traffic · Changed' })).toBeDefined();
+  });
+
+  it.each([
+    ['past', 'present'],
+    ['gap', 'present'],
+    ['live', 'last-seen'],
+    ['live', 'removed'],
+  ] as const)('keeps %s / %s still, including when returning to now', (time, state) => {
+    const input = { ...props(), time };
+    const recorded: CanvasNode = { ...app, state, mark: undefined };
+    const { container, rerender } = render(<GraphCanvas {...input} nodes={[recorded]} />);
+    expect(arc(container)?.hasAttribute('data-ov-spin')).toBe(false);
+    if (state === 'last-seen') {
+      expect(container.querySelector('g[data-ov-id="app"] circle[fill^="url("]')).not.toBeNull();
+    }
+
+    rerender(<GraphCanvas {...input} nodes={[{ ...recorded, activity: 'error' }]} />);
+    expect(container.querySelector('g[data-ov-id="app"] [data-ov-fill="error"]')).not.toBeNull();
+    expect(pulse(container)).toBeNull();
+    rerender(<GraphCanvas {...input} nodes={[app]} time="live" />);
+    expect(arc(container)?.hasAttribute('data-ov-spin')).toBe(true);
+    expect(pulse(container)).toBeNull();
+    rerender(<GraphCanvas {...input} nodes={[recorded]} view="list" />);
+    const cell = screen.getByRole('cell', { name: /In progress/ });
+    expect(cell.querySelector('[data-ov-icon-motion="spin"]')).toBeNull();
+    if (state === 'last-seen') {
+      expect(cell.textContent).toContain('Last seen');
+    }
+  });
+});
+
 describe('GraphCanvas: what a fit shows', () => {
   it('holds the label of each ring, which is drawn on its ellipse, so that a label at the edge is not cut', () => {
     const nodes: CanvasNode[] = [

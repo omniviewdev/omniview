@@ -33,6 +33,22 @@ describe('the examples of the graph canvas', () => {
     expect(Object.values(sizes).reduce((sum, size) => sum + size, 0)).toBeLessThan(2500);
   });
 
+  it('Activity keeps the key still and shows the recorded state when looking back after an update', () => {
+    const { container } = render(<examples.Activity />);
+    fireEvent.click(screen.getByRole('button', { name: 'Draw node activity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Key' }));
+    expect(container.querySelector('[data-ov-part="activity-arc"][data-ov-spin]')).not.toBeNull();
+    const key = screen.getByRole('group', { name: 'Key' });
+    expect(key.querySelector('[data-ov-part="activity-arc"]')?.hasAttribute('data-ov-spin')).toBe(false);
+    expect(key.querySelectorAll('[data-ov-part="activity-badge"]')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Finish update' }));
+    expect(screen.getByText('Up to date')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Show snapshot' }));
+    expect(screen.getByText('Updating')).toBeDefined();
+    expect(container.querySelector('[data-ov-part="activity-arc"][data-ov-spin]')).toBeNull();
+    expect(container.querySelector('[data-ov-part="activity-change"]')).toBeNull();
+  });
+
   it('GrowsInPlace adds and removes instances, and the ones that stay do not move', () => {
     const { container } = render(<examples.GrowsInPlace />);
     const places = (): Record<string, string | null> => Object.fromEntries([...container.querySelectorAll('svg g[data-ov-hue]')].map((shape) => [shape.getAttribute('data-ov-id') ?? '', shape.getAttribute('transform')]));

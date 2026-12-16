@@ -174,6 +174,14 @@ describe('PageHeader, the identity line (design 12 PH3, FS1)', () => {
     expect(within(meta).getByText('Running').closest('[data-ov-role]')?.getAttribute('data-ov-role')).toBe('running');
   });
 
+  it('stops the progress glyph when a live page becomes a snapshot', () => {
+    const { container, rerender } = render(header({ state: { role: 'progress', label: 'Copying' } }));
+    const motion = () => container.querySelector('[data-ov-state-chip] svg')?.getAttribute('data-ov-icon-motion');
+    expect(motion()).toBe('spin');
+    rerender(header({ state: { role: 'progress', label: 'Copying', motion: 'still' } }));
+    expect(motion()).toBeNull();
+  });
+
   it('keeps a progress state that waits to start as the clock, not the loader', () => {
     const { container } = render(header({ state: { role: 'progress', label: 'Pending', queued: true } }));
     expect(container.querySelector('[data-ov-glyph="clock"]')).not.toBeNull();

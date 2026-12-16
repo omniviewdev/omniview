@@ -3,6 +3,7 @@ import type { ComponentType } from 'react';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import * as examples from './Icon.examples';
 import { GLYPHS, type IconName } from './glyphs';
 import { Icon, type IconProps } from './Icon';
@@ -10,6 +11,22 @@ import { Icon, type IconProps } from './Icon';
 const names = Object.keys(GLYPHS) as IconName[];
 
 describe('Icon', () => {
+  it('distinguishes a snapshot, ongoing work and a single change without changing the glyph', async () => {
+    const { container, rerender } = render(<Icon name="loader-circle" />);
+    const svg = container.querySelector('svg')!;
+    expect(svg.hasAttribute('data-ov-icon-motion')).toBe(false);
+    const css = await readFile(path.join(import.meta.dirname, 'Icon.module.css'), 'utf8');
+    for (const motion of ['spin', 'pulse'] as const) {
+      rerender(<Icon name="loader-circle" motion={motion} />);
+      expect(svg.getAttribute('data-ov-icon-motion')).toBe(motion);
+      const target = `.root[data-ov-icon-motion='${motion}']`;
+      const animation = declarationsOf(css, `:where(:root:not([data-ov-motion='reduced'])) ${target}`).animation;
+      expect(animation?.includes('infinite')).toBe(motion === 'spin');
+    }
+
+    expect(declarationsOf(css, ':where(:root:not([data-ov-motion=\'normal\'])) .root[data-ov-icon-motion]', 'prefers-reduced-motion: reduce').animation).toBe('none');
+  });
+
   it('is a decorative svg: hidden from assistive technology, no role, no name, no title', () => {
     const { container } = render(<Icon name="refresh" />);
     const svg = container.querySelector('svg');
