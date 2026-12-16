@@ -222,31 +222,38 @@ func (m *mapper) readsScope(scope string) bool {
 	return m.reads(scope)
 }
 
-// resource names a resource as the resource tools do, and says false for one that is not shown: a stub, which has no reference, and a resource whose plugin, connection, type, scope, identifier or
-// incarnation is not one that reads as it is.
-func (m *mapper) resource(r graphquery.Resource) (resource, bool) {
-	var none resource
+// A changed reference would name another resource. Check the complete identity
+// before building an answer or deciding that a follow has something to say.
+func (m *mapper) readable(r graphquery.Resource) bool {
 	if r.Reference == nil || !m.reads(r.PluginID) || !m.reads(r.Route.Connection) {
-		m.withheld = true
-		return none, false
+		return false
 	}
 	a := r.Reference.Address
 	if !m.reads(a.Provider) || !m.reads(a.Authority) || !m.reads(a.Type) || !m.reads(a.ID) {
+		return false
+	}
+	for _, entry := range a.Scope {
+		if !m.reads(entry.Dimension) || !m.reads(entry.Value) {
+			return false
+		}
+	}
+	return r.Reference.Incarnation == nil || m.reads(*r.Reference.Incarnation)
+}
+
+func (m *mapper) resource(r graphquery.Resource) (resource, bool) {
+	if !m.readable(r) {
+		m.withheld = true
+		var none resource
 		return none, false
 	}
+	a := r.Reference.Address
 	scope := make([]scopeEntry, len(a.Scope))
 	for i, entry := range a.Scope {
-		if !m.reads(entry.Dimension) || !m.reads(entry.Value) {
-			return none, false
-		}
 		scope[i] = scopeEntry{Dimension: entry.Dimension, Value: entry.Value}
 	}
 	incarnation := ""
 	if r.Reference.Incarnation != nil {
 		incarnation = *r.Reference.Incarnation
-	}
-	if !m.reads(incarnation) {
-		return none, false
 	}
 	return resource{
 		Plugin: r.PluginID, ConnectionID: r.Route.Connection, Type: a.Type, Name: a.ID,

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostRecord, ViewDataBatch, ViewDataEvent, HostSourceViewRequest } from '../resource/v2/host';
+import type { HostRecord, ViewDataBatch, ViewDataEvent, ViewDataRecord, HostSourceViewRequest } from '../resource/v2/host';
 
 const mocks = vi.hoisted(() => ({
   on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), call: vi.fn(), pull: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
@@ -36,7 +36,7 @@ const event = (generation: string, sequence: string, kind: ViewDataEvent['kind']
 beforeEach(() => {
   vi.clearAllMocks();
   frame = undefined;
-  mocks.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target });
+  mocks.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target, targetId: request.targetId });
   mocks.sync.mockResolvedValue(undefined);
   // What the host answers a pull is `mocks.pull`, which takes the call's arguments: the views asked for and the cursors presented.
   mocks.call.mockImplementation((method: string, ...args: unknown[]) => {
@@ -146,12 +146,84 @@ describe('source views', () => {
     expect(view.getSnapshot().records.size).toBe(0);
     event('one', '2', 'snapshotEnd', { status });
     const published = view.getSnapshot().records.get(selected.key);
-    expect(published).toBe(selected);
+    expect(published?.record).toBe(selected.record);
     expect(published?.record.body).toEqual(selected.record.body);
     expect(published?.record.sourceRevision).toBe('native-optimistic-7');
     expect(Object.keys(published!.record.representation)).toEqual(['id', 'revision']);
     expect(view.getSnapshot().complete).toBe(true);
     view.close();
+  });
+
+  describe('what the records of a view share', () => {
+    const wire = (key: string, extra: Partial<ViewDataRecord> = {}) => ({
+      key, addressKey: `address-${key}`, record: { reference: { address: { provider: 'provider', authority: 'authority', type: 't', scope: [], id: key } } }, ...extra,
+    }) as ViewDataRecord;
+    const openedFor = (connection: string, targetId: string) => ({
+      viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: { ...request.target, route: { connection } }, targetId,
+    });
+
+    it('gives each record the route and the target label of its view, which the host tells once and no record carries', async () => {
+      mocks.open.mockResolvedValueOnce(openedFor('west', 'label-1'));
+      const view = await openSourceView('plugin', request);
+      event('one', '1', 'snapshot', { records: [wire('a')] });
+      event('one', '2', 'snapshotEnd', { status });
+      event('one', '3', 'changes', { upserts: [wire('b')] });
+      const { records } = view.getSnapshot();
+      for (const key of ['a', 'b']) {
+        expect(records.get(key)?.targetId).toBe('label-1');
+        expect(records.get(key)?.route).toEqual({ connection: 'west' });
+      }
+      // One object for the whole view: the route is not copied for each record.
+      expect(records.get('a')?.route).toBe(records.get('b')?.route);
+      view.close();
+    });
+
+    it.each([{ route: { connection: 'east' } }, { targetId: 'label-2' }])('resyncs a conflicting snapshot boundary without relabelling held records: %j', async mismatch => {
+      mocks.open.mockResolvedValueOnce(openedFor('west', 'label-1'));
+      const view = await openSourceView('plugin', request);
+      event('one', '1', 'snapshot', { records: [wire('a')] });
+      event('one', '2', 'snapshotEnd', { status });
+      const held = view.getSnapshot().records.get('a');
+      event('one', '3', 'reset', { reset: { reason: 'resync', message: '' } });
+      event('two', '1', 'snapshot', { records: [wire('a'), wire('b')] });
+      event('two', '2', 'snapshotEnd', { status, route: { connection: 'west' }, targetId: 'label-1', ...mismatch });
+      expect(mocks.sync.mock.calls).toEqual([['view'], ['view']]);
+      expect(held).toMatchObject({ route: { connection: 'west' }, targetId: 'label-1' });
+      expect(view.getSnapshot().records.has('b')).toBe(false);
+      expect(view.getSnapshot().readableGeneration).toBeUndefined();
+      event('three', '1', 'snapshot', { records: [wire('c')] });
+      event('three', '2', 'snapshotEnd', { status, route: { connection: 'west' }, targetId: 'label-1' });
+      expect(view.getSnapshot().readableGeneration).toBe('three');
+      view.close();
+    });
+
+    it('retains acquisition evidence with the resource record a projected action sees', async () => {
+      const view = await openSourceView('plugin', request);
+      const row = wire('a');
+      row.record.coverage = { kind: 'partial', paths: [], reason: 'Source uncertainty.' };
+      event('one', '1', 'snapshot', { records: [{ ...row, projectedFrom: 'unknown' }] });
+      event('one', '2', 'snapshotEnd', { status });
+      expect(view.getSnapshot().records.get('a')?.record.coverage).toEqual({
+        kind: 'partial', paths: [], reason: 'Source uncertainty.', projectedFrom: 'unknown',
+      });
+      event('one', '3', 'changes', { upserts: [{ ...row, projectedFrom: 'complete', record: { ...row.record, coverage: { kind: 'partial', paths: [] } } }] });
+      expect(view.getSnapshot().records.get('a')?.record.coverage).toEqual({ kind: 'partial', paths: [], projectedFrom: 'complete' });
+      view.close();
+    });
+
+    it('hands a page the display name and the facts of a record as the host told them', async () => {
+      const view = await openSourceView('plugin', request);
+      const facts = { tier: 'gold', tags: ['x', 'y'], ready: true };
+      event('one', '1', 'snapshot', { records: [wire('a', { displayName: 'Alpha', facts })] });
+      event('one', '2', 'snapshotEnd', { status });
+      event('one', '3', 'changes', { upserts: [wire('b')] });
+      const { records } = view.getSnapshot();
+      expect(records.get('a')?.displayName).toBe('Alpha');
+      expect(records.get('a')?.facts).toEqual(facts);
+      expect(records.get('b')?.displayName).toBeUndefined();
+      expect(records.get('b')?.facts).toBeUndefined();
+      view.close();
+    });
   });
 
   it('hands each record\'s visuals to the window\'s store before the view tells its readers, and only when they changed', async () => {
@@ -394,16 +466,16 @@ describe('source views', () => {
   });
 
   describe('record identity', () => {
-    // The record's content is its target id; `record` above carries a key only.
-    const versioned = (key: string, version: number) => ({ key, targetId: `version-${version}` }) as HostRecord;
-    const versionOf = (value: HostRecord | undefined) => value?.targetId;
+    // The record's content is its address key; `record` above carries a key only. The route and the target label of a record are its view's.
+    const versioned = (key: string, version: number) => ({ key, addressKey: `version-${version}` }) as HostRecord;
+    const versionOf = (value: HostRecord | undefined) => value?.addressKey;
 
     it('keeps every unchanged record and never modifies a map a reader holds', async () => {
       const view = await openSourceView('plugin', request);
-      const [a, b, c] = [versioned('a', 1), versioned('b', 1), versioned('c', 1)];
-      event('one', '1', 'snapshot', { records: [a, b, c] });
+      event('one', '1', 'snapshot', { records: [versioned('a', 1), versioned('b', 1), versioned('c', 1)] });
       event('one', '2', 'snapshotEnd', { status });
       const first = view.getSnapshot();
+      const a = first.records.get('a'), c = first.records.get('c');
       // A delete in the middle must not disturb the records that follow it.
       event('one', '3', 'changes', { removes: [{ key: 'b', addressKey: 'b' }] });
       const second = view.getSnapshot();
@@ -452,9 +524,9 @@ describe('source views', () => {
 
     it('keeps the objects of records a new generation repeats unchanged, by key rather than by position', async () => {
       const view = await openSourceView('plugin', request);
-      const [a, b, c] = [versioned('a', 1), versioned('b', 1), versioned('c', 1)];
-      event('one', '1', 'snapshot', { records: [a, b, c] });
+      event('one', '1', 'snapshot', { records: [versioned('a', 1), versioned('b', 1), versioned('c', 1)] });
       event('one', '2', 'snapshotEnd', { status });
+      const [a, b, c] = view.getSnapshot().records.values();
       event('one', '3', 'reset', { reset: { reason: 'resync', message: 'resync' } });
       event('two', '1', 'snapshot', { records: [versioned('c', 1), versioned('a', 1), versioned('b', 2)] });
       event('two', '2', 'snapshotEnd', { status });

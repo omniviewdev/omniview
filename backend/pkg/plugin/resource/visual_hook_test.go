@@ -105,8 +105,8 @@ func upsert(observation resourcev2.SourceObservation) resourcev2.SourceFrame {
 	return resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &observation}}}}
 }
 
-func recordsByID(records []viewdata.HostRecord) map[string]viewdata.HostRecord {
-	out := make(map[string]viewdata.HostRecord, len(records))
+func recordsByID(records []viewdata.ViewRecord) map[string]viewdata.ViewRecord {
+	out := make(map[string]viewdata.ViewRecord, len(records))
 	for _, record := range records {
 		out[record.Record.Reference.Address.ID] = record
 	}

@@ -66,6 +66,29 @@ describe('action availability evidence', () => {
     })).toBe(failure);
   });
 
+  it('uses delivered projection fields, but never treats a cut field as absent', () => {
+    const body = { kind: 'map', value: { status: { kind: 'map', value: {
+      phase: { kind: 'string', value: 'Running' }, stopped: { kind: 'null' },
+    } } } } as const;
+    const projected = { ...target, record: { ...record, body, coverage: { kind: 'partial', paths: [], projectedFrom: 'complete' } } };
+    const running: ActionCondition = { field: ['status', 'phase'], op: 'equals', value: { kind: 'string', value: 'Running' } };
+    expect(actionDisabledReason(availability(running, { field: ['status', 'stopped'], op: 'absent' }), projected)).toBeUndefined();
+    expect(actionDisabledReason(availability({ ...running, op: 'notEquals' }), projected)).toBe(failure);
+    expect(actionDisabledReason(availability(running, { field: ['status', 'missing'], op: 'absent' }), projected)).toMatch(/unavailable/i);
+  });
+
+  it('does not mistake incomplete acquisition for a reader-only cut, even with the field present', () => {
+    const condition: ActionCondition = { field: ['score'], op: 'present' };
+    const body = { score: { kind: 'int64', value: '3' } } as const;
+    for (const projectedFrom of ['unknown', 'partial']) {
+      expect(reason(condition, body, { kind: 'partial', paths: [], projectedFrom })).toMatch(/unavailable/i);
+    }
+
+    expect(reason(condition, body, { kind: 'partial', paths: ['/score'], projectedFrom: 'partial' })).toMatch(/unavailable/i);
+    expect(reason(condition, body, { kind: 'partial', paths: ['/other'], projectedFrom: 'partial' })).toBeUndefined();
+    expect(reason(condition, body, { kind: 'partial', paths: [], reason: 'Reader projection.' })).toMatch(/unavailable/i);
+  });
+
   it('requires every condition, and a known failed condition suffices when another is unavailable', () => {
     const rule = availability({ field: ['unknown'], op: 'absent' }, { field: ['state'], op: 'present' });
     const partial = { kind: 'partial', paths: ['/unknown'], reason: 'Partial.' };

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -38,7 +39,7 @@ func (f *nativeFamily) Name() string            { return "Omniview" }
 func (f *nativeFamily) Subscribe(func()) func() { return func() {} }
 func (f *nativeFamily) Tools() []actions.MCPHostTool {
 	return []actions.MCPHostTool{{
-		NativeOperation: "graphquery.Neighbourhood",
+		NativeOperations: []string{"graphquery.Neighbourhood", "graphquery.Watch"},
 		Descriptor: sdkaction.Descriptor{
 			ID: nativeReadID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
 			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{
@@ -83,6 +84,8 @@ func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *
 	}
 	require.Equal(t, "admitted", ask("graphquery.Neighbourhood", "kubernetes", "staging"))
 	require.Equal(t, "refused", ask("graphquery.Neighbourhood", "kubernetes", "prod"), "a connection the settings block")
+	require.Equal(t, "admitted", ask("graphquery.Watch", "kubernetes", "staging"), "a tool may declare more than one operation")
+	require.Equal(t, "refused", ask("graphquery.Watch", "kubernetes", "prod"), "and each is held to the connection settings")
 	require.Equal(t, "refused", ask("graphquery.Find", "kubernetes", "staging"), "an operation the family did not declare")
 	require.Equal(t, "refused", ask("graphquery.Neighbourhood", "", "staging"), "a connection of no plugin")
 
@@ -155,6 +158,36 @@ func TestGraphFindCannotAdmitActionRuns(t *testing.T) {
 		return
 	}
 	t.Fatal("no graph find tool")
+}
+
+// A tool that declares two operations, as the changes tool does for its window and its follow, is certified for a whole population in each of them, and in none that it did not declare.
+func TestGraphPopulationIsCertifiedForEachOperationAToolDeclares(t *testing.T) {
+	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
+	catalog, _ := hostCatalog([]HostTools{family})
+	a, _ := reachFixture(t)
+	a.UpdateCatalog(catalog)
+	session := openSession(t, a)
+	for _, tool := range catalog {
+		if tool.MCPName != "omniview_graph_changes" {
+			continue
+		}
+		ctx, err := a.Bind(session.ctx, tool, "", nil)
+		require.NoError(t, err)
+		require.NoError(t, a.Dispatch(ctx, func(ctx context.Context) error {
+			boundary := invocation.NewBoundary(a)
+			population := invocation.Target{Provider: "kubernetes", Connection: "staging", ResourceType: "pods"}
+			for _, operation := range []string{graphquery.OperationChanges, graphquery.OperationWatch} {
+				admitted, admitErr := boundary.Admit(ctx, operation, population)
+				require.NoError(t, admitErr, operation)
+				require.True(t, boundary.CoversGraphPopulation(admitted, operation, population), operation)
+			}
+			_, admitErr := boundary.Admit(ctx, graphquery.OperationFind, population)
+			require.Error(t, admitErr, "an operation that the tool did not declare")
+			return nil
+		}))
+		return
+	}
+	t.Fatal("no graph changes tool")
 }
 
 // idleReads is a pool of the graph services that runs what it is given and holds nothing.

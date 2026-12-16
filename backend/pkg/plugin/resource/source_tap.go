@@ -30,31 +30,6 @@ import (
 // sourceTapItems is how many changes a tap holds for its reader. A reader that falls further behind loses the tap, and its session resets.
 const sourceTapItems = 64
 
-// tapHeld is what a tap has told its reader of the object.
-type tapHeld struct {
-	present     bool
-	absent      bool // A deletion or exhaustive snapshot proved absence.
-	incarnation *string
-	revision    *string
-}
-
-// noTapHeld is what a tap has told its reader when it has told it nothing of the object, or that it is gone.
-func noTapHeld(confirmed bool) tapHeld {
-	var held tapHeld
-	held.absent = confirmed
-	return held
-}
-
-func tapHeldOf(member sourceMember) tapHeld {
-	return tapHeld{present: true, absent: false, incarnation: copySourceToken(member.header.reference.Incarnation), revision: copySourceToken(member.header.sourceRevision)}
-}
-
-// current says that the member is what the reader holds: the same incarnation at the same source revision. A member that names no revision is never known to be what the reader holds.
-func (h tapHeld) current(member sourceMember) bool {
-	return h.present && sameIncarnation(h.incarnation, member.header.reference.Incarnation) &&
-		h.revision != nil && member.header.sourceRevision != nil && *h.revision == *member.header.sourceRevision
-}
-
 // tapItem is what the cover tells a tap of one change: the member that replaces the object (retained), the reference that it no longer has, and the coverage of its snapshot.
 type tapItem struct {
 	upsert   sourceMember
@@ -80,8 +55,8 @@ type sourceTap struct {
 	transfer atomic.Bool
 	// Written with both owner.mu and cover.tapsMu held; read under either.
 	fenced bool
-	// The cover's lock guards the last membership and sanitized coverage sent.
-	held         tapHeld
+	// The cover's lock guards the last proof of absence and sanitized coverage sent.
+	absent       bool
 	lastCoverage resourcev2.SourceCoverage
 	// initial is the object as the cover held it when the tap began, with the coverage and continuity of the snapshot it was in. They are the beginning of the stream.
 	initial    sourceMember
@@ -400,10 +375,11 @@ func (s *sourceSession) tapFor(ctx context.Context, sc *sourceCoordinator, want 
 	tap.continuity = s.status.Continuity
 	tap.coverage = tapCoverage(s.provenance.coverage)
 	tap.lastCoverage = tap.coverage
-	tap.held = noTapHeld(tap.coverage.Enumeration == resourcev2.EnumerationExhausted)
 	if member, found := s.members[tap.key]; found {
 		member.retain()
-		tap.initial, tap.held = member, tapHeldOf(member)
+		tap.initial = member
+	} else {
+		tap.absent = tap.coverage.Enumeration == resourcev2.EnumerationExhausted
 	}
 	s.tapsMu.Lock()
 	defer s.tapsMu.Unlock()
@@ -449,19 +425,19 @@ func (s *sourceSession) tapChangesLocked(touched map[string]*sourceMember, cover
 				// The list already resolved incarnation and operation order.
 				ref := tap.owner.object.reference
 				ref.Incarnation = nil
-				item.remove, tap.held = &ref, noTapHeld(true)
+				item.remove, tap.absent = &ref, true
 			} else {
 				member.retain()
-				item.upsert, tap.held = *member, tapHeldOf(*member)
+				item.upsert, tap.absent = *member, false
 			}
 		}
 		s.tellTapLocked(tap, item, coverage)
 	}
 }
 
-// A partial omission withdraws the current object without proving it gone.
-// Reevaluate even an empty detail if the new snapshot changes that proof.
-func (s *sourceSession) tapSnapshotLocked() {
+// A tap feeds the full object session, not just one of its readers. Compare everything its projections can observe,
+// including the display name and facts, even when the provider repeats a revision. An omission can also change the proof of absence.
+func (s *sourceSession) tapSnapshotLocked(coverage *resourcev2.SourceCoverage) {
 	s.tapsMu.Lock()
 	defer s.tapsMu.Unlock()
 	for tap := range s.taps {
@@ -469,15 +445,15 @@ func (s *sourceSession) tapSnapshotLocked() {
 			continue
 		}
 		var item tapItem
-		coverage := &s.provenance.coverage
 		exhausted := coverage.Enumeration == resourcev2.EnumerationExhausted
-		member, found := s.members[tap.key]
+		old := s.members[tap.key]
+		member, found := s.staging[tap.key]
 		switch {
-		case found && !tap.held.current(member):
+		case found && !sameTapMember(old, member):
 			member.retain()
-			item.upsert, tap.held = member, tapHeldOf(member)
-		case !found && (tap.held.present || tap.held.absent != exhausted):
-			item.omitted, tap.held = coverage.Enumeration, noTapHeld(exhausted)
+			item.upsert, tap.absent = member, false
+		case !found && (old.header != nil || tap.absent != exhausted):
+			item.omitted, tap.absent = coverage.Enumeration, exhausted
 		}
 		s.tellTapLocked(tap, item, coverage)
 	}

@@ -660,6 +660,12 @@ export class TypesSnapshot {
 }
 
 /**
+ * Value is one retained fact value. It never shares backing storage with a
+ * decoded frame.
+ */
+export type Value = any;
+
+/**
  * VisualStyle is a resolved, interned style. One value exists per distinct
  * style; ID is stable for the host process, so the UI interns by it.
  */

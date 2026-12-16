@@ -23,6 +23,7 @@ func explainSpec() spec {
 			"at":   instantSchema("The instant to read. Omit for now."),
 			"hops": integer("The most relationships the chain crosses, at most " + hops + ". " + strconv.Itoa(graphquery.DefaultExplainHops) + " when omitted, which asks whether they are related directly."),
 		}, "a", "b"),
+		follows: false,
 		prepare: prepareExplain,
 	}
 }
@@ -52,7 +53,8 @@ func prepareExplain(arguments json.RawMessage) (prepared, error) {
 	}
 	request := graphquery.ExplainRequest{From: args.A.hub(), To: args.B.hub(), At: at, Hops: args.Hops}
 	return prepared{
-		targets: []invocation.Target{args.A.admission(), args.B.admission()},
+		targets:   []invocation.Target{args.A.admission(), args.B.admission()},
+		following: false,
 		read: func(r *reading) (result, error) {
 			out, readErr := r.hub.Explain(r.ctx, r.principal, request)
 			if readErr != nil {

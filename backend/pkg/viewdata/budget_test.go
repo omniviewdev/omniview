@@ -281,7 +281,7 @@ func TestASnapshotThatIsLargerThanTheBurstIsPacedAndDoesNotMarkTheWindow(t *test
 		window := newTimedWindow(d.clock)
 		d.windows.reach("window", window)
 		start := d.clock.Now()
-		// A snapshot of 20,000 Pods is about 43 MiB.
+		// Simulate an over-budget snapshot with eleven full batches.
 		const chunk, chunks = 4 * mib, 11
 		go func() {
 			for i := range chunks {
@@ -322,13 +322,13 @@ func TestASnapshotThatIsLargerThanTheBurstIsPacedAndDoesNotMarkTheWindow(t *test
 	})
 }
 
-func TestASnapshotOfFiveThousandPodsFitsTheBurstAndIsToldAtTheInterval(t *testing.T) {
+func TestASnapshotWithinTheBurstIsToldAtTheInterval(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newDeliveryUnderTest()
 		window := newTimedWindow(d.clock)
 		d.windows.reach("window", window)
 		start := d.clock.Now()
-		// 5,000 Pods are 10.7 MiB: three chunks of at most 4 MiB, and the end.
+		// Simulate three chunks of at most 4 MiB, and the end.
 		for i, size := range []int{4 * mib, 4 * mib, 2*mib + 700<<10} {
 			d.add("window", viewEventOf("list", "snapshot", strconv.Itoa(i+1)), size, noCharge)
 		}

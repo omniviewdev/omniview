@@ -69,6 +69,7 @@ export type { ExtensionRootV1 } from '../resource/v2/extensionRoot';
 export type {
   AuthorityDisclosure,
   HostEnumerateRequest,
+  HostFactValue,
   HostRecord,
   HostSourcePage,
   HostSourceStatus,

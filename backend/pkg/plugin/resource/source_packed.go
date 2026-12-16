@@ -245,10 +245,11 @@ func (d *packedSourceDecoder) object(wire []byte, depth int) (resourcev2.Value, 
 	v.Kind, v.Map = packedSourceMapKind, make(map[string]resourcev2.Value, n)
 	for range n {
 		raw, consumed := protowire.ConsumeBytes(wire[1:])
-		key, data, entryErr := d.entry(raw)
+		name, data, entryErr := d.entry(raw)
 		if entryErr != nil {
 			return resourcev2.Value{}, entryErr
 		}
+		key := string(name)
 		if _, exists := v.Map[key]; exists {
 			return resourcev2.Value{}, invalidPackedSource()
 		}
@@ -262,29 +263,96 @@ func (d *packedSourceDecoder) object(wire []byte, depth int) (resourcev2.Value, 
 	return v, nil
 }
 
-func (d *packedSourceDecoder) entry(wire []byte) (string, []byte, error) {
+func (d *packedSourceDecoder) entry(wire []byte) ([]byte, []byte, error) {
 	var key, value []byte
 	for len(wire) != 0 {
 		f, rest, err := takePackedSourceField(wire)
 		if err != nil {
-			return "", nil, err
+			return nil, nil, err
 		}
 		switch {
 		case f.tag == packedKeyTag && key == nil && utf8.Valid(f.data):
 			if d.fields == 0 {
-				return "", nil, packedSourceLimit()
+				return nil, nil, packedSourceLimit()
 			}
 			d.fields--
 			key = f.data
 		case f.tag == packedEntryTag && value == nil:
 			value = f.data
 		default:
-			return "", nil, unexpectedPackedSource(f.tag, packedEntryTag)
+			return nil, nil, unexpectedPackedSource(f.tag, packedEntryTag)
 		}
 		wire = rest
 	}
 	if len(value) == 0 {
-		return "", nil, invalidPackedSource()
+		return nil, nil, invalidPackedSource()
 	}
-	return string(key), value, nil // An absent key is the protobuf default, an empty string.
+	return key, value, nil // An absent key is the protobuf default, an empty string.
+}
+
+// Include the wrapper, separator and longest timestamp or numeric payload. JSON strings and map keys
+// can expand to six bytes per input byte, as in sourceViewSize.
+const (
+	projectedNodeBytes = 64
+	jsonByteExpansion  = 6
+)
+
+// projectedBound bounds the tagged JSON of a cut body for queue admission. Walk only selected branches of
+// the immutable, already checked wire tree. No body is decoded under the session lock. The worker charges
+// the window for the actual event after it prunes the tree, not for this reservation.
+func (mask sourceFieldMask) projectedBound(wire []byte, depth int) (int, bool) {
+	value, _, err := takePackedSourceField(wire)
+	if err != nil || depth > resourcev2.MaxValueDepth {
+		return 0, false
+	}
+	if value.tag == packedMapTag || value.tag == packedListTag {
+		return mask.projectedContainerBound(value, depth)
+	}
+	if mask != nil {
+		return 0, true // A pointer below a scalar selects nothing.
+	}
+	return projectedNodeBytes + jsonByteExpansion*len(value.data), true
+}
+
+func (mask sourceFieldMask) projectedContainerBound(value packedSourceField, depth int) (int, bool) {
+	d := packedSourceDecoder{nodes: 0, fields: resourcev2.MaxWireFields}
+	size, last := projectedNodeBytes, 0
+	for i, children := 0, value.data; len(children) != 0; i++ {
+		child, rest, err := takePackedSourceField(children)
+		if err != nil {
+			return 0, false
+		}
+		children = rest
+		var next sourceFieldMask
+		data, extra, selected := child.data, 0, true
+		if value.tag == packedMapTag {
+			key, entry, entryErr := d.entry(data)
+			if entryErr != nil {
+				return 0, false
+			}
+			data, extra = entry, jsonByteExpansion*len(key)+len(`"":,`)
+			if mask != nil {
+				next, selected = mask[string(key)]
+			}
+		} else if mask != nil {
+			next, selected = mask[strconv.Itoa(i)]
+		}
+		if !selected {
+			continue
+		}
+		n, ok := next.projectedBound(data, depth+1)
+		if !ok {
+			return 0, false
+		}
+		if n == 0 {
+			continue
+		}
+		if value.tag == packedListTag {
+			// keep fills gaps before the last selected index with nulls and truncates the tail.
+			extra = (i - last) * len(`{"kind":"null"},`)
+			last = i + 1
+		}
+		size += n + extra
+	}
+	return size, true
 }

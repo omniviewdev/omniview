@@ -10,8 +10,7 @@ import "time"
 // which are bounded (sourcePendingBytes), and behind them in the queue of each view, which is bounded too, and whose overflow is a reset and a resync as it was.
 
 const (
-	// BurstBytes is how many bytes a window may be told at once. A snapshot of 5,000 Pods is 10.7 MiB: it fits. One of 20,000 Pods is 43 MiB, and the rest of it is told at the
-	// sustained rate.
+	// BurstBytes is how many bytes a window may be told at once. Larger snapshots are paced at the sustained rate.
 	BurstBytes = 16 << 20
 	// SustainedBytes is how many bytes in a second a window is told once its burst is used. It is the bytes of one batch (BatchBytes) in the widest interval
 	// (sourceIntervalSlow), so a window in that interval is held to it by the size of a batch alone.
