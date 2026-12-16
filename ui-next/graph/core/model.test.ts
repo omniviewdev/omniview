@@ -103,7 +103,6 @@ describe('the access to a connection’s history', () => {
     const file = await opened({}, { ...off(), reason: 'file' });
     expect(file.model.getSnapshot().access).toEqual({ kind: 'unavailable', reason: 'file' });
 
-    // graph-history: remove at publication
     const absent = await opened({}, { ...off(), reason: 'notInBuild' });
     expect(absent.model.getSnapshot().access).toEqual({ kind: 'unavailable', reason: 'notInBuild' });
   });

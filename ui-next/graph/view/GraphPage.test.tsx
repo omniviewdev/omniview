@@ -13,9 +13,9 @@ import { createLinkHandler } from '../../plugins/host/links';
 import { Published } from '../../plugins/host/published';
 import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
-import { createFollowerDouble } from '../../testing/followerDouble';
+import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
-import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, incarnate, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
+import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, incarnate, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page over a host whose every answer the test gives: what each pane draws for each state of the history, and what pressing a control does to the model and to the tab's route. The canvas, the axis and the rest are the kit's parts.
@@ -36,14 +36,14 @@ const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(patter
 
 /** A window with one Graph tab on `params`, over fakes. */
 function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0] } = {}) {
-  const history = fakeHistory();
+  const history = createGraphDouble();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
   const recorded = fakeRecorded(options.recorded, options.historyOn);
   const timers = fakeTimers();
-  const follower = createFollowerDouble();
+  const follower = history.changes;
   const deps: GraphPageDeps = {
-    history: history.port,
+    history: history.reads,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
@@ -1629,16 +1629,16 @@ describe('the Graph page while its tab moves to another page', () => {
    * which names no connection.
    */
   function windowed(options: { readonly params?: Record<string, string>; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly recorded?: Parameters<typeof fakeRecorded>[0] } = {}) {
-    const history = fakeHistory();
+    const history = createGraphDouble();
     const connections = fakeConnections(options.connections);
     const recorded = fakeRecorded(options.recorded);
     const deps: GraphPageDeps = {
-      history: history.port,
+      history: history.reads,
       kinds: fakeKinds().port,
       recorded: () => recorded.source as unknown as RecordedStore,
       clock: { now: () => NOW_MS, tick: () => 0 },
       timers: fakeTimers().timers,
-      follower: createFollowerDouble().follower,
+      follower: history.changes.follower,
       unavailable: () => undefined,
     };
     const page = createGraphPage(deps);

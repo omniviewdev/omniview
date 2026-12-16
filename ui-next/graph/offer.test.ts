@@ -4,7 +4,6 @@ import { info, off } from './testing';
 import { createHistoryOffer, OFFER_WITHIN_MS } from './offer';
 import { NOT_IN_THIS_BUILD } from './words';
 
-// graph-history: remove at publication
 const notInBuild = (): GraphHistoryInfo => ({ ...off(), reason: 'notInBuild' });
 
 beforeEach(() => {

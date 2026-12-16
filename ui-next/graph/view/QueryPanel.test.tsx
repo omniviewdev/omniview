@@ -16,9 +16,9 @@ import { createResourceLinks } from '../../plugins/host/resources';
 import { acme } from '../../plugins/testing';
 import type { DetailPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { GRAPH_PAGE, RECORDED_AUTHORITY, requestOf, subjectKey } from '../route';
-import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
+import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
-import { createFollowerDouble } from '../../testing/followerDouble';
+import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, watchTips, type TipWatch } from '@omniviewdev/runtime/ui/testing';
 
 // The Query view of the page over a host whose every answer the test gives: what each state of a statement draws, what pressing a control does, and what the table makes of each kind of cell. The editor and the table are the kit's parts, tested in the
@@ -148,14 +148,14 @@ const ENTRIES: readonly PluginEntry[] = [{
 
 /** A window with one Graph tab on `params`, over fakes, with the links of the window a page of the host is given. */
 function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'north', view: 'query' }) {
-  const history = fakeHistory();
+  const history = createGraphDouble();
   const kinds = fakeKinds();
   const connections = fakeConnections();
   const recorded = fakeRecorded();
   const timers = fakeTimers();
-  const follower = createFollowerDouble();
+  const follower = history.changes;
   const deps: GraphPageDeps = {
-    history: history.port,
+    history: history.reads,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },

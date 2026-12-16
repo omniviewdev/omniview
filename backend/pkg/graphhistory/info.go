@@ -13,7 +13,6 @@ const (
 	// ReasonFile means the history file cannot be used: it could not be opened, it is damaged, it has a layout this host
 	// does not read, or the disk is unusable. The detail goes to the host's log, as a class and never as text.
 	ReasonFile Reason = "file"
-	// graph-history: remove at publication
 	// ReasonNotInBuild means this build of the host does not include a graph history.
 	ReasonNotInBuild Reason = "notInBuild"
 )

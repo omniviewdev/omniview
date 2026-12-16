@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// graph-history: remove at publication
 // withoutProvider clears the registration for one test and restores what it found.
 func withoutProvider(t *testing.T) {
 	t.Helper()
@@ -25,7 +24,6 @@ func withoutProvider(t *testing.T) {
 	})
 }
 
-// graph-history: remove at publication
 // recordingBackend is a backend that has nothing but an Info.
 type recordingBackend struct {
 	Backend
@@ -35,7 +33,6 @@ func (r recordingBackend) Info(context.Context) (Info, error) {
 	return Info{Available: true, Version: "recording", Usage: Usage{}, Horizons: nil, Settings: nil, Reason: ""}, nil
 }
 
-// graph-history: remove at publication
 func TestOpenWithoutAProviderIsTheBackendThatIsNotInThisBuild(t *testing.T) {
 	withoutProvider(t)
 	ctx := context.Background()
@@ -61,7 +58,6 @@ func TestOpenWithoutAProviderIsTheBackendThatIsNotInThisBuild(t *testing.T) {
 	require.ErrorIs(t, backend.RecordActionRun(ctx, ActionRun{Environment: "e"}), ErrUnavailable)
 }
 
-// graph-history: remove at publication
 func TestInBuildSaysWhetherAnOpenerWasProvided(t *testing.T) {
 	withoutProvider(t)
 	assert.False(t, InBuild(), "no opener: Open says the history is not in this build")
@@ -76,7 +72,6 @@ func TestInBuildSaysWhetherAnOpenerWasProvided(t *testing.T) {
 	assert.True(t, info.Available, "a provided opener is what Open serves")
 }
 
-// graph-history: remove at publication
 func TestOpenGivesTheProvidedOpenerTheConfigurationAsItIs(t *testing.T) {
 	withoutProvider(t)
 	now := time.Date(2026, time.December, 7, 9, 0, 0, 0, time.UTC)
@@ -103,7 +98,6 @@ func TestOpenGivesTheProvidedOpenerTheConfigurationAsItIs(t *testing.T) {
 	assert.Equal(t, now, received.Options.Now())
 }
 
-// graph-history: remove at publication
 func TestOpenWithAFailingProviderIsUnavailableForTheFileAndReturnsTheError(t *testing.T) {
 	withoutProvider(t)
 	refusal := errors.New("the file cannot be used")
@@ -119,7 +113,6 @@ func TestOpenWithAFailingProviderIsUnavailableForTheFileAndReturnsTheError(t *te
 	assert.Equal(t, ReasonFile, info.Reason)
 }
 
-// graph-history: remove at publication
 func TestProvideRefusesNilAndASecondRegistration(t *testing.T) {
 	withoutProvider(t)
 

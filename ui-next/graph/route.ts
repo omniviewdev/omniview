@@ -12,7 +12,7 @@ import { pageTitle } from './words';
 //   resource            the resource the graph is centred on, as the host's canonical address key (`HostRecord.addressKey`: a JSON tuple, `["omniview.address.v1", provider, authority, type, [[dimension, value]…], id]`)
 //   at                  the instant the graph is shown as of: decimal microseconds since the epoch. Absent: now, and following it
 //   depth               how many steps around the resource, from 1 to 5. Absent: the person's setting
-//   view                which view of the page: absent for Explore (the neighbourhood of a resource at a time), `history` (the versions of the resource) or `query` (statements over what was recorded). A tab or a link made while the view was called `advanced` still opens it
+//   view                which view of the page: absent for Explore (the neighbourhood of a resource at a time), `history` (the versions of the resource) or `query` (statements over what was recorded). Any other value is ignored, and the page opens Explore
 //   compare             the other end of a comparison of the neighbourhood between two times (Explore only): an instant or `live`. `at` is then the earlier end, and it must be given with it
 //
 // A parameter the page cannot read is ignored, and the page says so (`ignored`): a link that names a time it cannot read must not open on now without a word. The page keeps what it shows in the route (the model writes it back with `replace` and
@@ -88,8 +88,7 @@ export function requestOf(params: Params): { readonly request: GraphRequest; rea
   }
 
   const viewText = textOf(params.view);
-  // `advanced` is what the Query view was called: a route written then (a tab that was saved, a link that was copied) is read as the view it names, and the page writes `query` from then on.
-  const view = viewText === '' || viewText === 'explore' ? 'explore' : viewText === 'history' || viewText === 'query' ? viewText : viewText === 'advanced' ? 'query' : undefined;
+  const view = viewText === '' || viewText === 'explore' ? 'explore' : viewText === 'history' || viewText === 'query' ? viewText : undefined;
   if (viewText !== '' && view === undefined) {
     ignored.push('view');
   }

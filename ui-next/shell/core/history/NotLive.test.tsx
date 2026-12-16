@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createFollowerDouble, type FollowerDouble } from '../../../testing/followerDouble';
+import { createGraphDouble, type FollowerDouble } from '../../../testing/graphDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { NOT_LIVE, NotLive, NotLiveMark } from './NotLive';
 
@@ -11,7 +11,7 @@ const NORTH = { pluginID: 'acme', connectionID: 'north' };
 let follower: FollowerDouble;
 beforeEach(() => {
   vi.useFakeTimers();
-  follower = createFollowerDouble();
+  follower = createGraphDouble().changes;
 });
 afterEach(() => {
   cleanup();

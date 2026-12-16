@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { installDialog } from '../../palette/testing';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { NOT_LIVE } from '../../core/history/NotLive';
-import { createFollowerDouble, type FollowerDouble } from '../../../testing/followerDouble';
+import { createGraphDouble, type FollowerDouble } from '../../../testing/graphDouble';
 import { GraphHistoryCompaction } from './GraphHistoryCompaction';
 
 // Compacting is the one thing about the history a person starts: one press, one call, two numbers beside the button (what it needs and what the disk has free, red when the disk has less), and no sentence on the page. The words are a tip
@@ -12,7 +12,7 @@ import { GraphHistoryCompaction } from './GraphHistoryCompaction';
 beforeAll(installDialog);
 let follower: FollowerDouble;
 beforeEach(() => {
-  follower = createFollowerDouble();
+  follower = createGraphDouble().changes;
 });
 afterEach(cleanup);
 

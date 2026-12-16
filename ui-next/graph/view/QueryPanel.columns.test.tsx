@@ -12,9 +12,9 @@ import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../pl
 import { createLinkHandler } from '../../plugins/host/links';
 import { Published } from '../../plugins/host/published';
 import { GRAPH_PAGE } from '../route';
-import { answerRows, catalogOf, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, PLUGIN, settle, wireNode } from '../testing';
+import { answerRows, catalogOf, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, PLUGIN, settle, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
-import { createFollowerDouble } from '../../testing/followerDouble';
+import { createGraphDouble } from '../../testing/graphDouble';
 
 // The columns of the answer table: the person sizes, moves and hides them, in memory only. The ids of the columns of an answer are `c0, c1, ...` of each statement, so what was chosen is a choice about that statement's table and goes with it. The table
 // here is the kit's own (the editor is the one stand-in), because what is counted is what the table draws: a row that is drawn is a `ResourceRef` made.
@@ -75,14 +75,14 @@ const NOW_MS = 1_700_000_000_000;
 const NAMES: ReadonlyMap<string, string> = new Map([['widgets', 'Widget'], ['sprockets', 'Sprocket']]);
 
 function mount() {
-  const history = fakeHistory();
+  const history = createGraphDouble();
   const kinds = fakeKinds();
   const connections = fakeConnections();
   const recorded = fakeRecorded();
   const timers = fakeTimers();
-  const follower = createFollowerDouble();
+  const follower = history.changes;
   const deps: GraphPageDeps = {
-    history: history.port,
+    history: history.reads,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },

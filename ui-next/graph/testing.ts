@@ -1,27 +1,18 @@
 import type {
   GraphActionRun,
-  GraphActionRunsResult,
   GraphHistoryCatalog,
-  GraphHistoryCatalogRequest,
   GraphHistoryChanges,
-  GraphHistoryChangesRequest,
   GraphHistoryCoverage,
-  GraphHistoryCoverageRequest,
   GraphHistoryCoverageResult,
   GraphHistoryEdge,
-  GraphHistoryFindRequest,
   GraphHistoryInfo,
-  GraphHistoryInfoRequest,
   GraphHistoryMatch,
   GraphHistoryMatches,
   GraphHistoryNeighbourhood,
-  GraphHistoryNeighbourhoodRequest,
   GraphHistoryNode,
   GraphHistoryNodeState,
   GraphHistoryRecording,
-  GraphHistoryRequest,
   GraphHistoryResource,
-  GraphHistoryStatementRequest,
   GraphHistoryStatementResult,
   GraphHistoryTruncation,
   GraphHistoryVersion,
@@ -36,13 +27,11 @@ import type { RecordedState } from '../shell/settings/model/recordedConnections'
 import { recordedState } from '../shell/settings/model/testing';
 import type { Json } from '../shell/core/tabs/types';
 import { createGraphModel, type GraphModel, type GraphModelDeps } from './core/model';
-import { CARRIERS_STATEMENT } from './core/carriers';
-import { JOINS_STATEMENT } from './core/joins';
 import { instantFromMillis } from '@omniviewdev/kit';
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
-import { cancellable, type Cancellable } from './core/lane';
-import type { HistoryPort, KindsPort } from './core/types';
-import { createFollowerDouble } from '../testing/followerDouble';
+import { cancellable } from './core/lane';
+import type { KindsPort } from './core/types';
+import { createGraphDouble, deferred, type Deferred, type GraphDouble } from '../testing/graphDouble';
 import { paramsOf, type GraphRequest } from './route';
 import { createWindowMemory, type WindowMemory } from './core/windowMemory';
 
@@ -184,96 +173,6 @@ export const coverageResult = (populations: GraphHistoryCoverageResult['populati
   coverage: COMPLETE,
   truncation: { truncated, causes: truncated ? ['rows'] : [] },
 });
-
-/** A read that waits for the test to answer it, and says whether it was cancelled. */
-export type Deferred<T> = Cancellable<T> & {
-  readonly resolve: (value: T) => void;
-  readonly reject: (error: unknown) => void;
-  readonly cancelled: () => boolean;
-};
-
-export function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  let cancelled = false;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return Object.assign(promise, {
-    cancel: () => {
-      cancelled = true;
-    },
-    resolve,
-    reject,
-    cancelled: () => cancelled,
-  });
-}
-
-export type Call<Request, Answer> = Deferred<Answer> & { readonly request: Request };
-
-/** Each call to the host's graph history, in order, with what it asked and the means to answer it. */
-export type FakeHistoryCalls = {
-  readonly info: Array<Call<GraphHistoryInfoRequest, GraphHistoryInfo>>;
-  readonly neighbourhood: Array<Call<GraphHistoryNeighbourhoodRequest, GraphHistoryNeighbourhood>>;
-  readonly changes: Array<Call<GraphHistoryChangesRequest, GraphHistoryChanges>>;
-  readonly coverage: Array<Call<GraphHistoryCoverageRequest, GraphHistoryCoverageResult>>;
-  readonly history: Array<Call<GraphHistoryRequest, GraphHistoryVersions>>;
-  readonly actionRuns: Array<Call<GraphHistoryRequest, GraphActionRunsResult>>;
-  readonly find: Array<Call<GraphHistoryFindRequest, GraphHistoryMatches>>;
-  /** The statements a person ran. */
-  readonly statement: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
-  /** The statement the page makes itself, to read how the kinds are joined (`JOINS_STATEMENT`): kept apart, so that the runs of a person are the same whether the list of what is recorded was read or not. */
-  readonly joins: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
-  /** The same, for which kinds carry which label keys (`CARRIERS_STATEMENT`). */
-  readonly carriers: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
-  readonly catalog: Array<Call<GraphHistoryCatalogRequest, GraphHistoryCatalog>>;
-};
-
-export type FakeHistory = {
-  readonly port: HistoryPort;
-  readonly calls: FakeHistoryCalls;
-  /** What the host last answered when it was asked what it records of the connection. */
-  readonly said: () => GraphHistoryInfo | undefined;
-};
-
-/** The host's graph history, answering nothing until the test says: each call is kept, in order, with what it asked. */
-export function fakeHistory(): FakeHistory {
-  const calls: FakeHistoryCalls = { info: [], neighbourhood: [], changes: [], coverage: [], history: [], actionRuns: [], find: [], statement: [], joins: [], carriers: [], catalog: [] };
-  const make = <Request, Answer>(list: Array<Call<Request, Answer>>) => (request: Request): Cancellable<Answer> => {
-    const call = Object.assign(deferred<Answer>(), { request });
-    list.push(call);
-    return call;
-  };
-
-  const runs = make(calls.statement);
-  const joins = make(calls.joins);
-  const carriers = make(calls.carriers);
-  const infos = make(calls.info);
-  let said: GraphHistoryInfo | undefined;
-
-  const port: HistoryPort = {
-    info: (request) => {
-      const call = infos(request);
-      void Promise.resolve(call).then(
-        (answer) => {
-          said = answer;
-        },
-        () => undefined,
-      );
-      return call;
-    },
-    neighbourhood: make(calls.neighbourhood),
-    changes: make(calls.changes),
-    coverage: make(calls.coverage),
-    history: make(calls.history),
-    actionRuns: make(calls.actionRuns),
-    find: make(calls.find),
-    statement: (request) => (request.text === JOINS_STATEMENT ? joins(request) : request.text === CARRIERS_STATEMENT ? carriers(request) : runs(request)),
-    catalog: make(calls.catalog),
-  };
-  return { port, calls, said: () => said };
-}
 
 /** An instant of the wire, as the history writes one in an answer to a statement. */
 export const WIRE_TIME = '2026-11-17T03:00:00.000000Z';
@@ -466,7 +365,7 @@ export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, r
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
 export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory; readonly follower?: GraphHistoryFollower } = {}) {
-  const host = fakeHistory();
+  const host = createGraphDouble();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
   const recorded = fakeRecorded(options.recorded, options.historyOn, options.recordMode);
@@ -479,11 +378,11 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     now = start.now + elapsed;
     monotonic = start.monotonic + elapsed;
   });
-  // The window's follower of the host's signal has a stand-in: the test says when the host says that something changed, and whether the page is told. A test that asks what the page makes the host watch gives the real one, over a host of its own.
-  const follower = createFollowerDouble();
+  // The window's follower of the host's signal has a stand-in, part of the one double of the host: the test says when the host says that something changed, and whether the page is told. A test that asks what the page makes the host watch gives the real one, over a host of its own.
+  const follower = host.changes;
   const routes: Array<{ readonly params: Record<string, Json>; readonly how: 'replace' | 'push' }> = [];
   const deps: GraphModelDeps = {
-    history: host.port,
+    history: host.reads,
     kinds: kinds.port,
     connections: connections.source,
     recorded: recorded.source,
@@ -538,7 +437,7 @@ export const settle = async (): Promise<void> => {
  * Refuses a read of the history, as a host that has closed it does. The page tells such a refusal only once it has asked what the host records of the connection again and the answer is in: that is `said`, else what the host said last, else what a connection that
  * records everything says.
  */
-export async function refuse(host: FakeHistory, call: { readonly reject: (error: unknown) => void } | undefined, error: unknown, said?: GraphHistoryInfo): Promise<void> {
+export async function refuse(host: GraphDouble, call: { readonly reject: (error: unknown) => void } | undefined, error: unknown, said?: GraphHistoryInfo): Promise<void> {
   call?.reject(error);
   await settle();
   host.calls.info.at(-1)?.resolve(said ?? host.said() ?? info());

@@ -1,10 +1,10 @@
 import { Badge, Button, Icon, Stack, Text, tip } from '@omniviewdev/kit';
-import { GraphHistoryAdminClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
+import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import { useContext, useEffect, useState } from 'react';
 import { SettingsWindowShown } from '../context';
 import { NotLive } from '../../core/history/NotLive';
 import { CompactionNumbers, figuresTip, useCompaction } from './compaction';
-import { hostCompactionCost, type CompactionCostSource } from './compactionCost';
+import { hostCompact, hostCompactionCost, type CompactionCostSource } from './compactionCost';
 import { hostChanges } from './historySignal';
 import { COMPACTION, SECTION } from './historyWords';
 import styles from './GraphHistoryCompaction.module.css';
@@ -24,8 +24,6 @@ export type GraphHistoryCompactionProps = {
   /** What tells the section that what the host says of the history changed (its size after an expiry or a compaction), so that the figures are read again and never by the clock. Absent: the window's own. */
   readonly changes?: GraphHistoryFollower | undefined;
 };
-
-const hostCompact = async (): Promise<void> => GraphHistoryAdminClient.Compact();
 
 export function GraphHistoryCompaction({ level, compact = hostCompact, cost = hostCompactionCost, changes = hostChanges }: GraphHistoryCompactionProps) {
   const shown = useContext(SettingsWindowShown);

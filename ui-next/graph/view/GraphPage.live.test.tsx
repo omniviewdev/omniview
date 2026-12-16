@@ -10,10 +10,10 @@ import type { HostConnections } from '../../plugins/host/connections';
 import { createContributions, type PluginSource } from '../../plugins/host/contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { Published } from '../../plugins/host/published';
-import { createFollowerDouble, type FollowerDouble } from '../../testing/followerDouble';
+import { createGraphDouble, type FollowerDouble, type GraphDouble } from '../../testing/graphDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeHistory, type FakeKinds } from '../testing';
+import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
@@ -68,7 +68,7 @@ const windowTimers: GraphPageDeps['timers'] = {
 };
 
 type Mounted = {
-  readonly history: FakeHistory;
+  readonly history: GraphDouble;
   readonly kinds: FakeKinds;
   readonly follower: FollowerDouble;
   readonly container: HTMLElement;
@@ -78,13 +78,13 @@ type Mounted = {
 
 /** A window with one Graph tab on `params`, over fakes, in a tab that is shown or hidden. */
 function mount(params: Record<string, string> = paramsOf(REQUEST)): Mounted {
-  const history = fakeHistory();
+  const history = createGraphDouble();
   const kinds = fakeKinds();
   const connections = fakeConnections();
   const recorded = fakeRecorded();
-  const follower = createFollowerDouble();
+  const follower = history.changes;
   const deps: GraphPageDeps = {
-    history: history.port,
+    history: history.reads,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },

@@ -47,12 +47,11 @@ describe('the view', () => {
     expect(paramsOf({ plugin: PLUGIN, connection: CONNECTION, resource: undefined, at: undefined, depth: undefined, compare: undefined, view: 'query' })).toMatchObject({ view: 'query' });
   });
 
-  it('is still opened by the name it had before it was called Query, which a saved tab or a copied link carries, and is written as Query from then on', () => {
+  it('opens Explore for the name it had before it was called Query, which a saved tab or a copied link may still carry: the value is ignored, as any other the page does not know is, and the rest of the route is read', () => {
     const read = requestOf({ plugin: PLUGIN, connection: CONNECTION, view: 'advanced', at: '1000000', compare: 'live' });
 
-    expect(read.request).toMatchObject({ view: 'query', at: '1000000', compare: undefined });
-    expect(read.ignored).toEqual(['compare']);
-    expect(paramsOf(read.request)).toMatchObject({ view: 'query' });
+    expect(read.request).toMatchObject({ view: 'explore', at: '1000000', compare: 'live' });
+    expect(read.ignored).toEqual(['view']);
     expect(requestOf({ view: 'sideways' }).ignored).toEqual(['view']);
   });
 

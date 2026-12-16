@@ -135,7 +135,7 @@ export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
         </Screen>
       );
     case 'unavailable':
-      // graph-history: remove at publication
+      // A build without the history provider says so, and any other reason is the file.
       return access.reason === 'notInBuild' ? (
         <Screen description={ACCESS.notInBuild.description}>
           <EmptyState icon={ACCESS.notInBuild.icon} title={ACCESS.notInBuild.title} />

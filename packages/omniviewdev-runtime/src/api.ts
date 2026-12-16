@@ -14,6 +14,9 @@ export * as GraphQueryClient from './resource/v2/graph-query-client';
 export * as GraphHistoryAdminClient from './resource/v2/graph-history-admin-client';
 export { withCurrentAuthority } from './resource/v2/graph-history-authority';
 export type { AuthorityClient, Cancellable, GraphHistoryReads, ResolvedAuthority } from './resource/v2/graph-history-authority';
+// The reads of the graph history that a window makes, built once: `GraphQueryClient`'s calls with the authority that is current applied.
+export { createGraphReads } from './resource/v2/graph-reads';
+export type { GraphReads } from './resource/v2/graph-reads';
 export { createGraphHistoryFollower, graphHistoryFollower, GRAPH_WATCH_CHANGED, GRAPH_WATCH_MAX_TARGETS } from './resource/v2/graph-history-changes';
 export type {
   GraphHistoryFollowed,

@@ -14,7 +14,6 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// graph-history: remove at publication
 // TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory is the public build: no history is provided, so Info says
 // the build does not have one and every read says the history is unavailable.
 func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {

@@ -64,7 +64,7 @@ describe('the first read', () => {
 
   it('says the relationships once it answers, with the kinds named as their plugin names them', async () => {
     const { asked, read } = started();
-    asked[0]?.answer(one);
+    asked[0]?.resolve(one);
     await settled();
 
     const state = read.getSnapshot();
@@ -75,7 +75,7 @@ describe('the first read', () => {
     const double = createPortDouble({ catalog: 'fails' });
     const read = createRelationshipsRead(double.port, REQUEST);
     read.start();
-    double.asked[0]?.answer(one);
+    double.asked[0]?.resolve(one);
     await settled();
 
     const state = read.getSnapshot();
@@ -105,14 +105,14 @@ describe('what it follows', () => {
     const { asked, follower } = started();
     expect(follower.linked(), 'before it has read anything it can name only the connection').toEqual([{ target: NORTH, links: [] }]);
 
-    asked[0]?.answer(reaching(faraway('globex', 'east'), faraway('initech', 'south')));
+    asked[0]?.resolve(reaching(faraway('globex', 'east'), faraway('initech', 'south')));
     await settled();
     expect(follower.linked()).toEqual([{ target: NORTH, links: [EAST, SOUTH] }]);
   });
 
   it('is read again when a connection that its links reach changes, and by no other connection that it does not follow', async () => {
     const { asked, follower } = started();
-    asked[0]?.answer(reaching(faraway('globex', 'east')));
+    asked[0]?.resolve(reaching(faraway('globex', 'east')));
     await settled();
 
     follower.signal({ data: true }, SOUTH);
@@ -125,23 +125,23 @@ describe('what it follows', () => {
 
   it('is the connections of the answer that came last: none when it reaches no link, and what it had when a read failed', async () => {
     const { asked, follower } = started();
-    asked[0]?.answer(reaching(faraway('globex', 'east')));
+    asked[0]?.resolve(reaching(faraway('globex', 'east')));
     await settled();
 
     follower.signal({ data: true });
-    asked[1]?.fail(unavailable);
+    asked[1]?.reject(unavailable);
     await settled();
     expect(follower.linked(), 'a failure says nothing of what its links reach').toEqual([{ target: NORTH, links: [EAST] }]);
 
     follower.signal({ data: true });
-    asked[2]?.answer(one);
+    asked[2]?.resolve(one);
     await settled();
     expect(follower.linked()).toEqual([{ target: NORTH, links: [] }]);
   });
 
   it('begins again with the connections of the last answer it read, which it follows from the start', async () => {
     const { asked, follower, read, stop } = started();
-    asked[0]?.answer(reaching(faraway('globex', 'east')));
+    asked[0]?.resolve(reaching(faraway('globex', 'east')));
     await settled();
 
     stop();
@@ -154,14 +154,14 @@ describe('what it follows', () => {
 describe('what reads it again', () => {
   it('is a signal that the history changed or that what the host records of the connection did, and no other', async () => {
     const { asked, follower, read } = started();
-    asked[0]?.answer(one);
+    asked[0]?.resolve(one);
     await settled();
 
     follower.signal({ record: true });
     expect(asked).toHaveLength(1);
     follower.signal({ data: true });
     expect(asked).toHaveLength(2);
-    asked[1]?.answer(one);
+    asked[1]?.resolve(one);
     await settled();
     follower.signal({ recording: true });
     expect(asked).toHaveLength(3);
@@ -175,10 +175,10 @@ describe('what reads it again', () => {
     follower.signal({ data: true });
     follower.signal({ recording: true });
     expect(asked).toHaveLength(1);
-    asked[0]?.answer(one);
+    asked[0]?.resolve(one);
     await settled();
     expect(asked).toHaveLength(2);
-    asked[1]?.answer(one);
+    asked[1]?.resolve(one);
     await settled();
     expect(asked).toHaveLength(2);
   });
@@ -187,11 +187,11 @@ describe('what reads it again', () => {
     const { asked, read } = started();
     read.refresh();
 
-    expect(asked.map((read) => read.cancelled)).toEqual([true, false]);
-    asked[0]?.answer(two);
+    expect(asked.map((read) => read.cancelled())).toEqual([true, false]);
+    asked[0]?.resolve(two);
     await settled();
     expect(read.getSnapshot()).toEqual({ kind: 'loading' });
-    asked[1]?.answer(one);
+    asked[1]?.resolve(one);
     await settled();
     expect(read.getSnapshot().kind).toBe('ready');
   });
@@ -200,11 +200,11 @@ describe('what reads it again', () => {
     const { asked, follower, read, stop } = started();
     stop();
 
-    expect(asked[0]?.cancelled).toBe(true);
+    expect(asked[0]?.cancelled()).toBe(true);
     expect(follower.listening().changes).toBe(0);
     follower.signal({ data: true });
     read.refresh();
-    asked[0]?.answer(one);
+    asked[0]?.resolve(one);
     await settled();
     expect(asked).toHaveLength(1);
     expect(read.getSnapshot()).toEqual({ kind: 'loading' });
@@ -212,16 +212,16 @@ describe('what reads it again', () => {
 
   it('keeps what it holds, and tells nobody, for an answer that says what the last said', async () => {
     const { asked, follower, changes } = started();
-    asked[0]?.answer(one);
+    asked[0]?.resolve(one);
     await settled();
     expect(changes).toHaveLength(1);
 
     follower.signal({ data: true });
-    asked[1]?.answer(neighbourhood([alpha, node('gadgets', 'g', 1)], [link(0, 1, 'uses')], { historyStart: '1000000' }));
+    asked[1]?.resolve(neighbourhood([alpha, node('gadgets', 'g', 1)], [link(0, 1, 'uses')], { historyStart: '1000000' }));
     await settled();
     expect(changes).toHaveLength(1);
     follower.signal({ data: true });
-    asked[2]?.answer(two);
+    asked[2]?.resolve(two);
     await settled();
     expect(changes).toHaveLength(2);
   });
@@ -240,7 +240,7 @@ describe('the incarnation of the object', () => {
 describe('a window that is hidden', () => {
   it('reads nothing for the signals that come, and one read when it is shown, for all of them', async () => {
     const { asked, follower } = started();
-    asked[0]?.answer(one);
+    asked[0]?.resolve(one);
     await settled();
 
     setHidden(true);
@@ -269,7 +269,7 @@ describe('a window that is hidden', () => {
     const { asked, follower } = started();
     follower.signal({ data: true });
     setHidden(true);
-    asked[0]?.answer(one);
+    asked[0]?.resolve(one);
     await settled();
 
     expect(asked).toHaveLength(1);
@@ -279,7 +279,7 @@ describe('a window that is hidden', () => {
 
   it('holds the person\'s Refresh, and a section that was stopped reads nothing when it is shown', async () => {
     const { asked, read, stop } = started();
-    asked[0]?.answer(one);
+    asked[0]?.resolve(one);
     await settled();
 
     setHidden(true);
@@ -302,10 +302,10 @@ describe('an answer that causes a signal', () => {
       }
     });
 
-    asked[0]?.answer(one);
+    asked[0]?.resolve(one);
     await settled();
     expect(asked).toHaveLength(2);
-    asked[1]?.answer(one);
+    asked[1]?.resolve(one);
     await settled();
     expect(asked).toHaveLength(2);
     expect(read.getSnapshot().kind).toBe('ready');
@@ -315,16 +315,16 @@ describe('an answer that causes a signal', () => {
 describe('the names of the kinds', () => {
   it('are asked once for as long as the section is drawn, and again for a Refresh and for a change of what is recorded of the connection, and not for a change of the history', async () => {
     const { asked, follower, read, named } = started();
-    asked[0]?.answer(one);
+    asked[0]?.resolve(one);
     await settled();
     expect(named()).toBe(1);
 
     follower.signal({ data: true });
-    asked[1]?.answer(one);
+    asked[1]?.resolve(one);
     await settled();
     expect(named()).toBe(1);
     follower.signal({ recording: true });
-    asked[2]?.answer(one);
+    asked[2]?.resolve(one);
     await settled();
     expect(named()).toBe(2);
     read.refresh();
@@ -335,7 +335,7 @@ describe('the names of the kinds', () => {
     const double = createPortDouble({ catalog: 'fails' });
     const read = createRelationshipsRead(double.port, REQUEST);
     const stop = read.start();
-    double.asked[0]?.answer(one);
+    double.asked[0]?.resolve(one);
     await settled();
     expect(double.named()).toBe(1);
 
@@ -350,7 +350,7 @@ describe('the names of the kinds', () => {
 describe('a read that failed', () => {
   it('says the host\'s sentence and that asking again can help, and a signal reads it again', async () => {
     const { asked, follower, read } = started();
-    asked[0]?.fail(unavailable);
+    asked[0]?.reject(unavailable);
     await settled();
 
     const state = read.getSnapshot();
@@ -362,19 +362,19 @@ describe('a read that failed', () => {
 
   it('is busy while the person asks again, and says the relationships when the read answers', async () => {
     const { asked, read } = started();
-    asked[0]?.fail(unavailable);
+    asked[0]?.reject(unavailable);
     await settled();
     read.refresh();
 
     expect(read.getSnapshot()).toMatchObject({ kind: 'failed', busy: true });
-    asked[1]?.answer(one);
+    asked[1]?.resolve(one);
     await settled();
     expect(read.getSnapshot().kind).toBe('ready');
   });
 
   it('offers no asking again for a refusal that asking again cannot change, and no signal reads it again', async () => {
     const { asked, follower, read } = started();
-    asked[0]?.fail(invalid);
+    asked[0]?.reject(invalid);
     await settled();
 
     expect(read.getSnapshot()).toMatchObject({ kind: 'failed', problem: { retry: false } });
@@ -387,7 +387,7 @@ describe('a read that failed', () => {
     const { asked, follower } = started();
     follower.signal({ data: true });
     follower.signal({ recording: true });
-    asked[0]?.fail(forbidden);
+    asked[0]?.reject(forbidden);
     await settled();
 
     expect(asked).toHaveLength(1);
@@ -395,12 +395,12 @@ describe('a read that failed', () => {
 
   it('is not busy any more when the call the person asked for ended with no answer', async () => {
     const { asked, read } = started();
-    asked[0]?.fail(unavailable);
+    asked[0]?.reject(unavailable);
     await settled();
     read.refresh();
     expect(read.getSnapshot()).toMatchObject({ kind: 'failed', busy: true });
 
-    asked[1]?.fail(cancelled);
+    asked[1]?.reject(cancelled);
     await settled();
     expect(read.getSnapshot()).toMatchObject({ kind: 'failed', busy: false, problem: { retry: true } });
   });
@@ -414,7 +414,7 @@ describe('a read that failed', () => {
 
   it('is not a failure when the host ended the read', async () => {
     const { asked, read } = started();
-    asked[0]?.fail({ code: 'CANCELLED', title: 'Cancelled', message: 'The read was ended.' });
+    asked[0]?.reject({ code: 'CANCELLED', title: 'Cancelled', message: 'The read was ended.' });
     await settled();
 
     expect(read.getSnapshot()).toEqual({ kind: 'loading' });

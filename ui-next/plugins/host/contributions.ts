@@ -369,7 +369,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
     availability: (route) => {
       const hosted = hostPageOf(route);
       if (hosted !== undefined) {
-        // graph-history: remove at publication (`HostPageDefinition.unavailable`).
+        // A host page the window does not offer says why (`HostPageDefinition.unavailable`).
         const reason = hosted.unavailable?.();
         return reason === undefined ? { state: 'available' } : { state: 'unavailable', reason };
       }
@@ -439,7 +439,6 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       return page === route.contribution && params === route.params ? route : { plugin: route.plugin, contribution: page, params };
     },
     // A saved tab of a host page the window does not offer (the Graph page, in a build with no graph history) is not brought back, and neither is an entry of a tab's history that names it: a window that has no page does not draw one.
-    // graph-history: remove at publication (`HostPageDefinition.unavailable`).
     restore: (route) => {
       const page = hostPageOf(route);
       return page?.unavailable?.() !== undefined ? false : route;

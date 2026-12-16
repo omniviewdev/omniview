@@ -504,7 +504,6 @@ func main() {
 	// its old bytes from the database file.
 	logDir := stateDir.Logs().ResolvePath("")
 
-	// graph-history: remove at publication
 	// A build without a graph history draws no category for it.
 	var unavailableCategories []string
 	if !graphhistory.InBuild() {
@@ -720,7 +719,6 @@ func main() {
 			"errorClass", telemetryutil.ErrorClass(failure.Cause), "errorType", fmt.Sprintf("%T", failure.Cause))
 	}
 
-	// graph-history: remove at publication
 	// The graph history of this build: the one a build that includes it provides, and for every other build the backend
 	// that says it is not here. It creates nothing on disk until it records; the service closes it at shutdown.
 	graphHistoryBackend, graphHistoryErr := graphhistory.Open(graphhistory.Config{

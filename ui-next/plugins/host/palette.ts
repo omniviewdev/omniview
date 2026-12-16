@@ -683,7 +683,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
 
   // The host's own pages (Plugins, Home): Plugins opens in its singleton tab wherever the person is (ch16 S9, S26) and is shown, as any other tab, if it is already open; Home is an ordinary tab and the command opens a new one every
   // time, as the design lab's does (`openHostPage`, `plain: 'new'`, shell-regions.js).
-  // graph-history: remove at publication (`HostPageDefinition.unavailable`): the filter goes with the hook.
+  // A page the window does not offer (`HostPageDefinition.unavailable`) is left out.
   for (const page of allHostPages().filter((candidate) => candidate.unavailable?.() === undefined)) {
     commands.push({
       id: `host.${page.id}`,

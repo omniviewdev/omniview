@@ -1,0 +1,137 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+// Each piece of the graph's wiring in the new UI exists once. The test reads the source tree and the API reports and fails when a piece below is defined in another place than the one that owns it, or when a piece that was folded into another comes back.
+// Each later step of the graph's consolidation adds its rows here (the opener, the link target and the reference, the follower).
+//
+// A name that a row looks for in order to prove it gone is written in two parts: this file is not what a search for the old name should find.
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const SOURCE_DIRECTORIES = ['ui-next', 'packages/kit/src', 'packages/omniviewdev-runtime/src'] as const;
+const SKIPPED = /(?:^|\/)(?:node_modules|dist|bindings)(?:\/|$)/;
+const THIS_FILE = 'ui-next/graph/once.test.ts';
+
+type Source = { readonly file: string; readonly text: string };
+
+const sources: readonly Source[] = SOURCE_DIRECTORIES.flatMap((directory) =>
+  readdirSync(path.join(root, directory), { recursive: true, encoding: 'utf8' })
+    .map((entry) => `${directory}/${entry.split(path.sep).join('/')}`)
+    .filter((file) => /\.tsx?$/.test(file) && !file.endsWith('.d.ts') && !SKIPPED.test(file) && file !== THIS_FILE)
+    .map((file) => ({ file, text: readFileSync(path.join(root, file), 'utf8') })),
+);
+
+/** What the product ships: no test, no test support. */
+const product = sources.filter(({ file }) => !/\.test\.tsx?$/.test(file) && !/(?:^|\/)testing(?:\.tsx?$|\/)/.test(file));
+
+/** The files whose text has a match of `pattern`, in order. */
+const filesWith = (pattern: RegExp, among: readonly Source[] = sources): readonly string[] => among.filter(({ text }) => pattern.test(text)).map(({ file }) => file).sort();
+
+const RUNTIME = 'packages/omniviewdev-runtime';
+const report = (file: string): string => readFileSync(path.join(root, file), 'utf8');
+
+type Row = {
+  readonly piece: string;
+  /** What defines or builds the piece. */
+  readonly pattern: RegExp;
+  /** The files that may, and that all do. */
+  readonly only: readonly string[];
+  readonly among?: 'product';
+};
+
+const ROWS: readonly Row[] = [
+  { piece: 'the key of an address', pattern: /\bfunction addressKey\b/, only: [`${RUNTIME}/src/resource/v2/addressKey.ts`] },
+  { piece: 'the address a key names', pattern: /\bfunction addressOfKey\b/, only: [`${RUNTIME}/src/resource/v2/addressKey.ts`] },
+  { piece: 'the reads of the graph history, with the authority that is current', pattern: /\bfunction createGraphReads\b/, only: [`${RUNTIME}/src/resource/v2/graph-reads.ts`] },
+  { piece: 'the reads of the graph history, as calls of the hub', pattern: /neighbourhood:\s*GraphQueryClient\.Neighbourhood\b/, only: [`${RUNTIME}/src/resource/v2/graph-reads.ts`] },
+  // The Graph page and the window's history source: the window makes its reads where it makes the page and the source.
+  { piece: 'the window making its reads of the graph history', pattern: /\bcreateGraphReads\(\)(?!:)/, only: ['ui-next/graph/index.ts', 'ui-next/plugins/host/PluginHostScreen.tsx'], among: 'product' },
+  { piece: 'the window\'s store of the recorded connections', pattern: /\bfunction recordedConnections\b/, only: ['ui-next/shell/settings/runtime.ts'] },
+  // The model defines the store; the window makes it in one place.
+  { piece: 'a store of the recorded connections being made', pattern: /\bcreateRecordedStore\(/, only: ['ui-next/shell/settings/model/recordedConnections.ts', 'ui-next/shell/settings/runtime.ts'], among: 'product' },
+  { piece: 'the call that compacts the history', pattern: /GraphHistoryAdminClient\.Compact\(/, only: ['ui-next/shell/settings/view/compactionCost.ts'], among: 'product' },
+  { piece: 'the host\'s compaction of the history', pattern: /\bhostCompact\s=/, only: ['ui-next/shell/settings/view/compactionCost.ts'], among: 'product' },
+  { piece: 'the stand-in for the host\'s graph history and its signal', pattern: /\bfunction createGraphDouble\b/, only: ['ui-next/testing/graphDouble.ts'] },
+  { piece: 'the opener of a resource', pattern: /\bexport function openResource\b/, only: [`${RUNTIME}/src/ui/openResource.ts`] },
+  { piece: 'the reference to a resource', pattern: /\bexport function ResourceRef\b/, only: ['packages/kit/src/components/ResourceRef/ResourceRef.tsx'] },
+  { piece: 'the target of a link', pattern: /\bexport type LinkTarget\b/, only: ['packages/kit/src/components/Link/Link.tsx'] },
+  { piece: 'the resource variant of the target of a link', pattern: /\bexport type ResourceLinkTarget\b/, only: ['packages/kit/src/components/Link/Link.tsx'] },
+];
+
+/** The helpers the runtime exports for a window and a plugin to draw the graph with: the scene, the version rows and what a read made again does with what a page holds. */
+const HELPERS: readonly string[] = [...report(`${RUNTIME}/src/graph/index.ts`).matchAll(/^export \{([^}]*)\} from/gm)].flatMap(([, names]) => (names ?? '').split(',').map((name) => name.trim()).filter((name) => name !== ''));
+
+/** What was folded into another piece, as a name, and must not come back. */
+const GONE: ReadonlyArray<{ readonly piece: string; readonly name: string }> = [
+  { piece: 'the key of an address that had no version tag', name: 'resourceKey' + 'Of' },
+  { piece: 'the key of an address that the page wrote itself', name: 'addressKey' + 'Of' },
+  { piece: 'the key of an address that the deletion wrote itself', name: 'resourceDeleteAddress' + 'Key' },
+  { piece: 'the stand-in for the window\'s follower of the host\'s signal', name: 'createFollower' + 'Double' },
+  { piece: 'the stand-in for the host\'s graph history that the Graph page had', name: 'fake' + 'History' },
+];
+
+/** The files that may not exist: what each was is the row of the piece that replaced it. */
+const ABSENT: ReadonlyArray<{ readonly piece: string; readonly file: string }> = [
+  { piece: 'the Graph page\'s name for the decorator of the current authority', file: 'ui-next/graph/authority.ts' },
+  { piece: 'the stand-in for the window\'s follower of the host\'s signal', file: 'ui-next/testing/followerDouble.ts' },
+  { piece: 'the stand-in for the host\'s watches under the window\'s real follower', file: 'ui-next/testing/followerHost.ts' },
+];
+
+describe('the graph\'s wiring in the new UI exists once', () => {
+  it('reads the tree it is about', () => {
+    expect(product.length).toBeGreaterThan(1000);
+    expect(sources.length).toBeGreaterThan(product.length);
+  });
+
+  it.each(ROWS)('has $piece in the one place that owns it', ({ pattern, only, among }) => {
+    expect(filesWith(pattern, among === 'product' ? product : sources)).toEqual([...only].sort());
+  });
+
+  it('has the scene, the version rows and the refresh helpers in the runtime and not in the Graph page', () => {
+    expect(HELPERS.length).toBeGreaterThan(20);
+    const again = sources
+      .filter(({ file }) => file.startsWith('ui-next/graph/') && !/\.test\.tsx?$/.test(file))
+      .flatMap(({ file, text }) => HELPERS.filter((name) => new RegExp(`\\b(?:function|const|let|class)\\s+${name}\\b`).test(text)).map((name) => `${name} in ${file}`));
+
+    expect(again).toEqual([]);
+  });
+
+  // A test that replaces the runtime's `api` entry loads the double from inside its mock factory: a value the double imports from that entry waits for the factory, which waits for the double, and the file never ends.
+  it('has a host double that imports no value of the runtime', () => {
+    const double = sources.find(({ file }) => file === 'ui-next/testing/graphDouble.ts');
+
+    expect(double).toBeDefined();
+    expect([...(double?.text ?? '').matchAll(/^import (?!type\b)[^;]*?from '@omniviewdev\/runtime[^']*'/gm)].map(([line]) => line)).toEqual([]);
+  });
+
+  it.each(GONE)('has no $piece any more', ({ name }) => {
+    expect(filesWith(new RegExp(`\\b${name}\\b`))).toEqual([]);
+  });
+
+  it.each(ABSENT)('has no file for $piece', ({ file }) => {
+    expect(existsSync(path.join(root, file))).toBe(false);
+  });
+
+  it('has the opener of a resource in the runtime\'s API report only, and its reference and link target in the kit\'s only', () => {
+    const plugin = report(`${RUNTIME}/api/ui-v2.api.md`);
+    const kit = report('packages/kit/api/kit.api.md');
+    const declared = (text: string, name: string): number => text.split('\n').filter((line) => new RegExp(`^export (?:function|type) ${name}\\b`).test(line)).length;
+
+    expect([declared(plugin, 'openResource'), declared(kit, 'openResource')]).toEqual([1, 0]);
+    expect([declared(plugin, 'ResourceRef'), declared(kit, 'ResourceRef')]).toEqual([0, 1]);
+    expect([declared(plugin, 'LinkTarget'), declared(kit, 'LinkTarget')]).toEqual([0, 1]);
+  });
+
+  it('has the key of an address once in the runtime\'s API report, and no other key function in the kit\'s or the runtime\'s', () => {
+    const plugin = report(`${RUNTIME}/api/ui-v2.api.md`);
+    const kit = report('packages/kit/api/kit.api.md');
+    const functions = (text: string, name: string): number => text.split('\n').filter((line) => new RegExp(`^export function ${name}\\b`).test(line)).length;
+
+    expect(functions(plugin, 'addressKey')).toBe(1);
+    expect(functions(kit, 'addressKey')).toBe(0);
+    for (const { name } of GONE.slice(0, 3)) {
+      expect(functions(plugin, name) + functions(kit, name), name).toBe(0);
+    }
+  });
+});

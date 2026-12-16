@@ -116,7 +116,7 @@ describe('the Relationships section of a detail page', () => {
     // After the plugin's own sections.
     expect(document.querySelector('[data-detail-section="details"]')?.compareDocumentPosition(section)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ target: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { ...REFERENCE.address, authority: 'current' } } }, up: 1, down: 1 });
+    expect(asked[0]?.request).toMatchObject({ target: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { ...REFERENCE.address, authority: 'current' } } }, up: 1, down: 1 });
   });
 
   it('is read again when the page\'s Refresh is asked, and when the host says the history of the connection changed', async () => {

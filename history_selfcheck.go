@@ -1,5 +1,3 @@
-// graph-history: remove at publication
-
 package main
 
 import (
