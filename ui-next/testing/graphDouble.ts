@@ -1,6 +1,7 @@
 import type { Cancellable, GraphHistoryFollowed, GraphHistoryFollower, GraphHistoryFollowerDeps, GraphHistorySignal, GraphReads } from '@omniviewdev/runtime/api';
 import type {
   GraphActionRunsResult,
+  GraphHistoryActionRunsRequest,
   GraphHistoryCatalog,
   GraphHistoryCatalogRequest,
   GraphHistoryChanges,
@@ -61,7 +62,7 @@ export type GraphCalls = {
   readonly changes: Array<Call<GraphHistoryChangesRequest, GraphHistoryChanges>>;
   readonly coverage: Array<Call<GraphHistoryCoverageRequest, GraphHistoryCoverageResult>>;
   readonly history: Array<Call<GraphHistoryRequest, GraphHistoryVersions>>;
-  readonly actionRuns: Array<Call<GraphHistoryRequest, GraphActionRunsResult>>;
+  readonly actionRuns: Array<Call<GraphHistoryActionRunsRequest, GraphActionRunsResult>>;
   readonly find: Array<Call<GraphHistoryFindRequest, GraphHistoryMatches>>;
   /** The statements a person ran. */
   readonly statement: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
