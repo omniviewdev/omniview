@@ -1,14 +1,14 @@
 # Migrate plugin actions
 
-Upgrade directly to [Omniview Plugin SDK v0.46.1](https://github.com/omniviewdev/plugin-sdk/tree/v0.46.1) and rebuild the plugin for a host that supports the same contracts. See the [action model](README.md) and the [author guide](AUTHORING.md) for a runnable Kubernetes cordon example.
+Upgrade directly to [Omniview Plugin SDK v0.47.0](https://github.com/omniviewdev/plugin-sdk/tree/v0.47.0) and rebuild the plugin for a host that supports the same contracts. See the [action model](README.md) and the [author guide](AUTHORING.md) for a runnable Kubernetes cordon example.
 
 ```sh
-GOWORK=off GOTOOLCHAIN=local go get github.com/omniviewdev/plugin-sdk@v0.46.1
+GOWORK=off GOTOOLCHAIN=local go get github.com/omniviewdev/plugin-sdk@v0.47.0
 ```
 
 | Contract | Value |
 | --- | --- |
-| Go Plugin SDK | `v0.46.1` |
+| Go Plugin SDK | `v0.47.0` |
 | Resource wire | `5` |
 | Tools wire | `3` (`omniview.sdk.tools.v3`) |
 | gRPC metadata | `omniview-protocol-version: 2` |

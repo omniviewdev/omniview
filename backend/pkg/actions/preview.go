@@ -134,7 +134,7 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 	return preview, observation, nil
 }
 
-// SDK v0.46.1 reports a VALUE in place of preview_json (and any other
+// The SDK reports a VALUE in place of preview_json (and any other
 // unexpected response arm) as this local decoder failure. A provider's
 // INVALID_REQUEST, even with identical text, carries a gRPC status in Err.
 func unexpectedPreviewResult(err error) bool {

@@ -2,7 +2,7 @@ module github.com/omniviewdev/workspace-probe
 
 go 1.27.0
 
-require github.com/omniviewdev/plugin-sdk v0.23.0
+require github.com/omniviewdev/plugin-sdk v0.47.0
 
 require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
@@ -24,6 +24,9 @@ require (
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/oklog/run v1.2.0 // indirect
+	github.com/tidwall/gjson v1.20.1 // indirect
+	github.com/tidwall/match v1.1.1 // indirect
+	github.com/tidwall/pretty v1.2.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
