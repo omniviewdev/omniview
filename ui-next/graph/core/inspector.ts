@@ -1,6 +1,6 @@
 import type { LinkedResource, VisualRef } from '@omniviewdev/kit';
 import { recordedOfVersion, versionAt, visualOf, type RecordedVersion, type RecordedWhen, type Scene, type SceneEdge, type SceneNode } from '@omniviewdev/runtime/api';
-import type { GraphHistoryEndReason, GraphHistoryNodeState, GraphHistoryResource, GraphHistoryVersion } from '@omniviewdev/runtime/models';
+import type { GraphEndReason, GraphHistoryNodeState, GraphResource, GraphVersion } from '@omniviewdev/runtime/models';
 import { GRAPH_KIT } from '../kit';
 
 // What the inspector says of the node or the relationship that is selected, as data: the facts of its identity, its labels, the details the history recorded with the version that was current at the instant shown, and the relationships it
@@ -15,10 +15,10 @@ export type Other = { readonly id: string; readonly name: string; readonly type:
 export type Relation = { readonly id: string; readonly direction: 'out' | 'up'; readonly type: string; readonly other: Other };
 
 /** When a resource that is gone ended, as far as the history knows, and why: the end of its newest version. */
-export type Gone = { readonly when: RecordedWhen; readonly reason: GraphHistoryEndReason };
+export type Gone = { readonly when: RecordedWhen; readonly reason: GraphEndReason };
 
 /** The end of the newest version of a resource, when it has ended. A version that is current ended nowhere. */
-export const goneOf = (newest: GraphHistoryVersion | undefined): Gone | undefined => (newest !== undefined && newest.to !== '' ? { when: { at: newest.to, after: newest.toGap }, reason: newest.endReason } : undefined);
+export const goneOf = (newest: GraphVersion | undefined): Gone | undefined => (newest !== undefined && newest.to !== '' ? { when: { at: newest.to, after: newest.toGap }, reason: newest.endReason } : undefined);
 
 /** The versions a read of the node brought, and what they say. `scanCut`: a read named the bound on its work (`scan`), so a version with no gap mark may still have been found after a gap, and a time here may be when a change was found and not when it happened. */
 export type Details =
@@ -30,7 +30,7 @@ export type Details =
 
 export type NodeInspector = {
   readonly kind: 'node';
-  readonly node: SceneNode<GraphHistoryResource>;
+  readonly node: SceneNode<GraphResource>;
   readonly visual: VisualRef;
   readonly relations: readonly Relation[];
 };
@@ -42,7 +42,7 @@ export type EdgeInspector = {
   readonly target: Other;
 };
 
-function otherOf(node: SceneNode<GraphHistoryResource>): Other {
+function otherOf(node: SceneNode<GraphResource>): Other {
   const { pluginID, route, reference } = node.resource;
   const { address, incarnation } = reference;
   const resource: LinkedResource | undefined = node.state === 'live'
@@ -52,7 +52,7 @@ function otherOf(node: SceneNode<GraphHistoryResource>): Other {
 }
 
 /** The node the canvas has selected, with the relationships it has in the scene. A node the scene does not hold is no selection. */
-export function inspectNode(scene: Scene<GraphHistoryResource>, id: string): NodeInspector | undefined {
+export function inspectNode(scene: Scene<GraphResource>, id: string): NodeInspector | undefined {
   const node = scene.byId.get(id);
   if (node === undefined) {
     return undefined;
@@ -71,7 +71,7 @@ export function inspectNode(scene: Scene<GraphHistoryResource>, id: string): Nod
 }
 
 /** The relationship the canvas has selected, with its two ends. One whose ends the scene does not hold is no selection. */
-export function inspectEdge(scene: Scene<GraphHistoryResource>, id: string): EdgeInspector | undefined {
+export function inspectEdge(scene: Scene<GraphResource>, id: string): EdgeInspector | undefined {
   const edge = scene.edgeById.get(id);
   const source = edge === undefined ? undefined : scene.byId.get(edge.source);
   const target = edge === undefined ? undefined : scene.byId.get(edge.target);
@@ -82,7 +82,7 @@ export function inspectEdge(scene: Scene<GraphHistoryResource>, id: string): Edg
  * What the history says of a node at an instant, from the versions read around it: the version current then, and, for a node that is not live now, the end of its newest version, which is when it was removed or replaced. A read that
  * brought no version for the instant says `absent`, which is not an empty node. `scanCut`: a read named the bound on its work (see `Details`).
  */
-export function detailsOf(at: string | undefined, versions: readonly GraphHistoryVersion[], newest: GraphHistoryVersion | undefined, scanCut = false): Details {
+export function detailsOf(at: string | undefined, versions: readonly GraphVersion[], newest: GraphVersion | undefined, scanCut = false): Details {
   const version = versionAt(versions, at, GRAPH_KIT);
   return version === undefined ? { kind: 'absent' } : { kind: 'ready', removed: goneOf(newest), scanCut, recorded: recordedOfVersion(version) };
 }

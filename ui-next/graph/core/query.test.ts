@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { answerRows, catalogOf, CONNECTION, COMPLETE, info, PLUGIN, recording, refusal, settle, WIRE_TIME, wireNode, world, type World } from '../testing';
-import type { GraphHistoryCatalog } from '@omniviewdev/runtime/models';
+import type { GraphCatalogResult } from '@omniviewdev/runtime/models';
 import { catalogueOf, examplesOf, failureRowsOf, isEdited, ownTimeOf, replacesUnrun, runIsPrimary, statementFooterOf, statementNotesOf, type StatementNote } from './query';
 import { instantOfWire } from './envelope';
 import type { Carrier } from './carriers';
@@ -20,7 +20,7 @@ type Answer = Parameters<World['host']['calls']['statement'][number]['resolve']>
 async function answered(
   answer: Answer,
   params: Record<string, string> = {},
-  read: { readonly text?: string; readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphHistoryCatalog; readonly rows?: number } = {},
+  read: { readonly text?: string; readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphCatalogResult; readonly rows?: number } = {},
 ): Promise<World> {
   const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'query', ...params } });
   made.attach();
@@ -127,7 +127,7 @@ describe('the examples', () => {
 });
 
 describe('the example of a label', () => {
-  const label = (catalog: GraphHistoryCatalog, carriers: readonly Carrier[]) => examplesOf(catalog, JOINS, carriers, kindName).find((example) => example.id === 'label');
+  const label = (catalog: GraphCatalogResult, carriers: readonly Carrier[]) => examplesOf(catalog, JOINS, carriers, kindName).find((example) => example.id === 'label');
   const text = (kind: string, key: string) => `MATCH (n:\`${kind}\`) WHERE n.labels.\`${key}\` IS NOT NULL RETURN n.name AS name, n.scope AS scope, n.labels.\`${key}\` AS value`;
 
   it('starts from a kind that carries the key, which a statement that starts from no kind may not read any resource of, and says the kind', () => {
@@ -391,7 +391,7 @@ describe('the note about a kind that the statement names as the page does', () =
   const NONE = answerRows(ROWS, []);
   const SAME: ReadonlyMap<string, string> = new Map([['acme.example/reports', 'Report'], ['beta.example/reports', 'Report'], ['gamma.example/reports', 'Report'], ['widgets', 'Widget']]);
   const SHARED = catalogOf({ types: [{ name: 'acme.example/reports', count: 4 }, { name: 'beta.example/reports', count: 2 }, { name: 'widgets', count: 9 }] });
-  const notes = async (text: string, answer: Answer = NONE, read: { readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphHistoryCatalog | undefined } = { catalog: catalogOf() }): Promise<readonly StatementNote[]> =>
+  const notes = async (text: string, answer: Answer = NONE, read: { readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphCatalogResult | undefined } = { catalog: catalogOf() }): Promise<readonly StatementNote[]> =>
     statementNotesOf((await answered(answer, {}, { text, ...read })).model.getSnapshot());
 
   it('says the history names the kind by its token, shows the token as a statement writes it, and offers the statement with the token in place of the name', async () => {

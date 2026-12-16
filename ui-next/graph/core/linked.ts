@@ -1,4 +1,4 @@
-import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
+import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
 import type { GraphHistoryFollowed } from '@omniviewdev/runtime/api';
 
 // What a page that shows links follows besides its own connection. A link opens or closes when keys change at either end of it, and the host tells a watch only of the connections it names (the window's follower names them: `GraphHistoryFollowOptions.links`), so the
@@ -8,7 +8,7 @@ import type { GraphHistoryFollowed } from '@omniviewdev/runtime/api';
  * The connections, other than `centre`, that the links of an answer reach: the ends of its edges of the origin `keys`, once each, the ones nearest to the centre first and by name after them, so that the order is the same for the same answer and a bound that cuts keeps the
  * nearest. A stub stands for a resource the caller may not read and names no connection, so it reaches none. What the answer does not reach is not here: a link that opens to a connection that no link of the answer reaches is found by the next read.
  */
-export function linkedConnectionsOf(read: Pick<GraphHistoryNeighbourhood, 'nodes' | 'edges'>, centre: GraphHistoryFollowed): readonly GraphHistoryFollowed[] {
+export function linkedConnectionsOf(read: Pick<GraphNeighbourhood, 'nodes' | 'edges'>, centre: GraphHistoryFollowed): readonly GraphHistoryFollowed[] {
   const reached = new Map<string, { readonly connection: GraphHistoryFollowed; depth: number }>();
   for (const edge of read.edges) {
     if (edge.origin !== 'keys') {

@@ -1,4 +1,4 @@
-import type { GraphHistoryEdge, GraphHistoryNode } from '@omniviewdev/runtime/models';
+import type { GraphEdge, GraphNode } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
 import { COMPLETE, neighbourhood, node } from '../../../graph/testing';
 import { relationshipsOf, type Group, type KindNames } from './model';
@@ -14,7 +14,7 @@ const NAMES: KindNames = new Map([
 const SINCE = '1700000000000000';
 
 /** An edge as the hub answers it: it reads from `source` to `target`, in the sense its relationship has. */
-const link = (source: number, target: number, type: string, over: Partial<GraphHistoryEdge> = {}): GraphHistoryEdge => ({ source, target, type, label: '', from: SINCE, to: '', sense: 'forward', origin: 'stored', ...over });
+const link = (source: number, target: number, type: string, over: Partial<GraphEdge> = {}): GraphEdge => ({ source, target, type, label: '', from: SINCE, to: '', sense: 'forward', origin: 'stored', ...over });
 
 /** The resource the section is about: always the first node. */
 const alpha = node('widgets', 'alpha', 0);
@@ -28,7 +28,7 @@ const groupOf = (groups: readonly Group[], label: string): Group | undefined => 
 
 describe('the groups of the section', () => {
   it('are one for each relationship and each way it reads, in the order of the vocabulary, with how many each holds', () => {
-    const nodes: GraphHistoryNode[] = [
+    const nodes: GraphNode[] = [
       alpha,
       node('gadgets', 'g2', -1),
       node('gadgets', 'g1', -1),
@@ -200,7 +200,7 @@ describe('the rows of a group', () => {
 
 describe('a resource that is owned by another of the group', () => {
   const claim = node('widgets', 'claim', 0);
-  const used = (nodes: readonly GraphHistoryNode[], edges: readonly GraphHistoryEdge[]) => relationshipsOf(neighbourhood([claim, ...nodes], edges), NAMES);
+  const used = (nodes: readonly GraphNode[], edges: readonly GraphEdge[]) => relationshipsOf(neighbourhood([claim, ...nodes], edges), NAMES);
 
   it('is drawn under its owner, from the sense of the owns edge, and counts with the rest', () => {
     // The owner (a sprocket) and the two gadgets it owns all use the claim: the gadgets stand under the sprocket, and a gadget that nothing of the group owns stands on its own.
@@ -253,7 +253,7 @@ describe('a resource that is owned by another of the group', () => {
 });
 
 describe('what stands of a resource', () => {
-  const read = (target: GraphHistoryNode, coverage = {}) => relationshipsOf(neighbourhood([alpha, target], [link(0, 1, 'uses')], coverage), NAMES).groups[0]?.rows[0];
+  const read = (target: GraphNode, coverage = {}) => relationshipsOf(neighbourhood([alpha, target], [link(0, 1, 'uses')], coverage), NAMES).groups[0]?.rows[0];
 
   it('is nothing for one that exists', () => {
     expect(read(node('gadgets', 'g', 1))?.states).toEqual([]);
@@ -291,7 +291,7 @@ describe('what stands of a resource', () => {
 });
 
 describe('the resource a row opens', () => {
-  const rowOf = (target: GraphHistoryNode, edge: Partial<GraphHistoryEdge> = {}) => relationshipsOf(neighbourhood([alpha, target], [link(0, 1, 'uses', edge)]), NAMES).groups[0]?.rows[0];
+  const rowOf = (target: GraphNode, edge: Partial<GraphEdge> = {}) => relationshipsOf(neighbourhood([alpha, target], [link(0, 1, 'uses', edge)]), NAMES).groups[0]?.rows[0];
 
   it('is the plugin that owns it, the connection it is in and its address as a link names it: what tells it apart, and no authority, which the host issues anew at each start', () => {
     const row = rowOf(node('gadgets', 'g', 1, 'live', [['bay', 'east']]));
@@ -318,8 +318,8 @@ describe('the resource a row opens', () => {
 
 describe('a resource that a link reaches and the caller may not read', () => {
   // What the hub answers for it: the plugin and the type, and nothing else. A nil `Reference` is left out of the answer (the window's type for it says there is always one), so there is no address to name it, place it or order it by: it is no row. Rows for a stub are G5b's.
-  const stub = (depth: number): GraphHistoryNode => ({
-    resource: { pluginID: 'other', route: { connection: '' }, addressKey: '' } as unknown as GraphHistoryNode['resource'],
+  const stub = (depth: number): GraphNode => ({
+    resource: { pluginID: 'other', route: { connection: '' }, addressKey: '' } as unknown as GraphNode['resource'],
     depth,
     state: 'live',
     unresolved: false,

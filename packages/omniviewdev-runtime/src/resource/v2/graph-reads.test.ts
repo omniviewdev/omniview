@@ -9,7 +9,7 @@ vi.mock('@wailsio/runtime', () => ({
 vi.mock('../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({}));
 vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: () => () => undefined }));
 import { createGraphReads } from './graph-reads';
-import type { GraphHistoryNeighbourhoodRequest } from './graph-history';
+import type { GraphNeighbourhoodRequest } from './graph-history';
 
 // What is under test is the wiring and nothing the reads do with their answers: each read of the window is the call of the hub that carries its name, a read that names a resource is made with the authority the connection's plugin names, and a read that
 // names none is made as it is.
@@ -26,7 +26,7 @@ function answering() {
   return (): ReadonlyArray<readonly unknown[]> => transport.call.mock.calls;
 }
 
-const naming = (authority: string): GraphHistoryNeighbourhoodRequest => ({
+const naming = (authority: string): GraphNeighbourhoodRequest => ({
   target: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { provider: 'acme', authority, type: 'widgets', scope: [], id: 'w1' } } },
   at: '',
   up: 1,
@@ -65,7 +65,7 @@ describe('the window\'s reads of the graph history', () => {
 
     expect(calls().map(([method]) => method)).toEqual([`${plugin}.ResolveTarget`, `${hub}.Neighbourhood`, `${hub}.Neighbourhood`]);
     expect(calls()[0]).toEqual([`${plugin}.ResolveTarget`, 'acme', { route: { connection: 'north' }, type: 'widgets' }]);
-    expect(calls().slice(1).map(([, request]) => (request as GraphHistoryNeighbourhoodRequest).target.reference?.address.authority)).toEqual(['current', 'current']);
+    expect(calls().slice(1).map(([, request]) => (request as GraphNeighbourhoodRequest).target.reference?.address.authority)).toEqual(['current', 'current']);
   });
 
   it('answer the promise of the call itself, so that a read that is no longer wanted can be ended', () => {

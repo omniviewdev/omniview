@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { Activity, createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost } from '@omniviewdev/kit';
-import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
+import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
 import { createTabsStore, type TabsStore } from '../../shell';
 import { NOT_LIVE } from '../../shell/core/history/NotLive';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
@@ -736,14 +736,14 @@ const changeOf = (before: Picture, after: Picture): { readonly moved: number; re
 });
 
 /** A resource on ring 0 and the sprockets of these numbers around it, each connected to it. */
-const around = (numbers: readonly number[]): GraphHistoryNeighbourhood => neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), ...numbers.map((number) => node('sprockets', `s${String(number)}`, 1))], numbers.map((_, index) => edge(0, index + 1)));
+const around = (numbers: readonly number[]): GraphNeighbourhood => neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), ...numbers.map((number) => node('sprockets', `s${String(number)}`, 1))], numbers.map((_, index) => edge(0, index + 1)));
 const range = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, index) => from + index);
 
 /** The key the page gives a resource of the graph. */
 const resourceId = (type: string, id: string): string => keyOf(address(type, id));
 
 /** The host says the history changed, and the read for it answers with `read`, `after` ms on. */
-async function updated(made: Mounted, read: GraphHistoryNeighbourhood, after: number): Promise<void> {
+async function updated(made: Mounted, read: GraphNeighbourhood, after: number): Promise<void> {
   await tells(made);
   await act(async () => {
     made.history.calls.neighbourhood.at(-1)?.resolve({ ...read, settled: instant(after) });

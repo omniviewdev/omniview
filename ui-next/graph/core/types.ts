@@ -2,28 +2,28 @@ import type { CodeEditorMarker, RangePresetValue, TimeBand, TimeBucket, TimeSpan
 import type {
   GraphActionRun,
   GraphActionRunsResult,
-  GraphHistoryCatalog,
-  GraphHistoryCatalogRequest,
-  GraphHistoryChanges,
-  GraphHistoryChangesRequest,
-  GraphHistoryCoverage,
-  GraphHistoryCoverageRequest,
-  GraphHistoryCoverageResult,
-  GraphHistoryFindRequest,
+  GraphCatalogResult,
+  GraphCatalogRequest,
+  GraphChanges,
+  GraphChangesRequest,
+  GraphCoverage,
+  GraphCoverageRequest,
+  GraphCoverageResult,
+  GraphFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
-  GraphHistoryMatches,
-  GraphHistoryNeighbourhood,
-  GraphHistoryNeighbourhoodRequest,
+  GraphMatches,
+  GraphNeighbourhood,
+  GraphNeighbourhoodRequest,
   GraphHistoryNodeState,
   GraphHistoryRecording,
-  GraphHistoryActionRunsRequest,
+  GraphActionRunsRequest,
   GraphHistoryRequest,
-  GraphHistoryStatementRequest,
-  GraphHistoryStatementResult,
+  GraphStatementRequest,
+  GraphStatementResult,
   GraphHistoryTypeState,
-  GraphHistoryVersion,
-  GraphHistoryVersions,
+  GraphVersion,
+  GraphHistoryResult,
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
 import type { RecordedWhen, VersionDetail, VersionRows } from '@omniviewdev/runtime/api';
@@ -43,18 +43,18 @@ import type { ZoneMode } from './time';
 /** The reads of the graph history, as the runtime's `GraphQueryClient` offers them: each answers a promise that can be cancelled. */
 export type HistoryPort = {
   readonly info: (request: GraphHistoryInfoRequest) => Cancellable<GraphHistoryInfo>;
-  readonly neighbourhood: (request: GraphHistoryNeighbourhoodRequest) => Cancellable<GraphHistoryNeighbourhood>;
-  readonly changes: (request: GraphHistoryChangesRequest) => Cancellable<GraphHistoryChanges>;
-  readonly coverage: (request: GraphHistoryCoverageRequest) => Cancellable<GraphHistoryCoverageResult>;
-  readonly history: (request: GraphHistoryRequest) => Cancellable<GraphHistoryVersions>;
+  readonly neighbourhood: (request: GraphNeighbourhoodRequest) => Cancellable<GraphNeighbourhood>;
+  readonly changes: (request: GraphChangesRequest) => Cancellable<GraphChanges>;
+  readonly coverage: (request: GraphCoverageRequest) => Cancellable<GraphCoverageResult>;
+  readonly history: (request: GraphHistoryRequest) => Cancellable<GraphHistoryResult>;
   /** The terminal action runs for one recorded resource incarnation. */
-  readonly actionRuns: (request: GraphHistoryActionRunsRequest) => Cancellable<GraphActionRunsResult>;
+  readonly actionRuns: (request: GraphActionRunsRequest) => Cancellable<GraphActionRunsResult>;
   /** The resources of one kind whose names begin with a prefix, as of a time (now when none is given), a page at a time. */
-  readonly find: (request: GraphHistoryFindRequest) => Cancellable<GraphHistoryMatches>;
+  readonly find: (request: GraphFindRequest) => Cancellable<GraphMatches>;
   /** One read-only statement, run over what the connection records. */
-  readonly statement: (request: GraphHistoryStatementRequest) => Cancellable<GraphHistoryStatementResult>;
+  readonly statement: (request: GraphStatementRequest) => Cancellable<GraphStatementResult>;
   /** What the history of the connection holds: its kinds, relationships and label keys, with how many of each. */
-  readonly catalog: (request: GraphHistoryCatalogRequest) => Cancellable<GraphHistoryCatalog>;
+  readonly catalog: (request: GraphCatalogRequest) => Cancellable<GraphCatalogResult>;
 };
 
 /**
@@ -117,7 +117,7 @@ export type Access =
 
 /** What was read of the neighbourhood, and when. */
 export type GraphData = {
-  readonly read: GraphHistoryNeighbourhood;
+  readonly read: GraphNeighbourhood;
   /** The instant it was read as of, or `undefined` for now. */
   readonly at: string | undefined;
   /** How long the host took, in milliseconds. */
@@ -186,7 +186,7 @@ export type FinderResults =
   | { readonly kind: 'idle' }
   | { readonly kind: 'waiting'; readonly state: GraphHistoryTypeState }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly found: readonly Found[]; readonly more: FinderMore; readonly coverage: GraphHistoryCoverage; readonly scanCut: boolean; readonly pages: number }
+  | { readonly kind: 'ready'; readonly found: readonly Found[]; readonly more: FinderMore; readonly coverage: GraphCoverage; readonly scanCut: boolean; readonly pages: number }
   | { readonly kind: 'failed'; readonly problem: Problem };
 
 export type FinderView = {
@@ -217,7 +217,7 @@ export type VersionsMore =
 export type VersionsView =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly versions: readonly GraphHistoryVersion[]; readonly more: VersionsMore; readonly scanCut: boolean }
+  | { readonly kind: 'ready'; readonly versions: readonly GraphVersion[]; readonly more: VersionsMore; readonly scanCut: boolean }
   | { readonly kind: 'failed'; readonly problem: Problem }
   /** The host has no history of this resource. */
   | { readonly kind: 'absent'; readonly problem: Problem };
@@ -266,7 +266,7 @@ export type CompareView =
 export type CompareDetail =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly before: GraphHistoryVersion | undefined; readonly after: GraphHistoryVersion | undefined }
+  | { readonly kind: 'ready'; readonly before: GraphVersion | undefined; readonly after: GraphVersion | undefined }
   | { readonly kind: 'failed' };
 
 /**
@@ -303,7 +303,7 @@ export type CatalogView =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
   /** `stale`: it was read again and that failed, and what is listed is the list read before. */
-  | { readonly kind: 'ready'; readonly catalog: GraphHistoryCatalog; readonly stale: Problem | undefined }
+  | { readonly kind: 'ready'; readonly catalog: GraphCatalogResult; readonly stale: Problem | undefined }
   | { readonly kind: 'failed'; readonly problem: Problem };
 
 /** What the Query view is: the statement in the editor, what came of running it, and what the history holds. */

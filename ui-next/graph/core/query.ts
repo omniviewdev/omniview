@@ -1,5 +1,5 @@
 import type { BadgeProps, StatusSummaryItem } from '@omniviewdev/kit';
-import type { GraphHistoryCatalog, GraphHistoryCatalogEntry } from '@omniviewdev/runtime/models';
+import type { GraphCatalogResult, GraphCatalogEntry } from '@omniviewdev/runtime/models';
 import { BANNER, CATALOGUE, causeName, FAILURE, limitsName, relationshipTitle, relationshipWord, STATEMENT } from '../words';
 import type { Carrier } from './carriers';
 import { instantOfWire } from './envelope';
@@ -20,8 +20,8 @@ import type { QueryState } from './types';
 /** A statement the person can start from: its name, and the text of it. */
 export type Example = { readonly id: string; readonly title: string; readonly text: string };
 
-const mostOf = (entries: readonly GraphHistoryCatalogEntry[]): GraphHistoryCatalogEntry | undefined =>
-  entries.reduce<GraphHistoryCatalogEntry | undefined>((best, entry) => (best === undefined || entry.count > best.count || (entry.count === best.count && entry.name < best.name) ? entry : best), undefined);
+const mostOf = (entries: readonly GraphCatalogEntry[]): GraphCatalogEntry | undefined =>
+  entries.reduce<GraphCatalogEntry | undefined>((best, entry) => (best === undefined || entry.count > best.count || (entry.count === best.count && entry.name < best.name) ? entry : best), undefined);
 
 /** The most numerous of the pairs of kinds that a relationship joins, the first by name when they are as numerous. */
 const mostJoin = (pairs: readonly Pair[]): Pair | undefined =>
@@ -32,7 +32,7 @@ const mostJoin = (pairs: readonly Pair[]): Pair | undefined =>
  * reads all of them: the history reads a statement from at most a hundred resources of the kind it starts from, and a kind that is numerous and mostly unjoined (the configuration maps of a cluster) would read nothing. Nothing when the history
  * has told of no join: the examples are then only the ones that need none.
  */
-function startOf(catalog: GraphHistoryCatalog, joins: readonly Pair[]): { readonly type: string; readonly start: string; readonly other: string } | undefined {
+function startOf(catalog: GraphCatalogResult, joins: readonly Pair[]): { readonly type: string; readonly start: string; readonly other: string } | undefined {
   const named = mostOf(catalog.relationships)?.name;
   const ofIt = joins.filter((join) => join.type === named);
   const join = mostJoin(ofIt.length > 0 ? ofIt : joins);
@@ -50,7 +50,7 @@ function startOf(catalog: GraphHistoryCatalog, joins: readonly Pair[]): { readon
  * them, then the first by name; a kind the list of kinds does not hold has no known size and is the least a part), of the most numerous key that some kind is known to carry: the next when the history names no kind of the first, since a list that was
  * cut may leave one out. Nothing when the history has told of no kind that carries a key it lists, for the example would read nothing, or might.
  */
-function carrierOf(catalog: GraphHistoryCatalog, carriers: readonly Carrier[]): { readonly kind: string; readonly key: string } | undefined {
+function carrierOf(catalog: GraphCatalogResult, carriers: readonly Carrier[]): { readonly kind: string; readonly key: string } | undefined {
   const sizes = new Map(catalog.types.map((entry) => [entry.name, entry.count]));
   const part = (carrier: Carrier): number => {
     const size = sizes.get(carrier.kind) ?? 0;
@@ -78,7 +78,7 @@ function carrierOf(catalog: GraphHistoryCatalog, carriers: readonly Carrier[]): 
  * relationship between two kinds, and the most numerous label key from a kind that carries it. A statement that filters by the name of a relationship is fine; none filters or orders by a relationship's label, which the history refuses. None of them
  * has a `LIMIT` of its own, except the one that starts from no kind (which the history refuses without one): a `LIMIT` in an example would make the footer of its answer read as a cut that the page made, and the page size is the bound of the others.
  */
-export function examplesOf(catalog: GraphHistoryCatalog, joins: readonly Join[], carriers: readonly Carrier[], kindName: (type: string) => string): readonly Example[] {
+export function examplesOf(catalog: GraphCatalogResult, joins: readonly Join[], carriers: readonly Carrier[], kindName: (type: string) => string): readonly Example[] {
   const examples: Example[] = [{ id: 'some', ...CATALOGUE.example.some, text: 'MATCH (n) RETURN n LIMIT 25' }];
   const kind = mostOf(catalog.types);
   if (kind !== undefined) {
@@ -119,10 +119,10 @@ export type Catalogue = {
 
 const byTitle = (a: CatalogueRow, b: CatalogueRow): number => a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 
-const rowOf = (entry: GraphHistoryCatalogEntry, title: string): CatalogueRow => ({ id: entry.name, title, detail: title.toLowerCase() === entry.name.toLowerCase() ? undefined : entry.name, count: entry.count });
+const rowOf = (entry: GraphCatalogEntry, title: string): CatalogueRow => ({ id: entry.name, title, detail: title.toLowerCase() === entry.name.toLowerCase() ? undefined : entry.name, count: entry.count });
 
 /** The pane beside the statement: what the history holds now, in lists a person looks a name up in. */
-export function catalogueOf(catalog: GraphHistoryCatalog, joins: readonly Join[], carriers: readonly Carrier[], state: GraphSnapshot): Catalogue {
+export function catalogueOf(catalog: GraphCatalogResult, joins: readonly Join[], carriers: readonly Carrier[], state: GraphSnapshot): Catalogue {
   const notes: Array<Catalogue['notes'][number]> = [];
   if (catalog.truncation.truncated) {
     const shown = Math.max(catalog.types.length, catalog.relationships.length, catalog.labelKeys.length);

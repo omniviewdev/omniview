@@ -1,5 +1,5 @@
 import { parseInstant, type CodeEditorMarker } from '@omniviewdev/kit';
-import type { GraphHistoryStatementResult } from '@omniviewdev/runtime/models';
+import type { GraphStatementResult } from '@omniviewdev/runtime/models';
 import { markersOf } from './diagnostic';
 import { ENVELOPE_VERSION, readEnvelope, type Envelope } from './envelope';
 import type { Problem } from './problem';
@@ -30,7 +30,7 @@ export type StatementView =
   | { readonly kind: 'ready'; readonly envelope: Envelope; readonly took: number };
 
 /** The result of a statement the host ran, as the page draws it. `took` is how long the call took, in milliseconds. */
-export function answerOf(result: GraphHistoryStatementResult, sent: Sent, took: number): StatementView {
+export function answerOf(result: GraphStatementResult, sent: Sent, took: number): StatementView {
   if (result.diagnostic !== null) {
     const { message, line, column } = result.diagnostic;
     return { kind: 'refused', message, line, column, markers: markersOf(result.diagnostic, sent.text) };

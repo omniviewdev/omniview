@@ -11,7 +11,8 @@ import type {
   HistoryShowResultV1,
   HistoryVersionsRequestV1,
 } from './history';
-import type { GraphActionRunsResult, GraphHistoryChanges, GraphHistoryCoverageResult, GraphHistoryMatches, GraphHistoryNeighbourhood, GraphHistoryVersions } from '../resource/v2/graph-history';
+import type { GraphActionRunsResult } from '../resource/v2/graph-history';
+import type { GraphHistoryChanges, GraphHistoryCoverageResult, GraphHistoryMatches, GraphHistoryNeighbourhood, GraphHistoryVersions } from './history';
 
 // A stand-in for the history handle (`ContextV1.history`), for a plugin's tests of the views it draws from the history. Every read it is asked waits for the test to answer it, so a test chooses the order of the answers, and sees what each read asked
 // and whether the view ended it. It holds nothing of a host: no history, no connection, no authority.

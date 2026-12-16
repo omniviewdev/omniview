@@ -1,4 +1,4 @@
-import type { GraphHistoryCatalog, GraphHistoryInfo } from '@omniviewdev/runtime/models';
+import type { GraphCatalogResult, GraphHistoryInfo } from '@omniviewdev/runtime/models';
 import { act, cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { expectNoProse, tipProse } from '@omniviewdev/runtime/ui/testing';
@@ -92,7 +92,7 @@ function usage(options: { readonly used: number; readonly cap?: number; readonly
   };
 }
 
-const catalogOf = (count: number, rest: { readonly truncated?: boolean; readonly partial?: boolean } = {}): GraphHistoryCatalog => ({
+const catalogOf = (count: number, rest: { readonly truncated?: boolean; readonly partial?: boolean } = {}): GraphCatalogResult => ({
   types: [{ name: 'acme::Sprocket', count: Math.ceil(count / 2) }, { name: 'acme::Widget', count: Math.floor(count / 2) }],
   relationships: [],
   labelKeys: [],
@@ -101,7 +101,7 @@ const catalogOf = (count: number, rest: { readonly truncated?: boolean; readonly
   settled: '',
 });
 
-const counts = (held: Readonly<Record<string, GraphHistoryCatalog | undefined>>): ResourcesSource => async (_plugin, connection) => {
+const counts = (held: Readonly<Record<string, GraphCatalogResult | undefined>>): ResourcesSource => async (_plugin, connection) => {
   const catalog = held[connection];
   if (catalog === undefined) {
     throw new Error('UNAVAILABLE');

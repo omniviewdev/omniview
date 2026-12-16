@@ -1,5 +1,5 @@
 import { ResolveTarget } from './client';
-import type { GraphHistoryCatalog, GraphHistoryCatalogRequest, GraphHistoryStatementRequest, GraphHistoryStatementResult } from './graph-history';
+import type { GraphCatalogResult, GraphCatalogRequest, GraphStatementRequest, GraphStatementResult } from './graph-history';
 import { withCurrentAuthority, type Cancellable, type GraphHistoryReads } from './graph-history-authority';
 import * as GraphQueryClient from './graph-query-client';
 
@@ -13,9 +13,9 @@ import * as GraphQueryClient from './graph-query-client';
 /** The reads of the graph history that the host's pages make: the reads of `GraphHistoryReads`, a statement and the catalog. Each answers a promise that can be cancelled. */
 export type GraphReads = GraphHistoryReads & {
   /** One read-only statement, run over what the connection records. */
-  readonly statement: (request: GraphHistoryStatementRequest) => Cancellable<GraphHistoryStatementResult>;
+  readonly statement: (request: GraphStatementRequest) => Cancellable<GraphStatementResult>;
   /** What the history of the connection holds: its kinds, relationships and label keys, with how many of each. */
-  readonly catalog: (request: GraphHistoryCatalogRequest) => Cancellable<GraphHistoryCatalog>;
+  readonly catalog: (request: GraphCatalogRequest) => Cancellable<GraphCatalogResult>;
 };
 
 /**

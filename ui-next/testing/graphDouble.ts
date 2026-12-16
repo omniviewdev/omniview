@@ -1,23 +1,23 @@
 import type { Cancellable, GraphHistoryFollowed, GraphHistoryFollower, GraphHistoryFollowerDeps, GraphHistorySignal, GraphReads } from '@omniviewdev/runtime/api';
 import type {
   GraphActionRunsResult,
-  GraphHistoryActionRunsRequest,
-  GraphHistoryCatalog,
-  GraphHistoryCatalogRequest,
-  GraphHistoryChanges,
-  GraphHistoryChangesRequest,
-  GraphHistoryCoverageRequest,
-  GraphHistoryCoverageResult,
-  GraphHistoryFindRequest,
+  GraphActionRunsRequest,
+  GraphCatalogResult,
+  GraphCatalogRequest,
+  GraphChanges,
+  GraphChangesRequest,
+  GraphCoverageRequest,
+  GraphCoverageResult,
+  GraphFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
-  GraphHistoryMatches,
-  GraphHistoryNeighbourhood,
-  GraphHistoryNeighbourhoodRequest,
+  GraphMatches,
+  GraphNeighbourhood,
+  GraphNeighbourhoodRequest,
   GraphHistoryRequest,
-  GraphHistoryStatementRequest,
-  GraphHistoryStatementResult,
-  GraphHistoryVersions,
+  GraphStatementRequest,
+  GraphStatementResult,
+  GraphHistoryResult,
   GraphWatchDelta,
   GraphWatchRequest,
 } from '@omniviewdev/runtime/models';
@@ -58,24 +58,24 @@ export type Call<Request, Answer> = Deferred<Answer> & { readonly request: Reque
 /** Each call to the host's graph history, in order, with what it asked and the means to answer it. */
 export type GraphCalls = {
   readonly info: Array<Call<GraphHistoryInfoRequest, GraphHistoryInfo>>;
-  readonly neighbourhood: Array<Call<GraphHistoryNeighbourhoodRequest, GraphHistoryNeighbourhood>>;
-  readonly changes: Array<Call<GraphHistoryChangesRequest, GraphHistoryChanges>>;
-  readonly coverage: Array<Call<GraphHistoryCoverageRequest, GraphHistoryCoverageResult>>;
-  readonly history: Array<Call<GraphHistoryRequest, GraphHistoryVersions>>;
-  readonly actionRuns: Array<Call<GraphHistoryActionRunsRequest, GraphActionRunsResult>>;
-  readonly find: Array<Call<GraphHistoryFindRequest, GraphHistoryMatches>>;
+  readonly neighbourhood: Array<Call<GraphNeighbourhoodRequest, GraphNeighbourhood>>;
+  readonly changes: Array<Call<GraphChangesRequest, GraphChanges>>;
+  readonly coverage: Array<Call<GraphCoverageRequest, GraphCoverageResult>>;
+  readonly history: Array<Call<GraphHistoryRequest, GraphHistoryResult>>;
+  readonly actionRuns: Array<Call<GraphActionRunsRequest, GraphActionRunsResult>>;
+  readonly find: Array<Call<GraphFindRequest, GraphMatches>>;
   /** The statements a person ran. */
-  readonly statement: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
+  readonly statement: Array<Call<GraphStatementRequest, GraphStatementResult>>;
   /** The statement the page makes itself, to read how the kinds are joined (`JOINS_STATEMENT`): kept apart, so that the runs of a person are the same whether the list of what is recorded was read or not. */
-  readonly joins: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
+  readonly joins: Array<Call<GraphStatementRequest, GraphStatementResult>>;
   /** The same, for which kinds carry which label keys (`CARRIERS_STATEMENT`). */
-  readonly carriers: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
-  readonly catalog: Array<Call<GraphHistoryCatalogRequest, GraphHistoryCatalog>>;
+  readonly carriers: Array<Call<GraphStatementRequest, GraphStatementResult>>;
+  readonly catalog: Array<Call<GraphCatalogRequest, GraphCatalogResult>>;
 };
 
 /** What the double answers by itself: a read that has an answer here is kept as every read is, and settled with what the answer gives (or with its rejection) when the promise it gives is settled. Every other read waits for the test. */
 export type GraphAnswers = {
-  readonly neighbourhood?: (request: GraphHistoryNeighbourhoodRequest) => GraphHistoryNeighbourhood | Promise<GraphHistoryNeighbourhood>;
+  readonly neighbourhood?: (request: GraphNeighbourhoodRequest) => GraphNeighbourhood | Promise<GraphNeighbourhood>;
 };
 
 type Followed = { readonly target: GraphHistoryFollowed | undefined; readonly listener: (change: GraphHistorySignal) => void; readonly data: boolean; links: readonly GraphHistoryFollowed[] };

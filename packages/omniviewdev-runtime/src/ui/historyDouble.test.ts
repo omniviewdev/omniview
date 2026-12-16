@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isCancelledError } from '../errors/parseAppError';
-import type { GraphHistoryVersions } from '../resource/v2/graph-history';
+import type { GraphHistoryVersions } from './history';
 import type { ResourceReference } from '../resource/v2/domain';
 import { createHistoryDouble } from './historyDouble';
 

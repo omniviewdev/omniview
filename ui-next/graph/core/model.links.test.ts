@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGraphHistoryFollower, GRAPH_WATCH_MAX_TARGETS } from '@omniviewdev/runtime/api';
-import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphWatchRequest } from '@omniviewdev/runtime/models';
+import type { GraphEdge, GraphNeighbourhood, GraphNode, GraphWatchRequest } from '@omniviewdev/runtime/models';
 import { createFollowerHost, type FollowerHost } from '../../testing/graphDouble';
 import { address, connection, edge, keyOf, neighbourhood, node, opened, PLUGIN, resource, settle, type World } from '../testing';
 
@@ -12,16 +12,16 @@ const CENTRE = node('widgets', 'w1', 0, 'live', CHECKOUT);
 const NEAR = node('sprockets', 's1', 1);
 
 /** A resource of another connection, as a link of keys reaches it. */
-const far = (plugin: string, key: string, depth = 1): GraphHistoryNode => {
+const far = (plugin: string, key: string, depth = 1): GraphNode => {
   const id = `${plugin}-${key}`;
   return { ...node('gadgets', id, depth), resource: { ...resource('gadgets', id), pluginID: plugin, route: { connection: key } } };
 };
 
 /** A link that keys made, from one node of the answer to another. */
-const linked = (source: number, target: number): GraphHistoryEdge => ({ ...edge(source, target, 'uses'), origin: 'keys', via: { kind: 'acme.serial', value: '', rule: 'uses a serial', strength: 'strong' } });
+const linked = (source: number, target: number): GraphEdge => ({ ...edge(source, target, 'uses'), origin: 'keys', via: { kind: 'acme.serial', value: '', rule: 'uses a serial', strength: 'strong' } });
 
 /** The neighbourhood of the centre with a resource of its own connection, and a link of keys to each of the resources that are given. */
-const reaching = (...ends: readonly GraphHistoryNode[]) => neighbourhood([CENTRE, NEAR, ...ends], [edge(0, 1), ...ends.map((_, index) => linked(0, index + 2))]);
+const reaching = (...ends: readonly GraphNode[]) => neighbourhood([CENTRE, NEAR, ...ends], [edge(0, 1), ...ends.map((_, index) => linked(0, index + 2))]);
 
 const named = (request: GraphWatchRequest | undefined): string[] => (request?.changes?.connections ?? []).map(({ pluginID, connection: key }) => `${pluginID}/${key}`);
 
@@ -34,7 +34,7 @@ async function shown(host: FollowerHost, read = reaching(far('globex', 'east'), 
 }
 
 /** Answers the reads of the graph that are in flight with `answer`, and the ones they cause, until the page is idle: what the host told it while it was reading is read for as well. */
-async function idle(made: World, answer: GraphHistoryNeighbourhood): Promise<void> {
+async function idle(made: World, answer: GraphNeighbourhood): Promise<void> {
   for (let turn = 0; turn < 5; turn += 1) {
     const before = made.host.calls.neighbourhood.length;
     made.host.calls.neighbourhood.at(-1)?.resolve(answer);

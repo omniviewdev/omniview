@@ -1,4 +1,4 @@
-import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
+import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
@@ -40,9 +40,9 @@ describe('the slot a detail page is given', () => {
   });
 
   it('draws nothing of an answer for the object the page left, whenever it comes, and what the object the page is at says', async () => {
-    const answers = new Map<string, PromiseWithResolvers<GraphHistoryNeighbourhood>>();
+    const answers = new Map<string, PromiseWithResolvers<GraphNeighbourhood>>();
     const { source } = createSourceDouble(async (request) => {
-      const held = Promise.withResolvers<GraphHistoryNeighbourhood>();
+      const held = Promise.withResolvers<GraphNeighbourhood>();
       answers.set(request.target.reference?.address.id ?? '', held);
       return held.promise;
     });

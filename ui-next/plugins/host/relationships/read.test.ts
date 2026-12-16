@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { GraphHistoryNode } from '@omniviewdev/runtime/models';
+import type { GraphNode } from '@omniviewdev/runtime/models';
 import { neighbourhood, node } from '../../../graph/testing';
 import { createRelationshipsRead, problemOf, type RelationshipsState } from './read';
 import { createPortDouble, link, REQUEST } from './testing';
@@ -84,13 +84,13 @@ describe('the first read', () => {
 });
 
 /** A resource of a connection of another plugin, as a link of keys reaches it. */
-const faraway = (plugin: string, key: string): GraphHistoryNode => {
+const faraway = (plugin: string, key: string): GraphNode => {
   const near = node('gadgets', `${plugin}-${key}`, 1);
   return { ...near, resource: { ...near.resource, pluginID: plugin, route: { connection: key } } };
 };
 
 /** The object with a link of keys to each of the resources that are given. */
-const reaching = (...ends: readonly GraphHistoryNode[]) =>
+const reaching = (...ends: readonly GraphNode[]) =>
   neighbourhood(
     [alpha, ...ends],
     ends.map((_, index) => link(0, index + 1, 'uses', { origin: 'keys' })),
