@@ -96,8 +96,8 @@ function CellView({ cell, type, read, link }: CellProps) {
   );
 }
 
-/** What an answer is of: the statement that ran and the time it read. Another read of the same statement (Load more, another page size) has the same, and so the same table, with its order and its columns. */
-export const resultOf = (sent: Sent | undefined): string => (sent === undefined ? '' : `${sent.at}\n${sent.text}`);
+/** A plan and a run have different columns. A change of page size leaves the same table, with its order and its columns. */
+export const resultOf = (sent: Sent | undefined): string => (sent === undefined ? '' : `${sent.explain ? 'plan' : 'table'}:${sent.at}\n${sent.text}`);
 
 /** The id of a column of an answer: the answer's columns are the statement's own, so an id says nothing beyond that statement. */
 const columnIdOf = (index: number): string => `c${String(index)}`;

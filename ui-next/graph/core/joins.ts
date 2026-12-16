@@ -40,7 +40,7 @@ export type JoinsRead = { readonly joins: readonly Join[]; readonly cut: boolean
 
 /** What the history answered to a read of `asked` rows, or `undefined` when it refused the statement, did not answer it, or answered in a form the page does not read: how the kinds are joined is then not known, which is not the same as none. */
 export function readJoins(result: GraphStatementResult, asked: number = LIST_ROWS): JoinsRead | undefined {
-  const sent = { text: JOINS_STATEMENT, at: '', rows: asked };
+  const sent = { text: JOINS_STATEMENT, at: '', rows: asked, explain: false };
   const view = answerOf(result, sent, 0);
   const joins = view.kind === 'ready' ? joinsOf(view.envelope) : undefined;
   return view.kind === 'ready' && joins !== undefined ? { joins, cut: view.envelope.meta.truncated.includes('scan'), rowsCut: moreRowsOf(view, sent, undefined) !== undefined } : undefined;

@@ -1,5 +1,5 @@
 import { parseInstant, type CodeEditorMarker } from '@omniviewdev/kit';
-import type { GraphStatementResult } from '@omniviewdev/runtime/models';
+import type { GraphDiagnostic, GraphStatementResult } from '@omniviewdev/runtime/models';
 import { markersOf } from './diagnostic';
 import { ENVELOPE_VERSION, readEnvelope, type Envelope } from '@omniviewdev/runtime/api';
 import type { Problem } from './problem';
@@ -8,8 +8,11 @@ import { isRecord } from './wire';
 // What the Query view knows of a statement it ran: what it sent, and what came of it. The states are told apart so that none is drawn as another: a statement that was refused with a place in it, one the host would not run here (denied), one that
 // failed, one that was cancelled, a time before the history starts, an answer the page cannot read (an envelope of a version it does not know, or one that is not what the seam says), and an answer that was read, which may be cut, partial or empty.
 
-/** What was sent: the text, with every line break a line feed, the instant it was asked to read as of (`''`: now), and how many rows it was asked for. */
-export type Sent = { readonly text: string; readonly at: string; readonly rows: number };
+/** Everything needed to repeat the same read with a different page size, independent of later edits. */
+export type Sent = { readonly text: string; readonly at: string; readonly rows: number; readonly explain: boolean; readonly params?: Readonly<Record<string, unknown>> };
+
+/** Keep the original answer by reference: the grid resolves cells, Raw and Copy JSON show the actual wire document. */
+export type StatementAnswer = { readonly kind: 'ready'; readonly envelope: Envelope; readonly took: number; readonly result: Extract<GraphStatementResult, { readonly diagnostic: null }> };
 
 export type StatementView =
   /** Nothing has been run in this tab. */
@@ -25,15 +28,18 @@ export type StatementView =
   | { readonly kind: 'version' }
   /** The time the statement was asked to read as of is before the history starts, so there is nothing of it to read. */
   | { readonly kind: 'before-start'; readonly start: string }
-  /** The statement was refused: what is wrong with it, and where, as the host says it. `markers` are that place in the text that was sent. */
-  | { readonly kind: 'refused'; readonly message: string; readonly line: number; readonly column: number; readonly markers: readonly CodeEditorMarker[] }
-  | { readonly kind: 'ready'; readonly envelope: Envelope; readonly took: number };
+  /** Where the refusal points in the statement and, for a bad binding, the field that needs a value. */
+  | (GraphDiagnostic & { readonly kind: 'refused'; readonly markers: readonly CodeEditorMarker[]; readonly parameter?: string })
+  | StatementAnswer;
+
+export function refusalOf(diagnostic: GraphDiagnostic, text: string, parameter?: string): StatementView {
+  return { kind: 'refused', ...diagnostic, markers: markersOf(diagnostic, text), parameter };
+}
 
 /** The result of a statement the host ran, as the page draws it. `took` is how long the call took, in milliseconds. */
 export function answerOf(result: GraphStatementResult, sent: Sent, took: number): StatementView {
   if (result.diagnostic !== null) {
-    const { message, line, column } = result.diagnostic;
-    return { kind: 'refused', message, line, column, markers: markersOf(result.diagnostic, sent.text) };
+    return refusalOf(result.diagnostic, sent.text);
   }
 
   const own = isRecord(result.envelope) ? result.envelope.version : undefined;
@@ -42,7 +48,7 @@ export function answerOf(result: GraphStatementResult, sent: Sent, took: number)
   }
 
   const envelope = readEnvelope(result.envelope);
-  return envelope === undefined ? { kind: 'unreadable' } : { kind: 'ready', envelope, took };
+  return envelope === undefined ? { kind: 'unreadable' } : { kind: 'ready', envelope, took, result };
 }
 
 /**

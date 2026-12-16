@@ -32,6 +32,7 @@ import type { ChangeRows, CompareData } from './compare';
 import type { Details, Gone } from './inspector';
 import type { Join } from './joins';
 import type { Cancellable } from './lane';
+import type { Drafts, Parameter } from './parameters';
 import type { Problem } from './problem';
 import type { Sent, StatementView } from './statement';
 import type { ZoneMode } from './time';
@@ -310,12 +311,17 @@ export type CatalogView =
 export type QueryState = {
   /** The text in the editor. */
   readonly text: string;
-  /** What the last run sent. Nothing before the first. */
+  /** Names in the editor and their drafts, kept only in this tab. */
+  readonly parameters: readonly Parameter[];
+  readonly params: Drafts;
+  /** What the last run or explanation sent. Nothing before the first. */
   readonly sent: Sent | undefined;
+  /** Both a table and a plan for these exact inputs are held. */
+  readonly paired: boolean;
   readonly view: StatementView;
   /** Where the refusal points in the text, while the text is the one that was refused: the first edit clears them. */
   readonly markers: readonly CodeEditorMarker[];
-  /** The text in the editor is not the text of the last run. */
+  /** The text or a parameter value differs from the last run. */
   readonly changed: boolean;
   /** The person's page size within the caller's budget. The answer shown was asked for the rows in `sent`. */
   readonly rows: number;

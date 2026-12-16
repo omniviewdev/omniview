@@ -297,7 +297,7 @@ export function isEdited(query: QueryState): boolean {
 
 /** Run is the main command of the toolbar while there is something new to run: text that was edited since it ran, and text that has not run yet. While a run is in flight it is the run that is the main command (Cancel is offered beside it). */
 export function runIsPrimary(query: QueryState): boolean {
-  return query.view.kind === 'running' || query.changed || (query.sent === undefined && query.text.trim() !== '');
+  return query.view.kind === 'running' || query.changed || query.sent?.explain === true || (query.sent === undefined && query.text.trim() !== '');
 }
 
 /** Whether an example that is chosen would take the place of text that has not run: it holds something, and it was edited since it ran or has never run. The page asks before it does; text that ran is in the result beside it, and is not asked about. */
@@ -323,9 +323,9 @@ export function ownTimeOf(text: string, say: Say): OwnTime | undefined {
 }
 
 /** What the person who reports a failed statement needs: what failed, why in the host's words, which connection, which request. */
-export function failureRowsOf(problem: Problem, connection: string): ReadonlyArray<{ readonly label: string; readonly value: string; readonly mono?: boolean }> {
+export function failureRowsOf(problem: Problem, connection: string, explain = false): ReadonlyArray<{ readonly label: string; readonly value: string; readonly mono?: boolean }> {
   return [
-    { label: FAILURE.what, value: STATEMENT.failed.whatValue },
+    { label: FAILURE.what, value: explain ? STATEMENT.planFailed.whatValue : STATEMENT.failed.whatValue },
     { label: FAILURE.why, value: problem.detail === '' ? problem.title : problem.detail },
     ...(connection === '' ? [] : [{ label: FAILURE.connection, value: connection }]),
     ...(problem.requestId === undefined ? [] : [{ label: FAILURE.request, value: problem.requestId, mono: true }]),

@@ -118,6 +118,7 @@ async function inQuery(): Promise<Mounted> {
     made.history.calls.catalog[0]?.resolve(catalogOf());
     await settle();
   });
+  await screen.findByRole('textbox', { name: 'Write a statement' });
   return made;
 }
 
