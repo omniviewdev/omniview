@@ -434,7 +434,7 @@ func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
 	}
 	reads := map[string]auditgate.Decision{
 		"Info": auditgate.Allow, "History": auditgate.Allow, "ActionRuns": auditgate.Allow, "Find": auditgate.Allow,
-		"Neighbourhood": auditgate.Allow, "Path": auditgate.Allow, "Explain": auditgate.Allow,
+		"Neighbourhood": auditgate.Allow, "Path": auditgate.Allow, "Explain": auditgate.Allow, "Linked": auditgate.Allow, "Dependents": auditgate.Allow,
 		"Changes": auditgate.Allow, "Diff": auditgate.Allow, "Coverage": auditgate.Allow, "Catalog": auditgate.Allow, "RefreshLinks": auditgate.Deny,
 		"Watch": auditgate.Allow, "WatchNext": auditgate.Allow, "Unwatch": auditgate.Allow,
 		"Statement": auditgate.Allow,

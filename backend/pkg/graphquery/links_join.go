@@ -564,7 +564,7 @@ func (j *joiner) place(node int, far farEnd, rule *graphhistory.KeyLinkRule, as 
 		j.cause(CauseNodes)
 		return 0, false
 	}
-	j.hood.Nodes = append(j.hood.Nodes, Node{Resource: far.named, Depth: depth, State: NodeLive, Unresolved: false, Stub: nil})
+	j.hood.Nodes = append(j.hood.Nodes, Node{Resource: far.named, Depth: depth, State: NodeLive, Unresolved: false, Stub: nil, Attributes: nil})
 	j.ids[id] = len(j.hood.Nodes) - 1
 	return j.ids[id], true
 }
@@ -678,7 +678,7 @@ func (j *joiner) addStubs() {
 		rule := j.l.rules.byName[stub.rule]
 		j.hood.Nodes = append(j.hood.Nodes, Node{
 			Resource: Resource{PluginID: stub.plugin, Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil, Part: nil}, AddressKey: "", Handle: ""},
-			Depth:    depth, State: NodeLive, Unresolved: false, Stub: &Stub{Plugin: stub.plugin, Type: stub.typ},
+			Depth:    depth, State: NodeLive, Unresolved: false, Stub: &Stub{Plugin: stub.plugin, Type: stub.typ}, Attributes: nil,
 		})
 		j.hood.Edges = append(j.hood.Edges, Edge{
 			Source: stub.near, Target: len(j.hood.Nodes) - 1, Type: rule.Relationship, Label: "", Sense: SenseSymmetric, Origin: OriginKeys,

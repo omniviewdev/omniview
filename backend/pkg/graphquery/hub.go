@@ -22,6 +22,9 @@ type Reader interface {
 	Neighbourhood(ctx context.Context, query graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
 	Path(ctx context.Context, query graphhistory.PathQuery) (graphhistory.PathResult, error)
 	Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error)
+	Count(ctx context.Context, query graphhistory.CountQuery) (graphhistory.CountResult, error)
+	Tally(ctx context.Context, query graphhistory.TallyQuery) (graphhistory.TallyResult, error)
+	Linked(ctx context.Context, query graphhistory.LinkedQuery) (graphhistory.LinkedResult, error)
 	Changes(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
 	Diff(ctx context.Context, query graphhistory.DiffQuery) (graphhistory.DiffResult, error)
 	Coverage(ctx context.Context, query graphhistory.CoverageQuery) (graphhistory.CoverageResult, error)
@@ -32,6 +35,10 @@ type Reader interface {
 // AdmitFunc admits one resource of an answer again, for an operation, before the answer shows it: the history was asked for what the caller may read and is not
 // trusted to have kept to it.
 type AdmitFunc func(ctx context.Context, operation string, location access.Location) error
+
+// PopulationAdmission certifies that Admit permits every member of the location's type and scope, including every
+// scope when none is named. The location has no object ID. A successful admission of one object is not such a proof.
+type PopulationAdmission func(ctx context.Context, operation string, location access.Location) bool
 
 // Option changes what a read reaches.
 type Option func(*options)
@@ -54,14 +61,13 @@ func anchoredAt(target *Target) Option {
 }
 
 // takesAnchor says whether a read takes an anchor as its root. Every other read refuses a target in a connection of another plugin as it refuses every connection that the rules of its caller do not
-// read, so that what a plugin's UI reads of another plugin's connection is one resource, as the root of a neighbourhood or of an explanation, and nothing else. A read that is added to this list must
-// drop what its answer says of the rest of the population of the anchor (see [call.keepVisible]) before it names anything.
+// read, so that what a plugin's UI reads of another plugin's connection is one resource, as the root of a neighbourhood, of a linked read or of an explanation, and nothing else. A read that is added to
+// this list must drop what its answer says of the rest of the population of the anchor before it names anything.
 func takesAnchor(operation string) bool {
-	// Decide whether OperationLinked takes an anchor when G4 PR 9 adds it.
 	switch operation {
-	case OperationNeighbourhood, OperationExplain:
+	case OperationNeighbourhood, OperationExplain, OperationLinked:
 		return true
-	case OperationInfo, OperationHistory, OperationActionRuns, OperationFind, OperationPath, OperationDiff, OperationChanges, OperationCoverage, OperationStatement, OperationCatalog, OperationWatch:
+	case OperationInfo, OperationHistory, OperationActionRuns, OperationFind, OperationPath, OperationDiff, OperationChanges, OperationCoverage, OperationStatement, OperationCatalog, OperationWatch, OperationDependents:
 		return false
 	}
 	return false
@@ -130,7 +136,9 @@ type Config struct {
 	// of a call does not hold.
 	Policy *access.Policy
 	Admit  AdmitFunc
-	Gate   Gate
+	// WholePopulation is independent of the resources present. Without it no aggregate over a population is safe.
+	WholePopulation PopulationAdmission
+	Gate            Gate
 	// Depth is how many steps around a resource a graph view shows to begin with: the person's setting.
 	Depth  func() int
 	Report Reporter
@@ -177,13 +185,15 @@ type Hub struct {
 	keys    KeyPolicy
 	// handles seals the handles that the plugins and the UIs of plugins are told, and opens the ones they give back.
 	handles *handles
+	// wholePopulation is the host's proof that no object-level rule narrows a population.
+	wholePopulation PopulationAdmission
 }
 
 // New returns the hub over what the host gives it, and the host's inputs of its registry of watches (see [Upkeep]), which only the caller that builds the hub holds. The keys of its
 // cursors and of the names it gives to action runs are made here, random for the hub: a cursor or a name of one hub is nothing to another.
 func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
-		reader: config.Reader, policy: config.Policy, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
+		reader: config.Reader, policy: config.Policy, admit: config.Admit, wholePopulation: config.WholePopulation, gate: config.Gate, depth: config.Depth, report: config.Report,
 		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys, handles: newHandles(),
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
@@ -257,9 +267,30 @@ func (h *Hub) admits(ctx context.Context, principal invocation.Principal, operat
 		return err
 	}
 	if err := h.policy.Admits(principal); err != nil {
-		return resourcev2.NewError("FORBIDDEN", "Graph history is not read by this kind of caller.")
+		return kindForbidden()
 	}
 	return nil
+}
+
+func kindForbidden() error {
+	return resourcev2.NewError("FORBIDDEN", "Graph history is not read by this kind of caller.")
+}
+
+// A plugin UI can read only its host-approved foreign page anchor, never a list or its own target.
+// Browser and remote windows retain the window rules of the access policy.
+func (c *call) admitsOperation() bool {
+	if c.operation != OperationLinked && c.operation != OperationDependents {
+		return true
+	}
+	switch c.principal.Kind() {
+	case invocation.KindHost, invocation.KindWindow:
+		return true
+	case invocation.KindPluginUI:
+		return c.operation == OperationLinked && c.anchor != nil && c.target.Reference != nil && c.hub.approved(c.principal, &c.target)
+	case invocation.KindAgent, invocation.KindPlugin, invocation.KindAutomation:
+		return false
+	}
+	return false
 }
 
 // ownWindow requires both the host realm's marker and the transport stamp for this very call.
@@ -371,6 +402,9 @@ func (h *Hub) openFor(ctx context.Context, operation string, principal invocatio
 		return nil, err
 	}
 	c := h.begin(operation, principal, target, optionsOf(opts))
+	if !c.admitsOperation() {
+		return nil, kindForbidden()
+	}
 	if err := c.reachable(ctx); err != nil {
 		var none noRecordError
 		if errors.As(err, &none) {
@@ -479,6 +513,10 @@ func (c *call) reachable(ctx context.Context) error {
 			return c.noRecording()
 		}
 		return c.words(ctx, err)
+	}
+	// A batch has a slot for each unknown root. It does not issue a scan when none is readable.
+	if c.operation == OperationLinked && c.target.Reference == nil && (why == access.Capped || why == access.NeverRecorded) {
+		return nil
 	}
 	if why != access.Reads {
 		if c.holdsNothing(reach) {
@@ -657,9 +695,10 @@ func (c *call) namedOf(ctx context.Context, ref graphhistory.Ref, incarnation st
 }
 
 // namesTwice says whether the answer of the read may name a resource more than once: the changes of a window and the differences between two instants name it for each change and each
-// edge that reaches it, and so does the delta of a watch. The nodes of a neighbourhood or of a path and the matches of a find are each a resource once.
+// edge that reaches it, and so does the delta of a watch, and the lists of the roots of a linked read name a resource that several of the roots link to for each. The nodes of a neighbourhood
+// or of a path and the matches of a find are each a resource once.
 func (c *call) namesTwice() bool {
-	return c.operation == OperationChanges || c.operation == OperationDiff || c.operation == OperationWatch
+	return c.operation == OperationChanges || c.operation == OperationDiff || c.operation == OperationWatch || c.operation == OperationLinked
 }
 
 // nameOf names a resource the history returned, and admits it.

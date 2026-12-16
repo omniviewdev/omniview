@@ -580,12 +580,13 @@ func (u *graphUpstream) readHub() (graphEncoded, error) {
 func (u *graphUpstream) readOnce(read graphRead) (graphAnswer, error) {
 	q := u.arm.queries
 	targets := u.targets
-	var to *graphquery.Target
+	// The second target of a read about two resources is admitted as the first is. The service takes a list of further ends, and owns the slice it is given: a copy of the one.
+	var ends []graphquery.Target
 	if len(targets) > 1 {
-		to = &targets[1]
+		ends = []graphquery.Target{targets[1]}
 	}
 	var answer graphAnswer
-	err := q.serveWith(u.ctx, q.realm, u.verb.operation, targets[0], to, q.readTimeout, true, requireWindow, func(ctx context.Context, _ *graphHistoryCall) error {
+	err := q.serveWith(u.ctx, q.realm, u.verb.operation, targets[0], ends, q.readTimeout, true, requireWindow, func(ctx context.Context, _ *graphHistoryCall) error {
 		detail := graphquery.DetailTrimmed
 		if u.detail == graphquery.DetailFull && q.ownWindow(ctx) {
 			detail = graphquery.DetailFull

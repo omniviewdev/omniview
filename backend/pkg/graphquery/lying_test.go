@@ -33,6 +33,31 @@ type liar struct {
 	// populationChanges and populationRuns are the two feeds that a read of changes merges.
 	populationChanges func(graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error)
 	populationRuns    func(graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error)
+	// count, tally and linked are the three reads that count: of populations, of what a walk reaches, and of the first hop of several roots.
+	count  func(graphhistory.CountQuery) (graphhistory.CountResult, error)
+	tally  func(graphhistory.TallyQuery) (graphhistory.TallyResult, error)
+	linked func(graphhistory.LinkedQuery) (graphhistory.LinkedResult, error)
+}
+
+func (l *liar) Count(ctx context.Context, query graphhistory.CountQuery) (graphhistory.CountResult, error) {
+	if l.count == nil {
+		return l.Reader.Count(ctx, query)
+	}
+	return l.count(query)
+}
+
+func (l *liar) Tally(ctx context.Context, query graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
+	if l.tally == nil {
+		return l.Reader.Tally(ctx, query)
+	}
+	return l.tally(query)
+}
+
+func (l *liar) Linked(ctx context.Context, query graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+	if l.linked == nil {
+		return l.Reader.Linked(ctx, query)
+	}
+	return l.linked(query)
 }
 
 func (l *liar) PopulationChanges(ctx context.Context, query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
@@ -684,7 +709,10 @@ func endedCall() lie {
 // everyLie is every answer of the history that a read must refuse, and every one that it must show.
 func everyLie() []lie {
 	var cases []lie
-	for _, group := range [][]lie{coverageLies(), graphLies(), linkLies(), findLies(), findByLies(), pathLies(), explainLies(), diffLies(), statementLies(), runLies(), windowLies(), {endedCall()}} {
+	for _, group := range [][]lie{
+		coverageLies(), graphLies(), linkLies(), findLies(), findByLies(), pathLies(), explainLies(), diffLies(), statementLies(), runLies(), windowLies(), linkedLies(), countLies(),
+		factLies(), {endedCall()},
+	} {
 		cases = append(cases, group...)
 	}
 	return cases

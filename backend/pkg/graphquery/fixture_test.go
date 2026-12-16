@@ -96,6 +96,21 @@ func (r *countingReader) Find(ctx context.Context, query graphhistory.FindQuery)
 	return r.Reader.Find(ctx, query)
 }
 
+func (r *countingReader) Count(ctx context.Context, query graphhistory.CountQuery) (graphhistory.CountResult, error) {
+	r.count()
+	return r.Reader.Count(ctx, query)
+}
+
+func (r *countingReader) Tally(ctx context.Context, query graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
+	r.count()
+	return r.Reader.Tally(ctx, query)
+}
+
+func (r *countingReader) Linked(ctx context.Context, query graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+	r.count()
+	return r.Reader.Linked(ctx, query)
+}
+
 func (r *countingReader) Path(ctx context.Context, query graphhistory.PathQuery) (graphhistory.PathResult, error) {
 	r.count()
 	return r.Reader.Path(ctx, query)
@@ -224,6 +239,12 @@ func podRef(env graphhistory.Environment, name string) graphhistory.Ref {
 	return graphhistory.Ref{Environment: env, Type: "pods", Scope: namespaceDefault, Name: name}
 }
 
+// withFacts is an upsert that records the facts of a resource: a JSON object, as its plugin declares them.
+func withFacts(upsert graphhistory.Upsert, facts string) graphhistory.Upsert {
+	upsert.Attributes = json.RawMessage(facts)
+	return upsert
+}
+
 func upsertOf(scope, name, revision, incarnation string, edges ...graphhistory.Edge) graphhistory.Upsert {
 	return graphhistory.Upsert{
 		Scope: scope, Name: name, Incarnation: incarnation, Labels: map[string]string{"rev": revision}, WithheldLabels: nil, Attributes: nil, SourceRevision: "",
@@ -272,11 +293,17 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 	}
 	f.allow = []graphhistory.Population{population("nodes"), population("replicasets"), population("pods")}
 	node, set := graphhistory.Ref{Environment: env, Type: "nodes", Scope: "", Name: "node-1"}, graphhistory.Ref{Environment: env, Type: "replicasets", Scope: namespaceDefault, Name: "rs-1"}
-	listing(t, ref, population("nodes"), upsertOf("", "node-1", "1", ""))
-	listing(t, ref, population("replicasets"), upsertOf(namespaceDefault, "rs-1", "1", ""))
+	listing(t, ref, population("nodes"), withFacts(upsertOf("", "node-1", "1", ""), `{"ready":true,"zone":"a"}`))
+	listing(t, ref, population("replicasets"), withFacts(upsertOf(namespaceDefault, "rs-1", "1", ""), `{"replicas":2}`))
+	// Keep the visible population's frames at identical instants in both worlds. Only the hidden population advances later.
+	second := upsertOf(namespaceDefault, "web-1", "1", "uid-web-1", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward))
+	if withOutside {
+		secret := graphhistory.Ref{Environment: env, Type: "secrets", Scope: namespaceDefault, Name: "token"}
+		second.Edges = append(second.Edges, edgeOf(secret, "mounts", graphhistory.SenseForward))
+	}
 	listing(t, ref, population("pods"),
 		upsertOf(namespaceDefault, "web-0", "1", "uid-web-0", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward)),
-		upsertOf(namespaceDefault, "web-1", "1", "uid-web-1", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward)),
+		second,
 	)
 	for revision := 2; revision <= 4; revision++ {
 		ref.Advance(time.Second)
@@ -303,7 +330,7 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 	listing(t, ref, graphhistory.Population{Environment: other, Type: "nodes", Scope: ""}, upsertOf("", "node-9", "1", ""))
 	f.reader = &countingReader{Reader: ref}
 	policy := access.New(f, access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: f.principal}))
-	f.hub, _ = New(Config{Reader: f.reader, Policy: policy, Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
+	f.hub, _ = New(Config{Reader: f.reader, Policy: policy, Admit: f.admit, WholePopulation: f.wholePopulation, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
 	return f
 }
 
@@ -319,23 +346,17 @@ func newAgentFixture(t *testing.T, withOutside bool) *fixture {
 	f.ctx, err = invocation.NewBoundary(admitAll).Admit(scope.Context(context.Background()), OperationActionRuns, invocation.Target{Provider: "kubernetes", Connection: "c1"})
 	require.NoError(t, err)
 	policy := access.New(f, access.WithAgents(accesstest.NewAgents("session-1", access.Key{Plugin: "kubernetes", Connection: "c1"})))
-	f.hub, _ = New(Config{Reader: f.reader, Policy: policy, Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
+	f.hub, _ = New(Config{Reader: f.reader, Policy: policy, Admit: f.admit, WholePopulation: f.wholePopulation, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
 	return f
 }
 
-// recordOutside records a type the caller may not read, and has the pods hold a relationship to one of its resources.
+// recordOutside records the population of the secret that the second pod mounts.
 func (f *fixture) recordOutside(t *testing.T) {
 	t.Helper()
 	population := graphhistory.Population{Environment: f.env, Type: "secrets", Scope: ""}
 	secret := graphhistory.Ref{Environment: f.env, Type: "secrets", Scope: namespaceDefault, Name: "token"}
 	f.ref.Advance(time.Second)
 	listing(t, f.ref, population, upsertOf(namespaceDefault, "token", "1", "uid-token"))
-	f.ref.Advance(time.Second)
-	node := graphhistory.Ref{Environment: f.env, Type: "nodes", Scope: "", Name: "node-1"}
-	set := graphhistory.Ref{Environment: f.env, Type: "replicasets", Scope: namespaceDefault, Name: "rs-1"}
-	require.NoError(t, f.ref.Update(graphhistory.Population{Environment: f.env, Type: "pods", Scope: ""}, []graphhistory.Upsert{
-		upsertOf(namespaceDefault, "web-1", "1", "uid-web-1", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward), edgeOf(secret, "mounts", graphhistory.SenseForward)),
-	}, nil))
 	// A run of an action touched the secret and nothing the caller may read: no read of runs tells of it.
 	f.ref.Advance(time.Second)
 	stamp, digest := f.ref.Clock(), strings.Repeat("a", 64)
@@ -389,6 +410,12 @@ func reachOfTypes(environment graphhistory.Environment, types ...string) access.
 	return reach
 }
 
+func (f *fixture) wholePopulation(context.Context, string, access.Location) bool {
+	return len(f.denied) == 0
+}
+
+func everyMember(context.Context, string, access.Location) bool { return true }
+
 func (f *fixture) admit(_ context.Context, _ string, location access.Location) error {
 	f.admitted = append(f.admitted, location.Reference.Address.ID)
 	if f.denied[location.Reference.Address.ID] {
@@ -401,6 +428,14 @@ func (f *fixture) pod(name string) Target {
 	address := resourcev2.ResourceAddress{Provider: "kubernetes", Authority: "authority:c1", Type: "pods", Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}}, ID: name}
 	uid := "uid-" + name
 	return Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: &uid}}
+}
+
+// linkedRoots are the roots of the linked read that the golden file of the fixture is: a replica set, the node, a pod and a pod that holds a relationship the caller may not read when
+// the fixture records one, a pod that was never recorded, and a secret, which the caller may not read.
+func (f *fixture) linkedRoots() []resourcev2.ResourceReference {
+	return []resourcev2.ResourceReference{
+		*f.set().Reference, *f.node().Reference, *f.pod("web-0").Reference, *f.pod("web-1").Reference, *f.pod("ghost").Reference, *f.secret("token").Reference,
+	}
 }
 
 func (f *fixture) connection() Target {
@@ -475,5 +510,17 @@ func (f *fixture) answers() map[string]string {
 	}
 	catalog, err := f.hub.Catalog(ctx(OperationCatalog), p, CatalogRequest{Target: f.connection()})
 	put("catalog", catalog, err)
+	if p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow {
+		linked, linkedErr := f.hub.Linked(ctx(OperationLinked), p, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots(), Types: []string{"nodes", "pods", "replicasets", "secrets"}, Attributes: []string{"ready", "replicas"}})
+		put("linked", linked, linkedErr)
+		dependents, depsErr := f.hub.Dependents(ctx(OperationDependents), p, DependentsRequest{Target: f.node()})
+		put("dependents", dependents, depsErr)
+	}
+	counted, err := f.hub.Find(ctx(OperationFind), p, FindRequest{Target: f.connection(), Count: &FindCount{Types: []string{"pods", "nodes", "secrets"}}})
+	put("findCounts", counted, err)
+	counts, err := f.hub.Neighbourhood(ctx(OperationNeighbourhood), p, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1, Attributes: []string{"ready", "replicas"}, Counts: true, CountBy: "ready"})
+	put("neighbourhoodCounts", counts, err)
+	versions, err := f.hub.History(ctx(OperationHistory), p, HistoryRequest{Target: f.pod("web-0"), Count: true})
+	put("historyCount", versions, err)
 	return answers
 }

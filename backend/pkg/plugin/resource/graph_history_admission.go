@@ -125,10 +125,10 @@ type callerRule func(ctx context.Context) error
 // caller and a slot, and runs the call under a deadline. Until the permissions of the graph are decided only a window reads it, whatever the reach says of the other kinds of
 // caller: what is refused here takes no place and no slot, and is not computed a reach. Whatever serve returns is in the host's words.
 func (s *GraphHistoryAdmission) serve(
-	ctx context.Context, operation string, target graphquery.Target, to *graphquery.Target, timeout time.Duration,
+	ctx context.Context, operation string, target graphquery.Target, ends []graphquery.Target, timeout time.Duration,
 	run func(context.Context, *graphHistoryCall) error,
 ) error {
-	return s.serveWith(ctx, s.realm, operation, target, to, timeout, true, requireWindow, run)
+	return s.serveWith(ctx, s.realm, operation, target, ends, timeout, true, requireWindow, run)
 }
 
 // serveFree runs a call that answers from what the host holds in memory and waits for no plugin and no backend: it is
@@ -145,20 +145,20 @@ func (s *GraphHistoryAdmission) serveFree(
 
 // serveWith is serve with its two choices made by its caller: whether the call takes a slot, and which callers the service serves.
 func (s *GraphHistoryAdmission) serveWith(
-	ctx context.Context, realm invocation.ContextScope, operation string, target graphquery.Target, to *graphquery.Target,
+	ctx context.Context, realm invocation.ContextScope, operation string, target graphquery.Target, ends []graphquery.Target,
 	timeout time.Duration, slotted bool, caller callerRule, run func(context.Context, *graphHistoryCall) error,
 ) error {
 	ctx, end := h3StartOperation(ctx, operation,
 		attribute.String("plugin_id", target.PluginID),
 		attribute.String("connection_id", target.Route.Connection),
 	)
-	err := s.serveAdmitted(ctx, realm, operation, target, to, timeout, slotted, caller, run)
+	err := s.serveAdmitted(ctx, realm, operation, target, ends, timeout, slotted, caller, run)
 	end(&err)
 	return err
 }
 
 func (s *GraphHistoryAdmission) serveAdmitted(
-	ctx context.Context, realm invocation.ContextScope, operation string, target graphquery.Target, to *graphquery.Target,
+	ctx context.Context, realm invocation.ContextScope, operation string, target graphquery.Target, ends []graphquery.Target,
 	timeout time.Duration, slotted bool, caller callerRule, run func(context.Context, *graphHistoryCall) error,
 ) error {
 	if realm != nil {
@@ -168,9 +168,15 @@ func (s *GraphHistoryAdmission) serveAdmitted(
 	if err != nil {
 		return err
 	}
-	// The second end has its own boundary, audit target and current authority, even when it names the same connection.
-	if to != nil {
-		if _, err = s.admitTarget(ctx, operation, *to, caller); err != nil {
+	// Each further end (the second resource of a path, every root of a linked read) has its own boundary, audit target and current authority, even when it names the same connection.
+	for i := range ends {
+		if _, err = s.admitTarget(ctx, operation, ends[i], caller); err != nil {
+			var refusal *apperror.AppError
+			if operation == graphquery.OperationLinked && errors.As(err, &refusal) && (refusal.Code == forbiddenCode || refusal.Code == "NOT_FOUND") {
+				// Mark only the service's private slice. Never retry a denied target with a normalized address.
+				ends[i].Reference = nil
+				continue
+			}
 			return err
 		}
 	}
@@ -319,6 +325,12 @@ func validateHostReference(route resourcev2.AccessRoute, reference resourcev2.Re
 		return resourcev2.NewError("INVALID_REQUEST", "The reference is not one of what the host records of itself.")
 	}
 	return nil
+}
+
+// The ingest binds observed populations to the current catalog and authority. Only the invocation
+// policy can say whether it also narrows those populations by object.
+func (s *GraphHistoryAdmission) wholePopulation(ctx context.Context, operation string, location access.Location) bool {
+	return s.boundary.CoversGraphPopulation(ctx, operation, referenceTarget(location.PluginID, location.Route, location.Reference))
 }
 
 // admitLocation is what the hub asks to admit a resource of an answer again: the same admission a resource of a call gets, for the kind of caller the hub was asked for.

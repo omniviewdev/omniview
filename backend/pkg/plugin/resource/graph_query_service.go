@@ -63,7 +63,30 @@ func (s *GraphQueryService) readEnds(
 	if err := graphquery.ValidateEnds(from, to); err != nil {
 		return err
 	}
-	return s.serve(ctx, operation, from, &to, s.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
+	return s.serve(ctx, operation, from, []graphquery.Target{to}, s.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
+}
+
+// readRoots is read for a call about several resources of one connection: every root is checked before the host is asked about any, and admitted as the target of a call is, each by its own
+// boundary, before a slot is taken.
+func (s *GraphQueryService) readRoots(
+	ctx context.Context, request *graphquery.LinkedRequest, run func(context.Context, invocation.Principal) error,
+) error {
+	target, roots := request.Target, request.Roots
+	if err := graphquery.ValidateRoots(target, roots); err != nil {
+		return err
+	}
+	ends := make([]graphquery.Target, len(roots))
+	for i := range roots {
+		ends[i] = graphquery.Target{PluginID: target.PluginID, Route: target.Route, Reference: &roots[i]}
+	}
+	return s.serve(ctx, graphquery.OperationLinked, target, ends, s.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error {
+		for i := range ends {
+			if ends[i].Reference == nil {
+				request.OmitRoot(i)
+			}
+		}
+		return run(ctx, principalOf(ctx))
+	})
 }
 
 // Info says whether the history can be read, and why not when it cannot. See [graphquery.Hub.Info]: what the host records of the connection a request names is told
@@ -194,6 +217,29 @@ func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindReq
 	err := s.read(ctx, graphquery.OperationFind, request.Target, graphquery.TargetConnection, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
 		result, err = s.hub.Find(ctx, principal, request)
+		return err
+	})
+	return result, err
+}
+
+// Linked returns, for each of up to fifty resources of one connection, the resources linked to it one relationship away in either direction, as of an instant or now, with how many there are in
+// all. See [graphquery.Hub.Linked]. Every root is admitted as the resource of a call is, before the call takes a slot.
+func (s *GraphQueryService) Linked(ctx context.Context, request graphquery.LinkedRequest) (graphquery.Linked, error) {
+	var result graphquery.Linked
+	err := s.readRoots(ctx, &request, func(ctx context.Context, principal invocation.Principal) error {
+		var err error
+		result, err = s.hub.Linked(ctx, principal, request)
+		return err
+	})
+	return result, err
+}
+
+// Dependents counts the resources that depend on one resource, as of an instant or now, in all and by type. See [graphquery.Hub.Dependents].
+func (s *GraphQueryService) Dependents(ctx context.Context, request graphquery.DependentsRequest) (graphquery.Dependents, error) {
+	var result graphquery.Dependents
+	err := s.read(ctx, graphquery.OperationDependents, request.Target, graphquery.TargetResource, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
+		var err error
+		result, err = s.hub.Dependents(ctx, principal, request)
 		return err
 	})
 	return result, err

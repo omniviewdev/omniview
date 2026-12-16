@@ -4,21 +4,30 @@ import type * as Service from '../bindings/github.com/omniviewdev/omniview/backe
 import type {
   GraphActionRun,
   GraphActionRunsResult,
+  GraphAttributeCount,
   GraphCatalogEntry,
   GraphCatalogResult,
   GraphCause,
   GraphChangeKind,
   GraphChangeRun,
   GraphChanges,
+  GraphCount,
+  GraphCountDirection,
+  GraphCountReason,
+  GraphCountRow,
+  GraphCounts,
   GraphCoverage,
   GraphCoverageResult,
   GraphDangling,
+  GraphDependents,
   GraphDiagnostic,
   GraphEdge,
   GraphEdgeChange,
   GraphEndReason,
   GraphExplainReason,
   GraphExplanation,
+  GraphFacts,
+  GraphFindCount,
   GraphFindKey,
   GraphFindRequest,
   GraphGap,
@@ -35,6 +44,8 @@ import type {
   GraphLeftOut,
   GraphLinkCut,
   GraphLinkMode,
+  GraphLinked,
+  GraphLinkedRoot,
   GraphMatch,
   GraphMatches,
   GraphNeighbourhood,
@@ -45,6 +56,7 @@ import type {
   GraphPathDirection,
   GraphPopulation,
   GraphPopulationCoverage,
+  GraphRelationshipCount,
   GraphResource,
   GraphSense,
   GraphSkipReason,
@@ -55,6 +67,7 @@ import type {
   GraphStub,
   GraphTarget,
   GraphTruncation,
+  GraphTypeCount,
   GraphUnit,
   GraphUnread,
   GraphUnreadReason,
@@ -73,16 +86,24 @@ import type {
   GraphWatchStateFlags,
 } from '../resource/v2/graph-history';
 import type {
+  GraphHistoryAttributeCount,
   GraphHistoryCause,
   GraphHistoryChangeKind,
   GraphHistoryChangeRun,
   GraphHistoryChanges,
+  GraphHistoryCount,
+  GraphHistoryCountDirection,
+  GraphHistoryCountReason,
+  GraphHistoryCountRow,
+  GraphHistoryCounts,
   GraphHistoryCoverage,
   GraphHistoryCoverageResult,
   GraphHistoryDangling,
   GraphHistoryEdge,
   GraphHistoryEdgeChange,
   GraphHistoryEndReason,
+  GraphHistoryFacts,
+  GraphHistoryFindCount,
   GraphHistoryFindKey,
   GraphHistoryFindRequest,
   GraphHistoryGap,
@@ -99,6 +120,7 @@ import type {
   GraphHistoryOrigin,
   GraphHistoryPopulation,
   GraphHistoryPopulationCoverage,
+  GraphHistoryRelationshipCount,
   GraphHistoryResource,
   GraphHistorySense,
   GraphHistorySkipReason,
@@ -169,6 +191,18 @@ describe('what the model says of the hub’s answers', () => {
     agrees<Hub.Match, GraphMatch>();
   });
 
+  it('is what the generated classes hold, for the counts, the linked read and the dependents', () => {
+    agrees<Hub.Count, GraphCount>();
+    agrees<Hub.RelationshipCount, GraphRelationshipCount>();
+    agrees<Hub.AttributeCount, GraphAttributeCount>();
+    agrees<Hub.Counts, GraphCounts>();
+    agrees<Hub.CountRow, GraphCountRow>();
+    agrees<Hub.LinkedRoot, GraphLinkedRoot>();
+    agrees<Hub.Linked, GraphLinked>();
+    agrees<Hub.TypeCount, GraphTypeCount>();
+    agrees<Hub.Dependents, GraphDependents>();
+  });
+
   it('is what the generated classes hold, for the versions, the coverage, the paths and the statements', () => {
     agrees<Hub.Version, GraphVersion>();
     agrees<Hub.HistoryResult, GraphHistoryResult>();
@@ -229,6 +263,8 @@ describe('what the model says of the hub’s answers', () => {
     expectTypeOf<Sent<Hub.LinkMode>>().toEqualTypeOf<GraphLinkMode>();
     expectTypeOf<Sent<Hub.PathDirection>>().toEqualTypeOf<GraphPathDirection>();
     expectTypeOf<Sent<Hub.ExplainReason>>().toEqualTypeOf<GraphExplainReason>();
+    expectTypeOf<Sent<Hub.CountDirection>>().toEqualTypeOf<GraphCountDirection>();
+    expectTypeOf<Sent<Hub.CountReason>>().toEqualTypeOf<GraphCountReason>();
     expectTypeOf<Sent<Hub.ResetCause>>().toEqualTypeOf<GraphWatchResetCause>();
     expectTypeOf<Sent<Hub.EndCause>>().toEqualTypeOf<GraphWatchEndCause>();
   });
@@ -255,6 +291,15 @@ describe('what the contract of `ctx.history` says of the same answers', () => {
     expectTypeOf<GraphHistoryLeftOut>().toEqualTypeOf<GraphLeftOut>();
     expectTypeOf<GraphHistoryFindRequest>().toEqualTypeOf<GraphFindRequest>();
     expectTypeOf<GraphHistoryFindKey>().toEqualTypeOf<GraphFindKey>();
+    expectTypeOf<GraphHistoryFindCount>().toEqualTypeOf<GraphFindCount>();
+    expectTypeOf<GraphHistoryFacts>().toEqualTypeOf<GraphFacts>();
+    expectTypeOf<GraphHistoryCount>().toEqualTypeOf<GraphCount>();
+    expectTypeOf<GraphHistoryCountDirection>().toEqualTypeOf<GraphCountDirection>();
+    expectTypeOf<GraphHistoryRelationshipCount>().toEqualTypeOf<GraphRelationshipCount>();
+    expectTypeOf<GraphHistoryAttributeCount>().toEqualTypeOf<GraphAttributeCount>();
+    expectTypeOf<GraphHistoryCounts>().toEqualTypeOf<GraphCounts>();
+    expectTypeOf<GraphHistoryCountReason>().toEqualTypeOf<GraphCountReason>();
+    expectTypeOf<GraphHistoryCountRow>().toEqualTypeOf<GraphCountRow>();
     expectTypeOf<GraphHistoryUnit>().toEqualTypeOf<GraphUnit>();
     expectTypeOf<GraphHistoryResource>().toEqualTypeOf<GraphResource>();
     expectTypeOf<GraphHistoryPopulation>().toEqualTypeOf<GraphPopulation>();

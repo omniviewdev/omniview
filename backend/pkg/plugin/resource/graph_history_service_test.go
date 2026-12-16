@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,7 @@ type historyBackend struct {
 	history       func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error)
 	actionRuns    func(graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error)
 	neighbourhood func(graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
+	linked        func(graphhistory.LinkedQuery) (graphhistory.LinkedResult, error)
 	find          func(graphhistory.FindQuery) (graphhistory.FindResult, error)
 	changes       func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
 	diff          func(graphhistory.DiffQuery) (graphhistory.DiffResult, error)
@@ -105,6 +107,24 @@ func (b *historyBackend) Neighbourhood(_ context.Context, query graphhistory.Nei
 		return b.Backend.Neighbourhood(context.Background(), query)
 	}
 	return b.neighbourhood(query)
+}
+
+func (b *historyBackend) Count(ctx context.Context, query graphhistory.CountQuery) (graphhistory.CountResult, error) {
+	b.count()
+	return b.Backend.Count(ctx, query)
+}
+
+func (b *historyBackend) Tally(ctx context.Context, query graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
+	b.count()
+	return b.Backend.Tally(ctx, query)
+}
+
+func (b *historyBackend) Linked(ctx context.Context, query graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+	b.count()
+	if b.linked == nil {
+		return b.Backend.Linked(ctx, query)
+	}
+	return b.linked(query)
 }
 
 func (b *historyBackend) Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error) {
@@ -290,7 +310,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 	}
 	policy := access.New(historySources(), policyOptions...)
 	hub, upkeep := graphquery.New(graphquery.Config{
-		Reader: backend, Policy: policy, Admit: admission.admitLocation, Gate: graphQueryGate{settings: settings, ingest: nil},
+		Reader: backend, Policy: policy, Admit: admission.admitLocation, WholePopulation: admission.wholePopulation, Gate: graphQueryGate{settings: settings, ingest: nil},
 		Depth: settings.NeighbourhoodDepth, Report: graphQueryReporter{log: admission.log},
 	})
 	t.Cleanup(upkeep.Close)
@@ -359,6 +379,18 @@ func everyCall(ctx context.Context, f historyFixture) map[string]func() error {
 		},
 		"Catalog": func() error {
 			_, err := f.service.Catalog(ctx, graphquery.CatalogRequest{Target: historyConnection()})
+			return err
+		},
+		"LinkedResource": func() error {
+			_, err := f.service.Linked(ctx, graphquery.LinkedRequest{Target: historyTarget("web-0"), Types: []string{"pods"}})
+			return err
+		},
+		"Linked": func() error {
+			_, err := f.service.Linked(ctx, graphquery.LinkedRequest{Target: historyConnection(), Roots: []resourcev2.ResourceReference{historyPod("web-0"), historyPod("web-1")}, Types: []string{"pods"}})
+			return err
+		},
+		"Dependents": func() error {
+			_, err := f.service.Dependents(ctx, graphquery.DependentsRequest{Target: historyTarget("web-0")})
 			return err
 		},
 		"RefreshLinks": func() error {
@@ -476,6 +508,114 @@ func TestGraphQueryAdmitsBothEndsBeforeTakingASlot(t *testing.T) {
 			assert.Zero(t, f.backend.readCount())
 		})
 	}
+}
+
+func TestGraphQueryMissingCatalogTypeKeepsItsLinkedSlot(t *testing.T) {
+	f := newHistoryFixture(t, fixtureOptions{refuse: func(ref resourcev2.ResourceReference) error {
+		if ref.Address.Type == "missing" {
+			return resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
+		}
+		return nil
+	}})
+	missing := historyPod("missing")
+	missing.Address.Type = "missing"
+	f.backend.linked = func(q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+		assert.Equal(t, []graphhistory.Ref{historyRef("visible")}, q.Roots)
+		return graphhistory.LinkedResult{Roots: []graphhistory.LinkedRoot{{Found: true}}}, nil
+	}
+	got, err := f.service.Linked(t.Context(), graphquery.LinkedRequest{
+		Target: historyConnection(), Roots: []resourcev2.ResourceReference{missing, historyPod("visible")}, Types: []string{"pods"},
+	})
+	require.NoError(t, err)
+	require.Len(t, got.Roots, 2)
+	assert.Equal(t, graphquery.LinkedRoot{Nodes: []graphquery.Node{}, Edges: []graphquery.Edge{}}, got.Roots[0])
+	assert.True(t, got.Roots[1].Found)
+}
+
+// Every root has its own boundary and current authority, checked before the call takes a slot.
+func TestGraphQueryAdmitsEveryRootOfALinkedReadBeforeTakingASlot(t *testing.T) {
+	roots := []resourcev2.ResourceReference{historyPod("web-0"), historyPod("web-1")}
+	denied := referenceTarget("kubernetes", resourcev2.AccessRoute{Connection: "c1"}, roots[1])
+	refused := false
+	f := newHistoryFixture(t, fixtureOptions{
+		deny: func(target invocation.Target) bool { return refused && target.Object == denied.Object },
+		refuse: func(ref resourcev2.ResourceReference) error {
+			if ref.Address.Authority != "authority:c1" {
+				return resourcev2.NewError("RESET_REQUIRED", "Reference authority is not current for this route.")
+			}
+			return nil
+		},
+	})
+	for range cap(f.admission.slots) {
+		f.admission.slots <- struct{}{}
+	}
+	read := func(roots []resourcev2.ResourceReference) error {
+		_, err := f.service.Linked(t.Context(), graphquery.LinkedRequest{Target: historyConnection(), Roots: roots, Types: []string{"pods"}})
+		return err
+	}
+
+	assert.Equal(t, "INVALID_REQUEST", codeOf(t, read(nil)))
+	assert.Empty(t, *f.admitted, "the roots are checked before the connection or any root is admitted")
+	stale := slices.Clone(roots)
+	stale[1].Address.Authority = "stale"
+	assert.Equal(t, "RESET_REQUIRED", codeOf(t, read(stale)))
+	assert.Equal(t, []string{"web-0", "web-1"}, *f.validated, "every root has its own authority checked")
+	assert.Zero(t, f.backend.infoCount())
+	assert.Zero(t, f.backend.readCount())
+	for range cap(f.admission.slots) {
+		<-f.admission.slots
+	}
+	refused = true
+	asked := []string{}
+	f.backend.linked = func(q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+		got := graphhistory.LinkedResult{Roots: make([]graphhistory.LinkedRoot, len(q.Roots)), Settled: "12345"}
+		for i, root := range q.Roots {
+			asked = append(asked, root.Name)
+			got.Roots[i].Found = root.Name != "absent"
+		}
+		return got, nil
+	}
+	get := func(names ...string) graphquery.Linked {
+		list := make([]resourcev2.ResourceReference, len(names))
+		for i, name := range names {
+			list[i] = historyPod(name)
+		}
+		answer, err := f.service.Linked(t.Context(), graphquery.LinkedRequest{Target: historyConnection(), Roots: list, Types: []string{"pods"}})
+		require.NoError(t, err)
+		return answer
+	}
+	mixed := get("web-0", "web-1", "web-2")
+	assert.Equal(t, []string{"web-0", "web-2"}, asked)
+	require.Len(t, mixed.Roots, 3)
+	assert.True(t, mixed.Roots[0].Found && mixed.Roots[2].Found)
+	assert.False(t, mixed.Roots[1].Found)
+	assert.Equal(t, get("web-0", "absent", "web-2"), mixed)
+	assert.Equal(t, get("absent"), get("web-1"), "not even the watermark distinguishes an absent slot")
+	assert.NotContains(t, asked, "web-1")
+}
+
+// A linked read about one resource names it as its target and names no roots: the service admits the target once, as it does for every read about one resource, and a request that names roots as well
+// is refused before the host is asked about anything.
+func TestGraphQueryReadsWhatIsLinkedToOneResourceNamedAsItsTarget(t *testing.T) {
+	f := newHistoryFixture(t, fixtureOptions{})
+
+	_, err := f.service.Linked(t.Context(), graphquery.LinkedRequest{Target: historyTarget("web-0"), Roots: []resourcev2.ResourceReference{historyPod("web-1")}, Types: []string{"pods"}})
+	assert.Equal(t, "INVALID_REQUEST", codeOf(t, err))
+	assert.Empty(t, *f.admitted)
+
+	var asked []graphhistory.LinkedQuery
+	f.backend.linked = func(query graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+		asked = append(asked, query)
+		return graphhistory.LinkedResult{Roots: []graphhistory.LinkedRoot{{Found: true}}}, nil
+	}
+	linked, err := f.service.Linked(t.Context(), graphquery.LinkedRequest{Target: historyTarget("web-0"), Types: []string{"pods"}})
+	require.NoError(t, err)
+	require.Len(t, asked, 1)
+	assert.Equal(t, []graphhistory.Ref{historyRef("web-0")}, asked[0].Roots, "the root of a call about one resource is the resource")
+	require.Len(t, linked.Roots, 1, "a call about one resource answers one root")
+	assert.True(t, linked.Roots[0].Found)
+	target := referenceTarget("kubernetes", resourcev2.AccessRoute{Connection: "c1"}, historyPod("web-0"))
+	assert.Equal(t, []invocation.Target{target, target}, *f.admitted, "the target is admitted at the door of the service and again by the hub, as the resource of an answer is, and no root besides")
 }
 
 func TestGraphQueryFindUsesTheWritersKeyPolicy(t *testing.T) {

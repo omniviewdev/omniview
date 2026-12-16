@@ -61,6 +61,31 @@ func openSession(t *testing.T, authority *Authority) openedSession {
 
 func agentOfSession(id string) invocation.Principal { return invocation.ForAgent(id).Principal() }
 
+func TestGraphPopulationAdmissionRequiresAPolicyProofForThisCall(t *testing.T) {
+	authority := NewAuthority()
+	window := invocation.ForWindow(nil, "", nil)
+	caller := window.Context(t.Context())
+	population := invocation.Target{Provider: "kubernetes", Connection: "e1", ResourceType: "pods"}
+	boundary := invocation.NewBoundary(authority)
+	ctx, err := boundary.Admit(caller, graphquery.OperationFind, population)
+	require.NoError(t, err)
+	require.True(t, boundary.CoversGraphPopulation(ctx, graphquery.OperationFind, population))
+	require.False(t, boundary.CoversGraphPopulation(ctx, graphquery.OperationDependents, population))
+	require.False(t, invocation.NewBoundary(authority).CoversGraphPopulation(ctx, graphquery.OperationFind, population))
+	require.False(t, boundary.CoversGraphPopulation(invocation.NewScope(invocation.KindHost).Context(ctx), graphquery.OperationFind, population))
+
+	// This policy permits the population target and most of its members. It certifies no aggregate.
+	partial := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if target.Object == "hidden" {
+			return errAuthority
+		}
+		return nil
+	}))
+	ctx, err = partial.Admit(caller, graphquery.OperationFind, population)
+	require.NoError(t, err)
+	require.False(t, partial.CoversGraphPopulation(ctx, graphquery.OperationFind, population))
+}
+
 func TestGraphReachFollowsTheEffectiveResourceReadGroup(t *testing.T) {
 	authority, config := reachFixture(t)
 	session := openSession(t, authority)

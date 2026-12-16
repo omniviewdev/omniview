@@ -60,10 +60,34 @@ func (h *Hub) checkRoot(ctx context.Context, root graphhistory.Ref, reference *r
 	if !namesIncarnation(reference) {
 		return nil
 	}
-	end, _ := until.Micros()
-	if snapshot, _ := settled.Micros(); snapshot > 0 && (end == 0 || snapshot < end) {
-		end = snapshot
+	_, _, err := h.checkedRoot(ctx, root, reference, allow, earlierSnapshot(until, settled))
+	return err
+}
+
+func earlierSnapshot(at, settled graphhistory.Instant) graphhistory.Instant {
+	if settled != "" && (at == "" || latest(at, settled) == at) {
+		return settled
 	}
+	return at
+}
+
+// requireRoot is the root-only counterpart of a read that normally reports whether it found the root.
+func (c *call) requireRoot(ctx context.Context, reference *resourcev2.ResourceReference, at Instant) error {
+	_, found, err := c.hub.checkedRoot(ctx, c.root, reference, c.allow(), graphhistory.Instant(at))
+	if err != nil {
+		return c.words(ctx, err)
+	}
+	if !found {
+		return notFound()
+	}
+	return nil
+}
+
+// checkedRoot is the snapshot-bound check shared by checkRoot and reads that must check an object before
+// scanning. The newest version may have ended by the requested instant. An absent version makes no
+// incarnation claim for callers that check the identity of a historical interval rather than a live root.
+func (h *Hub) checkedRoot(ctx context.Context, root graphhistory.Ref, reference *resourcev2.ResourceReference, allow []graphhistory.Population, at graphhistory.Instant) (graphhistory.Instant, bool, error) {
+	end, _ := at.Micros()
 	var to graphhistory.Instant
 	if end > 0 && end < math.MaxInt64 {
 		to = graphhistory.InstantFromMicros(end + 1)
@@ -71,15 +95,18 @@ func (h *Hub) checkRoot(ctx context.Context, root graphhistory.Ref, reference *r
 	newest, err := h.reader.History(ctx, graphhistory.HistoryQuery{
 		Node: root, From: "", To: to, Attributes: nil, CountOnly: false, Limit: 1, Cursor: "", Allow: allow,
 	})
-	switch {
-	case errors.Is(err, graphhistory.ErrNotFound):
-		return nil
-	case err != nil:
-		return err
-	case len(newest.Versions) > 0 && staleIncarnation(reference, newest.Versions[0].Incarnation):
-		return errRootReplaced
+	if errors.Is(err, graphhistory.ErrNotFound) {
+		return at, false, nil
 	}
-	return nil
+	if err != nil || len(newest.Versions) == 0 {
+		return at, false, err
+	}
+	at = earlierSnapshot(at, newest.Settled)
+	version := &newest.Versions[0]
+	if staleIncarnation(reference, version.Incarnation) {
+		return at, false, errRootReplaced
+	}
+	return at, version.To == "" || (at != "" && latest(version.To, at) != at), nil
 }
 
 // checkWatchRoot skips a live-only root. The first readable changes window will check the incarnation against its own snapshot.

@@ -84,6 +84,9 @@ func (c *call) pageOfSealed(sealed string, coverage graphhistory.Coverage, trunc
 		var none Page
 		return none, err
 	}
+	if c.anchored != nil {
+		settled = "" // The anchor's population includes foreign members outside this page's reach.
+	}
 	return Page{Next: sealed, Coverage: covered, Truncation: truncationOf(truncation), Settled: settledOf(settled)}, nil
 }
 

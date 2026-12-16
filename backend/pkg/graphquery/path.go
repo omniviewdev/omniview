@@ -162,7 +162,7 @@ func (c *call) pathOf(ctx context.Context, asked *graphhistory.PathQuery, out gr
 			return Path{}, c.words(ctx, err)
 		}
 	}
-	nodes, position, err := c.nodesOf(ctx, out.Nodes, nil)
+	nodes, position, err := c.nodesOf(ctx, out.Nodes, nil, nil)
 	if err != nil {
 		return Path{}, err
 	}

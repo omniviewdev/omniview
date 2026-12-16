@@ -277,7 +277,7 @@ func (c *call) liveOf(ctx context.Context, request NeighbourhoodRequest, maxNode
 		Indexing: nil, IndexingTotal: 0, KeysLeft: nil, Dangling: nil, Left: nil,
 	}
 	page := Page{Next: "", Coverage: coverage, Truncation: Truncation{Truncated: out.Truncation.Truncated, Causes: causes}, Settled: ""}
-	return Neighbourhood{Page: page, Nodes: out.Nodes, Edges: edges, LinkCuts: nil}, nil
+	return Neighbourhood{Page: page, Nodes: out.Nodes, Edges: edges, LinkCuts: nil, Counts: nil}, nil
 }
 
 // checkLive holds one node of a live answer to the connection and the depths of the call, and admits its resource again.

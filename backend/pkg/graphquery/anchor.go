@@ -70,9 +70,15 @@ func (c *call) maxNodesAsked(requested int) int {
 func (c *call) walkError(ctx context.Context, err error, cut graphhistory.Truncation, coverage graphhistory.Coverage) error {
 	if c.anchored != nil && (errors.Is(err, graphhistory.ErrLimit) || coverage.UnobservedTotal > len(coverage.Unobserved) ||
 		(cut.Truncated && len(cut.Causes) == 0) || slices.ContainsFunc(cut.Causes, func(cause graphhistory.Cause) bool { return cause != graphhistory.CauseDepth })) {
-		return resourcev2.NewError("RESOURCE_LIMIT", "The neighbourhood is too large to read from here.")
+		return anchoredTooLarge()
 	}
 	return c.words(ctx, err)
+}
+
+// anchoredTooLarge is the answer to an anchored read that the history cut: what it cut cannot be told from what the caller may not read, so the whole read is refused, in the same words for every read
+// that takes an anchor.
+func anchoredTooLarge() error {
+	return resourcev2.NewError("RESOURCE_LIMIT", "The neighbourhood is too large to read from here.")
 }
 
 // A sweep never changes direction. Keep both distances even after one wins: the other can reach
@@ -108,7 +114,7 @@ func (c *call) visibleDistances(out *graphhistory.NeighbourhoodResult, request *
 	walk := make(visibleWalk, len(out.Nodes))
 	for i := range out.Nodes {
 		ref := out.Nodes[i].Ref
-		if ref == c.anchored.Root {
+		if ref == c.root {
 			walk[ref] = distances{up: 0, down: 0}
 		} else if c.within(ref) {
 			walk[ref] = distances{up: unreached, down: unreached}
@@ -131,6 +137,27 @@ func (c *call) visibleDistances(out *graphhistory.NeighbourhoodResult, request *
 		}
 	}
 	return walk
+}
+
+// admitWalk removes refused resources before reconstructing the visible graph.
+func (c *call) admitWalk(ctx context.Context, out *graphhistory.NeighbourhoodResult, request *NeighbourhoodRequest) error {
+	kept := out.Nodes[:0]
+	for i := range out.Nodes {
+		ref := out.Nodes[i].Ref
+		if c.anchored != nil && !c.within(ref) {
+			continue // Only the anchor of the extra population may be named, even for admission.
+		}
+		admitted, err := c.admitEnd(ctx, ref, true)
+		if err != nil {
+			return err
+		}
+		if admitted {
+			kept = append(kept, out.Nodes[i])
+		}
+	}
+	out.Nodes = kept
+	c.keepVisible(out, request)
+	return nil
 }
 
 // keepVisible reconstructs both sweeps before cutting. An edge is in the answer only if a
@@ -170,7 +197,7 @@ func (c *call) keepVisible(out *graphhistory.NeighbourhoodResult, request *Neigh
 	visible := make([]graphhistory.Population, 0, len(kept))
 	for i := range kept {
 		ref := kept[i].Ref
-		if ref != c.anchored.Root {
+		if c.anchored == nil || ref != c.root {
 			visible = append(visible, graphhistory.Population{Environment: ref.Environment, Type: ref.Type, Scope: ref.Scope})
 		}
 	}

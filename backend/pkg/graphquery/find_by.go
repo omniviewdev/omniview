@@ -126,7 +126,7 @@ func (h *Hub) findBy(ctx context.Context, principal invocation.Principal, reques
 	}
 	asked := graphhistory.FindQuery{
 		Environment: "", Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: request.Name, Labels: request.Labels, Key: key, At: graphhistory.Instant(request.At),
-		Attributes: nil, Limit: cmp.Or(request.Limit, graphhistory.DefaultFindResults), Cursor: cursor, Allow: c.reach.Allow(), IncludeRemoved: request.IncludeRemoved,
+		Attributes: request.Attributes, Limit: cmp.Or(request.Limit, graphhistory.DefaultFindResults), Cursor: cursor, Allow: c.reach.Allow(), IncludeRemoved: request.IncludeRemoved,
 	}
 	out, err := h.reader.Find(ctx, asked)
 	if err != nil {

@@ -12,17 +12,24 @@ import { Resource as GeneratedResource } from '../../bindings/github.com/omnivie
 import type {
   GraphActionRun,
   GraphActionRunsResult,
+  GraphAttributeCount,
   GraphCatalogResult,
   GraphChangeRun,
   GraphChanges,
+  GraphCount,
+  GraphCountRow,
+  GraphCounts,
   GraphCoverage,
   GraphCoverageResult,
+  GraphDependents,
   GraphEdge,
   GraphEdgeChange,
   GraphExplanation,
   GraphHistoryInfo,
   GraphKeyKind,
   GraphLeftOut,
+  GraphLinked,
+  GraphLinkedRoot,
   GraphMatch,
   GraphMatches,
   GraphNeighbourhood,
@@ -30,6 +37,7 @@ import type {
   GraphNodeChange,
   GraphPath,
   GraphPopulation,
+  GraphRelationshipCount,
   GraphResource,
   GraphStatementBudget,
   GraphStatementCost,
@@ -268,6 +276,63 @@ describe('what a window is sent', () => {
     expect(statement.budget, 'the golden is the answer to the own window of the person, which no budget of the hub bounds').toHaveProperty('unbounded', true);
   });
 
+  it('reads the counts, the facts, the linked read and the dependents as the hand-written types', () => {
+    const counted = golden('neighbourhoodCounts.json');
+    readsAs(counted, keysOf<GraphNeighbourhood>('nodes', 'edges', 'counts', 'coverage', 'truncation'), ['settled'], ['next']);
+    for (const node of counted.nodes as unknown[]) {
+      readsAs(node, keysOf<GraphNode>('resource', 'depth', 'state', 'unresolved', 'attributes'));
+    }
+    const counts = counted.counts as GraphCounts;
+    readsAs(counts, keysOf<GraphCounts>('total', 'byRelationship'), keysOf<GraphCounts>('byAttribute', 'reason'));
+    readsAs(counts.total, keysOf<GraphCount>('n', 'atLeast'));
+    for (const group of counts.byRelationship) {
+      readsAs(group, keysOf<GraphRelationshipCount>('relationship', 'sense', 'direction', 'type', 'count'));
+      readsAs(group.count, keysOf<GraphCount>('n', 'atLeast'));
+    }
+    for (const group of counts.byAttribute ?? []) {
+      readsAs(group, keysOf<GraphAttributeCount>('count'), keysOf<GraphAttributeCount>('value'));
+    }
+    expect(
+      counts.byAttribute?.some((group) => !('value' in group)),
+      'the resources that hold no such fact are counted in an entry of their own, without a value',
+    ).toBe(true);
+    expect(golden('neighbourhood.json'), 'an answer that was not asked to count has no counts').not.toHaveProperty('counts');
+
+    const rows = golden('findCounts.json');
+    readsAs(rows, keysOf<GraphMatches>('matches', 'next', 'coverage', 'truncation', 'counts'), ['settled']);
+    expect(rows.matches).toEqual([]);
+    const countRows = rows.counts as GraphCountRow[];
+    for (const row of countRows) {
+      readsAs(row, keysOf<GraphCountRow>('plugin', 'connection', 'type'), keysOf<GraphCountRow>('count', 'reason'));
+    }
+    expect(
+      countRows.filter((row) => row.reason !== undefined).every((row) => row.count === undefined),
+      'a type that the connection cannot list is not counted as zero: its row says why and holds no count',
+    ).toBe(true);
+    expect(countRows.map((row) => row.reason)).toContain('neverRecorded');
+
+    const versions = golden('historyCount.json');
+    readsAs(versions, keysOf<GraphHistoryResult>('versions', 'next', 'coverage', 'truncation', 'count'), ['settled']);
+    expect(versions.versions, 'a count has no versions, and the list is an array').toEqual([]);
+
+    const linked = golden('linked.json');
+    readsAs(linked, keysOf<GraphLinked>('roots', 'coverage', 'truncation'), ['settled'], ['next']);
+    readsAsCoverage(linked.coverage);
+    for (const root of linked.roots as GraphLinkedRoot[]) {
+      readsAs(root, keysOf<GraphLinkedRoot>('found', 'nodes', 'edges', 'count'));
+      for (const node of root.nodes) {
+        readsAs(node, keysOf<GraphNode>('resource', 'depth', 'state', 'unresolved', 'attributes'));
+      }
+      for (const edge of root.edges) {
+        readsAs(edge, keysOf<GraphEdge>('source', 'target', 'type', 'label', 'from', 'to'), keysOf<GraphEdge>('sense', 'origin', 'via'));
+      }
+    }
+    expect((linked.roots as GraphLinkedRoot[]).map((root) => root.found), 'a root that was never recorded and one the caller may not read are answered alike').toEqual([true, true, true, true, false, false]);
+
+    const dependents = golden('dependents.json');
+    readsAs(dependents, keysOf<GraphDependents>('total', 'byType', 'coverage', 'truncation'), ['settled', 'reason'], ['next']);
+  });
+
   it('reads the info and the action runs as the hand-written types', () => {
     readsAs(golden('info.json'), keysOf<GraphHistoryInfo>('available', 'usage', 'size', 'historyStart', 'settings', 'neighbourhoodDepth', 'skipped'), ['reason', 'version', 'promptness', 'recording']);
     const runs = golden('actionRuns.json');
@@ -341,6 +406,8 @@ describe('the calls of the graph query service', () => {
     await client.Neighbourhood(request);
     await client.Find({ ...request, type: 't' });
     await client.Find({ ...request, labels: { app: 'web' }, name: 'web-1', key: { kind: 'net.ip', value: '10.0.0.1' } });
+    await client.Linked({ ...request, types: ['t'] });
+    await client.Dependents(request);
     const from = { pluginID: 'p', route: { connection: 'c' }, reference: { address: { provider: 'p', authority: 'a', type: 't', scope: [], id: 'x' } } };
     await client.Path({ from, to: from, direction: 'any', hops: 2 });
     await client.Explain({ from, to: from });
@@ -350,7 +417,7 @@ describe('the calls of the graph query service', () => {
     await client.Statement({ ...request, text: 'MATCH (n) RETURN n' });
     await client.Catalog(request);
     expect(transport.call.mock.calls.map(([name]) => name)).toEqual(
-      ['Info', 'History', 'ActionRuns', 'Neighbourhood', 'Find', 'Find', 'Path', 'Explain', 'Diff', 'Changes', 'Coverage', 'Statement', 'Catalog'].map((method) => `${service}.${method}`),
+      ['Info', 'History', 'ActionRuns', 'Neighbourhood', 'Find', 'Find', 'Linked', 'Dependents', 'Path', 'Explain', 'Diff', 'Changes', 'Coverage', 'Statement', 'Catalog'].map((method) => `${service}.${method}`),
     );
   });
 
