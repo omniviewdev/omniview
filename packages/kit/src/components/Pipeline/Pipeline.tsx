@@ -16,14 +16,16 @@ export type PipelineStage = {
   readonly queued?: boolean | undefined;
   /** A formatted duration, when known. */
   readonly elapsed?: string | undefined;
-  /** IDs in the preceding column. Omit to join all its stages; an empty list draws no incoming lines. */
+  /** IDs in the preceding column. Omit to join all its stages; an empty list draws no incoming lines.
+   * Connections follow that column's row order, ignoring unknown and repeated IDs. */
   readonly from?: readonly string[] | undefined;
 };
 
 export type PipelineProps = {
   /** The accessible name of the group. */
   readonly label: string;
-  /** Columns in dependency order, with parallel stages listed from top to bottom. */
+  /** Columns in dependency order, with parallel stages listed from top to bottom.
+   * Empty columns take no space but break connections and horizontal arrow navigation. */
   readonly columns: ReadonlyArray<readonly PipelineStage[]>;
   readonly selectedId?: string | undefined;
   readonly onSelect: (id: string) => void;
@@ -151,24 +153,64 @@ type ColumnProps = {
   readonly onSelect: PipelineProps['onSelect'];
 };
 
+// Short scans cost less than building a lookup for the usual fork or join.
+const SMALL_JOIN = 8;
+
 // Neighbours determine incoming curves and horizontal navigation. No other column affects this one.
 const Column = memo(function Column({ column, previous, next, selectedId, signal, lastMovingRow, onSelect }: ColumnProps) {
   const curves: ReactElement[] = [];
   const buttons: ReactElement[] = [];
+  let sourceRows: Map<string, number> | undefined;
+  let slots: number[] | undefined;
   for (const [row, stage] of column.entries()) {
     let sources = '';
-    if (previous !== undefined && stage.from?.length !== 0) {
+    const ids = stage.from;
+    if (previous?.length && ids?.length !== 0) {
       const to = midpoint(row, column.length);
-      for (const [slot, source] of previous.entries()) {
-        if (!connects(source, stage)) {
-          continue;
-        }
-
+      const draw = (slot: number) => {
+        const source = previous[slot]!;
         sources += sources === '' ? source.label : `, ${source.label}`;
         const from = midpoint(slot, previous.length);
         curves.push(
           <path key={`${slot}:${row}`} data-ov-role={source.role} vectorEffect="non-scaling-stroke" d={`M0 ${from} C60 ${from} 40 ${to} 100 ${to}`} />,
         );
+      };
+
+      if (ids && column.length > 1 && previous.length > SMALL_JOIN && ids.length * 2 < previous.length) {
+        // Index a wide predecessor once. Sort only the requested rows, reusing the scratch space across targets.
+        if (!sourceRows) {
+          sourceRows = new Map();
+          for (const [slot, source] of previous.entries()) {
+            sourceRows.set(source.id, slot);
+          }
+        }
+
+        slots ??= [];
+        slots.length = 0;
+        for (const id of ids) {
+          const slot = sourceRows.get(id);
+          if (slot !== undefined) {
+            slots.push(slot);
+          }
+        }
+        if (slots.length > 1) {
+          slots.sort((a, b) => a - b);
+        }
+        let last = -1;
+        for (const slot of slots) {
+          if (slot !== last) {
+            draw(slot);
+            last = slot;
+          }
+        }
+      } else {
+        // A dense join is already in drawing order; avoid a long membership scan per source.
+        const members = ids && ids.length > SMALL_JOIN ? new Set(ids) : undefined;
+        for (const [slot, source] of previous.entries()) {
+          if (members ? members.has(source.id) : connects(source, stage)) {
+            draw(slot);
+          }
+        }
       }
     }
 

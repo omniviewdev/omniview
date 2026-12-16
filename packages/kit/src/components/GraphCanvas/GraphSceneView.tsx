@@ -2,7 +2,7 @@ import { memo, useId, useMemo, type ReactElement } from 'react';
 import type { GraphEngineFrame, GraphScene, GraphSceneGroup } from './engine';
 import { GraphDefs } from './GraphDefs';
 import { GraphEdgeLabel, GraphEdgeShape, GraphRingShape } from './GraphEdgeShape';
-import { GraphNodeShape } from './GraphNodeShape';
+import { ForegroundLabel, GraphNodeShape } from './GraphNodeShape';
 import { GraphSlotShape } from './GraphSlotShape';
 import styles from './GraphSceneView.module.css';
 import { progressLimit } from './scene';
@@ -73,21 +73,24 @@ const EdgeLayers = memo(function EdgeLayers({ edges, selectedId, selectedEdgeId,
 
 /** The shapes of the scene: rings, lines, the words on them, and the nodes. It does not depend on the viewport, so a pan or a zoom does not render it again. */
 function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError, hatchId, masks }: ContentProps) {
-  const resting: ReactElement[] = [];
   const raised: ReactElement[] = [];
   const limit = useMemo(() => progressLimit(scene.nodes, (node) => node), [scene.nodes]);
-  for (let index = 0; index < scene.nodes.length; index += 1) {
-    const node = scene.nodes.at(index)!;
+  // Moving a body between SVG groups remounts it, restarting the arc and dropping a concurrent verdict change.
+  const bodies = scene.nodes.map((node, index) => {
     const up = node.centre || node.id === selectedId || node.id === focusedId || node.id === hoveredId;
-    const shape = (
+    if (up) {
+      raised.push(<ForegroundLabel key={node.id} node={node} />);
+    }
+
+    return (
       <GraphNodeShape
         key={node.id}
         node={node}
         selected={node.id === selectedId}
         focused={node.id === focusedId}
         hovered={node.id === hoveredId}
-        showLabel={up || (labels === 'all' && node.labelled)}
-        showSublabel={up || sublabels}
+        showLabel={!up && labels === 'all' && node.labelled}
+        showSublabel={sublabels}
         showGlyph={detail}
         inGap={time === 'gap'}
         motion={time === 'live' && (node.activity !== 'progress' || index <= limit) ? 'auto' : 'still'}
@@ -96,8 +99,7 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
         onImageError={onImageError}
       />
     );
-    (up ? raised : resting).push(shape);
-  }
+  });
 
   return (
     <>
@@ -119,7 +121,7 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
           <GraphSlotShape key={slot.id} slot={slot} />
         ))}
       </g>
-      <g>{resting}</g>
+      <g>{bodies}</g>
       <g>{raised}</g>
     </>
   );

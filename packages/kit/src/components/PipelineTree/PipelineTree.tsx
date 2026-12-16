@@ -316,7 +316,12 @@ export function PipelineTree({ label, rows, selectedId, onSelect, collapsedIds, 
       }}
       onBlur={event => {
         focused.current = null;
-        moveStop(event.target, preferred.current);
+        const selected = preferred.current;
+        moveStop(event.target, selected);
+        // Live selection can advance while the user explores another row. Wait until they leave the tree to scroll.
+        if (found && selected && selected !== event.target && !event.currentTarget.contains(event.relatedTarget)) {
+          reveal(selected);
+        }
       }}>
       <Group rows={rows} level={1} closed={closed} path={path} live={live === true} preferred={preferred} />
     </div>

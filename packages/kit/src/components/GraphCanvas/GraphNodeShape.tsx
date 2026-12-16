@@ -133,12 +133,37 @@ function ActivityChange({ activity, radius }: { readonly activity: NonNullable<G
   ) : null;
 }
 
+/** Shared by the drawing primitive and the canvas's foreground labels. */
+function GraphNodeLabel({ node, showSublabel }: { readonly node: GraphSceneNode; readonly showSublabel: boolean }) {
+  const anchor = labelAnchor(node.centre, node.labelSide, node.sublabel !== undefined && showSublabel, node.hiddenConnections);
+  return (
+    <>
+      <text className={styles.label} data-ov-anchor={anchor.anchor} data-ov-strong={node.centre ? 'true' : undefined} x={anchor.x} y={anchor.y}>
+        {node.label}
+      </text>
+      {node.sublabel === undefined || !showSublabel ? null : (
+        <text className={`${styles.label} ${styles.sub}`} data-ov-anchor={anchor.anchor} x={anchor.x} y={anchor.subY}>
+          {node.sublabel}
+        </text>
+      )}
+    </>
+  );
+}
+
+/** A label without a reserved place may overlap another node. Paint it last without moving the animated body. */
+export function ForegroundLabel({ node }: { readonly node: GraphSceneNode }) {
+  return (
+    <g className={styles.node} transform={`translate(${String(node.x)} ${String(node.y)})`} data-ov-state={node.state} data-ov-dimmed={node.dimmed ? 'true' : undefined}>
+      <GraphNodeLabel node={node} showSublabel />
+    </g>
+  );
+}
+
 function Shape({ node, selected = false, focused = false, hovered = false, showLabel = true, showSublabel = true, showGlyph = true, bare = false, inGap = false, motion = 'auto', hatchId, maskId, onImageError, ...rest }: GraphNodeShapeProps) {
   const { centre, activity } = node;
   const moving = motion === 'auto' && node.state === 'present' && !inGap && !bare;
   const badge = badgeOf(node, inGap);
   const corner = badgeOffset(centre);
-  const anchor = labelAnchor(centre, node.labelSide, node.sublabel !== undefined && showSublabel, node.hiddenConnections);
   const pill = pillOffset(centre);
   const pillSize = pillWidth(node.hiddenConnections);
   return (
@@ -185,18 +210,7 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
           )}
         </g>
       )}
-      {showLabel && !bare ? (
-        <>
-          <text className={styles.label} data-ov-anchor={anchor.anchor} data-ov-strong={centre ? 'true' : undefined} x={anchor.x} y={anchor.y}>
-            {node.label}
-          </text>
-          {node.sublabel === undefined || !showSublabel ? null : (
-            <text className={`${styles.label} ${styles.sub}`} data-ov-anchor={anchor.anchor} x={anchor.x} y={anchor.subY}>
-              {node.sublabel}
-            </text>
-          )}
-        </>
-      ) : null}
+      {showLabel && !bare ? <GraphNodeLabel node={node} showSublabel={showSublabel} /> : null}
       {node.hiddenConnections > 0 && !bare ? (
         <g className={styles.pill} data-ov-hovered={hovered ? 'true' : undefined} transform={`translate(${String(pill.x)} ${String(pill.y)})`}>
           <rect className={styles.pillBg} x={-pillSize / 2} y={-8} width={pillSize} height={16} rx={8} />
