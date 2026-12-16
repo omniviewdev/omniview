@@ -62,7 +62,7 @@ const EdgeLayers = memo(function EdgeLayers({ edges, selectedId, selectedEdgeId,
       </g>
       {edgeLabels ? (
         <g>
-          {edges.map((edge) => (
+          {edges.map((edge) => edge.label === undefined ? null : (
             <GraphEdgeLabel key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} />
           ))}
         </g>
@@ -75,7 +75,7 @@ const EdgeLayers = memo(function EdgeLayers({ edges, selectedId, selectedEdgeId,
 function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError, hatchId, masks }: ContentProps) {
   const resting: ReactElement[] = [];
   const raised: ReactElement[] = [];
-  const limit = progressLimit(scene.nodes, (node) => node);
+  const limit = useMemo(() => progressLimit(scene.nodes, (node) => node), [scene.nodes]);
   for (let index = 0; index < scene.nodes.length; index += 1) {
     const node = scene.nodes.at(index)!;
     const up = node.centre || node.id === selectedId || node.id === focusedId || node.id === hoveredId;

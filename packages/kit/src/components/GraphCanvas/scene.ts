@@ -1,5 +1,5 @@
 import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneIcon, GraphSceneNode, GraphSceneRing, GraphSceneSlot } from './engine';
-import { CHAR_WIDTH, onEllipse, overlaps, unite } from './geometry';
+import { CHAR_WIDTH, SUBLABEL_MAX_CHARS, onEllipse, overlaps, truncateMiddle, unite } from './geometry';
 import type { GraphLayout, PlacedRing } from './layout';
 import type { GraphModel } from './model';
 import type { CanvasNode, GraphKind, GraphSlot } from './types';
@@ -138,6 +138,9 @@ export function progressLimit<T>(items: readonly T[], nodeOf: (item: T) => Pick<
   return items.length;
 }
 
+// The layout decides whether the line fits, not its current words. Its text can predate the observation.
+const secondLine = (drawn: string | undefined, node: CanvasNode) => drawn === undefined || node.sublabel === undefined ? undefined : drawn === node.sublabel ? drawn : truncateMiddle(node.sublabel, SUBLABEL_MAX_CHARS);
+
 /** The same layout, kinds, icons, rings and slots. Only copy the nodes whose paint changed, never mutating a frame an engine can still hold. */
 export function repaintNodes(scene: GraphScene, model: GraphModel): GraphScene {
   let nodes: GraphSceneNode[] | undefined;
@@ -145,9 +148,10 @@ export function repaintNodes(scene: GraphScene, model: GraphModel): GraphScene {
     const drawn = scene.nodes.at(i)!;
     const node = model.byId.get(drawn.id)!;
     const dimmed = node.dimmed === true;
-    if (drawn.state !== node.state || drawn.activity !== node.activity || drawn.mark !== node.mark || drawn.dimmed !== dimmed) {
+    const sublabel = secondLine(drawn.sublabel, node);
+    if (drawn.state !== node.state || drawn.activity !== node.activity || drawn.mark !== node.mark || drawn.dimmed !== dimmed || drawn.sublabel !== sublabel) {
       nodes ??= scene.nodes.slice();
-      nodes[i] = { ...drawn, state: node.state, activity: node.activity, mark: node.mark, dimmed };
+      nodes[i] = { ...drawn, sublabel, state: node.state, activity: node.activity, mark: node.mark, dimmed };
     }
   }
 
@@ -174,7 +178,7 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
       radius: placed.radius,
       centre: placed.centre,
       label: placed.label,
-      sublabel: placed.sublabel,
+      sublabel: secondLine(placed.sublabel, node),
       labelSide: placed.side,
       labelled: placed.labelled,
       hue: kind.hue,

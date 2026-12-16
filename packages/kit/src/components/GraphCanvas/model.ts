@@ -1,3 +1,4 @@
+import { LABEL_LEVELS, SUBLABEL_LEVELS, SUBLABEL_MAX_CHARS, lengthOf } from './geometry';
 import type { CanvasEdge, CanvasNode } from './types';
 
 // The graph as the part reasons about it: the caller's nodes and edges with what cannot be drawn left out, in an order that does not depend on the order the caller gave them in, and with the adjacency every other step reads. Pure:
@@ -99,6 +100,21 @@ export type GraphObservation = {
   readonly basis: GraphModel;
 };
 
+/** A changed second line may reuse every layout level when its measured width is unchanged or both words fit under even the shortest first line that admits it. A centre's first line is wider still. */
+function sameSecondLineBox(old: CanvasNode, node: CanvasNode): boolean {
+  if (old.sublabel === node.sublabel) {
+    return true;
+  }
+
+  if (!old.sublabel || !node.sublabel) {
+    return false;
+  }
+
+  const a = Math.min(lengthOf(old.sublabel), SUBLABEL_MAX_CHARS);
+  const b = Math.min(lengthOf(node.sublabel), SUBLABEL_MAX_CHARS);
+  return a === b || Math.max(a, b) <= Math.min(lengthOf(node.label), LABEL_LEVELS.at(SUBLABEL_LEVELS - 1)!);
+}
+
 /**
  * A new observation can change activity, state, mark, dimming and permission to open without changing order, adjacency, measurements or visuals. Compare only replaced nodes. A different edge, a reorder or a duplicate node id takes the usual path,
  * including its first-id-wins rule. `byId` is in model order; replacing a value in the copy keeps that order.
@@ -117,7 +133,7 @@ function updateNodes(before: GraphObservation, nodes: readonly CanvasNode[], edg
       continue;
     }
 
-    if (node.id !== old.id || node.step !== old.step || node.kind !== old.kind || node.label !== old.label || node.sublabel !== old.sublabel || node.hiddenConnections !== old.hiddenConnections || node.rank !== old.rank || node.groupId !== old.groupId || node.visual !== old.visual) {
+    if (node.id !== old.id || node.step !== old.step || node.kind !== old.kind || node.label !== old.label || node.hiddenConnections !== old.hiddenConnections || node.rank !== old.rank || node.groupId !== old.groupId || node.visual !== old.visual || !sameSecondLineBox(old, node)) {
       return undefined;
     }
 
