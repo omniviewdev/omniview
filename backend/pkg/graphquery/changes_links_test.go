@@ -141,7 +141,7 @@ func (w *hubWorld) changePages(ctx context.Context, principal invocation.Princip
 		require.NoError(w.t, err)
 		request.Cursor = page.Next
 		if page.Next != "" {
-			c := w.hub.begin(OperationChanges, principal, request.Target, nil)
+			c := w.hub.begin(OperationChanges, principal, request.Target, options{})
 			_, page.Next, err = c.continuesAt(request.Cursor, request.bindChanges, false)
 			require.NoError(w.t, err)
 		}

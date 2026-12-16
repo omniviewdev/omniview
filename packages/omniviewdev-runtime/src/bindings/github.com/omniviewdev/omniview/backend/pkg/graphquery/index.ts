@@ -30,6 +30,7 @@ export {
     Indexing,
     InfoRequest,
     KeyChange,
+    KeyKind,
     KeysLeft,
     LeftOut,
     LinkCut,

@@ -282,7 +282,7 @@ func TestWatchLinksGuestsDoNotFollowKeyedChanges(t *testing.T) {
 		invocation.ForAutomation(invocation.NewGrantHandle("grant-k1", "kubernetes", "k1")),
 	} {
 		rig := newLinkedRig(t, usesGroupRule())
-		rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents(
+		rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("session",
 			access.Key{Plugin: "kubernetes", Connection: "k1"}, access.Key{Plugin: "aws", Connection: "a1"},
 		)))
 		principal, ctx := rig.admitted(scope)
@@ -307,6 +307,40 @@ func TestWatchLinksGuestsDoNotFollowKeyedChanges(t *testing.T) {
 		assert.Empty(t, rig.log.of(watched.Token), "peeks must not follow links either")
 		require.NoError(t, rig.hub.watches.invariants())
 	}
+}
+
+func TestWatchLinksAgentRevocationDiscardsAllPendingCausesWithoutAffectingWindow(t *testing.T) {
+	rig := newLinkedRig(t, usesGroupRule())
+	kube := access.Key{Plugin: "kubernetes", Connection: "k1"}
+	cloud := access.Key{Plugin: "aws", Connection: "a1"}
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("session", kube, cloud)))
+	agent, ctx := rig.principal(invocation.KindAgent, "session")
+	window, windowCtx := rig.window()
+	root := rig.watchRoot(agent, ctx, rig.root())
+	connection := rig.watchRoot(agent, ctx, &WatchChanges{Connections: rig.root().Connections})
+	follower := rig.watchRoot(window, windowCtx, rig.root())
+
+	rig.hub.LinksChanged(cloud.Plugin, cloud.Connection, nil, true)
+	rig.step()
+	assert.Empty(t, rig.log.of(root.Token))
+	assert.Empty(t, rig.log.of(connection.Token))
+	require.Len(t, rig.log.of(follower.Token), 1)
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired})
+	rig.hub.LinksChanged(cloud.Plugin, cloud.Connection, nil, true)
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("session", kube)))
+	rig.hub.AgentReachChanged("")
+	rig.advance(time.Second)
+	for _, w := range []Watch{root, connection} {
+		assert.Empty(t, rig.log.of(w.Token))
+		delta, err := rig.hub.Next(ctx, agent, w.Token, w.Cursor, 0, DetailTrimmed)
+		require.EqualError(t, err, unknownWatch().Error())
+		assert.Empty(t, delta)
+	}
+	require.Len(t, rig.log.of(follower.Token), 2)
+	delta := rig.next(window, windowCtx, follower, follower.Cursor)
+	require.NotNil(t, delta.Reset)
+	assert.Equal(t, ResetExpired, delta.Reset.Cause)
+	require.NoError(t, rig.hub.watches.invariants())
 }
 
 func TestWatchLinksAgreementAndThrottle(t *testing.T) {
