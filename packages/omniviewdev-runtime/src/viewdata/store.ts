@@ -2,9 +2,9 @@ import { replaceEqualDeep } from '@tanstack/react-query';
 import { Events } from '@wailsio/runtime';
 import { parseAppError } from '../errors/parseAppError';
 import { onEventsReconnect } from '../eventsReconnect';
-import type { Value } from '../resource/v2/domain';
+import type { AccessRoute, Value } from '../resource/v2/domain';
 import { CollectionRootSource } from '../resource/v2/extensionRoot';
-import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened } from '../resource/v2/host';
+import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ViewDataRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
 import { classifyFrontendError, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { visualStore } from '../visuals/host';
@@ -358,19 +358,22 @@ async function openViewOf(request: ViewData.OpenRequest): Promise<ViewDataOpened
 }
 
 export async function openView({ request: asked, pluginID, resourceType, connection }: ViewOpen): Promise<SourceViewClient> {
-  const { targetId } = asked;
   const openStart = Date.now();
-  // Every open, a reopen after a reconnect included, asks for the reader's own target, and the view that the host opens must be of it.
-  const open = () => openViewOf(asked);
+  // Reconnects preserve a resolved target's pin. Only the host's admitted replacement of this view can renew it.
+  let request = asked;
   let opened: ViewDataOpened;
   try {
-    opened = await open();
+    opened = await openViewOf(request);
   } catch (error) {
     recordSync('snapshot', 'initial', openStart, error);
     throw openSourceDenial(error) ?? error;
   }
   let roots: CollectionRootSource | undefined;
   let witnessedGeneration: string | undefined;
+  /**
+   * Restore the opened identity before a record is shared or frozen for an extension root. Events never own the published record.
+   */
+  let common: { readonly route: AccessRoute; readonly targetId: string };
   /** The synchronization in flight: a snapshot, resync or reset ends at the next snapshotEnd. */
   let pending: { mode: 'snapshot' | 'resync' | 'reset'; reason: SyncReason; start: number; attempt?: number } | undefined =
     { mode: 'snapshot', reason: 'initial', start: openStart };
@@ -535,6 +538,13 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     });
   }
 
+  function restoreRecord(wire: ViewDataRecord): HostRecord {
+    if (!wire.projectedFrom) return { ...wire, ...common };
+    // Action evidence is the resource record, not its host envelope. Keep the acquisition kind with its paths and reason.
+    const { record, projectedFrom, ...row } = wire;
+    return { ...row, ...common, record: { ...record, coverage: { ...record.coverage, projectedFrom } } };
+  }
+
   function shareRecord(record: HostRecord, held: HostRecord | undefined, revision: string | undefined): HostRecord {
     // Distinct native member receipts retire the old object even when the UID and payload are identical.
     if (held === undefined || (roots && !roots.sameRevision(held, revision))) {
@@ -582,7 +592,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
    * after a read copies it once, and the patches that follow before the next read edit that copy. A record
    * whose visuals changed hands them to the window's store before the view tells its readers.
    */
-  function applyChanges(removes: readonly HostRecordRemoval[], upserts: readonly HostRecord[], revisions?: readonly string[]): ReadonlyMap<string, HostRecord> {
+  function applyChanges(removes: readonly HostRecordRemoval[], upserts: readonly ViewDataRecord[], revisions?: readonly string[]): ReadonlyMap<string, HostRecord> {
     let draft = writable;
     for (const removal of removes) {
       if ((draft ?? snapshot.records).has(removal.key)) (draft ??= new Map(snapshot.records)).delete(removal.key);
@@ -590,7 +600,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     }
     const receipts = revisions?.length === upserts.length ? revisions : undefined;
     for (let i = 0; i < upserts.length; i++) {
-      const record = upserts[i];
+      const record = restoreRecord(upserts[i]);
       const held = (draft ?? snapshot.records).get(record.key);
       const shared = shareRecord(record, held, receipts?.[i]);
       if (shared !== held) {
@@ -611,7 +621,20 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       if (event.reset?.reason !== 'closed' && !pending) {
         beginSync('reset', event.reset?.reason === 'overflow' || event.reset?.reason === 'sourceReset' ? 'reset_required' : 'other');
       }
-      update({}, 'reset');
+      const { provider, authority, mode } = event.reset ?? {};
+      if (event.route && event.targetId && event.targetId !== common.targetId && provider && authority && mode) {
+        // The host has re-admitted this reader and reopened its binding. Nothing of the old authority belongs to the replacement.
+        roots?.publish();
+        releaseHeld();
+        writable = undefined;
+        hostState = undefined;
+        const target = { ...opened.target, route: event.route, provider, authority };
+        if (request.targetId) request = { ...request, targetId: event.targetId, expectedProvider: provider, expectedAuthority: authority };
+        bindTarget({ ...opened, target, targetId: event.targetId, mode });
+        update({ records: emptyMembers, complete: false, viewGeneration: undefined, status: { state: 'snapshotting', mode, count: unknownSourceCount } }, 'reset');
+      } else {
+        update({}, 'reset');
+      }
       if (event.reset?.reason === 'closed') {
         roots = undefined;
         update({ status: { ...snapshot.status, state: 'closed', mode: snapshot.status?.mode ?? opened.mode,
@@ -653,7 +676,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         const records = event.records ?? [];
         const receipts = event.memberRevisions?.length === records.length ? event.memberRevisions : undefined;
         for (let i = 0; i < records.length; i++) {
-          const record = records[i];
+          const record = restoreRecord(records[i]);
           const held = snapshot.records.get(record.key);
           const shared = shareRecord(record, held, receipts?.[i]);
           staging.set(record.key, shared);
@@ -663,6 +686,12 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       }
       case 'snapshotEnd': {
         if (!staging || !event.status) { resync(); return; }
+        // Wails decodes a fresh AccessRoute instance at each boundary. A conflicting identity invalidates the whole snapshot.
+        if ((event.route && event.route.connection !== common.route.connection) ||
+            (event.targetId !== undefined && event.targetId !== common.targetId)) {
+          resync('binding_changed');
+          return;
+        }
         writable = staging;
         releaseAbsent(staging);
         const recordCount = staging.size;
@@ -700,12 +729,17 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     }
   }
 
-  function listen(view: ViewDataOpened) {
+  function bindTarget(view: ViewDataOpened) {
     opened = view;
-    // Only a view of a target that the reader holds issues roots: they are the proof that a record is of that target.
-    roots = view.mode === 'snapshotAndUpdates' && connection && targetId !== undefined
-      ? new CollectionRootSource(pluginID, connection, view.viewId, targetId, view.target.provider, view.target.authority, resourceType)
+    common = { route: view.target.route, targetId: view.targetId };
+    // A view that follows its source issues roots, the proof that a record is of the target the host opened the view for: the reader's own when it holds one, and the host's for a reader of a binding.
+    roots = view.mode === 'snapshotAndUpdates' && connection
+      ? new CollectionRootSource(pluginID, connection, view.viewId, view.targetId, view.target.provider, view.target.authority, resourceType)
       : undefined;
+  }
+
+  function listen(view: ViewDataOpened) {
+    bindTarget(view);
     unsubscribe = listenToView(view.viewId, view.pullCursor, accept, error => fail('Could not read the events of this source view.', error));
   }
 
@@ -738,7 +772,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         let replacement: ViewDataOpened | undefined;
         try {
           // The replacement must admit the original read, not adopt an old handle.
-          replacement = await open();
+          replacement = await openViewOf(request);
           if (closed || version !== reconnectVersion) {
             void closeHostView(replacement);
             break;
