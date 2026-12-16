@@ -84,13 +84,12 @@ export function editorAssets(): Plugin {
       }
 
       if (id.endsWith('/monaco-editor/esm/vs/editor/editor.all.js')) {
-        // The kit has no providers for these hints, lenses or semantic tokens. It disables
+        // The kit has no providers for inlay hints, lenses or semantic tokens. It disables
         // sticky scroll and the minimap, and never requests placeholders or inline suggestions.
-        // Keep the regular suggestion widget, keyboard commands and accessibility controllers.
+        // Keep the suggestion and parameter widgets, keyboard commands and accessibility controllers.
         for (const feature of [
           'codelens/browser/codelensController',
           'inlayHints/browser/inlayHintsContribution',
-          'parameterHints/browser/parameterHints',
           'placeholderText/browser/placeholderText.contribution',
           'sectionHeaders/browser/sectionHeaders',
           'semanticTokens/browser/documentSemanticTokens',

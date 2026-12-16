@@ -36,6 +36,7 @@ import { readCarriers, type Carrier } from './carriers';
 import { CARRIERS_STATEMENT, JOINS_STATEMENT } from './catalogStatements';
 import { readJoins, type Join } from './joins';
 import { cancellable, createLane, type Cancellable } from './lane';
+import type { createCheck } from './language/check';
 import { linkedConnectionsOf } from './linked';
 import { explainOf } from './names';
 import { bindingsOf, draftOf, parametersOf, type Drafts } from './parameters';
@@ -234,6 +235,8 @@ export type GraphModel = {
   readonly setFinderText: (text: string) => void;
   /** Asks for the next page of what the finder found: its matches are added to the list. */
   readonly findMore: () => void;
+  /** The editor brings the check lane with it and lets go of it on close. */
+  readonly attachChecks: (create: typeof createCheck) => () => void;
   /** The statement in the editor changed. What a refusal pointed at no longer describes it, so the next snapshot has no markers. */
   readonly setStatement: (text: string) => void;
   /** A parameter's draft is JSON text. Missing or invalid values are marked on submission, not sent. */
@@ -520,6 +523,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** What the last run sent, what came of it, and how many runs there were: the key of the one in flight. */
   let statementSent: Sent | undefined;
   let statementView: StatementView = { kind: 'idle' };
+  let checked: ReturnType<typeof refusalOf> | null | undefined;
   let statementRuns = 0;
   /** The budget belongs to the caller, not the statement or the connection. Keep the person's saved page size separate. */
   let statementLimit: number | undefined;
@@ -639,11 +643,20 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const compareLane = createLane(doubted((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES)));
   const compareDetailLane = createLane(doubted((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest)));
   const statementLane = createLane((asked: GraphStatementRequest) => history.statement(asked));
+  const statementAt = () => ui.statementAt === 'live' ? '' : (request.at ?? '');
+  let check: ReturnType<typeof createCheck> | undefined;
+  let checkingAt: string | undefined;
+  const stopChecking = (): void => {
+    check?.stop();
+    checked = undefined;
+    checkingAt = undefined;
+  };
+
   const catalogLane = createLane(doubted((asked: GraphCatalogRequest) => history.catalog(asked)));
   const joinsLane = createLane((asked: GraphStatementRequest) => history.statement(asked));
   const carriersLane = createLane((asked: GraphStatementRequest) => history.statement(asked));
   /** Every lane, to end them all. */
-  const lanes: ReadonlyArray<{ readonly stop: () => void }> = [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane, goneLane, historyLane, gapsLane, actionsLane, compareLane, compareDetailLane, statementLane, catalogLane, joinsLane, carriersLane];
+  const lanes: ReadonlyArray<{ readonly stop: () => void }> = [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane, goneLane, historyLane, gapsLane, actionsLane, compareLane, compareDetailLane, statementLane, { stop: stopChecking }, catalogLane, joinsLane, carriersLane];
   let findRest: (() => void) | undefined;
 
   // ---- Derived ----
@@ -845,6 +858,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** Keep the same marker array until a change, so the editor does not draw it again. */
   const queryNow = (): QueryState => {
     const changed = edited(normalised(statementText));
+    const fault = statementView.kind === 'refused' && !changed && statementSent?.at === statementAt() ? statementView : checked;
     return {
       text: statementText,
       parameters,
@@ -854,12 +868,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       resultId: statementSent?.explain ? planId : tableId,
       sent: statementSent,
       view: statementView,
-      markers: statementView.kind === 'refused' && !changed ? statementView.markers : NO_MARKERS,
+      checked: fault,
+      markers: fault?.markers ?? NO_MARKERS,
       changed,
       rows: pageRows(),
       rowLimit: statementLimit,
       again: statementAgain,
-      at: ui.statementAt === 'live' ? '' : (request.at ?? ''),
+      at: statementAt(),
       catalog,
       joins,
       carriers,
@@ -1190,6 +1205,14 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   const syncCatalog = (access: Access): void => {
     const query = request.view === 'query' && access.kind === 'ready';
+    if (!query) {
+      stopChecking();
+    } else if (checkingAt !== undefined && checkingAt !== statementAt()) {
+      // The host binds the shown time before compiling. Its answer only
+      // describes that instant, even if the text in the editor has not moved.
+      scheduleCheck();
+    }
+
     const mapped = mapShown(access);
     if (!query && !mapped) {
       catalogLane.stop();
@@ -2203,6 +2226,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   const toggled = (list: readonly string[], item: string): readonly string[] => (list.includes(item) ? list.filter((held) => held !== item) : [...list, item]);
 
+  const statementRequest = ({ rows, ...input }: Sent): GraphStatementRequest => ({
+    target: { pluginID: request.plugin, route: { connection: request.connection } }, ...input, maxRows: rows,
+  });
+
   /**
    * Sends a statement and delivers what came of it. A read `again` is the shown answer read with another page size: the view stays that answer until the new one comes, so that the table keeps where it is; any other read says that it is running. The host is asked for the
    * rows of `sent`, whatever the person has chosen since.
@@ -2225,8 +2252,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const started = clock.tick();
-    const { rows, ...input } = sent;
-    statementLane.start(String(statementRuns), { target: { pluginID: request.plugin, route: { connection: request.connection } }, ...input, maxRows: rows }, (outcome) => {
+    statementLane.start(String(statementRuns), statementRequest(sent), (outcome) => {
       statementAgain = false;
       if (outcome.ok) {
         rememberBudget(outcome.answer);
@@ -2253,23 +2279,59 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     send({ ...statementSent, rows: pageRows() }, true);
   };
 
-  const submit = (requestPlan: boolean): void => {
+  /** A check takes the same target, text, bounds, time and bindings as a run. */
+  const prepare = (requestPlan: boolean) => {
     const text = normalised(statementText);
     if (request.view !== 'query' || text.trim() === '' || accessOf(setupFor()).kind !== 'ready') {
+      return undefined;
+    }
+
+    const bytes = new TextEncoder().encode(text).length;
+    const bindings = bytes <= STATEMENT_BYTES ? bindingsOf(text, drafts, parameters) : undefined;
+    const explain = requestPlan || explainOf(text);
+    const sent = { text, at: statementAt(), rows: pageRows(), explain, ...(bindings?.ok && bindings.params !== undefined ? { params: bindings.params } : {}) };
+    return { sent, bytes, bindings };
+  };
+
+  function scheduleCheck(): void {
+    checked = undefined;
+    checkingAt = statementAt();
+    check?.schedule(() => {
+      const draft = prepare(true);
+      if (!draft?.bindings?.ok) {
+        return undefined;
+      }
+
+      const current = statementSent?.at === draft.sent.at && !edited(draft.sent.text);
+      return current && (statementView.kind === 'ready' || statementView.kind === 'refused' || statementView.kind === 'running') ? undefined : statementRequest(draft.sent);
+    }, (diagnostic) => {
+      checked = diagnostic === null ? null : refusalOf(diagnostic, statementText);
+      emit();
+    });
+  }
+
+  const draftChanged = (): void => {
+    scheduleCheck();
+    rememberSoon();
+    emit();
+  };
+
+  const submit = (requestPlan: boolean): void => {
+    const draft = prepare(requestPlan);
+    if (draft === undefined) {
       return;
     }
 
-    const explain = requestPlan || explainOf(text);
-    const sent = { text, at: ui.statementAt === 'live' ? '' : (request.at ?? ''), rows: pageRows(), explain };
+    stopChecking();
+    const { sent, bytes, bindings } = draft;
+    const { text, explain } = sent;
     const other = statementView.kind === 'ready' && !statementAgain && !edited(text) && statementSent?.at === sent.at && statementSent.rows === sent.rows
       ? statementSent.explain === explain ? paired : statementView
       : undefined;
     sentDrafts = drafts;
     rememberNow();
-    const bytes = new TextEncoder().encode(text).length;
-    const bindings = bytes <= STATEMENT_BYTES ? bindingsOf(text, drafts, parameters) : undefined;
     if (bindings?.ok) {
-      send(bindings.params === undefined ? sent : { ...sent, params: bindings.params }, false, other);
+      send(sent, false, other);
       return;
     }
 
@@ -2530,6 +2592,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       sync();
       emit();
     },
+    attachChecks: (create) => {
+      check = create(timers, (asked) => history.statement(asked));
+      return () => {
+        stopChecking();
+        check = undefined;
+      };
+    },
     setStatement: (text) => {
       if (text === statementText) {
         return;
@@ -2543,8 +2612,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
 
       parameters = next;
-      rememberSoon();
-      emit();
+      draftChanged();
     },
     setStatementParam: (name, json) => {
       if (draftOf(drafts, name) === json) {
@@ -2552,8 +2620,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
 
       drafts = { ...drafts, [name]: json };
-      rememberSoon();
-      emit();
+      draftChanged();
     },
     setStatementAt: (at) => {
       press((held) => ({ ...held, statementAt: at }));

@@ -176,15 +176,26 @@ export function lex(text: string, mode: LexMode = 'root'): { readonly tokens: re
   return { tokens, mode: 'root' };
 }
 
-/** The first character after `index` on its line, past spaces and tabs; none (an empty string) at the end of the line. */
-export function nextOnLine(text: string, index: number): string {
-  let at = index;
-  while (at < text.length && (text.charAt(at) === ' ' || text.charAt(at) === '\t')) {
-    at += 1;
+/** The next significant token in either direction, or the index just outside the sequence. */
+export function adjacent(pieces: readonly LexToken[], index: number, step: 1 | -1): number {
+  let next = index + step;
+  while (pieces[next]?.kind === 'comment') {
+    next += step;
   }
 
-  const char = text.charAt(at);
-  return char === '\r' || char === '\n' ? '' : char;
+  return next;
+}
+
+/** The token after a name, skipping comments. Formatting has the whole draft;
+ * the line tokenizer can only look as far as the end of its line. */
+export function nextOf(text: string, pieces: readonly LexToken[], index: number): string {
+  const kind = pieces[index]?.kind;
+  if (kind !== 'word' && kind !== 'name') {
+    return '';
+  }
+
+  const piece = pieces[adjacent(pieces, index, 1)];
+  return piece === undefined ? '' : text.slice(piece.start, piece.end);
 }
 
 /** The name a word or a name in backticks stands for: a word as written, a name without its backticks and with each pair of them one. */

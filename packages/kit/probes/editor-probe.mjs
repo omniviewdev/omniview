@@ -18,8 +18,11 @@ const away = { x: 1, y: 1 };
 const controls = {
   'hover-fade': {
     check: 'hover-opaque',
-    css: `.monaco-editor ${hoverSelector} {
-      animation: fadein 100ms linear;
+    // The editor omits CodeLens and its `fadein` keyframes. Make the test
+    // independent of that contribution so it really fades the content hover.
+    css: `@keyframes probe-hover-fade { from { opacity: 0; } to { opacity: 1; } }
+    .monaco-editor ${hoverSelector} {
+      animation: probe-hover-fade 100ms linear;
     }`,
   },
   'hover-thumb-frame': { check: 'hover-thumb-frame' },

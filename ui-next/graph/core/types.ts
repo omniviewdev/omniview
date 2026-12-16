@@ -9,6 +9,7 @@ import type {
   GraphCoverage,
   GraphCoverageRequest,
   GraphCoverageResult,
+  GraphDiagnostic,
   GraphFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
@@ -323,6 +324,8 @@ export type QueryState = {
   /** A new run or plan resets its sort; reading another page of it does not. */
   readonly resultId: number;
   readonly view: StatementView;
+  /** The first fault in this draft, null after a clean check, absent before a check or refusal. */
+  readonly checked: GraphDiagnostic | null | undefined;
   /** Where the refusal points in the text, while the text is the one that was refused: the first edit clears them. */
   readonly markers: readonly CodeEditorMarker[];
   /** The text or a parameter value differs from the last run. */

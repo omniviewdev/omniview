@@ -95,7 +95,7 @@ describe('what the grammar expects at the caret', () => {
     expect(at('MATCH (n)-[r]-(m) RETURN r.§')).toMatchObject({ kind: 'property', context: { variable: 'r', binding: { kind: 'rel' } } });
     expect(at('MATCH (n) RETURN x.§')).toMatchObject({ kind: 'property', context: { variable: 'x', binding: undefined } });
     expect(at('MATCH (n) RETURN n.§name')).toMatchObject({ kind: 'property', typed: '' });
-    expect(at('CALL graph.catalog({}) YIELD node WHERE node.§')).toMatchObject({ kind: 'property', context: { variable: 'node', where: true } });
+    expect(at('CALL graph.history($n) YIELD version WHERE version.§')).toMatchObject({ kind: 'property', context: { variable: 'version', where: false } });
     expect(at('MATCH (`a b`) RETURN `a b`.§')).toMatchObject({ kind: 'property', context: { variable: 'a b', binding: { kind: 'node' } } });
   });
 

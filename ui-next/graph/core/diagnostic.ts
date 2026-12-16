@@ -34,7 +34,8 @@ export function markersOf(diagnostic: GraphDiagnostic, sent: string): readonly C
     return [];
   }
 
-  const marker = { startLineNumber: diagnostic.line, severity: 'error', message: diagnostic.message } as const;
+  const message = diagnostic.code ? `${diagnostic.code}: ${diagnostic.message}` : diagnostic.message;
+  const marker = { startLineNumber: diagnostic.line, severity: 'error', message } as const;
   if (diagnostic.column < 1) {
     return [{ ...marker, startColumn: 1, endColumn: Math.max(line.length, 1) + 1 }];
   }

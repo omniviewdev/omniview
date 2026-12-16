@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { answerRows, catalogOf, CONNECTION, COMPLETE, info, PLUGIN, recording, refusal, settle, WIRE_TIME, wireNode, world, type World } from '../testing';
 import type { GraphCatalogResult } from '@omniviewdev/runtime/models';
-import { catalogueOf, examplesOf, failureRowsOf, isEdited, ownTimeOf, replacesUnrun, runIsPrimary, statementFooterOf, statementNotesOf, type StatementNote } from './query';
+import { catalogueOf, examplesOf, failureRowsOf, isEdited, replacesUnrun, runIsPrimary, statementNotesOf, type StatementNote } from './query';
+import { ownTimeOf, statementFooterOf } from './language/display';
 import { instantOfWire } from '@omniviewdev/runtime/api';
 import type { Carrier } from './carriers';
 import type { Join } from './joins';

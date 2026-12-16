@@ -102,7 +102,7 @@ const CLAUSES: Readonly<Record<Clause, Readonly<Record<string, Rule>>>> = {
   limit: {},
 };
 
-/** The piece the machine reads: what the lexer says it is, its text, and the first character that follows it on its line (past spaces), which says whether a name is called and whether a word is a key. */
+/** The piece the machine reads: what the lexer says it is, its text, and the next significant token when it is a name. */
 export type Piece = { readonly kind: LexKind; readonly text: string; readonly next: string };
 
 export type Step = { readonly role: Role; readonly position: Position };
@@ -124,6 +124,11 @@ const named = (position: Position, role: Role, next: string, called = false): St
 /** What a name is where the grammar expects a name, which a word and a name in backticks alike are, and never a keyword. `null`: a name is not what is expected here. */
 function nameAt(position: Position, next: string): Step | null {
   const frame = top(position);
+  // Each part of a MATCH can bind its path. Even `true = (...)` names a variable.
+  if (position.clause === 'match' && frame === undefined && next === '=') {
+    return named(position, 'variable', next);
+  }
+
   if (position.clause === 'call' && frame === undefined && (position.prev === 'clause' || position.prev === 'dot')) {
     return named(position, 'procedure', next, true);
   }
@@ -160,7 +165,8 @@ function wordAt(position: Position, text: string, next: string): Step {
     return expected;
   }
 
-  const upper = text.toUpperCase();
+  // Only ASCII words are keywords. Unicode folding can turn a binding such as `falſe` into a literal.
+  const upper = /^[a-zA-Z]+$/u.test(text) ? text.toUpperCase() : '';
   const frame = top(position);
   const table = CLAUSES[position.clause];
   const clause = frame === undefined && Object.hasOwn(table, upper) ? table[upper] : undefined;
@@ -209,15 +215,19 @@ function wordAt(position: Position, text: string, next: string): Step {
     return keyword('as');
   }
 
-  if ((upper === 'ASC' || upper === 'DESC') && frame === undefined && position.clause === 'order' && position.prev === 'value') {
+  if ((upper === 'ASC' || upper === 'DESC' || upper === 'ASCENDING' || upper === 'DESCENDING') && frame === undefined && position.clause === 'order' && position.prev === 'value') {
     return keyword('value');
   }
 
-  if (upper === 'DISTINCT' && ((frame === undefined && position.clause === 'return' && position.prev === 'clause') || (frame === 'call' && position.prev === 'open'))) {
-    return keyword('clause');
+  if (upper === 'DISTINCT') {
+    const beforeItem = frame === undefined && position.clause === 'return' && position.prev === 'clause' && next !== '' && next !== ',' && next !== ';' && !/^[aA][sS]$/u.test(next);
+    if (beforeItem || (frame === 'call' && position.prev === 'open' && position.clause !== 'call')) {
+      // The expression starts here; a second `distinct` can only be a name.
+      return keyword('operator');
+    }
   }
 
-  if (literal(upper) && wantsValue(position)) {
+  if (literal(upper) && next !== '.' && next !== '(' && wantsValue(position)) {
     return keyword('value');
   }
 

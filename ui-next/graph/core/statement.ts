@@ -32,7 +32,7 @@ export type StatementView =
   | (GraphDiagnostic & { readonly kind: 'refused'; readonly markers: readonly CodeEditorMarker[]; readonly parameter?: string })
   | StatementAnswer;
 
-export function refusalOf(diagnostic: GraphDiagnostic, text: string, parameter?: string): StatementView {
+export function refusalOf(diagnostic: GraphDiagnostic, text: string, parameter?: string): Extract<StatementView, { kind: 'refused' }> {
   return { kind: 'refused', ...diagnostic, markers: markersOf(diagnostic, text), parameter };
 }
 

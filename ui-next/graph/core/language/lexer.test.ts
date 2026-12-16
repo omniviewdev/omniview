@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lex, nameOf, nextOnLine, type LexMode } from './lexer';
+import { lex, nameOf, nextOf, type LexMode } from './lexer';
 
 // The pieces of a statement as the history's lexer reads them: what is a word, a name in backticks, a string, a number, a parameter, a comment, and what is a character the language has no use for. A piece is shown as `kind:text`, and `*` after the kind says that
 // the text ends before it does.
@@ -148,13 +148,14 @@ describe('a line that starts inside a token the line before it left open', () =>
   });
 });
 
-describe('what follows a piece on its line', () => {
-  it('is the first character past spaces and tabs, and none at the end of the line', () => {
-    expect(nextOnLine('count (n)', 5)).toBe('(');
-    expect(nextOnLine('count\t\t(n)', 5)).toBe('(');
-    expect(nextOnLine('count', 5)).toBe('');
-    expect(nextOnLine('count  \nRETURN', 5)).toBe('');
-    expect(nextOnLine('count  \r\n(', 5)).toBe('');
-    expect(nextOnLine('a:b', 1)).toBe(':');
+describe('what follows a name', () => {
+  it('skips whitespace and comments, not punctuation, quotes or the end of the draft', () => {
+    const after = (text: string) => nextOf(text, lex(text).tokens, 0);
+    expect(after('count \t(n)')).toBe('(');
+    expect(after('count // call\r\n(n)')).toBe('(');
+    expect(after('count /* end */')).toBe('');
+    expect(after('distinct /* alias */ as title')).toBe('as');
+    expect(after('distinct `as`')).toBe('`as`');
+    expect(after('a /* key */\n:b')).toBe(':');
   });
 });
