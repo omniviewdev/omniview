@@ -120,15 +120,22 @@ describe('the completions of the source editor', () => {
     const detach = vi.fn();
     vendor.attachSurface.mockImplementation(() => detach);
     const [first, second]: [EditorCompletion, EditorCompletion] = [() => [], () => []];
-    const { made, lease } = surface(props({ completion: first }));
+    const hover = () => ({ start: 0, end: 3, lines: ['one'] });
+    const signature = () => ({ label: 'one(a)', parameters: ['a'], activeParameter: 0 });
+    const { made, lease } = surface(props({ completion: first, hover }));
 
     expect(vendor.attachSurface).toHaveBeenCalledTimes(1);
-    const [model, held] = vendor.attachSurface.mock.calls[0] as [unknown, { completion: () => EditorCompletion | undefined }];
+    const [model, held] = vendor.attachSurface.mock.calls[0] as [unknown, Pick<CodeEditorProps, 'hover' | 'signature'> & { completion: () => EditorCompletion | undefined }];
     expect(model).toBe(lease.model);
     expect(held.completion()).toBe(first);
-    made.update(props({ completion: second }), true);
+    expect(held.hover).toBe(hover);
+    expect(held.signature).toBeUndefined();
+    made.update(props({ completion: second, signature }), true);
     expect(held.completion()).toBe(second);
+    expect(held.hover).toBeUndefined();
+    expect(held.signature).toBe(signature);
     made.update(props({ completion: undefined }), true);
+    expect(held.signature).toBeUndefined();
     expect(held.completion()).toBeUndefined();
     expect(vendor.attachSurface).toHaveBeenCalledTimes(1);
 

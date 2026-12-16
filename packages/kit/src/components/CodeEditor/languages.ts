@@ -1,6 +1,6 @@
 import { languages, type editor, type IPosition } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import type { VisualRef } from '../../shared/visualRef';
-import type { EditorCompletion, EditorCompletionItem, EditorCompletionKind, EditorLanguageDefinition, EditorToken, EditorTokenizer } from './editorState';
+import type { CodeEditorProps, EditorCompletion, EditorCompletionItem, EditorCompletionKind, EditorLanguageDefinition, EditorToken, EditorTokenizer } from './editorState';
 import { addSyntax } from './platform';
 import { drawGlyphOf } from './suggestGlyphs';
 import { isSyntaxRole, type SyntaxRule } from './syntax';
@@ -18,21 +18,25 @@ const registered = new Set<string>();
 let registrations = 0;
 
 /** What one editor gives the provider of its language: what its caller offers, and the node that draws a glyph (none: the row keeps the icon of its kind). */
-export type Surface = {
+export type Surface = Pick<CodeEditorProps, 'hover' | 'signature'> & {
   readonly completion: () => EditorCompletion | undefined;
   readonly glyph: (ref: VisualRef) => ChildNode | undefined;
 };
 
-/** The surfaces that hold a model, by its URI. */
-const surfaces = new Map<string, Surface>();
+/** Editors in one workspace may lease the same model. The last attachment
+ * answers until it leaves, then the previous live editor takes over. */
+const surfaces = new WeakMap<editor.ITextModel, Surface[]>();
+const surfaceOf = (model: editor.ITextModel): Surface | undefined => surfaces.get(model)?.at(-1);
 
-/** Lets the provider of a language ask the editor that holds `model` for its caller's completions. Answers how to let go. */
+/** Lets the language providers ask the editor holding `model` for its caller's current help. Answers how to let go. */
 export function attachSurface(model: editor.ITextModel, surface: Surface): () => void {
-  const key = model.uri.toString();
-  surfaces.set(key, surface);
+  const owners = surfaces.get(model) ?? [];
+  owners.push(surface);
+  surfaces.set(model, owners);
   return () => {
-    if (surfaces.get(key) === surface) {
-      surfaces.delete(key);
+    const index = owners.indexOf(surface);
+    if (index >= 0) {
+      owners.splice(index, 1);
     }
   };
 }
@@ -139,7 +143,7 @@ function providerOf(triggers: readonly string[] | undefined): languages.Completi
   return {
     ...(triggers === undefined ? {} : { triggerCharacters: [...triggers] }),
     async provideCompletionItems(model, position, context, token) {
-      const surface = surfaces.get(model.uri.toString());
+      const surface = surfaceOf(model);
       const complete = surface?.completion();
       if (surface === undefined || complete === undefined) {
         return { suggestions: [] };
@@ -152,6 +156,49 @@ function providerOf(triggers: readonly string[] | undefined): languages.Completi
       }
 
       return { suggestions: items.map((item, index) => suggestionOf(model, position, item, index, surface.glyph)) };
+    },
+  };
+}
+
+const hover: languages.HoverProvider = {
+  provideHover(model, position) {
+    const found = surfaceOf(model)?.hover?.({ text: model.getValue(), offset: model.getOffsetAt(position) });
+    if (found === undefined) {
+      return undefined;
+    }
+
+    const start = model.getPositionAt(found.start);
+    const end = model.getPositionAt(found.end);
+    // The engine reads Markdown. Give it an indented code block so even a line
+    // of caller data that looks like a link or image stays literal text.
+    const value = found.lines.map((line) => `    ${line.replace(/[\r\n]/gu, ' ')}`).join('\n');
+    return {
+      range: { startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column },
+      contents: [{ value }],
+    };
+  },
+};
+
+function signatureOf(triggers: readonly string[]): languages.SignatureHelpProvider {
+  return {
+    signatureHelpTriggerCharacters: triggers,
+    provideSignatureHelp(model, position) {
+      const found = surfaceOf(model)?.signature?.({ text: model.getValue(), offset: model.getOffsetAt(position) });
+      if (found === undefined) {
+        return undefined;
+      }
+
+      const { label, detail, parameters, activeParameter } = found;
+      return {
+        value: {
+          activeSignature: 0,
+          activeParameter,
+          signatures: [{ label, parameters: parameters.map((name) => ({ label: name })), ...(detail === undefined ? {} : { documentation: detail }) }],
+        },
+        dispose() {
+          // Required by the engine. These are values; no session was opened.
+        },
+      };
     },
   };
 }
@@ -197,6 +244,11 @@ export function languageOf(definition: EditorLanguageDefinition): string {
   languages.setLanguageConfiguration(id, configurationOf(definition));
   languages.setTokensProvider(id, tokensProviderOf(definition.tokenizer, scopes));
   languages.registerCompletionItemProvider(id, providerOf(definition.triggers));
+  languages.registerHoverProvider(id, hover);
+  if (definition.signatureTriggers !== undefined) {
+    languages.registerSignatureHelpProvider(id, signatureOf(definition.signatureTriggers));
+  }
+
   addSyntax(rules);
   registered.add(id);
   return id;

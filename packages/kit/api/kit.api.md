@@ -508,6 +508,15 @@ export type CodeEditorProps = {
     readonly onRun?: (() => void) | undefined;
     readonly select?: CodeEditorSelection | undefined;
     readonly completion?: EditorCompletion | undefined;
+    readonly hover?: ((request: EditorCompletionRequest) => (CodeEditorSelection & {
+        readonly lines: readonly string[];
+    }) | undefined) | undefined;
+    readonly signature?: ((request: EditorCompletionRequest) => {
+        readonly label: string;
+        readonly parameters: readonly string[];
+        readonly activeParameter: number;
+        readonly detail?: string | undefined;
+    } | undefined) | undefined;
     readonly wrap?: boolean | undefined;
 };
 
@@ -1107,6 +1116,7 @@ export type EditorLanguageDefinition = {
     }> | undefined;
     readonly word?: RegExp | undefined;
     readonly triggers?: readonly string[] | undefined;
+    readonly signatureTriggers?: readonly string[] | undefined;
 };
 
 // @public

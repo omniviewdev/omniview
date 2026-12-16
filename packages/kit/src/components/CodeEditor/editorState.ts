@@ -81,6 +81,8 @@ export type EditorLanguageDefinition = {
   readonly word?: RegExp | undefined;
   /** The characters whose typing opens the list of completions. */
   readonly triggers?: readonly string[] | undefined;
+  /** The characters whose typing opens parameter help for a caller with `signature`. */
+  readonly signatureTriggers?: readonly string[] | undefined;
 };
 
 export type EditorSchema = Readonly<Record<string, unknown>>;
@@ -186,6 +188,10 @@ export type CodeEditorProps = {
   readonly select?: CodeEditorSelection | undefined;
   /** Completions for a custom `EditorLanguageDefinition` only. Built-in YAML and JSON use their own schema services. */
   readonly completion?: EditorCompletion | undefined;
+  /** Plain text about the range under the pointer, in UTF-16 offsets. Custom languages only. */
+  readonly hover?: ((request: EditorCompletionRequest) => (CodeEditorSelection & { readonly lines: readonly string[] }) | undefined) | undefined;
+  /** The enclosing call and its zero-based active parameter. Custom languages only. */
+  readonly signature?: ((request: EditorCompletionRequest) => { readonly label: string; readonly parameters: readonly string[]; readonly activeParameter: number; readonly detail?: string | undefined } | undefined) | undefined;
   /** Wrap long lines to the width of the editor instead of scrolling sideways. It is where the editor starts, and what it goes back to when the caller changes it: the Wrap command of the toolbar still switches it, and what the person chose stands until the caller asks for the other. The text is not changed, and a line and a column stay those of the text, so a marker is under the same character wrapped or not. Default: off. */
   readonly wrap?: boolean | undefined;
 };
