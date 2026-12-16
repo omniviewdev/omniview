@@ -66,6 +66,21 @@ func TestLocatorPreservesFirstCoveringReaderAcrossScopeOrder(t *testing.T) {
 	}
 }
 
+func TestLocatorSingleScopeCostsOneLookup(t *testing.T) {
+	reach, err := access.New(estate()).Reach(t.Context(), window(), targets(key("p1", "a")))
+	require.NoError(t, err)
+	ref := graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "namespace=shop", Name: "web"}
+	var got access.Location
+	var ok bool
+	single := testing.AllocsPerRun(20, func() { got, ok = reach.Locate(ref) })
+	require.True(t, ok)
+	want := got
+	sequence := testing.AllocsPerRun(20, func() { got, ok = reach.Locator()(ref) })
+	require.True(t, ok)
+	require.Equal(t, want, got)
+	require.LessOrEqual(t, sequence, single, "the first scope should not need a decode map")
+}
+
 func TestLocatorRechecksTheReaderAndReturnsIndependentAddresses(t *testing.T) {
 	pods := accesstest.Observing("p1", "a", "env-1", "pods")
 	pods.Observed[0].Scopes = []string{"namespace=two+words"}

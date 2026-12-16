@@ -248,8 +248,12 @@ func (r Reach) Locator() func(graphhistory.Ref) (Location, bool) {
 type scopeLookup struct {
 	observed *Observed
 	next     int
-	decoded  map[string][]graphhistory.ScopeEntry
-	free     []resourcev2.ScopeEntry
+	// A population or an entire answer can name just one scope.
+	first   string
+	entries []graphhistory.ScopeEntry
+	decoded map[string][]graphhistory.ScopeEntry
+	free    []resourcev2.ScopeEntry
+	batch   int
 }
 
 // A whole-population check visits scopes in the order of the observation.
@@ -272,18 +276,26 @@ func (s *scopeLookup) parse(key string) ([]graphhistory.ScopeEntry, error) {
 	if s == nil || key == "" {
 		return graphhistory.ParseScopeKey(key)
 	}
+	if key == s.first {
+		return s.entries, nil
+	}
 	if entries, ok := s.decoded[key]; ok {
 		return entries, nil
 	}
 	entries, err := graphhistory.ParseScopeKey(key)
+	if err != nil {
+		return nil, err
+	}
 	// An observation of every scope can return arbitrarily many distinct keys.
-	if err == nil && len(s.decoded) < graphhistory.MaxAllow {
+	if s.first == "" {
+		s.first, s.entries = key, entries
+	} else if len(s.decoded) < graphhistory.MaxAllow-1 {
 		if s.decoded == nil {
 			s.decoded = make(map[string][]graphhistory.ScopeEntry)
 		}
 		s.decoded[key] = entries
 	}
-	return entries, err
+	return entries, nil
 }
 
 // Each address owns its entries, including when a caller appends to the
@@ -293,9 +305,11 @@ func (s *scopeLookup) reserve(n int) []resourcev2.ScopeEntry {
 	if s == nil || n == 0 {
 		return make([]resourcev2.ScopeEntry, n)
 	}
-	const batch = 32
+	// Start with exactly one address. Only a sequence needs larger batches.
+	const maxBatch = 32
 	if len(s.free) < n {
-		s.free = make([]resourcev2.ScopeEntry, max(batch, n))
+		s.batch = min(maxBatch, max(n, s.batch+s.batch))
+		s.free = make([]resourcev2.ScopeEntry, max(s.batch, n))
 	}
 	scope := s.free[:n:n]
 	s.free = s.free[n:]
