@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -25,8 +27,10 @@ type follows struct {
 
 // sessionFollows are the watches that one session holds, by request.
 type sessionFollows struct {
-	// taking lets one call of the session take a watch at a time, so that the session never holds more than the hub lets it.
-	taking sync.Mutex
+	// Bound the queue before serializing watch registration. A slow registration
+	// cannot hold an unbounded number of calls outside the read and wait caps.
+	admitting chan struct{}
+	taking    chan struct{}
 	// held and tick are guarded by the lock of the table.
 	held map[followKey]*heldWatch
 	tick uint64
@@ -73,7 +77,10 @@ func (f *follows) lookup(session string, key followKey) (*sessionFollows, string
 	}
 	s := f.sessions[session]
 	if s == nil {
-		s = &sessionFollows{taking: sync.Mutex{}, held: make(map[followKey]*heldWatch), tick: 0}
+		s = &sessionFollows{
+			admitting: make(chan struct{}, access.CallLimit(invocation.KindAgent)), taking: make(chan struct{}, 1),
+			held: make(map[followKey]*heldWatch), tick: 0,
+		}
 		f.sessions[session] = s
 	}
 	return s, f.useLocked(s, key)
@@ -141,9 +148,28 @@ func (f *follows) hold(r *reading, key followKey, changes *graphquery.WatchChang
 	if token != "" {
 		return token, true, nil
 	}
-	s.taking.Lock()
-	defer s.taking.Unlock()
+	select {
+	case <-r.ctx.Done():
+		return "", false, r.ctx.Err()
+	case s.admitting <- struct{}{}:
+		defer func() { <-s.admitting }()
+	default:
+		return "", false, refused("RESOURCE_LIMIT", apperror.ResourceSentence("RESOURCE_LIMIT"))
+	}
+	select {
+	case <-r.ctx.Done():
+		return "", false, r.ctx.Err()
+	case s.taking <- struct{}{}:
+		defer func() { <-s.taking }()
+	}
+	if err := r.ctx.Err(); err != nil {
+		return "", false, err
+	}
 	f.mu.Lock()
+	if f.sessions[session] != s {
+		f.mu.Unlock()
+		return "", false, notFound()
+	}
 	token = f.useLocked(s, key)
 	f.mu.Unlock()
 	if token != "" {

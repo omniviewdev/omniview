@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -105,6 +106,57 @@ func followOf(t *testing.T, read map[string]any) string {
 
 func connectionScope() map[string]any { return map[string]any{"connections": connectionsArg(readable)} }
 
+// A policy refusal, a boundary refusal, and a missing source are indistinguishable
+// anywhere in the list. Only the randomized cursor bytes vary between calls.
+func TestChangesAdmitEachConnectionIndependently(t *testing.T) {
+	w := newWorld(t, false)
+	for _, first := range []bool{true, false} {
+		var window, delta string
+		for _, id := range []string{hidden, absent, "not-allowed"} {
+			ids := []string{readable, id}
+			if first {
+				ids[0], ids[1] = ids[1], ids[0]
+			}
+			args := map[string]any{"connections": connectionsArg(ids...)}
+			reply := w.call("changes", args)
+			page := answer(t, reply)
+			require.NotEmpty(t, changedOf(t, page))
+			require.NotContains(t, quoted(reply), "db-0")
+			require.Contains(t, asObject(t, page["coverage"])["note"], "connections")
+			follow := followOf(t, page)
+			got := w.call("changes", with(args, map[string]any{"follow": follow, "wait_seconds": 0}))
+			next := answer(t, got)
+			require.NotEmpty(t, followOf(t, next))
+			require.Contains(t, asObject(t, next["coverage"])["note"], "connections")
+			if window == "" {
+				window, delta = masked(quoted(reply)), masked(quoted(got))
+			}
+			require.Equal(t, window, masked(quoted(reply)))
+			require.Equal(t, delta, masked(quoted(got)))
+		}
+	}
+}
+
+func TestChangesRefuseUnreadableScopesBeforeOpeningCursors(t *testing.T) {
+	w := newWorld(t, false)
+	refusal := w.call("changes", map[string]any{"connections": connectionsArg(hidden)})
+	require.Equal(t, "FORBIDDEN", refusal.ErrorCode)
+	for _, id := range []string{hidden, absent, "not-allowed"} {
+		pod := podArg("web-0")
+		pod.ConnectionID = id
+		for _, args := range []map[string]any{
+			{"connections": connectionsArg(id)},
+			{"connections": connectionsArg(id, absent)},
+			{"target": pod},
+		} {
+			for _, key := range []string{"cursor", "follow"} {
+				require.Equal(t, refusal, w.call("changes", with(args, map[string]any{key: "forged"})))
+			}
+		}
+	}
+	require.Zero(t, w.reader.reached())
+}
+
 // A window that ends now gives, on its last page and nowhere else, the cursor of a watch that begins where the window ends: a change that commits after the window is the first thing the follow
 // tells, and nothing the window held is told again.
 func TestAWindowEndsInAFollowThatMissesNothingAndRepeatsNothing(t *testing.T) {
@@ -128,7 +180,7 @@ func TestAWindowEndsInAFollowThatMissesNothingAndRepeatsNothing(t *testing.T) {
 	delta := answer(t, w.call("changes", with(connectionScope(), map[string]any{"follow": follow})))
 	require.Equal(t, []string{"modified web-1"}, changedOf(t, delta), "the change after the window, and none of the window")
 	require.NotContains(t, delta, "more")
-	again := answer(t, w.call("changes", with(connectionScope(), map[string]any{"follow": followOf(t, delta)})))
+	again := answer(t, w.call("changes", with(connectionScope(), map[string]any{"follow": followOf(t, delta), "wait_seconds": 0})))
 	require.Empty(t, changedOf(t, again), "a follow that goes on from the last one is told nothing twice")
 }
 
@@ -137,7 +189,7 @@ func TestAReaderThatComesBackWithItsLastCursorMissesNothing(t *testing.T) {
 	w := newWorld(t, false)
 	follow := followOf(t, w.window(connectionScope()))
 	read := func() []string {
-		delta := answer(t, w.call("changes", with(connectionScope(), map[string]any{"follow": follow})))
+		delta := answer(t, w.call("changes", with(connectionScope(), map[string]any{"follow": follow, "wait_seconds": 0})))
 		follow = followOf(t, delta)
 		return changedOf(t, delta)
 	}
@@ -157,6 +209,157 @@ func TestAWindowThatEndsAtATimeOfItsOwnGivesNoFollow(t *testing.T) {
 	require.NotContains(t, read, "cursor")
 }
 
+// Exercise the real feeds and pump. Drain the bubble after each input, before
+// moving the clock, so a premature return cannot race the assertion.
+func TestFollowOnlyReturnsForProjectedChanges(t *testing.T) {
+	for _, input := range []string{"hidden run", "withheld resource", "key", "overflow"} {
+		t.Run(input, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, false)
+				w.pool.limit = access.CallLimit(invocation.KindAgent)
+				follow := followOf(t, w.window(connectionScope()))
+				args := with(connectionScope(), map[string]any{"follow": follow, "wait_seconds": 30})
+				run := func(hiddenInput bool) (actions.MCPHostResult, time.Duration) {
+					start := w.clock.Now()
+					finished := w.callAsync(agent(), "changes", args)
+					synctest.Wait()
+					w.clock.Advance(7 * time.Second)
+					free := w.fillPool(t, input)
+					if hiddenInput {
+						w.hiddenChange(input)
+					}
+					synctest.Wait()
+					close(free)
+					synctest.Wait()
+					w.clock.Advance(23*time.Second - time.Microsecond)
+					synctest.Wait()
+					select {
+					case got := <-finished:
+						t.Fatalf("returned before the deadline: %v", got)
+					default:
+					}
+					w.clock.Advance(time.Microsecond)
+					synctest.Wait()
+					select {
+					case got := <-finished:
+						require.NoError(t, got.err)
+						require.Empty(t, changedOf(t, answer(t, got.reply)))
+						return got.reply, w.clock.Now().Sub(start)
+					default:
+						t.Fatal("the original deadline was extended")
+						return actions.MCPHostResult{}, 0
+					}
+				}
+				without, quiet := run(false)
+				withHidden, elapsed := run(true)
+				require.Equal(t, 30*time.Second, quiet)
+				require.Equal(t, quiet, elapsed)
+				require.Equal(t, without, withHidden)
+			})
+		})
+	}
+}
+
+func (w *world) fillPool(t *testing.T, input string) chan struct{} {
+	t.Helper()
+	free := make(chan struct{})
+	if input != "hidden run" {
+		return free
+	}
+	for range w.pool.limit {
+		go func() {
+			_ = w.pool.Run(t.Context(), func(context.Context) error {
+				<-free
+				return nil
+			})
+		}()
+	}
+	synctest.Wait()
+	require.Equal(t, w.pool.limit, w.pool.held())
+	return free
+}
+
+func (w *world) hiddenChange(input string) {
+	w.t.Helper()
+	w.ref.Advance(time.Second)
+	switch input {
+	case "hidden run":
+		digest := strings.Repeat("c", 64)
+		require.NoError(w.t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
+			Environment: w.env, RunID: "hidden", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest, ParamsHash: digest,
+			ActorKind: "agent", SessionLabel: "a1b2c3d4", Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(),
+			Links: []graphhistory.ActionLink{
+				{Node: graphhistory.Ref{Environment: w.env, Type: "secrets", Scope: defaultScope(), Name: "token"}, Incarnation: "secret", Role: graphhistory.ActionRoleTarget},
+				{Node: podRef(w.env, "web-1"), Incarnation: "uid-web-1", Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted},
+			},
+		}))
+	case "withheld resource", "key":
+		set := graphhistory.Ref{Environment: w.env, Type: "replicasets", Scope: defaultScope(), Name: "rs-1"}
+		owns := edgeOf(set, "owns", graphhistory.SenseInverse)
+		pod := upsertOf(defaultScope(), credentialName, "2", "uid-key", owns)
+		if input == "key" {
+			node := graphhistory.Ref{Environment: w.env, Type: "nodes", Name: "node-1"}
+			pod = upsertOf(defaultScope(), "web-1", "1", "uid-web-1", owns, edgeOf(node, "runs_on", graphhistory.SenseForward))
+			pod.Keys = []graphhistory.Key{{Kind: "acme.serial", Value: "internal"}}
+		}
+		require.NoError(w.t, w.ref.Update(population(w.env, "pods"), []graphhistory.Upsert{pod}, nil))
+	case "overflow":
+		listing(w.t, w.ref, population(w.env, "secrets"), upsertOf(defaultScope(), "token", "1", "uid-token"))
+		w.upkeep.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Overflow: []graphhistory.Environment{w.env}, At: w.ref.Clock()})
+	}
+	require.True(w.t, w.ref.Drain(time.Minute))
+}
+
+func TestFollowVisibleChangeAfterTentativeWake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, false)
+		follow := followOf(t, w.window(connectionScope()))
+		finished := w.callAsync(agent(), "changes", with(connectionScope(), map[string]any{"follow": follow, "wait_seconds": 30}))
+		synctest.Wait()
+		w.hiddenChange("withheld resource")
+		synctest.Wait()
+		w.commit("web-1", "2")
+		synctest.Wait()
+		select {
+		case got := <-finished:
+			require.NoError(t, got.err)
+			page := answer(t, got.reply)
+			require.Equal(t, []string{"modified web-1"}, changedOf(t, page))
+			require.NotContains(t, asObject(t, page["coverage"]), "note")
+		default:
+			t.Fatal("an invisible change delayed the visible commit")
+		}
+	})
+}
+
+func TestFollowHiddenOverflowDoesNotChangeAnOlderVisibleDelta(t *testing.T) {
+	w := newWorld(t, false)
+	follow := followOf(t, w.window(connectionScope()))
+	args := with(connectionScope(), map[string]any{"follow": follow, "wait_seconds": 0})
+	answer(t, w.call("changes", args))
+	w.commit("web-1", "2")
+	visible := w.call("changes", args)
+	require.Equal(t, []string{"modified web-1"}, changedOf(t, answer(t, visible)))
+	w.hiddenChange("overflow")
+	replayed := w.call("changes", args)
+	require.Equal(t, masked(quoted(visible)), masked(quoted(replayed)))
+}
+
+func TestFollowOverflowWithVisibleDataResets(t *testing.T) {
+	w := newWorld(t, false)
+	follow := followOf(t, w.window(connectionScope()))
+	args := with(connectionScope(), map[string]any{"follow": follow, "wait_seconds": 0})
+	answer(t, w.call("changes", args))
+	w.ref.SetEventHandler(func(event graphhistory.Event) {
+		event.Populations, event.Overflow = nil, []graphhistory.Environment{w.env}
+		w.upkeep.Committed(event)
+	})
+	w.commit("web-1", "2")
+	page := answer(t, w.call("changes", args))
+	require.Equal(t, "overflow", asObject(t, page["reset"])["cause"])
+	require.Empty(t, changedOf(t, page))
+}
+
 // A follow that finds nothing waits, and is told by the commit that lands. It holds no place of the pool while it waits: a read of the pool's own goes through, which is the whole of the pool
 // when the pool has one place.
 func TestAFollowWaitsForAChangeAndHoldsNoPlaceWhileItDoes(t *testing.T) {
@@ -173,6 +376,87 @@ func TestAFollowWaitsForAChangeAndHoldsNoPlaceWhileItDoes(t *testing.T) {
 	require.NoError(t, got.err)
 	require.Equal(t, []string{"modified web-1"}, changedOf(t, answer(t, got.reply)), "the call that waited is told of the commit that woke it")
 	require.Zero(t, w.pool.held())
+}
+
+func TestFollowDefaultsToTwentySeconds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, false)
+		follow := followOf(t, w.window(connectionScope()))
+		args := with(connectionScope(), map[string]any{"follow": follow})
+		immediate := w.call("changes", with(args, map[string]any{"wait_seconds": 0}))
+		require.False(t, immediate.IsError)
+		waiting := w.callAsync(agent(), "changes", args)
+		synctest.Wait()
+		w.clock.Advance(20*time.Second - time.Microsecond)
+		synctest.Wait()
+		select {
+		case <-waiting:
+			t.Fatal("a follow with no wait_seconds polled")
+		default:
+		}
+		w.clock.Advance(time.Microsecond)
+		synctest.Wait()
+		select {
+		case got := <-waiting:
+			require.NoError(t, got.err)
+			require.Equal(t, immediate, got.reply)
+		default:
+			t.Fatal("the default wait exceeded 20 seconds")
+		}
+	})
+}
+
+type slowRegistration struct {
+	Reads
+	release chan struct{}
+}
+
+func (s slowRegistration) Run(ctx context.Context, run func(context.Context) error) error {
+	select {
+	case <-s.release:
+		return s.Reads.Run(ctx, run)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestFollowBoundsAndCancelsQueuedRegistrations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, false)
+		follow := followOf(t, w.window(connectionScope()))
+		args := with(connectionScope(), map[string]any{"follow": follow, "wait_seconds": 0})
+		release := make(chan struct{})
+		w.family.reads = slowRegistration{Reads: w.pool, release: release}
+		first := w.callAsync(agent(), "changes", args)
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(agent())
+		second := w.callAsync(ctx, "changes", args)
+		synctest.Wait()
+		third := w.callAsync(agent(), "changes", args)
+		synctest.Wait()
+		select {
+		case got := <-third:
+			require.NoError(t, got.err)
+			require.Equal(t, "RESOURCE_LIMIT", got.reply.ErrorCode)
+		default:
+			t.Fatal("a third registration queued behind the stalled watch")
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case got := <-second:
+			require.ErrorIs(t, got.err, context.Canceled)
+		default:
+			t.Fatal("a canceled registration remained queued")
+		}
+		next := w.callAsync(agent(), "changes", args)
+		close(release)
+		for _, reply := range []<-chan called{first, next} {
+			got := <-reply
+			require.NoError(t, got.err)
+			require.Empty(t, changedOf(t, answer(t, got.reply)))
+		}
+	})
 }
 
 // A follow that finds nothing for as long as it may wait returns empty, with the cursor to go on from, when the wait ends.
@@ -267,7 +551,7 @@ func TestAConnectionSwitchedOffForTheSessionIsGoneFromTheNextDelta(t *testing.T)
 	require.Contains(t, quoted(w.call("changes", everything)), "db-0", "the session reads both connections")
 	follow := followOf(t, first)
 	// The first follow takes the watch that the next ones read.
-	delta := answer(t, w.call("changes", map[string]any{"follow": follow}))
+	delta := answer(t, w.call("changes", map[string]any{"follow": follow, "wait_seconds": 0}))
 	require.Empty(t, changedOf(t, delta))
 	follow = followOf(t, delta)
 
@@ -285,7 +569,7 @@ func TestAConnectionSwitchedOffForTheSessionIsGoneFromTheNextDelta(t *testing.T)
 	w.commit("web-1", "2")
 	later := answer(t, w.call("changes", map[string]any{"follow": followOf(t, delta)}))
 	require.Equal(t, []string{"modified web-1"}, changedOf(t, later), "what commits in the connection it may not read is not told")
-	require.NotContains(t, quoted(w.call("changes", map[string]any{"follow": followOf(t, later)})), "db-0")
+	require.NotContains(t, quoted(w.call("changes", map[string]any{"follow": followOf(t, later), "wait_seconds": 0})), "db-0")
 }
 
 // A cursor of a follow is the session's and the request's: another session, and the same session asking for something else, are refused with the one answer that a cursor that was never given gets.
@@ -302,7 +586,7 @@ func TestAFollowCursorIsOfOneSessionAndOneRequest(t *testing.T) {
 	require.Equal(t, quoted(forged), quoted(elsewhere), "another session is told what a forged cursor is told")
 	another := w.call("changes", map[string]any{"target": podArg("web-0"), "follow": follow})
 	require.Equal(t, quoted(forged), quoted(another), "so is a follow of another request")
-	require.False(t, w.call("changes", with(connectionScope(), map[string]any{"follow": follow})).IsError, "and the session that was given it follows it")
+	require.False(t, w.call("changes", with(connectionScope(), map[string]any{"follow": follow, "wait_seconds": 0})).IsError, "and the session that was given it follows it")
 }
 
 // A follow of connections tells the runs of actions that touched them, in the shape of every other run: what ran and how it ended, with the resources it touched, and not who ran it or with what.
@@ -344,7 +628,7 @@ func TestAFollowAroundAResourceTellsWhatChangedAroundIt(t *testing.T) {
 	read := answer(t, w.call("changes", with(scope, map[string]any{"follow": follow})))
 	require.Equal(t, []string{"modified web-1"}, changedOf(t, read))
 	require.NotContains(t, read, "runs", "a follow around a resource tells no runs")
-	text := quoted(w.call("changes", with(scope, map[string]any{"follow": followOf(t, read)})))
+	text := quoted(w.call("changes", with(scope, map[string]any{"follow": followOf(t, read), "wait_seconds": 0})))
 	require.Equal(t, 1, strings.Count(text, "</omniview-data>"))
 	require.NotContains(t, text, credentialName)
 }
@@ -362,10 +646,10 @@ func TestASessionMayFollowMoreThanItMayHoldAtOnce(t *testing.T) {
 	}
 	w.commit("web-1", "2")
 	for i, scope := range requests {
-		reply := w.call("changes", with(scope, map[string]any{"follow": follows[i]}))
+		reply := w.call("changes", with(scope, map[string]any{"follow": follows[i], "wait_seconds": 0}))
 		require.False(t, reply.IsError, "follow %d: %s", i, quoted(reply))
 	}
-	reply := w.call("changes", with(requests[0], map[string]any{"follow": follows[0]}))
+	reply := w.call("changes", with(requests[0], map[string]any{"follow": follows[0], "wait_seconds": 0}))
 	require.False(t, reply.IsError, "the follow that was let go of is served again: %s", quoted(reply))
 	w.family.follows.mu.Lock()
 	defer w.family.follows.mu.Unlock()
@@ -376,7 +660,7 @@ func TestASessionMayFollowMoreThanItMayHoldAtOnce(t *testing.T) {
 func TestAWatchTheHubLetGoOfIsTakenAgainFromTheCursor(t *testing.T) {
 	w := newWorld(t, false)
 	follow := followOf(t, w.window(connectionScope()))
-	delta := answer(t, w.call("changes", with(connectionScope(), map[string]any{"follow": follow})))
+	delta := answer(t, w.call("changes", with(connectionScope(), map[string]any{"follow": follow, "wait_seconds": 0})))
 	follow = followOf(t, delta)
 
 	w.family.follows.mu.Lock()
@@ -396,9 +680,50 @@ func TestAWatchTheHubLetGoOfIsTakenAgainFromTheCursor(t *testing.T) {
 	require.Equal(t, []string{"modified web-1"}, changedOf(t, read))
 }
 
-// An answer that is more than a reply holds is cut by whole entries and says what it left out. It gives no cursor to continue from, since the cursor would skip what was left out, and says how
-// to read it again: as a window, which pages at the size that the caller chooses and ends in a follow cursor of its own.
-func TestAnAnswerThatIsCutGivesNoCursorAndSaysHowToReadItAgain(t *testing.T) {
+func TestCutFollowResumesAtLastKeptInstant(t *testing.T) {
+	w := newWorld(t, false)
+	scope := connectionScope()
+	first := w.window(scope)
+	follow := followOf(t, first)
+	var want, seen []any
+	for i := range 170 {
+		w.update("web-1", strconv.Itoa(i+2))
+	}
+	require.True(t, w.ref.Drain(time.Minute))
+	// Compare with a paged window. Clock fences writes; it is not a row's stamp.
+	args := with(scope, map[string]any{"from": first["settled"], "limit": 30})
+	for {
+		page := answer(t, w.call("changes", args))
+		for _, entry := range asList(t, page["nodes"]) {
+			want = append(want, asObject(t, entry)["at"])
+		}
+		if page["cursor"] == nil {
+			break
+		}
+		args["cursor"] = page["cursor"]
+	}
+	require.Len(t, want, 170)
+	for {
+		page := answer(t, w.call("changes", with(scope, map[string]any{"follow": follow, "wait_seconds": 0})))
+		nodes := asList(t, page["nodes"])
+		require.NotEmpty(t, nodes)
+		for _, entry := range nodes {
+			seen = append(seen, asObject(t, entry)["at"])
+		}
+		require.LessOrEqual(t, len(seen), len(want))
+		require.Equal(t, want[:len(seen)], seen)
+		if page["more"] != true {
+			require.Equal(t, want, seen)
+			break
+		}
+		require.NotNil(t, page["omitted"])
+		require.Equal(t, seen[len(seen)-1], page["settled"])
+		follow = followOf(t, page)
+	}
+}
+
+// A single instant can itself span several replies and several history pages.
+func TestCutFollowResumesWithinOversizedInstantAndCutWindowRestarts(t *testing.T) {
 	w := newWorld(t, false)
 	scope := connectionScope()
 	before := w.window(scope)
@@ -411,9 +736,32 @@ func TestAnAnswerThatIsCutGivesNoCursorAndSaysHowToReadItAgain(t *testing.T) {
 	require.LessOrEqual(t, len(quoted(reply)), agentout.DefaultResponseBytes)
 	left := asObject(t, read["omitted"])
 	require.Positive(t, asNumber(t, left["nodes"]), "the delta of a crowd does not fit a reply")
-	require.NotContains(t, read, "follow")
-	require.NotContains(t, read, "more")
-	require.Contains(t, left["note"], "Read the changes as a window, from the settled time of your last answer")
+	require.Equal(t, true, read["more"])
+	require.Contains(t, left["note"], "follow")
+	names := changedOf(t, read)
+	require.Equal(t, []string{"added rs-big"}, names, "cut before the next instant")
+	require.Equal(t, asObject(t, asList(t, read["nodes"])[0])["at"], read["settled"])
+	edges := 0
+	for read["more"] == true {
+		if len(names) == 1 {
+			// A replay of the split page must retain its original upper bound.
+			w.commit("web-1", "2")
+		}
+		read = answer(t, w.call("changes", with(scope, map[string]any{"follow": followOf(t, read), "wait_seconds": 0})))
+		next, links := changedOf(t, read), asList(t, read["edges"])
+		require.Positive(t, len(next)+len(links))
+		names = append(names, next...)
+		edges += len(links)
+		require.LessOrEqual(t, len(names)+edges, 2*graphquery.MaxNeighbourhoodNodes+1)
+	}
+	require.Equal(t, graphquery.MaxNeighbourhoodNodes, edges)
+	want := []string{"added rs-big"}
+	for i := range graphquery.MaxNeighbourhoodNodes {
+		want = append(want, fmt.Sprintf("added big-%03d", i))
+	}
+	require.ElementsMatch(t, want, names)
+	later := answer(t, w.call("changes", with(scope, map[string]any{"follow": followOf(t, read), "wait_seconds": 0})))
+	require.Equal(t, []string{"modified web-1"}, changedOf(t, later))
 
 	pages := map[string]any{"from": before["settled"], "limit": 20}
 	nodes := 0
@@ -427,12 +775,12 @@ func TestAnAnswerThatIsCutGivesNoCursorAndSaysHowToReadItAgain(t *testing.T) {
 		}
 		pages["cursor"] = page["cursor"]
 	}
-	require.Equal(t, graphquery.MaxNeighbourhoodNodes+1, nodes, "the set and every pod, read in pages")
+	require.Equal(t, graphquery.MaxNeighbourhoodNodes+2, nodes, "the set, every pod, and the later change")
 
 	big := answer(t, w.call("changes", with(scope, map[string]any{"from": before["settled"], "limit": graphquery.MaxChangeEntries})))
 	require.NotContains(t, big, "cursor")
 	require.NotContains(t, big, "follow", "the last page of a window that was cut gives no follow cursor")
-	require.Contains(t, asObject(t, big["omitted"])["note"], "Ask again with a smaller limit")
+	require.Contains(t, asObject(t, big["omitted"])["note"], "without the cursor")
 }
 
 // What no read would accept is refused in the host's words, before the history is asked.

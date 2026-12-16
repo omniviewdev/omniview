@@ -63,7 +63,7 @@ func TestNextInRunsEachReadInThePoolAndTheWaitInNone(t *testing.T) {
 
 	done := make(chan Delta, 1)
 	go func() {
-		delta, err := rig.hub.NextIn(ctx, window, watched.Token, watched.Cursor, MaxWatchWait, DetailTrimmed, pool.run)
+		delta, err := rig.hub.NextIn(ctx, window, watched.Token, watched.Cursor, MaxWatchWait, DetailTrimmed, pool.run, nil)
 		assert.NoError(t, err)
 		done <- delta
 	}()
@@ -90,7 +90,7 @@ func TestNextInLeavesTheWatchAsItWasWhenThePoolRefusesTheRead(t *testing.T) {
 	busy := errors.New("the pool is full")
 	pool := &countedPool{refuse: busy}
 
-	_, err := rig.hub.NextIn(ctx, window, watched.Token, watched.Cursor, MaxWatchWait, DetailTrimmed, pool.run)
+	_, err := rig.hub.NextIn(ctx, window, watched.Token, watched.Cursor, MaxWatchWait, DetailTrimmed, pool.run, nil)
 	require.ErrorIs(t, err, busy, "a read that the pool refuses is no read")
 	rig.hub.watches.mu.Lock()
 	waiters := rig.hub.watches.tokens[watched.Token].waiters
@@ -131,7 +131,7 @@ func TestNextInReadsInTheScopeTheWatchNames(t *testing.T) {
 	narrowed, wide := follow(resourcev2.QueryScope{oneOf("namespace", "ns1")}), follow(nil)
 	pool := &countedPool{}
 	read := func(watched Watch) []string {
-		delta, err := rig.hub.NextIn(ctx, window, watched.Token, watched.Cursor, 0, DetailTrimmed, pool.run)
+		delta, err := rig.hub.NextIn(ctx, window, watched.Token, watched.Cursor, 0, DetailTrimmed, pool.run, nil)
 		require.NoError(t, err)
 		return changedNames(delta)
 	}
@@ -184,7 +184,7 @@ func TestParkedFollowsRunNothingBetweenCommits(t *testing.T) {
 			watched, err := rig.hub.Watch(ctx, caller, WatchRequest{Changes: &changes}, DetailTrimmed)
 			require.NoError(t, err)
 			go func() {
-				delta, readErr := rig.hub.NextIn(ctx, caller, watched.Token, watched.Cursor, MaxWatchWait, DetailTrimmed, nil)
+				delta, readErr := rig.hub.NextIn(ctx, caller, watched.Token, watched.Cursor, MaxWatchWait, DetailTrimmed, nil, nil)
 				assert.NoError(t, readErr)
 				told <- changedNames(delta)
 			}()
@@ -209,6 +209,59 @@ func rigChanges() WatchChanges {
 	return WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: nil}}, Root: nil}
 }
 
+// The first feed has already admitted its nodes when the second feed starts. Neither
+// a live session nor another route to the population authorizes the old address.
+type duringRunRead struct {
+	Reader
+	change func()
+}
+
+func (r duringRunRead) PopulationActionRuns(ctx context.Context, query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+	r.change()
+	return r.Reader.PopulationActionRuns(ctx, query)
+}
+
+func TestAgentChangesRecheckAfterReadingRuns(t *testing.T) {
+	for _, revoke := range []string{"stopped", "denied", "new authority"} {
+		for _, follow := range []bool{true, false} {
+			t.Run(revoke+"/follow="+strconv.FormatBool(follow), func(t *testing.T) {
+				rig := followRig(t)
+				p, ctx := rig.principal(invocation.KindAgent, "first")
+				changes := rigChanges()
+				watched, err := rig.hub.Watch(ctx, p, WatchRequest{Changes: &changes}, DetailTrimmed)
+				require.NoError(t, err)
+				rig.updatePod("web-0", "2")
+				rig.settle()
+				rig.hub.reader = duringRunRead{Reader: rig.reader, change: func() {
+					switch revoke {
+					case "stopped":
+						rig.sources.remove(fixtureKey())
+					case "denied":
+						rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("first")))
+					case "new authority":
+						source := accesstest.Observing(rigPlugin, rigConnection, rig.env, "pods", "nodes")
+						for i := range source.Observed {
+							source.Observed[i].Authority = "another"
+						}
+						rig.sources.set(source)
+					}
+				}}
+				if follow {
+					delta, readErr := rig.hub.Next(ctx, p, watched.Token, watched.Cursor, 0, DetailTrimmed)
+					require.Error(t, readErr)
+					require.Equal(t, "FORBIDDEN", codeOf(readErr))
+					require.Zero(t, delta)
+				} else {
+					page, readErr := rig.hub.Changes(agentRead(ctx, t, OperationChanges), p, ChangesRequest{Connections: changes.Connections, Runs: true})
+					require.Error(t, readErr)
+					require.Equal(t, "FORBIDDEN", codeOf(readErr))
+					require.Zero(t, page)
+				}
+			})
+		}
+	}
+}
+
 // The cursor that FollowAfter seals for the Settled of a window's last page begins a watch that goes on where the window ended: a change that commits after the window, and before the cursor is
 // made, is the first thing the watch tells, and nothing of the window is told again. A watch that begins when it is taken would miss it.
 func TestFollowAfterBeginsAWatchWhereAWindowEnded(t *testing.T) {
@@ -224,7 +277,7 @@ func TestFollowAfterBeginsAWatchWhereAWindowEnded(t *testing.T) {
 
 	rig.updatePod("web-0", "2")
 	rig.settle()
-	cursor, err := rig.hub.FollowAfter(reads, caller, changes, window.Settled)
+	cursor, err := rig.hub.FollowAfter(reads, caller, changes, window.Position, window.Settled)
 	require.NoError(t, err)
 
 	another, anotherCtx := rig.principal(invocation.KindAgent, "first")
@@ -236,6 +289,29 @@ func TestFollowAfterBeginsAWatchWhereAWindowEnded(t *testing.T) {
 
 	fresh := rig.watchConnection(another, anotherCtx, "")
 	assert.Empty(t, changedNames(rig.next(another, anotherCtx, fresh, fresh.Cursor)), "a watch that begins now does not hold it")
+}
+
+func TestFollowAfterKeepsTheReachOfTheWindow(t *testing.T) {
+	rig := followRig(t)
+	caller, ctx := rig.principal(invocation.KindAgent, "first")
+	reads := agentRead(ctx, t, OperationChanges)
+	changes := WatchChanges{}
+	window, err := rig.hub.Changes(reads, caller, ChangesRequest{})
+	require.NoError(t, err)
+	require.NotEmpty(t, window.Settled)
+
+	// A second connection becomes readable after the window, before sealing.
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("first",
+		access.Key{Plugin: rigPlugin, Connection: rigConnection}, access.Key{Plugin: rigOther, Connection: rigOtherConn})))
+	cursor, err := rig.hub.FollowAfter(reads, caller, changes, window.Position, window.Settled)
+	require.NoError(t, err)
+	watched, err := rig.hub.Watch(ctx, caller, WatchRequest{Changes: &changes, Cursor: cursor}, DetailTrimmed)
+	require.NoError(t, err)
+	delta, err := rig.hub.Next(ctx, caller, watched.Token, cursor, 0, DetailTrimmed)
+	require.NoError(t, err)
+	require.NotNil(t, delta.Reset)
+	require.Equal(t, ResetReach, delta.Reset.Cause)
+	require.Empty(t, changedNames(delta))
 }
 
 func nodeNames(changes Changes) []string {
@@ -250,7 +326,7 @@ func TestFollowAfterSealsForTheSessionAndTheChangesAndRefusesWhatCannotBeRead(t 
 	changes := rigChanges()
 	window, err := rig.hub.Changes(reads, caller, ChangesRequest{Connections: changes.Connections})
 	require.NoError(t, err)
-	cursor, err := rig.hub.FollowAfter(reads, caller, changes, window.Settled)
+	cursor, err := rig.hub.FollowAfter(reads, caller, changes, window.Position, window.Settled)
 	require.NoError(t, err)
 
 	other, otherCtx := rig.principal(invocation.KindAgent, "second")
@@ -267,14 +343,14 @@ func TestFollowAfterSealsForTheSessionAndTheChangesAndRefusesWhatCannotBeRead(t 
 	_, err = rig.hub.Watch(pluginCtx, plugin, WatchRequest{Changes: &changes, Cursor: cursor}, DetailTrimmed)
 	require.EqualError(t, err, refusedCursor().Error(), "a plugin")
 
-	_, err = rig.hub.FollowAfter(reads, caller, changes, "")
+	_, err = rig.hub.FollowAfter(reads, caller, changes, window.Position, "")
 	require.Error(t, err, "a window that cannot say where it ended gives no cursor")
-	_, err = rig.hub.FollowAfter(ctx, caller, changes, window.Settled)
+	_, err = rig.hub.FollowAfter(ctx, caller, changes, window.Position, window.Settled)
 	require.Error(t, err, "and the call is the window's: it is admitted for the read of changes")
 
 	hidden := WatchChanges{Connections: []WatchConnection{{PluginID: rigOther, Connection: rigOtherConn, Types: nil}}, Root: nil}
 	before := rig.reader.calls("PopulationChanges")
-	_, err = rig.hub.FollowAfter(reads, caller, hidden, window.Settled)
+	_, err = rig.hub.FollowAfter(reads, caller, hidden, window.Position, window.Settled)
 	require.Error(t, err, "a connection that the session may not read")
 	assert.Equal(t, "FORBIDDEN", codeOf(err))
 	assert.Equal(t, before, rig.reader.calls("PopulationChanges"), "costs the history nothing")

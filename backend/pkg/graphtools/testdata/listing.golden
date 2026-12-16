@@ -706,13 +706,13 @@
     "id": "omniview/graph.changes.v1",
     "mcp_name": "omniview_graph_changes",
     "label": "Read or follow what changed",
-    "description": "Read what changed around one resource or in some connections over a window, or follow changes from a cursor. Name a resource with target, or some connections, or neither for every connection you may read. A window read gives cursor for its next page and, on its last page, follow. To wait for the next change, pass follow with the same target or connections, and wait_seconds up to 30. A follow of connections tells action runs, without who ran them or with what. A follow around a resource tells none.",
+    "description": "Read what changed around one resource or in some connections over a window, or follow changes from a cursor. Name a resource with target, or some connections, or neither for every connection you may read. A window gives cursor for its next page and, if it ends now, follow on its last page. Pass follow with the same target or connections. Call again at once only when more is true; otherwise pass wait_seconds (default 20, up to 30). A follow of connections tells action runs, without who ran them or with what. A follow around a resource tells none.",
     "params": {
       "type": "object",
       "properties": {
         "connections": {
           "type": "array",
-          "description": "The connections to read the changes of. Name them or a resource, and not both. Omit both for every connection the session may read. The first is the one the call is about: a session that may not read it is refused. A later one that the session may not read is left out, and the answer says so.",
+          "description": "The connections to read the changes of. Name them or a resource, and not both. Omit both for every connection the session may read. Unreadable connections are left out of the window and follow. The call is refused only if none is readable.",
           "items": {
             "type": "object",
             "description": "A connection of a plugin.",
@@ -753,7 +753,7 @@
         },
         "limit": {
           "type": "integer",
-          "description": "The most entries in one answer, at most 1000. When an answer says it left entries out, ask again with a smaller limit."
+          "description": "The most entries in one answer, at most 1000. If a page is cut, start again without the cursor and with a smaller limit."
         },
         "relationships": {
           "type": "array",
@@ -867,7 +867,7 @@
         },
         "wait_seconds": {
           "type": "integer",
-          "description": "How many seconds to wait for a change when there is none yet, at most 30. 0 when omitted. It needs follow."
+          "description": "Seconds to wait for a change with follow, at most 30. Defaults to 20; 0 returns immediately."
         }
       },
       "additionalProperties": false
@@ -891,7 +891,7 @@
         },
         "limit": {
           "type": "integer",
-          "description": "The most entries in one answer, at most 1000. When an answer says it left entries out, ask again with a smaller limit."
+          "description": "The most entries in one answer, at most 1000. If a page is cut, start again without the cursor and with a smaller limit."
         },
         "target": {
           "type": "object",
@@ -1094,7 +1094,7 @@
         },
         "limit": {
           "type": "integer",
-          "description": "The most entries in one answer, at most 250. When an answer says it left entries out, ask again with a smaller limit."
+          "description": "The most entries in one answer, at most 250. If a page is cut, start again without the cursor and with a smaller limit."
         },
         "name": {
           "type": "string",
@@ -1278,7 +1278,7 @@
         },
         "limit": {
           "type": "integer",
-          "description": "The most entries in one answer, at most 200. When an answer says it left entries out, ask again with a smaller limit."
+          "description": "The most entries in one answer, at most 200. If a page is cut, start again without the cursor and with a smaller limit."
         },
         "target": {
           "type": "object",

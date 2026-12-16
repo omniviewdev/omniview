@@ -3,19 +3,36 @@ package graphquery
 import (
 	"context"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
-// FollowAfter is the cursor of a watch of changes that begins after an instant: the cursor a caller that read a window of the same changes to its last page gives to [Hub.Watch], so that
-// the watch goes on where the window ended, with no change missed between the two and none told twice. The instant is the Settled of that last page, which the window's own cursor never
-// gives, since a window that has no more pages has no cursor. It holds nothing and reads nothing of the history but, for changes around a root that names an incarnation, the newest version of
-// the root: it computes what the caller may read of what the changes name, as [Hub.Watch] does, and seals the position for that reach, so that a reach that is another by the time the watch is
-// read is told as a reset. The cursor is the hub's own, sealed for the caller and for these changes, like every other: no other caller, and no watch of other changes, continues it. The call
-// is made as part of the read of the window, so it is admitted for [OperationChanges].
-func (h *Hub) FollowAfter(ctx context.Context, principal invocation.Principal, changes WatchChanges, settled Instant) (string, error) {
-	if err := h.admits(ctx, principal, OperationChanges); err != nil {
+// FollowPosition retains the exact caller, request and reach of a completed
+// window or projected delta. It is not a wire cursor.
+type FollowPosition struct {
+	bound binding
+	op    string
+	start watchPosition
+	paged bool
+}
+
+// Kept records a cut to a prefix of nodes, edges and runs. An unpaged answer
+// can resume by time alone unless the first instant itself exceeds the budget.
+// Otherwise both input feed cursors and the prefix within their page matter.
+func (p FollowPosition) Kept(counts [3]int, split bool) FollowPosition {
+	if p.paged || split {
+		for i, n := range counts {
+			p.start.skip[i] += n
+		}
+	}
+	return p
+}
+
+// FollowAfter seals the original read's reach, not a fresh one: a change of
+// reach between the last page and the next read must be reported as a reset.
+// A cut page continues at the last instant kept, not the end of the full page.
+func (h *Hub) FollowAfter(ctx context.Context, principal invocation.Principal, changes WatchChanges, position FollowPosition, settled Instant) (string, error) {
+	if err := h.admits(ctx, principal, position.op); err != nil {
 		return "", err
 	}
 	if micros, err := graphhistory.Instant(settled).Micros(); err != nil || micros == 0 {
@@ -24,14 +41,13 @@ func (h *Hub) FollowAfter(ctx context.Context, principal invocation.Principal, c
 	if err := changes.validate(); err != nil {
 		return "", err
 	}
-	n := newWatchFor{
-		principal: principal, request: &WatchRequest{Changes: &changes, State: nil, Notify: false, Load: "", Replaces: "", Cursor: ""}, state: nil, detail: DetailTrimmed,
-		reach: access.Reach{}, admission: nil,
-		base: 0, gen: 0, agentGen: 0, start: "", cleared: "", resumed: false, swap: false,
+	c := h.watchCall(principal, &changes, changes.targets())
+	if c.bound != position.bound {
+		return "", historyForbidden()
 	}
-	c, err := h.beginWatch(ctx, principal, &changes, &n)
-	if err != nil {
-		return "", err
+	c.grants = position.start.grants
+	if position.start.skip != [3]int{} {
+		return c.sealPosition(&position.start), nil
 	}
-	return c.cursorAfter(graphhistory.Instant(settled), n.base), nil
+	return c.cursorAfter(graphhistory.Instant(settled), position.start.reach), nil
 }

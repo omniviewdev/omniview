@@ -15,15 +15,14 @@ const (
 	argFollow = "follow"
 	argWait   = "wait_seconds"
 	// changesDepth is how far a read of changes follows relationships around a resource, in each direction, when a call names none.
-	changesDepth = 1
+	changesDepth       = 1
+	defaultWaitSeconds = 20
 	// maxWaitSeconds is the longest a follow waits for a change.
 	maxWaitSeconds = int(graphquery.MaxWatchWait / time.Second)
 	// resetNoteText is what a follow that must read again is told to do.
-	resetNoteText = "What you follow changed. Read it again as a window, then follow from the follow cursor of its last page."
-	// followCutNote is what an answer to a follow that was cut to fit says of the cursor that it withholds: the cursor goes on after the whole delta, so it would skip what was left out.
-	followCutNote = "The follow cursor is withheld: it would skip these. Read the changes as a window, from the settled time of your last answer, with a smaller limit."
-	// windowFollowCutNote is what the last page of a window that was cut to fit says of its follow cursor.
-	windowFollowCutNote = "The follow cursor is withheld: it would skip these. Ask again with a smaller limit."
+	resetNoteText       = "What you follow changed. Read it again as a window, then follow from the follow cursor of its last page."
+	followCutNote       = "Pass follow again with the same target or connections to read the remaining changes."
+	windowFollowCutNote = "The follow cursor is withheld: it would skip these. Start again without the cursor and with a smaller limit."
 )
 
 func changesSpec() spec {
@@ -33,8 +32,9 @@ func changesSpec() spec {
 		label: "Read or follow what changed",
 		description: "Read what changed around one resource or in some connections over a window, or follow changes from a cursor. " +
 			"Name a resource with target, or some connections, or neither for every connection you may read. " +
-			"A window read gives cursor for its next page and, on its last page, follow. " +
-			"To wait for the next change, pass follow with the same target or connections, and wait_seconds up to " + strconv.Itoa(maxWaitSeconds) + ". " +
+			"A window gives cursor for its next page and, if it ends now, follow on its last page. " +
+			"Pass follow with the same target or connections. Call again at once only when more is true; otherwise pass wait_seconds " +
+			"(default " + strconv.Itoa(defaultWaitSeconds) + ", up to " + strconv.Itoa(maxWaitSeconds) + "). " +
 			"A follow of connections tells action runs, without who ran them or with what. A follow around a resource tells none.",
 		operation: graphquery.OperationChanges,
 		params: closed(map[string]sdkaction.SchemaProperty{
@@ -43,13 +43,13 @@ func changesSpec() spec {
 			"down":           integer("How many steps to follow relationships the way they read, around a resource. " + strconv.Itoa(changesDepth) + " when omitted, at most " + depth + ", 0 for none."),
 			argRelationships: relationshipsSchema(),
 			argConnections: connectionsSchema("The connections to read the changes of. Name them or a resource, and not both. Omit both for every connection the session may read. " +
-				"The first is the one the call is about: a session that may not read it is refused. A later one that the session may not read is left out, and the answer says so."),
+				"Unreadable connections are left out of the window and follow. The call is refused only if none is readable."),
 			argFrom:   instantSchema("The start of the window, not included. Omit for the start of the history."),
 			"to":      instantSchema("The end of the window, included. Omit for now: only a window that ends now gives a follow cursor."),
 			argLimit:  limitSchema(graphquery.MaxChangeEntries),
 			argCursor: cursorSchema(),
 			argFollow: text("The follow cursor of an earlier answer of this tool, to read what changed after it. The same target or connections must come with it. It works in this session and in no other."),
-			argWait:   integer("How many seconds to wait for a change when there is none yet, at most " + strconv.Itoa(maxWaitSeconds) + ". 0 when omitted. It needs follow."),
+			argWait:   integer("Seconds to wait for a change with follow, at most " + strconv.Itoa(maxWaitSeconds) + ". Defaults to " + strconv.Itoa(defaultWaitSeconds) + "; 0 returns immediately."),
 		}),
 		follows: true,
 		prepare: prepareChanges,
@@ -68,7 +68,7 @@ type changesArgs struct {
 	Limit         int         `json:"limit"`
 	Cursor        string      `json:"cursor"`
 	Follow        string      `json:"follow"`
-	WaitSeconds   int         `json:"wait_seconds"`
+	WaitSeconds   *int        `json:"wait_seconds"`
 }
 
 // changesScope is what a read of changes is about: one resource and what is around it, or connections, or every connection that the session may read. A window and the follow that goes on
@@ -117,12 +117,13 @@ func (s *changesScope) watched() []graphquery.WatchConnection {
 	return named
 }
 
-// admissions are what the boundary admits first: the resource, or the connection the call is about, and none for a call that names no connection.
+// A list has no primary connection. The hub repeats the boundary admission
+// separately for each connection, using the current call even on a held watch.
 func (s *changesScope) admissions() []invocation.Target {
 	if s.target != nil {
 		return []invocation.Target{s.target.admission()}
 	}
-	return s.connections.admissions()
+	return nil
 }
 
 func prepareChanges(arguments json.RawMessage) (prepared, error) {
@@ -142,7 +143,7 @@ func prepareChanges(arguments json.RawMessage) (prepared, error) {
 
 // prepareWindow prepares a read of a window of changes, which pages with the hub's cursor and, on its last page, gives the cursor to follow from.
 func prepareWindow(scope *changesScope, args *changesArgs) (prepared, error) {
-	if args.WaitSeconds != 0 {
+	if args.WaitSeconds != nil {
 		return prepared{}, invalid("A wait needs a follow cursor.")
 	}
 	from, to, err := instantsOf(args.From, args.To)
@@ -167,13 +168,10 @@ func prepareWindow(scope *changesScope, args *changesArgs) (prepared, error) {
 				return nil, readErr
 			}
 			answer := windowResult(r.m, &out)
-			// A window that ends now and has no more pages ends where a follow begins: with nothing between them. A window that was asked to end at another time has no follow, which would skip what
-			// came after it, and a follow that the hub cannot seal is no reason to withhold the page.
 			if out.Next == "" && to == "" && out.Settled != "" {
-				if follow, followErr := r.hub.FollowAfter(r.ctx, r.principal, changes, out.Settled); followErr == nil {
-					answer.Follow = follow
-				} else if r.ctx.Err() != nil {
-					return nil, r.ctx.Err()
+				answer.Follow, readErr = r.hub.FollowAfter(r.ctx, r.principal, changes, out.Position, out.Settled)
+				if readErr != nil {
+					return nil, readErr
 				}
 			}
 			return answer, nil
@@ -186,10 +184,11 @@ func prepareFollow(scope *changesScope, args *changesArgs) (prepared, error) {
 	if args.From != "" || args.To != "" || args.Limit != 0 || args.Cursor != "" {
 		return prepared{}, invalid("A follow takes no window: pass follow with the target or connections it came with.")
 	}
-	if args.WaitSeconds < 0 || args.WaitSeconds > maxWaitSeconds {
+	seconds := orDefault(args.WaitSeconds, defaultWaitSeconds)
+	if seconds < 0 || seconds > maxWaitSeconds {
 		return prepared{}, invalid("A wait is at most " + strconv.Itoa(maxWaitSeconds) + " seconds.")
 	}
-	wait, cursor, changes := time.Duration(args.WaitSeconds)*time.Second, args.Follow, scope.watch()
+	wait, cursor, changes := time.Duration(seconds)*time.Second, args.Follow, scope.watch()
 	return prepared{
 		targets:   scope.admissions(),
 		following: true,
@@ -209,9 +208,15 @@ func followChanges(r *reading, changes *graphquery.WatchChanges, cursor string, 
 		if err != nil {
 			return nil, err
 		}
-		delta, err := r.hub.NextIn(r.ctx, r.principal, token, cursor, wait, graphquery.DetailTrimmed, r.pool)
+		delta, err := r.hub.NextIn(r.ctx, r.principal, token, cursor, wait, graphquery.DetailTrimmed, r.pool, r.m.projectChanges)
 		if err == nil {
-			return deltaResult(r.m, &delta), nil
+			answer := deltaResult(r.m, &delta)
+			position := delta.Position
+			answer.reserve = max(0, len(cursor)-len(delta.Cursor))
+			answer.resume = func(at graphquery.Instant, kept [3]int, split bool) (string, error) {
+				return r.hub.FollowAfter(r.ctx, r.principal, *changes, position.Kept(kept, split), at)
+			}
+			return answer, nil
 		}
 		if !held || !watchGone(err) {
 			return nil, err
@@ -279,8 +284,25 @@ type changesResult struct {
 	Reset   *resetNote `json:"reset,omitempty"`
 	Omitted omitted    `json:"omitted,omitempty"`
 	page
-	// window says that the answer is a page of a window, which has a cursor of its own.
-	window bool
+	// A follow can be re-sealed after fitting. A window must restart.
+	resume  func(graphquery.Instant, [3]int, bool) (string, error)
+	reserve int
+}
+
+// A list has no primary route. Report an incomplete selection without
+// disclosing which source was absent, disconnected or refused.
+func (m *mapper) changesPage(p graphquery.Page) page {
+	left := len(p.Coverage.Skipped) > 0
+	p.Coverage.Skipped = nil
+	out := m.page(p)
+	if left {
+		out.Coverage.Partial = true
+		if out.Coverage.Note != "" {
+			out.Coverage.Note += " "
+		}
+		out.Coverage.Note += "Some connections were left out."
+	}
+	return out
 }
 
 // windowResult is a page of a window of changes. Its runs are the trimmed ones.
@@ -297,7 +319,27 @@ func windowResult(m *mapper, out *graphquery.Changes) *changesResult {
 		slices.Sort(p.Truncation.Causes)
 		p.Truncation.Causes = slices.Compact(p.Truncation.Causes)
 	}
-	return &changesResult{Nodes: nodes, Edges: edges, Runs: runs, Follow: "", More: false, Reset: nil, Omitted: nil, page: m.page(p), window: true}
+	return &changesResult{Nodes: nodes, Edges: edges, Runs: runs, Follow: "", More: false, Reset: nil, Omitted: nil, page: m.changesPage(p), resume: nil, reserve: 0}
+}
+
+// Project before the hub decides to end the wait. A discarded wake must
+// leave no trace, including a withholding note, in a later answer.
+func (m *mapper) projectChanges(d *graphquery.Delta) {
+	withheld := m.withheld
+	d.Keys = nil
+	d.Nodes = slices.DeleteFunc(d.Nodes, func(n graphquery.NodeChange) bool { return !m.readable(n.Resource) })
+	d.Edges = slices.DeleteFunc(d.Edges, func(e graphquery.EdgeChange) bool {
+		return !m.readable(e.Source) || !m.readable(e.Target)
+	})
+	d.Runs = slices.DeleteFunc(d.Runs, func(run graphquery.RunChange) bool {
+		for i := range run.Links {
+			if run.Links[i].Role == "target" && !m.readable(run.Links[i].Resource) {
+				return true
+			}
+		}
+		return false
+	})
+	m.withheld = withheld
 }
 
 // deltaResult is what a follow was told: the changes since the cursor, the cursor to go on from and whether there is more of it.
@@ -305,14 +347,14 @@ func deltaResult(m *mapper, d *graphquery.Delta) *changesResult {
 	nodes, edges := nodeChangesOf(m, d.Nodes), edgeChangesOf(m, d.Edges)
 	runs := make([]changeRun, 0, len(d.Runs))
 	for i := range d.Runs {
-		runs = append(runs, changeRunOf(m, &d.Runs[i], ""))
+		runs = append(runs, changeRunOf(m, &d.Runs[i], rfc3339(d.Runs[i].Recorded)))
 	}
 	var reset *resetNote
 	if d.Reset != nil {
 		reset = resetOf(m, d.Reset)
 	}
-	p := m.page(graphquery.Page{Next: "", Coverage: d.Coverage, Truncation: d.Truncation, Settled: d.Settled})
-	return &changesResult{Nodes: nodes, Edges: edges, Runs: runs, Follow: d.Cursor, More: d.More, Reset: reset, Omitted: nil, page: p, window: false}
+	p := m.changesPage(graphquery.Page{Next: "", Coverage: d.Coverage, Truncation: d.Truncation, Settled: d.Settled})
+	return &changesResult{Nodes: nodes, Edges: edges, Runs: runs, Follow: d.Cursor, More: d.More, Reset: reset, Omitted: nil, page: p, resume: nil, reserve: 0}
 }
 
 // note says what an answer that was cut to fit tells of the cursors that it withholds.
@@ -322,10 +364,77 @@ func (r *changesResult) note() string {
 		return pagedNote
 	case r.Follow == "":
 		return ""
-	case r.window:
+	default:
 		return windowFollowCutNote
 	}
-	return followCutNote
+}
+
+// cutFollow merges the three ordered lists and keeps only complete instants.
+// An oversized first instant needs a prefix within the original feed page.
+func (r *changesResult) cutFollow(budget int) error {
+	nodes, edges, runs := r.Nodes, r.Edges, r.Runs
+	r.Nodes, r.Edges, r.Runs, r.More = []nodeChange{}, []edgeChange{}, nil, true
+	r.Omitted = omission(followCutNote, map[string]int{listNodes: len(nodes), listEdges: len(edges), listRuns: len(runs)})
+	// Allow for the pinned end and three prefix lengths in a re-sealed
+	// cursor, fractional seconds on settled, and the optional runs field.
+	const framing = 80
+	const (
+		nodeList = iota
+		edgeList
+		runList
+	)
+	available := room(budget, r) - r.reserve - framing
+	var kept, complete [3]int
+	var last, previous string
+	for {
+		var at string
+		var earliest time.Time
+		var item any
+		list := -1
+		offer := func(i int, stamp string, entry any) {
+			when, _ := time.Parse(time.RFC3339Nano, stamp)
+			if list == -1 || when.Before(earliest) {
+				list, at, earliest, item = i, stamp, when, entry
+			}
+		}
+		if i := kept[nodeList]; i < len(nodes) {
+			offer(nodeList, nodes[i].At, &nodes[i])
+		}
+		if i := kept[edgeList]; i < len(edges) {
+			offer(edgeList, edges[i].At, &edges[i])
+		}
+		if i := kept[runList]; i < len(runs) {
+			offer(runList, runs[i].At, &runs[i])
+		}
+		if list < 0 {
+			break
+		}
+		if at != last {
+			complete, previous = kept, last
+		}
+		available -= sizeOf(item)
+		if available < 0 {
+			break
+		}
+		kept[list]++
+		last = at
+	}
+	split := previous == ""
+	if !split {
+		kept, last = complete, previous
+	}
+	if last == "" {
+		return refused("RESOURCE_LIMIT", "One change is larger than a reply can hold.")
+	}
+	r.Nodes, r.Edges, r.Runs = nodes[:kept[0]], edges[:kept[1]], runs[:kept[2]]
+	r.Omitted = omission(followCutNote, map[string]int{listNodes: len(nodes) - kept[0], listEdges: len(edges) - kept[1], listRuns: len(runs) - kept[2]})
+	r.Settled = last
+	at, err := instantOf(last)
+	if err != nil {
+		return err
+	}
+	r.Follow, err = r.resume(at, kept, split)
+	return err
 }
 
 // cut keeps the first changes of each list, a list at a time in turn, until none of them fits another. A cursor of the page and the cursor to follow from go on after the whole answer, so they

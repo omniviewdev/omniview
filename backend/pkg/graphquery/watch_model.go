@@ -162,6 +162,9 @@ type RunLink struct {
 // RunChange is an action run that touched resources a watch follows: the second kind of change, in the order of the time the run was recorded. What it says of the session that
 // made it and of its parameters is for a person at a window of the host, as for every read of runs.
 type RunChange struct {
+	// Recorded orders the run against changes when sizing an agent reply.
+	// A window's wire format carries its own At instead.
+	Recorded Instant `json:"-"`
 	// RunID names the run as a row of a list: see [ActionRun.RunID].
 	RunID     string `json:"runID"`
 	ActionID  string `json:"actionID"`
@@ -197,6 +200,8 @@ type Delta struct {
 	Reset *Reset `json:"reset,omitempty"`
 	// State holds what the state part of the watch has said since the last read.
 	State StateFlags `json:"state"`
+	// Position is the start of this projected page, for a cut follow.
+	Position FollowPosition `json:"-"`
 }
 
 // quiet says that the delta tells nothing: no change, no reset, no state and no page to come.

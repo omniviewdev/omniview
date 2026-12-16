@@ -500,6 +500,7 @@ func TestALargeAnswerIsCutByWholeEntriesAndSaysSo(t *testing.T) {
 		require.Equal(t, int(graphquery.MaxHistoryVersions), len(versions)+asNumber(t, left["versions"]))
 		require.NotContains(t, read, "cursor")
 		require.Contains(t, left["note"], "smaller limit")
+		require.Contains(t, left["note"], "without the cursor")
 	})
 	t.Run("a smaller limit is read in pages", func(t *testing.T) {
 		arguments := map[string]any{"target": podArg("web-0"), "limit": 2}
