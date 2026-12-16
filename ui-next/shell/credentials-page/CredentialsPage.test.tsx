@@ -3235,6 +3235,7 @@ describe('the leases of the issuers that revoke', () => {
       show('deploy token');
       const owed = blocksOf(cardOf()!)[1];
       const text = squash(owed);
+      expect(owed.querySelector('[data-ov-icon-motion]')).toBeNull();
       expect(text).toContain('Revocation pending');
       expect(within(owed).getByText('Ended').nextElementSibling).toHaveTextContent(`6m ago ${stampOf(at(-6))}A newer one took over.`);
       expect(within(owed).getByText('Next try').nextElementSibling).toHaveTextContent(`in 2m ${stampOf(at(2))}`);

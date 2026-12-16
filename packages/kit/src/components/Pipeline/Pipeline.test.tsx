@@ -79,6 +79,19 @@ describe('Pipeline', () => {
     expect(moving()).toHaveLength(0);
   });
 
+  it('limits motion across parallel branches without hiding work or counting queued stages', () => {
+    const copies = Array.from({ length: 6 }, (_, index) => ({ ...check, id: `copy-${index}`, label: `Copy ${index}` }));
+    const { container, rerender } = render(<Pipeline label="Copies" columns={[[wait, check], copies]} live onSelect={vi.fn()} />);
+    const moving = () => Array.from(container.querySelectorAll('[data-ov-icon-motion="spin"]'), (node) => node.closest('button'));
+    expect(moving()).toEqual([stage(/^Check/), stage(/^Copy 0/), stage(/^Copy 1/)]);
+    const last = stage(/^Copy 5 Working/);
+    last.focus();
+    rerender(<Pipeline label="Copies" columns={[[wait, start], copies]} live onSelect={vi.fn()} />);
+    expect(moving()).toEqual([stage(/^Copy 0/), stage(/^Copy 1/), stage(/^Copy 2/)]);
+    expect(document.activeElement).toBe(last);
+    expect(last.getAttribute('aria-description')).toBe('Depends on: Review, Prepare');
+  });
+
   it('signals a single live status change once, not a mount, clock tick, selection, bulk update or seek', () => {
     const onSelect = vi.fn();
     const view = (first: PipelineStage, second: PipelineStage, selectedId: string, isLive = true) => (
@@ -93,6 +106,12 @@ describe('Pipeline', () => {
     expect(stage(/^Check/).contains(first)).toBe(true);
     rerender(view(start, { ...step, elapsed: '0:08' }, 'check'));
     expect(signal()).toBe(first);
+    // React selects the prefixed event in a DOM with WebkitAnimation but no AnimationEvent.
+    const prefixed = !('AnimationEvent' in window) && 'WebkitAnimation' in document.documentElement.style;
+    fireEvent(first!, new Event(prefixed ? 'webkitAnimationEnd' : 'animationend', { bubbles: true }));
+    expect(signal()).toBeNull();
+    rerender(view(start, { ...step, elapsed: '0:09' }, 'start'));
+    expect(signal()).toBeNull();
     const done: PipelineStage = { ...step, status: 'Done', role: 'healthy' };
     rerender(view(start, done, 'check'));
     expect(signal()).not.toBeNull();

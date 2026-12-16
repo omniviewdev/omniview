@@ -250,6 +250,40 @@ describe('GraphCanvas', () => {
     vi.unstubAllGlobals();
   });
 
+  it('lets the window override the system motion preference in either direction when zooming', () => {
+    const root = document.documentElement;
+    const previous = root.dataset.ovMotion;
+    const frames: FrameRequestCallback[] = [];
+    const onViewportChange = vi.fn();
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    try {
+      root.dataset.ovMotion = 'reduced';
+      vi.stubGlobal('matchMedia', () => ({ matches: false }));
+      render(<GraphCanvas {...ready()} animate onViewportChange={onViewportChange} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+      expect(onViewportChange).toHaveBeenCalledTimes(1);
+
+      root.dataset.ovMotion = 'normal';
+      vi.stubGlobal('matchMedia', () => ({ matches: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+      expect(onViewportChange).toHaveBeenCalledTimes(1);
+      act(() => {
+        frames.shift()?.(0);
+        frames.shift()?.(1000);
+      });
+      expect(onViewportChange).toHaveBeenCalledTimes(2);
+    } finally {
+      if (previous === undefined) {
+        delete root.dataset.ovMotion;
+      } else {
+        root.dataset.ovMotion = previous;
+      }
+
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows the key from a button and the banners the caller passes', () => {
     render(<GraphCanvas {...ready()} legend={{ title: 'Key', entries: [{ kind: 'node', state: 'removed', label: 'Removed' }] }} overlay={<p>Showing 24 Oct</p>} overlayAt="bottom" />);
     expect(screen.queryByText('Removed')).toBeNull();
@@ -325,6 +359,30 @@ describe('GraphCanvas with a drawing engine', () => {
     expect(container.querySelectorAll('svg g[data-ov-hue]').length).toBe(0);
     unmount();
     expect(destroyed).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps earlier engine frames intact as different nodes change and overlays are replaced', () => {
+    const { nodes, edges } = small();
+    const input = { ...ready(), edges, engine: engine() };
+    const { rerender } = render(<GraphCanvas {...input} nodes={nodes} />);
+    const before = frames.at(-1)!.scene;
+    const working: CanvasNode = { ...nodes.at(1)!, activity: 'progress' };
+    rerender(<GraphCanvas {...input} nodes={[nodes.at(0)!, working]} edges={[...edges]} />);
+    const during = frames.at(-1)!.scene;
+    expect(during.nodes.find((node) => node.id === 'cfg')?.activity).toBe('progress');
+
+    const done: CanvasNode = { ...nodes.at(0)!, activity: 'healthy', mark: 'added', dimmed: true };
+    rerender(<GraphCanvas {...input} nodes={[done, working]} selectedId="cfg" />);
+    expect(frames.at(-1)?.selectedId).toBe('cfg');
+    expect(frames.at(-1)?.scene.nodes.find((node) => node.id === 'app')).toMatchObject({ activity: 'healthy', mark: 'added', dimmed: true });
+    expect(during.nodes.find((node) => node.id === 'app')?.activity).toBeUndefined();
+    expect(before.nodes.find((node) => node.id === 'cfg')?.activity).toBeUndefined();
+
+    rerender(<GraphCanvas {...input} nodes={[done, working]} slots={[{ id: 'empty', nodeId: 'cfg', side: 'right', label: 'No output' }]} ringLabels={{ 1: 'Nearby' }} />);
+    const after = frames.at(-1)!.scene;
+    expect(after.slots[0]?.label).toBe('No output');
+    expect(after.rings[0]?.label).toBe('Nearby');
+    expect(after.nodes.find((node) => node.id === 'cfg')?.activity).toBe('progress');
   });
 
   it('paints an open engine with the graph roles when its theme is revised', async () => {
@@ -544,6 +602,69 @@ describe('GraphCanvas: activity', () => {
     expect(screen.queryByRole('button', { name: 'Open checkout-api' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
     expect(input.onActivate).toHaveBeenCalledExactlyOnceWith('cfg');
+  });
+
+  it('reads a changed neighbour from either end and uses its current permission to open', () => {
+    const input = { ...props(), onActivate: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const group = canvasOf(container);
+    fireEvent.keyDown(group, { key: 'Home' });
+    const working: CanvasNode = { ...cfg, activity: 'progress', stateLabel: 'Checking input', live: false };
+    rerender(<GraphCanvas {...input} nodes={[app, working]} edges={[...input.edges]} />);
+    fireEvent.keyDown(group, { key: 'Home' });
+    expect(screen.getAllByRole('status')[0]?.textContent).toContain('settings, checking input');
+    fireEvent.doubleClick(group, screenOf(container, 'cfg'));
+    expect(input.onActivate).not.toHaveBeenCalled();
+
+    const updated: CanvasNode = { ...working, stateLabel: 'Checking output', live: true };
+    rerender(<GraphCanvas {...input} nodes={[app, updated]} />);
+    fireEvent.keyDown(group, { key: 'n' });
+    expect(screen.getAllByRole('status')[0]?.textContent).toContain('settings, checking output');
+    fireEvent.doubleClick(group, screenOf(container, 'cfg'));
+    expect(input.onActivate).toHaveBeenCalledExactlyOnceWith('cfg');
+    rerender(<GraphCanvas {...input} nodes={[app, updated]} view="list" />);
+    expect(screen.getByRole('cell', { name: 'Checking output' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Open settings' })).toBeDefined();
+  });
+
+  it('lays out a wider second line again and picks the node where it moved', () => {
+    const input = { ...props(), layout: 'flow' as const, viewport: { x: 0, y: 0, k: 1 } };
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const before = screenOf(container, 'cfg');
+    const wider: CanvasNode = { ...app, sublabel: 'Checking the incoming delivery' };
+    rerender(<GraphCanvas {...input} nodes={[wider, cfg]} />);
+    expect(screen.getByText(wider.sublabel!)).toBeDefined();
+    const after = screenOf(container, 'cfg');
+    expect(after.clientX).toBeGreaterThan(before.clientX);
+    press(canvasOf(container), after);
+    expect(input.onSelect).toHaveBeenCalledExactlyOnceWith('cfg');
+
+    rerender(<GraphCanvas {...input} nodes={[app, cfg]} />);
+    expect(screen.queryByText(wider.sublabel!)).toBeNull();
+    expect(screenOf(container, 'cfg')).toEqual(before);
+  });
+
+  it('turns only the first three live progress indicators in reading order without hiding any work', () => {
+    const nodes = Array.from({ length: 6 }, (_, index): CanvasNode => ({
+      ...cfg, id: String(index), label: `Task ${String(index)}`, activity: 'progress', state: index === 0 ? 'last-seen' : 'present',
+    }));
+    const input = { ...props(), layout: 'flow' as const, centreId: undefined, nodes, edges: [] };
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const turning = () => [...container.querySelectorAll('[data-ov-part="activity-arc"][data-ov-spin]')].map((arc) => arc.parentElement?.getAttribute('data-ov-id')).sort();
+    expect(container.querySelectorAll('[data-ov-part="activity-arc"]')).toHaveLength(6);
+    expect(turning()).toEqual(['1', '2', '3']);
+    rerender(<GraphCanvas {...input} selectedId="5" />);
+    expect(turning()).toEqual(['1', '2', '3']);
+    expect(pulse(container)).toBeNull();
+
+    const next = nodes.map((node) => node.id === '2' ? { ...node, activity: 'healthy' as const } : node);
+    rerender(<GraphCanvas {...input} nodes={next} />);
+    expect(turning()).toEqual(['1', '3', '4']);
+    rerender(<GraphCanvas {...input} nodes={next} view="list" />);
+    expect(screen.getAllByRole('cell', { name: /In progress/ })).toHaveLength(5);
+    expect([...container.querySelectorAll('[data-ov-icon-motion="spin"]')].map((icon) => icon.closest('tr')?.getAttribute('data-ov-id'))).toEqual(['1', '3', '4']);
+    rerender(<GraphCanvas {...input} nodes={next} view="list" time="past" />);
+    expect(container.querySelector('[data-ov-icon-motion="spin"]')).toBeNull();
   });
 
   it('emphasises only a new verdict on an existing node, not first paint, selection, or a refreshed layout', () => {

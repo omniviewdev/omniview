@@ -51,6 +51,38 @@ describe('Timeline axis', () => {
     expect(custom(parts('mark')[0], '--_at')).toBe('0');
   });
 
+  it('rescales a reused row with either end of the axis and takes the latest tick formatter', () => {
+    const lane: TimelineRow = {
+      id: 'a',
+      label: 'Read',
+      spans: [{ from: 80, to: 120, label: 'Window', shape: 'bracket' }],
+      marks: [{ at: 160, label: 'End', icon: 'close' }],
+      cadence: { from: 0, every: 40, label: 'Checks' },
+    };
+    const scene = (start: number, end: number, format = seconds) => (
+      <Timeline label="Start" domain={[start, end]} rows={[lane]} format={format} now={{ at: 120, label: 'Now' }} />
+    );
+    const { rerender } = render(scene(0, 100));
+    expect(parts('span')[0]?.getAttribute('data-ov-capped')).toBe('glyph');
+
+    rerender(scene(0, 200));
+    expect(parts('span')[0]?.hasAttribute('data-ov-capped')).toBe(false);
+    expect(parts('mark')[0]?.hasAttribute('data-ov-edge')).toBe(false);
+    expect(custom(parts('mark')[0], '--_at')).toBe('80');
+    expect(custom(parts('cadence')[0], '--_gaps')).toBe('5');
+
+    rerender(scene(40, 200));
+    expect(custom(parts('span')[0], '--_from')).toBe('25');
+    expect(custom(parts('span')[0], '--_size')).toBe('25');
+    expect(custom(parts('mark')[0], '--_at')).toBe('75');
+    expect(custom(parts('cadence')[0], '--_gaps')).toBe('4');
+    expect(custom(parts('now')[0], '--_at')).toBe('50');
+    expect(custom(parts('grid-line')[0], '--_at')).toBe('6.25');
+
+    rerender(scene(40, 200, (value) => `+${value}`));
+    expect(parts('tick').map((tick) => tick.textContent)).toEqual(['+50', '+100', '+150', '+200']);
+  });
+
   it('is hidden from assistive technology: the rows say their own numbers', () => {
     draw({ rows: [] });
     expect(root().querySelector('[data-ov-part="axis"]')?.getAttribute('aria-hidden')).toBe('true');
@@ -187,6 +219,16 @@ describe('Timeline row bookends', () => {
     expect(spinning()).toEqual(['first']);
     rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} live selectedId="past" />);
     expect(spinning()).toEqual(['first']);
+
+    const done: TimelineRow = { id: 'first', label: 'Pages', status: 'healthy', duration: '0:44', spans: [{ from: 12, to: 56, label: 'Rendered' }] };
+    const updated = rows.map((item) => item.id === done.id ? done : item);
+    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={updated} live selectedId="past" />);
+    expect(spinning()).toEqual(['last']);
+    const finished = screen.getByRole('img', { name: 'Pages: Rendered; Healthy; 0:44' });
+    expect(parts('status', finished)[0]?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('status-success');
+    expect(custom(parts('span', finished)[0], '--_size')).toBe('44');
+    expect(parts('tail', finished)).toHaveLength(0);
+
     rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} selectedId="first" />);
     expect(spinning()).toEqual([]);
     expect(parts('tail')).toHaveLength(2);
@@ -194,6 +236,32 @@ describe('Timeline row bookends', () => {
 });
 
 describe('Timeline selection', () => {
+  it('keeps focus and uses the latest action only for row clicks when the playhead moves', () => {
+    const before = vi.fn();
+    const after = vi.fn();
+    const item: TimelineRow = { id: 'read', label: 'Read', marks: [{ at: 10, label: 'Done', icon: 'check' }] };
+    const scene = (at: number, onSelect?: TimelineProps['onSelect']) => (
+      <Timeline label="Start" domain={[0, 100]} format={seconds} rows={[item]} selectedId="read" onSelect={onSelect} now={{ at, label: 'Now' }} />
+    );
+    const { rerender } = render(scene(10, before));
+    const button = screen.getByRole('button', { pressed: true });
+    button.focus();
+    rerender(scene(20, after));
+    expect(document.activeElement).toBe(button);
+    expect(custom(parts('now')[0], '--_at')).toBe('20');
+    fireEvent.click(parts('tick').at(0)!);
+    fireEvent.click(parts('now').at(0)!);
+    fireEvent.click(parts('mark', button).at(0)!.querySelector('svg')!);
+    expect(before).not.toHaveBeenCalled();
+    expect(after.mock.calls).toEqual([['read']]);
+
+    rerender(scene(30));
+    const image = screen.getByRole('img', { name: 'Read: Done' });
+    expect(image.getAttribute('aria-current')).toBe('true');
+    fireEvent.click(image);
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
   it('makes the entire row one native tab stop, including the plot and both bookends, with controlled selection', () => {
     const onSelect = vi.fn();
     const rows: readonly TimelineRow[] = [
