@@ -11,10 +11,10 @@ import (
 )
 
 // pagedNote is what an answer that was cut to fit says of its cursor: the cursor of the hub continues after the whole page, so it would skip what was left out, and it is not given.
-const pagedNote = "The cursor is withheld: it would skip these. Ask again with a smaller limit."
+const pagedNote = "The cursor is withheld: it would skip these. Start again without the cursor and with a smaller limit."
 
 func limitSchema(most int) sdkaction.SchemaProperty {
-	return integer("The most entries in one answer, at most " + strconv.Itoa(most) + ". When an answer says it left entries out, ask again with a smaller limit.")
+	return integer("The most entries in one answer, at most " + strconv.Itoa(most) + ". If a page is cut, start again without the cursor and with a smaller limit.")
 }
 
 func cursorSchema() sdkaction.SchemaProperty {
@@ -35,6 +35,7 @@ func historySpec() spec {
 			argLimit:  limitSchema(graphquery.MaxHistoryVersions),
 			argCursor: cursorSchema(),
 		}, "target"),
+		follows: false,
 		prepare: prepareHistory,
 	}
 }
@@ -63,7 +64,8 @@ func prepareHistory(arguments json.RawMessage) (prepared, error) {
 	// Runs are never part of the versions, and the hub trims them for any caller but a window of the host.
 	request := graphquery.HistoryRequest{Target: args.Target.hub(), From: from, To: to, Limit: args.Limit, Cursor: args.Cursor}
 	return prepared{
-		targets: []invocation.Target{args.Target.admission()},
+		targets:   []invocation.Target{args.Target.admission()},
+		following: false,
 		read: func(r *reading) (result, error) {
 			out, readErr := r.hub.History(r.ctx, r.principal, request)
 			if readErr != nil {
