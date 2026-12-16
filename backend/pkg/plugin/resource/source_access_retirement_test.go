@@ -85,10 +85,10 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	proof, first, stream := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "uid")
 	// The second view is another window's: the two windows are one audience and read one session.
 	siblingCtx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
-	second, err := ctrl.OpenSourceView(siblingCtx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	second, err := ctrl.openView(siblingCtx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(siblingCtx, "p1", second.ViewID)) })
-	require.NoError(t, ctrl.SyncSourceView(siblingCtx, "p1", second.ViewID))
+	t.Cleanup(func() { require.NoError(t, ctrl.closeView(siblingCtx, "p1", second.ViewID)) })
+	require.NoError(t, ctrl.syncView(siblingCtx, "p1", second.ViewID))
 	secondSnapshot := waitSourceView(t, events, second.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" })
 	require.Len(t, secondSnapshot.Records, 1)
 	require.Equal(t, proof.Reference, secondSnapshot.Records[0].Record.Reference)
@@ -151,7 +151,7 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 
 	start = len(events.Events())
-	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", first.ViewID))
+	require.NoError(t, ctrl.syncView(ctx, "p1", first.ViewID))
 	requireSourceAccessEnd(t, events, first.ViewID, firstEnd.ViewGeneration, "FORBIDDEN", start)
 	require.NoError(t, otherGuard(otherCtx))
 	otherRecord := sourceTestRecord(otherTarget.Target, "still-live", "uid-other")
@@ -169,7 +169,7 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	require.NotNil(t, otherStatus.Count.Value)
 	require.Equal(t, "2", *otherStatus.Count.Value)
 
-	require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", first.ViewID))
+	require.NoError(t, ctrl.refreshView(ctx, "p1", first.ViewID))
 	reopened := sourceNextOpen(t, provider)
 	s := interest.session
 	s.mu.Lock()
@@ -254,7 +254,7 @@ func (tc sourceFailureCase) run(t *testing.T) {
 	ctx := testInvocationContext()
 	ctrl, events, provider, target := sourceTestFixture(t)
 	view := sourceTestOpen(t, ctrl, target)
-	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID)) })
+	t.Cleanup(func() { require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID)) })
 	stream := sourceNextOpen(t, provider).stream
 	record := sourceTestRecord(target.Target, "committed", "uid-committed")
 	sourceSend(stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
@@ -281,7 +281,7 @@ func (tc sourceFailureCase) run(t *testing.T) {
 		session.mu.Unlock()
 	}
 	if tc.stage || tc.path == "open" {
-		require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 	}
 	if tc.stage {
 		stream = sourceNextOpen(t, provider).stream
@@ -317,7 +317,7 @@ func (tc sourceFailureCase) run(t *testing.T) {
 		require.Equal(t, "exact", failed.Status.Count.Kind)
 		require.NotNil(t, failed.Status.Count.Value)
 		require.Equal(t, "1", *failed.Status.Count.Value)
-		require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, ctrl.syncView(ctx, "p1", view.ViewID))
 		retained := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 			return e.Kind == "snapshot" && e.ViewGeneration != failed.ViewGeneration && e.ViewGeneration != before.ViewGeneration
 		})
@@ -381,7 +381,7 @@ func assertPendingWindowRetirement(t *testing.T, reason string) {
 		gate.refuseType(owner, rig.target.Target.Type)
 		upserted(open, observationsOf(open.request.Target, "refused")[0])
 	case "replaced":
-		require.NoError(t, rig.ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, rig.ctrl.syncView(ctx, "p1", view.ViewID))
 	}
 	synctest.Wait()
 	time.Sleep(viewdata.BatchInterval - 20*time.Millisecond)
@@ -415,10 +415,10 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 	})})
 	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(context.Background())
-	view, openErr := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	view, openErr := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, openErr)
-	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID)) })
-	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+	t.Cleanup(func() { require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID)) })
+	require.NoError(t, ctrl.syncView(ctx, "p1", view.ViewID))
 	session := retryTestSession(ctrl, view.ViewID)
 	stream := sourceNextOpen(t, provider).stream
 	sourceSend(stream, sourceBoundary(resourcev2.EnumerationExhausted))
@@ -438,7 +438,7 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 	// The first callback already owns its event. Nothing still pending
 	// may disclose a body or receipt after the access failure.
 	resynced := make(chan error, 1)
-	go func() { resynced <- ctrl.SyncSourceView(ctx, "p1", view.ViewID) }()
+	go func() { resynced <- ctrl.syncView(ctx, "p1", view.ViewID) }()
 	select {
 	case err := <-resynced:
 		require.NoError(t, err)
@@ -452,7 +452,7 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 		ctrl.RetireSourceOwner(owner.Principal().Owner())
 	} else {
 		// The retry's failure is current but cannot hide the queued denial.
-		require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
 		retry := sourceNextOpen(t, provider).stream
 		sourceSend(retry, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "PROVIDER_ERROR", Message: "retry failed"}})
 		waitSourceViewTransient(t, retry.closed)

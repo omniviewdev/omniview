@@ -1,0 +1,41 @@
+import { Call, type CancellablePromise } from '@wailsio/runtime';
+import type { ViewDataBatch, ViewDataOpened } from '../resource/v2/host';
+
+/**
+ * The calls of the host's one service for the data of a window's panels (`viewdata.ViewDataService`). Nothing exports this module: `@omniviewdev/runtime/api` shares `resource/v2/client` with the
+ * plugins' UI, and the pull of a page of a browser is the right of the view's opener alone, so the binding store (`openSourceView`, for now) is the only caller.
+ */
+const service = 'github.com/omniviewdev/omniview/backend/pkg/viewdata.ViewDataService';
+
+function invoke<T>(method: string, ...args: unknown[]): CancellablePromise<T> {
+  return Call.ByName(`${service}.${method}`, ...args);
+}
+
+/** What a window asks to open. */
+export interface OpenRequest {
+  /** The binding as text: the JSON value `omniview.binding/v1`. */
+  binding: string;
+  /** What the reader takes of each record, as the text of a JSON value. Absent names nothing: the reader takes whole records. */
+  projection?: string;
+  /**
+   * The label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with its target's (`useResources` does). Absent lets the
+   * host make one. The label moves from each record to the view with the record's envelope, and this member goes with it.
+   */
+  targetId?: string;
+}
+
+/** Opens a view of a binding. The events of the view come on the window's topic, once it is asked to sync. */
+export const Open = (request: OpenRequest) => invoke<ViewDataOpened>('Open', request);
+/** Asks the host to tell the window the snapshot of one of its views again. */
+export const Sync = (viewId: string) => invoke<void>('Sync', viewId);
+/** Reads the upstream of one of the window's views again, once for every reader of it. */
+export const Refresh = (viewId: string) => invoke<void>('Refresh', viewId);
+/** Closes one of the window's views. */
+export const Close = (viewId: string) => invoke<void>('Close', viewId);
+/** Tells the host that the panel of one of the window's views is shown or hidden. */
+export const Visible = (viewId: string, visible: boolean) => invoke<void>('Visible', viewId, visible);
+/**
+ * What the host holds for this page of the events of the views it names, answered once. A page of a browser pulls because the host cannot address it, and a pull acknowledges what it reads: the host holds
+ * a batch until the next pull presents the cursor that came with it, and answers a pull that repeats the earlier cursor with the same events again (at least once).
+ */
+export const Pull = (viewIds: readonly string[], since: Readonly<Record<string, string>>) => invoke<ViewDataBatch>('Pull', viewIds, since);

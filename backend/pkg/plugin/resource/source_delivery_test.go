@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"sync"
 	"testing"
@@ -462,37 +463,40 @@ func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 			}
 			return nil
 		}, time.Second))
-		wrapper := ServiceWrapper{Ctrl: ctrl, Realm: realm, MutationWindows: invocation.NewAuthenticatedWindows(realm)}
+		arm := ctrl.ViewArm()
+		service := viewdata.NewViewDataService(realm, invocation.NewAuthenticatedWindows(realm), arm, arm)
 		ctrl.sources.delivery = viewdata.NewDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner)
 		ctrl.SetViewWindows(realm)
 		direct := context.WithValue(t.Context(), application.WindowKey, page)
 		ctx := invocation.WithPage(direct, page.ClientID())
-		view, err := wrapper.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		binding, err := json.Marshal(viewdata.ResourcesBinding{Plugin: "p1", Connection: target.Target.Route.Connection, Type: target.Target.Type, Scope: target.Target.Scope, Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported, First: viewdata.FirstNone})
+		require.NoError(t, err)
+		view, err := service.Open(ctx, viewdata.OpenRequest{Binding: string(binding)})
 		require.NoError(t, err)
 		defer ctrl.RetireSourceOwner(realm.ScopeForWindow(page).Principal().Owner())
-		require.NoError(t, wrapper.SyncSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, service.Sync(ctx, view.ViewID))
 		snapshot(sourceNextOpen(t, provider), "private")
 		synctest.Wait()
 
 		require.Equal(t, [][]any{{viewdata.Batch{}}}, page.global, "the global emitter gets only a bare notice")
 		ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
-		_, err = wrapper.PullSourceViewEvents(direct, ids, since)
+		_, err = service.Pull(direct, ids, since)
 		require.Error(t, err, "a direct call that Wails resolved to the page is not that page")
 		// Even with matching document headers, the caller needs the secret of this open.
 		for _, wrong := range []map[string]string{nil, {view.ViewID: "wrong"}} {
-			empty, pullErr := wrapper.PullSourceViewEvents(ctx, ids, wrong)
+			empty, pullErr := service.Pull(ctx, ids, wrong)
 			require.NoError(t, pullErr)
 			require.Empty(t, empty)
 		}
-		got, err := wrapper.PullSourceViewEvents(ctx, ids, since)
+		got, err := service.Pull(ctx, ids, since)
 		require.NoError(t, err)
 		require.Equal(t, []string{view.ViewID + "/snapshot/1"}, eventsOf(got.Events))
 		require.True(t, got.Cursors[view.ViewID] != "" && got.Cursors[view.ViewID] != view.PullCursor)
-		require.NoError(t, wrapper.CloseSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, service.Close(ctx, view.ViewID))
 		synctest.Wait()
 		time.Sleep(viewdata.BatchInterval)
 		synctest.Wait()
-		empty, err := wrapper.PullSourceViewEvents(ctx, ids, since)
+		empty, err := service.Pull(ctx, ids, since)
 		require.NoError(t, err)
 		require.Empty(t, empty, "a page that explicitly closed a view will not acknowledge any more events")
 	})
@@ -551,7 +555,7 @@ func TestDeliveryPagePendingRevocation(t *testing.T) {
 				synctest.Wait()
 				ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
 				if reason == "denied" {
-					lost, pullErr := rig.ctrl.PullSourceViewEvents(ctx, ids, since)
+					lost, pullErr := rig.ctrl.pullViewEvents(ctx, ids, since)
 					require.NoError(t, pullErr)
 					require.Len(t, lost.Events[0].Records, 1)
 				}
@@ -569,7 +573,7 @@ func TestDeliveryPagePendingRevocation(t *testing.T) {
 				require.True(t, session.viewTransientLedger.reserve(maxSourceTransientBytes), "revocation releases held and queued rows before flush or pull")
 				session.viewTransientLedger.release(maxSourceTransientBytes)
 				d.clock.advance(d.interval - 20*time.Millisecond)
-				batch, err := rig.ctrl.PullSourceViewEvents(ctx, ids, since)
+				batch, err := rig.ctrl.pullViewEvents(ctx, ids, since)
 				require.NoError(t, err)
 				var reset bool
 				for _, event := range batch.Events {
@@ -601,20 +605,20 @@ func TestAPageIsGivenTheEventsOfItsOwnerAndOfNoOtherAndTheHostIsAskedAsItsOwnPri
 
 	ids := []string{"view-a2", "view-b"}
 	since := map[string]string{"view-a": "initial", "view-a2": "initial", "view-b": "initial"}
-	got, err := ctrl.PullSourceViewEvents(a.Context(t.Context()), ids, since)
+	got, err := ctrl.pullViewEvents(a.Context(t.Context()), ids, since)
 	require.NoError(t, err)
 	require.Equal(t, []string{"view-a2/snapshot/1"}, eventsOf(got.Events))
 	require.Len(t, got.Cursors, 1)
-	got, err = ctrl.PullSourceViewEvents(a.Context(t.Context()), ids, got.Cursors)
+	got, err = ctrl.pullViewEvents(a.Context(t.Context()), ids, got.Cursors)
 	require.NoError(t, err)
 	require.Empty(t, got)
-	got, err = ctrl.PullSourceViewEvents(testInvocationContext(), ids, since)
+	got, err = ctrl.pullViewEvents(testInvocationContext(), ids, since)
 	require.NoError(t, err)
 	require.Empty(t, got, "the host holds no events of a window")
-	got, err = ctrl.PullSourceViewEvents(b.Context(t.Context()), ids, since)
+	got, err = ctrl.pullViewEvents(b.Context(t.Context()), ids, since)
 	require.NoError(t, err)
 	require.Equal(t, []string{"view-b/snapshot/1"}, eventsOf(got.Events))
-	got, err = ctrl.PullSourceViewEvents(a.Context(t.Context()), []string{"view-a"}, since)
+	got, err = ctrl.pullViewEvents(a.Context(t.Context()), []string{"view-a"}, since)
 	require.NoError(t, err)
 	require.Equal(t, []string{"view-a/snapshot/1"}, eventsOf(got.Events), "the other listener's events were never taken")
 }

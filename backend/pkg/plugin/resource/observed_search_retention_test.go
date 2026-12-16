@@ -86,7 +86,7 @@ func TestObservedSearchResumedWatchKeepsFiniteFallback(t *testing.T) {
 		defer closeView()
 		cartMember := observedEvidenceMember(cart, "Checkout queue")
 		observedEvidenceSnapshot(stream, cartMember)
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 		observeActivationRecord(t, ctrl, provider, owner, target, cart)
 
 		time.Sleep(observedSearchTTL / 2)

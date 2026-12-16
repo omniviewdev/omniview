@@ -23,7 +23,7 @@ func TestSourceFailureBeforeSnapshotReachesViewAndReleasesStaging(t *testing.T) 
 	open := sourceNextOpen(t, provider)
 	record := sourceTestRecord(target.Target, "staged", "")
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
-	s, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "resource.SyncSourceView")
+	s, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "viewdata.Sync")
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
 		s.session.mu.Lock()
@@ -39,7 +39,7 @@ func TestSourceFailureBeforeSnapshotReachesViewAndReleasesStaging(t *testing.T) 
 	require.Empty(t, s.session.staging)
 	require.Zero(t, s.session.stagingBytes)
 	s.session.mu.Unlock()
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceChangesLimitsAreAtomic(t *testing.T) {
@@ -90,12 +90,12 @@ func TestSourceUnqualifiedRemoveDeletesIncarnatedMember(t *testing.T) {
 	ref.Incarnation = nil
 	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeRemove, Reference: &ref}}}})
 	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Removes) == 1 })
-	current, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "resource.SyncSourceView")
+	current, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "viewdata.Sync")
 	require.NoError(t, err)
 	current.session.mu.Lock()
 	require.Empty(t, current.session.members)
 	current.session.mu.Unlock()
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceReopenWindowExpires(t *testing.T) {
@@ -123,7 +123,7 @@ func TestSourceReopenWindowExpires(t *testing.T) {
 	require.Equal(t, time.Second, <-delays)
 	(<-ticks) <- now
 	_ = sourceNextOpen(t, provider)
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceViewLimitReleasesReservation(t *testing.T) {
@@ -133,7 +133,7 @@ func TestSourceViewLimitReleasesReservation(t *testing.T) {
 		ctrl.sources.views[fmt.Sprint(i)] = nil
 	}
 	ctrl.sources.mu.Unlock()
-	_, err := ctrl.OpenSourceView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	_, err := ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
 	ctrl.sources.mu.Lock()
 	require.Empty(t, ctrl.sources.sessions)
@@ -183,12 +183,12 @@ func TestSourceCatalogRevisionOnReopenAndRefresh(t *testing.T) {
 	require.Equal(t, catalog.Revision, second.revision)
 	require.NotEqual(t, first.revision, second.revision)
 	// A fresh dispatch pins current catalog enrichment without retiring authority.
-	require.NoError(t, ctrl.RefreshSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(testInvocationContext(), "p1", view.ViewID))
 	third := sourceNextOpen(t, provider)
 	_, catalog, err = ctrl.routeCatalog(testInvocationContext(), "p1", target.Target.Route)
 	require.NoError(t, err)
 	require.Equal(t, catalog.Revision, third.revision)
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceBindingMismatchPreservesOtherSessions(t *testing.T) {
@@ -197,7 +197,7 @@ func TestSourceBindingMismatchPreservesOtherSessions(t *testing.T) {
 			ctrl, _, provider, target := sourceTestFixture(t)
 			view := sourceTestOpen(t, ctrl, target)
 			first := sourceNextOpen(t, provider)
-			other, err := ctrl.OpenSourceView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "none"})
+			other, err := ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "none"})
 			require.NoError(t, err)
 			second := sourceNextOpen(t, provider)
 			record := sourceTestRecord(target.Target, "other", "")
@@ -248,8 +248,8 @@ func TestSourceBindingMismatchPreservesOtherSessions(t *testing.T) {
 				t.Fatal("unchanged catalog caused another source open")
 			default:
 			}
-			require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", other.ViewID))
-			require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+			require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", other.ViewID))
+			require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 		})
 	}
 }
@@ -267,14 +267,14 @@ func TestSourceAdmissionBindingMismatchRebinds(t *testing.T) {
 	}
 	view := sourceTestOpen(t, ctrl, target)
 	first := sourceNextOpen(t, provider)
-	sourceView, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "resource.SyncSourceView")
+	sourceView, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "viewdata.Sync")
 	require.NoError(t, err)
 	session := sourceView.session
 	session.mu.Lock()
 	oldEpoch := session.ctx.Value(sourceBindingKey{}).(sourceBinding).Epoch
 	session.mu.Unlock()
 	revision.Store("r2")
-	require.NoError(t, ctrl.RefreshSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(testInvocationContext(), "p1", view.ViewID))
 	second := sourceNextOpen(t, provider)
 	_, catalog, err := ctrl.routeCatalog(testInvocationContext(), "p1", target.Target.Route)
 	require.NoError(t, err)
@@ -291,7 +291,7 @@ func TestSourceAdmissionBindingMismatchRebinds(t *testing.T) {
 		defer session.mu.Unlock()
 		return session.status.State == "following"
 	}, 5*time.Second, time.Millisecond)
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceOpenDuringBindingRecovery(t *testing.T) {
@@ -319,8 +319,8 @@ func TestSourceOpenDuringBindingRecovery(t *testing.T) {
 	results := make(chan error, opens)
 	for range opens {
 		go func() {
-			_, err := ctrl.OpenSourceView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "ifSupported"})
-			results <- err
+			_, openErr := ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "ifSupported"})
+			results <- openErr
 		}()
 	}
 	for range opens {
@@ -328,7 +328,7 @@ func TestSourceOpenDuringBindingRecovery(t *testing.T) {
 	}
 	// A fresh snapshot-only request must not claim the source while an
 	// updates session for the same logical target is being rebound.
-	_, err = ctrl.OpenSourceView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "none"})
+	_, err = ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "none"})
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	ctrl.sources.mu.Lock()
 	require.Len(t, ctrl.sources.sessions, 1)
@@ -349,8 +349,8 @@ func TestSourceOpenDuringBindingRecovery(t *testing.T) {
 	}, 5*time.Second, time.Millisecond)
 	another := sourceTestOpen(t, ctrl, current)
 	require.Same(t, session, retryTestSession(ctrl, another.ViewID))
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", another.ViewID))
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", another.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
@@ -384,7 +384,7 @@ func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
 	}
 	current := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	request := HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "ifSupported"}
-	_, err = ctrl.OpenSourceView(testInvocationContext(), "p1", request)
+	_, err = ctrl.openView(testInvocationContext(), "p1", request)
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	close(resume)
 	require.Eventually(t, func() bool {
@@ -394,9 +394,9 @@ func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
 	}, 5*time.Second, time.Millisecond)
 	for _, updates := range []string{"ifSupported", "none"} {
 		request.Updates = updates
-		opened, err := ctrl.OpenSourceView(testInvocationContext(), "p1", request)
+		opened, openErr := ctrl.openView(testInvocationContext(), "p1", request)
 		require.Empty(t, opened.ViewID)
-		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
+		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(openErr))
 	}
 	select {
 	case <-provider.opens:
@@ -417,14 +417,14 @@ func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
 	require.NoError(t, err)
 	current = admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	request = HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "ifSupported"}
-	_, err = ctrl.OpenSourceView(testInvocationContext(), "p1", request)
+	_, err = ctrl.openView(testInvocationContext(), "p1", request)
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	require.Contains(t, err.Error(), "Source binding is being renewed.")
 	session.mu.Unlock()
 	locked = false
 	second := sourceNextOpen(t, provider)
 	sourceSend(second.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestRecoveringSourceKeyPreservesSourceIdentity(t *testing.T) {
@@ -455,12 +455,12 @@ func TestSourceStartedRouteInvalidationRestartsView(t *testing.T) {
 		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		return catalog, nil
 	}
-	interestCtx, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget("p1", target.Target))
+	interestCtx, err := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget("p1", target.Target))
 	require.NoError(t, err)
 	interest, err := ctrl.sources.acquire(interestCtx, "p1", target.Target, "ifSupported")
 	require.NoError(t, err)
 	view := sourceTestOpen(t, ctrl, target)
-	viewState, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "resource.SyncSourceView")
+	viewState, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "viewdata.Sync")
 	require.NoError(t, err)
 	require.Same(t, interest.session, viewState.session, "independent interest and view must share the same owner and session")
 	waitBoundary := func(stage, previousGeneration string) viewdata.Event {
@@ -494,7 +494,7 @@ func TestSourceStartedRouteInvalidationRestartsView(t *testing.T) {
 	second := sourceNextOpen(t, provider)
 	sourceSend(second.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	waitBoundary("recovered", before.ViewGeneration)
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 	select {
 	case <-second.stream.closed:
 		t.Fatal("closing view retired an independent source interest")
@@ -559,7 +559,7 @@ func TestSourceCancelledOpenReleasesInterest(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	first := sourceTestOpen(t, ctrl, target)
 	open := sourceNextOpen(t, provider)
-	view, err := ctrl.sourceView(testInvocationContext(), "p1", first.ViewID, "resource.SyncSourceView")
+	view, err := ctrl.sourceView(testInvocationContext(), "p1", first.ViewID, "viewdata.Sync")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(testInvocationContext())
 	defer cancel()
@@ -568,8 +568,8 @@ func TestSourceCancelledOpenReleasesInterest(t *testing.T) {
 	started := make(chan struct{})
 	go func() {
 		close(started)
-		_, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
-		result <- err
+		_, openErr := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		result <- openErr
 	}()
 	<-started
 	cancel()
@@ -578,7 +578,7 @@ func TestSourceCancelledOpenReleasesInterest(t *testing.T) {
 	ctrl.sources.mu.Lock()
 	require.Len(t, ctrl.sources.interests, 1, "only the original view interest survives cancellation")
 	ctrl.sources.mu.Unlock()
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", first.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", first.ViewID))
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):
@@ -623,7 +623,7 @@ func TestSourceStateEventsAggregateAcrossScopes(t *testing.T) {
 		return target
 	}
 	all := resolve(resourcev2.QueryScope{{Dimension: "region", Match: resourcev2.ScopeAny}})
-	interestCtx, err := ctrl.admit(ctx, "resource.OpenSourceView", readTarget("p1", all.Target))
+	interestCtx, err := ctrl.admit(ctx, "viewdata.Open", readTarget("p1", all.Target))
 	require.NoError(t, err)
 	interest, err := ctrl.sources.acquire(interestCtx, "p1", all.Target, "ifSupported")
 	require.NoError(t, err)
@@ -665,7 +665,7 @@ func TestSourceStateEventsAggregateAcrossScopes(t *testing.T) {
 	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "failed"
 	})
-	require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 	states, err := ctrl.GetSourceStates(ctx, "p1", route)
 	require.NoError(t, err)
 	require.Equal(t, "following", states.Types["native::Pod"].State)

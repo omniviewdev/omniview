@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -146,18 +147,18 @@ func (r *audienceRig) gate() *readerGate {
 }
 
 // openWith opens the view of the list for a window with the updates mode and syncs it, as a page does.
-func (r *audienceRig) openWith(ctx context.Context, t *testing.T, updates string) HostSourceViewOpened {
+func (r *audienceRig) openWith(ctx context.Context, t *testing.T, updates string) viewdata.Opened {
 	t.Helper()
 	request := r.request
 	request.Updates = updates
-	view, err := r.ctrl.OpenSourceView(ctx, "p1", request)
+	view, err := r.ctrl.openView(ctx, "p1", request)
 	require.NoError(t, err)
-	require.NoError(t, r.ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, r.ctrl.syncView(ctx, "p1", view.ViewID))
 	return view
 }
 
 // delivered are the ids of every row that was ever delivered to a view, in the order it was.
-func (r *audienceRig) delivered(t *testing.T, view HostSourceViewOpened) []string {
+func (r *audienceRig) delivered(t *testing.T, view viewdata.Opened) []string {
 	t.Helper()
 	var ids []string
 	for _, emitted := range r.events.EventsWithKey(view.ViewID) {
@@ -173,7 +174,7 @@ func (r *audienceRig) delivered(t *testing.T, view HostSourceViewOpened) []strin
 }
 
 // hasView says that the coordinator still holds the view.
-func (r *audienceRig) hasView(view HostSourceViewOpened) bool {
+func (r *audienceRig) hasView(view viewdata.Opened) bool {
 	r.ctrl.sources.mu.Lock()
 	defer r.ctrl.sources.mu.Unlock()
 	return r.ctrl.sources.views[view.ViewID] != nil
@@ -231,12 +232,12 @@ func TestAReaderRefusedByItsOwnPrincipalIsNotGivenTheSnapshotAnotherReaderRefres
 		require.Equal(t, []string{"r1"}, rig.rows(t, viewB))
 
 		gate.refuse(b)
-		requireCode(t, "FORBIDDEN", rig.ctrl.RefreshSourceView(bctx, "p1", viewB.ViewID))
+		requireCode(t, "FORBIDDEN", rig.ctrl.refreshView(bctx, "p1", viewB.ViewID))
 		synctest.Wait()
 		opens, _ = rig.provider.drain()
 		require.Empty(t, opens, "a reader that is refused does not refresh the session")
 
-		require.NoError(t, rig.ctrl.RefreshSourceView(actx, "p1", viewA.ViewID))
+		require.NoError(t, rig.ctrl.refreshView(actx, "p1", viewA.ViewID))
 		synctest.Wait()
 		opens, _ = rig.provider.drain()
 		require.Len(t, opens, 1)
@@ -271,7 +272,7 @@ func TestAReaderRetiredBeforeItPublishesItsViewCannotPublishItWhileTheRetirement
 	park := gate.parkAt(b, observedWatchOperation, 2, nil)
 	opened := make(chan error, 1)
 	go func() {
-		_, err := rig.ctrl.OpenSourceView(bctx, "p1", rig.request)
+		_, err := rig.ctrl.openView(bctx, "p1", rig.request)
 		opened <- err
 	}()
 	<-park.reached
@@ -294,7 +295,7 @@ func TestAReaderRetiredBeforeItPublishesItsViewCannotPublishItWhileTheRetirement
 }
 
 // awaitRows waits until the view holds exactly the rows: the events it emits are what the wait is for.
-func (r *audienceRig) awaitRows(t *testing.T, view HostSourceViewOpened, ids ...string) {
+func (r *audienceRig) awaitRows(t *testing.T, view viewdata.Opened, ids ...string) {
 	t.Helper()
 	for {
 		emitted := r.events.CountEvents(view.ViewID)
@@ -335,9 +336,9 @@ func TestAReaderDeniedALinkedTypeIsNotServedItBecauseAnotherReaderOfTheSessionMa
 		gate.refuseType(b, visualOwnerType)
 		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
 		for _, scope := range []*invocation.Scope{a, b} {
-			view, err := ctrl.OpenSourceView(scope.Context(t.Context()), "p1", request)
+			view, err := ctrl.openView(scope.Context(t.Context()), "p1", request)
 			require.NoError(t, err)
-			require.NoError(t, ctrl.SyncSourceView(scope.Context(t.Context()), "p1", view.ViewID))
+			require.NoError(t, ctrl.syncView(scope.Context(t.Context()), "p1", view.ViewID))
 		}
 		pods := nextOpenOf(t, provider, visualPodType)
 		pod := tiered(target.Target, "web-1", "gold", nil, controllerLink(target.Target, "web", "d1"))
@@ -377,9 +378,9 @@ func TestEachOwnerOfASessionIsHeldItsLinkedSourcesOpenAndReleasesThemWhenItLeave
 		})
 		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
 		open := func(scope *invocation.Scope) {
-			view, err := ctrl.OpenSourceView(scope.Context(t.Context()), "p1", request)
+			view, err := ctrl.openView(scope.Context(t.Context()), "p1", request)
 			require.NoError(t, err)
-			require.NoError(t, ctrl.SyncSourceView(scope.Context(t.Context()), "p1", view.ViewID))
+			require.NoError(t, ctrl.syncView(scope.Context(t.Context()), "p1", view.ViewID))
 		}
 		heldBy := func(scope *invocation.Scope) int {
 			ctrl.sources.mu.Lock()
@@ -435,9 +436,9 @@ func TestNoInterestIsHeldByThePrincipalOfASession(t *testing.T) {
 		ctrl, _, provider, target, _, _ := visualFixture(t)
 		a := invocation.NewScope(invocation.KindWindow)
 		t.Cleanup(func() { ctrl.RetireSourceOwner(a.Principal().Owner()) })
-		view, err := ctrl.OpenSourceView(a.Context(t.Context()), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		view, err := ctrl.openView(a.Context(t.Context()), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 		require.NoError(t, err)
-		require.NoError(t, ctrl.SyncSourceView(a.Context(t.Context()), "p1", view.ViewID))
+		require.NoError(t, ctrl.syncView(a.Context(t.Context()), "p1", view.ViewID))
 		pods := nextOpenOf(t, provider, visualPodType)
 		sourceSend(pods.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
 			tiered(target.Target, "web-1", "gold", nil, controllerLink(target.Target, "web", "d1")),
@@ -478,9 +479,9 @@ func TestARefreshOfAReaderThatLeftWhileTheHostAnsweredReadsNothingOfWhatTheSessi
 		snapshot(opens[0], "r1")
 		synctest.Wait()
 
-		park := gate.parkNext(a, "resource.RefreshSourceView", nil)
+		park := gate.parkNext(a, "viewdata.Refresh", nil)
 		refreshed := make(chan error, 1)
-		go func() { refreshed <- rig.ctrl.RefreshSourceView(actx, "p1", viewA.ViewID) }()
+		go func() { refreshed <- rig.ctrl.refreshView(actx, "p1", viewA.ViewID) }()
 		synctest.Wait()
 		<-park.reached
 		rig.ctrl.RetireSourceOwner(a.Principal().Owner())
@@ -514,9 +515,9 @@ func TestARefreshIsAdmittedAgainForTheTargetASessionWasBoundToWhileTheHostAnswer
 		snapshot(opens[0], "r1")
 		synctest.Wait()
 
-		park := gate.parkNext(a, "resource.RefreshSourceView", nil)
+		park := gate.parkNext(a, "viewdata.Refresh", nil)
 		refreshed := make(chan error, 1)
-		go func() { refreshed <- rig.ctrl.RefreshSourceView(actx, "p1", viewA.ViewID) }()
+		go func() { refreshed <- rig.ctrl.refreshView(actx, "p1", viewA.ViewID) }()
 		synctest.Wait()
 		<-park.reached
 		catalog.rebind(t, rig)
@@ -529,7 +530,7 @@ func TestARefreshIsAdmittedAgainForTheTargetASessionWasBoundToWhileTheHostAnswer
 		close(park.release)
 		require.NoError(t, <-refreshed)
 		synctest.Wait()
-		asked := gate.authoritiesAsked(a, "resource.RefreshSourceView")
+		asked := gate.authoritiesAsked(a, "viewdata.Refresh")
 		require.Len(t, asked, 2, "the host is asked again, for what the session reads now")
 		require.NotEqual(t, asked[0], asked[1])
 		opens, _ = rig.provider.drain()

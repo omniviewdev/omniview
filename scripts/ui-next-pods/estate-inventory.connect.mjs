@@ -28,10 +28,15 @@ export function connectionStart(sent) {
 function podCollectionCall(sent) {
   if (sent.method() !== 'POST' || new URL(sent.url()).pathname !== '/wails/runtime') return null;
   const call = sent.postDataJSON()?.args;
+  if (call?.methodName?.endsWith('.ViewDataService.Open')) {
+    // The one service that opens data takes a binding as text, and names the plugin in it.
+    let bound;
+    try { bound = JSON.parse(call.args?.[0]?.binding); } catch { return null; }
+    return bound?.plugin === 'kubernetes' && bound.type === FOREGROUND_POD.type ? 'open collection' : null;
+  }
   if (call?.args?.[0] !== 'kubernetes') return null;
   const request = call.args[1];
   if ((call.methodID === 2601101110 || call.methodName?.endsWith('.ResolveTarget')) && request?.type === FOREGROUND_POD.type) return 'resolve target';
-  if ((call.methodID === 1143238621 || call.methodName?.endsWith('.OpenSourceView')) && request?.target?.type === FOREGROUND_POD.type) return 'open collection';
   if ((call.methodID === 2187097109 || call.methodName?.endsWith('.Enumerate')) && request?.request?.target?.type === FOREGROUND_POD.type) return 'enumerate';
   return null;
 }

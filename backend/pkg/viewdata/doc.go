@@ -79,6 +79,16 @@
 // they are told at once, in order with what waits ahead of them and within the window's budget. The type [Delivery] states the order, the budget, the hand-off and the lock
 // order.
 //
+// # The service
+//
+// [ViewDataService] is the one Wails service through which a window opens data: Open, Sync, Refresh, Close, Visible and Pull. It decodes the binding and the projection strictly
+// and hands them, under the principal that the window's realm issues, to the [Arm] that serves the binding's source. An arm is an owner of data (the source sessions, the graph hub,
+// the action hub, the catalog): it admits every call itself, keeps the views of its readers, and answers a view that is not its own as not found, so that the service asks the next
+// arm. A source that no arm serves is refused as unsupported. A page of a browser pulls its events through [ViewDataService.Pull], which is answered for an authenticated window only.
+//
+// A view belongs to the window that opened it. Two views share an upstream only when their keys are equal ([KeyOf]: the audience and the digest of the binding), and a view joins an
+// upstream only if the host admits its own reader for it: sharing never lets one window read through another's admission.
+//
 // # The surface host/view-binding@1
 //
 // The surface that this package owns is host/view-binding@1. Its items are the binding value, with its binding and source members; each member of each source above;

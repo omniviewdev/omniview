@@ -164,13 +164,13 @@ func runC02SourceViewLifecycle(t *testing.T, syncAfterSnapshot bool) {
 	_, err = ctrl.StartConnection(ctx, "proof", "local")
 	require.NoError(t, err)
 	resolved := admittedReadTarget(t, ctrl, "proof", "local", sourceFileType)
-	opened, err := ctrl.OpenSourceView(ctx, "proof", HostSourceViewRequest{TargetID: resolved.TargetID, Target: resolved.Target, Updates: "ifSupported"})
+	opened, err := ctrl.openView(ctx, "proof", HostSourceViewRequest{TargetID: resolved.TargetID, Target: resolved.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
 	require.Equal(t, resourcev2.SourceModeSnapshotAndUpdates, opened.Mode)
 	if !syncAfterSnapshot {
 		// The source has not published, so the session holds no snapshot: this sync sends nothing, and the snapshot
 		// that follows starts the view's one generation.
-		require.NoError(t, ctrl.SyncSourceView(ctx, "proof", opened.ViewID))
+		require.NoError(t, ctrl.syncView(ctx, "proof", opened.ViewID))
 	}
 	close(publish)
 	initial := waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool { return event.Kind == "snapshot" && len(event.Records) != 0 })
@@ -190,8 +190,8 @@ func runC02SourceViewLifecycle(t *testing.T, syncAfterSnapshot bool) {
 	if !syncAfterSnapshot {
 		require.Zero(t, sourceViewEventCount(emitter, opened.ViewID, "reset"), "the one generation was never reset")
 	}
-	require.NoError(t, ctrl.CloseSourceView(ctx, "proof", opened.ViewID))
-	require.NoError(t, ctrl.CloseSourceView(ctx, "proof", opened.ViewID))
+	require.NoError(t, ctrl.closeView(ctx, "proof", opened.ViewID))
+	require.NoError(t, ctrl.closeView(ctx, "proof", opened.ViewID))
 	endLingers(ctrl)
 	select {
 	case <-stopped:
@@ -220,10 +220,10 @@ func sourceViewEventCount(emitter *recordingEmitter, topic, kind string) int {
 // snapshot that follows the reset: the live generation, the one a change belongs to. The host resets the view, naming
 // the generation that ends, and sends the snapshot again under a new one.
 func resyncSourceView(
-	t *testing.T, ctrl *controller, emitter *recordingEmitter, opened HostSourceViewOpened, first viewdata.Event,
+	t *testing.T, ctrl *controller, emitter *recordingEmitter, opened viewdata.Opened, first viewdata.Event,
 ) viewdata.Event {
 	t.Helper()
-	require.NoError(t, ctrl.SyncSourceView(testInvocationContext(), "proof", opened.ViewID))
+	require.NoError(t, ctrl.syncView(testInvocationContext(), "proof", opened.ViewID))
 	reset := waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "reset" && event.Reset != nil && event.Reset.Reason == "resync"
 	})

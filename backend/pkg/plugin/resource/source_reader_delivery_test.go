@@ -57,12 +57,12 @@ func TestAReaderRefusedByItsOwnPrincipalIsNotGivenTheSnapshotAnotherReaderRefres
 		require.Len(t, opens, 1)
 		snapshot(opens[0], "r1")
 		synctest.Wait()
-		viewB, err := rig.ctrl.OpenSourceView(bctx, "p1", rig.request)
+		viewB, err := rig.ctrl.openView(bctx, "p1", rig.request)
 		require.NoError(t, err)
 		synctest.Wait()
 
 		gate.refuse(b)
-		require.NoError(t, rig.ctrl.RefreshSourceView(actx, "p1", viewA.ViewID))
+		require.NoError(t, rig.ctrl.refreshView(actx, "p1", viewA.ViewID))
 		synctest.Wait()
 		require.Empty(t, rig.delivered(t, viewB), "the reader that the host refuses is not given the snapshot that the session holds")
 		require.False(t, rig.hasView(viewB))
@@ -141,9 +141,9 @@ func openLinkedSources(t *testing.T, ctrl *controller, provider *scriptedSourceP
 	t.Helper()
 	var release, owners scriptedSourceOpen
 	ctx := scope.Context(t.Context())
-	view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	view, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
-	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.syncView(ctx, "p1", view.ViewID))
 	pods := nextOpenOf(t, provider, visualPodType)
 	sourceSend(pods.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
 		tiered(target.Target, "web-1", "gold", nil, controllerLink(target.Target, "web", "d1")),
@@ -221,9 +221,9 @@ func TestOneRefreshTimerServesEveryOwnerOfASnapshotLinkedSource(t *testing.T) {
 		})
 		openLinkedSources(t, ctrl, provider, target, a)
 		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
-		viewB, err := ctrl.OpenSourceView(b.Context(t.Context()), "p1", request)
+		viewB, err := ctrl.openView(b.Context(t.Context()), "p1", request)
 		require.NoError(t, err)
-		require.NoError(t, ctrl.SyncSourceView(b.Context(t.Context()), "p1", viewB.ViewID))
+		require.NoError(t, ctrl.syncView(b.Context(t.Context()), "p1", viewB.ViewID))
 		synctest.Wait()
 		require.Equal(t, 1, keptOpenFor(ctrl, a, visualReleaseType))
 		require.Equal(t, 1, keptOpenFor(ctrl, b, visualReleaseType))
@@ -325,7 +325,7 @@ func TestAFailureOfTheSessionSendsNoRowsToAReaderThatTheHostRefuses(t *testing.T
 		require.Len(t, opens, 1)
 		snapshot(opens[0], "r1")
 		synctest.Wait()
-		viewB, err := rig.ctrl.OpenSourceView(bctx, "p1", rig.request)
+		viewB, err := rig.ctrl.openView(bctx, "p1", rig.request)
 		require.NoError(t, err)
 		synctest.Wait()
 
@@ -349,11 +349,11 @@ func TestASyncOfAReaderThatMayNotOpenTheSourceIsSentNoRows(t *testing.T) {
 		require.Len(t, opens, 1)
 		snapshot(opens[0], "r1")
 		synctest.Wait()
-		viewB, err := rig.ctrl.OpenSourceView(bctx, "p1", rig.request)
+		viewB, err := rig.ctrl.openView(bctx, "p1", rig.request)
 		require.NoError(t, err)
 
 		gate.refuseOperation(b, observedWatchOperation)
-		requireCode(t, "NOT_FOUND", rig.ctrl.SyncSourceView(bctx, "p1", viewB.ViewID))
+		requireCode(t, "NOT_FOUND", rig.ctrl.syncView(bctx, "p1", viewB.ViewID))
 		synctest.Wait()
 		require.Empty(t, rig.delivered(t, viewB))
 		require.False(t, rig.hasView(viewB))
@@ -380,12 +380,12 @@ func TestAWarmWindowThatWasRefusedWhileItsOpenWaitedIsNotGivenTheRowsTheSessionH
 		park := gate.parkAt(b, observedWatchOperation, 2, nil)
 		opened := make(chan error, 1)
 		go func() {
-			_, err := rig.ctrl.OpenSourceView(bctx, "p1", rig.request)
+			_, err := rig.ctrl.openView(bctx, "p1", rig.request)
 			opened <- err
 		}()
 		<-park.reached
 		gate.refuseOperation(b, observedWatchOperation)
-		require.NoError(t, rig.ctrl.RefreshSourceView(actx, "p1", viewA.ViewID))
+		require.NoError(t, rig.ctrl.refreshView(actx, "p1", viewA.ViewID))
 		synctest.Wait()
 		opens, _ = rig.provider.drain()
 		require.Len(t, opens, 1)

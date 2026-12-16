@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -36,7 +37,7 @@ const visualDemandRefresh = time.Minute
 // reconciled again; its held demands stay meanwhile.
 const visualDemandRetry = 5 * time.Second
 
-const demandOperation = "resource.OpenSourceView"
+const demandOperation = viewdata.OperationOpen
 
 // demandKey names one demanded source: a type read for one owner on one
 // route, in one scope (the canonical JSON of the scope).

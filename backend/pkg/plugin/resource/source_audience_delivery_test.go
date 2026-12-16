@@ -115,7 +115,7 @@ func relayShape(hidden map[string]string, callers ...deliveryCaller) invocation.
 	relay := newBoundCalls()
 	for _, caller := range callers {
 		if hidden[caller.scope.Principal().Owner()] == "" {
-			relay.bind(caller.scope, "resource.OpenSourceView", "resource.SyncSourceView", "resource.CloseSourceView")
+			relay.bind(caller.scope, "viewdata.Open", "viewdata.Sync", "viewdata.Close")
 		}
 	}
 	return invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
@@ -314,7 +314,7 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 				sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 				sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 			}
-			holderView, holderErr := ctrl.OpenSourceView(holderCtx, scenario.plugin, request)
+			holderView, holderErr := ctrl.openView(holderCtx, scenario.plugin, request)
 			synctest.Wait()
 			if holderErr != nil {
 				outcome.result = "refused"
@@ -324,9 +324,9 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 			require.Len(t, held, 1)
 			feed(held[0], "row-0")
 			synctest.Wait()
-			require.NoError(t, ctrl.CloseSourceView(holderCtx, scenario.plugin, holderView.ViewID))
+			require.NoError(t, ctrl.closeView(holderCtx, scenario.plugin, holderView.ViewID))
 			synctest.Wait()
-			callerView, callerErr := ctrl.OpenSourceView(callerCtx, scenario.plugin, request)
+			callerView, callerErr := ctrl.openView(callerCtx, scenario.plugin, request)
 			synctest.Wait()
 			if callerErr != nil {
 				outcome.result = "refused"
@@ -339,22 +339,22 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 				feed(fresh[0], "row-1")
 			}
 			synctest.Wait()
-			require.NoError(t, ctrl.SyncSourceView(callerCtx, scenario.plugin, callerView.ViewID))
+			require.NoError(t, ctrl.syncView(callerCtx, scenario.plugin, callerView.ViewID))
 			synctest.Wait()
 			outcome.rows = strings.Join(rowIDs(t, events, callerView.ViewID), ",")
 			require.Equal(t, fmt.Sprintf("row-%d", serving), outcome.rows, "the caller reads the rows of the session that serves it, and of none other")
-			require.NoError(t, ctrl.CloseSourceView(callerCtx, scenario.plugin, callerView.ViewID))
+			require.NoError(t, ctrl.closeView(callerCtx, scenario.plugin, callerView.ViewID))
 			return
 		}
 
-		holderView, holderErr := ctrl.OpenSourceView(holderCtx, scenario.plugin, request)
+		holderView, holderErr := ctrl.openView(holderCtx, scenario.plugin, request)
 		synctest.Wait()
-		callerView, callerErr := ctrl.OpenSourceView(callerCtx, scenario.plugin, request)
+		callerView, callerErr := ctrl.openView(callerCtx, scenario.plugin, request)
 		synctest.Wait()
 		if callerErr != nil {
 			outcome.result = "refused"
 			if holderErr == nil {
-				require.NoError(t, ctrl.CloseSourceView(holderCtx, scenario.plugin, holderView.ViewID))
+				require.NoError(t, ctrl.closeView(holderCtx, scenario.plugin, holderView.ViewID))
 			}
 			return
 		}
@@ -373,7 +373,7 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 			sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		}
 		synctest.Wait()
-		require.NoError(t, ctrl.SyncSourceView(callerCtx, scenario.plugin, callerView.ViewID))
+		require.NoError(t, ctrl.syncView(callerCtx, scenario.plugin, callerView.ViewID))
 		synctest.Wait()
 		if scenario.targeted {
 			time.Sleep(viewdata.BatchInterval)
@@ -389,10 +389,10 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 			}
 		}
 		if holderErr == nil {
-			outcome.touchesHolder = ctrl.SyncSourceView(callerCtx, scenario.plugin, holderView.ViewID) == nil
-			require.NoError(t, ctrl.CloseSourceView(holderCtx, scenario.plugin, holderView.ViewID))
+			outcome.touchesHolder = ctrl.syncView(callerCtx, scenario.plugin, holderView.ViewID) == nil
+			require.NoError(t, ctrl.closeView(holderCtx, scenario.plugin, holderView.ViewID))
 		}
-		require.NoError(t, ctrl.CloseSourceView(callerCtx, scenario.plugin, callerView.ViewID))
+		require.NoError(t, ctrl.closeView(callerCtx, scenario.plugin, callerView.ViewID))
 	})
 	return outcome
 }
@@ -546,10 +546,10 @@ func TestDeliveryTablePageCell(t *testing.T) {
 		require.Equal(t, []string{viewdata.EventViewData, viewdata.EventViewData}, page.named)
 		require.Equal(t, [][]any{{viewdata.Batch{}}, {viewdata.Batch{}}}, page.global)
 		ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
-		foreign, err := rig.ctrl.PullSourceViewEvents(other, ids, since)
+		foreign, err := rig.ctrl.pullViewEvents(other, ids, since)
 		require.NoError(t, err)
 		require.Empty(t, foreign)
-		own, err := rig.ctrl.PullSourceViewEvents(ctx, ids, since)
+		own, err := rig.ctrl.pullViewEvents(ctx, ids, since)
 		require.NoError(t, err)
 		require.Equal(t, []string{view.ViewID + "/snapshot/1", view.ViewID + "/snapshotEnd/2"}, eventsOf(own.Events))
 		require.Equal(t, "private", own.Events[0].Records[0].Record.Reference.Address.ID)

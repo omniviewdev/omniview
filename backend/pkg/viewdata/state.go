@@ -70,6 +70,9 @@ const (
 	TruncationTime Truncation = "time"
 )
 
+// StateBytes is what the DataState of an event is taken to weigh on the wire: the delivery's budget charges it with the event, whatever the text of its key and error.
+const StateBytes = 512
+
 // DataOwner says which owner of the data answers a binding: the source sessions, the graph hub, the action hub or the catalog. It is not the owner of a window's
 // views. Each arm names the owner that it routes to, and adds its own word here with its mapping table.
 type DataOwner string

@@ -678,8 +678,8 @@ sampler directory. It never terminates another owner's workspace/process.
 - Source streams, source rows copied, frontend views and connection-owned
   inventory are different quantities. Only available counters and observations
   are reported; unavailable query semantics and counts are not measured as zero.
-  Cleanup closes the diagnostic's `OpenSourceView` handle using
-  `CloseSourceView`, then reads the provider's actual source-watch gauge through
+  Cleanup closes the diagnostic's own source view (the runtime's
+  `openSourceView`), then reads the provider's actual source-watch gauge through
   the real List path before stopping the connection. Connection-owned inventory
   or another view can still hold the stream at that point, so this gauge is not
   proof of cancellation. Table-only `window.__p02.unmount()` intentionally retains

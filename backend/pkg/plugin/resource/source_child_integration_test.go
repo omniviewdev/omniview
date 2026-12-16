@@ -115,10 +115,10 @@ func TestSourceChildRealSDKView(t *testing.T) {
 			}
 			resolved, err := ctrl.ResolveTarget(ctx, nativeChildPluginID, ResolveTargetRequest{Route: route, Type: desc.Type, Representation: "native", Scope: scope})
 			require.NoError(t, err)
-			opened, err := ctrl.OpenSourceView(ctx, nativeChildPluginID, HostSourceViewRequest{TargetID: resolved.TargetID, Target: resolved.Target, Updates: "ifSupported"})
+			opened, err := ctrl.openView(ctx, nativeChildPluginID, HostSourceViewRequest{TargetID: resolved.TargetID, Target: resolved.Target, Updates: "ifSupported"})
 			require.NoError(t, err)
 			require.Equal(t, tc.mode, opened.Mode)
-			require.NoError(t, ctrl.SyncSourceView(ctx, nativeChildPluginID, opened.ViewID))
+			require.NoError(t, ctrl.syncView(ctx, nativeChildPluginID, opened.ViewID))
 			end := waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool {
 				return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == tc.state
 			})
@@ -135,7 +135,7 @@ func TestSourceChildRealSDKView(t *testing.T) {
 					return false
 				})
 			}
-			require.NoError(t, ctrl.CloseSourceView(ctx, nativeChildPluginID, opened.ViewID))
+			require.NoError(t, ctrl.closeView(ctx, nativeChildPluginID, opened.ViewID))
 			endLingers(ctrl)
 			if tc.name == "container" {
 				require.Eventually(t, func() bool {

@@ -6,16 +6,19 @@ const mocks = vi.hoisted(() => ({
   onReconnect: vi.fn(), offReconnect: vi.fn(),
 }));
 vi.mock('@wailsio/runtime', async importOriginal => ({ ...(await importOriginal<object>()), Events: { On: mocks.on }, Call: { ByName: mocks.call } }));
-// The pull is not in the client: `ResourceClient` shares that module with the plugins' UI.
-vi.mock('./client', () => ({
-  OpenSourceView: mocks.open, SyncSourceView: mocks.sync, RefreshSourceView: mocks.refresh, CloseSourceView: mocks.close,
+// The pull is the real call, through the mocked `Call.ByName`: only the calls that the host answers are substituted.
+vi.mock('../../viewdata/client', async importOriginal => ({ ...(await importOriginal<object>()),
+  Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Close: mocks.close,
 }));
 vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
 import { openSourceView, type SourceViewClient } from './sourceView';
+import { resourcesBindingText } from '../../viewdata/binding';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
 
 const request = { targetId: 'target', target: {}, updates: 'ifSupported' } as HostSourceViewRequest;
+/** What the view asks the host to open, for a plugin and a request: the binding that the request says, and the label of its records. */
+const opens = (plugin = 'plugin', asked: HostSourceViewRequest = request) => [{ binding: resourcesBindingText(plugin, asked), targetId: asked.targetId }];
 const status = { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } } as const;
 const record = (key: string) => ({ key }) as HostRecord;
 let emit: (event: { data: ViewDataBatch }) => void;
@@ -34,7 +37,7 @@ beforeEach(() => {
   mocks.sync.mockResolvedValue(undefined);
   // What the host answers a pull is `mocks.pull`, which takes the call's arguments: the views asked for and the cursors presented.
   mocks.call.mockImplementation((method: string, ...args: unknown[]) => {
-    if (!method.endsWith('.PullSourceViewEvents')) throw new Error(`The view made a call it does not make: ${method}`);
+    if (!method.endsWith('.ViewDataService.Pull')) throw new Error(`The view made a call it does not make: ${method}`);
     return mocks.pull(...args);
   });
   mocks.pull.mockReset();
@@ -479,7 +482,7 @@ describe('source views', () => {
     const unsubscribe = view.subscribe(listener);
     unsubscribe();
     await view.refresh();
-    expect(mocks.refresh).toHaveBeenCalledWith('plugin', 'view');
+    expect(mocks.refresh).toHaveBeenCalledWith('view');
     event('one', '1', 'snapshotEnd', { status });
     view.close();
     view.close();
@@ -487,14 +490,14 @@ describe('source views', () => {
     expect(listener).not.toHaveBeenCalled();
     expect(mocks.off).toHaveBeenCalledTimes(1);
     expect(mocks.close).toHaveBeenCalledTimes(1);
-    expect(mocks.close).toHaveBeenCalledWith('plugin', 'view');
+    expect(mocks.close).toHaveBeenCalledWith('view');
   });
 
   it('closes an opened view if initial sync fails', async () => {
     mocks.sync.mockRejectedValueOnce(new Error('sync failed'));
     await expect(openSourceView('plugin', request)).rejects.toThrow('sync failed');
     expect(mocks.off).toHaveBeenCalledTimes(1);
-    expect(mocks.close).toHaveBeenCalledWith('plugin', 'view');
+    expect(mocks.close).toHaveBeenCalledWith('view');
   });
 
   it('reopens a mounted view after reconnect and waits out a full realm', async () => {
@@ -512,17 +515,17 @@ describe('source views', () => {
     oldEvent({ data: { events: [{ viewId: 'view', viewGeneration: 'old', sequence: '3', kind: 'changes', upserts: [record('late')] }] } });
     expect([...view.getSnapshot().records.keys()]).toEqual(['old']);
     await vi.advanceTimersByTimeAsync(100);
-    expect(mocks.open.mock.calls).toEqual([['plugin', request], ['plugin', request], ['plugin', request]]);
-    expect(mocks.sync.mock.calls).toEqual([['plugin', 'view'], ['plugin', 'new-view']]);
+    expect(mocks.open.mock.calls).toEqual([opens(), opens(), opens()]);
+    expect(mocks.sync.mock.calls).toEqual([['view'], ['new-view']]);
     event('reopened', '1', 'snapshot', { viewId: 'new-view', records: [record('fresh')] });
     event('reopened', '2', 'snapshotEnd', { viewId: 'new-view', status });
     expect([...view.getSnapshot().records.keys()]).toEqual(['fresh']);
     expect(view.getSnapshot().readableGeneration).toBe('reopened');
 
     await view.refresh();
-    expect(mocks.refresh.mock.calls).toEqual([['plugin', 'new-view']]);
+    expect(mocks.refresh.mock.calls).toEqual([['new-view']]);
     view.close();
-    expect(mocks.close.mock.calls).toEqual([['plugin', 'view'], ['plugin', 'new-view']]);
+    expect(mocks.close.mock.calls).toEqual([['view'], ['new-view']]);
     expect(mocks.offReconnect).toHaveBeenCalledOnce();
   });
 
@@ -570,8 +573,8 @@ describe('source views', () => {
     latest.resolve({ viewId: 'disposed', mode: 'snapshotAndUpdates', pullCursor: 'disposed-cursor' });
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(mocks.sync.mock.calls).toEqual([['plugin', 'view']]);
-    expect(mocks.close.mock.calls).toEqual([['plugin', 'view'], ['plugin', 'superseded'], ['plugin', 'disposed']]);
+    expect(mocks.sync.mock.calls).toEqual([['view']]);
+    expect(mocks.close.mock.calls).toEqual([['view'], ['superseded'], ['disposed']]);
   });
 
   describe('delivery coalescing', () => {
@@ -777,7 +780,7 @@ describe('source views', () => {
 });
 
 describe('a page of a browser, which pulls the events of its own views', () => {
-  const pulled = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.PullSourceViewEvents';
+  const pulled = 'github.com/omniviewdev/omniview/backend/pkg/viewdata.ViewDataService.Pull';
   const views: SourceViewClient[] = [];
 
   /** The host's side of the pull for one page, as `backend/pkg/viewdata/delivery.go` keeps it: what a view makes is held until a pull presents the cursor that came with it, and a pull that presents the earlier cursor again is answered with the same events. */
@@ -939,7 +942,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
     expect(keysOf(first)).toEqual(['f2']);
     expect(keysOf(second)).toEqual(['s2', 's3']);
     // An event told out of its order is a gap, which a view answers with a synchronization: each asked once, when it opened.
-    expect(mocks.sync.mock.calls).toEqual([['plugin', 'first'], ['plugin', 'second']]);
+    expect(mocks.sync.mock.calls).toEqual([['first'], ['second']]);
     expect(mocks.pull.mock.calls[2]).toEqual([['first', 'second'], { first: 'first-2', second: 'second-2' }]);
   });
 

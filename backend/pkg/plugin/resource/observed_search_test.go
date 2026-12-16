@@ -261,9 +261,9 @@ func TestObservedSearchWatchPublishesOnlyCommittedRowsAndRetiresHandles(t *testi
 		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
-		view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		view, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 		require.NoError(t, err)
-		defer ctrl.CloseSourceView(ctx, "p1", view.ViewID) //nolint:errcheck // Test cleanup after reset.
+		defer ctrl.closeView(ctx, "p1", view.ViewID) //nolint:errcheck // Test cleanup after reset.
 		stream := sourceNextOpen(t, provider).stream
 		record := sourceTestRecord(target.Target, "opaque-123", "uid-1")
 		observation := resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record), DisplayName: new("Cart-front")}
@@ -495,9 +495,9 @@ func TestObservedSearchPageCannotCrossCatalogRevisionRoundTrip(t *testing.T) {
 		<-entered
 		go read(denied)
 		<-entered
-		view, openErr := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		view, openErr := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 		require.NoError(t, openErr)
-		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", view.ViewID) }()
+		defer func() { _ = ctrl.closeView(ctx, "p1", view.ViewID) }()
 		stream := sourceNextOpen(t, provider).stream
 		alternate.Store(true)
 		changed := admittedReadTarget(t, ctrl, "p1", target.Target.Route.Connection, target.Target.Type)

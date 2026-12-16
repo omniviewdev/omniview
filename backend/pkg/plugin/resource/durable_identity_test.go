@@ -196,6 +196,6 @@ func TestSourceSessionCarriesDurableIdentityToCommittedMembers(t *testing.T) {
 			}
 		}
 		session.mu.Unlock()
-		require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 	}
 }

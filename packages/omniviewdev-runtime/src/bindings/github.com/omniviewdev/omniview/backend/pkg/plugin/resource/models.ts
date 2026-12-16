@@ -2006,72 +2006,6 @@ export class HostSourceStates {
     }
 }
 
-export class HostSourceViewOpened {
-    "viewId": string;
-    "mode": string;
-
-    /**
-     * PullCursor is private to the opener. It is never part of an event.
-     */
-    "pullCursor": string;
-
-    /** Creates a new HostSourceViewOpened instance. */
-    constructor($$source: Partial<HostSourceViewOpened> = {}) {
-        if (!("viewId" in $$source)) {
-            this["viewId"] = "";
-        }
-        if (!("mode" in $$source)) {
-            this["mode"] = "";
-        }
-        if (!("pullCursor" in $$source)) {
-            this["pullCursor"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostSourceViewOpened instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostSourceViewOpened {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new HostSourceViewOpened($$parsedSource as Partial<HostSourceViewOpened>);
-    }
-}
-
-export class HostSourceViewRequest {
-    "targetId": string;
-    "target": resourcev2$0.ReadTarget;
-    "updates": string;
-
-    /** Creates a new HostSourceViewRequest instance. */
-    constructor($$source: Partial<HostSourceViewRequest> = {}) {
-        if (!("targetId" in $$source)) {
-            this["targetId"] = "";
-        }
-        if (!("target" in $$source)) {
-            this["target"] = (new resourcev2$0.ReadTarget());
-        }
-        if (!("updates" in $$source)) {
-            this["updates"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostSourceViewRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostSourceViewRequest {
-        const $$createField1_0 = $$createType54;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
-        }
-        return new HostSourceViewRequest($$parsedSource as Partial<HostSourceViewRequest>);
-    }
-}
-
 /**
  * ObservedResourceHit contains presentation and identity, not a resource body.
  * A handle is an opaque selection receipt, never a resource grant.
@@ -2280,8 +2214,8 @@ export class ObservedResourceScope {
      * Creates a new ObservedResourceScope instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceScope {
-        const $$createField4_0 = $$createType56;
-        const $$createField5_0 = $$createType58;
+        const $$createField4_0 = $$createType55;
+        const $$createField5_0 = $$createType57;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rankingContext" in $$parsedSource) {
             $$parsedSource["rankingContext"] = $$createField4_0($$parsedSource["rankingContext"]);
@@ -2334,7 +2268,7 @@ export class ObservedResourceSearchResult {
      * Creates a new ObservedResourceSearchResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceSearchResult {
-        const $$createField0_0 = $$createType60;
+        const $$createField0_0 = $$createType59;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("hits" in $$parsedSource) {
             $$parsedSource["hits"] = $$createField0_0($$parsedSource["hits"]);
@@ -2374,7 +2308,7 @@ export class ResolveReferenceRequest {
      */
     static createFrom($$source: any = {}): ResolveReferenceRequest {
         const $$createField0_0 = $$createType40;
-        const $$createField2_0 = $$createType62;
+        const $$createField2_0 = $$createType61;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2462,7 +2396,7 @@ export class ResolvedReference {
     static createFrom($$source: any = {}): ResolvedReference {
         const $$createField0_0 = $$createType18;
         const $$createField1_0 = $$createType40;
-        const $$createField6_0 = $$createType63;
+        const $$createField6_0 = $$createType62;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -2505,8 +2439,8 @@ export class ResolvedTarget {
      * Creates a new ResolvedTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedTarget {
-        const $$createField1_0 = $$createType54;
-        const $$createField2_0 = $$createType63;
+        const $$createField1_0 = $$createType63;
+        const $$createField2_0 = $$createType62;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -2810,16 +2744,16 @@ const $$createType50 = $Create.Array($$createType49);
 const $$createType51 = SourcePageMetadata.createFrom;
 const $$createType52 = viewdata$0.HostSourceStatus.createFrom;
 const $$createType53 = $Create.Map($Create.Any, $$createType52);
-const $$createType54 = resourcev2$0.ReadTarget.createFrom;
-const $$createType55 = ObservedResourceRankingContext.createFrom;
-const $$createType56 = $Create.Nullable($$createType55);
-const $$createType57 = ObservedResourceKindHints.createFrom;
-const $$createType58 = $Create.Map($Create.Any, $$createType57);
-const $$createType59 = ObservedResourceHit.createFrom;
-const $$createType60 = $Create.Array($$createType59);
-const $$createType61 = resourcev2$0.ScopeEntry.createFrom;
-const $$createType62 = $Create.Array($$createType61);
-const $$createType63 = AuthorityEvidence.createFrom;
+const $$createType54 = ObservedResourceRankingContext.createFrom;
+const $$createType55 = $Create.Nullable($$createType54);
+const $$createType56 = ObservedResourceKindHints.createFrom;
+const $$createType57 = $Create.Map($Create.Any, $$createType56);
+const $$createType58 = ObservedResourceHit.createFrom;
+const $$createType59 = $Create.Array($$createType58);
+const $$createType60 = resourcev2$0.ScopeEntry.createFrom;
+const $$createType61 = $Create.Array($$createType60);
+const $$createType62 = AuthorityEvidence.createFrom;
+const $$createType63 = resourcev2$0.ReadTarget.createFrom;
 const $$createType64 = resourcecatalog$0.PathSegment.createFrom;
 const $$createType65 = $Create.Array($$createType64);
 const $$createType66 = resourcecatalog$0.TypeOverlay.createFrom;

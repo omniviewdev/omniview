@@ -21,7 +21,7 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 	expected := map[string][]string{
 		// A view is built from the rows the session holds. The delivery of the data plane (viewdata.Delivery) hands the events of the views to the windows.
 		"syncLocked": {
-			"(*controller).SyncSourceView",                   // lockAdmitted
+			"(*controller).syncView",                         // lockAdmitted
 			"(*sourceSession).deliverSnapshotLocked",         // the ticket of the caller's critical section
 			"(*sourceSession).publishStatusLocked",           // empty: access was lost and the members were retired first
 			"(*sourceSession).retireMismatchedBindingLocked", // empty: the members were retired first
@@ -43,14 +43,14 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		"deliverSnapshotLocked": {"(*sourceSession).commitSnapshotLocked", "(*sourceSession).refreshLocked", "(*sourceSession).resetLocked"},
 		"deliverChangesLocked":  {"(*sourceSession).applyLocked"},
 		// The search stores of the windows are fed.
-		"publishSearchSnapshotLocked": {"(*controller).OpenSourceView", "(*sourceSession).observeSearchSnapshotLocked"},
+		"publishSearchSnapshotLocked": {"(*controller).openAdmitted", "(*sourceSession).observeSearchSnapshotLocked"},
 		"observeSearchSnapshotLocked": {"(*sourceSession).commitSnapshotLocked"},
 		"observeSearchChangesLocked":  {"(*sourceSession).applyLocked"},
 		// A session reads its source again and sends the rows it holds to its readers again: a refresh. Each of its callers takes the ticket first (lockAdmitted), which the check below
 		// holds them to: a reader's retry of the sources of a connection, a window's refresh of its view, the end of an action run (source_run_refresh.go) and the host's own reading
 		// again of a linked source that no view reads.
 		"refreshBoundLocked": {
-			"(*sourceSession).refresh", "(*sourceSession).refreshView", "(*sourceSession).refreshAfterRun", "(*visualDemand).refresh",
+			"(*sourceSession).refresh", "(*sourceSession).refreshViewFor", "(*sourceSession).refreshAfterRun", "(*visualDemand).refresh",
 		},
 	}
 	found, gates, calls := callSitesOf(t, expected)

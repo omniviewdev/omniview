@@ -135,11 +135,11 @@ func (r *sourceBenchRig) window() context.Context {
 // open opens a view of the binding for the window and syncs it, as a page does.
 func (r *sourceBenchRig) open(ctx context.Context, target ResolvedTarget) {
 	r.b.Helper()
-	opened, err := r.ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	opened, err := r.ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	if err != nil {
 		r.b.Fatal(err)
 	}
-	if err = r.ctrl.SyncSourceView(ctx, "p1", opened.ViewID); err != nil {
+	if err = r.ctrl.syncView(ctx, "p1", opened.ViewID); err != nil {
 		r.b.Fatal(err)
 	}
 }

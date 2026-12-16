@@ -129,6 +129,8 @@ type Controller interface {
 	// SetViewWindows installs the windows that the controller tells its events of a window to: the events of the source views, and the estate inventory's (EventEstateInventoryChanged). Each
 	// window is told those of its own, and no other. Native composition only.
 	SetViewWindows(viewdata.Windows)
+	// ViewArm is the arm of the data plane that reads source sessions: the service through which a window opens data (viewdata.ViewDataService) is composed over it. Native composition only.
+	ViewArm() *ViewArm
 	// RefreshAfterRuns is the history of action runs that refreshes the sources that read what a run changed, when the run ends (source_run_refresh.go). It is composed with the other
 	// histories of runs by actions.JoinRunHistories. Native composition only.
 	RefreshAfterRuns() actions.RunHistory

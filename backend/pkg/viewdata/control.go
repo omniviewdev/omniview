@@ -6,6 +6,10 @@ func (item *Item) retainedControl() bool {
 	if !item.Retained && item.Event.Kind != KindReset || item.Event.HasRows() {
 		return false
 	}
+	// The state of the binding is told with the status: a control that outlives its view carries no coverage, no cut and no time in it either.
+	if state := item.Event.State; state != nil && (state.Coverage != CoverageUnknown || state.Truncated != TruncationNone || !state.AsOf.IsZero()) {
+		return false
+	}
 	status := item.Event.Status
 	if status == nil {
 		return true

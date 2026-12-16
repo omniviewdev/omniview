@@ -22,20 +22,20 @@ func TestSourceInterestSharingUsesSelectedOperationalContract(t *testing.T) {
 	registerMockPlugin(ctrl, "p1", provider)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	first := sourceTestOpen(t, ctrl, target)
-	defer ctrl.CloseSourceView(testInvocationContext(), "p1", first.ViewID)
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", first.ViewID) }()
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	catalog.Types[0].Representations = append(catalog.Types[0].Representations, resourcev2.Representation{ID: "other-format", Revision: "other-r1"})
 	catalog.Types[0].DefaultRepresentation = "other-format"
 	catalog.Revision = "presentation-only"
 	second := sourceTestOpen(t, ctrl, target)
 	require.Empty(t, provider.opens, "an unselected format/default cannot fork the selected source")
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", first.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", first.ViewID))
 	select {
 	case <-open.stream.closed:
 		t.Fatal("independent interest lost source")
 	default:
 	}
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", second.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", second.ViewID))
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):
@@ -72,7 +72,7 @@ func TestAdvertisedConnectionInterestOutlivesViewWithoutGraphBootstrap(t *testin
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	view := sourceTestOpen(t, ctrl, target)
 	require.Empty(t, provider.opens)
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 	select {
 	case <-open.stream.closed:
 		t.Fatal("view close retired independent advertised interest")
@@ -116,7 +116,7 @@ func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T)
 		}
 	}()
 	closed := make(chan error, 1)
-	go func() { closed <- ctrl.CloseSourceView(testInvocationContext(), "p1", first.ViewID) }()
+	go func() { closed <- ctrl.closeView(testInvocationContext(), "p1", first.ViewID) }()
 	require.Eventually(t, func() bool {
 		ctrl.sources.mu.Lock()
 		defer ctrl.sources.mu.Unlock()
@@ -132,15 +132,15 @@ func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T)
 		return ctrl.sources.interests[interest.id] == nil
 	}, time.Second, time.Millisecond)
 	type opened struct {
-		view HostSourceViewOpened
+		view viewdata.Opened
 		err  error
 	}
 	fresh := make(chan opened, 1)
 	go func() {
-		view, err := ctrl.OpenSourceView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		view, err := ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 		fresh <- opened{view: view, err: err}
 	}()
-	var next HostSourceViewOpened
+	var next viewdata.Opened
 	select {
 	case result := <-fresh:
 		require.NoError(t, result.err)
@@ -148,8 +148,8 @@ func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T)
 	case <-time.After(time.Second):
 		t.Fatal("explicit new acquisition waited for failed unowned session teardown")
 	}
-	defer ctrl.CloseSourceView(testInvocationContext(), "p1", next.ViewID)
-	require.NoError(t, ctrl.SyncSourceView(testInvocationContext(), "p1", next.ViewID))
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", next.ViewID) }()
+	require.NoError(t, ctrl.syncView(testInvocationContext(), "p1", next.ViewID))
 	nextOpen := sourceNextOpen(t, provider)
 	record := sourceTestRecord(target.Target, "recovered", "fresh-incarnation")
 	sourceSend(nextOpen.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
@@ -200,12 +200,12 @@ func TestAdvertisedConnectionPolicyUsesNativeOwnerAndSurvivesWindowRetirement(t 
 	nativeRequest, ok := invocation.FromContext(nativeCtx)
 	require.True(t, ok)
 	require.Equal(t, invocation.KindHost, nativeRequest.Principal().Kind())
-	require.Equal(t, "resource.OpenSourceView", nativeRequest.Operation())
+	require.Equal(t, "viewdata.Open", nativeRequest.Operation())
 	target, err := ctrl.ResolveTarget(ctx, "p1", ResolveTargetRequest{Route: native.request.Target.Route, Type: native.request.Target.Type, Representation: "native"})
 	require.NoError(t, err)
-	view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	view, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
-	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+	require.NoError(t, ctrl.syncView(ctx, "p1", view.ViewID))
 	// The host and its window are one audience: the view reads the session that connection policy opened, and no second source opens.
 	ctrl.sources.mu.Lock()
 	require.Len(t, ctrl.sources.sessions, 1)
@@ -275,7 +275,7 @@ func TestAdvertisedConnectionPolicyWithdrawalRetiresOnlyPolicyInterest(t *testin
 	catalogMu.Unlock()
 	// A current support observation withdraws policy ownership without IO.
 	// The independently owned view still needs this source.
-	ctx, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget("p1", target.Target))
+	ctx, err := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget("p1", target.Target))
 	require.NoError(t, err)
 	admission, current, err := ctrl.routeCatalog(ctx, "p1", target.Target.Route)
 	require.NoError(t, err)
@@ -289,7 +289,7 @@ func TestAdvertisedConnectionPolicyWithdrawalRetiresOnlyPolicyInterest(t *testin
 		t.Fatal("policy withdrawal stopped another interest")
 	default:
 	}
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 	select {
 	case <-native.stream.closed:
 	case <-time.After(time.Second):

@@ -5,10 +5,11 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-const observedWatchOperation = "resource.OpenSourceView"
+const observedWatchOperation = viewdata.OperationOpen
 
 type observedSearchCatalog struct {
 	revision string

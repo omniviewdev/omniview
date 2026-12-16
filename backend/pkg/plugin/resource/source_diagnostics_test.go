@@ -46,8 +46,8 @@ func TestTheCountersSampleTheUpstreamsByAudienceTheirReadersAndTheLingeringOnesA
 		require.Zero(t, state.Dropped)
 
 		// The windows leave. The person's upstream follows its source and holds its rows, so it lingers for a reader that returns; the agent's stays, for its reader.
-		require.NoError(t, rig.ctrl.CloseSourceView(actx, "p1", viewA.ViewID))
-		require.NoError(t, rig.ctrl.CloseSourceView(bctx, "p1", viewB.ViewID))
+		require.NoError(t, rig.ctrl.closeView(actx, "p1", viewA.ViewID))
+		require.NoError(t, rig.ctrl.closeView(bctx, "p1", viewB.ViewID))
 		synctest.Wait()
 		state = rig.ctrl.sources.viewState()
 		require.Equal(t, map[string]int64{"agent": 1}, state.Upstreams)
@@ -55,7 +55,7 @@ func TestTheCountersSampleTheUpstreamsByAudienceTheirReadersAndTheLingeringOnesA
 		require.EqualValues(t, 1, state.Readers)
 		require.EqualValues(t, 1, state.MostReaders)
 
-		require.NoError(t, rig.ctrl.CloseSourceView(agentCtx, "p1", viewAgent.ViewID))
+		require.NoError(t, rig.ctrl.closeView(agentCtx, "p1", viewAgent.ViewID))
 		time.Sleep(sourceSessionLinger)
 		synctest.Wait()
 		state = rig.ctrl.sources.viewState()

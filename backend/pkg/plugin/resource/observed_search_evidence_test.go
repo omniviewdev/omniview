@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -41,11 +42,11 @@ func observedEvidenceRead(ctrl *controller, provider *mockProvider, native bool,
 	}
 }
 
-func observedEvidenceView(ctx context.Context, t *testing.T, ctrl *controller, provider *scriptedSourceProvider, target ResolvedTarget) (HostSourceViewOpened, *scriptedSourceStream, func()) {
+func observedEvidenceView(ctx context.Context, t *testing.T, ctrl *controller, provider *scriptedSourceProvider, target ResolvedTarget) (viewdata.Opened, *scriptedSourceStream, func()) {
 	t.Helper()
-	view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	view, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
-	return view, sourceNextOpen(t, provider).stream, func() { _ = ctrl.CloseSourceView(ctx, "p1", view.ViewID) }
+	return view, sourceNextOpen(t, provider).stream, func() { _ = ctrl.closeView(ctx, "p1", view.ViewID) }
 }
 
 func observedEvidenceMember(record resourcev2.Record, name string) resourcev2.SourceObservation {
@@ -215,7 +216,7 @@ func TestObservedSearchFiniteProofOutlivesRetiringAlias(t *testing.T) {
 		observedEvidenceSnapshot(stream, observedEvidenceMember(cart, "Checkout queue"))
 		alias := searchObserved(t, service, "checkout queue", ObservedResourceScope{})
 		require.Len(t, alias.Hits, 1)
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 		time.Sleep(observedSearchTTL - time.Second)
 
 		read := observedEvidenceRead(ctrl, provider.mockProvider, false, func(resourcev2.ReadTarget) (resourcev2.SourcePage, error) {
@@ -251,7 +252,7 @@ func TestObservedSearchRetainedHitRemovedWithoutListView(t *testing.T) {
 		defer ctrl.sources.releaseInterest(graph)
 		cart := sourceTestRecord(target.Target, "Cart", "same-object")
 		observedEvidenceSnapshot(stream, observedEvidenceMember(cart, ""))
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 		observedEvidenceRemoves(stream, sourceTestRecord(target.Target, "Cart", "unrelated"))
 		require.Len(t, searchObserved(t, service, "cart", ObservedResourceScope{}).Hits, 1)
 
@@ -577,7 +578,7 @@ func TestObservedSearchRemovesReplacementWithoutPublishingFromGraph(t *testing.T
 		defer ctrl.sources.releaseInterest(graph)
 		old := sourceTestRecord(target.Target, "Cart", "old")
 		observedEvidenceSnapshot(stream, observedEvidenceMember(old, ""))
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 		require.Len(t, searchObserved(t, service, "cart", ObservedResourceScope{}).Hits, 1)
 
 		current := sourceTestRecord(target.Target, "Cart", "replacement")

@@ -60,7 +60,7 @@ func TestSourceViewBacklogCannotConsumeAnotherWindowsScratch(t *testing.T) {
 		s := rig.sessionOf(viewA)
 		// Keep two large charges in A's unpulled outbox while B keeps up.
 		// Model the scratch cost without allocating the corresponding bodies.
-		change := func(views ...HostSourceViewOpened) {
+		change := func(views ...viewdata.Opened) {
 			t.Helper()
 			require.True(t, s.lockAdmitted(true, false))
 			defer s.unlockAdmitted()

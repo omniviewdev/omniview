@@ -226,6 +226,11 @@ func (s *sourceSession) retireRefusedLocked(owners []string) bool {
 // target, which the reader was never admitted for. The caller asks the host again in the second case. Every owner of the session is asked before the refresh sends the
 // snapshot the session holds again.
 func (s *sourceSession) refreshView(ctx context.Context, v *sourceView, admitted resourcev2.ReadTarget) error {
+	return s.refreshViewFor(ctx, v, admitted, false)
+}
+
+// refreshViewFor reads the session again for a reader that asks, or, when the read is shared, lets a read that began a moment ago serve it (readsForReaderLocked).
+func (s *sourceSession) refreshViewFor(ctx context.Context, v *sourceView, admitted resourcev2.ReadTarget, shared bool) error {
 	if !s.lockAdmitted(true, false) {
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
@@ -236,5 +241,23 @@ func (s *sourceSession) refreshView(ctx context.Context, v *sourceView, admitted
 	if !reflect.DeepEqual(s.target, admitted) {
 		return errSourceViewRebound
 	}
+	if shared && s.readsForReaderLocked() {
+		return ctx.Err()
+	}
 	return s.refreshBoundLocked(ctx)
+}
+
+// readsForReaderLocked says that the session began to read its source again within the last sourceRunRefreshInterval and has not failed since, so that the read serves a reader that asks
+// for one now: a refresh is made at most once in that interval for an upstream, however many readers ask, and each of them is told what it reads. A session that failed, or lost its
+// continuity, is read again whenever a reader asks: the reader asks to retry. The session's lock is held.
+func (s *sourceSession) readsForReaderLocked() bool {
+	if s.readAt.IsZero() || s.coordinator.now().Sub(s.readAt) >= sourceRunRefreshInterval {
+		return false
+	}
+	switch s.status.State {
+	case sourceStateOpening, sourceStateSnapshotting, sourceStateFollowing, sourceStateFinished:
+		return true
+	default:
+		return false
+	}
 }

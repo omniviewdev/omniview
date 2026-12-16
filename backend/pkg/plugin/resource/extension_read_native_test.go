@@ -182,15 +182,15 @@ func newBrokerFixture(t *testing.T) *brokerFixture {
 
 // follow opens a view of one family the way a list page does and feeds it the given members, so that the window observes
 // them: a read that cites one needs no Get.
-func (f *brokerFixture) follow(typ string, ids ...string) (HostSourceViewOpened, viewdata.Event) {
+func (f *brokerFixture) follow(typ string, ids ...string) (viewdata.Opened, viewdata.Event) {
 	f.t.Helper()
 	ctx := f.realm.Context(f.window)
 	resolved, err := f.ctrl.ResolveTarget(ctx, brokerOwnerID, ResolveTargetRequest{Route: f.route, Type: typ, Scope: resourcev2.QueryScope{}, Representation: "native"})
 	require.NoError(f.t, err)
-	view, err := f.ctrl.OpenSourceView(ctx, brokerOwnerID, HostSourceViewRequest{TargetID: resolved.TargetID, Target: resolved.Target, Updates: "ifSupported"})
+	view, err := f.ctrl.openView(ctx, brokerOwnerID, HostSourceViewRequest{TargetID: resolved.TargetID, Target: resolved.Target, Updates: "ifSupported"})
 	require.NoError(f.t, err)
-	f.t.Cleanup(func() { _ = f.ctrl.CloseSourceView(ctx, brokerOwnerID, view.ViewID) })
-	require.NoError(f.t, f.ctrl.SyncSourceView(ctx, brokerOwnerID, view.ViewID))
+	f.t.Cleanup(func() { _ = f.ctrl.closeView(ctx, brokerOwnerID, view.ViewID) })
+	require.NoError(f.t, f.ctrl.syncView(ctx, brokerOwnerID, view.ViewID))
 	open := sourceNextOpen(f.t, f.provider.scriptedSourceProvider)
 	for from := 0; from < len(ids); from += defaultSourceMaxBatchItems {
 		batch := make([]resourcev2.SourceObservation, 0, defaultSourceMaxBatchItems)

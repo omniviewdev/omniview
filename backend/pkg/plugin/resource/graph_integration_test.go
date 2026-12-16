@@ -238,7 +238,7 @@ func TestIntegrationDemandBlockedDeclarationsCannotPublishAfterReset(t *testing.
 	require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{"conn-1"}))
 	current := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	view := sourceTestOpen(t, ctrl, current)
-	defer ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID)
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", view.ViewID) }()
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	record := demandRecord(t, current.Target, "pod", "peer")
 	demandSnapshot(open, record)

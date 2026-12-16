@@ -58,12 +58,6 @@ type Service interface {
 	// the host and told to windows only (connection_names.go).
 	RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error
 
-	OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (HostSourceViewOpened, error)
-	SyncSourceView(ctx context.Context, pluginID, viewID string) error
-	// PullSourceViewEvents is how a page of a browser, which the host cannot address, reads the events of its own views (viewdata.Delivery.Pull).
-	PullSourceViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (viewdata.Batch, error)
-	RefreshSourceView(ctx context.Context, pluginID, viewID string) error
-	CloseSourceView(ctx context.Context, pluginID, viewID string) error
 	GetSourceStates(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (HostSourceStates, error)
 	RetryConnectionSources(ctx context.Context, pluginID string, route resourcev2.AccessRoute) error
 

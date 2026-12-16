@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/google/uuid"
@@ -80,6 +81,13 @@ type sourceView struct {
 	announce bool
 	// Only the owner's window queue reads and advances these, under its lock.
 	cursors viewdata.Cursors
+	// bound says that the view reads a binding: key is the key of that binding for the audience of the view's session, and the view tells its reader the state of the binding with
+	// each status it makes. projection is what the reader takes of each record. Neither changes once the view is published.
+	bound      bool
+	key        viewdata.Key
+	projection viewdata.Projection
+	// visible says that the reader's panel is shown, as the reader last told the host (visibleView). The mu guards it.
+	visible bool
 }
 
 // A window shares its slice of the session's scratch among all of its views.
@@ -179,8 +187,39 @@ func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
 	v := new(sourceView)
 	v.session, v.ctrl, v.transientLedger = s, s.coordinator.ctrl, s.attachScratch(owner)
 	v.id, v.owner, v.targetID = id, owner, targetID
+	v.visible = true
 	v.wake = make(chan struct{}, 1)
 	return v
+}
+
+// setVisible records that the reader's panel is shown or hidden.
+func (v *sourceView) setVisible(visible bool) {
+	v.mu.Lock()
+	v.visible = visible
+	v.mu.Unlock()
+}
+
+// isVisible says what the reader last told the host of its panel: shown, until it says it is hidden.
+func (v *sourceView) isVisible() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.visible
+}
+
+// withState gives an event that carries the view's status the one state of the view's binding, and says how many bytes that adds to what the window is charged for the event. The
+// state is the table of the source sessions (viewdata.StateOfSession) applied to the status the event carries and to when the session last confirmed its snapshot. An event of a
+// view that reads no binding, and one that carries no status, is told as it is.
+func (v *sourceView) withState(event *viewdata.Event) int {
+	if !v.bound || event.Status == nil {
+		return 0
+	}
+	state := viewdata.StateOfSession(v.key, *event.Status, v.session.confirmedAt())
+	if sourceStatusDenied(event.Status) {
+		// A denial outlives its view, and tells the reader nothing of what the others read: no time of the rows that it is not told.
+		state.AsOf = time.Time{}
+	}
+	event.State = &state
+	return viewdata.StateBytes
 }
 func sourceReferenceKey(ref resourcev2.ResourceReference) (string, error) {
 	return resourcev2.AddressKey(ref.Address)
@@ -1227,8 +1266,9 @@ func (v *sourceView) emitLoop() {
 				v.mu.Unlock()
 				// This worker orders admitted deliveries ahead of the next control. The event is given to the delivery of the view's window, which tells the window in order,
 				// and no lock is held across the call that tells it.
+				bytes := max(item.bytes, viewdata.ControlBytes) + v.withState(&event)
 				v.session.coordinator.delivery.Add(viewdata.Item{
-					View: v, Revision: revision, Event: event, Bytes: max(item.bytes, viewdata.ControlBytes),
+					View: v, Revision: revision, Event: event, Bytes: bytes,
 					Retained: event.Status != nil && sourceStatusDenied(event.Status), Immediate: false, Done: release,
 				})
 				if retirement != nil && (!retirement.syncFailed || retirement.syncDeferred) {

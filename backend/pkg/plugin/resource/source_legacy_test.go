@@ -473,7 +473,7 @@ func TestLegacySourceFrameReservationHandoff(t *testing.T) {
 
 func TestLegacyProducerAndReceiverHaveIndependentBoundedBudgets(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	admitted, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget("p1", target.Target))
+	admitted, err := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget("p1", target.Target))
 	if err != nil {
 		t.Fatal(err)
 	}

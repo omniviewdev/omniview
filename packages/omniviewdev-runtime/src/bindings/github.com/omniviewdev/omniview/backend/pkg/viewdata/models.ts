@@ -481,6 +481,87 @@ export class HostSourceViewReset {
 }
 
 /**
+ * OpenRequest is what a window asks to open.
+ */
+export class OpenRequest {
+    /**
+     * Binding is the binding to read, as the text of the JSON value omniview.binding/v1 ([Decode] reads it, with its strictness).
+     */
+    "binding": string;
+
+    /**
+     * Projection is what the reader takes of each record, as the text of a JSON value ([DecodeProjection] reads it). Empty names nothing: the reader takes whole records.
+     */
+    "projection"?: string;
+
+    /**
+     * TargetID is the label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with the one of its target:
+     * the runtime's useResources does. Empty lets the host make one. The label moves from each record to the view with the record's envelope, and this member goes with it.
+     */
+    "targetId"?: string;
+
+    /** Creates a new OpenRequest instance. */
+    constructor($$source: Partial<OpenRequest> = {}) {
+        if (!("binding" in $$source)) {
+            this["binding"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpenRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpenRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new OpenRequest($$parsedSource as Partial<OpenRequest>);
+    }
+}
+
+/**
+ * Opened is what opening a view answers. The events of the view come on the window's topic ([EventViewData]) with the view's ID, once the window asks the view to sync.
+ */
+export class Opened {
+    /**
+     * ViewID names the view to the window that opened it, and to no other window.
+     */
+    "viewId": string;
+
+    /**
+     * Mode says how the upstream reads its source: a snapshot only, or a snapshot and the updates that follow it.
+     */
+    "mode": string;
+
+    /**
+     * PullCursor is private to the opener. It is the right to read the view's events from a page of a browser, which the host cannot address, and it is never part of an event.
+     */
+    "pullCursor": string;
+
+    /** Creates a new Opened instance. */
+    constructor($$source: Partial<Opened> = {}) {
+        if (!("viewId" in $$source)) {
+            this["viewId"] = "";
+        }
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+        if (!("pullCursor" in $$source)) {
+            this["pullCursor"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Opened instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Opened {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Opened($$parsedSource as Partial<Opened>);
+    }
+}
+
+/**
  * Phase says where a binding is in answering its reader. The words are the plan's, and not-found is added for a binding whose subject is gone, or never was.
  */
 export enum Phase {

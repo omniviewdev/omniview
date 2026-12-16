@@ -99,18 +99,18 @@ func TestDemandOwnershipConnectionDoesNotWaitForUnrequestedRelationships(t *test
 	// A demanded collection must still be readable, complete, shared, and live.
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	first := sourceTestOpen(t, ctrl, target)
-	defer ctrl.CloseSourceView(testInvocationContext(), "p1", first.ViewID)
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", first.ViewID) }()
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	require.Equal(t, "native::Pod", open.request.Target.Type)
 	second := sourceTestOpen(t, ctrl, target)
-	defer ctrl.CloseSourceView(testInvocationContext(), "p1", second.ViewID)
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", second.ViewID) }()
 	assert.Empty(t, provider.opens, "compatible views must share the selected acquisition")
 	record := sourceTestRecord(target.Target, "pod", "pod-incarnation")
 	record.Body, err = resourcev2.JSONToValue([]byte(`{"name":"pod","spec":{"containers":[{"name":"app","image":"example/app:1"}]}}`))
 	require.NoError(t, err)
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	for _, view := range []HostSourceViewOpened{first, second} {
+	for _, view := range []viewdata.Opened{first, second} {
 		snapshot := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshot" && len(event.Records) == 1
 		})
@@ -121,13 +121,13 @@ func TestDemandOwnershipConnectionDoesNotWaitForUnrequestedRelationships(t *test
 		require.NotNil(t, boundary.Status.Coverage)
 		require.Equal(t, resourcev2.EnumerationExhausted, boundary.Status.Coverage.Enumeration)
 	}
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", first.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", first.ViewID))
 	select {
 	case <-open.stream.closed:
 		t.Fatal("closing one view stopped another view's acquisition")
 	default:
 	}
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", second.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", second.ViewID))
 	endLingers(ctrl)
 	select {
 	case <-open.stream.closed:
@@ -148,7 +148,7 @@ func TestDemandOwnershipSaturatedOptionalIndexDoesNotBlockSelectedSnapshot(t *te
 	provider := relationshipProvider.scriptedSourceProvider
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	view := sourceTestOpen(t, ctrl, target)
-	defer ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID)
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", view.ViewID) }()
 	open := sourceNextOpen(t, provider)
 	root := sourceTestRecord(target.Target, "pod-0", "")
 	ctx := testInvocationContext()
@@ -211,7 +211,7 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 	require.NoError(t, err)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	view := sourceTestOpen(t, ctrl, target)
-	defer ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID)
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", view.ViewID) }()
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	record := sourceTestRecord(target.Target, "pod", "")
 	record.Body, err = resourcev2.JSONToValue([]byte(`{"spec":{"selector":{"app":"web"}}}`))
@@ -259,7 +259,7 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 
 	peerTarget := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
 	peerView := sourceTestOpen(t, ctrl, peerTarget)
-	defer ctrl.CloseSourceView(testInvocationContext(), "p1", peerView.ViewID)
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", peerView.ViewID) }()
 	partial := sourceNextOpen(t, provider.scriptedSourceProvider)
 	sourceSend(partial.stream, sourceBoundary(resourcev2.EnumerationPartial))
 	partialEnd := waitSourceView(t, events, peerView.ViewID, func(event viewdata.Event) bool {
@@ -272,7 +272,7 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 	// Completing the real candidate population must restore useful graph data;
 	// rejecting every graph read is not an acceptable way to satisfy this test.
 	t.Run("completeCandidates", func(t *testing.T) {
-		require.NoError(t, ctrl.RefreshSourceView(testInvocationContext(), "p1", peerView.ViewID))
+		require.NoError(t, ctrl.refreshView(testInvocationContext(), "p1", peerView.ViewID))
 		complete := sourceNextOpen(t, provider.scriptedSourceProvider)
 		peer := sourceTestRecord(peerTarget.Target, "matching-peer", "peer-incarnation")
 		sourceSend(complete.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(peer), Metadata: &resourcev2.ResourceMetadata{Labels: map[string]string{"app": "web"}}}}}})

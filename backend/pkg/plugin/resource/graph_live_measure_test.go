@@ -40,8 +40,8 @@ func TestGraphLiveMeasureNeighbourhoodOfATenThousandResourceConnection(t *testin
 	pods := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	peers := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
 	podView, peerView := sourceTestOpen(t, ctrl, pods), sourceTestOpen(t, ctrl, peers)
-	defer func() { _ = ctrl.CloseSourceView(testInvocationContext(), "p1", podView.ViewID) }()
-	defer func() { _ = ctrl.CloseSourceView(testInvocationContext(), "p1", peerView.ViewID) }()
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", podView.ViewID) }()
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", peerView.ViewID) }()
 	listed := map[string]scriptedSourceOpen{}
 	for range 2 {
 		open := sourceNextOpen(t, provider.scriptedSourceProvider)
@@ -67,7 +67,7 @@ func TestGraphLiveMeasureNeighbourhoodOfATenThousandResourceConnection(t *testin
 		sourceSend(listed["native::Pod"].stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: batch}})
 	}
 	sourceSend(listed["native::Pod"].stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	for _, view := range []HostSourceViewOpened{podView, peerView} {
+	for _, view := range []viewdata.Opened{podView, peerView} {
 		waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 		})

@@ -112,9 +112,9 @@ func TestTheViewsOfAWindowOverItsBudgetSayDegradedOnTheirStatusAndTheViewsOfAnot
 
 		// The first window reads the list that changes, and the second one that does not. They are two upstreams: the sessions share nothing.
 		busy := rig.open(actx, t)
-		other, err := rig.ctrl.OpenSourceView(bctx, "p1", HostSourceViewRequest{TargetID: quiet.TargetID, Target: quiet.Target, Updates: "ifSupported"})
+		other, err := rig.ctrl.openView(bctx, "p1", HostSourceViewRequest{TargetID: quiet.TargetID, Target: quiet.Target, Updates: "ifSupported"})
 		require.NoError(t, err)
-		require.NoError(t, rig.ctrl.SyncSourceView(bctx, "p1", other.ViewID))
+		require.NoError(t, rig.ctrl.syncView(bctx, "p1", other.ViewID))
 		synctest.Wait()
 		opens, _ := rig.provider.drain()
 		require.Len(t, opens, 2)

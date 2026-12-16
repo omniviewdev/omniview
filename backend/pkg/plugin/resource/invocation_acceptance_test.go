@@ -20,8 +20,8 @@ func TestUnissuedResourceInvocationCannotObserveOrOpenSource(t *testing.T) {
 	if err == nil {
 		t.Fatal("unissued request admitted")
 	}
-	if opened, err := ctrl.OpenSourceView(context.Background(), "supplied-actor", HostSourceViewRequest{TargetID: "unissued", Target: resource.ReadTarget{Route: resource.AccessRoute{Connection: "root"}, Provider: "supplied-actor", Authority: "unissued", Type: "opaque", Scope: resource.QueryScope{}, Representation: "native"}, Updates: "ifSupported"}); err == nil || opened.ViewID != "" {
-		t.Fatalf("unissued source view admitted: view=%q err=%v", opened.ViewID, err)
+	if opened, openErr := ctrl.openView(context.Background(), "supplied-actor", HostSourceViewRequest{TargetID: "unissued", Target: resource.ReadTarget{Route: resource.AccessRoute{Connection: "root"}, Provider: "supplied-actor", Authority: "unissued", Type: "opaque", Scope: resource.QueryScope{}, Representation: "native"}, Updates: "ifSupported"}); openErr == nil || opened.ViewID != "" {
+		t.Fatalf("unissued source view admitted: view=%q err=%v", opened.ViewID, openErr)
 	}
 }
 

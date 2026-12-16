@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -519,7 +520,7 @@ func (s *ingestSource) acquire() (*sourceInterest, error) {
 	target := s.typ.target
 	target.Route, target.Provider, target.Authority = route, catalog.Provider, authority.Authority
 	observed := WithObservation(work, Observation{admission: admission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: nil})
-	admitted, err := c.admit(observed, "resource.OpenSourceView", readTarget(pluginID, target))
+	admitted, err := c.admit(observed, viewdata.OperationOpen, readTarget(pluginID, target))
 	if err != nil {
 		return nil, err
 	}

@@ -23,7 +23,7 @@ func lingeringSession(t *testing.T, ctrl *controller, provider *scriptedSourcePr
 	open := sourceNextOpen(t, provider)
 	snapshot(open, "pod-1")
 	synctest.Wait()
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 	synctest.Wait()
 	return open
 }
@@ -43,7 +43,7 @@ func TestASessionThatFollowsItsSourceLingersAndIsJoinedWarmByAReaderThatReturnsI
 		time.Sleep(2 * sourceSessionLinger)
 		synctest.Wait()
 		require.False(t, streamClosed(open), "a session that has a reader again has no linger to run out")
-		require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", returned.ViewID))
+		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", returned.ViewID))
 		synctest.Wait()
 		require.False(t, streamClosed(open), "and when its reader leaves it lingers for the whole time again")
 		time.Sleep(sourceSessionLinger)
@@ -70,7 +70,7 @@ func TestASessionClosesWhenItsLingerIsOverAndHoldsNothingAfterwards(t *testing.T
 		later := sourceTestOpen(t, ctrl, target)
 		fresh := sourceNextOpen(t, provider)
 		require.False(t, streamClosed(fresh), "a reader that comes later opens a session of its own")
-		require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", later.ViewID))
+		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", later.ViewID))
 	})
 }
 
@@ -79,18 +79,18 @@ func TestASessionThatReadsOnceOrHoldsNoSnapshotClosesWithItsLastReader(t *testin
 		ctrl, _, provider, target := sourceTestFixture(t)
 		ctx := testInvocationContext()
 
-		once, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "none"})
+		once, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "none"})
 		require.NoError(t, err)
 		finite := sourceNextOpen(t, provider)
 		snapshot(finite, "pod-1")
 		synctest.Wait()
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", once.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", once.ViewID))
 		synctest.Wait()
 		require.True(t, streamClosed(finite), "a session that reads once has no rows worth keeping for a reader that returns")
 
 		opening := sourceTestOpen(t, ctrl, target)
 		unfinished := sourceNextOpen(t, provider)
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", opening.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", opening.ViewID))
 		synctest.Wait()
 		require.True(t, streamClosed(unfinished), "so does one that has no snapshot to give")
 	})
@@ -114,7 +114,7 @@ func TestSourceBindingRecoveryRetiresNewLinger(t *testing.T) {
 		generation.sourceEpoch[connection]++
 		epoch := generation.sourceEpoch[connection]
 		ctrl.pluginsMu.Unlock()
-		require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 		synctest.Wait()
 		require.False(t, streamClosed(open))
 
@@ -123,7 +123,7 @@ func TestSourceBindingRecoveryRetiresNewLinger(t *testing.T) {
 		require.True(t, streamClosed(open), "recovery must not leave the stale session lingering")
 		reopened := sourceTestOpen(t, ctrl, target)
 		require.NotEqual(t, open.stream, sourceNextOpen(t, provider).stream)
-		require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", reopened.ViewID))
+		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", reopened.ViewID))
 	})
 }
 
@@ -155,31 +155,31 @@ func TestAReaderThatIsRevokedWhileASessionLingersIsRefusedAndTheSessionStaysForT
 		ctrl.boundary = invocation.NewBoundary(deliveryRules(hidden))
 		holderCtx, revokedCtx := holder.Context(t.Context()), revoked.Context(t.Context())
 
-		view, err := ctrl.OpenSourceView(holderCtx, "p1", request)
+		view, err := ctrl.openView(holderCtx, "p1", request)
 		require.NoError(t, err)
 		synctest.Wait()
 		opens, _ := provider.drain()
 		require.Len(t, opens, 1)
 		snapshot(opens[0], "pod-1")
 		synctest.Wait()
-		require.NoError(t, ctrl.CloseSourceView(holderCtx, "p1", view.ViewID))
+		require.NoError(t, ctrl.closeView(holderCtx, "p1", view.ViewID))
 		synctest.Wait()
 		require.False(t, streamClosed(opens[0]), "the session lingers with the rows it holds")
 
 		hidden[revoked.Principal().Owner()] = "conn-1"
-		_, err = ctrl.OpenSourceView(revokedCtx, "p1", request)
+		_, err = ctrl.openView(revokedCtx, "p1", request)
 		require.Error(t, err, "a reader that lost the connection while the session lingered is not given its rows: the host asks about it, as it asks about a reader of a session that is read")
 		synctest.Wait()
 		require.False(t, streamClosed(opens[0]), "a reader that is refused takes nothing from the session, and does not close it")
 
-		returned, err := ctrl.OpenSourceView(holderCtx, "p1", request)
+		returned, err := ctrl.openView(holderCtx, "p1", request)
 		require.NoError(t, err)
-		require.NoError(t, ctrl.SyncSourceView(holderCtx, "p1", returned.ViewID))
+		require.NoError(t, ctrl.syncView(holderCtx, "p1", returned.ViewID))
 		synctest.Wait()
 		fresh, _ := provider.drain()
 		require.Empty(t, fresh, "a reader that is still admitted joins the session")
 		require.Equal(t, []string{"pod-1"}, rowIDs(t, events, returned.ViewID))
-		require.NoError(t, ctrl.CloseSourceView(holderCtx, "p1", returned.ViewID))
+		require.NoError(t, ctrl.closeView(holderCtx, "p1", returned.ViewID))
 	})
 }
 
@@ -214,8 +214,8 @@ func TestAReaderThatJoinsASessionMidSnapshotIsGivenTheWholeSnapshotAndNeverATail
 		}
 		require.True(t, ended)
 
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", first.ViewID))
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", joined.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", first.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", joined.ViewID))
 	})
 }
 
@@ -285,12 +285,12 @@ func TestAWindowHoldsAtMostTwoHundredAndFiftySixViewsAndAnotherWindowIsNotRefuse
 	})
 	ctx := window.Context(context.Background())
 	for range viewdata.MaxWindowViews {
-		_, err := ctrl.OpenSourceView(ctx, "p1", request)
+		_, err := ctrl.openView(ctx, "p1", request)
 		require.NoError(t, err)
 	}
-	_, err := ctrl.OpenSourceView(ctx, "p1", request)
+	_, err := ctrl.openView(ctx, "p1", request)
 	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
 
-	_, err = ctrl.OpenSourceView(other.Context(context.Background()), "p1", request)
+	_, err = ctrl.openView(other.Context(context.Background()), "p1", request)
 	require.NoError(t, err, "the limit is the window's own")
 }

@@ -6,7 +6,7 @@ import { parseAppError } from '../../errors/parseAppError';
 import { resourceQueryKeys } from '../../resourceQueryKeys';
 import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
 import { useResources } from './useResources';
-import type { HostEnumerateRequest, HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent, HostSourceViewOpened, ResourceView } from '../../resource/v2/host';
+import type { HostEnumerateRequest, HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ResourceView } from '../../resource/v2/host';
 import { jsonToValue, valueToJSONText } from '../../resource/v2/value';
 
 const native = vi.hoisted(() => ({
@@ -16,13 +16,8 @@ vi.mock('@wailsio/runtime', async importOriginal => {
   const actual = await importOriginal<typeof import('@wailsio/runtime')>();
   return { ...actual, Events: { ...actual.Events, On: native.on } };
 });
-vi.mock('../../resource/v2/client', () => ({
-  Enumerate: native.enumerate,
-  OpenSourceView: native.open,
-  SyncSourceView: native.sync,
-  RefreshSourceView: native.refresh,
-  CloseSourceView: native.close,
-}));
+vi.mock('../../resource/v2/client', () => ({ Enumerate: native.enumerate }));
+vi.mock('../../viewdata/client', () => ({ Open: native.open, Sync: native.sync, Refresh: native.refresh, Close: native.close }));
 vi.mock('../useResolvedPluginId', () => ({ useResolvedPluginId: (id?: string) => id ?? 'provider' }));
 vi.mock('../connection/useConnectionReadiness', () => ({
   useConnectionReadiness: () => ({ phase: 'connected' }),
@@ -107,7 +102,7 @@ beforeEach(() => {
     hear = listener;
     return () => {};
   });
-  native.sync.mockImplementation(async (_plugin: string, viewId: string) => {
+  native.sync.mockImplementation(async (viewId: string) => {
     emit({ data: { viewId, viewGeneration: 'generation-1', sequence: '1', kind: 'snapshot', records: [row] } });
     emit({ data: {
       viewId, viewGeneration: 'generation-1', sequence: '2', kind: 'snapshotEnd',
@@ -441,8 +436,8 @@ it('reattaches to a lingering collection without certifying its retained replay 
 });
 
 it('reattaches every mounted observer to one pending Retry, then refreshes the recovered view', async () => {
-  const opened: HostSourceViewOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' };
-  const pending = Promise.withResolvers<HostSourceViewOpened>();
+  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' };
+  const pending = Promise.withResolvers<ViewDataOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },
     React.createElement(React.Fragment, null,
@@ -497,8 +492,8 @@ it('reattaches every mounted observer to one pending Retry, then refreshes the r
 });
 
 it('keeps a shared pending Retry alive when its initiating observer unmounts', async () => {
-  const opened: HostSourceViewOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' };
-  const pending = Promise.withResolvers<HostSourceViewOpened>();
+  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' };
+  const pending = Promise.withResolvers<ViewDataOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },
     React.createElement(React.Fragment, null,
@@ -537,7 +532,7 @@ it('keeps a shared pending Retry alive when its initiating observer unmounts', a
     await vi.advanceTimersByTimeAsync(VIEW_LINGER_MS);
   });
   expect(native.close).toHaveBeenCalledTimes(1);
-  expect(native.close).toHaveBeenCalledWith('provider', 'view');
+  expect(native.close).toHaveBeenCalledWith('view');
 });
 
 it('renders the rows of a view kept open in the first commit of a remount, without streaming them again', async () => {

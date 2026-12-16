@@ -374,14 +374,14 @@ func TestQueryOnceReusesAdmittedSnapshotAfterUnrelatedCatalogChange(t *testing.T
 		return c
 	}})
 	selection := fixture.spec.Targets[0]
-	opened, err := fixture.wrapper.OpenSourceView(fixture.ctx, finiteFixturePlugin, HostSourceViewRequest{
+	opened, err := fixture.ctrl.openView(fixture.wrapper.realmContext(fixture.ctx), finiteFixturePlugin, HostSourceViewRequest{
 		TargetID: selection.TargetID, Updates: "none",
 		Target: resourcev2.ReadTarget{Provider: selection.Provider, Authority: selection.Authority, Type: selection.Type,
 			Route: selection.AccessRoute, Scope: selection.Scope, Representation: selection.Representation.ID},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		require.NoError(t, fixture.wrapper.CloseSourceView(fixture.ctx, finiteFixturePlugin, opened.ViewID))
+		require.NoError(t, fixture.ctrl.closeView(fixture.wrapper.realmContext(fixture.ctx), finiteFixturePlugin, opened.ViewID))
 	})
 	first, err := fixture.call(t)
 	require.NoError(t, err)
@@ -422,7 +422,7 @@ func TestQueryOnceRefusesSnapshotRefreshedDuringDelivery(t *testing.T) {
 	viewID, refreshResult := make(chan string, 1), make(chan error, 1)
 	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
 		if operation == "resource.Enumerate" && delivering.Load() && refreshed.CompareAndSwap(false, true) {
-			refreshResult <- fixture.wrapper.RefreshSourceView(fixture.ctx, finiteFixturePlugin, <-viewID)
+			refreshResult <- fixture.ctrl.refreshView(fixture.wrapper.realmContext(fixture.ctx), finiteFixturePlugin, <-viewID)
 		}
 		return nil
 	}))
@@ -444,14 +444,14 @@ func TestQueryOnceRefusesSnapshotRefreshedDuringDelivery(t *testing.T) {
 		t.Fatal("finite source did not request its final native page")
 	}
 	selection := fixture.spec.Targets[0]
-	opened, err := fixture.wrapper.OpenSourceView(fixture.ctx, finiteFixturePlugin, HostSourceViewRequest{
+	opened, err := fixture.ctrl.openView(fixture.wrapper.realmContext(fixture.ctx), finiteFixturePlugin, HostSourceViewRequest{
 		TargetID: selection.TargetID, Updates: "none",
 		Target: resourcev2.ReadTarget{Provider: selection.Provider, Authority: selection.Authority, Type: selection.Type,
 			Route: selection.AccessRoute, Scope: selection.Scope, Representation: selection.Representation.ID},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		require.NoError(t, fixture.wrapper.CloseSourceView(fixture.ctx, finiteFixturePlugin, opened.ViewID))
+		require.NoError(t, fixture.ctrl.closeView(fixture.wrapper.realmContext(fixture.ctx), finiteFixturePlugin, opened.ViewID))
 	})
 	viewID <- opened.ViewID
 	committed = true

@@ -53,7 +53,14 @@ type sourceSession struct {
 	lingering *sourceLinger
 	// warm says that the session holds a committed snapshot: the rows that a reader that joins it is given at once. It is hasSnapshot, which the session's lock guards, where the
 	// coordinator can read it under its own lock alone, to decide whether a session that lost its last reader is worth keeping.
-	warm               atomic.Bool
+	warm atomic.Bool
+	// confirmed is when the session last read its snapshot to its end, as nanoseconds of the coordinator's clock: when the host last confirmed the rows it holds. It is the time that
+	// a reader is told its data stands as of (viewdata.DataState.AsOf); zero while the session has read none. The replacement of a snapshot sets it, and a view's worker reads it
+	// without the session's lock.
+	confirmed atomic.Int64
+	// readAt is when the session last began to read its source again (refreshLocked), for the reads that a reader asks for: a re-read that began a short while ago serves a reader that
+	// asks now. The session's lock guards it.
+	readAt             time.Time
 	target             resourcev2.ReadTarget
 	mode               string
 	opener             resourcev2.SourceStreamOpener
@@ -744,6 +751,7 @@ func (s *sourceSession) refreshBoundLocked(ctx context.Context) error {
 
 func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) error {
 	c := s.coordinator.ctrl
+	s.readAt = s.coordinator.now()
 	s.attempts = nil
 	s.autoReopening = false
 	s.retireAttemptLocked()
@@ -1071,7 +1079,17 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 	s.stagingBytes = 0
 	s.hasSnapshot = true
 	s.warm.Store(true)
+	s.confirmed.Store(s.coordinator.now().UnixNano())
 	s.autoReopening = false
+}
+
+// confirmedAt is when the session last read its snapshot to its end: the time the rows it holds stand as of, and the zero time while it has read none.
+func (s *sourceSession) confirmedAt() time.Time {
+	nanos := s.confirmed.Load()
+	if nanos == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, nanos).UTC()
 }
 
 func (s *sourceSession) keepUnseenSnapshotLocked() {

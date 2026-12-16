@@ -1,11 +1,12 @@
 import { replaceEqualDeep } from '@tanstack/react-query';
-import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
+import { Events } from '@wailsio/runtime';
 import { parseAppError } from '../../errors/parseAppError';
 import { onEventsReconnect } from '../../eventsReconnect';
 import { classifyFrontendError, recordFrontendSpan } from '../../telemetry/frontendSpans';
-import { CloseSourceView, OpenSourceView, RefreshSourceView, SyncSourceView } from './client';
+import * as ViewData from '../../viewdata/client';
+import { resourcesBindingText } from '../../viewdata/binding';
 import { CollectionRootSource } from './extensionRoot';
-import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, HostSourceViewOpened, HostSourceViewRequest } from './host';
+import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, HostSourceViewRequest } from './host';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './sourceViewFailure';
 import { visualStore } from '../../visuals/host';
 
@@ -42,7 +43,7 @@ class PublishedRecords implements ReadonlyMap<string, HostRecord> {
 }
 
 export interface SourceViewClient {
-  readonly mode: HostSourceViewOpened['mode'];
+  readonly mode: ViewDataOpened['mode'];
   subscribe(listener: () => void): () => void;
   getSnapshot(): SourceViewSnapshot;
   /** How many records the view lists now. Unlike `getSnapshot()` it hands nothing out, so the next change still edits the records in place instead of copying them all. */
@@ -97,14 +98,6 @@ let pullTimer: ReturnType<typeof setTimeout> | undefined;
 
 const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 const pullable = () => [...seats.values()].filter(seat => !seat.ended);
-
-/**
- * What the host holds for this page of the events of the views it names, answered once. A page of a browser pulls because the host cannot address it, and a pull acknowledges what it reads:
- * the host holds a batch until the next pull presents the cursor that came with it, and answers a pull that repeats the earlier cursor with the same events again (at least once).
- * That makes the pull a right of the view's opener. It is not in `client.ts`, which `@omniviewdev/runtime/api` exports whole to the plugins' UI that share the page, and nothing exports it.
- */
-const pullSourceViewEvents = (viewIDs: readonly string[], since: Readonly<Record<string, string>>): CancellablePromise<ViewDataBatch> =>
-  Call.ByName('github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.PullSourceViewEvents', viewIDs, since);
 
 /** Tells a view one event. A view that fails to take it keeps neither the other views nor the pull from theirs, and the failure is not hidden. */
 function tell(seat: ViewSeat, event: ViewDataEvent) {
@@ -181,7 +174,7 @@ async function readHeld(): Promise<'dry' | 'failed' | 'more'> {
     for (const seat of asked) since[seat.viewId] = seat.cursor;
     let batch: ViewDataBatch;
     try {
-      batch = await pullSourceViewEvents(asked.map(seat => seat.viewId), since);
+      batch = await ViewData.Pull(asked.map(seat => seat.viewId), since);
     } catch (error) {
       if (!pullRefused(error)) return 'failed';
       for (const seat of asked) refuse(seat, error);
@@ -301,9 +294,11 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   const { targetId, target: { provider, authority } } = request;
   const connection = request.target.route?.connection;
   const openStart = Date.now();
-  let opened: HostSourceViewOpened;
+  // The host is sent the binding that the target says: it resolves the target itself, and the records carry the label of the target the page holds.
+  const open = () => ViewData.Open({ binding: resourcesBindingText(pluginID, request), targetId });
+  let opened: ViewDataOpened;
   try {
-    opened = await OpenSourceView(pluginID, request);
+    opened = await open();
   } catch (error) {
     recordSync('snapshot', 'initial', openStart, error);
     throw openSourceDenial(error) ?? error;
@@ -446,7 +441,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     attempts.push(now);
     beginSync('resync', reason, attempts.length);
     const sync = pending;
-    void SyncSourceView(pluginID, opened.viewId).catch(error => {
+    void ViewData.Sync(opened.viewId).catch(error => {
       if (pending !== sync) return;
       if (parseAppError(error).code === 'NOT_FOUND') void reopen().catch(() => {});
       else fail('Could not synchronize this source view.', error);
@@ -597,7 +592,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     }
   }
 
-  function listen(view: HostSourceViewOpened) {
+  function listen(view: ViewDataOpened) {
     opened = view;
     roots = view.mode === 'snapshotAndUpdates' && connection
       ? new CollectionRootSource(pluginID, connection, view.viewId, targetId, provider, authority, resourceType)
@@ -605,8 +600,8 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     unsubscribe = listenToView(view.viewId, view.pullCursor, accept, error => fail('Could not read the events of this source view.', error));
   }
 
-  function closeNative(view: HostSourceViewOpened) {
-    void CloseSourceView(pluginID, view.viewId).catch(() => {});
+  function closeNative(view: ViewDataOpened) {
+    void ViewData.Close(view.viewId).catch(() => {});
   }
 
   function stopView() {
@@ -634,16 +629,16 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     while (!closed) {
       const version = reconnectVersion;
       for (let attempt = 0; !closed && version === reconnectVersion; attempt++) {
-        let replacement: HostSourceViewOpened | undefined;
+        let replacement: ViewDataOpened | undefined;
         try {
           // The replacement must admit the original read, not adopt an old handle.
-          replacement = await OpenSourceView(pluginID, request);
+          replacement = await open();
           if (closed || version !== reconnectVersion) {
             closeNative(replacement);
             break;
           }
           listen(replacement);
-          await SyncSourceView(pluginID, replacement.viewId);
+          await ViewData.Sync(replacement.viewId);
           if (version === reconnectVersion) return;
           break;
         } catch (error) {
@@ -707,7 +702,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
       failed = false;
       attempts = [];
       try {
-        await RefreshSourceView(pluginID, view.viewId);
+        await ViewData.Refresh(view.viewId);
         // A view whose pull the host refused is read again once the host has accepted its refresh.
         resumePulling(view.viewId);
       } catch (error) {
@@ -733,7 +728,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   };
   openViews.add(client);
   try {
-    await SyncSourceView(pluginID, opened.viewId);
+    await ViewData.Sync(opened.viewId);
   } catch (error) {
     try {
       if (reconnectVersion !== 0) await recovery;

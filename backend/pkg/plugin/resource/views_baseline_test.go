@@ -164,11 +164,11 @@ func viewsBaselineTarget(t *testing.T, ctrl *controller, namespace string) Resol
 }
 
 // viewsBaselineOpen opens a live view for the window and syncs it, as the runtime's openSourceView does.
-func viewsBaselineOpen(ctx context.Context, t *testing.T, ctrl *controller, target ResolvedTarget) HostSourceViewOpened {
+func viewsBaselineOpen(ctx context.Context, t *testing.T, ctrl *controller, target ResolvedTarget) viewdata.Opened {
 	t.Helper()
-	opened, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	opened, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
-	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", opened.ViewID))
+	require.NoError(t, ctrl.syncView(ctx, "p1", opened.ViewID))
 	return opened
 }
 
@@ -256,7 +256,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 		opened := viewsBaselineOpen(ctx, t, ctrl, target)
 		viewsBaselineSettle(t, emitter, provider, opened.ViewID)
 		// QueryOnce takes its source exactly like this (finite_query.go, openFiniteQuerySource): one-shot, update mode none.
-		admitted, err := ctrl.admit(ctx, "resource.OpenSourceView", readTarget("p1", target.Target))
+		admitted, err := ctrl.admit(ctx, "viewdata.Open", readTarget("p1", target.Target))
 		require.NoError(t, err)
 		interest, err := ctrl.sources.acquire(admitted, "p1", target.Target, "none")
 		require.NoError(t, err)
@@ -272,7 +272,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 		target := viewsBaselineTarget(t, ctrl, "")
 		opened := viewsBaselineOpen(ctx, t, ctrl, target)
 		open := viewsBaselineSettle(t, emitter, provider, opened.ViewID)
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", opened.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", opened.ViewID))
 		select {
 		case <-open.stream.closed:
 		case <-time.After(5 * time.Second):
@@ -445,13 +445,13 @@ func TestViewsBaselineQueryOnce(t *testing.T) {
 		Target: resourcev2.ReadTarget{Provider: selection.Provider, Authority: selection.Authority, Type: selection.Type,
 			Route: selection.AccessRoute, Scope: selection.Scope, Representation: selection.Representation.ID},
 	}
-	opened, err := fixture.wrapper.OpenSourceView(fixture.ctx, finiteFixturePlugin, request)
+	opened, err := fixture.ctrl.openView(fixture.wrapper.realmContext(fixture.ctx), finiteFixturePlugin, request)
 	require.NoError(t, err)
-	require.NoError(t, fixture.wrapper.SyncSourceView(fixture.ctx, finiteFixturePlugin, opened.ViewID))
+	require.NoError(t, fixture.ctrl.syncView(fixture.wrapper.realmContext(fixture.ctx), finiteFixturePlugin, opened.ViewID))
 	require.Eventually(t, func() bool { return fixture.pages.Load() == 3 }, 10*time.Second, time.Millisecond)
 	beforeQuery := fixture.pages.Load()
 	_, err = fixture.call(t)
 	require.NoError(t, err)
 	viewsBaselineLinef(t, "12.1 plugin enumerate calls: %d for the open view (updates none), %d more for QueryOnce on the same list in the same window", beforeQuery, fixture.pages.Load()-beforeQuery)
-	require.NoError(t, fixture.wrapper.CloseSourceView(fixture.ctx, finiteFixturePlugin, opened.ViewID))
+	require.NoError(t, fixture.ctrl.closeView(fixture.wrapper.realmContext(fixture.ctx), finiteFixturePlugin, opened.ViewID))
 }

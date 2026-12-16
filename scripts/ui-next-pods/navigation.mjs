@@ -262,7 +262,7 @@ export function signatures(steps) {
     evidence('RC1', 'a count blinks when its kind is opened (S1)', where(s1, (run) => run.countBlinks > 0)),
     evidence('RC2', 'counts blink when a page is hidden or revealed (S3, S5)', where([...flat('S3'), ...flat('S5')], (run) => run.countBlinks > 0)),
     evidence('RC3', 'a return across connections or plugins calls CheckConnection and Catalog again (S4, S5)', where([...flat('S4'), ...flat('S5')], (run) => callsOf(run, 'CheckConnection') > 0 && callsOf(run, 'Catalog') > 0)),
-    evidence('RC4', 'a reveal after the linger, or after the cap, reads the collection again (S2, S3)', where([...flat('S2'), ...flat('S3')], (run) => callsOf(run, 'OpenSourceView') > 0)),
+    evidence('RC4', 'a reveal after the linger, or after the cap, reads the collection again (S2, S3)', where([...flat('S2'), ...flat('S3')], (run) => callsOf(run, 'ViewDataService.Open') > 0)),
     evidence('RC6', 'a revisit shows the footer refreshing (S1, S3)', where([...s1, ...flat('S3')], (run) => run.indicatorFlashList.some((flash) => flash.kind === 'footer'))),
     evidence('RC7', 'a load shows an indicator for under 100 ms (any scenario)', where([...s1, ...returns, ...cold], (run) => run.indicatorFlashes > 0 || run.skeletonFlashes > 0)),
     evidence('RC8', 'a fast load shows the new page with an empty body (S1, S10)', where(cold, (run) => run.blankFrames > 0)),

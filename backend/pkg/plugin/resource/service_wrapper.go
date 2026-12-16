@@ -158,24 +158,6 @@ func (s *ServiceWrapper) RemoveConnection(ctx context.Context, pluginID string, 
 func (s *ServiceWrapper) RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error {
 	return s.Ctrl.RenameConnection(s.realmContext(ctx), pluginID, connectionID, name)
 }
-func (s *ServiceWrapper) OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (HostSourceViewOpened, error) {
-	return s.Ctrl.OpenSourceView(s.realmContext(ctx), pluginID, request)
-}
-func (s *ServiceWrapper) SyncSourceView(ctx context.Context, pluginID, viewID string) error {
-	return s.Ctrl.SyncSourceView(s.realmContext(ctx), pluginID, viewID)
-}
-func (s *ServiceWrapper) PullSourceViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (viewdata.Batch, error) {
-	if s.MutationWindows.WindowRealm == nil {
-		return viewdata.Batch{}, apperror.ForResource(resourcev2.NewError("FORBIDDEN", "Source view events require an authenticated window."), "")
-	}
-	return s.Ctrl.PullSourceViewEvents(s.MutationWindows.Context(ctx), viewIDs, since)
-}
-func (s *ServiceWrapper) RefreshSourceView(ctx context.Context, pluginID, viewID string) error {
-	return s.Ctrl.RefreshSourceView(s.realmContext(ctx), pluginID, viewID)
-}
-func (s *ServiceWrapper) CloseSourceView(ctx context.Context, pluginID, viewID string) error {
-	return s.Ctrl.CloseSourceView(s.realmContext(ctx), pluginID, viewID)
-}
 func (s *ServiceWrapper) GetSourceStates(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (HostSourceStates, error) {
 	return s.Ctrl.GetSourceStates(s.realmContext(ctx), pluginID, route)
 }
