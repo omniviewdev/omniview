@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import { GraphKey } from './GraphKey';
-import type { GraphEdge, GraphLegend, GraphNode, GraphTime } from './types';
+import type { CanvasEdge, GraphLegend, CanvasNode, GraphTime } from './types';
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
@@ -29,13 +29,13 @@ beforeAll(() => {
 
 // What a time in a gap draws: one signal on the canvas (a hatched frame, named in the key), the nodes that stand drawn as last seen with no clock, and a badge only on a node whose state differs from the others.
 
-const nodes: GraphNode[] = [
+const nodes: CanvasNode[] = [
   { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'last-seen', stateLabel: 'Last known' },
   { id: 'cfg', kind: 'settings', label: 'checkout-api-config', step: 1, state: 'last-seen', stateLabel: 'Last known' },
   { id: 'gone', kind: 'instance', label: 'checkout-api-2xk4q', step: 1, state: 'removed', stateLabel: 'Removed' },
   { id: 'miss', kind: 'instance', label: 'Instances', step: 1, state: 'unknown', stateLabel: 'Not observed' },
 ];
-const edges: GraphEdge[] = nodes.slice(1).map((node) => ({ id: `e-${node.id}`, from: 'app', to: node.id, label: undefined, state: 'last-seen' }));
+const edges: CanvasEdge[] = nodes.slice(1).map((node) => ({ id: `e-${node.id}`, from: 'app', to: node.id, label: undefined, state: 'last-seen' }));
 
 const draw = (time: GraphTime, legend?: GraphLegend) =>
   render(<GraphCanvas state="ready" label="Graph" time={time} nodes={nodes} edges={edges} kinds={SAMPLE_KINDS} nouns={SAMPLE_NOUNS} centreId="app" legend={legend} onSelect={vi.fn()} />);

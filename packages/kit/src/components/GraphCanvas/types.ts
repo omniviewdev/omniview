@@ -53,7 +53,7 @@ export type GraphKind = {
 };
 
 /** One node. The part draws it, never fetches it. */
-export type GraphNode = {
+export type CanvasNode = {
   /** Unique in the graph. A node whose id was already used is ignored. */
   readonly id: string;
   /** A key of the `kinds` record. */
@@ -90,7 +90,7 @@ export type GraphNode = {
 };
 
 /** One connection, drawn from `from` to `to` with an arrow at `to` unless `directed` is `false`. An edge that names a node the graph does not hold, or the same node twice, is ignored. */
-export type GraphEdge = {
+export type CanvasEdge = {
   /** Unique in the graph. */
   readonly id: string;
   readonly from: string;
@@ -105,6 +105,11 @@ export type GraphEdge = {
    * never as if it ran one way. Say it only of what is not known: a connection whose sense is known keeps its head.
    */
   readonly directed?: boolean | undefined;
+  /**
+   * How firmly the connection holds. Absent is `strong`, and so is any value the part does not know. A `weak` connection is one that something inferred and nothing declared: it is drawn dashed, in the colour its state and mark give any connection, and the
+   * list and what a screen reader hears say "weak". A connection that is removed, last seen or not shown yet, or that is marked removed or changed, keeps the line style of that state or mark: the words still say "weak".
+   */
+  readonly strength?: 'strong' | 'weak' | undefined;
 };
 
 /**
@@ -178,8 +183,8 @@ type GraphCanvasShared = {
 /** The graph, ready to draw. */
 export type GraphCanvasReady = {
   readonly state: 'ready';
-  readonly nodes: readonly GraphNode[];
-  readonly edges: readonly GraphEdge[];
+  readonly nodes: readonly CanvasNode[];
+  readonly edges: readonly CanvasEdge[];
   /** The kinds the nodes name, by key. */
   readonly kinds: Readonly<Record<string, GraphKind>>;
   /** What the nodes and the connections are called: the counts and headings of the list, and the "3 more connections" a screen reader hears. */

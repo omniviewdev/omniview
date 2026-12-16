@@ -29,9 +29,10 @@ export type {
   GraphSize,
 } from './engine';
 export type {
+  CanvasEdge,
+  CanvasNode,
   GraphCanvasProps,
   GraphCanvasReady,
-  GraphEdge,
   GraphEdgeState,
   GraphFlowDirection,
   GraphGroup,
@@ -40,7 +41,6 @@ export type {
   GraphLegend,
   GraphLegendEntry,
   GraphMark,
-  GraphNode,
   GraphNodeState,
   GraphNoun,
   GraphNouns,

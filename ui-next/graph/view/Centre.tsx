@@ -1,4 +1,4 @@
-import { adjacentChange, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphEdge, type GraphLegend, type GraphLegendEntry, type GraphNode, type GraphTime } from '@omniviewdev/kit';
+import { adjacentChange, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type CanvasEdge, type GraphLegend, type GraphLegendEntry, type CanvasNode, type GraphTime } from '@omniviewdev/kit';
 import { useId } from 'react';
 import { NotLiveMark } from '../../shell/core/history/NotLive';
 import type { GraphModel, GraphSnapshot } from '../core/model';
@@ -93,8 +93,8 @@ function Toolbar({ model, state }: { readonly model: GraphModel; readonly state:
  * connections dotted, as the nodes of a kind that was not observed are) with no clock, which the kit leaves out in a gap because it would be on every node. A view that is not an observed one is never drawn as one.
  */
 const LAST_KNOWN = stateWords.label('live', true);
-const lastSeenNodes = (nodes: readonly GraphNode[]): readonly GraphNode[] => nodes.map((node) => (node.state === 'present' ? { ...node, state: 'last-seen' as const, stateLabel: LAST_KNOWN } : node));
-const lastSeenEdges = (edges: readonly GraphEdge[]): readonly GraphEdge[] => edges.map((edge) => (edge.state === 'present' ? { ...edge, state: 'last-seen' as const } : edge));
+const lastSeenNodes = (nodes: readonly CanvasNode[]): readonly CanvasNode[] => nodes.map((node) => (node.state === 'present' ? { ...node, state: 'last-seen' as const, stateLabel: LAST_KNOWN } : node));
+const lastSeenEdges = (edges: readonly CanvasEdge[]): readonly CanvasEdge[] => edges.map((edge) => (edge.state === 'present' ? { ...edge, state: 'last-seen' as const } : edge));
 type CanvasProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly plan: CanvasPlan; readonly time: GraphTime; readonly run: (action: BannerAction) => void };
 
 function Canvas({ model, state, say, plan, time, run }: CanvasProps) {

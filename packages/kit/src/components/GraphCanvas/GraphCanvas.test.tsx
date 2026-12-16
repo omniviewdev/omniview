@@ -9,7 +9,7 @@ import { buildModel } from './model';
 import { graphRows } from './rows';
 import { buildScene } from './scene';
 import { fitContent, fitViewport } from './viewport';
-import type { GraphEdge, GraphNode } from './types';
+import type { CanvasEdge, CanvasNode } from './types';
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
@@ -55,7 +55,7 @@ const graph = neighbourhoodGraph();
 const ready = () => ({ state: 'ready' as const, label: 'Graph, around checkout-api', nodes: graph.nodes, edges: graph.edges, kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, centreId: 'app', onSelect: vi.fn() });
 
 /** An application with one connection to its settings, and three connections left out of the application. */
-const small = (): { readonly nodes: GraphNode[]; readonly edges: GraphEdge[] } => ({
+const small = (): { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] } => ({
   nodes: [
     { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present', live: true, hiddenConnections: 3 },
     { id: 'cfg', kind: 'settings', label: 'checkout-api-config', step: 1, state: 'present', live: true },
@@ -521,13 +521,13 @@ describe('GraphCanvas: fitting the graph to its box', () => {
 
 describe('GraphCanvas: what a fit shows', () => {
   it('holds the label of each ring, which is drawn on its ellipse, so that a label at the edge is not cut', () => {
-    const nodes: GraphNode[] = [
+    const nodes: CanvasNode[] = [
       { id: 'app', kind: 'application', label: 'checkout-api', sublabel: 'checkout', step: 0, state: 'present' },
       { id: 'rel', kind: 'release', label: 'checkout-api-bf88945f4', sublabel: 'checkout', step: 1, state: 'present' },
       { id: 'i1', kind: 'instance', label: 'checkout-api-bf88…f4-b5xfn', sublabel: 'checkout', step: 2, state: 'present' },
       { id: 'i2', kind: 'instance', label: 'checkout-api-bf88…f4-rxd97', sublabel: 'checkout', step: 2, state: 'present' },
     ];
-    const edges: GraphEdge[] = [
+    const edges: CanvasEdge[] = [
       { id: 'e1', from: 'app', to: 'rel', label: 'owns', state: 'present' },
       { id: 'e2', from: 'rel', to: 'i1', label: 'owns', state: 'present' },
       { id: 'e3', from: 'rel', to: 'i2', label: 'owns', state: 'present' },
@@ -546,7 +546,7 @@ describe('GraphCanvas: what a fit shows', () => {
   });
 
   it('does not hold the label of a ring with no node on it, which would pull the nodes off the middle of the box', () => {
-    const nodes: GraphNode[] = [{ id: 'app', kind: 'application', label: 'checkout-api', sublabel: 'checkout', step: 0, state: 'present' }];
+    const nodes: CanvasNode[] = [{ id: 'app', kind: 'application', label: 'checkout-api', sublabel: 'checkout', step: 0, state: 'present' }];
     const model = buildModel(nodes, [], 'app');
     const layout = layoutGraph(model, 'rings', 3);
     const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), (step) => `${String(step)} steps`);

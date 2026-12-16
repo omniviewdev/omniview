@@ -8,7 +8,7 @@ import { SYNTAX_ROLES } from '../CodeEditor/syntax';
 import { Button } from '../Button';
 import { DiffView, diffRecords, type DiffEnd } from '../DiffView';
 import { Field } from '../Field';
-import { GraphCanvas, type GraphEdge, type GraphKind, type GraphNode, type GraphView } from '../GraphCanvas';
+import { GraphCanvas, type CanvasEdge, type GraphKind, type CanvasNode, type GraphView } from '../GraphCanvas';
 import { Icon } from '../Icon';
 import { SegmentedControl } from '../SegmentedControl';
 import { TextInput } from '../TextInput';
@@ -122,12 +122,12 @@ const graphNodes = [
   { id: 'cache', kind: 'store', label: 'Cache', step: 1, state: 'present' },
   { id: 'worker', kind: 'worker', label: 'Worker', step: 1, state: 'last-seen' },
   { id: 'index', kind: 'store', label: 'Index', step: 1, state: 'present' },
-] as const satisfies readonly GraphNode[];
+] as const satisfies readonly CanvasNode[];
 const graphEdges = [
   { id: 'uses', from: 'gateway', to: 'cache', state: 'present' },
   { id: 'dispatches', from: 'gateway', to: 'worker', state: 'unavailable' },
   { id: 'reads', from: 'gateway', to: 'index', state: 'present' },
-] as const satisfies readonly GraphEdge[];
+] as const satisfies readonly CanvasEdge[];
 
 export function GraphSample() {
   const [node, setNode] = useState<string | undefined>('cache');

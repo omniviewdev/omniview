@@ -43,7 +43,7 @@ export type GraphGroup = {
   readonly hue?: DataColor | undefined;
 };
 
-export type GraphNode = {
+export type CanvasNode = {
   // ...as today, plus:
   /** `flow` only: the group the node is drawn in (the innermost). */
   readonly groupId?: string | undefined;

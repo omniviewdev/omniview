@@ -840,3 +840,43 @@ temporary say why it is there instead. The Go changes (`graphhistory`, `graphque
 ### The `advanced` view value
 
 `view=advanced`, what the Query view was called, is no longer read as `query`. A saved Graph tab or a copied link that carries it opens Explore, and the page lists `view` among the parameters it ignored, as it does for any value it does not know. Nothing is migrated: the page writes `query` for the Query view, and has since the rename.
+
+## The canvas types are `CanvasNode` and `CanvasEdge` (G9 PR 5)
+
+The kit named the nodes and the connections of its canvas `GraphNode` and `GraphEdge`. The hub's model gives the same names to a resource of a neighbourhood and a relationship between two of them, so a file that reads the hub's answers and draws them could not take both. The canvas's types are
+`CanvasNode` and `CanvasEdge`. Nothing is kept under the old names: no alias, no re-export. Every caller moved: the kit's parts, examples and tests, the runtime's scene helpers and the Graph page.
+
+### Renamed
+
+| Before | Now |
+| --- | --- |
+| kit `GraphNode` | kit `CanvasNode` |
+| kit `GraphEdge` | kit `CanvasEdge` |
+| runtime `LogLevel` (`@omniviewdev/runtime/ui/v2`: how serious a line is, as the backend says, `fatal` included) | `LogLineLevel`. The kit has a `LogLevel` of its own, the levels its log view tells apart, which has no `fatal`: one name for two types in the two packages |
+
+The other types of the canvas keep their names: `GraphCanvasProps`, `GraphCanvasReady`, `GraphKind`, `GraphNodeState`, `GraphEdgeState`, `GraphMark`, `GraphLegend` and the rest. The runtime's `Scene` (`nodes`, `edges`), `SceneGhost` (`canvas`) and the scene that `sceneOf` returns have the
+same shapes under the new names. A plugin that types them by `Scene` changes nothing. A plugin that names the kit's types renames them.
+
+### Added
+
+- **`CanvasEdge.strength?: 'strong' | 'weak'`.** Absent is `strong`, and so is a value the part does not know. A weak connection is drawn dashed. It has no colour of its own: its ink is the one its state and mark give any connection. The list and what a screen reader hears say "weak" after the rest of the
+  sentence ("Owns Service checkout, weak"). A connection that is removed, last seen, not shown yet, or marked removed or changed keeps the line style of that state or mark, and the words still say "weak". `GraphSceneEdge.weak` carries the flag to an engine that draws the scene, so that it dashes the line too.
+  Nothing sets it yet: the Graph page's links come in a later pull request.
+
+### The two packages have no type name in common
+
+`ui-next/graph/once.test.ts` reads the kit's API report and the runtime's reports (`ui/v2`, `pages/v1`, `testing`). It fails when a type, interface, class or enum has the same name in both. It found one: `LogLevel`, renamed as above.
+
+It does not count a component. The kit's `Count` is a component and the runtime's `Count` is the type of the host's count of a source (`{ kind, value? }`), so the one name is two kinds of thing and stays. The old UI reads the runtime's `Count` from the root entry (`ui/features/connectionState`) and is not
+touched until it goes: rename the runtime's then.
+
+### For the Kubernetes plugin
+
+The plugin names the kit's canvas types in 5 places, all in `ui/src/history/topology.ts` (at `feature/ui-next` `9d8d7765`):
+
+- line 1: the import of `GraphEdge` and `GraphNode`;
+- lines 22 and 23: the members `nodes` and `edges` of its `Scene` type;
+- line 57: `const edges: GraphEdge[]`;
+- line 79: `nodes.map((node): GraphNode => …)`.
+
+Nothing else of the plugin breaks. It names neither the runtime's `LogLevel` nor a `GraphSceneEdge`, and it builds no engine. The plugin's follow-up renames the 5 and re-vendors the host from the commit that merged this change. No other pull request of the plugin re-vendors the host before it.

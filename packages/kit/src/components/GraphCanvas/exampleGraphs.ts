@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphGroup, GraphKind, GraphNode, GraphNouns } from '@omniviewdev/kit';
+import type { CanvasEdge, GraphGroup, GraphKind, CanvasNode, GraphNouns } from '@omniviewdev/kit';
 
 // The graphs of the examples and of the tests: neutral (an application, its releases and instances, its settings and credential, the host an instance runs on) and made without a random number, so that a graph is the same on every
 // visit and in every run. Development only: this module is in the examples entry's graph and never in the root entry.
@@ -16,9 +16,9 @@ export const SAMPLE_KINDS: Readonly<Record<string, GraphKind>> = {
 /** What the things of the sample graphs are called, in the caller's words: the list says "12 resources and 11 connections", and a screen reader "3 more connections". */
 export const SAMPLE_NOUNS: GraphNouns = { node: { noun: 'resource', plural: 'resources' }, edge: { noun: 'connection', plural: 'connections' } };
 
-export type SampleGraph = { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[] };
+export type SampleGraph = { readonly nodes: readonly CanvasNode[]; readonly edges: readonly CanvasEdge[] };
 
-const edge = (id: string, from: string, to: string, label: string | undefined, rest: Partial<GraphEdge> = {}): GraphEdge => ({ id, from, to, label, state: 'present', ...rest });
+const edge = (id: string, from: string, to: string, label: string | undefined, rest: Partial<CanvasEdge> = {}): CanvasEdge => ({ id, from, to, label, state: 'present', ...rest });
 
 /** The smallest graph: the application, the settings it uses and the release it owns. */
 export function basicGraph(): SampleGraph {
@@ -102,7 +102,7 @@ export function reachGraph(): SampleGraph {
       { id: 'app', kind: 'application', label: 'checkout-api', sublabel: 'Application', step: 0, state: 'present', live: true },
       { id: 'rel-b', kind: 'release', label: 'checkout-api-59c6776b8b', sublabel: '3 instances', step: 1, state: 'present', live: true },
       { id: 'rel-a', kind: 'release', label: 'checkout-api-bf88945f4', sublabel: '0 instances', step: 1, state: 'present', live: true },
-      ...instances.map((label, index): GraphNode => ({ id: `i${String(index)}`, kind: 'instance', label, sublabel: 'Running', step: 2, state: 'present', live: true })),
+      ...instances.map((label, index): CanvasNode => ({ id: `i${String(index)}`, kind: 'instance', label, sublabel: 'Running', step: 2, state: 'present', live: true })),
       { id: 'cfg', kind: 'settings', label: 'checkout-config', step: 3, state: 'present', live: true },
       { id: 'db', kind: 'credential', label: 'checkout-db', step: 3, state: 'present', live: true },
       { id: 'acct', kind: 'credential', label: 'default', step: 3, state: 'present', live: true },
@@ -128,7 +128,7 @@ export function reachGraph(): SampleGraph {
 /** The same neighbourhood compared with another time: what was added, removed and changed, on nodes and connections. */
 export function compareGraph(): SampleGraph {
   const base = neighbourhoodGraph();
-  const marks: Readonly<Record<string, Partial<GraphNode>>> = {
+  const marks: Readonly<Record<string, Partial<CanvasNode>>> = {
     app: { mark: 'changed' },
     'rel-b': { mark: 'added' },
     'rel-a': { mark: 'changed' },
@@ -140,7 +140,7 @@ export function compareGraph(): SampleGraph {
     g2: { mark: 'removed' },
     g3: { mark: 'removed' },
   };
-  const edgeMarks: Readonly<Record<string, GraphEdge['mark']>> = { a1: 'added', a5: 'added', b1: 'added', b2: 'added', b3: 'added', c1: 'removed', c2: 'removed', c3: 'removed' };
+  const edgeMarks: Readonly<Record<string, CanvasEdge['mark']>> = { a1: 'added', a5: 'added', b1: 'added', b2: 'added', b3: 'added', c1: 'removed', c2: 'removed', c3: 'removed' };
   return {
     nodes: base.nodes.map((node) => ({ ...node, ...marks[node.id] })),
     edges: base.edges.map((item) => (edgeMarks[item.id] === undefined ? item : { ...item, mark: edgeMarks[item.id] })),
@@ -188,8 +188,8 @@ const KIND_KEYS = ['release', 'instance', 'settings', 'credential', 'host', 'rou
  * node in eight. The same `count` always gives the same graph.
  */
 export function generatedGraph(count: number): SampleGraph {
-  const nodes: GraphNode[] = [{ id: 'n0', kind: 'application', label: 'checkout-api', sublabel: 'Application', step: 0, state: 'present', live: true }];
-  const edges: GraphEdge[] = [];
+  const nodes: CanvasNode[] = [{ id: 'n0', kind: 'application', label: 'checkout-api', sublabel: 'Application', step: 0, state: 'present', live: true }];
+  const edges: CanvasEdge[] = [];
   const inner = Math.max(3, Math.round(Math.sqrt(count) / 2));
   for (let index = 1; index < count; index += 1) {
     const first = index <= inner;
@@ -216,8 +216,8 @@ export function generatedGraph(count: number): SampleGraph {
  * little later, for the examples and the tests of a graph that changes.
  */
 export function hubGraph(spokes: number, leaves: number, more: ReadonlyArray<readonly [number, number, number]> = []): SampleGraph {
-  const nodes: GraphNode[] = [{ id: 'c', kind: 'application', label: 'checkout-api', step: 0, state: 'present', live: true }];
-  const edges: GraphEdge[] = [];
+  const nodes: CanvasNode[] = [{ id: 'c', kind: 'application', label: 'checkout-api', step: 0, state: 'present', live: true }];
+  const edges: CanvasEdge[] = [];
   const add = (id: string, kind: string, label: string, step: number, parent: string) => {
     nodes.push({ id, kind, label, step, state: 'present', live: true });
     edges.push(edge(`${parent}>${id}`, parent, id, undefined));
@@ -247,8 +247,8 @@ export function withoutNodes(graph: SampleGraph, gone: readonly string[]): Sampl
 
 /** A centre and four releases, and the instances `present` names: instance `n` hangs from release `n % 4`. Instances come and go and the rest of the graph is the same, which is what a host that watches a live system sees. */
 export function growingGraph(present: readonly number[]): SampleGraph {
-  const nodes: GraphNode[] = [{ id: 'c', kind: 'application', label: 'checkout-api', step: 0, state: 'present', live: true }];
-  const edges: GraphEdge[] = [];
+  const nodes: CanvasNode[] = [{ id: 'c', kind: 'application', label: 'checkout-api', step: 0, state: 'present', live: true }];
+  const edges: CanvasEdge[] = [];
   for (let release = 0; release < 4; release += 1) {
     nodes.push({ id: `r${String(release)}`, kind: 'release', label: `release-${String(release)}`, step: 1, state: 'present', live: true });
     edges.push(edge(`c>r${String(release)}`, 'c', `r${String(release)}`, undefined));
@@ -279,7 +279,7 @@ export const FLOW_KINDS: Readonly<Record<string, GraphKind>> = {
 /** A graph with the frames it is drawn in. */
 export type FlowGraph = SampleGraph & { readonly groups: readonly GraphGroup[] };
 
-const member = (id: string, kind: string, label: string, sublabel: string | undefined, rest: Partial<GraphNode> = {}): GraphNode => ({ id, kind, label, sublabel, step: 1, state: 'present', live: true, ...rest });
+const member = (id: string, kind: string, label: string, sublabel: string | undefined, rest: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind, label, sublabel, step: 1, state: 'present', live: true, ...rest });
 
 /**
  * A network as its topology page draws it, from the internet down: the internet and a transit hub over the network's gateway and the hub's attachment, then the network's two zones as columns, each with a public, a private and a data
@@ -296,12 +296,12 @@ export function networkGraph(): FlowGraph {
       { id: `data-${zone}`, label: `prod-data-${zone}`, sublabel: `10.0.${String(64 + index)}.0/24`, parentId: `zone-${zone}`, hue: 'purple' },
     ]),
   ];
-  const nodes: GraphNode[] = [
+  const nodes: CanvasNode[] = [
     member('internet', 'internet', 'Internet', undefined, { rank: 0 }),
     member('transit', 'gateway', 'core-transit', 'Transit hub', { rank: 0 }),
     member('igw', 'gateway', 'Internet gateway', 'igw-0c41ae79d3', { rank: 1 }),
     member('attach', 'gateway', 'transit-attach', 'subnets 1a · 1b', { rank: 1 }),
-    ...zones.flatMap((zone): GraphNode[] => [
+    ...zones.flatMap((zone): CanvasNode[] => [
       member(`nat-${zone}`, 'translator', `nat-gw-${zone}`, zone === '1a' ? '54.211.38.9' : '3.231.104.62', { rank: 2, groupId: `public-${zone}` }),
       member(`alb-${zone}`, 'balancer', 'public-alb', zone === '1a' ? '10.0.0.41' : '10.0.1.57', { rank: 2, groupId: `public-${zone}` }),
       member(`nodes-${zone}`, 'pool', 'nodes ×6', 'm6i.2xlarge', { rank: 3, groupId: `private-${zone}` }),
@@ -311,10 +311,10 @@ export function networkGraph(): FlowGraph {
     ]),
     member('bastion', 'host', 'bastion', 't3.small', { rank: 2, groupId: 'public-1a' }),
   ];
-  const edges: GraphEdge[] = [
+  const edges: CanvasEdge[] = [
     edge('in', 'internet', 'igw', '1.84 Gb/s in'),
     edge('hub', 'transit', 'attach', undefined, { directed: false }),
-    ...zones.flatMap((zone): GraphEdge[] => [
+    ...zones.flatMap((zone): CanvasEdge[] => [
       edge(`out-${zone}`, `nat-${zone}`, 'igw', zone === '1a' ? '236 Mb/s out' : '214 Mb/s out'),
       edge(`lb-${zone}`, 'igw', `alb-${zone}`, undefined),
       edge(`serve-${zone}`, `alb-${zone}`, `tasks-${zone}`, undefined),
@@ -352,9 +352,9 @@ export function trustGraph(): SampleGraph {
   ];
   return {
     nodes: [
-      ...identities.flatMap(([name, space]): GraphNode[] => [member(`id-${name}`, 'identity', name, space), member(`role-${name}`, 'role', `${name}-role`, undefined)]),
+      ...identities.flatMap(([name, space]): CanvasNode[] => [member(`id-${name}`, 'identity', name, space), member(`role-${name}`, 'role', `${name}-role`, undefined)]),
       ...services.map(([id, label, sublabel]) => member(`svc-${id}`, 'service', label, sublabel)),
     ],
-    edges: identities.flatMap(([name, , service]): GraphEdge[] => [edge(`assume-${name}`, `id-${name}`, `role-${name}`, 'assumes'), edge(`reach-${name}`, `role-${name}`, `svc-${service}`, 'reaches')]),
+    edges: identities.flatMap(([name, , service]): CanvasEdge[] => [edge(`assume-${name}`, `id-${name}`, `role-${name}`, 'assumes'), edge(`reach-${name}`, `role-${name}`, `svc-${service}`, 'reaches')]),
   };
 }

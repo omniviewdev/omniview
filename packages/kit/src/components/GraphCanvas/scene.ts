@@ -180,6 +180,7 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
       state: edge.state,
       mark: edge.mark,
       dimmed: edge.dimmed === true,
+      weak: edge.strength === 'weak',
     });
   }
 

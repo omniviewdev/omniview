@@ -221,6 +221,37 @@ export type ButtonTone = 'neutral' | 'danger';
 export type ButtonVariant = 'secondary' | 'primary' | 'ghost';
 
 // @public
+export type CanvasEdge = {
+    readonly id: string;
+    readonly from: string;
+    readonly to: string;
+    readonly label?: string | undefined;
+    readonly state: GraphEdgeState;
+    readonly mark?: GraphMark | undefined;
+    readonly dimmed?: boolean | undefined;
+    readonly directed?: boolean | undefined;
+    readonly strength?: 'strong' | 'weak' | undefined;
+};
+
+// @public
+export type CanvasNode = {
+    readonly id: string;
+    readonly kind: string;
+    readonly label: string;
+    readonly sublabel?: string | undefined;
+    readonly step: number;
+    readonly state: GraphNodeState;
+    readonly stateLabel?: string | undefined;
+    readonly mark?: GraphMark | undefined;
+    readonly dimmed?: boolean | undefined;
+    readonly hiddenConnections?: number | undefined;
+    readonly live?: boolean | undefined;
+    readonly visual?: VisualRef | undefined;
+    readonly groupId?: string | undefined;
+    readonly rank?: number | undefined;
+};
+
+// @public
 export function CardGrid<T>(input: CardGridProps<T>): JSX.Element | null;
 
 // @public
@@ -1442,8 +1473,8 @@ export type GraphCanvasProps = (GraphCanvasShared & {
 // @public
 export type GraphCanvasReady = {
     readonly state: 'ready';
-    readonly nodes: readonly GraphNode[];
-    readonly edges: readonly GraphEdge[];
+    readonly nodes: readonly CanvasNode[];
+    readonly edges: readonly CanvasEdge[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
     readonly nouns: GraphNouns;
     readonly centreId?: string | undefined;
@@ -1477,9 +1508,9 @@ export type GraphCanvasReady = {
 
 // @public (undocumented)
 export type GraphConnectionRow = {
-    readonly edge: GraphEdge;
+    readonly edge: CanvasEdge;
     readonly direction: 'out' | 'in';
-    readonly other: GraphNode;
+    readonly other: CanvasNode;
     readonly text: string;
 };
 
@@ -1510,18 +1541,6 @@ export function GraphDefs(input: GraphDefsProps): JSX.Element;
 export type GraphDefsProps = {
     readonly hatchId: string;
     readonly masks?: ReadonlyArray<readonly [src: string, id: string]> | undefined;
-};
-
-// @public
-export type GraphEdge = {
-    readonly id: string;
-    readonly from: string;
-    readonly to: string;
-    readonly label?: string | undefined;
-    readonly state: GraphEdgeState;
-    readonly mark?: GraphMark | undefined;
-    readonly dimmed?: boolean | undefined;
-    readonly directed?: boolean | undefined;
 };
 
 // Warning: (ae-forgotten-export) The symbol "EdgeLabel" needs to be exported by the entry point index.d.ts
@@ -1667,24 +1686,6 @@ export type GraphListProps = {
 // @public
 export type GraphMark = 'added' | 'removed' | 'changed';
 
-// @public
-export type GraphNode = {
-    readonly id: string;
-    readonly kind: string;
-    readonly label: string;
-    readonly sublabel?: string | undefined;
-    readonly step: number;
-    readonly state: GraphNodeState;
-    readonly stateLabel?: string | undefined;
-    readonly mark?: GraphMark | undefined;
-    readonly dimmed?: boolean | undefined;
-    readonly hiddenConnections?: number | undefined;
-    readonly live?: boolean | undefined;
-    readonly visual?: VisualRef | undefined;
-    readonly groupId?: string | undefined;
-    readonly rank?: number | undefined;
-};
-
 // Warning: (ae-forgotten-export) The symbol "Shape" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -1767,7 +1768,7 @@ export const GraphRingShape: MemoExoticComponent<typeof Ring>;
 
 // @public (undocumented)
 export type GraphRow = {
-    readonly node: GraphNode;
+    readonly node: CanvasNode;
     readonly centre: boolean;
     readonly kind: string;
     readonly state: string;
@@ -1783,8 +1784,8 @@ export function graphRows(input: GraphRowsInput): GraphRow[];
 
 // @public (undocumented)
 export type GraphRowsInput = {
-    readonly nodes: readonly GraphNode[];
-    readonly edges: readonly GraphEdge[];
+    readonly nodes: readonly CanvasNode[];
+    readonly edges: readonly CanvasEdge[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
     readonly centreId: string;
     readonly layout?: GraphLayoutKind | undefined;
@@ -1822,6 +1823,7 @@ export type GraphSceneEdge = {
     readonly state: GraphEdgeState;
     readonly mark: GraphMark | undefined;
     readonly dimmed: boolean;
+    readonly weak: boolean;
 };
 
 // @public

@@ -5,7 +5,7 @@ import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
-import type { GraphEdge, GraphNode, GraphSlot } from './types';
+import type { CanvasEdge, CanvasNode, GraphSlot } from './types';
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
@@ -44,7 +44,7 @@ beforeAll(() => {
 });
 
 /** An application with one connection to its settings, and one to a credential. */
-const small = (): { readonly nodes: GraphNode[]; readonly edges: GraphEdge[] } => ({
+const small = (): { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] } => ({
   nodes: [
     { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present', live: true },
     { id: 'cfg', kind: 'settings', label: 'checkout-api-config', step: 1, state: 'present', live: true },
@@ -176,13 +176,13 @@ describe('GraphCanvas icons', () => {
     'res:picture': { src: '/pictures/own.png' },
   };
   const source: VisualSource = { get: (key) => visuals[key], subscribe: () => () => undefined };
-  const nodes: GraphNode[] = [
+  const nodes: CanvasNode[] = [
     { id: 'app', kind: 'application', label: 'own', step: 0, state: 'present', visual: { visual: 'res:own', type: 'type:history' } },
     { id: 'typed', kind: 'settings', label: 'typed', step: 1, state: 'present', visual: { visual: 'res:none', type: 'type:history' } },
     { id: 'plain', kind: 'credential', label: 'plain', step: 1, state: 'present' },
     { id: 'picture', kind: 'host', label: 'picture', step: 1, state: 'present', visual: { visual: 'res:picture', fallback: 'box' } },
   ];
-  const edges: GraphEdge[] = nodes.slice(1).map((node) => ({ id: `e-${node.id}`, from: 'app', to: node.id, label: undefined, state: 'present' }));
+  const edges: CanvasEdge[] = nodes.slice(1).map((node) => ({ id: `e-${node.id}`, from: 'app', to: node.id, label: undefined, state: 'present' }));
   const glyphOf = (container: HTMLElement, id: string) => container.querySelector(`svg g[data-ov-hue][data-ov-id="${id}"] [data-ov-glyph]`);
 
   it('draws a node\'s own visual, then its type\'s, then the glyph of its kind', () => {

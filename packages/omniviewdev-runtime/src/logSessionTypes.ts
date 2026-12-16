@@ -9,7 +9,7 @@ import type { AppError } from './errors/types';
 import type { AccessRoute, ResourceReference, Value } from './resource/v2/domain';
 
 /** How serious a line is, as the BACKEND says. The SDK has the field and sets it for no line today: a consumer that wants a level detects one from the text. */
-export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
+export type LogLineLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
 /** `previous` is output kept from an earlier instance of the source, `system` a message of the log engine itself. */
 export type LogLineOrigin = 'current' | 'previous' | 'system';
@@ -25,7 +25,7 @@ export interface LogLine {
   /** The line as the backend sent it, with its ANSI escapes. */
   readonly text: string;
   /** The level the backend gave the line; undefined when it gave none (it gives none today). */
-  readonly level: LogLevel | undefined;
+  readonly level: LogLineLevel | undefined;
   /** Where the backend says the line comes from; `current` for every line today. */
   readonly origin: LogLineOrigin;
   /**

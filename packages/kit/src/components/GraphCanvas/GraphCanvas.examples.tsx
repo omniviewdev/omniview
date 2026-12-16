@@ -13,7 +13,7 @@ import {
   type GraphKind,
   type GraphLayoutKind,
   type GraphLegend,
-  type GraphNode,
+  type CanvasNode,
   type GraphSlot,
   type GraphTime,
   type GraphView,
@@ -72,7 +72,7 @@ const SENSE_KEY: GraphLegend = {
 /** What a caller draws for a time in a gap: what stands is last seen, in its nodes and its connections. */
 const lastKnown = (graph: SampleGraph): SampleGraph => ({
   ...graph,
-  nodes: graph.nodes.map((node): GraphNode => (node.state === 'present' ? { ...node, state: 'last-seen', stateLabel: 'Last known state' } : node)),
+  nodes: graph.nodes.map((node): CanvasNode => (node.state === 'present' ? { ...node, state: 'last-seen', stateLabel: 'Last known state' } : node)),
   edges: graph.edges.map((edge) => (edge.state === 'present' ? { ...edge, state: 'last-seen' } : edge)),
 });
 
@@ -102,7 +102,7 @@ function Explore({ graph, label, kinds = SAMPLE_KINDS, layout, steps, time, lege
   const [selectedEdge, setSelectedEdge] = useState<string | undefined>(picked);
   const [view, setView] = useState<GraphView>(initialView);
   const [said, setSaid] = useState('');
-  const [nodes, setNodes] = useState<readonly GraphNode[]>(graph.nodes);
+  const [nodes, setNodes] = useState<readonly CanvasNode[]>(graph.nodes);
   return (
     <div className={styles.column}>
       <GraphViewToggle label="View" view={view} onViewChange={setView} />

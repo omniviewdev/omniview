@@ -16,7 +16,7 @@ import {
 } from './geometry';
 import { arrangeFlow } from './flow';
 import { compare, type GraphModel } from './model';
-import type { GraphEdge, GraphFlowDirection, GraphGroup, GraphLayoutKind, GraphNode } from './types';
+import type { CanvasEdge, GraphFlowDirection, GraphGroup, GraphLayoutKind, CanvasNode } from './types';
 
 // The layout: a pure function of the graph, so equal input gives equal output, in every browser and across renders. No random seed, no iteration order that depends on the order the caller listed the nodes in (the model sorts them),
 // no measuring of the DOM (a label's width is estimated from its characters), no dependence on the size of the box it is drawn in (that is the viewport's business). Positions are rounded to a hundredth of a unit, so a different
@@ -86,7 +86,7 @@ export type GraphLayout = {
 export type FlowOptions = { readonly direction: GraphFlowDirection; readonly groups: readonly GraphGroup[] };
 
 /** How many connections of a node are left out, as a whole number (0 for none, and for anything that is not a positive number). */
-export function hiddenOf(node: GraphNode): number {
+export function hiddenOf(node: CanvasNode): number {
   const count = node.hiddenConnections;
   return count !== undefined && Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
 }
@@ -609,7 +609,7 @@ function spotsOn(ellipse: Ellipse, around: number, out: number): GraphPoint[] {
  * free. A node that stays but whose room grew so that it overlaps another (a longer label, a pill) is put in place again like a new one, near where it was. Nodes that left leave a gap, and no other node moves. Nothing is placed over anything: every place is tested against
  * every box already there, as in a whole layout. The rings keep the size they had, and a ring that is new is as wide as a whole layout would make it at least.
  */
-function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<string, Texts>, last: number, seed: GraphLayout, centre: GraphNode): Arrangement {
+function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<string, Texts>, last: number, seed: GraphLayout, centre: CanvasNode): Arrangement {
   const positions = new Map<string, GraphPoint>([[centre.id, { x: 0, y: 0 }]]);
   const sides = new Map<string, GraphLabelSide>([[centre.id, 'below']]);
   const grid = createGrid();
@@ -1037,8 +1037,8 @@ function ringLabelAt(ellipse: Ellipse, angles: readonly number[]): GraphPoint {
 }
 
 /** How far each connection bends: 0 for the only one between a pair, else spread either side of the straight line, so that connections between one pair do not lie on each other. */
-function bendsOf(edges: readonly GraphEdge[]): Map<string, number> {
-  const groups = new Map<string, GraphEdge[]>();
+function bendsOf(edges: readonly CanvasEdge[]): Map<string, number> {
+  const groups = new Map<string, CanvasEdge[]>();
   for (const edge of edges) {
     const key = compare(edge.from, edge.to) < 0 ? `${edge.from}\u0000${edge.to}` : `${edge.to}\u0000${edge.from}`;
     const group = groups.get(key);
