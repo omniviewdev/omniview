@@ -11,10 +11,16 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
+// benchLateRuns is how many runs of actions are recorded after the day of changes, in the last minutes of the window of the benchmark below: the runs of the dataset were recorded before the
+// week of churn, and are no part of a window of its last day.
+const benchLateRuns = 200
+
 // benchChangesWindow reads the window of changes that carries runs: the day of changes of the busiest node, and the runs of actions that were recorded after it, which touched the node,
-// and the populations of the connection read as populations are. The leaf seam makes the reads of the history that the hub makes for the same page and nothing else, so that the leaf
-// hub, less the leaf seam, is what the hub adds: the reach, the order of the two feeds, the names of what it returns and its admission.
+// and the populations of the connection read as populations are. The runs come after every change of the window, which is the worst place for them: every page of the window reads the
+// neighbourhoods that scope them and the runs again until it reaches them. The leaf seam makes the reads of the history that the hub makes for the same page and nothing else, so that
+// the leaf hub, less the leaf seam, is what the hub adds: the reach, the order of the two feeds, the names of what it returns and its admission.
 func (e *estate) benchChangesWindow(b *testing.B) {
+	e.recordRuns(b, benchRuns, benchLateRuns)
 	end := e.ref.Clock()
 	from := graphhistory.InstantFromMicros(micros64(b, end) - 24*time.Hour.Microseconds())
 	populations := e.populationsAround(b, from, end)
@@ -24,15 +30,10 @@ func (e *estate) benchChangesWindow(b *testing.B) {
 	of := func(cursor string) ChangesRequest {
 		return ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}, From: Instant(from), To: Instant(end), Cursor: cursor}
 	}
-	// The hub asks for the instant that its answers are complete up to when the window has no end, with a page of one: a window of the benchmark names its end, so the hub asks none.
 	b.Run("around-one-resource", func(b *testing.B) {
 		seam := func(cursor string) string {
 			changes, err := e.ref.Changes(context.Background(), graphhistory.ChangesQuery{Root: e.node, Up: 2, From: from, To: end, Cursor: cursor, Allow: e.allow})
 			require.NoError(b, err)
-			if cursor != "" {
-				// The runs of the dataset are all in the first page of its window: the pages after it read the changes alone, and the hub's read of them is no more.
-				return changes.Next
-			}
 			for _, at := range []graphhistory.Instant{end, from} {
 				_, err = e.ref.Neighbourhood(context.Background(), graphhistory.NeighbourhoodQuery{Root: e.node, At: at, Up: 2, Allow: e.allow})
 				require.NoError(b, err)
@@ -46,6 +47,7 @@ func (e *estate) benchChangesWindow(b *testing.B) {
 			require.NoError(b, err)
 			return page.Next
 		}
+		e.requireRuns(b, around)
 		seamNext, hubNext := seam(""), hub("")
 		require.NotEmpty(b, seamNext)
 		require.NotEmpty(b, hubNext)
@@ -59,9 +61,6 @@ func (e *estate) benchChangesWindow(b *testing.B) {
 		seam := func(cursor string) string {
 			changes, err := e.ref.PopulationChanges(context.Background(), graphhistory.PopulationChangesQuery{Populations: e.allow, From: from, To: end, Cursor: cursor, Allow: e.allow})
 			require.NoError(b, err)
-			if cursor != "" {
-				return changes.Next
-			}
 			_, err = e.ref.PopulationActionRuns(context.Background(), graphhistory.PopulationActionRunsQuery{Populations: e.allow, From: from, To: end, Limit: MaxActionRuns, Allow: e.allow})
 			require.NoError(b, err)
 			return changes.Next
@@ -71,6 +70,7 @@ func (e *estate) benchChangesWindow(b *testing.B) {
 			require.NoError(b, err)
 			return page.Next
 		}
+		e.requireRuns(b, of)
 		seamNext, hubNext := seam(""), hub("")
 		require.NotEmpty(b, seamNext)
 		require.NotEmpty(b, hubNext)
@@ -80,6 +80,21 @@ func (e *estate) benchChangesWindow(b *testing.B) {
 		b.Run("first-page", func(b *testing.B) { both(b, func() { seam("") }, func() { hub("") }) })
 		b.Run("next-page", func(b *testing.B) { both(b, func() { seam(seamNext) }, func() { hub(hubNext) }) })
 	})
+}
+
+// requireRuns reads a window to its last page and holds that it carries runs: a window of the benchmark that did not would time a read that no run of the dataset reaches.
+func (e *estate) requireRuns(b *testing.B, window func(cursor string) ChangesRequest) {
+	b.Helper()
+	runs := 0
+	for cursor := ""; ; {
+		page, err := e.hub.Changes(e.ctx, e.principal, window(cursor))
+		require.NoError(b, err)
+		runs += len(page.Runs)
+		if cursor = page.Next; cursor == "" {
+			break
+		}
+	}
+	require.NotZero(b, runs, "the window holds runs")
 }
 
 // benchRunsOfPopulations reads the runs that touched the nodes of the connection, a page of the default 50.

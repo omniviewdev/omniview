@@ -270,7 +270,8 @@ every read. The reasons for keys, and a chain that crosses links, are G5b's.
 
 **Diffs.** `Hub.Diff` answers with the type of `Changes` and no cursor: its entries are the seam's net difference, at most `MaxChangeEntries`, and the truncation says when more were left out. The answer is held to the
 request: every entry lies after `From` and, when `To` is named, no later than it; the depth of every entry is within the walk (no further up than `Up`, no further down than `Down`); a resource is added, removed or
-modified and a relationship is added or removed; no entry is a link that keys made; and the history counts none of them. The runs of actions between the two instants are PR 8's.
+modified and a relationship is added or removed; no entry is a link that keys made; and the history counts none of them. The answer carries the runs of the actions recorded between the two instants (see "Changes carry the runs
+of actions" below).
 
 **Depth.** Every entry of changes, of a diff and of a watch's delta carries `depth`: how far its resource (the nearer end of an edge) is from the resource of the read, as `Node.depth` says it of a node. It is zero in a feed.
 
@@ -281,30 +282,46 @@ begin with the prefix, a page of more than its limit and the cursor it was asked
 
 ## Changes carry the runs of actions, in one order: decided (G4)
 
-**One order.** A read of changes returns the changes of resources and the runs of the actions that touched them as two lists of one page, and
+**One order.** A read of changes returns the changes of resources and the runs of the actions that touched them as lists of one page, and
 a page is a stretch of one order: the instant of each entry, with the instant a run was recorded at (`ActionRun.Recorded`) and not the host's time
-of finishing, so that the two feeds are in one clock; at one instant the changes come before the runs, and the runs by their identifier. Every
-entry of a page comes before every entry of the page after it, so a window read to its last page holds each entry once.
+of finishing, so that the feeds are in one clock. At one instant the changes of resources come first, then the changes of relationships, and then the runs by their
+identifier. The changes of relationships are those that resources declare and, for a window that follows links, those that keys make, in the order the history keeps them (the changes of the
+keys themselves are never told). Every entry of a page comes before every entry of the page after it, so a window read to its last page holds each entry once.
 
-**How a page is cut.** The hub reads a page of each feed and keeps of them what both are complete for. A change at the instant of the last change
+**Main's page, and the runs beside it.** The changes around a resource are read through the page that every read of changes is made through (`call.changePage`), unchanged: admission before any
+cap, count or page (the walk of `changeScope`, in which a refused resource is never a bridge), the links that keys make for a window or the host, the check of the depth of every entry against the walk, and a page filled to its limit
+with a look ahead for a visible successor. The window adds the runs to that page and changes nothing of how it is made. A read of populations reads the feed of the history and checks it, and follows no links: a request that names
+`links`, a resource, a depth or a relationship with its connections is refused. A window of the host that names no connection reads the connections its own window may read, as a watch does.
+
+**How a page is cut.** The hub reads a page of each feed and keeps of them what both are complete for, counting the entries the caller is told of and no others. A change at the instant of the last change
 of its page may be followed by others at that instant, which come before every run of it, so the runs of a page are those before that instant;
 when the feed of runs has more than its page, the changes are those up to the instant of its last run. What is not kept is read again by the
 page that follows, from the cursor the feed was read from, with a limit of just what was kept, so that the history's own cursor is the one that goes on: the hub makes
-none of its own and never asks a feed for a place in the middle of its page.
+none of its own and never asks a feed for a place in the middle of its page. A page holds at most `Limit` changes and at most `min(Limit, MaxActionRuns)` runs. A page of runs alone has no changes
+to say what they cover: its coverage is that of no changes, and a window that follows links says what it left out only on the pages that read changes.
 
-**One end.** A window with no end of its own is fixed by its first page at the instant the history says its answers for what the caller may read are
-complete up to (a page of one entry says it for both feeds), and the cursor carries it, so that both feeds read the same window and what is recorded while the pages are read
-is in the window that follows. Every page says that end as its `settled`, or an earlier instant if one of its feeds says one: the window that follows begins at it, whichever page it is told by.
+**One end.** A window with no end of its own is fixed by its first page at the instant the history says its changes for what the caller may read are
+complete up to, and the cursor carries it, so that both feeds read the same window and what is recorded while the pages are read
+is in the window that follows. Every page says that end as its `settled`, or an earlier instant if a feed that it read says one: the window that follows begins at it, whichever page it is told by. A window with an end of
+its own says what its feeds say.
 
-**One cursor.** The cursor holds the position of both feeds and the end, sealed for the caller and the request, and the signature of the reach the window began
-under: a window that goes on under another reach is told that the connection changed (`RESET_REQUIRED`).
+**One cursor.** The cursor holds the position of both feeds and the end, sealed for the caller and the request (its form, what it is of, the links it follows and its window, and not the size of a page), and the signature of the reach the window
+began under, widened as the read is to the connections that bear keys: a window that goes on under another reach is told that the connection changed (`RESET_REQUIRED`). The two cursors of the history are one for the caller; the
+end that a window of links used to carry in front of the history's cursor is in the position.
 
-**Around one resource.** The runs of a read around a resource are those that touched a resource of its neighbourhood, which is read as the history reads it for the
-changes (as it was at the start of the window and at its end), and a run tells only the resources of it that it touched. The reach decides before any of it: the history is never asked
-for a population the caller may not read, and a run that touched a resource outside the reach tells nothing of it.
+**What the runs are of.** A run of a read around a resource is one that touched a resource of its neighbourhood that the caller is told of, as the history reads the neighbourhood for the changes (as it was at the
+start of the window and at its end); it is told with its links to those resources alone, and a run left with none is not told. The members of a window that follows links are those that the walk of its changes admits, so that a refused resource is no member and
+no bridge, and what lies behind it is not reached; the history is asked for the runs of the populations of the members alone, so that its cursor is the same with and without a resource that the caller may not read. The page of runs is
+filled as the page of changes is: each refill asks for at most the room that is left, and a cursor is promised only when a visible run follows. The reach decides before any of it: the history is never asked for a population the caller may
+not read. Only a person at a window of the host is told the whole of a run.
+
+**Diff.** A diff carries the first `MaxActionRuns` of the runs recorded after its earlier instant and up to its later (an open end is the instant its answer is complete up to) that touched the resource or a neighbour it has at
+either instant, over the edges that resources declare, oldest first; the truncation says `rows` when more were left out. It has no cursor.
 
 Tested by `TestAWindowOfChangesAndRunsPagesEachOnceAndInOrderWhateverThePageSize`, `TestChangesComeBeforeRunsAtOneInstantWhateverThePageSize` (runs and changes at one
-instant, with a page that ends among the changes), `TestTheEndOfAWindowIsFixedByItsFirstPage` and the lies of `windowLies`.
+instant, with a page that ends among the changes), `TestAtOneInstantTheChangesOfResourcesComeBeforeTheLinksThatKeysMakeAndTheRunsComeLast`, `TestTheEndOfAWindowIsFixedByItsFirstPage`,
+`TestTheRunsOfAWindowThatFollowsLinksAreThoseOfTheResourcesItTellsOf`, `TestAHiddenResourceAndTheRunsThatTouchItChangeNothingOfAWindowThatFollowsLinks` (the same answer with and without a refused bridge and the runs that touch
+what is behind it), `TestACursorOfAWindowThatFollowsLinksGoesNowhereElse`, `TestADiffCarriesTheRunsOfItsWindowThatTouchedItsNeighbourhood`, `TestAWindowOfPopulationsThatNamesNoConnectionIsHeldToWhatItsWindowMayRead` and the lies of `windowLies`.
 
 ## Shapes chosen where the plan names only the concept
 
@@ -446,7 +463,7 @@ value. The hub (`backend/pkg/graphquery/links*.go`) makes the links of a pair th
   `budgets.md` ("A connection whose keys keep changing").
 - **Changes with links (PR 8).** `ChangesRequest.Links` (`LinkMode`): a link opens and closes in the window as an edge does (`origin: keys`, `via` with the kind, rule, strength and the kind of the second key, never a value). The reach is widened as a
   neighbourhood's is, each end of a link and each node of an added connection is admitted for the caller again (a refused change is left out), a rule not in force is the history's fault, and what the history counts of the holders it cut is withheld. A
-  live-only resource has no history, so a window leaves it out and `Coverage.Left` names the types. A stub is no part of the changes.
+  live-only resource has no history, so a window leaves it out and `Coverage.Left` names the types. A stub is no part of the changes. The runs of such a window are those that touched the resources it tells of, the far end of a link among them.
 - **Catalog key kinds (PR 8).** `CatalogResult.KeyKinds` tells a window or the host the name, cardinality, strength and sensitivity of each kind declared in its reach. No count.
   The window boundary applies before expansion. Merge only the admitted declarations for this answer; a hidden declaration cannot weaken or suppress a visible kind.
   The rules in force for joining remain global so that the history and the live index agree on which links exist.

@@ -35,6 +35,8 @@ type historyBackend struct {
 	neighbourhood func(graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
 	find          func(graphhistory.FindQuery) (graphhistory.FindResult, error)
 	changes       func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
+	diff          func(graphhistory.DiffQuery) (graphhistory.DiffResult, error)
+	populationRun func(graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error)
 	coverage      func(graphhistory.CoverageQuery) (graphhistory.CoverageResult, error)
 	statement     func(graphhistory.StatementQuery) (graphhistory.StatementResult, error)
 	catalog       func(graphhistory.CatalogQuery) (graphhistory.CatalogResult, error)
@@ -124,6 +126,21 @@ func (b *historyBackend) Changes(_ context.Context, query graphhistory.ChangesQu
 		return b.Backend.Changes(context.Background(), query)
 	}
 	return b.changes(query)
+}
+
+func (b *historyBackend) Diff(_ context.Context, query graphhistory.DiffQuery) (graphhistory.DiffResult, error) {
+	b.count()
+	if b.diff == nil {
+		return b.Backend.Diff(context.Background(), query)
+	}
+	return b.diff(query)
+}
+
+func (b *historyBackend) PopulationActionRuns(ctx context.Context, query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+	if b.populationRun == nil {
+		return b.Backend.PopulationActionRuns(ctx, query)
+	}
+	return b.populationRun(query)
 }
 
 func (b *historyBackend) Coverage(_ context.Context, query graphhistory.CoverageQuery) (graphhistory.CoverageResult, error) {
@@ -563,6 +580,22 @@ func historyActionRun(uid string) graphhistory.ActionRun {
 	}
 }
 
+// diffRunsOf asks for the diff of a pod, between two instants, of a history in which one run of an action touched it between them, and returns the runs the diff carries.
+func diffRunsOf(ctx context.Context, t *testing.T, fixture historyFixture) []graphquery.ChangeRun {
+	t.Helper()
+	fixture.backend.diff = func(graphhistory.DiffQuery) (graphhistory.DiffResult, error) {
+		return graphhistory.DiffResult{Truncation: graphhistory.Cut(), Settled: "1700000000000009"}, nil
+	}
+	fixture.backend.populationRun = func(graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+		run := historyActionRun("uid-web-0")
+		run.Recorded = "1700000000000005"
+		return graphhistory.PopulationActionRunsResult{Runs: []graphhistory.ActionRun{run}, Settled: "1700000000000009"}, nil
+	}
+	result, err := fixture.service.Diff(ctx, graphquery.DiffRequest{Target: historyTarget("web-0"), From: "1700000000000002"})
+	require.NoError(t, err)
+	return result.Runs
+}
+
 func actionRunsOf(ctx context.Context, t *testing.T, fixture historyFixture) []graphquery.ActionRun {
 	t.Helper()
 	fixture.backend.actionRuns = func(query graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error) {
@@ -574,6 +607,49 @@ func actionRunsOf(ctx context.Context, t *testing.T, fixture historyFixture) []g
 	result, err := fixture.service.ActionRuns(ctx, graphquery.ActionRunsRequest{Target: target})
 	require.NoError(t, err)
 	return result.Runs
+}
+
+// The runs that a diff carries are shown as the runs of every other read are: the session that made one and its parameters to a window that the transport authenticated, and to nobody else.
+func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfTheRunsOfADiff(t *testing.T) {
+	windows, open := newActionTestWindows(t.Context(), t, nil)
+	authenticated := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
+
+	shown := diffRunsOf(open(1), t, authenticated)
+
+	require.Len(t, shown, 1)
+	assert.Equal(t, "a1b2c3d4", shown[0].SessionLabel, "the authenticated window is shown the session")
+	assert.Equal(t, strings.Repeat("b", 64), shown[0].ParamsHash)
+	assert.Equal(t, historyActionRun("uid-web-0").RunID, shown[0].RunID)
+
+	for name, ctx := range map[string]context.Context{
+		"a window Wails picked as a fallback":     context.Background(),
+		"a window with no stamp of the transport": invocation.WithNativeWindowID(context.Background(), 0),
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
+			fixture.backend.diff = authenticated.backend.diff
+			fixture.backend.populationRun = authenticated.backend.populationRun
+
+			runs, err := fixture.service.Diff(ctx, graphquery.DiffRequest{Target: historyTarget("web-0"), From: "1700000000000002"})
+
+			if err != nil {
+				assert.NotEmpty(t, codeOf(t, err), "a caller no window admits is refused, and is shown nothing")
+				return
+			}
+			for _, run := range runs.Runs {
+				assert.Empty(t, run.SessionLabel)
+				assert.Empty(t, run.ParamsHash)
+				assert.NotEqual(t, historyActionRun("uid-web-0").RunID, run.RunID)
+			}
+		})
+	}
+
+	none := newHistoryFixture(t, fixtureOptions{})
+	trimmed := diffRunsOf(context.Background(), t, none)
+	require.Len(t, trimmed, 1)
+	assert.Empty(t, trimmed[0].SessionLabel, "without authenticated windows nobody is shown the session")
+	assert.Empty(t, trimmed[0].ParamsHash)
+	assert.Equal(t, "restart", trimmed[0].ActionID, "the same run, trimmed")
 }
 
 // The session that made a run and the parameters of it are shown to a window that the transport authenticated, and to nobody else: a window that Wails picked as

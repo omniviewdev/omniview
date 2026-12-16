@@ -273,10 +273,13 @@ func (e *estate) day(tb testing.TB, live []graphhistory.Upsert) {
 }
 
 // runs records benchRuns runs of actions that are linked to benchTargets resources.
-func (e *estate) runs(tb testing.TB) {
+func (e *estate) runs(tb testing.TB) { e.recordRuns(tb, 0, benchRuns) }
+
+// recordRuns records count runs of actions, one second apart, that are linked to the benchTargets resources in turn. They are named from the number first.
+func (e *estate) recordRuns(tb testing.TB, first, count int) {
 	tb.Helper()
 	digest := strings.Repeat("a", 2*32)
-	for i := range benchRuns {
+	for i := first; i < first+count; i++ {
 		e.ref.Advance(time.Second)
 		stamp := e.ref.Clock()
 		target := e.ref0("nodes", "", "node-"+fmt.Sprintf("%02d", i%benchTargets))

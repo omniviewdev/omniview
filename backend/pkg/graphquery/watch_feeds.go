@@ -120,7 +120,7 @@ func (h *Hub) beginState(ctx context.Context, state *WatchState) (*stateTarget, 
 
 // watchCall starts a call for the delta of a watch of changes, bound to the caller and to the changes it follows.
 func (h *Hub) watchCall(principal invocation.Principal, changes *WatchChanges, targets []invocation.Target) *call {
-	c := h.begin(OperationWatch, principal, Target{PluginID: "", Route: connectionRoute(""), Reference: nil}, options{targets: targets, size: false, person: false, stubs: false})
+	c := h.begin(OperationWatch, principal, Target{PluginID: "", Route: connectionRoute(""), Reference: nil}, options{targets: targets, size: false, person: false, stubs: false, detail: DetailTrimmed})
 	c.bindWatch(changes)
 	return c
 }

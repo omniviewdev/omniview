@@ -506,7 +506,8 @@ export type GraphHistoryExplanation = {
 /**
  * What differs between the state of one resource and its neighbours at one instant and their state at a later one: the net of the changes between them, as the entries of `GraphHistoryChanges` (it has no page after it, and `next` is empty). A resource is `added`
  * when it exists at the later instant and did not at the earlier, `removed` when it existed at the earlier and does not at the later, and `modified` when it exists at both and differs; a relationship is added or removed by the same measure. What began and ended in
- * between is in no entry, and nor is what changed and changed back. The neighbours are those of the resource at either instant.
+ * between is in no entry, and nor is what changed and changed back. The neighbours are those of the resource at either instant. The answer carries the runs of actions that were recorded between the two instants and touched the resource or one of its
+ * neighbours: the first 200, oldest first, and `truncation` says when more were left out.
  */
 export type GraphHistoryDiffRequest = {
   /** The connection and the resource. The resource is required. */
@@ -545,7 +546,7 @@ export type GraphHistoryChangesRequest = {
    * (`via`: the kind, the rule, its strength and the kind of the second key, never a value). A resource that is live only has no history, so its links are left out of a window, and `coverage.left` names the types that were.
    */
   readonly links?: GraphHistoryLinkMode;
-  /** At most 1000 entries, nodes and edges together. */
+  /** At most 1000 entries, nodes and edges together, and at most 200 runs. */
   readonly limit?: number;
   readonly cursor?: string;
 };
@@ -558,7 +559,7 @@ export type GraphHistoryPopulationChangesRequest = {
   readonly connections?: readonly GraphWatchConnection[];
   readonly from?: GraphHistoryInstant;
   readonly to?: GraphHistoryInstant;
-  /** At most 1000 entries, nodes and edges together. */
+  /** At most 1000 entries, nodes and edges together, and at most 200 runs. */
   readonly limit?: number;
   readonly cursor?: string;
 };
@@ -838,14 +839,14 @@ export type GraphHistoryEdgeChange = {
 };
 
 /**
- * An action run in the window of a read of changes: the run as a watch tells it, and `at`, the instant the history recorded it at, in the clock that the changes are stamped with. At one instant the changes come first, then the runs by
- * `runID`. A run of a read around one resource tells the resources of its neighbourhood that it touched and no others.
+ * An action run in the window of a read of changes: the run as a watch tells it, and `at`, the instant the history recorded it at, in the clock that the changes are stamped with. At one instant the changes of resources come first, then the changes of
+ * relationships (those that resources declare, then those that keys make), then the runs by `runID`. A run of a read around one resource tells the resources of its neighbourhood that it touched, as far as the caller may read them, and no others.
  */
 export type GraphHistoryChangeRun = GraphWatchRunChange & { readonly at: GraphHistoryInstant };
 
 /**
  * A page of changes in order of time. `next` is the cursor of the next page, empty on the last. A page is a stretch of the order of the window: every entry of `nodes`, `edges` and `runs` of a page comes before every entry of the page
- * after it, by instant and, at one instant, the changes before the runs.
+ * after it, by instant and, at one instant, the changes of resources, then the changes of relationships, then the runs. A page of runs alone has no changes to say what they cover, so its `coverage` is that of no changes.
  */
 export type GraphHistoryChanges = {
   readonly nodes: readonly GraphHistoryNodeChange[];

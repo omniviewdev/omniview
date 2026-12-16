@@ -204,12 +204,15 @@ func normalizeRuns(r *graphquery.ActionRunsRequest) bool {
 	return normalizeLimit(&r.Limit, graphhistory.DefaultActionRuns, graphquery.MaxActionRuns)
 }
 
-// normalizeChanges spells a request for changes one way: no connections is none.
+// normalizeChanges spells a request for changes one way: no connections is none, and the mode of links that a request that names none follows is left out, as a neighbourhood's is.
 func normalizeChanges(r *graphquery.ChangesRequest) bool {
 	if len(r.Connections) == 0 {
 		r.Connections = nil
 	}
-	return normalizeLimit(&r.Limit, graphhistory.DefaultChangeEntries, graphquery.MaxChangeEntries) && normalizeWalk(r.Up, r.Down, &r.Relationships)
+	if r.Links == graphquery.LinksStrong {
+		r.Links = ""
+	}
+	return r.Links.Valid() && normalizeLimit(&r.Limit, graphhistory.DefaultChangeEntries, graphquery.MaxChangeEntries) && normalizeWalk(r.Up, r.Down, &r.Relationships)
 }
 
 func normalizeWalk(up, down int, relationships *[]string) bool {

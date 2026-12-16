@@ -278,7 +278,7 @@ func (h *sharedHistory) Changes(_ context.Context, query graphhistory.ChangesQue
 	return result, nil
 }
 
-// PopulationChanges answers a window with no change, which says what the history is complete up to: the reads of changes that the hub makes ask for that first, whatever they are of.
+// PopulationChanges answers a window with no change, and says what the history is complete up to.
 func (h *sharedHistory) PopulationChanges(context.Context, graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
 	return graphhistory.ChangesResult{Settled: "1700000000000009"}, nil
 }

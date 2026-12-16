@@ -122,7 +122,7 @@ describe('what a window is sent', () => {
   it('reads the changes that follow links as the hand-written type', () => {
     // The file is what the hub answers and the type is what is under test: `readsAs` holds the keys of the one to the other, and the cast lets the test read the members it looks into.
     const answer = golden('changesLinks.json') as unknown as GraphHistoryChanges;
-    readsAs(answer, keysOf<GraphHistoryChanges>('nodes', 'edges', 'next', 'coverage', 'truncation'), keysOf<GraphHistoryChanges>('settled'));
+    readsAs(answer, keysOf<GraphHistoryChanges>('nodes', 'edges', 'next', 'coverage', 'truncation'), keysOf<GraphHistoryChanges>('settled', 'runs'));
     readsAsCoverage(answer.coverage);
     expect(answer.coverage.left, 'a type that is live only has no history, and the coverage names it').toHaveLength(1);
     readsAs(answer.coverage.left?.[0], keysOf<GraphHistoryLeftOut>('plugin', 'connection', 'type'));
@@ -235,8 +235,12 @@ describe('what a window is sent', () => {
     expect(outOfReach, 'a resource that is out of reach is told as one that was never recorded: nothing of what the history knows').not.toHaveProperty('settled');
 
     const diff = golden('diff.json');
-    readsAs(diff, keysOf<GraphHistoryChanges>('nodes', 'edges', 'next', 'coverage', 'truncation'), keysOf<GraphHistoryChanges>('settled'));
+    readsAs(diff, keysOf<GraphHistoryChanges>('nodes', 'edges', 'next', 'coverage', 'truncation'), keysOf<GraphHistoryChanges>('settled', 'runs'));
     expect(diff.next, 'a diff has no page after it').toBe('');
+    expect(listOf(diff.runs), 'a diff carries the runs recorded between its two instants').not.toEqual([]);
+    for (const run of listOf(diff.runs)) {
+      readsAs(run, [...keysOf<GraphHistoryChangeRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'paramsHash', 'started', 'finished', 'outcome', 'incomplete', 'links', 'at')]);
+    }
     for (const change of listOf(diff.nodes)) {
       readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'), keysOf<GraphHistoryNodeChange>('depth'));
       expect(change).toHaveProperty('depth');

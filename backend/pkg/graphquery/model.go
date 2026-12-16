@@ -528,7 +528,8 @@ type ChangesRequest struct {
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
 	// Links says which of the links that keys make the window follows: see [LinkMode]. The default is strong. A link opens and closes in the window as an edge does; a resource that is live
-	// only has no history, so its links are left out, and the coverage says which types were (see [Coverage.Left]).
+	// only has no history, so its links are left out, and the coverage says which types were (see [Coverage.Left]). Only a read around one resource follows links, and only for a window of the
+	// host or the host itself: a read of populations follows none, and names none, and neither does a read of a plugin, an agent, an automation or a guest.
 	Links LinkMode `json:"links,omitempty"`
 	// Limit is the page size: 200 when zero, at most MaxChangeEntries.
 	Limit int `json:"limit"`
@@ -581,13 +582,18 @@ type EdgeChange struct {
 }
 
 // Changes is a page of changes in order of time. A page is a stretch of the order that the window has: the entries of Nodes and Edges and the runs of Runs of one page come before
-// every entry of the page after, in order of the instant of each and, for the entries of one instant, the changes before the runs and then by the identifier of the run, so that the
-// pages of a window, read to the last, hold each entry once and in order.
+// every entry of the page after, in order of the instant of each and, for the entries of one instant, the changes of resources, then the changes of relationships (those that resources
+// declare and those that keys make together, in the order the history keeps them) and then the runs, by the identifier of the run, so that the pages of a window, read to the last, hold
+// each entry once and in order. A page holds at most Limit changes and at most Limit runs, and never more than MaxActionRuns of them; the cursor of a page goes on after what the page holds,
+// whichever of the two it ran out of, and so a page of runs alone has no changes to say what they cover: its coverage and the causes of its truncation are those of no changes. A diff answers
+// with the same type, and its Next is always empty.
 type Changes struct {
 	Page
 	Nodes []NodeChange `json:"nodes"`
 	Edges []EdgeChange `json:"edges"`
-	// Runs are the action runs that touched the resources the changes are of, as a second kind of change, each at the instant the history recorded it.
+	// Runs are the action runs that touched the resources the changes are of, as a second kind of change, each at the instant the history recorded it. A run of a read around one resource
+	// is one that touched the resource or one of the resources around it that the caller is told of, and is told with the links to those alone; every run of a read of populations is told.
+	// A diff carries the first MaxActionRuns that were recorded between its two instants.
 	Runs []ChangeRun `json:"runs"`
 }
 

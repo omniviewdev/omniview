@@ -359,6 +359,9 @@ func TestGraphRequestNormalizationKeepsDataAndDropsOnlyDefaults(t *testing.T) {
 		{"find", `{"scope":[],"includeRemoved":false}`, `{}`},
 		{"find", `{"scope":[{"dimension":"z","value":""},{"dimension":"a","value":"v"}]}`, `{"scope":[{"dimension":"a","value":"v"},{"dimension":"z","value":""}]}`},
 		{"neighbourhood", `{"up":0,"down":1.00,"links":"strong","relationships":[]}`, `{"down":1}`},
+		{"changes", `{"up":0,"down":1.00,"links":"strong","relationships":[],"connections":[]}`, `{"down":1}`},
+		{"changes", `{"links":"all","down":1}`, `{"down":1,"links":"all"}`},
+		{"actionRuns", `{"units":[],"limit":50}`, `{}`},
 		{"coverage", `{"units":[{"type":"widgets","scope":[]}]}`, `{"units":[{"type":"widgets"}]}`},
 		{"statement", `{"params":{"b":12345678901234567890123,"a":null}}`, `{"params":{"a":null,"b":12345678901234567890123}}`},
 	} {

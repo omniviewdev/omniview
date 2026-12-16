@@ -23,10 +23,10 @@ import (
 // the keys of the resources it records, at every instant of the window; a resource that is live only has no history, so its links are left out, and the coverage names the types that were:
 // the live key index holds what is now, and a window is no instant. The reach is widened to the connections the caller may read that bear keys, as a neighbourhood's is, each end of a link is
 // admitted for the caller again, and what the history counts of the holders it left out is withheld, as a neighbourhood withholds it: it counts resources the hub cannot check. Only a window
-// or the host follows links, and a stub is no part of the answer.
+// or the host follows links, and a stub is no part of the answer. The runs of such a read are those that touched the resources the caller is told of, the far end of a link among them.
 //
-// A request that names connections reads their admitted populations. The runs of actions touching resources in the window are told in the same order. The cursor holds where
-// both feeds of the history stand; the page is complete up to the earlier of the instants that the two feeds are (see [changesWindow]).
+// A request that names connections reads their admitted populations and follows no links. The cursor holds where both feeds of the history stand; the page is complete up to
+// the earlier of the instants that the two feeds are (see [changesWindow]).
 func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, request ChangesRequest, opts ...Option) (Changes, error) {
 	if err := request.validate(); err != nil {
 		return Changes{}, err
@@ -36,10 +36,6 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 		return Changes{}, err
 	}
 	return w.page(ctx)
-}
-
-func (request *ChangesRequest) bindChanges(f *fields) *fields {
-	return f.target(&request.Target).count(request.Up).count(request.Down).list(request.Relationships).text(string(request.From), string(request.To), string(request.Links))
 }
 
 func changeCount(page *graphhistory.ChangesResult) int {

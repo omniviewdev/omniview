@@ -176,12 +176,13 @@ func (s *GraphQueryService) Explain(ctx context.Context, request graphquery.Expl
 	return result, err
 }
 
-// Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one. See [graphquery.Hub.Diff].
+// Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one, with the runs of the actions recorded between the two that
+// touched them. See [graphquery.Hub.Diff]. A window of the host that the transport authenticated is shown the runs as the person's own.
 func (s *GraphQueryService) Diff(ctx context.Context, request graphquery.DiffRequest) (graphquery.Changes, error) {
 	var result graphquery.Changes
 	err := s.read(ctx, graphquery.OperationDiff, request.Target, graphquery.TargetResource, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
-		result, err = s.hub.Diff(ctx, principal, request)
+		result, err = s.hub.Diff(ctx, principal, request, graphquery.WithDetail(s.actionDetail(ctx)))
 		return err
 	})
 	return result, err

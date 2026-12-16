@@ -132,7 +132,8 @@ func TestChangesThatFollowLinksAreTheChangesThatFollowNoneWhenThereIsNoRule(t *t
 	assert.Equal(t, jsonOf(t, off), jsonOf(t, linked), "with no rule in force a read that follows links is the read that does not")
 }
 
-// Compare the complete pages, including the authenticated position rather than its random nonce.
+// Compare the complete pages, including the position the cursor holds rather than its random nonce. The signature of the reach is left out of the position: it names the environments of one
+// world, which are no two worlds' alike.
 func (w *hubWorld) changePages(ctx context.Context, principal invocation.Principal, request ChangesRequest) []Changes {
 	w.t.Helper()
 	var pages []Changes
@@ -142,8 +143,12 @@ func (w *hubWorld) changePages(ctx context.Context, principal invocation.Princip
 		request.Cursor = page.Next
 		if page.Next != "" {
 			c := w.hub.begin(OperationChanges, principal, request.Target, options{})
-			_, page.Next, err = c.continuesAt(request.Cursor, request.bindChanges, false)
+			c.bound = request.bindChanges(c.request()).digest()
+			var position watchPosition
+			position, err = c.openPosition(request.Cursor)
 			require.NoError(w.t, err)
+			position.reach = 0
+			page.Next = position.text()
 		}
 		pages = append(pages, page)
 		if request.Cursor == "" {

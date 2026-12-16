@@ -132,16 +132,18 @@ func requireEachOnceInOrder(t *testing.T, pages []Changes, whole *Changes) {
 	assert.Equal(t, want, got, "every entry of the window once")
 }
 
-//nolint:gochecknoglobals // The two forms of a read of changes that the tests of a window loop over, and nothing writes.
-var windowForms = map[string]func(f *fixture) ChangesRequest{
-	"around one resource": func(f *fixture) ChangesRequest { return ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1} },
-	"of populations": func(*fixture) ChangesRequest {
-		return ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}}
-	},
+// windowForms are the two forms of a read of changes that the tests of a window loop over.
+func windowForms() map[string]func(f *fixture) ChangesRequest {
+	return map[string]func(f *fixture) ChangesRequest{
+		"around one resource": func(f *fixture) ChangesRequest { return ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1} },
+		"of populations": func(*fixture) ChangesRequest {
+			return ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}}
+		},
+	}
 }
 
 func TestAWindowOfChangesAndRunsPagesEachOnceAndInOrderWhateverThePageSize(t *testing.T) {
-	for form, build := range windowForms {
+	for form, build := range windowForms() {
 		for _, limit := range []int{1, 2, 3, 5, 7, MaxChangeEntries} {
 			t.Run(fmt.Sprintf("%s/page of %d", form, limit), func(t *testing.T) {
 				f := busyFixture(t)
@@ -165,7 +167,7 @@ func TestTheRunsOfAWindowAroundOneResourceTellTheResourcesOfItsNeighbourhoodOnly
 	f := busyFixture(t)
 
 	around := readWindow(t, f, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1})[0]
-	populations := readWindow(t, f, windowForms["of populations"](f))[0]
+	populations := readWindow(t, f, windowForms()["of populations"](f))[0]
 
 	assert.Len(t, populations.Runs, 7, "every run that touched a pod")
 	assert.Len(t, around.Runs, 5, "run-b and run-f touched web-1 alone, which is no neighbour of web-0")
@@ -216,7 +218,7 @@ func TestChangesComeBeforeRunsAtOneInstantWhateverThePageSize(t *testing.T) {
 	for _, limit := range []int{1, 2, 3, 4, 100} {
 		t.Run(fmt.Sprintf("page of %d", limit), func(t *testing.T) {
 			f := busyFixture(t)
-			request := windowForms["of populations"](f)
+			request := windowForms()["of populations"](f)
 			request.Limit = MaxChangeEntries
 			// Every run is recorded at the instant of the commit that listed the pods: its changes are many, so that a page ends among them.
 			var tied Instant
@@ -246,7 +248,7 @@ func TestChangesComeBeforeRunsAtOneInstantWhateverThePageSize(t *testing.T) {
 }
 
 func TestTheEndOfAWindowIsFixedByItsFirstPage(t *testing.T) {
-	for form, build := range windowForms {
+	for form, build := range windowForms() {
 		t.Run(form, func(t *testing.T) {
 			f := busyFixture(t)
 			asked := build(f)
@@ -277,7 +279,7 @@ func TestTheEndOfAWindowIsFixedByItsFirstPage(t *testing.T) {
 }
 
 func TestAWindowIsToldThatTheConnectionChangedWhenTheReachItBeganUnderHasChanged(t *testing.T) {
-	for form, build := range windowForms {
+	for form, build := range windowForms() {
 		t.Run(form, func(t *testing.T) {
 			f := busyFixture(t)
 			asked := build(f)
@@ -297,7 +299,7 @@ func TestAWindowIsToldThatTheConnectionChangedWhenTheReachItBeganUnderHasChanged
 
 func TestSettledIsTheEarlierOfTheInstantsOfTheTwoFeedsAndNeverGoesBack(t *testing.T) {
 	f := busyFixture(t)
-	request := windowForms["of populations"](f)
+	request := windowForms()["of populations"](f)
 	request.Limit = 2
 	var settled Instant
 	for _, page := range readWindow(t, f, request) {
@@ -358,7 +360,7 @@ func TestARunThatTouchedAResourceOutsideTheReachTellsNothingOfIt(t *testing.T) {
 			{Node: secret, Incarnation: "uid-token", Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted},
 		},
 	}))
-	for form, build := range windowForms {
+	for form, build := range windowForms() {
 		t.Run(form, func(t *testing.T) {
 			page := readWindow(t, f, build(f))[0]
 
@@ -384,16 +386,18 @@ func TestARequestOfChangesNamesOneResourceOrConnectionsAndKeepsToTheBounds(t *te
 	f := newFixture(t, false)
 	connection := WatchConnection{PluginID: "kubernetes", Connection: "c1", Types: nil}
 	for name, request := range map[string]ChangesRequest{
-		"a resource and connections":                  {Target: f.pod("web-0"), Connections: []WatchConnection{connection}},
-		"connections with a depth":                    {Connections: []WatchConnection{connection}, Up: 1},
-		"connections with a relationship":             {Connections: []WatchConnection{connection}, Relationships: []string{"owns"}},
-		"connections with the connection of a target": {Target: f.connection(), Connections: []WatchConnection{connection}},
-		"a connection named by its plugin only":       {Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "", Types: nil}}},
-		"a type that is empty":                        {Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: []string{""}}}},
-		"more connections than a read may name":       {Connections: slices.Repeat([]WatchConnection{connection}, MaxWatchTargets+1)},
-		"a page over the limit":                       {Connections: []WatchConnection{connection}, Limit: MaxChangeEntries + 1},
-		"a cursor over the longest":                   {Connections: []WatchConnection{connection}, Cursor: strings.Repeat("A", MaxWatchCursorBytes+1)},
-		"a window that does not start before it ends": {Connections: []WatchConnection{connection}, From: "1700000000000009", To: "1700000000000003"},
+		"a resource and connections":                   {Target: f.pod("web-0"), Connections: []WatchConnection{connection}},
+		"connections with a depth":                     {Connections: []WatchConnection{connection}, Up: 1},
+		"connections with a relationship":              {Connections: []WatchConnection{connection}, Relationships: []string{"owns"}},
+		"connections with links":                       {Connections: []WatchConnection{connection}, Links: LinksStrong},
+		"a resource with a mode of links that is none": {Target: f.pod("web-0"), Links: "sometimes"},
+		"connections with the connection of a target":  {Target: f.connection(), Connections: []WatchConnection{connection}},
+		"a connection named by its plugin only":        {Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "", Types: nil}}},
+		"a type that is empty":                         {Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: []string{""}}}},
+		"more connections than a read may name":        {Connections: slices.Repeat([]WatchConnection{connection}, MaxWatchTargets+1)},
+		"a page over the limit":                        {Connections: []WatchConnection{connection}, Limit: MaxChangeEntries + 1},
+		"a cursor over the longest":                    {Connections: []WatchConnection{connection}, Cursor: strings.Repeat("A", MaxWatchCursorBytes+1)},
+		"a window that does not start before it ends":  {Connections: []WatchConnection{connection}, From: "1700000000000009", To: "1700000000000003"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := f.hub.Changes(f.ctx, f.principal, request)

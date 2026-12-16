@@ -28,6 +28,9 @@ type DiffRequest struct {
 // no entry, and nor is one that changed and changed back. The neighbours are those of the resource at either instant, as for a read of changes. The entries hold the first of the differences in order of time,
 // at most MaxChangeEntries, and the truncation says when more were left out. Every resource of the answer is admitted again for the caller before it is returned, and the answer is held
 // to what was asked: an entry outside the window, or further from the resource than the request goes, or the change of a link that keys made, fails the whole call.
+//
+// The answer carries the runs of actions recorded between the two instants that touched the resource or a neighbour it has at either, the first MaxActionRuns of them, oldest first, told as
+// a read of changes tells them: the truncation says when more were left out, and only a person at a window of the host, asking for it, is told the whole of a run (see [WithDetail]).
 func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request DiffRequest, opts ...Option) (Changes, error) {
 	if err := validateDiff(&request); err != nil {
 		return Changes{}, err
@@ -59,7 +62,11 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 	if err != nil {
 		return Changes{}, err
 	}
-	return Changes{Page: page, Nodes: nodes, Edges: edges}, nil
+	runs, err := c.diffRuns(ctx, &query, out.Settled, h.actionDetail(ctx, principal, optionsOf(opts).detail), &page.Truncation)
+	if err != nil {
+		return Changes{}, err
+	}
+	return Changes{Page: page, Nodes: nodes, Edges: edges, Runs: runs}, nil
 }
 
 // validateDiff checks what a diff asks before the host is asked about it: a resource, how far around it, and two instants of which the earlier is named.

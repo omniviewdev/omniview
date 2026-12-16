@@ -427,12 +427,13 @@ func (c *call) reachable(ctx context.Context) error {
 	return nil
 }
 
-// readsOf computes the reach of a call: what its caller may read of the connections it names, and of every one it may read when it names none.
+// readsOf computes the reach of a call: what its caller may read of the connections it names, and of every one it may read when it names none. A window of the host that names none for a read of
+// the catalog, or of the changes of populations, is held to the connections that its own window may read, as a watch is.
 func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
 	targets := c.targets()
 	var reach access.Reach
 	var err error
-	if c.operation == OperationCatalog && len(targets) == 0 && c.principal.Kind() == invocation.KindWindow {
+	if (c.operation == OperationCatalog || c.operation == OperationChanges) && len(targets) == 0 && c.principal.Kind() == invocation.KindWindow {
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.policy.ExpandedWatch(ctx, &request)
 	} else {

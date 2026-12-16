@@ -429,7 +429,7 @@ func (f *fixture) answers() map[string]string {
 	put("explain", explanation, err)
 	unexplained, err := f.hub.Explain(ctx, p, ExplainRequest{From: f.pod("web-0"), To: f.secret("token")})
 	put("explainOutOfReach", unexplained, err)
-	diff, err := f.hub.Diff(ctx, p, DiffRequest{Target: f.pod("web-0"), Up: 1, Down: 1, From: Instant(f.began)})
+	diff, err := f.hub.Diff(ctx, p, DiffRequest{Target: f.pod("web-0"), Up: 1, Down: 1, From: Instant(f.began)}, WithDetail(DetailFull))
 	put("diff", diff, err)
 	filtered, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}})
 	put("findFiltered", filtered, err)
