@@ -105,6 +105,71 @@ describe('the panel that reads a view', () => {
     view.close();
   });
 
+  it('waits for a hide to settle before showing the same view, and sends only the last change', async () => {
+    const view = await openSourceView('plugin', request);
+    const hide = Promise.withResolvers<void>();
+    mocks.visible.mockReturnValueOnce(hide.promise);
+    const hiding = view.visible(false);
+    const showing = view.visible(true);
+    expect(mocks.visible.mock.calls).toEqual([['view', false]]);
+    hide.resolve();
+    await Promise.all([hiding, showing]);
+    expect(mocks.visible.mock.calls).toEqual([['view', false], ['view', true]]);
+
+    const next = Promise.withResolvers<void>();
+    mocks.visible.mockReturnValueOnce(next.promise);
+    const changes = [view.visible(false), view.visible(true), view.visible(false)];
+    next.resolve();
+    await Promise.all(changes);
+    expect(mocks.visible.mock.calls.slice(2)).toEqual([['view', false]]);
+    await view.close();
+  });
+
+  it('retries a transient visibility failure at most three times and cancels a pending retry on close', async () => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    const busy = { code: 'UNAVAILABLE', title: 'Unavailable', message: 'The host is busy.' };
+    mocks.visible.mockRejectedValueOnce(busy);
+    const hiding = view.visible(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await hiding;
+    expect(mocks.visible.mock.calls).toEqual([['view', false], ['view', false]]);
+
+    mocks.visible.mockClear().mockRejectedValue(busy);
+    const showing = view.visible(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await showing;
+    expect(mocks.visible.mock.calls).toEqual(Array(4).fill(['view', true]));
+    mocks.visible.mockClear();
+    const last = view.visible(false);
+    await vi.advanceTimersByTimeAsync(0);
+    await view.close();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await last;
+    expect(mocks.visible).toHaveBeenCalledExactlyOnceWith('view', false);
+  });
+
+  it('sends changes during recovery only to the replacement and ignores a late reply from the previous view', async () => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    const hide = Promise.withResolvers<void>();
+    mocks.visible.mockReturnValueOnce(hide.promise);
+    const hiding = view.visible(false);
+    const sync = Promise.withResolvers<void>();
+    mocks.sync.mockReturnValueOnce(sync.promise);
+    mocks.open.mockResolvedValueOnce({ viewId: 'next', mode: 'snapshotAndUpdates', pullCursor: 'cursor-2', target: request.target });
+    reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    const showing = view.visible(true);
+    sync.resolve();
+    hide.reject(notFound);
+    await Promise.all([hiding, showing]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    expect(mocks.visible.mock.calls).toEqual([['view', false]]);
+    await view.close();
+  });
+
   it('opens another view, and keeps the rows it holds as stale until its snapshot arrives, when the host closed the view of a panel that stayed hidden', async () => {
     const view = await openSourceView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('a')] });
@@ -125,6 +190,61 @@ describe('the panel that reads a view', () => {
     view.close();
   });
 
+  it('uses the monotonic pause boundary to reopen on show without waiting for a visibility round trip', async () => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    await view.visible(false);
+    vi.setSystemTime(Date.now() + 60_000);
+    await vi.advanceTimersByTimeAsync(4_999);
+    await view.visible(true);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    await view.visible(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await view.visible(true);
+    expect(mocks.visible.mock.calls).toEqual([['view', false], ['view', true], ['view', false]]);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    expect(view.getSnapshot().status?.state).toBe('snapshotting');
+    await view.close();
+  });
+
+  it.each(['FORBIDDEN', 'INTERNAL'])('does not reopen a failed view (%s) automatically, even after another pause or reconnect', async code => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    event('old', '1', 'snapshot', { records: [record('protected')] });
+    event('old', '2', 'snapshotEnd', { status });
+    await view.visible(false);
+    mocks.visible.mockRejectedValueOnce(notFound);
+    mocks.open.mockRejectedValueOnce({ code, title: 'Refused', message: 'Unavailable.' });
+    await view.visible(true);
+    expect(view.getSnapshot().records.size).toBe(0);
+    expect(view.getSnapshot().state.phase).toBe(code === 'FORBIDDEN' ? 'denied' : 'failed');
+    reconnect();
+    await view.visible(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await view.visible(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.open, 'one initial open and one failed replacement').toHaveBeenCalledTimes(2);
+    await view.refresh();
+    expect(mocks.open, 'only explicit refresh starts a new attempt').toHaveBeenCalledTimes(3);
+    await view.close();
+  });
+
+  it('does not automatically reopen a host-reported failure when a hidden panel returns', async () => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    event('one', '1', 'snapshotEnd', { status: { ...status, state: 'failed', error: { code: 'PROVIDER_ERROR', title: '', message: 'Failed.' } } });
+    await view.visible(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await view.visible(true);
+    reconnect();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().status?.state).toBe('failed');
+    await view.close();
+  });
+
   it('tells the view that it opens again that its panel is hidden, as the host opens every view shown', async () => {
     const view = await openSourceView('plugin', request);
     await view.visible(false);
@@ -136,10 +256,8 @@ describe('the panel that reads a view', () => {
     view.close();
   });
 
-  it('leaves the view as it is when the host cannot say, and when the panel that is hidden finds its view gone', async () => {
+  it('does not open a replacement while the panel is hidden, even if the host has lost the view', async () => {
     const view = await openSourceView('plugin', request);
-    mocks.visible.mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The host is busy.' });
-    await expect(view.visible(true)).resolves.toBeUndefined();
     mocks.visible.mockRejectedValueOnce(notFound);
     await expect(view.visible(false)).resolves.toBeUndefined();
     expect(mocks.open, 'only a panel that is shown asks for another view').toHaveBeenCalledTimes(1);
@@ -1015,6 +1133,58 @@ describe('a page of a browser, which pulls the events of its own views', () => {
     expect(keysOf(first)).toEqual(['f1']);
     expect(keysOf(second)).toEqual(['s1']);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('leaves expired and known-closed views out of pulls without dropping their retained rows', async () => {
+    const hidden = await open('hidden');
+    const gone = await open('gone');
+    await open('live');
+    tell(snapshotOf('hidden', 'kept'));
+    await hidden.visible(false);
+    mocks.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'No such view.' });
+    await gone.visible(false);
+    await notice();
+    expect(presented()).toEqual([{ hidden: 'hidden-0', live: 'live-0' }]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await notice();
+    expect(presented()[1]).toEqual({ live: 'live-0' });
+    expect(keysOf(hidden)).toEqual(['kept']);
+  });
+
+  it.each([false, true])('pulls at most 256 ids and reaches the next chunk even if the first stays busy: %s', async (busy) => {
+    const host = new Host();
+    for (let i = 0; i < 256; i++) {
+      const id = `first-${i}`;
+      await open(id, host.open(id));
+    }
+    const last = await open('last', host.open('last'));
+    host.make('last', ...snapshotOf('last', 'delivered'));
+    let sequence = 0;
+    mocks.pull.mockImplementation(async (ids: string[], since: Record<string, string>) => {
+      if (ids.length > 256) return {};
+      if (busy && ids.includes('first-0')) host.make('first-0', made('first-0', 'busy', ++sequence, 'changes'));
+      return host.pull(ids, since);
+    });
+    await notice();
+    expect(keysOf(last)).toEqual(['delivered']);
+    expect(mocks.pull.mock.calls.every(([ids]) => ids.length <= 256)).toBe(true);
+    const lastCursors = presented().flatMap(since => since.last ? [since.last] : []);
+    expect(new Set(lastCursors).size, 'the last batch is acknowledged').toBe(2);
+  });
+
+  it('does not fail a replacement when an earlier pull is refused after the old listener left', async () => {
+    const view = await open('old');
+    const answer = Promise.withResolvers<ViewDataBatch>();
+    mocks.pull.mockReturnValueOnce(answer.promise);
+    emit({ data: {} });
+    mocks.open.mockResolvedValueOnce({ viewId: 'next', mode: 'snapshotAndUpdates', pullCursor: 'next-0', target: request.target });
+    reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    answer.reject({ code: 'FORBIDDEN', title: 'Refused', message: 'The earlier request was refused.' });
+    await vi.advanceTimersByTimeAsync(0);
+    tell(snapshotOf('next', 'fresh'));
+    expect(view.getSnapshot().status?.state).toBe('following');
+    expect(keysOf(view)).toEqual(['fresh']);
   });
 
   it('presents the earlier cursor again when a reply is lost, is told the same events again, and tells each of them once', async () => {

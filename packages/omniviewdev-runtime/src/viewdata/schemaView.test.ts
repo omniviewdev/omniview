@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ViewDataEvent } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
 
-const mocks = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), onReconnect: vi.fn(), offReconnect: vi.fn() }));
+const mocks = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), onReconnect: vi.fn(), offReconnect: vi.fn() }));
 vi.mock('@wailsio/runtime', async importOriginal => ({ ...(await importOriginal<object>()), Events: { On: mocks.on } }));
-vi.mock('./client', async importOriginal => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Close: mocks.close }));
+vi.mock('./client', async importOriginal => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Visible: mocks.visible, Close: mocks.close }));
 vi.mock('../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: vi.fn(), hold: vi.fn(), release: vi.fn() } }));
 import { bindingOpenOf } from './open';
@@ -32,7 +32,8 @@ const tell = (generation: string, sequence: string, kind: ViewDataEvent['kind'],
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+  mocks.visible.mockResolvedValue(undefined);
   mocks.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: {} });
   mocks.sync.mockResolvedValue(undefined);
   mocks.refresh.mockResolvedValue(undefined);
@@ -205,6 +206,27 @@ describe('a schema view', () => {
     void view.close();
   });
 
+  it('withdraws the old schema when the host denies a reopen and never retries that denial automatically', async () => {
+    const view = await openSchemaView(open);
+    tell('one', '1', 'schema', { schema: answer('private'), state: ready });
+    const hide = Promise.withResolvers<void>();
+    mocks.visible.mockReturnValueOnce(hide.promise).mockRejectedValueOnce({ code: 'NOT_FOUND', title: '', message: 'Gone.' });
+    mocks.open.mockRejectedValueOnce({ code: 'FORBIDDEN', title: '', message: 'Not permitted.' });
+    const hiding = view.visible(false);
+    const showing = view.visible(true);
+    expect(mocks.visible.mock.calls).toEqual([['view', false]]);
+    hide.resolve();
+    await Promise.all([hiding, showing]);
+    expect(view.getSnapshot().schema).toBeUndefined();
+    expect(view.getSnapshot().state).toEqual({ ...loading, phase: 'denied', error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } });
+    reconnect();
+    await view.visible(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await view.visible(true);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    await view.close();
+  });
+
   it('asks again after a backoff while the host is busy, and fails when it refuses for good', async () => {
     const view = await openSchemaView(open);
     mocks.open.mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: '', message: 'busy' });
@@ -212,7 +234,7 @@ describe('a schema view', () => {
     reconnect();
     await vi.advanceTimersByTimeAsync(100);
     expect(mocks.open).toHaveBeenCalledTimes(3);
-    expect(view.getSnapshot().state.phase).toBe('failed');
+    expect(view.getSnapshot().state.phase).toBe('denied');
     void view.close();
   });
 

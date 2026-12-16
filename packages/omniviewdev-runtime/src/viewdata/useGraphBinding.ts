@@ -1,5 +1,6 @@
 import React from 'react';
 import { hashKey } from '@tanstack/react-query';
+import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import { parseAppError } from '../errors/parseAppError';
 import { BINDING_VERSION, type GraphAnswers, type GraphBinding, type GraphFeed, type GraphFeedRead } from './binding';
 import { openSourceDenial } from './failure';
@@ -34,6 +35,12 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
   const [attempt, setAttempt] = React.useState(0);
   const [told, setTold] = React.useState<{ readonly key: string; readonly attempt: number; readonly snapshot: GraphSnapshot }>();
   const opened = React.useRef<GraphViewClient | undefined>(undefined);
+  const panelVisible = usePanelVisible();
+  const panelShown = React.useRef(panelVisible);
+  React.useEffect(() => {
+    panelShown.current = panelVisible;
+    void opened.current?.visible(panelVisible);
+  }, [panelVisible]);
 
   React.useEffect(() => {
     if (text === undefined || read === undefined) return;
@@ -49,6 +56,7 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
           return;
         }
         view = opened.current = client;
+        if (!panelShown.current) void client.visible(false);
         unsubscribe = client.subscribe(() => { tell(client.getSnapshot()); });
         tell(client.getSnapshot());
       }, (error: unknown) => {
