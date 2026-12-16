@@ -37,8 +37,11 @@ import { CARRIERS_STATEMENT, JOINS_STATEMENT } from './catalogStatements';
 import { readJoins, type Join } from './joins';
 import { cancellable, createLane, type Cancellable } from './lane';
 import { linkedConnectionsOf } from './linked';
+import { explainOf } from './names';
+import { bindingsOf, draftOf, parametersOf, type Drafts } from './parameters';
+import { readQuery, STATEMENT_BYTES, writeQuery } from './queryMemory';
 import { invalidatesHistoryAccess, mayBeClosed, problemOf, type Problem } from './problem';
-import { answerOf, failureOf, LIST_ROWS, moreRowsOf, STATEMENT_PAGE, STATEMENT_SIZES, type Sent, type StatementView } from './statement';
+import { answerOf, failureOf, LIST_ROWS, moreRowsOf, refusalOf, STATEMENT_PAGE, STATEMENT_SIZES, type Sent, type StatementAnswer, type StatementView } from './statement';
 import type { ZoneMode } from './time';
 import { isStrings } from './wire';
 import { NO_SCHEMA, sameSchema, schemaOf, type Read, type SchemaMap, type SchemaState, type SchemaView } from './schema';
@@ -121,8 +124,6 @@ export const CHANGES_PAGES = 4;
 const FALLBACK_DEPTH = 2;
 /** How long typing in the editor rests before the tab's memory holds what was typed. */
 export const REMEMBER_MS = 500;
-/** The longest statement the host reads, in bytes. */
-const STATEMENT_BYTES = 16 * 1024;
 const NO_MARKERS: readonly CodeEditorMarker[] = Object.freeze([]);
 const NO_LINKED: readonly GraphHistoryFollowed[] = Object.freeze([]);
 
@@ -235,6 +236,8 @@ export type GraphModel = {
   readonly findMore: () => void;
   /** The statement in the editor changed. What a refusal pointed at no longer describes it, so the next snapshot has no markers. */
   readonly setStatement: (text: string) => void;
+  /** A parameter's draft is JSON text. Missing or invalid values are marked on submission, not sent. */
+  readonly setStatementParam: (name: string, json: string) => void;
   /** Chooses the time a statement reads as of: the time the page shows (now when it shows now), or now. */
   readonly setStatementAt: (at: UiState['statementAt']) => void;
   /** Chooses how many rows a statement is asked for (one of `STATEMENT_SIZES`). The answer that is shown is read again with it, over the text and the time that it was read with, and it stays where it is, with its scroll, until the new one comes. */
@@ -243,6 +246,12 @@ export type GraphModel = {
   readonly loadMoreRows: () => void;
   /** Runs the statement in the editor over what the connection records, and ends the run before it. An empty statement is not sent. */
   readonly runStatement: () => void;
+  /** Asks only for the plan of the editor's statement. */
+  readonly explainStatement: () => void;
+  /** Retrying an explanation of shown rows explains those same rows, not intervening edits. */
+  readonly retryStatement: () => void;
+  /** Switches between the table and its plan. May ask for the shown answer's plan, never for a run. */
+  readonly showStatementResult: (explain: boolean) => void;
   /** Ends the run in flight: nothing is delivered for it, and the page says it was cancelled. */
   readonly cancelStatement: () => void;
   /** Asks again for what failed, including an action run page. */
@@ -257,7 +266,7 @@ export type GraphModel = {
 const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE });
 
 /** What the tab's memory held, as far as it is what this model wrote: a part of another shape is the default. */
-function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly statement: string } {
+function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly statement: string; readonly params: Drafts } {
   const memory = typeof held === 'object' && held !== null ? (held as Record<string, unknown>) : {};
   const selection = memory.selection;
   const kept = typeof selection === 'object' && selection !== null ? (selection as Record<string, unknown>) : undefined;
@@ -275,7 +284,7 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       statementRows: STATEMENT_SIZES.find((size) => size === memory.statementRows) ?? STATEMENT_PAGE,
     },
     selection: (kept?.kind === 'node' || kept?.kind === 'edge') && typeof kept.id === 'string' ? { kind: kept.kind, id: kept.id } : undefined,
-    statement: typeof memory.statement === 'string' ? memory.statement : '',
+    ...readQuery(memory),
   };
 }
 
@@ -500,6 +509,14 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let ghost: SceneGhost<GraphResource> | undefined;
   /** The statement in the editor: the page's own while the person types, and the tab's memory holds it when typing rests. */
   let statementText = remembered.statement;
+  let parameters = parametersOf(normalised(statementText));
+  let drafts = remembered.params;
+  let sentDrafts = drafts;
+  /** At most the other result of the same request. Switching views must never start a run. */
+  let paired: StatementAnswer | undefined;
+  let statementRan = false;
+  let tableId = 0;
+  let planId = 0;
   /** What the last run sent, what came of it, and how many runs there were: the key of the one in flight. */
   let statementSent: Sent | undefined;
   let statementView: StatementView = { kind: 'idle' };
@@ -821,11 +838,20 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     return { view: compareView, rows, gaps, selectedRowId, detail: compareDetail };
   };
 
-  /** What the Query view is. A refusal's markers are the ones of the text that was refused: once the text is another they are none, and while it is the same they are the same array, so the editor does not draw them again. */
+  /** Undoing an edit restores the answer. A draft for a name no longer in the statement does not change that answer. */
+  const edited = (text: string): boolean => statementSent !== undefined && (text !== statementSent.text ||
+    (drafts !== sentDrafts && parameters.some(({ name }) => draftOf(drafts, name) !== draftOf(sentDrafts, name))));
+
+  /** Keep the same marker array until a change, so the editor does not draw it again. */
   const queryNow = (): QueryState => {
-    const changed = statementSent !== undefined && normalised(statementText) !== statementSent.text;
+    const changed = edited(normalised(statementText));
     return {
       text: statementText,
+      parameters,
+      params: drafts,
+      paired: paired !== undefined,
+      ran: statementRan,
+      resultId: statementSent?.explain ? planId : tableId,
       sent: statementSent,
       view: statementView,
       markers: statementView.kind === 'refused' && !changed ? statementView.markers : NO_MARKERS,
@@ -939,7 +965,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   const remember = (): void => {
-    memory.write({ ...ui, statement: statementText, selection });
+    writeQuery(memory, { ...ui, selection }, statementText, drafts);
   };
 
   /** Typing writes into the tab's memory when it rests, and what is typed last is written when the page goes. */
@@ -2044,6 +2070,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     turningOn = { busy: false, failed: false };
     statementSent = undefined;
+    paired = undefined;
+    statementRan = false;
     statementView = { kind: 'idle' };
     statementAgain = false;
     catalog = { kind: 'idle' };
@@ -2179,19 +2207,33 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    * Sends a statement and delivers what came of it. A read `again` is the shown answer read with another page size: the view stays that answer until the new one comes, so that the table keeps where it is; any other read says that it is running. The host is asked for the
    * rows of `sent`, whatever the person has chosen since.
    */
-  const send = (sent: Sent, again: boolean): void => {
+  const send = (sent: Sent, again: boolean, other?: StatementAnswer): void => {
+    statementSent = sent;
+    // Keep the originating table available even when the plan is refused, fails or is cancelled.
+    paired = sent.explain ? other : undefined;
+    statementRan = !sent.explain || paired !== undefined;
     statementRuns += 1;
     statementAgain = again;
     if (!again) {
+      if (sent.explain) {
+        planId = statementRuns;
+      } else {
+        tableId = statementRuns;
+      }
+
       statementView = { kind: 'running' };
     }
 
     const started = clock.tick();
-    statementLane.start(String(statementRuns), { target: { pluginID: request.plugin, route: { connection: request.connection } }, text: sent.text, at: sent.at, explain: false, maxRows: sent.rows }, (outcome) => {
+    const { rows, ...input } = sent;
+    statementLane.start(String(statementRuns), { target: { pluginID: request.plugin, route: { connection: request.connection } }, ...input, maxRows: rows }, (outcome) => {
       statementAgain = false;
       if (outcome.ok) {
         rememberBudget(outcome.answer);
         statementView = answerOf(outcome.answer, sent, Math.max(0, Math.round(clock.tick() - started)));
+        if (statementView.kind === 'ready') {
+          paired = other;
+        }
       } else {
         const now = accessOf(setupFor());
         statementView = failureOf(problemOf(outcome.error), sent, now.kind === 'ready' ? now.historyStart : '');
@@ -2208,8 +2250,38 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return;
     }
 
-    statementSent = { ...statementSent, rows: pageRows() };
-    send(statementSent, true);
+    send({ ...statementSent, rows: pageRows() }, true);
+  };
+
+  const submit = (requestPlan: boolean): void => {
+    const text = normalised(statementText);
+    if (request.view !== 'query' || text.trim() === '' || accessOf(setupFor()).kind !== 'ready') {
+      return;
+    }
+
+    const explain = requestPlan || explainOf(text);
+    const sent = { text, at: ui.statementAt === 'live' ? '' : (request.at ?? ''), rows: pageRows(), explain };
+    const other = statementView.kind === 'ready' && !statementAgain && !edited(text) && statementSent?.at === sent.at && statementSent.rows === sent.rows
+      ? statementSent.explain === explain ? paired : statementView
+      : undefined;
+    sentDrafts = drafts;
+    rememberNow();
+    const bytes = new TextEncoder().encode(text).length;
+    const bindings = bytes <= STATEMENT_BYTES ? bindingsOf(text, drafts, parameters) : undefined;
+    if (bindings?.ok) {
+      send(bindings.params === undefined ? sent : { ...sent, params: bindings.params }, false, other);
+      return;
+    }
+
+    statementLane.stop();
+    statementAgain = false;
+    statementSent = sent;
+    statementRan = false;
+    paired = undefined;
+    statementView = bindings === undefined
+      ? { kind: 'failed', problem: { kind: 'other', title: STATEMENT.tooLong.title, detail: STATEMENT.tooLong.detail(Math.ceil(bytes / 1024)), requestId: undefined } }
+      : refusalOf(bindings.diagnostic, text, bindings.parameter);
+    emit();
   };
 
   return {
@@ -2464,6 +2536,22 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
 
       statementText = text;
+      const next = parametersOf(normalised(text));
+      if (parameters.length !== 0 && (parameters.length !== next.length || parameters.some(({ name }, index) => name !== next[index]?.name))) {
+        const active = new Set(next.map(({ name }) => name));
+        drafts = Object.fromEntries(Object.entries(drafts).filter(([name]) => active.has(name)));
+      }
+
+      parameters = next;
+      rememberSoon();
+      emit();
+    },
+    setStatementParam: (name, json) => {
+      if (draftOf(drafts, name) === json) {
+        return;
+      }
+
+      drafts = { ...drafts, [name]: json };
       rememberSoon();
       emit();
     },
@@ -2471,25 +2559,30 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       press((held) => ({ ...held, statementAt: at }));
     },
     runStatement: () => {
-      const access = accessOf(setupFor());
-      const text = normalised(statementText);
-      if (access.kind !== 'ready' || request.view !== 'query' || text.trim() === '') {
+      submit(false);
+    },
+    explainStatement: () => {
+      submit(true);
+    },
+    retryStatement: () => {
+      if (statementSent?.explain && paired !== undefined && statementView.kind !== 'before-start') {
+        send(statementSent, false, paired);
+      } else {
+        submit(statementSent?.explain === true);
+      }
+    },
+    showStatementResult: (explain) => {
+      if (statementSent === undefined || statementSent.explain === explain || statementView.kind === 'running') {
         return;
       }
 
-      const sent: Sent = { text, at: ui.statementAt === 'live' ? '' : (request.at ?? ''), rows: pageRows() };
-      statementSent = sent;
-      rememberNow();
-      const bytes = new TextEncoder().encode(text).length;
-      if (bytes > STATEMENT_BYTES) {
-        statementLane.stop();
-        statementAgain = false;
-        statementView = { kind: 'failed', problem: { kind: 'other', title: STATEMENT.tooLong.title, detail: STATEMENT.tooLong.detail(Math.ceil(bytes / 1024)), requestId: undefined } };
+      if (paired !== undefined) {
+        [statementView, paired] = [paired, statementView.kind === 'ready' ? statementView : undefined];
+        statementSent = { ...statementSent, explain };
         emit();
-        return;
+      } else if (explain && !statementAgain && statementView.kind === 'ready') {
+        send({ ...statementSent, explain }, false, statementView);
       }
-
-      send(sent, false);
     },
     setStatementRows: (rows) => {
       if ((statementLimit !== undefined && rows > statementLimit) || rows === pageRows() || !STATEMENT_SIZES.some((size) => size === rows)) {

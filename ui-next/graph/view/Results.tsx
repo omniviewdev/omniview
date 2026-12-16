@@ -96,8 +96,8 @@ function CellView({ cell, type, read, link }: CellProps) {
   );
 }
 
-/** What an answer is of: the statement that ran and the time it read. Another read of the same statement (Load more, another page size) has the same, and so the same table, with its order and its columns. */
-export const resultOf = (sent: Sent | undefined): string => (sent === undefined ? '' : `${sent.at}\n${sent.text}`);
+/** A plan and a run have different columns. A change of page size leaves the same table, with its order and its columns. */
+export const resultOf = (sent: Sent | undefined): string => (sent === undefined ? '' : `${sent.explain ? 'plan' : 'table'}:${sent.at}\n${sent.text}`);
 
 /** The id of a column of an answer: the answer's columns are the statement's own, so an id says nothing beyond that statement. */
 const columnIdOf = (index: number): string => `c${String(index)}`;
@@ -106,36 +106,38 @@ const columnIdOf = (index: number): string => `c${String(index)}`;
 export const chooserColumnsOf = (columns: readonly Column[]): readonly ColumnChooserColumn[] =>
   columns.map((column, index) => ({ id: columnIdOf(index), header: column.name, fit: index === 0 ? 'id' : 'flex' }));
 
-/**
- * What the person chose for the columns of the answer table (their width, order and which are drawn), and how they change it. It is the answer's and is not kept anywhere: it is held in memory, and another statement is the
- * table its answer gives, as the sort is. Whatever else is read of the same statement (Load more, another page size) keeps it.
- */
-export function useResultLayout(of: string): { readonly layout: DataTableLayout | undefined; readonly onLayoutChange: (next: DataTableLayout) => void } {
-  const [held, setHeld] = useState<{ readonly of: string; readonly layout: DataTableLayout } | undefined>();
-  const onLayoutChange = useCallback(
-    (next: DataTableLayout) => {
-      setHeld({ of, layout: next });
-    },
-    [of],
-  );
-  return { layout: held?.of === of ? held.layout : undefined, onLayoutChange };
+type Kept = { readonly of: string; readonly layout?: DataTableLayout; readonly sorted?: { readonly id: number; readonly sort: DataTableSort } };
+
+export type ResultLayout = {
+  readonly layout: DataTableLayout | undefined;
+  readonly onLayoutChange: (next: DataTableLayout) => void;
+  readonly sort: DataTableSort | undefined;
+  readonly onSortChange: (next: DataTableSort) => void;
+};
+
+/** Hold the two grids separately, including while Raw is shown. Layout belongs to a statement; sorting belongs to one run, across all of its pages. */
+export function useResultLayout(sent: Sent | undefined, resultId: number): ResultLayout {
+  const [table, setTable] = useState<Kept>();
+  const [plan, setPlan] = useState<Kept>();
+  const held = sent?.explain ? plan : table;
+  const update = sent?.explain ? setPlan : setTable;
+  const of = resultOf(sent);
+  const onLayoutChange = useCallback((layout: DataTableLayout) => {
+    update((last) => ({ of, layout, sorted: last?.of === of ? last.sorted : undefined }));
+  }, [update, of]);
+  const onSortChange = useCallback((sort: DataTableSort) => {
+    update((last) => ({ of, layout: last?.of === of ? last.layout : undefined, sorted: { id: resultId, sort } }));
+  }, [update, of, resultId]);
+  return { layout: held?.of === of ? held.layout : undefined, sort: held?.sorted?.id === resultId ? held.sorted.sort : undefined, onLayoutChange, onSortChange };
 }
 
-type ResultsProps = {
-  /** What the rows answer (`resultOf`). The sort is of it too. */
-  readonly of: string;
+type ResultsProps = ResultLayout & {
   readonly envelope: Envelope;
   readonly read: Reading;
   readonly link: LinkContext;
-  /** What the person chose for the columns of this answer (`useResultLayout`). */
-  readonly layout: DataTableLayout | undefined;
-  readonly onLayoutChange: (next: DataTableLayout) => void;
 };
 
-export function Results({ of, envelope, read, link, layout, onLayoutChange }: ResultsProps) {
-  // The sort is of the statement it was chosen in, whatever page of its rows is shown: another statement is in the order it gave.
-  const [held, setHeld] = useState<{ readonly of: string; readonly sort: DataTableSort } | undefined>();
-  const sort = held?.of === of ? held.sort : undefined;
+export function Results({ envelope, read, link, layout, onLayoutChange, sort, onSortChange }: ResultsProps) {
   // The page hands its context over as new objects at each render, and the columns are made again only for what they read: a width, a move or a hidden column is a change of the layout alone, and no row is drawn again for it.
   const { kindName, say } = read;
   const { asOf } = link;
@@ -165,9 +167,7 @@ export function Results({ of, envelope, read, link, layout, onLayoutChange }: Re
       getRowKey={rowKey}
       columns={columns}
       sort={sort}
-      onSortChange={(next) => {
-        setHeld({ of, sort: next });
-      }}
+      onSortChange={onSortChange}
       layout={layout}
       onLayoutChange={onLayoutChange}
       rowsAreImmutable

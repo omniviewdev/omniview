@@ -1,4 +1,4 @@
-import { Badge, Icon, IconButton, ListRows, menuTrigger, Sheet, StatusSummary, Text, tip, useMenu, type IconName } from '@omniviewdev/kit';
+import { Badge, Icon, IconButton, ListRows, menuTrigger, Sheet, StatusSummary, Text, tip, useMenu, type IconName, type MenuItem } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import { LEGEND } from '../words';
 import styles from './Page.module.css';
@@ -58,6 +58,15 @@ const SECTIONS: readonly Section[] = [
       { id: 'limit-reached', mark: <StatusSummary label={rows.limitReached.name} items={[{ value: '500+', tone: 'warning' }]} />, words: rows.limitReached },
     ],
   },
+  {
+    id: 'query',
+    title: LEGEND.query,
+    rows: [
+      { id: 'plan-cost', mark: <StatusSummary label={rows.planCost.name} items={[{ value: '7/6', tone: 'warning' }]} />, words: rows.planCost },
+      { id: 'preview-cut', mark: <Badge icon="triangle-alert" tone="warning" label={rows.previewCut.name} focusable={false} />, words: rows.previewCut },
+      { id: 'copy-failed', mark: <Badge icon="ban" tone="warning" label={rows.copyFailed.name} focusable={false} />, words: rows.copyFailed },
+    ],
+  },
 ];
 
 /** The Legend sheet: a heading and a list of rows for each part of the page, each row a mark and a name, and a short line where the name needs one. The mark is hidden from assistive technology, since the name beside it says the same. */
@@ -91,12 +100,13 @@ function LegendSheet({ onClose }: { readonly onClose: () => void }) {
 }
 
 /**
- * The overflow of the toolbar of a view: the button with the three dots, and behind it the menu whose one item opens the Legend. There is no `i` button and no popover of sentences: a tip is a name, and the Legend is the one place a mark is explained.
+ * The overflow of a view's toolbar: the commands of that view followed by the Legend, the one place a mark is explained.
  * The menu is the window's one `MenuHost`'s, so it needs one around the page.
  */
-export function PageMenu() {
+export function PageMenu({ actions = [] }: { readonly actions?: readonly MenuItem[] }) {
   const [open, setOpen] = useState(false);
   const menu = useMenu([
+    ...actions,
     {
       kind: 'action',
       id: 'legend',

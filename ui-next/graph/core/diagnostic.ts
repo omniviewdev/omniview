@@ -24,11 +24,12 @@ export function utf16Column(line: string, column: number): number {
 }
 
 /**
- * The markers a refusal makes in the text that was sent: one over the character the history points at, or over the whole line when it names a line and no column, and none when it names no line, or one the text does not have (the message
+ * The markers a refusal makes in the text that was sent: one over the given span, else one character, or over the whole line when it names a line and no column, and none when it names no line, or one the text does not have (the message
  * is then shown as text). A place past the end of the line is the line's last character.
  */
 export function markersOf(diagnostic: GraphDiagnostic, sent: string): readonly CodeEditorMarker[] {
-  const line = diagnostic.line < 1 ? undefined : normalised(sent).split('\n')[diagnostic.line - 1];
+  const lines = normalised(sent).split('\n');
+  const line = lines[diagnostic.line - 1];
   if (line === undefined) {
     return [];
   }
@@ -39,6 +40,12 @@ export function markersOf(diagnostic: GraphDiagnostic, sent: string): readonly C
   }
 
   const start = utf16Column(line, diagnostic.column);
+  const { endLine = 0, endColumn = 0 } = diagnostic;
+  const lastLine = lines[endLine - 1];
+  if (lastLine !== undefined && endColumn > 0 && (endLine > diagnostic.line || (endLine === diagnostic.line && endColumn > diagnostic.column))) {
+    return [{ ...marker, startColumn: start, endLineNumber: endLine, endColumn: utf16Column(lastLine, endColumn) }];
+  }
+
   const point = line.codePointAt(start - 1);
   if (point !== undefined) {
     return [{ ...marker, startColumn: start, endColumn: start + (point > 0xffff ? 2 : 1) }];

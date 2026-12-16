@@ -118,6 +118,7 @@ async function inQuery(): Promise<Mounted> {
     made.history.calls.catalog[0]?.resolve(catalogOf());
     await settle();
   });
+  await screen.findByRole('textbox', { name: 'Write a statement' });
   return made;
 }
 
@@ -198,6 +199,25 @@ describe('the columns of the answer table', () => {
     await ran(made, answer(3), OTHER);
 
     expect(headers()).toEqual(['n.name', 'n', 'n.note']);
+  });
+
+  it('keeps the columns of a run and its plan separate when both are changed', async () => {
+    const made = await inQuery();
+    await ran(made, answer(3));
+    toggle('n.note');
+    await click(screen.getByRole('radio', { name: 'Plan' }));
+    await act(async () => {
+      made.history.calls.statement.at(-1)?.resolve(answer(3));
+      await settle();
+    });
+    await screen.findByRole('region', { name: 'Rows of the answer' });
+    toggle('n');
+    expect(headers()).toEqual(['n.name', 'n.note']);
+    await click(screen.getByRole('radio', { name: 'Table' }));
+    expect(headers()).toEqual(['n.name', 'n']);
+    await click(screen.getByRole('radio', { name: 'Plan' }));
+    expect(headers()).toEqual(['n.name', 'n.note']);
+    expect(made.history.calls.statement).toHaveLength(2);
   });
 
   it('keeps the choice of columns across Load more, which reads the same statement', async () => {

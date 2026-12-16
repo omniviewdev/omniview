@@ -20,7 +20,7 @@ type Answer = Parameters<World['host']['calls']['statement'][number]['resolve']>
 async function answered(
   answer: Answer,
   params: Record<string, string> = {},
-  read: { readonly text?: string; readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphCatalogResult; readonly rows?: number } = {},
+  read: { readonly text?: string; readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphCatalogResult; readonly rows?: number; readonly bindings?: Readonly<Record<string, string>> } = {},
 ): Promise<World> {
   const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'query', ...params } });
   made.attach();
@@ -37,6 +37,10 @@ async function answered(
   }
 
   made.model.setStatement(read.text ?? 'MATCH (n) RETURN n.name LIMIT 5');
+  for (const [name, json] of Object.entries(read.bindings ?? {})) {
+    made.model.setStatementParam(name, json);
+  }
+
   made.model.runStatement();
   if ('reject' in answer) {
     made.host.calls.statement[0]?.reject(answer.reject);
@@ -487,7 +491,7 @@ describe('the line under the result', () => {
   const WHOLE = 'MATCH (n) RETURN n.name';
   /** `count` rows of one column, named. */
   const named = (count: number): unknown[][] => Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }]);
-  const footer = async (meta: Record<string, unknown> = {}, rows: readonly unknown[][] = ONE, text = WHOLE, read: { readonly rows?: number } = {}) => {
+  const footer = async (meta: Record<string, unknown> = {}, rows: readonly unknown[][] = ONE, text = WHOLE, read: { readonly rows?: number; readonly bindings?: Readonly<Record<string, string>> } = {}) => {
     const made = await answered(answerRows(ROWS, rows, { meta }), {}, { text, ...read });
     const line = statementFooterOf(made.model.getSnapshot(), say);
     if (line === undefined) {
@@ -567,7 +571,7 @@ describe('the line under the result', () => {
     expect(both.start).toEqual([{ value: '500+', label: 'rows', tone: 'warning', detail: 'Row limit' }]);
     expect(both.limit).toBe('LIMIT 2000');
 
-    const whole = await footer({}, named(3), 'MATCH (n) RETURN n.name LIMIT $count');
+    const whole = await footer({}, named(3), 'MATCH (n) RETURN n.name LIMIT $count', { bindings: { count: '3' } });
     expect(whole.start).toEqual([{ value: '3', label: 'rows' }]);
     expect(whole.limit).toBe('LIMIT $count');
   });
@@ -580,6 +584,12 @@ describe('the line under the result', () => {
     expect((await footer({ complete: false, partial: true })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-half', tone: 'warning', label: 'Partly observed' } }]);
     expect((await footer({ complete: false })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-dashed', tone: 'warning', label: 'Maybe incomplete' } }]);
     expect((await footer({ complete: true })).start).toEqual([{ value: '1', label: 'row' }]);
+  });
+
+  it('keeps the unobserved mark beside LIMIT when only the number of unobserved populations is known', async () => {
+    const line = await footer({ complete: false, partial: false, unobserved: [], unobservedTotal: 1, limitReached: true }, ONE, 'MATCH (n) RETURN n.name LIMIT 1');
+    expect(line.start).toMatchObject([{ value: '1+', label: 'rows' }, { badge: { icon: 'circle-half', tone: 'warning', label: 'Partly observed' } }]);
+    expect(line.limit).toBe('LIMIT 1');
   });
 
   it('does not say maybe incomplete when something else says what was left out: a bound, or the statement’s own LIMIT', async () => {

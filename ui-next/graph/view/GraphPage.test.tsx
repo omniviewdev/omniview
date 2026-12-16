@@ -142,7 +142,10 @@ describe('the Graph page: the Legend', () => {
     expect(screen.queryByRole('button', { name: 'About this page' })).toBeNull();
     const legend = await openLegend();
     const rows = Array.from(legend.querySelectorAll('[data-ov-part="list-row"]'));
-    expect(rows).toHaveLength(23);
+    for (const name of ['Not observed', 'Only referenced', 'Limit reached', 'Plan cost', 'Preview cut', 'Copy failed']) {
+      expect(within(legend).getByText(name)).toBeDefined();
+    }
+
     let lines = 0;
     for (const row of rows) {
       const name = row.querySelector('[data-ov-part="title"]')?.textContent ?? '';
@@ -154,7 +157,7 @@ describe('the Graph page: the Legend', () => {
 
     // A line for each mark reads as a manual.
     expect(lines).toBeLessThanOrEqual(10);
-    expect(legend.querySelectorAll('h3')).toHaveLength(3);
+    expect(Array.from(legend.querySelectorAll('h3'), (heading) => heading.textContent)).toEqual(expect.arrayContaining(['Time', 'Graph', 'Recorded', 'Query']));
   });
 });
 

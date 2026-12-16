@@ -1,11 +1,10 @@
 import { adjacentChange, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type CanvasEdge, type GraphLegend, type GraphLegendEntry, type CanvasNode, type GraphTime } from '@omniviewdev/kit';
-import { useId } from 'react';
+import { lazy, Suspense, useId } from 'react';
 import { NotLiveMark } from '../../shell/core/history/NotLive';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, ignoredBanners, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
 import { schemaBannersOf, schemaFailureRows, schemaStatusOf } from '../core/schema';
 import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
-import { QueryPanel } from './QueryCentre';
 import { Banners } from './Banners';
 import { CompareToggle, RangeAxis } from './Compare';
 import { HistoryPanel } from './HistoryCentre';
@@ -282,6 +281,9 @@ function ExplorePanel({ model, state, say, timeZone }: CentreProps) {
   );
 }
 
+// The statement editor, its language and the result tools are not needed to explore a graph.
+const QueryPanel = lazy(async () => import('./QueryCentre').then(({ QueryPanel: Panel }) => ({ default: Panel })));
+
 /** The panel of the view that is shown, and the name of the landmark it is. */
 const LANDMARKS = { explore: LANDMARK.canvas, history: LANDMARK.history, query: LANDMARK.query } as const;
 
@@ -290,7 +292,11 @@ function Panel(props: CentreProps) {
     case 'history':
       return <HistoryPanel model={props.model} state={props.state} say={props.say} timeZone={props.timeZone} />;
     case 'query':
-      return <QueryPanel model={props.model} state={props.state} say={props.say} />;
+      return (
+        <Suspense fallback={null}>
+          <QueryPanel model={props.model} state={props.state} say={props.say} />
+        </Suspense>
+      );
     case 'explore':
       return <ExplorePanel {...props} />;
   }
