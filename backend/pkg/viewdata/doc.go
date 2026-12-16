@@ -24,7 +24,8 @@
 //   - subject is a resource subject: the route, the reference with an incarnation when the reader names one, and the part. Its reference is required.
 //   - representation is a body format. Empty asks for the plugin's catalog default.
 //   - read is a verb of the graph hub, in lower camel case, and request is the hub's request value for it, exactly as the hub defines it. The arm holds the table of the
-//     verbs it reads. This package holds a request to be one JSON object.
+//     verbs it reads. A known request uses the hub's exact member names and integer bounds. An unknown verb's request stays an opaque object: until the arm
+//     supports that verb it cannot open or join a session. The contents of a statement's params are data for the statement language, not graph options.
 //   - target is what a read action runs on: a route and a reference for an instance action, a route and a type target for a type action, a route for a connection
 //     action and nothing for a plugin action. params is the action's input, as the tagged resource value that every action input is. Omitted, it is the null value.
 //   - path is an RFC 6901 pointer into the body of a record of the type. Empty asks for the whole type.
@@ -36,8 +37,9 @@
 //
 // [Decode] is strict. It refuses a value that is not one JSON object, a member written twice, a member that the arm does not define (a member that another arm
 // defines is one of them), a value of the wrong kind and a value over a cap. The caps are [MaxBindingBytes] for a binding without its params, [MaxParamsBytes] for the
-// params and [MaxScopeEntries] for a scope. A refusal is an INVALID_REQUEST that names the field and never repeats a value of the binding. A binding that
-// [Decode] reads marshals back to a value that [Decode] reads to the same binding.
+// params and [MaxScopeEntries] for a scope. The byte caps apply both to the input and to the canonical JSON returned by the binding's MarshalJSON method,
+// without HTML escaping. A refusal is an INVALID_REQUEST that names the field and never repeats a value of the binding. A binding that [Decode] reads writes
+// back to a value that [Decode] reads to the same binding.
 //
 // A [Projection] is a separate value, and it belongs to the reader: it names the fields of the record's body that the reader draws, as RFC 6901 pointers, the facts
 // it draws and whether it draws the display name. It is decoded with the same strictness, by [DecodeProjection].
@@ -48,6 +50,10 @@
 // the audience and the SHA-256 digest of the canonical JSON of the binding's source fields. A reader's projection, whether its panel is shown and the first member of a
 // resources binding are not part of the key, so panels that draw other columns of one source share it. The audience is part of the key, so two audiences never share
 // an upstream: a window and an agent, two agents, and the UI of two plugins read apart. The access epoch joins the key when the permission model adds it.
+//
+// An explicit unrestricted dimension of a collection and an omitted dimension give the same key. The binding keeps every explicit dimension for the arm to
+// check against the catalog before looking up an upstream. Graph page sizes, walk depths and bounds use exact integers and the hub's defaults. The key keeps
+// the number text of opaque JSON: the binding cannot assume that an owner's language treats an integer and a decimal as the same value.
 //
 // # The state
 //

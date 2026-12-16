@@ -3,6 +3,8 @@ package viewdata
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"slices"
 	"strconv"
 	"unicode"
@@ -77,18 +79,12 @@ func overCap(field string, limit int, unit string) error {
 // that another arm defines is one of them), a value of the wrong kind and a value over a cap. Every refusal is an INVALID_REQUEST that names the field and never
 // repeats a value of the binding, except that a source that the format reserves is refused as UNSUPPORTED.
 func Decode(data []byte) (Binding, error) {
-	if len(data) > MaxBindingBytes+MaxParamsBytes {
-		return nil, overCap("binding", MaxBindingBytes+MaxParamsBytes, "bytes")
-	}
-	if err := resourcev2.ValidateJSON(data); err != nil {
-		return nil, refuse("binding", "is not one JSON value")
+	if err := checkBudget(data); err != nil {
+		return nil, err
 	}
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(data, &members); err != nil || members == nil {
 		return nil, refuse("binding", "is not a JSON object")
-	}
-	if len(data)-len(members[memberParams]) > MaxBindingBytes {
-		return nil, overCap("binding", MaxBindingBytes, "bytes")
 	}
 	r := &reader{what: "Binding", members: members, err: nil}
 	var version string
@@ -105,6 +101,50 @@ func Decode(data []byte) (Binding, error) {
 		return nil, refuse(memberSource, reasonRequired)
 	}
 	return r.arm(source)
+}
+
+// checkBudget bounds the input before the strict validator builds its duplicate-name sets or the reader copies members.
+func checkBudget(data []byte) error {
+	if len(data) > MaxBindingBytes+MaxParamsBytes {
+		return overCap(memberBinding, MaxBindingBytes+MaxParamsBytes, "bytes")
+	}
+	if len(data) > MaxBindingBytes {
+		size := paramsSize(data)
+		if size > MaxParamsBytes {
+			return overCap(memberParams, MaxParamsBytes, "bytes")
+		}
+		if len(data)-size > MaxBindingBytes {
+			return overCap(memberBinding, MaxBindingBytes, "bytes")
+		}
+	}
+	if err := resourcev2.ValidateJSON(data); err != nil {
+		return refuse(memberBinding, "is not one JSON value")
+	}
+	return nil
+}
+
+// paramsSize measures just the top-level params value, not its name or surrounding whitespace. A bytes.Buffer lets the decoder read spans in place.
+// Duplicate detection belongs to ValidateJSON after this pass; even a repeated params can exempt at most one span.
+func paramsSize(data []byte) int {
+	d := jsontext.NewDecoder(bytes.NewBuffer(data), jsontext.AllowDuplicateNames(true))
+	if first, err := d.ReadToken(); err != nil || first.Kind() != jsontext.KindBeginObject {
+		return 0
+	}
+	for d.PeekKind() == jsontext.KindString {
+		name, err := d.ReadToken()
+		if err != nil || d.InputOffset() > MaxBindingBytes {
+			return 0
+		}
+		params := name.String() == memberParams
+		value, err := d.ReadValue()
+		if err != nil {
+			return 0
+		}
+		if params {
+			return len(value)
+		}
+	}
+	return 0
 }
 
 // reader takes the members of a binding, or of a projection, one by one. Its first failure sticks, and what it reads after one is nothing.
@@ -146,10 +186,8 @@ func (r *reader) arm(source Source) (Binding, error) {
 		}
 		return nil, refuse(slices.Min(names), "is not defined for source "+strconv.Quote(string(source)))
 	}
-	if err := b.validate(); err != nil {
-		return nil, err
-	}
-	return b, nil
+	checked, _, err := b.checked()
+	return checked, err
 }
 
 // take removes a member from the ones that are left, and returns its text.
@@ -192,11 +230,27 @@ func (r *reader) value(name string, out any) {
 		r.fail(r.refuse(name, reasonNull))
 		return
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(out); err != nil {
+	if containsNull(raw, false) || jsonv2.Unmarshal(raw, out, jsonv2.RejectUnknownMembers(true)) != nil {
 		r.fail(r.refuse(name, reasonInvalid))
 	}
+}
+
+// A null would otherwise silently zero a scalar or clear an optional pointer. Only the inside of a statement's opaque params object admits JSON null.
+func containsNull(raw []byte, statement bool) bool {
+	if !bytes.Contains(raw, []byte("null")) {
+		return false
+	}
+	d := jsontext.NewDecoder(bytes.NewBuffer(raw), jsontext.AllowDuplicateNames(true))
+	for d.PeekKind() != jsontext.KindInvalid {
+		token, err := d.ReadToken()
+		if err != nil {
+			return true
+		}
+		if token.Kind() == jsontext.KindNull && (!statement || d.StackDepth() == 1 || !jsontext.Pointer("/params").Contains(d.StackPointer())) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *reader) resources() Binding {
@@ -226,20 +280,7 @@ func (r *reader) object() Binding {
 func (r *reader) graph() Binding {
 	var b GraphBinding
 	readText(r, "read", &b.Read)
-	raw, ok := r.take("request")
-	if !ok {
-		return b
-	}
-	if len(raw) == 0 || raw[0] != '{' {
-		r.fail(r.refuse("request", "must be an object"))
-		return b
-	}
-	canonical, err := canonicalJSON(raw)
-	if err != nil {
-		r.fail(r.refuse("request", reasonInvalid))
-		return b
-	}
-	b.Request = canonical
+	b.Request, _ = r.take("request")
 	return b
 }
 
@@ -249,9 +290,6 @@ func (r *reader) read() Binding {
 	readText(r, "plugin", &b.Plugin)
 	readText(r, "action", &b.Action)
 	r.value("target", &b.Target)
-	if raw, ok := r.members[memberParams]; ok && len(raw) > MaxParamsBytes {
-		r.fail(r.refuse(memberParams, "is over its cap of "+strconv.Itoa(MaxParamsBytes)+" bytes"))
-	}
 	r.value(memberParams, &b.Params)
 	return b
 }
@@ -307,15 +345,17 @@ func (b ObjectBinding) validate() error {
 }
 
 func (b GraphBinding) validate() error {
+	// The version, source and verb are ASCII tokens that need no escaping. Count the raw request before compaction, as Decode does.
+	const envelope = len(`{"binding":"` + BindingVersion + `","source":"` + string(SourceGraph) + `","read":"","request":}`)
 	if err := checkVerb("read", b.Read); err != nil {
 		return err
 	}
 	switch {
 	case len(b.Request) == 0:
 		return refuse("request", reasonRequired)
-	case len(b.Request) > MaxBindingBytes:
-		return overCap("request", MaxBindingBytes, "bytes")
-	case b.Request[0] != '{' || !json.Valid(b.Request):
+	case len(b.Request) > MaxBindingBytes-envelope-len(b.Read):
+		return overCap(memberBinding, MaxBindingBytes, "bytes")
+	case b.Request.Kind() != jsontext.KindBeginObject || resourcev2.ValidateJSON(b.Request) != nil:
 		return refuse("request", "must be an object")
 	}
 	return nil
@@ -429,20 +469,17 @@ func checkTarget(field string, target ActionTarget) error {
 	if scope != sdkaction.ScopePlugin && target.Route.Connection == "" {
 		return refuse(field, "needs a route")
 	}
-	switch scope {
-	case sdkaction.ScopePlugin, sdkaction.ScopeConnection:
-		return nil
-	case sdkaction.ScopeInstance:
-		if len(target.Reference.Address.Scope) > MaxScopeEntries {
-			return overCap(field, MaxScopeEntries, "entries")
-		}
-		if resourcev2.ValidateAddress(target.Reference.Address) != nil || target.Reference.Incarnation != nil && *target.Reference.Incarnation == "" {
-			return refuse(field, reasonInvalid)
-		}
-	case sdkaction.ScopeType:
-		t := target.TypeTarget
-		if t.Provider == "" || t.Authority == "" || t.Type == "" || !utf8.ValidString(t.Provider+t.Authority+t.Type) {
-			return refuse(field, reasonInvalid)
+	if target.Reference != nil {
+		return checkSubject(field, resourcev2.Subject{Route: target.Route, Reference: target.Reference, Part: nil})
+	}
+	if !utf8.ValidString(target.Route.Connection) {
+		return refuse(field, reasonInvalid)
+	}
+	if t := target.TypeTarget; t != nil {
+		for _, text := range [...]string{t.Provider, t.Authority, t.Type} {
+			if text == "" || !utf8.ValidString(text) {
+				return refuse(field, reasonInvalid)
+			}
 		}
 		return checkScope(field, t.Scope)
 	}

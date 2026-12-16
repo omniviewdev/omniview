@@ -176,9 +176,11 @@ func TestAnAudienceThatNamesNobodyHasNoKey(t *testing.T) {
 	code, message := refusal(t, err)
 	require.Equal(t, codeForbidden, code)
 	require.Equal(t, "Bindings are not opened for this caller.", message)
-	_, err = KeyOf(windowAudience(), nil)
-	code, _ = refusal(t, err)
-	require.Equal(t, codeInvalid, code)
+	for _, invalid := range []Binding{nil, (*GraphBinding)(nil)} {
+		_, err = KeyOf(windowAudience(), invalid)
+		code, _ = refusal(t, err)
+		require.Equal(t, codeInvalid, code)
+	}
 }
 
 // mutations are the bindings that differ from an example in exactly one member that names the upstream. Every one of them is another upstream.
@@ -193,7 +195,7 @@ func mutations(t *testing.T) map[string]map[string]string {
 			"connection":     swap(resourcesJSON, `"connection":"prod"`, `"connection":"dev"`),
 			"type":           swap(resourcesJSON, `"type":"widgets"`, `"type":"gadgets"`),
 			"scope values":   swap(resourcesJSON, `["b","a"]`, `["a"]`),
-			"scope dimsn":    swap(resourcesJSON, `"dimension":"team"`, `"dimension":"crew"`),
+			"scope dimsn":    swap(resourcesJSON, `"dimension":"zone"`, `"dimension":"crew"`),
 			"scope match":    swap(resourcesJSON, `{"dimension":"team","match":"any"}`, `{"dimension":"team","match":"oneOf","values":[]}`),
 			"representation": swap(resourcesJSON, `"representation":"native"`, `"representation":"summary"`),
 			"no repr":        swap(resourcesJSON, `"representation":"native",`, ``),
@@ -216,7 +218,7 @@ func mutations(t *testing.T) map[string]map[string]string {
 			"repr":        swap(objectJSON, `"representation":"native"`, `"representation":"summary"`),
 		},
 		string(SourceGraph): {
-			"verb":    swap(graphJSON, `"read":"neighbourhood"`, `"read":"find"`),
+			"verb":    swap(graphJSON, `"read":"neighbourhood"`, `"read":"other"`),
 			"request": swap(graphJSON, `"down":1`, `"down":2`),
 			"nested":  swap(graphJSON, `"owns","selects"`, `"selects","owns"`),
 			"member":  swap(graphJSON, `"up":0`, `"up":0,"at":"now"`),
@@ -272,7 +274,7 @@ func TestWhatAReaderChoosesForItselfIsNotPartOfTheKey(t *testing.T) {
 	require.NotEqual(t, page, none)
 	require.Equal(t, keyOf(t, windowAudience(), page), keyOf(t, windowAudience(), none))
 	require.Equal(t, keyOf(t, windowAudience(), page), keyOf(t, windowAudience(), unsaid))
-	canonical, err := page.canonical()
+	canonical, err := sourceJSON(page)
 	require.NoError(t, err)
 	require.NotContains(t, string(canonical), "first")
 	// A binding is written with it, as a reader sets it.
@@ -285,7 +287,7 @@ func TestWhatAReaderChoosesForItselfIsNotPartOfTheKey(t *testing.T) {
 func TestTheCanonicalTextHasItsKeysSortedAtEveryLevel(t *testing.T) {
 	for _, e := range examples() {
 		t.Run(string(e.source), func(t *testing.T) {
-			canonical, err := mustDecode(t, e.text).canonical()
+			canonical, err := sourceJSON(mustDecode(t, e.text))
 			require.NoError(t, err)
 			var tree any
 			require.NoError(t, json.Unmarshal(canonical, &tree))
@@ -311,15 +313,73 @@ func TestAKeyWritesItsAudienceAndItsDigest(t *testing.T) {
 	require.Equal(t, map[Key]int{key: 2}, upstreams)
 }
 
+func TestOnlyUnrestrictedCollectionDimensionsAreImplicit(t *testing.T) {
+	for _, text := range []string{resourcesJSON, strings.Replace(resourcesJSON, `{"dimension":"zone","match":"oneOf","values":["b","a"]},`, "", 1)} {
+		anyTeam := mustDecode(t, text)
+		implicit := strings.Replace(text, `,{"dimension":"team","match":"any"}`, "", 1)
+		implicit = strings.Replace(implicit, `,"scope":[{"dimension":"team","match":"any"}]`, "", 1)
+		empty := strings.Replace(text, `"match":"any"`, `"match":"oneOf","values":[]`, 1)
+		key := keyOf(t, windowAudience(), anyTeam)
+		require.Equal(t, key, keyOf(t, windowAudience(), mustDecode(t, implicit)))
+		require.NotEqual(t, key, keyOf(t, windowAudience(), mustDecode(t, empty)))
+		wire, err := anyTeam.MarshalJSON()
+		require.NoError(t, err)
+		require.Contains(t, string(wire), `"dimension":"team"`, "the catalog must still be able to check the declared dimension")
+	}
+	// An action's type target, unlike a collection, has no implicit dimensions.
+	require.NotEqual(t, keyOf(t, windowAudience(), mustDecode(t, readJSON)),
+		keyOf(t, windowAudience(), mustDecode(t, strings.Replace(readJSON, `[{"dimension":"zone","match":"any"}]`, `[]`, 1))))
+}
+
+func TestGraphLimitsUseTheVerbsDefaultsAndExactIntegers(t *testing.T) {
+	for _, tc := range []struct{ verb, field, defaultValue string }{
+		{"find", "limit", "50"}, {"history", "limit", "50"}, {"actionRuns", "limit", "50"},
+		{"changes", "limit", "200"}, {"neighbourhood", "maxNodes", "250"}, {"statement", "maxRows", "1000"},
+	} {
+		t.Run(tc.verb, func(t *testing.T) {
+			key := func(raw string) Key {
+				b := mustDecode(t, `{"binding":"omniview.binding/v1","source":"graph","read":"`+tc.verb+`","request":`+raw+`}`)
+				got := keyOf(t, windowAudience(), b)
+				require.Equal(t, got, keyOf(t, windowAudience(), GraphBinding{Read: tc.verb, Request: json.RawMessage(raw)}))
+				return got
+			}
+			with := func(n string) Key { return key(`{"` + tc.field + `":` + n + `}`) }
+			omitted := key(`{}`)
+			for _, n := range []string{"0", "-0", tc.defaultValue, tc.defaultValue + ".0", tc.defaultValue + "e0"} {
+				require.Equal(t, omitted, with(n))
+			}
+			require.Equal(t, with("1"), with("0.1e1"))
+			require.NotEqual(t, omitted, with("1"))
+		})
+	}
+}
+
+func TestGraphRequestNormalizationKeepsDataAndDropsOnlyDefaults(t *testing.T) {
+	for _, tc := range []struct{ read, first, second string }{
+		{"find", `{"scope":[],"includeRemoved":false}`, `{}`},
+		{"find", `{"scope":[{"dimension":"z","value":""},{"dimension":"a","value":"v"}]}`, `{"scope":[{"dimension":"a","value":"v"},{"dimension":"z","value":""}]}`},
+		{"neighbourhood", `{"up":0,"down":1.00,"links":"strong","relationships":[]}`, `{"down":1}`},
+		{"coverage", `{"units":[{"type":"widgets","scope":[]}]}`, `{"units":[{"type":"widgets"}]}`},
+		{"statement", `{"params":{"b":12345678901234567890123,"a":null}}`, `{"params":{"a":null,"b":12345678901234567890123}}`},
+	} {
+		b := GraphBinding{Read: tc.read, Request: json.RawMessage(tc.first)}
+		canonical, err := b.MarshalJSON()
+		require.NoError(t, err)
+		wire := mustDecode(t, string(canonical))
+		require.Equal(t, GraphBinding{Read: tc.read, Request: json.RawMessage(tc.second)}, wire)
+		require.Equal(t, keyOf(t, windowAudience(), b), keyOf(t, windowAudience(), wire))
+	}
+}
+
 // A number is kept as the text it was written in, so that no number of a request or of params is changed on its way to the hash.
 func TestANumberOfAnOpaqueRequestKeepsItsText(t *testing.T) {
 	request := func(n string) Binding {
-		return mustDecode(t, `{"binding":"omniview.binding/v1","source":"graph","read":"find","request":{"limit":`+n+`,"big":12345678901234567890123}}`)
+		return mustDecode(t, `{"binding":"omniview.binding/v1","source":"graph","read":"statement","request":{"params":{"n":`+n+`,"big":12345678901234567890123}}}`)
 	}
 	fifty := keyOf(t, windowAudience(), request("50"))
 	require.Equal(t, fifty, keyOf(t, windowAudience(), request(" 50 ")), "the spaces around a number are not part of it")
 	require.NotEqual(t, fifty, keyOf(t, windowAudience(), request("50.0")))
-	canonical, err := request("50").canonical()
+	canonical, err := sourceJSON(request("50"))
 	require.NoError(t, err)
 	require.Contains(t, string(canonical), `"big":12345678901234567890123`)
 }

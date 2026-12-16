@@ -95,7 +95,7 @@ func TestEveryArmDecodesWithItsMembers(t *testing.T) {
 		},
 		string(SourceGraph): GraphBinding{
 			Read:    "neighbourhood",
-			Request: json.RawMessage(`{"down":1,"relationships":["owns","selects"],"target":{"pluginID":"acme","route":{"connection":"prod"}},"up":0}`),
+			Request: json.RawMessage(`{"down":1,"relationships":["owns","selects"],"target":{"pluginID":"acme","route":{"connection":"prod"}}}`),
 		},
 		string(SourceRead): ReadBinding{
 			Plugin: "acme", Action: "acme.widget-status.v1",
@@ -188,11 +188,38 @@ func TestAReadBindingRunsOnEveryScopeOfAnAction(t *testing.T) {
 }
 
 func TestAValueBuiltInGoIsHeldToTheRulesOfTheDecoder(t *testing.T) {
+	bad := "\xff"
+	route := resourcev2.AccessRoute{Connection: "prod"}
+	address := resourcev2.ResourceAddress{Provider: "acme", Authority: "auth", Type: "widgets", ID: "w"}
+	deep := nullValue()
+	for range 32 {
+		deep = resourcev2.Value{Kind: "list", List: []resourcev2.Value{deep}}
+	}
 	for _, b := range []Binding{
 		ResourcesBinding{Plugin: "", Connection: "prod", Type: "widgets", Updates: UpdatesNone, First: FirstNone},
 		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: "always", First: FirstNone},
 		ObjectBinding{Plugin: "acme", Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: "prod"}}},
 		GraphBinding{Read: "find", Request: json.RawMessage(`[1]`)},
+		GraphBinding{Read: "find", Request: json.RawMessage(`{"target":{"pluginID":"acme"},"target":{"route":{"connection":"prod"}}}`)},
+		GraphBinding{Read: "future", Request: json.RawMessage(`{"items":[{"x":1,"\u0078":2}]}`)},
+		GraphBinding{Read: "future", Request: json.RawMessage(`{"text":"\ud800"}`)},
+		GraphBinding{Read: "future", Request: json.RawMessage(`{"text":"` + bad + `"}`)},
+		GraphBinding{Read: "find", Request: json.RawMessage(`{"target":{"route":{"connection":"prod"},"Route":{"connection":"dev"}}}`)},
+		GraphBinding{Read: "find", Request: json.RawMessage(`{"limit":50.00000000000000000001}`)},
+		GraphBinding{Read: "future", Request: json.RawMessage(`{"text":"` + strings.Repeat("x", MaxBindingBytes-32) + `"}`)},
+		GraphBinding{Read: "find", Request: json.RawMessage(`{` + strings.Repeat(" ", MaxBindingBytes-32) + `}`)},
+		GraphBinding{Read: "future", Request: json.RawMessage(`{"items":` + strings.Repeat("[", 63) + `0` + strings.Repeat("]", 63) + `}`)},
+		ReadBinding{Plugin: "acme", Action: "a", Target: ActionTarget{Route: resourcev2.AccessRoute{Connection: bad}}},
+		ReadBinding{Plugin: "acme", Action: "a", Target: ActionTarget{Route: route, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: &bad}}},
+		ReadBinding{Plugin: "acme", Action: "a", Target: ActionTarget{Route: route, TypeTarget: &resourcev2.TypeActionTarget{Provider: "\xc3", Authority: "\xa9", Type: "t"}}},
+		ReadBinding{Plugin: "acme", Action: "a", Params: resourcev2.Value{String: bad}},
+		ReadBinding{Plugin: "acme", Action: "a", Params: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{bad: nullValue()}}},
+		ReadBinding{Plugin: "acme", Action: "a", Params: resourcev2.Value{Kind: "string", String: strings.Repeat("x", 70<<10)}},
+		ReadBinding{Plugin: "acme", Action: "a", Params: deep},
+		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: UpdatesNone, First: FirstNone,
+			Scope: resourcev2.QueryScope{{Dimension: "team", Match: "any"}, {Dimension: "team", Match: "any"}}},
+		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: UpdatesNone, First: FirstNone,
+			Scope: resourcev2.QueryScope{{Dimension: strings.Repeat("a", MaxBindingBytes), Match: "any"}}},
 		ReadBinding{Plugin: "acme", Action: "a", Target: ActionTarget{Route: resourcev2.AccessRoute{Connection: ""}, Reference: &resourcev2.ResourceReference{}}},
 		SchemaBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Path: "spec"},
 	} {
@@ -288,6 +315,9 @@ func refusals() []refusalCase {
 		{"a subject with no reference", object + `{` + target + `}}`, invalid, `Binding field "subject" must name a resource.`},
 		{"a subject with a member it lacks", object + `{` + target + `,"reference":{"address":` + address + `},"colour":"SENTINEL"}}`, invalid, `Binding field "subject" is not valid.`},
 		{"a subject with an incarnation that is null", object + `{` + target + `,"reference":{"address":` + address + `,"incarnation":null}}}`, invalid, `Binding field "subject" is not valid.`},
+		{"a null optional part", object + `{` + target + `,"reference":{"address":` + address + `},"part":null}}`, invalid, `Binding field "subject" is not valid.`},
+		{"a case alias inside a part", strings.Replace(objectJSON, `"kind":"gear"`, `"kind":"gear","Kind":"SENTINEL"`, 1), invalid, `Binding field "subject" is not valid.`},
+		{"a case alias on a subject", strings.Replace(objectJSON, `"reference"`, `"Reference"`, 1), invalid, `Binding field "subject" is not valid.`},
 		{"a subject with a part and no kind", object + `{` + target + `,"reference":{"address":` + address + `},"part":{"kind":"","name":"n"}}}`, invalid, `Binding field "subject" is not valid.`},
 		{"a subject that is null", object + `null}`, invalid, `Binding field "subject" must not be null.`},
 		{"an address with 65 identity dimensions", object + `{` + target + `,"reference":{"address":{"provider":"acme","authority":"a","type":"widgets","id":"w","scope":` +
@@ -298,6 +328,14 @@ func refusals() []refusalCase {
 		{"a verb over its cap", `{` + head + `,"source":"graph","read":"` + strings.Repeat("a", 33) + `","request":{}}`, invalid, `Binding field "read" is over its cap of 32 bytes.`},
 		{"a request that is a list", graph + `,"request":["SENTINEL"]}`, invalid, `Binding field "request" must be an object.`},
 		{"a request that is null", graph + `,"request":null}`, invalid, `Binding field "request" must be an object.`},
+		{"a repeated graph target", graph + `,"request":{"target":{"pluginID":"acme"},"target":{"route":{"connection":"prod"}}}}`, invalid, `Binding field "binding" is not one JSON value.`},
+		{"a repeated nested graph member", graph + `,"request":{"scope":[{"dimension":"a","dimension":"b","value":"v"}]}}`, invalid, `Binding field "binding" is not one JSON value.`},
+		{"a graph target with a case alias", graph + `,"request":{"target":{"pluginID":"acme","PluginID":"SENTINEL"}}}`, invalid, `Binding field "request" is not valid.`},
+		{"a null graph limit", graph + `,"request":{"limit":null}}`, invalid, `Binding field "request" is not valid.`},
+		{"a null graph reference", graph + `,"request":{"target":{"reference":null}}}`, invalid, `Binding field "request" is not valid.`},
+		{"a null statement params object", `{` + head + `,"source":"graph","read":"statement","request":{"params":null}}`, invalid, `Binding field "request" is not valid.`},
+		{"a fractional graph limit", graph + `,"request":{"limit":50.0000000000000000001}}`, invalid, `Binding field "request" is not valid.`},
+		{"a graph limit over the hub bound", graph + `,"request":{"limit":251}}`, invalid, `Binding field "request" is not valid.`},
 		// Read actions.
 		{"a target that names a resource and a type", read + `,"target":{` + target + `,"reference":{"address":` + address + `},"typeTarget":{"provider":"p","authority":"a","type":"t","scope":[]}}}`, invalid,
 			`Binding field "target" must name a resource or a type, not both.`},
@@ -306,6 +344,11 @@ func refusals() []refusalCase {
 		{"a target whose type has no name", read + `,"target":{` + target + `,"typeTarget":{"provider":"p","authority":"a","type":"","scope":[]}}}`, invalid, `Binding field "target" is not valid.`},
 		{"a target with a member it lacks", read + `,"target":{` + target + `,"colour":"SENTINEL"}}`, invalid, `Binding field "target" is not valid.`},
 		{"a target with an empty route", read + `,"target":{"route":{"connection":""}}}`, invalid, `Binding field "target" is not valid.`},
+		{"a case alias on a route", read + `,"target":{` + target + `,"Route":{"connection":"SENTINEL"}}}`, invalid, `Binding field "target" is not valid.`},
+		{"a null reference", read + `,"target":{` + target + `,"reference":null}}`, invalid, `Binding field "target" is not valid.`},
+		{"a null type target", read + `,"target":{"typeTarget":null}}`, invalid, `Binding field "target" is not valid.`},
+		{"a null route", read + `,"target":{"route":null}}`, invalid, `Binding field "target" is not valid.`},
+		{"a repeated params key", read + `,"params":{"kind":"map","value":{"a":{"kind":"null"},"\u0061":{"kind":"null"}}}}`, invalid, `Binding field "binding" is not one JSON value.`},
 		{"params that is null", read + `,"params":null}`, invalid, `Binding field "params" must not be null.`},
 		{"params that is not a tagged value", read + `,"params":{"limit":5}}`, invalid, `Binding field "params" is not valid.`},
 		{"params that is a number that does not fit", read + `,"params":{"kind":"int64","value":"SENTINEL"}}`, invalid, `Binding field "params" is not valid.`},
@@ -317,6 +360,9 @@ func refusals() []refusalCase {
 		{"a path with too many steps", schema + `,"path":"` + strings.Repeat("/a", 33) + `"}`, invalid, `Binding field "path" must be an RFC 6901 pointer of at most 512 bytes and 32 steps.`},
 		// The caps of the whole value.
 		{"a binding over its cap", resources + `}` + strings.Repeat(" ", MaxBindingBytes), invalid, `Binding field "binding" is over its cap of 16384 bytes.`},
+		{"a large non-params object before validation", graph + `,"request":{"params":"` + strings.Repeat("x", 70<<10) + `","a":1,"a":2}}`, invalid, `Binding field "binding" is over its cap of 16384 bytes.`},
+		{"a large params object before validation", read + `,"params":{"value":"` + strings.Repeat("x", 70<<10) + `","kind":0,"kind":1}}`, invalid, `Binding field "params" is over its cap of 65536 bytes.`},
+		{"the explicit defaults cross the binding cap", resources + `,"scope":[{"dimension":"` + strings.Repeat("x", MaxBindingBytes-len(resources)-50) + `","match":"any"}]}`, invalid, `Binding field "binding" is over its cap of 16384 bytes.`},
 		{"a value over every cap", resources + `}` + strings.Repeat(" ", MaxBindingBytes+MaxParamsBytes), invalid, `Binding field "binding" is over its cap of 81920 bytes.`},
 	}
 }
@@ -362,6 +408,23 @@ func TestTheCapsAreTheirOwnLimit(t *testing.T) {
 	require.Error(t, err)
 }
 
+const stringRead = `{"binding":"omniview.binding/v1","source":"read","plugin":"acme","action":"a","params":{"kind":"string","value":"`
+
+func TestCanonicalEncodingAtTheEscapingBoundary(t *testing.T) {
+	for _, char := range []string{"<", ">", "&", "\u2028", "\u2029"} {
+		text := strings.Repeat(char, (MaxParamsBytes-len(`{"kind":"string","value":""}`))/len(char))
+		raw := stringRead + text + `"}}`
+		b := mustDecode(t, strings.Replace(raw, `"params":`, `"\u0070arams" : `, 1))
+		canonical, err := b.MarshalJSON()
+		require.NoError(t, err)
+		require.True(t, bytes.Contains(canonical, []byte(text)))
+		require.Equal(t, b, mustDecode(t, string(canonical)))
+		require.Equal(t, keyOf(t, windowAudience(), b), keyOf(t, windowAudience(), ReadBinding{
+			Plugin: "acme", Action: "a", Params: resourcev2.Value{Kind: "string", String: text},
+		}))
+	}
+}
+
 func TestAProjectionOfAnotherSourceIsRefused(t *testing.T) {
 	require.NoError(t, Projection{}.CheckFor(mustDecode(t, graphJSON)))
 	for _, e := range examples() {
@@ -393,6 +456,14 @@ func bindingSeeds() [][]byte {
 	for _, c := range refusals() {
 		seeds = append(seeds, []byte(c.text))
 	}
+	for _, char := range []string{"<", ">", "&", "\u2028", "\u2029"} {
+		for _, n := range []int{11_000, (MaxParamsBytes - len(`{"kind":"string","value":""}`)) / len(char)} {
+			seeds = append(seeds, []byte(stringRead+strings.Repeat(char, n)+`"}}`))
+		}
+	}
+	for _, text := range []string{"\xff", `\ud800`, `\udfff`, `\ud83d\ude00`, `\u003c\u003e\u0026\u2028\u2029`} {
+		seeds = append(seeds, []byte(stringRead+text+`"}}`))
+	}
 	return append(seeds, nil, []byte(`{}`), []byte(`{"binding":"omniview.binding/v1","source":"schema","plugin":"a","connection":"b","type":"c","path":"/~0~1"}`))
 }
 
@@ -414,9 +485,9 @@ func FuzzDecode(f *testing.F) {
 			return
 		}
 		// What is read is valid, writes itself, and is read again as itself, under the same key.
-		require.NoError(t, b.validate())
-		encoded, err := json.Marshal(b)
+		encoded, err := b.MarshalJSON()
 		require.NoError(t, err)
+		assertWireSize(t, encoded)
 		again, err := Decode(encoded)
 		require.NoError(t, err)
 		require.Equal(t, b, again)
@@ -425,8 +496,18 @@ func FuzzDecode(f *testing.F) {
 		second, err := KeyOf(audience, again)
 		require.NoError(t, err)
 		require.Equal(t, first, second)
-		canonical, err := b.canonical()
+		canonical, err := again.MarshalJSON()
 		require.NoError(t, err)
+		require.Equal(t, encoded, canonical)
 		require.False(t, bytes.ContainsAny(canonical, "\n"), "the canonical text has no line break")
 	})
+}
+
+func assertWireSize(t *testing.T, data []byte) {
+	t.Helper()
+	var members map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &members))
+	size := len(members["params"])
+	require.LessOrEqual(t, size, MaxParamsBytes)
+	require.LessOrEqual(t, len(data)-size, MaxBindingBytes)
 }

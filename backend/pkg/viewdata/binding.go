@@ -55,8 +55,8 @@ const (
 )
 
 // Binding is one decoded binding: a value of one of the arm types [ResourcesBinding], [ObjectBinding], [GraphBinding], [ReadBinding] and [SchemaBinding]. It is
-// plain data, copied by value, and never changed after [Decode] returns it. Its JSON form is the wire form that the package doc describes: a value marshals to what
-// [Decode] reads.
+// plain data, copied by value, and never changed after [Decode] returns it. MarshalJSON writes the canonical wire form, including reader choices. Use it directly
+// or use encoding/json/v2: encoding/json.Marshal adds HTML escaping that can take a binding over its byte cap.
 //
 // The type is sealed. A switch over it lists every arm, and the checker of sum types holds a later arm to every switch that is written now.
 //
@@ -65,11 +65,8 @@ type Binding interface {
 	// Source says which arm the binding is of.
 	Source() Source
 	json.Marshaler
-	// validate refuses a value that [Decode] would refuse, with the field named. A value that [Decode] returned has passed it.
-	validate() error
-	// canonical writes the fields of the binding that name its upstream, and no field that a reader chooses for itself, as JSON with its keys sorted at every
-	// level. [KeyOf] hashes it.
-	canonical() ([]byte, error)
+	// checked returns the validated binding and its full canonical wire form. Decode, MarshalJSON and KeyOf use the same admission path.
+	checked() (Binding, []byte, error)
 }
 
 // ResourcesBinding is a collection of resources of one type of one connection, read from a source session of the plugin.
@@ -106,8 +103,8 @@ type ObjectBinding struct {
 type GraphBinding struct {
 	// Read is the hub verb: a lower camel case word, such as neighbourhood. The arm holds the table of the verbs it reads, and refuses another as unsupported.
 	Read string
-	// Request is the hub's request value for the verb, exactly as the hub's package defines it, as JSON with its keys sorted at every level. The hub validates it
-	// when the arm reads: the decoder only holds it to be one object.
+	// Request is the hub's request object. Decode checks the shape of known requests, normalizes their bounds and sorts object keys at every level.
+	// The graph arm decides which verbs it supports and the hub admits the read.
 	Request json.RawMessage
 }
 
@@ -177,8 +174,7 @@ func (ReadBinding) Source() Source { return SourceRead }
 // Source reports [SourceSchema].
 func (SchemaBinding) Source() Source { return SourceSchema }
 
-// The wire forms. A field that a reader chooses for itself is a pointer, so that the key leaves it out and the value writes it. Each struct writes the members that the
-// arm has, and the order of its fields is the order a value is written in: the key sorts them again.
+// The wire forms. A field that a reader chooses for itself is a pointer, so that the key leaves it out and the value writes it.
 
 type resourcesWire struct {
 	Binding        string                `json:"binding"`
@@ -264,7 +260,8 @@ func (b SchemaBinding) wire() schemaWire {
 // paramsOrNull is the input of the action: the null value when the binding names none.
 func (b ReadBinding) paramsOrNull() resourcev2.Value {
 	if b.Params.Kind == "" {
-		return nullValue()
+		// Keep every payload: the SDK must reject a nonzero value without a kind.
+		b.Params.Kind = nullKind
 	}
 	return b.Params
 }
@@ -278,77 +275,74 @@ func nullValue() resourcev2.Value {
 	return null
 }
 
-// MarshalJSON writes the wire form of the binding, refusing a value that the decoder would refuse.
-func (b ResourcesBinding) MarshalJSON() ([]byte, error) {
-	if err := b.validate(); err != nil {
-		return nil, err
-	}
-	return json.Marshal(b.wire(&b.First))
+// MarshalJSON writes the canonical wire form, refusing a value that the decoder would refuse.
+func (b ResourcesBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
+
+// MarshalJSON writes the canonical wire form, refusing a value that the decoder would refuse.
+func (b ObjectBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
+
+// MarshalJSON writes the canonical wire form, refusing a value that the decoder would refuse.
+func (b GraphBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
+
+// MarshalJSON writes the canonical wire form, refusing a value that the decoder would refuse.
+func (b ReadBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
+
+// MarshalJSON writes the canonical wire form, refusing a value that the decoder would refuse.
+func (b SchemaBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
+
+func marshalBinding(b Binding) ([]byte, error) {
+	_, data, err := b.checked()
+	return data, err
 }
 
-// MarshalJSON writes the wire form of the binding, refusing a value that the decoder would refuse.
-func (b ObjectBinding) MarshalJSON() ([]byte, error) {
+func (b ResourcesBinding) checked() (Binding, []byte, error) {
 	if err := b.validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return json.Marshal(b.wire())
+	return checkedWire(b, b.wire(&b.First))
 }
 
-// MarshalJSON writes the wire form of the binding, refusing a value that the decoder would refuse.
-func (b GraphBinding) MarshalJSON() ([]byte, error) {
+func (b ObjectBinding) checked() (Binding, []byte, error) {
 	if err := b.validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return json.Marshal(b.wire())
+	return checkedWire(b, b.wire())
 }
 
-// MarshalJSON writes the wire form of the binding, refusing a value that the decoder would refuse.
-func (b ReadBinding) MarshalJSON() ([]byte, error) {
+func (b GraphBinding) checked() (Binding, []byte, error) {
 	if err := b.validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return json.Marshal(b.wire())
+	request, err := graphRequest(b.Read, b.Request)
+	if err != nil {
+		return nil, nil, refuse("request", reasonInvalid)
+	}
+	b.Request = request
+	return checkedWire(b, b.wire())
 }
 
-// MarshalJSON writes the wire form of the binding, refusing a value that the decoder would refuse.
-func (b SchemaBinding) MarshalJSON() ([]byte, error) {
+func (b ReadBinding) checked() (Binding, []byte, error) {
 	if err := b.validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return json.Marshal(b.wire())
+	return checkedWire(b, b.wire())
 }
 
-func (b ResourcesBinding) canonical() ([]byte, error) {
+func (b SchemaBinding) checked() (Binding, []byte, error) {
 	if err := b.validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return canonicalOf(b.wire(nil))
+	return checkedWire(b, b.wire())
 }
 
-func (b ObjectBinding) canonical() ([]byte, error) {
-	if err := b.validate(); err != nil {
-		return nil, err
+// checkedWire charges the complete encoding, before the key drops any fields. Count the depth of the enclosing binding too, not just the depth of its params or request.
+func checkedWire(b Binding, wire any) (Binding, []byte, error) {
+	data, err := canonicalOf(wire)
+	if err != nil {
+		return nil, nil, err
 	}
-	return canonicalOf(b.wire())
-}
-
-func (b GraphBinding) canonical() ([]byte, error) {
-	if err := b.validate(); err != nil {
-		return nil, err
+	if err = checkBudget(data); err != nil {
+		return nil, nil, err
 	}
-	return canonicalOf(b.wire())
-}
-
-func (b ReadBinding) canonical() ([]byte, error) {
-	if err := b.validate(); err != nil {
-		return nil, err
-	}
-	return canonicalOf(b.wire())
-}
-
-func (b SchemaBinding) canonical() ([]byte, error) {
-	if err := b.validate(); err != nil {
-		return nil, err
-	}
-	return canonicalOf(b.wire())
+	return b, data, nil
 }
