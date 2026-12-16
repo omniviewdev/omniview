@@ -71,6 +71,23 @@ type reader struct {
 	key      Key
 	provider string
 	types    []Observed
+	byType   map[string]*Observed
+}
+
+// A whole-population grant locates every type. Keep small readers allocation
+// free, but avoid scanning a wide catalog once per population and result node.
+func newReader(key Key, provider string, types []Observed) reader {
+	const linearLimit = 32
+	r := reader{key: key, provider: provider, types: types, byType: nil}
+	if len(types) > linearLimit {
+		r.byType = make(map[string]*Observed, len(types))
+		// Preserve the first match of the linear lookup without reordering
+		// the source's slice or changing the order of the allow list.
+		for i := len(types) - 1; i >= 0; i-- {
+			r.byType[types[i].Type] = &types[i]
+		}
+	}
+	return r
 }
 
 // Allow is the populations the history may be asked for: the union over every connection that reads, in the order of the
@@ -105,8 +122,7 @@ func (r Reach) Narrow(keep func(key Key, typ, scope string) bool) Reach {
 			}
 		}
 		if len(types) > 0 {
-			from.types = types
-			readers = append(readers, from)
+			readers = append(readers, newReader(from.key, from.provider, types))
 		}
 	}
 	r.allow, r.readers = allow, readers
@@ -241,6 +257,9 @@ func (r Reach) Locate(ref graphhistory.Ref) (Location, bool) {
 
 // observed returns what the connection observes of a type.
 func (r *reader) observed(typ string) *Observed {
+	if r.byType != nil {
+		return r.byType[typ]
+	}
 	for i := range r.types {
 		if r.types[i].Type == typ {
 			return &r.types[i]

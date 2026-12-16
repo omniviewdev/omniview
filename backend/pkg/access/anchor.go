@@ -170,7 +170,7 @@ func (p *Policy) withAnchor(ctx context.Context, reach Reach, target invocation.
 		return Reach{}, err
 	}
 	found := &anchored{
-		key: key, target: target, reads: false, root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, reader: reader{key: Key{Plugin: "", Connection: ""}, provider: "", types: nil}, populations: nil,
+		key: key, target: target, reads: false, root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, reader: newReader(Key{Plugin: "", Connection: ""}, "", nil), populations: nil,
 	}
 	if w.connections[0].Reason == Reads && len(w.readers) == 1 && len(w.readers[0].types) == 1 {
 		held := w.readers[0]
@@ -179,7 +179,7 @@ func (p *Policy) withAnchor(ctx context.Context, reach Reach, target invocation.
 		if held.provider == target.Scope["resource-provider"] && observed.Authority == target.Scope["authority"] && observed.covers(scopeKey) {
 			observed.Scopes = []string{scopeKey}
 			found.reads = true
-			found.reader = reader{key: held.key, provider: held.provider, types: []Observed{observed}}
+			found.reader = newReader(held.key, held.provider, []Observed{observed})
 			found.root = graphhistory.Ref{Environment: observed.Environment, Type: observed.Type, Scope: scopeKey, Name: target.Object}
 			found.populations = []graphhistory.Population{{Environment: observed.Environment, Type: observed.Type, Scope: scopeKey}}
 		}
