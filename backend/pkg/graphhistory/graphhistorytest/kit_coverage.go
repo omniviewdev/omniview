@@ -226,10 +226,12 @@ func sentenceSettledEveryReadKeepsOn(t T, harness Harness) {
 		"Neighbourhood": func() graphhistory.Instant {
 			return k.neighbourhood(allow, w0, 1, 1).Settled
 		},
-		"Find":    func() graphhistory.Instant { return k.find(allow, findOf(typeWidgets, "w")).Settled },
-		"Count":   func() graphhistory.Instant { return k.counts(allow, "").Settled },
-		"Tally":   func() graphhistory.Instant { return k.tally(tallyQuery(allow, w0)).Settled },
-		"Linked":  func() graphhistory.Instant { return k.linked(linkedQuery(allow, []graphhistory.Ref{w0}, typeWidgets)).Settled },
+		"Find":  func() graphhistory.Instant { return k.find(allow, findOf(typeWidgets, "w")).Settled },
+		"Count": func() graphhistory.Instant { return k.counts(allow, "").Settled },
+		"Tally": func() graphhistory.Instant { return k.tally(tallyQuery(allow, w0)).Settled },
+		"Linked": func() graphhistory.Instant {
+			return k.linked(linkedQuery(allow, []graphhistory.Ref{w0}, typeWidgets)).Settled
+		},
 		"Changes": func() graphhistory.Instant { return k.changes(allow, w0, 0, 0, "", "", 0, "").Settled },
 		"Coverage": func() graphhistory.Instant {
 			return k.coverageOf(allow, unit(typeWidgets)).Settled
