@@ -158,6 +158,19 @@ func TestIngestSourcesNamesTheTypesAConnectionDoesNotObserveNow(t *testing.T) {
 		graphhistory.Ref{Environment: "env-1", Type: "nodes", Scope: "", Name: "node-1"})
 }
 
+func TestUnobservedTypesPreservesGapsAndRefusalsAcrossThePlan(t *testing.T) {
+	plan := ingestPlan{types: []ingestType{{typ: "a"}, {typ: "b"}, {typ: "c"}, {typ: "d"}, {typ: "e"}}}
+	observed := []ingestReached{{typ: "b"}, {typ: "d"}}
+	sources := map[string]*ingestSource{"c": {}}
+	sources["c"].refused.Store(true)
+
+	assert.Equal(t, []access.Unobserved{
+		{Type: "a", Reason: access.Pending},
+		{Type: "c", Reason: access.Refused},
+		{Type: "e", Reason: access.Pending},
+	}, unobservedTypes(plan, observed, sources))
+}
+
 func TestIngestSourcesNamesTheScopesATypeListed(t *testing.T) {
 	selected := []string{"a", "b"}
 	scope := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &selected}, {Dimension: "zone", Match: resourcev2.ScopeAny, Values: nil}}

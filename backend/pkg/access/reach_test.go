@@ -45,6 +45,73 @@ func TestWideReachKeepsReaderPriorityAndNeverRestoresNarrowedTypes(t *testing.T)
 	require.Equal(t, "a", original.Route.Connection)
 }
 
+func TestLocatorPreservesFirstCoveringReaderAcrossScopeOrder(t *testing.T) {
+	first := accesstest.Observing("p1", "a", "env-1", "pods", "sets")
+	first.Observed[0].Scopes = []string{"n=one", "n=two"}
+	first.Observed[1].Scopes = []string{"n=three", "n=four"}
+	second := accesstest.Observing("p1", "b", "env-1", "pods", "sets")
+	second.Observed[0].Scopes = []string{"n=two", "n=three"}
+	reach, err := access.New(accesstest.NewSources(first, second)).Reach(t.Context(), window(), nil)
+	require.NoError(t, err)
+	locate := reach.Locator()
+
+	for _, test := range []struct{ kind, scope, connection string }{
+		{"pods", "n=one", "a"}, {"sets", "n=two", "b"}, {"pods", "n=three", "b"},
+		{"pods", "n=one", "a"}, {"pods", "n=two", "a"}, {"pods", "n=one", "a"},
+		{"pods", "n=four", ""}, {"sets", "n=four", "a"}, {"sets", "n=three", "a"},
+	} {
+		got, ok := locate(graphhistory.Ref{Environment: "env-1", Type: test.kind, Scope: test.scope, Name: "web"})
+		require.Equal(t, test.connection != "", ok, "%+v", test)
+		require.Equal(t, test.connection, got.Route.Connection, "%+v", test)
+	}
+}
+
+func TestLocatorSingleScopeCostsOneLookup(t *testing.T) {
+	reach, err := access.New(estate()).Reach(t.Context(), window(), targets(key("p1", "a")))
+	require.NoError(t, err)
+	ref := graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "namespace=shop", Name: "web"}
+	var got access.Location
+	var ok bool
+	single := testing.AllocsPerRun(20, func() { got, ok = reach.Locate(ref) })
+	require.True(t, ok)
+	want := got
+	sequence := testing.AllocsPerRun(20, func() { got, ok = reach.Locator()(ref) })
+	require.True(t, ok)
+	require.Equal(t, want, got)
+	require.LessOrEqual(t, sequence, single, "the first scope should not need a decode map")
+}
+
+func TestLocatorRechecksTheReaderAndReturnsIndependentAddresses(t *testing.T) {
+	pods := accesstest.Observing("p1", "a", "env-1", "pods")
+	pods.Observed[0].Scopes = []string{"namespace=two+words"}
+	sets := accesstest.Observing("p2", "b", "env-2", "sets")
+	reach, err := access.New(accesstest.NewSources(pods, sets)).Reach(t.Context(), window(), nil)
+	require.NoError(t, err)
+	locate := reach.Locator()
+
+	ref := graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "namespace=two+words", Name: "web"}
+	pod, ok := locate(ref)
+	require.True(t, ok)
+	pod.Reference.Address.Scope[0].Value = "changed"
+	ref.Type = "sets"
+	_, ok = locate(ref)
+	require.False(t, ok, "the same scope does not grant another type in this environment")
+	ref.Environment, ref.Name = "env-2", "api"
+	set, ok := locate(ref)
+	require.True(t, ok)
+	require.Equal(t, "b", set.Route.Connection)
+	require.Equal(t, "authority-of-b", set.Reference.Address.Authority)
+	require.Equal(t, "api", set.Reference.Address.ID)
+	pod.Reference.Address.Scope = append(pod.Reference.Address.Scope, resourcev2.ScopeEntry{Dimension: "extra", Value: "local"})
+	require.Equal(t, []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "two words"}}, set.Reference.Address.Scope)
+
+	ref.Scope = "namespace=two%20words"
+	for range 2 {
+		_, ok = locate(ref)
+		require.False(t, ok, "a non-canonical key must never turn into a successful lookup")
+	}
+}
+
 func TestReachNarrowIntersectsReadersAndPopulations(t *testing.T) {
 	all, err := access.New(estate()).Reach(t.Context(), window(), nil)
 	require.NoError(t, err)

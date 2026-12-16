@@ -152,6 +152,19 @@ The hub's relationship read now uses 16,376 allocations instead of 19,219 at ord
 
 **Window entry, version 3 reader alone.** In five runs of `scripts/ui-next-bundle.mjs` per revision (Linux arm64, 2 CPUs), `c34b834eb` was 3,528,793 bytes raw and 1,180,387 gzip. With the shared reader at `116888352` it was 3,529,709 raw and 1,180,734 gzip every time: **+916 raw, +347 gzip**, above a no-growth target. Both entries had 903 modules. The runtime's `statement-envelope.ts` replaced the Graph page's `envelope.ts`; this comparison excludes changes to when the Graph page loads.
 
+### Same-read statement overhead
+
+`BenchmarkWideStatementOverhead` times the plan and execution **inside each Hub call**. The p95 is of the individual differences, not the difference between independent p95s. The share is total time outside the two history calls divided by total read time. It includes the source fixture, authorization and translation. The fixture now groups by type with an index instead of scanning all preceding types on every population. Both sides below use that same fixture and the same 1,024 populations; do not attribute the fixture change to production.
+
+Local approximation, Linux arm64, Go 1.27.4, two CPUs, in-memory Reference, median of five 60-read samples per shape. `fd891f437` with only the new benchmark and fixture overlaid versus `5297cb92e`. Both return the same relationships. The types case puts the five populated types after 1,019 empty ones. The scopes case groups those empty populations across 16 types, at most 64 scopes each.
+
+| Width | p95 overhead (ms) | Share of read | Bytes/read | Allocations/read |
+| --- | ---: | ---: | ---: | ---: |
+| Types | 1.647 → 1.354 | 18.45% → 14.19% | 3,172,124 → 2,293,096 | 17,433 → 13,502 |
+| Scopes | 1.793 → 1.505 | 20.69% → 13.40% | 2,973,389 → 2,021,307 | 21,595 → 12,871 |
+
+Both medians meet 2 ms, neither meets 10%. The slowest scoped sample reached 2.010 ms. Fixture grouping alone averaged 0.119 ms for types and 0.034 ms for scopes at the median. History, grants and output validation remain on the read path. These are not end-to-end window times. Separately, finding the unobserved types in a fully observed 48-type host plan fell from 2.706 to 0.280 µs with zero allocations (five 100 ms samples).
+
 ### The reads of G4 PR 9
 
 The leaves `Linked`, `Dependents`, `NeighbourhoodFacts`, `HistoryProjection` and `FindCount` of `BenchmarkGraphRead` (`bench_counts_test.go`) read the same dataset, with facts recorded for some of its pods and for one more config map, and, for `FindCount`, 15 more types of 20 resources each in `ns-00`. **These are host numbers, not a container's:** the lock of the 2-CPU container run (`.rm-bench.lock`) was held by another measurement for the 20 minutes this one waited. Apple M5 Max, darwin/arm64, the in-memory reference history, the binary of this change after its review, in five passes of `-test.short -test.run=^$ -test.count=1 -test.benchtime=500ms -test.benchmem -test.cpu=2`, the median of the five passes, alternating with the binary of the change before its review (which admits what it lists before it counts, and answers `notCounted` for a population it cannot certify). No leaf of the table moved by more than 4% between the two but `FindCount/20-types/scope`, which takes 8% to 10% more (0.035 against 0.032 ms), because a row of a count is made from the first owner of each scope. The host load average was 14.6 at the start of the run and 5.7 at its end, so compare ratios and allocations, not absolute times. Re-record them in the container on the runner class when the lock is free.
@@ -352,6 +365,17 @@ The ingest-with-keys target is less than 5% extra time. The extra fixture gives 
 | `BenchmarkGraphIngest/projectLinkFacts` and `BenchmarkIngestWithKeys/estateLinkFacts` | 2,381 / 2,409 | +1.2% | 1.027 (`BenchmarkIngestWithLinkFactsInTurns`) | Met |
 
 The separate leaves without link facts exceed 5%; neither paired measurement does. The new fixture meets the target in both comparisons.
+
+**G4 follow-up: projection and keys.** Local approximation, Linux arm64, two CPUs, Go 1.27.4, server tags, same estate and shared lock. These short comparisons against `fd891f437` measure the production extractor at `2ab504380` with unchanged workloads. Medians of five; bytes and allocations cover one 3,200-member pass (12 passes per sample).
+
+| Leaf | Bytes before → after | Allocations before → after | ns/member before → after |
+| --- | ---: | ---: | ---: |
+| project | 4,937,800 → 4,390,578 | 108,801 → 98,800 | 2,462 → 2,390 |
+| estate | 5,014,707 → 4,457,900 | 109,602 → 99,601 | 2,611 → 2,639 |
+| projectLinkFacts | 5,061,064 → 4,513,825 | 111,301 → 101,301 | 2,578 → 2,412 |
+| estateLinkFacts | 5,137,954 → 4,581,134 | 112,102 → 102,102 | 2,663 → 2,662 |
+
+The extractor saves over 547 KB per pass, more than the additional edge storage above. It does not reliably improve CPU time with keys. `BenchmarkIngestWithKeysInTurns` and `BenchmarkIngestWithLinkFactsInTurns` (20 rounds per sample) measured +3.0% → +2.8% and +4.0% → +4.6%. Shorter paired samples (12 rounds) gave +4.7% and +5.9% after the change. The separate leaves were +10.4% and +10.4%. The 5% target is not consistent. The key results still own their backing storage; keys from one member must not be overwritten when processing the next.
 
 **Sidebar counts.** Local approximation, 2-CPU container on Apple arm64, SQLite layout 13 through the history provider, host `a38b50122`. `BenchmarkCountedReads` records 20 types of 2,000 resources each in a single namespace. Each number is the median of five sample p95s, five reads per sample. This compares selectors on the same synthetic data, not the Large dataset or a cluster under churn.
 

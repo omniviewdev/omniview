@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
@@ -29,8 +30,9 @@ func (t *translation) nodeList() error {
 func (t *translation) node() error {
 	var facts nodeFacts
 	t.labels, t.withheld, t.attrs = t.labels[:0], t.withheld[:0], t.attrs[:0]
-	clear(t.labelKeys)
-	err := t.members(graphhistory.EnvelopeNode, true, func(name []byte) error { return t.nodeMember(&facts, name) })
+	t.labelKeys.count = 0
+	clear(t.labelKeys.large)
+	err := t.object(0, func(name []byte) error { return t.nodeMember(&facts, name) })
 	if err != nil {
 		return err
 	}
@@ -58,20 +60,16 @@ func (t *translation) nodeMember(facts *nodeFacts, name []byte) error {
 	case "valid_to_gap":
 		facts.toGap, err = t.instant()
 	default:
-		return t.skip()
+		return t.skipMember(graphhistory.EnvelopeNode, name)
 	}
 	return err
 }
 
 // Recorded and withheld labels share one limit and one key space, in either member order.
 func (t *translation) labelKey(key []byte) error {
-	if len(t.labelKeys) >= graphhistory.MaxLabels || len(key) == 0 || !graphhistory.ValidText(string(key)) || t.handles.rejects(string(key)) {
+	if t.labelKeys.count >= graphhistory.MaxLabels || len(key) == 0 || !graphhistory.ValidText(string(key)) || t.handles.rejects(string(key)) || t.labelKeys.duplicate(key) {
 		return envelopeBroken()
 	}
-	if _, duplicate := t.labelKeys[string(key)]; duplicate {
-		return envelopeBroken()
-	}
-	t.labelKeys[string(key)] = struct{}{}
 	return nil
 }
 
@@ -173,21 +171,44 @@ func (t *translation) attributes() error {
 // gapQualifies reports whether the gap of an instant is a gap that the seam says: none, or the start of a gap that falls no later than an instant that is given.
 func gapQualifies(at, gap int64) bool { return gap == 0 || at != 0 && gap <= at }
 
-// A scope key is decoded by the reach. Check the actual strings the window receives, too.
-func (t *translation) resource(ref graphhistory.Ref) (Resource, error) {
-	if !t.call.within(ref) {
-		return Resource{}, envelopeBroken()
+// Most projections name only a few of the populations in a wide reach.
+// Check against those exact allow-list entries with the seam's Covers rule.
+// Bound the number of scans; a more diverse answer uses the full index.
+func (t *translation) within(ref graphhistory.Ref) bool {
+	const maxScans = 4
+	if t.call.isLaid {
+		return t.call.within(ref)
 	}
-	resource, err := t.call.resourceOf(t.ctx, ref, "")
-	if err != nil {
-		return Resource{}, err
-	}
-	for _, entry := range resource.Reference.Address.Scope {
-		if t.handles.rejects(entry.Dimension) || t.handles.rejects(entry.Value) {
-			return Resource{}, envelopeBroken()
+	for _, pop := range t.populations {
+		if pop.Covers(ref) {
+			return true
 		}
 	}
-	return resource, nil
+	if len(t.populations) == maxScans {
+		return t.call.within(ref)
+	}
+	for _, pop := range t.call.reach.Allow() {
+		if pop.Covers(ref) {
+			t.populations = append(t.populations, pop)
+			return true
+		}
+	}
+	return false
+}
+
+// Check the allow list, locate and admit every distinct resource.
+func (t *translation) admittedLocation(ref graphhistory.Ref) (access.Location, error) {
+	if !t.within(ref) {
+		return access.Location{}, envelopeBroken()
+	}
+	if t.locate == nil {
+		t.locate = t.call.reach.Locator()
+	}
+	location, found := t.locate(ref)
+	if !found {
+		return access.Location{}, connectionChanged()
+	}
+	return location, t.call.admitAt(t.ctx, ref, location)
 }
 
 // A history or a diff can list several versions of one resource. Positions identify versions;
@@ -231,37 +252,68 @@ func (t *translation) addVersion(first int, facts *nodeFacts) error {
 }
 
 func (t *translation) nameNode(parts *refParts, facts *nodeFacts) error {
-	ref, err := t.resourceRef(parts)
+	key := string(t.key)
+	location, err := t.admittedLocation(parts.resourceRef(key))
 	if err != nil {
 		return err
 	}
-	resource, err := t.resource(ref)
+	resource, err := resourceAt(location.PluginID, location.Route, &location.Reference)
 	if err != nil {
 		return err
 	}
-	t.index[string(t.key)] = t.nodeCount
+	// Check the actual strings decoded from the scope key, too.
+	for _, entry := range location.Reference.Address.Scope {
+		if t.handles.rejects(entry.Dimension) || t.handles.rejects(entry.Value) {
+			return envelopeBroken()
+		}
+	}
+	resource, err = t.call.shown(resource)
+	if err != nil {
+		return err
+	}
+	if t.nodeCount == 0 {
+		t.startGraph()
+	}
+	t.index[key] = t.nodeCount
 	t.appendNode(t.nodeCount, &resource, facts)
 	return nil
 }
 
-// When rows precede the graph, their positions give a size hint for the output lists. Bound
-// the hint by the input size before doing arithmetic: positions are not yet trusted. A graph
-// with no rows yet, or no references to it, starts with room for just its first member.
-func (t *translation) graphBuffer(last, memberBytes int) []byte {
-	count := min(max(last, 0), len(t.src)/memberBytes) + 1
-	return make([]byte, 0, count*memberBytes)
+const (
+	typicalNodeBytes = 544
+	typicalEdgeBytes = 192
+	endsPerEdge      = 2
+	// Bound the space inferred for nodes from edges alone. Many edges
+	// may share the same two ends, even when the input is large.
+	maxInferredNodeBytes = 256 << 10
+)
+
+// A projected relationship can bring two distinct nodes. Size the index and
+// writer together, bounding untrusted positions by the input before arithmetic.
+// In the usual member order write the document directly into the node buffer.
+func (t *translation) startGraph() {
+	limit := len(t.src) / typicalNodeBytes
+	edges := min(t.lastEdge, limit) + 1
+	inferred := min(endsPerEdge*edges, maxInferredNodeBytes/typicalNodeBytes)
+	nodes := max(1, min(t.lastNode, limit)+1, inferred)
+	t.index = make(map[string]int, nodes)
+	t.listed = make([]listedVersion, 0, nodes)
+	size := nodes * typicalNodeBytes
+	if len(t.columns) != 0 && len(t.rowList) != 0 {
+		size += len(t.columns) + len(t.rowList) + edges*typicalEdgeBytes + assembleSlack
+		t.nodes = t.prefix(make([]byte, 0, size))
+		t.prefixed = true
+	} else {
+		t.nodes = make([]byte, 0, size)
+	}
 }
 
 // appendNode writes a node of the graph: one that the history listed, or, with no facts, one that only a relationship refers to.
 func (t *translation) appendNode(first int, resource *Resource, facts *nodeFacts) {
-	t.nodeCount++
-	if len(t.nodes) > 0 {
+	if t.nodeCount != 0 {
 		t.nodes = append(t.nodes, ',')
-	} else {
-		// Relationship projections also return the nodes at their ends.
-		const typicalNodeBytes = 512
-		t.nodes = t.graphBuffer(max(t.lastNode, t.lastEdge), typicalNodeBytes)
 	}
+	t.nodeCount++
 	t.nodes = append(t.nodes, `{"resource":`...)
 	start := len(t.nodes)
 	if resource != nil {
@@ -313,7 +365,7 @@ func (t *translation) edgeList(nodesRead bool) error {
 	}
 	return t.list(func() error {
 		var facts edgeFacts
-		err := t.members(graphhistory.EnvelopeEdge, true, func(name []byte) error { return t.edgeMember(&facts, name) })
+		err := t.object(0, func(name []byte) error { return t.edgeMember(&facts, name) })
 		if err != nil {
 			return err
 		}
@@ -355,7 +407,7 @@ func (t *translation) edgeMember(facts *edgeFacts, name []byte) error {
 	case "valid_to_gap":
 		facts.toGap, err = t.instant()
 	default:
-		return t.skip()
+		return t.skipMember(graphhistory.EnvelopeEdge, name)
 	}
 	return err
 }
@@ -470,8 +522,8 @@ func (t *translation) addEdge(facts *edgeFacts) error {
 	if len(t.edges) > 0 {
 		t.edges = append(t.edges, ',')
 	} else {
-		const typicalEdgeBytes = 192
-		t.edges = t.graphBuffer(t.lastEdge, typicalEdgeBytes)
+		count := min(max(t.lastEdge, 0), len(t.src)/typicalEdgeBytes) + 1
+		t.edges = make([]byte, 0, count*typicalEdgeBytes)
 	}
 	t.edges = strconv.AppendInt(append(t.edges, `{"source":`...), int64(source), decimal)
 	t.edges = strconv.AppendInt(append(t.edges, `,"target":`...), int64(end), decimal)
@@ -495,7 +547,7 @@ func (t *translation) graph() error {
 		return t.literal("null")
 	}
 	nodesRead := false
-	return t.members(graphhistory.EnvelopeGraph, true, func(name []byte) error {
+	return t.object(0, func(name []byte) error {
 		switch string(name) {
 		case memberNodes:
 			nodesRead = true
@@ -503,7 +555,7 @@ func (t *translation) graph() error {
 		case memberEdges:
 			return t.edgeList(nodesRead)
 		default:
-			return t.skip()
+			return t.skipMember(graphhistory.EnvelopeGraph, name)
 		}
 	})
 }
@@ -527,7 +579,7 @@ func (t *translation) metaObject() error {
 			return err
 		}
 	} else {
-		err := t.members(graphhistory.EnvelopeMeta, true, func(name []byte) error { return t.metaMember(&facts, name) })
+		err := t.object(0, func(name []byte) error { return t.metaMember(&facts, name) })
 		if err != nil {
 			return err
 		}
@@ -572,7 +624,7 @@ func (t *translation) metaMember(facts *metaFacts, name []byte) error {
 	case "bounded_instants":
 		facts.bounded, err = t.boolean()
 	default:
-		return t.skip()
+		return t.skipMember(graphhistory.EnvelopeMeta, name)
 	}
 	return err
 }
@@ -583,7 +635,7 @@ func (t *translation) budgets() (int, error) {
 		return 0, t.literal("null")
 	}
 	maxRows := 0
-	err := t.members(graphhistory.EnvelopeRoot, false, func(name []byte) error {
+	err := t.object(0, func(name []byte) error {
 		if string(name) != "max_rows" {
 			return t.skip()
 		}
@@ -675,7 +727,7 @@ func (t *translation) cut() error {
 	var op, effect []byte
 	var seen uint8
 	t.causes = t.causes[:0]
-	err := t.members(graphhistory.EnvelopeRoot, false, func(name []byte) error {
+	err := t.object(0, func(name []byte) error {
 		bit := cutBit(name)
 		if bit == 0 {
 			return t.skip()
@@ -769,7 +821,7 @@ func (t *translation) unobservedList() (int, error) {
 			return envelopeBroken()
 		}
 		pop := graphhistory.Population{Environment: graphhistory.Environment(environment), Type: string(kind), Scope: string(scope)}
-		if !t.call.within(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""}) {
+		if !t.within(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""}) {
 			return envelopeBroken()
 		}
 		population, err := t.call.populationOf(pop)

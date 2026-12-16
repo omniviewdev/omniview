@@ -37,6 +37,11 @@ func Read(d resourcev2.RelationshipDescriptor, body []byte) Reading {
 
 // ReadDoc is [Read] for a body that is looked up through a [Doc], so that what another declaration, or a key of the type, already looked up in it is not scanned for again.
 func ReadDoc(d resourcev2.RelationshipDescriptor, doc *Doc) Reading {
+	return readDoc(d, doc, nil)
+}
+
+// A rule that consumes the names immediately can supply its own scratch.
+func readDoc(d resourcev2.RelationshipDescriptor, doc *Doc, names []string) Reading {
 	var reading Reading
 	if !Reads(d) {
 		reading.Absent = true
@@ -49,7 +54,7 @@ func ReadDoc(d resourcev2.RelationshipDescriptor, doc *Doc) Reading {
 	}
 	switch d.Extractor.Method {
 	case resourcev2.MethodFieldPath:
-		readNames(field, &reading)
+		return readNames(field, names)
 	case resourcev2.MethodLabelSelector:
 		// A plain label map selects nothing when it is empty, as a Service with no selector does.
 		reading.Selector = parseLabelMap(field)
@@ -63,7 +68,8 @@ func ReadDoc(d resourcev2.RelationshipDescriptor, doc *Doc) Reading {
 }
 
 // readNames reads the targets of a field path: a text, or an array of them. A value that is not text names no target.
-func readNames(field gjson.Result, reading *Reading) {
+func readNames(field gjson.Result, names []string) Reading {
+	var reading Reading
 	switch {
 	case field.IsArray():
 		count := 0
@@ -73,7 +79,7 @@ func readNames(field gjson.Result, reading *Reading) {
 			case value.Type != gjson.String:
 				reading.NotText++
 			case value.String() != "":
-				reading.Names = append(reading.Names, value.String())
+				names = append(names, value.String())
 			}
 			return true
 		})
@@ -81,12 +87,14 @@ func readNames(field gjson.Result, reading *Reading) {
 	case field.Type == gjson.String:
 		if field.String() == "" {
 			reading.Absent = true
-			return
+		} else {
+			names = append(names, field.String())
 		}
-		reading.Names = []string{field.String()}
 	default:
 		reading.NotText = 1
 	}
+	reading.Names = names
+	return reading
 }
 
 // TargetScope returns the scope of the targets of a declaration, as the body of its source gives it: the literal entries
@@ -99,7 +107,12 @@ func TargetScope(d resourcev2.RelationshipDescriptor, body []byte) ([]graphhisto
 
 // TargetScopeDoc is [TargetScope] for a body that is looked up through a [Doc].
 func TargetScopeDoc(d resourcev2.RelationshipDescriptor, doc *Doc) ([]graphhistory.ScopeEntry, bool) {
-	scope := make([]graphhistory.ScopeEntry, 0, len(d.TargetScope)+len(d.ScopeExtractors))
+	// Keep the allocation in this small wrapper so a caller that uses
+	// a short scope only to make its key can keep it on the stack.
+	return readScope(d, doc, make([]graphhistory.ScopeEntry, 0, len(d.TargetScope)+len(d.ScopeExtractors)))
+}
+
+func readScope(d resourcev2.RelationshipDescriptor, doc *Doc, scope []graphhistory.ScopeEntry) ([]graphhistory.ScopeEntry, bool) {
 	for _, entry := range d.TargetScope {
 		if scopeNames(scope, entry.Dimension) {
 			return nil, false

@@ -151,6 +151,33 @@ func TestKeysStoreASensitiveKindAsTheHashAndNeverAsThePlainValue(t *testing.T) {
 	}
 }
 
+func TestKeysPublicMemoDoesNotBypassAnotherReadersPolicy(t *testing.T) {
+	field := link.KeyField{Kind: serialOf, Path: "serial", Split: ",", Relationship: ""}
+	public := readerOf(t, nil, nil, field)
+	hasher := new(recordingHasher)
+	private := readerOf(t, []string{serialOf}, hasher, field)
+	var edges Reader
+	edges.Compile([]link.KeyField{field})
+	var doc Doc
+	edges.ScanValid(&doc, []byte(`{"serial":"sn-1, sn-2"}`))
+	first := public.ReadDoc(&doc, nil, nil)
+	require.Len(t, first, 2)
+	first[1].Value = "changed by caller"
+
+	body := []byte(`{"serial":"sn-2"}`)
+	edges.ScanValid(&doc, body)
+	again := public.ReadDoc(&doc, nil, nil)
+	secret := private.ReadDoc(&doc, nil, nil)
+	hasher.none = true
+	var marks KeyMarks
+	assert.Empty(t, private.ReadDoc(&doc, nil, &marks))
+	doc.Clear()
+	clear(body)
+	assert.Equal(t, []graphhistory.Key{{Kind: serialOf, Value: "sn-2", Relationship: ""}}, again)
+	assert.Equal(t, []graphhistory.Key{{Kind: serialOf, Value: "h1:" + serialOf + ":4", Relationship: ""}}, secret)
+	assert.Equal(t, KeyMarks{{Kind: serialOf, Reason: KeyWithheld}: 1}, marks)
+}
+
 func TestKeysLeaveASensitiveKindOutAndSayWhenThereIsNoKeyToHashWith(t *testing.T) {
 	fields := []link.KeyField{
 		{Kind: serialOf, Path: "serial", Split: "", Relationship: ""},

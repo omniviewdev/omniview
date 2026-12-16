@@ -110,24 +110,30 @@ func (t *translation) cell() (cellKinds, error) {
 	if t.at() == 'n' {
 		return 0, t.copyLiteral("null")
 	}
-	var kind cellKinds
-	if t.emit {
-		t.out = append(t.out, '{')
+	// Exactly one member: require the closing brace immediately after
+	// its payload rather than maintaining a set of member names.
+	if t.at() != '{' || t.enter() != nil {
+		return 0, envelopeBroken()
 	}
-	err := t.members(graphhistory.EnvelopeRoot, false, func(tag []byte) error {
-		if kind != 0 || len(tag) == 0 {
-			return envelopeBroken()
-		}
-		if t.emit {
-			t.out = append(appendQuoted(t.out, tag), ':')
-		}
-		var readErr error
-		kind, readErr = t.payload(CellTag(tag))
-		return readErr
-	})
+	t.pos++
+	t.space()
+	tag, err := t.memberName(0)
+	if err != nil || len(tag) == 0 {
+		return 0, envelopeBroken()
+	}
+	if t.emit {
+		t.out = append(appendQuoted(append(t.out, '{'), tag), ':')
+	}
+	kind, err := t.payload(CellTag(tag))
 	if err != nil || kind == 0 {
 		return 0, envelopeBroken()
 	}
+	t.space()
+	if t.at() != '}' {
+		return 0, envelopeBroken()
+	}
+	t.pos++
+	t.depth--
 	if t.emit {
 		t.out = append(t.out, '}')
 	}
@@ -350,7 +356,7 @@ func (t *translation) path() error {
 	if t.emit {
 		t.out = append(t.out, '{')
 	}
-	err := t.members(graphhistory.EnvelopeRoot, false, func(name []byte) error {
+	err := t.object(0, func(name []byte) error {
 		if t.emit {
 			if hasNodes || hasEdges {
 				t.out = append(t.out, ',')
