@@ -30,10 +30,23 @@ export interface ObjectBinding {
 }
 
 /**
+ * The schema of a type of a connection, or of one field of it. The host reads the type's default representation, as a list does, and resolves the schema through the resource catalog once for every reader of the
+ * binding, and again when the plugin's catalog changes revision. With no `path` the answer is the document of the whole type; with a `path`, an RFC 6901 pointer into the body of a record of the type, it is the field that the
+ * pointer names and the fields one tier below it. A list never opens one: a panel opens a schema binding when it needs a schema, as an editor does when it opens.
+ */
+export interface SchemaBinding {
+  readonly source: 'schema';
+  readonly plugin: string;
+  readonly connection: string;
+  readonly type: string;
+  readonly path?: string;
+}
+
+/**
  * What a panel reads, as a plain value (`omniview.binding/v1`). It never holds a URL, a script or an expression. The host refuses a field that its source does not define, and a source that no arm
  * reads yet, and says which field; the runtime writes the version of the format itself.
  */
-export type Binding = ResourcesBinding | ObjectBinding;
+export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding;
 
 /**
  * What a reader takes of each record that its binding delivers: the fields of the body that it draws, as JSON pointers, the facts it draws and whether it draws the display name. It belongs to the reader, and never

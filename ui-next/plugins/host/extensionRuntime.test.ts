@@ -16,7 +16,7 @@ const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** The pure helpers that draw the history's graph: they read what they are given and take no plugin ID, so the copy has the entry's own. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
 /** Owner-page capabilities that never reach a contribution. */
-const WITHHELD = ['callAction', 'createHistoryDouble', 'extensionRootOf', 'openResource', 'pluginData', 'resolveResourceSchema'];
+const WITHHELD = ['callAction', 'createHistoryDouble', 'extensionRootOf', 'openResource', 'pluginData'];
 
 function entry() {
   const stream = (): { close: ReturnType<typeof vi.fn> } => ({ close: vi.fn(async () => Promise.resolve()) });

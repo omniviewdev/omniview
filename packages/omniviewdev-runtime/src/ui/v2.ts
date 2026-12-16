@@ -58,7 +58,7 @@ export type { AcquiredResourcePage, UseResourcesOptions } from '../hooks/resourc
 // that no arm reads yet, and `state` says which field. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
 export { useBinding } from '../viewdata/useBinding';
 export type { BindingData, BindingResult } from '../viewdata/useBinding';
-export type { Binding, BindingProjection, ObjectBinding, ResourcesBinding } from '../viewdata/binding';
+export type { Binding, BindingProjection, ObjectBinding, ResourcesBinding, SchemaBinding } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';
 /** Returns an opaque handle only for the original record of a currently following native collection view. */
@@ -137,11 +137,11 @@ export type {
   PreparedMetricUnit,
 } from '../hooks/metric/types';
 
-// One schema observation for an owner's acquired native target. Not linked to contribution roles.
-export { resolveResourceSchema } from './resolveResourceSchema';
-export type { ResolveResourceSchemaOptions } from './resolveResourceSchema';
+// The schema of a type, or of one field of it, is read through `useBinding` with a `schema` binding (above): there is no other path to a schema in this entry. `SchemaAnswer` is what such a binding answers.
 export type { AuxiliarySchemaTarget, SchemaTarget } from '../resource/v2/domain';
-export type { EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus } from '../resource/v2/schema';
+export type {
+  BranchCondition, EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus, FieldInfo, HostEvaluation, PathSegment, PathSegmentKind, SchemaAnswer, SchemaConstraint, SchemaFieldType, TypeOverlay,
+} from '../resource/v2/schema';
 
 // One action of a plugin's backend, run once (B-34): `callAction({ pluginID, request, signal? })` asks the host to run a unary action and answers the value to its caller. It is the reverse of the main entry's `useExecuteAction`: nothing is kept in the query client, nothing is
 // invalidated and no notification is raised. The host obtains any required confirmation and leaves quiet reads out of activity. A rejection holds the host's public problem and nothing else.

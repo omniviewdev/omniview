@@ -30,6 +30,7 @@ export function resourcesOpenRequest(pluginID: string, request: HostSourceViewRe
 export function bindingOpenOf(binding: Binding, projection?: BindingProjection): ViewOpen {
   const text = JSON.stringify({ ...binding, binding: BINDING_VERSION });
   const request: OpenRequest = projection === undefined ? { binding: text } : { binding: text, projection: JSON.stringify(projection) };
+  if (binding.source === 'schema') return { request, pluginID: binding.plugin, resourceType: binding.type, connection: binding.connection };
   return binding.source === 'resources'
     ? { request, pluginID: binding.plugin, resourceType: binding.type, connection: binding.connection }
     : { request, pluginID: binding.plugin, resourceType: binding.subject.reference.address.type, connection: binding.subject.route.connection };

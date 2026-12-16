@@ -44,6 +44,8 @@ Each delta is an upsert of one new record of the Pod type. Each upstream's snaps
 | A snapshot of 5,000 Pods (10.7 MiB) | paced, never `degraded` | Told at once and at the interval: 3 chunks and the end at 0, 100 and 200 ms, with no wait for the budget, and the window is not marked | `TestASnapshotOfFiveThousandPodsFitsTheBurstAndIsToldAtTheInterval`. A snapshot of 20,000 Pods (about 43 MiB) is told in about 7 s, the burst first and the rest at 4 MiB in a second, and is not marked either (`TestASnapshotThatIsLargerThanTheBurstIsPacedAndDoesNotMarkTheWindow`). Both are clock-driven tests, not runs on a clock of the machine's. V0 measured the bytes: 11,219,045 B for 5,000 Pods. |
 | Snapshot bytes for a 5-column list of 5,000 Pods against full objects | at most 25% | Not changed here | V3's: it changes the record and its envelope. V0 measured 39.2% with today's envelope. |
 | Delay the data plane adds to graph, problems and telemetry, p95 | 20 ms | Not measurable | No data plane exists to add one. |
+| Calls for a schema made by opening a list | exactly 0 | **0** | A count (MNR-E3). `TestOpeningAListReadsNoSchema` opens a list through the controller and asserts that the plugin was asked for no schema; `TestAListOpensNoSchemaAndTheSchemaArmReadsOnlyForTheViewsThatAskForIt` asserts that the service reads nothing for a list and one schema for the view that asks. |
+| Resolutions of a schema for two readers of one binding | exactly 1 | **1** | A count. `TestTwoWindowsOfOneAudienceShareOneUpstreamAndOneRead`; a change of the catalog's revision makes one more (`TestACatalogRevisionChangeReadsAgainAndAnEqualAnswerIsToldToNobody`). |
 
 ## After the delivery moved into the data plane (V3, PR 3)
 

@@ -273,10 +273,10 @@ export interface AuxiliarySchemaTarget {
 export const axisChangesOf: (pages: readonly ReadChanges[]) => AxisChange[];
 
 // @public
-export type Binding = ResourcesBinding | ObjectBinding;
+export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding;
 
 // @public
-export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : undefined;
+export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : undefined;
 
 // @public
 export type BindingDetailState = {
@@ -323,6 +323,16 @@ export interface BindingResult<Data> {
     readonly data: Data;
     readonly refresh: () => Promise<void>;
     readonly state: DataState;
+}
+
+// @public (undocumented)
+export interface BranchCondition {
+    // (undocumented)
+    Branch: number;
+    // (undocumented)
+    Combinator: 'anyOf' | 'oneOf';
+    // (undocumented)
+    Pointer: string;
 }
 
 // @public
@@ -635,6 +645,34 @@ export function extensionRootOf(record: HostRecord): ExtensionRootV1 | undefined
 
 // @public
 export class ExtensionRootV1 {
+}
+
+// @public (undocumented)
+export interface FieldInfo {
+    // (undocumented)
+    Applicability: 'unconditional' | 'conditional';
+    // (undocumented)
+    CELChecking: 'static' | 'partial' | 'dynamic';
+    // (undocumented)
+    Conditions: readonly BranchCondition[] | null;
+    // (undocumented)
+    Description: string;
+    // (undocumented)
+    Enum: readonly Value[] | null;
+    // (undocumented)
+    Format: string;
+    // (undocumented)
+    HasChildren: boolean;
+    NativeFilter: 'unsupported';
+    // (undocumented)
+    Nullable: 'yes' | 'no' | 'unknown';
+    // (undocumented)
+    Presence: 'required' | 'optional' | 'unknown';
+    // (undocumented)
+    Segment: PathSegment;
+    // (undocumented)
+    Title: string;
+    Types: readonly SchemaFieldType[] | null;
 }
 
 // @public (undocumented)
@@ -1123,6 +1161,9 @@ export interface HostEnumerateRequest {
     // (undocumented)
     targetId: string;
 }
+
+// @public (undocumented)
+export type HostEvaluation = 'schemaChecked' | 'dynamic' | 'unavailable' | 'unsupported';
 
 // @public
 export interface HostRecord {
@@ -1642,6 +1683,17 @@ export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 
 // @public
 export function parseAppError(error: unknown): AppError;
 
+// @public (undocumented)
+export interface PathSegment {
+    // (undocumented)
+    Kind: PathSegmentKind;
+    // (undocumented)
+    Name?: string;
+}
+
+// @public (undocumented)
+export type PathSegmentKind = 'field' | 'mapValue' | 'item';
+
 // @public
 export interface PluginData {
     readonly getSnapshot: () => PluginDataSnapshot;
@@ -1954,21 +2006,6 @@ export interface ResolvedResourceTarget {
     targetId: string;
 }
 
-// @public
-export function resolveResourceSchema(input: ResolveResourceSchemaOptions): Promise<EditorSchemaResult>;
-
-// @public (undocumented)
-export interface ResolveResourceSchemaOptions {
-    // (undocumented)
-    pluginID: string;
-    // (undocumented)
-    representation: Representation;
-    // (undocumented)
-    signal?: AbortSignal;
-    // (undocumented)
-    target: ResolvedResourceTarget;
-}
-
 // @public (undocumented)
 export interface ResolveTargetRequest {
     representation?: string;
@@ -2189,6 +2226,61 @@ export interface Schema<Numeric extends string | number = string> {
     type: 'object';
 }
 
+// @public
+export interface SchemaAnswer {
+    code?: string;
+    // (undocumented)
+    dialect?: string;
+    // (undocumented)
+    document?: EditorSchemaDocument;
+    // (undocumented)
+    field?: FieldInfo;
+    // (undocumented)
+    fields?: readonly FieldInfo[];
+    observation: string;
+    // (undocumented)
+    overlay?: TypeOverlay;
+    // (undocumented)
+    root?: string;
+    // (undocumented)
+    schemaRevision?: string;
+    // (undocumented)
+    status: EditorSchemaStatus;
+    // (undocumented)
+    target: SchemaTarget;
+    // (undocumented)
+    truncated?: boolean;
+    // (undocumented)
+    truncationReason?: string;
+    // (undocumented)
+    type: string;
+}
+
+// @public
+export interface SchemaBinding {
+    // (undocumented)
+    readonly connection: string;
+    // (undocumented)
+    readonly path?: string;
+    // (undocumented)
+    readonly plugin: string;
+    // (undocumented)
+    readonly source: 'schema';
+    // (undocumented)
+    readonly type: string;
+}
+
+// @public (undocumented)
+export interface SchemaConstraint {
+    // (undocumented)
+    Keyword: string;
+    // (undocumented)
+    Pointer: string;
+}
+
+// @public (undocumented)
+export type SchemaFieldType = 'null' | 'boolean' | 'string' | 'integer' | 'number' | 'object' | 'array';
+
 // @public (undocumented)
 export type SchemaProperty<Numeric extends string | number = string> = {
     description?: string;
@@ -2307,6 +2399,21 @@ export interface TypeActionTarget {
     scope: QueryScope;
     // (undocumented)
     type: string;
+}
+
+// @public (undocumented)
+export interface TypeOverlay {
+    // (undocumented)
+    HostEvaluation: HostEvaluation;
+    HostEvaluationCode: string;
+    // (undocumented)
+    NativeQueryLanguages: readonly string[];
+    // (undocumented)
+    Operations: readonly Operation[];
+    // (undocumented)
+    Unvalidated: readonly SchemaConstraint[] | null;
+    // (undocumented)
+    Validation: 'full' | 'reduced' | 'none';
 }
 
 // @public

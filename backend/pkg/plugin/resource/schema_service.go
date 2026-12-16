@@ -238,27 +238,57 @@ func (c *controller) GetSchemaFields(ctx context.Context, pluginID string, reque
 		return out, err
 	}
 	defer finishResource(ctx, &retErr)
-	provider, generation, sessionCtx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Request.Route)
+	read, err := c.readSchemaFields(ctx, pluginID, request.Request, func(*resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error) {
+		return request.Path, nil, nil
+	})
+	return read.result, err
+}
+
+// schemaFieldsRead is what a read of the fields below a position of a schema made: the fields, the description of the field the position is when the reader named it by a
+// pointer, and what the resolution said when it made no schema.
+type schemaFieldsRead struct {
+	result     SchemaFieldsResult
+	field      *resourcecatalog.FieldInfo
+	resolveErr error
+}
+
+// schemaPathOf says where to navigate in a schema that was resolved: the path of segments, and the description of the field that it ends at when there is one.
+type schemaPathOf func(*resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error)
+
+// readSchemaFields reads the fields below a position of the schema of a target, for a call that was admitted. The reader names the position by a path of segments, or by a
+// pointer that is read against the schema once it is resolved (pathOf).
+func (c *controller) readSchemaFields(ctx context.Context, pluginID string, request resourcev2.SchemaRequest, pathOf schemaPathOf) (schemaFieldsRead, error) {
+	var none schemaFieldsRead
+	provider, generation, sessionCtx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Route)
 	if err != nil {
-		return out, err
+		return none, err
 	}
 	defer cleanup()
-	sessionCtx, admitted, err := c.admitSchemaTarget(sessionCtx, pluginID, provider, generation, request.Request)
+	sessionCtx, admitted, err := c.admitSchemaTarget(sessionCtx, pluginID, provider, generation, request)
 	if err != nil {
-		return out, err
+		return none, err
 	}
-	resolution, resolveErr := admitted.entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Request.Route))
+	resolution, resolveErr := admitted.entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
 	if resolveErr != nil && (isDenialCode(resourcev2.ErrorCode(resolveErr)) || isSchemaLifecycleCode(resourcev2.ErrorCode(resolveErr)) || (!isDeterministicSchemaCode(resourcev2.ErrorCode(resolveErr)) && resolution.Binding.State != "unavailable")) {
-		return out, resolveErr
+		return none, resolveErr
 	}
-	out, err = schemaFields(sessionCtx, admitted.entry, resolution, resolveErr, request.Path)
+	var (
+		path  []resourcecatalog.PathSegment
+		field *resourcecatalog.FieldInfo
+	)
+	if resolveErr == nil {
+		if path, field, err = pathOf(resolution.Schema); err != nil {
+			return none, err
+		}
+	}
+	out, err := schemaFields(sessionCtx, admitted.entry, resolution, resolveErr, path)
 	if err != nil {
-		return SchemaFieldsResult{}, err
+		return none, err
 	}
-	if err = c.finishSchemaTarget(sessionCtx, "resource.GetSchemaFields", pluginID, provider, generation, request.Request, admitted, resolution.Observation); err != nil {
-		return SchemaFieldsResult{}, err
+	if err = c.finishSchemaTarget(sessionCtx, "resource.GetSchemaFields", pluginID, provider, generation, request, admitted, resolution.Observation); err != nil {
+		return none, err
 	}
-	return out, nil
+	return schemaFieldsRead{result: out, field: field, resolveErr: resolveErr}, nil
 }
 
 func schemaFields(ctx context.Context, entry *resourcecatalog.Entry, resolution resourcecatalog.Resolution, resolveErr error, path []resourcecatalog.PathSegment) (SchemaFieldsResult, error) {
@@ -352,24 +382,33 @@ func editorSchema(entry *resourcecatalog.Entry, resolution resourcecatalog.Resol
 		out.Status = editorStatusAbsent
 		return out, nil
 	}
+	status, code, lifecycleErr := schemaFailure(resolveErr)
+	if lifecycleErr != nil {
+		return EditorSchemaResult{}, lifecycleErr
+	}
+	out.Status, out.Code = status, code
+	return out, nil
+}
+
+// schemaFailure says what a resolution that made no schema tells a reader: the status, and the reviewed machine code of it. A failure of the call's own life (cancelled, timed
+// out, reset) is no answer of the schema's: it is returned as the error that it is.
+func schemaFailure(resolveErr error) (string, string, error) {
 	code := resourcev2.ErrorCode(resolveErr)
 	if isSchemaLifecycleCode(code) {
-		return EditorSchemaResult{}, resolveErr
+		return "", "", resolveErr
 	}
 	// Only reviewed machine codes are returned; provider diagnostics never cross.
 	if resourcev2.ValidateSchemaUnavailableReason(code) != nil {
 		code = "UNAVAILABLE"
 	}
-	out.Code = code
 	switch code {
 	case "UNSUPPORTED":
-		out.Status = editorStatusUnsupported
+		return editorStatusUnsupported, code, nil
 	case "INVALID_REQUEST":
-		out.Status = editorStatusInvalid
+		return editorStatusInvalid, code, nil
 	case "RESOURCE_LIMIT":
-		out.Status = editorStatusLimit
+		return editorStatusLimit, code, nil
 	default:
-		out.Status = editorStatusUnavailable
+		return editorStatusUnavailable, code, nil
 	}
-	return out, nil
 }

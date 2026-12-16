@@ -63,9 +63,6 @@ type GraphPayload struct{}
 // ReadPayload is what the read arm tells a window.
 type ReadPayload struct{}
 
-// SchemaPayload is what the schema arm tells a window.
-type SchemaPayload struct{}
-
 // HasRows reports rows, their receipts, or an arm's payload. A status without rows can still carry data.
 func (e *Event) HasRows() bool {
 	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil

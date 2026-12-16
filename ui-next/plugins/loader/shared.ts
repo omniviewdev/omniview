@@ -43,9 +43,9 @@ export type SharedRegistry = Pick<typeof System, 'register' | 'addImportMap'>;
 
 const registered = new WeakSet<Record<string, unknown>>();
 
-/** What a page is given when no plugin owns it: the calls that act for a plugin are left out (`importBundle.ts` gives a page load its own, bound to its plugin). */
+/** What a page is given when no plugin owns it: the call that acts for a plugin is left out (`importBundle.ts` gives a page load its own, bound to its plugin). */
 async function unscopedRuntime(): Promise<Record<string, unknown>> {
-  const { callAction: _ownerAction, resolveResourceSchema: _ownerSchema, ...unscoped } = await SHARED_V1[UI_RUNTIME_V2]();
+  const { callAction: _ownerAction, ...unscoped } = await SHARED_V1[UI_RUNTIME_V2]();
   return unscoped;
 }
 

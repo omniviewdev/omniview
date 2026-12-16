@@ -25,7 +25,7 @@ The id of a view names it to the window that opened it and to no other: `Sync`, 
 
 What the data plane tells a window changed in one place: an event that carries a status (`snapshotEnd`, `status`) carries `state` (`DataState`) too, for a view that reads a binding. The table of the source sessions (`viewdata.StateOfSession`) makes it, for the key of the binding and the audience of the reader, and the session says when it last read its snapshot to its end (`asOf`). The runtime does not read it yet.
 
-What an arm refuses: a `resources` binding with `first: "page"` (the host gives no early page yet, so it does not say it does), an `object` binding that names a part (`subject.part`), and the sources that no arm reads yet (`graph`, `read`, `schema`): `UNSUPPORTED`, naming the field. An `object` binding opens the collection that holds the one object: every query dimension that is also an identity dimension of the type takes the value of the reference, and the one query dimension that no identity dimension names (a name, in a catalog that selects by name) takes the reference's id; a type that declares no such dimension is read through the collection its identity gives.
+What an arm refuses: a `resources` binding with `first: "page"` (the host gives no early page yet, so it does not say it does), an `object` binding that names a part (`subject.part`), and the sources that no arm reads yet (`graph`, `read`): `UNSUPPORTED`, naming the field. An `object` binding opens the collection that holds the one object: every query dimension that is also an identity dimension of the type takes the value of the reference, and the one query dimension that no identity dimension names (a name, in a catalog that selects by name) takes the reference's id; a type that declares no such dimension is read through the collection its identity gives.
 
 What a plugin changes: nothing. `useResources` keeps its signature and its behaviour, and reads through the same transport. A plugin UI that called `ResourceClient.OpenSourceView` and its three siblings reads through `useResources`, or, for a view that outlives a component, through the runtime's `openSourceView`. The `close()` of the view that `openSourceView` returns now answers a promise, which resolves once the host has answered the close and never rejects (the host retires the views of a window with the window, and a page can do nothing about a close that fails): a caller that ignores it is unchanged, and one that measures the host after a close waits for it.
 
@@ -150,3 +150,29 @@ Why: nothing reached them. `ui-next`, the old `ui/` and the first-party plugins 
 Replacement: none. A plugin that imported any of these removes the import.
 
 `@omniviewdev/providers` drops the same surface: the `ui` export (`GetPluginComponents`, `GetResourceComponents`, `GetResourceAreaComponent`) and the `ui` model classes. There is no replacement.
+
+## The schema arm: `resolveResourceSchema` is gone from `@omniviewdev/runtime/ui/v2`
+
+Removed:
+
+- In `@omniviewdev/runtime/ui/v2`: the function `resolveResourceSchema` and the type `ResolveResourceSchemaOptions`. A plugin page's own copy of it (`ui-next/plugins/loader/importBundle.ts` made one for each page load, bound to the page's plugin) and the entry in the list of names that a contribution is given none of (`ui-next/plugins/host/extensionRuntime.ts`, the Vite plugin's `withheldNames`) go with it: `useBinding` is bound to the plugin of the page, and to the contributor's.
+- The runtime's own cache of schema reads (30 s, at most 8) and its lease of a resolved target: the host keeps one answer for every reader of a binding, and reads it again when the plugin's catalog changes revision.
+
+Added:
+
+- The source `schema` of a binding: `{ "binding": "omniview.binding/v1", "source": "schema", "plugin", "connection", "type", "path" }`. The host reads the type's default representation, as a list does, so a binding names no representation, target, provider or authority, and a request that holds a target label (`targetId`, `expectedProvider`, `expectedAuthority`) is refused for it. `path` is empty for the whole type and an RFC 6901 pointer into the body of a record of the type for one field. A projection that names anything is refused.
+- In `@omniviewdev/runtime/ui/v2`: the binding type `SchemaBinding`, and the answer type `SchemaAnswer` with the types that it names (`FieldInfo`, `TypeOverlay`, `PathSegment`, `PathSegmentKind`, `BranchCondition`, `SchemaConstraint`, `SchemaFieldType` and `HostEvaluation`). `useBinding` answers a `SchemaAnswer` as its `data` for a `schema` binding, and nothing until the host has told it one.
+- In Go, `viewdata.SchemaArm`, with the owner of the controller's resource catalog behind it, `viewdata.StateOfSchema` (the table of the catalog's words, one test for every row), the event kind `schema` and the payload `viewdata.SchemaPayload`.
+
+| Removed | Replacement |
+| --- | --- |
+| `resolveResourceSchema({ pluginID, target, representation, signal })` | `useBinding({ source: 'schema', plugin, connection, type })`. `data` is the `SchemaAnswer`: `status` (`available`, `absent`, `unavailable`, `unsupported`, `invalid` or `limit`), `root` and `document`, the editor's draft-07 document rooted at `root` with a `$ref`. The runtime roots it as `resolveResourceSchema` did. An answer whose document does not hold its root is `invalid`, with the code `INVALID_REQUEST`. `state` says how far to trust it: `ready` and `live` for an answer, `unavailable`, `failed` or `denied` for none, and the last answer a view holds stays while the state says it is stale. |
+| `knownObservation` and `unchanged` (a read that the host answers with metadata only) | None. The host does not tell a window an answer that equals the one it holds, by the bytes of its JSON, and `observation` says which read an answer is. |
+| `RESET_REQUIRED` for a target that is no longer current | None. The binding names no target: the host resolves the type's default representation when it reads, and reads again when the plugin's catalog changes revision. |
+| `useSchemaFields({ request, path })` for the fields below a position (the main entry's own hook) | Not changed. A binding with a `path` tells the field that the pointer names and the fields one tier below it; the main entry's hook keeps its own request, for the old app. |
+
+What a list does: nothing. A list never opens a schema binding, and opening one makes no call for a schema: a panel opens a `schema` binding when it needs a schema, as the editor does when it opens (MNR-E3).
+
+What a plugin changes: a plugin that imported `resolveResourceSchema` from `@omniviewdev/runtime/ui/v2` reads its schema through `useBinding` with a `schema` binding. The Kubernetes plugin moves in the PR that moves its data hooks (V3 PR 11), and no other plugin PR re-vendors the host between this change and that one: until then a re-vendored host breaks the editor's schema help of that plugin, which is why neither is done alone. `useEditorSchema` and `useSchemaFields` in the main entry are the old app's, and stay.
+
+Why: one path for schemas. A plugin page asked for a resolved target, then for its schema, and the runtime kept its own cache and its own fence against a target that changed under it. The host holds the answer once for every reader, tells a window only what changed, and reads again on the event that says the catalog changed.
