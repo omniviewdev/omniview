@@ -318,7 +318,6 @@ func NewController(
 		return c.pluginStoreFn(pluginID)
 	})
 	c.sources = newSourceCoordinator(c)
-	c.searchObservations.changed = c.estateNotices.changed
 	c.scopeWatches = newScopeValuesWatches(c)
 	c.Hub = actions.New(actionHost{c}, func(id string, _ actions.ActionSnapshot) {
 		c.emitter.Emit("action/stream/" + id)
@@ -358,8 +357,9 @@ func (c *controller) ServiceShutdown() error {
 	if c.unobserveSources != nil {
 		c.unobserveSources()
 	}
-	c.estateInventory.Load().Close()
 	c.estateNotices.close()
+	c.searchObservations.stopNotices()
+	c.estateInventory.Load().Close()
 	ctx, cancel := context.WithTimeout(context.Background(), actionDrainTimeout)
 	err := c.ShutdownActions(ctx)
 	cancel()

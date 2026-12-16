@@ -80,7 +80,9 @@ func (p *noticePage) EmitEvent(name string, data ...any) bool {
 	if len(data) == 1 {
 		event.Data = data[0]
 	}
-	p.windows.record(p.owner, &event)
+	for owner := range p.windows.pages {
+		p.windows.record(owner, &event)
+	}
 	return true
 }
 
@@ -146,6 +148,232 @@ func TestEstateInventoryNoticesTellTheWindowOfTheOwnerAndNoOther(t *testing.T) {
 		requireBareEvents(t, windows, "gone", 0)
 		requireBareEvents(t, windows, "page", 1)
 		requireBareEvents(t, windows, "bystander", 0)
+	})
+}
+
+func TestEstateInventoryNoticeBrowserFanOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pages := []string{"first", "second", "third", "bystander"}
+		windows := newNoticeWindows(nil, pages)
+		var notices estateInventoryNotices
+		notices.setWindows(windows)
+		defer notices.close()
+
+		for round := 1; round <= 2; round++ {
+			for _, owner := range pages[:3] {
+				notices.changed(owner)
+				time.Sleep(time.Millisecond)
+			}
+			notices.changed("native")
+			settleNotices(estateInventoryNoticeInterval)
+			for _, owner := range pages {
+				requireBareEvents(t, windows, owner, round)
+			}
+			requireBareEvents(t, windows, "native", round)
+		}
+		requireBareEvents(t, windows, "other-native", 0)
+	})
+}
+
+type blockedNoticeWindows struct {
+	*noticeWindows
+	entered chan string
+	release chan struct{}
+}
+
+func (w *blockedNoticeWindows) WindowOf(owner string) (application.Window, error) {
+	w.entered <- owner
+	<-w.release
+	return w.noticeWindows.WindowOf(owner)
+}
+
+func TestEstateInventoryNoticeCloseDrainsBlockedLookup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		windows := &blockedNoticeWindows{newNoticeWindows(nil, nil), make(chan string, 2), make(chan struct{})}
+		release := sync.OnceFunc(func() { close(windows.release) })
+		defer release()
+		var notices estateInventoryNotices
+		notices.setWindows(windows)
+		notices.changed("one")
+		settleNotices(estateInventoryNoticeInterval)
+		require.Len(t, windows.entered, 1)
+		require.Equal(t, "one", <-windows.entered)
+		notices.changed("one")
+		settleNotices(2 * estateInventoryNoticeInterval)
+		require.Empty(t, windows.entered, "a second callback must not overtake the first lookup")
+
+		closed := make(chan struct{})
+		go func() {
+			notices.close()
+			close(closed)
+		}()
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Fatal("close returned while a callback was still running")
+		default:
+		}
+		release()
+		<-closed
+		settleNotices(estateInventoryNoticeInterval)
+		requireBareEvents(t, windows.noticeWindows, "one", 0)
+		require.Empty(t, windows.entered)
+	})
+}
+
+func TestEstateInventoryNoticeRetirementCancelsPendingAndBlockedLookups(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		windows := &blockedNoticeWindows{newNoticeWindows(nil, nil), make(chan string, 2), make(chan struct{})}
+		release := sync.OnceFunc(func() { close(windows.release) })
+		defer release()
+		ctrl.SetViewWindows(windows)
+		first, second := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
+		provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			return observedEvidencePage(sourceTestRecord(target.Target, "cart", "one")), nil
+		}
+		for _, window := range []*invocation.Scope{first, second} {
+			run := inventoryProofStart(t, ctrl, window, target, 1)
+			inventoryProofRead(t, run, ctrl, window, target, nil)
+			run.Close()
+			if window == first {
+				ctrl.RetireSourceOwner(first.Principal().Owner())
+			}
+		}
+		settleNotices(estateInventoryNoticeInterval)
+		require.Len(t, windows.entered, 1)
+		require.Equal(t, second.Principal().Owner(), <-windows.entered)
+		ctrl.RetireSourceOwner(second.Principal().Owner())
+		release()
+		settleNotices(24 * time.Hour)
+		require.Empty(t, windows.entered)
+		requireBareEvents(t, windows.noticeWindows, first.Principal().Owner(), 0)
+		requireBareEvents(t, windows.noticeWindows, second.Principal().Owner(), 0)
+	})
+}
+
+func TestEstateInventoryNoticePassiveWatchMutations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, events, provider, target := sourceTestFixture(t)
+		windows := newNoticeWindows(nil, nil)
+		ctrl.SetViewWindows(windows)
+		// Keep the view's own snapshot and changes on its separate delivery channel.
+		ctrl.sources.delivery.SetWindows(testViewWindows{emitter: events})
+		window := invocation.NewScope(invocation.KindWindow)
+		owner := window.Principal().Owner()
+		_, stream, closeView := observedEvidenceView(window.Context(t.Context()), t, ctrl, provider, target)
+		defer closeView()
+		record := sourceTestRecord(target.Target, "cart", "one")
+		observedEvidenceSnapshot(stream, observedEvidenceMember(record, "old name"))
+		settleNotices(estateInventoryNoticeInterval)
+		requireBareEvents(t, windows, owner, 1)
+
+		for _, name := range []string{"old name", "new name"} {
+			member := observedEvidenceMember(record, name)
+			sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{
+				{Kind: resourcev2.SourceChangeUpsert, Observation: &member},
+			}}})
+			synctest.Wait()
+			settleNotices(estateInventoryNoticeInterval)
+			if name == "old name" {
+				requireBareEvents(t, windows, owner, 1)
+			}
+		}
+		requireBareEvents(t, windows, owner, 2)
+		observedEvidenceRemoves(stream, record)
+		settleNotices(estateInventoryNoticeInterval)
+		requireBareEvents(t, windows, owner, 3)
+	})
+}
+
+func TestEstateInventoryNoticePassiveExpiryRearmsAfterRenewal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		windows := newNoticeWindows(nil, nil)
+		ctrl.SetViewWindows(windows)
+		window := invocation.NewScope(invocation.KindWindow)
+		owner := window.Principal().Owner()
+		service := NewObservedResourceSearch(ctrl, window)
+		list := func(id string) {
+			t.Helper()
+			read := observedEvidenceRead(ctrl, provider.mockProvider, false, func(resourcev2.ReadTarget) (resourcev2.SourcePage, error) {
+				return observedEvidencePage(sourceTestRecord(target.Target, id, "one")), nil
+			})
+			_, err := read(window.Context(t.Context()), target)
+			require.NoError(t, err)
+			settleNotices(time.Second)
+		}
+
+		list("cart-a")
+		requireBareEvents(t, windows, owner, 1)
+		list("cart-b")
+		requireBareEvents(t, windows, owner, 2)
+		list("cart-a")
+		settleNotices(observedSearchTTL - 3*time.Second + estateInventoryNoticeInterval)
+		requireBareEvents(t, windows, owner, 2)
+		settleNotices(time.Second)
+		requireBareEvents(t, windows, owner, 3)
+		hits := searchObserved(t, service, "cart", ObservedResourceScope{}).Hits
+		require.Len(t, hits, 1)
+		require.Equal(t, "cart-a", hits[0].ID)
+		settleNotices(time.Second)
+		requireBareEvents(t, windows, owner, 4)
+		require.Empty(t, searchObserved(t, service, "cart", ObservedResourceScope{}).Hits)
+		settleNotices(24 * time.Hour)
+		requireBareEvents(t, windows, owner, 4)
+	})
+}
+
+func TestEstateInventoryNoticeDiskPageExpiries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		windows := newNoticeWindows(nil, nil)
+		ctrl.SetViewWindows(windows)
+		window := invocation.NewScope(invocation.KindWindow)
+		owner := window.Principal().Owner()
+		run := inventoryProofStart(t, ctrl, window, target, 1)
+		defer run.Close()
+		provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			if request.Cursor != nil {
+				return observedEvidencePage(sourceTestRecord(target.Target, "cart-b", "two")), nil
+			}
+			page := observedEvidencePage(sourceTestRecord(target.Target, "cart-a", "one"))
+			page.NextCursor = new("second")
+			return page, nil
+		}
+		page, _ := inventoryProofRead(t, run, ctrl, window, target, nil)
+		settleNotices(time.Second)
+		inventoryProofRead(t, run, ctrl, window, target, page.NextCursor)
+		settleNotices(time.Second)
+		requireBareEvents(t, windows, owner, 2)
+		settleNotices(run.ttl - 2*time.Second + estateInventoryNoticeInterval)
+		requireBareEvents(t, windows, owner, 3)
+		settleNotices(time.Second)
+		requireBareEvents(t, windows, owner, 4)
+		settleNotices(24 * time.Hour)
+		requireBareEvents(t, windows, owner, 4)
+	})
+}
+
+func TestEstateInventoryNoticeWindowDetachAndRenewal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		windows := newNoticeWindows(nil, nil)
+		ctrl.SetViewWindows(windows)
+		window := invocation.NewScope(invocation.KindWindow)
+		owner := window.Principal().Owner()
+		record := sourceTestRecord(target.Target, "cart", "one")
+		observeDiskRecords(t, ctrl, provider, window, target, 1, record)
+		ctrl.SetViewWindows(nil)
+		settleNotices(time.Second)
+		requireBareEvents(t, windows, owner, 0)
+
+		ctrl.SetViewWindows(windows)
+		observeDiskRecords(t, ctrl, provider, window, target, 1, record)
+		settleNotices(observedSearchTTL - time.Second + estateInventoryNoticeInterval)
+		requireBareEvents(t, windows, owner, 1)
+		settleNotices(time.Second)
+		requireBareEvents(t, windows, owner, 2)
 	})
 }
 

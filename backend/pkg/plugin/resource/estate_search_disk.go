@@ -58,6 +58,7 @@ func (c *controller) CloseEstateSearch() error {
 	st.mu.Lock()
 	disk := st.inventory
 	st.inventory = nil
+	st.clearInventoryExpiriesLocked()
 	st.mu.Unlock()
 	if disk == nil {
 		return nil

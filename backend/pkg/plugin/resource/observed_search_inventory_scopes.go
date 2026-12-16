@@ -35,7 +35,8 @@ type inventorySearchScope struct {
 	nextTarget              *inventorySearchScope
 	revision, proofRevision uint64
 	deadline                time.Time
-	retained                int // Last committed count, for releasing empty diagnostics.
+	nextExpiry              time.Time // First retained row deadline, which can precede the scope's.
+	retained                int       // Last committed count, for releasing empty diagnostics.
 	latest                  *inventorySearchRun
 	writing                 bool
 	// Immutable, bounded state for the page being written. Pending entries
@@ -167,8 +168,11 @@ func (st *observedSearchStore) inventoryReadyLocked() bool {
 func (st *observedSearchStore) failInventoryLocked() {
 	// An uncommitted revocation or replacement must not leave a usable
 	// receipt. The passive store is independent of disk health.
-	st.inventoryFailure = true
-	st.inventoryReportVersion++
+	if !st.inventoryFailure {
+		st.inventoryFailure = true
+		st.clearInventoryExpiriesLocked()
+		st.inventoryReportVersion++
+	}
 }
 
 func (st *observedSearchStore) inventoryScopeCurrentLocked(actor *observedSearchActor, scope *inventorySearchScope) bool {
@@ -315,8 +319,12 @@ func (st *observedSearchStore) retireInventoryScopeLocked(actor *observedSearchA
 	}
 	st.inventoryScopeCount--
 	st.inventoryReportVersion++
-	// Whatever the scope held no longer answers a search: the entries of a connection go this way, as do those of a scope that was replaced, expired or denied.
-	st.inventoryChangedLocked(actor)
+	if !scope.nextExpiry.IsZero() {
+		st.inventoryChangedLocked(actor)
+		if actor.inventoryExpiry.Equal(scope.nextExpiry) {
+			st.scheduleInventoryExpiryLocked(actor)
+		}
+	}
 	if scope.latest != nil {
 		scope.latest.closeLocked()
 		scope.latest = nil
@@ -351,9 +359,90 @@ func (st *observedSearchStore) queueInventoryRetirementLocked(id uint64) {
 	}
 }
 
+func (st *observedSearchStore) clearInventoryExpiriesLocked() {
+	for _, actor := range st.actors {
+		if !actor.inventoryExpiry.IsZero() {
+			actor.inventoryExpiry = time.Time{}
+			st.scheduleExpiryLocked(actor)
+			st.inventoryChangedLocked(actor)
+		}
+	}
+}
+
+func (st *observedSearchStore) scheduleInventoryExpiryLocked(actor *observedSearchActor) {
+	actor.inventoryExpiry = time.Time{}
+	if st.inventoryReadyLocked() && st.actors[actor.principal.Owner()] == actor {
+		for _, scope := range actor.inventoryScopes {
+			if scope.disk == st.inventory && !scope.nextExpiry.IsZero() {
+				actor.inventoryExpiry = earlierEstateInventory(actor.inventoryExpiry, scope.nextExpiry)
+			}
+		}
+	}
+	st.scheduleExpiryLocked(actor)
+}
+
+type inventoryExpiry struct {
+	scope    *inventorySearchScope
+	revision uint64
+	due      time.Time
+	next     time.Time
+	expired  bool
+}
+
+// Page refreshes and deletions can remove the last row at a deadline. Consult only due partitions'
+// aggregate buckets, outside the host lock, to distinguish that case and find the next actual expiry.
+func (st *observedSearchStore) expireInventoryLocked(actor *observedSearchActor, now time.Time) {
+	disk := st.inventory
+	var due []inventoryExpiry
+	for _, scope := range actor.inventoryScopes {
+		if scope.disk == disk && !scope.nextExpiry.IsZero() && !now.Before(scope.nextExpiry) {
+			due = append(due, inventoryExpiry{scope: scope, revision: scope.proofRevision, due: scope.nextExpiry, next: time.Time{}, expired: false})
+		}
+	}
+	st.mu.Unlock()
+	err := disk.View(context.Background(), func(read *namesearch.DiskRead) error {
+		for i := range due {
+			entry := &due[i]
+			entry.next = read.NextExpiry(entry.scope.id, entry.due)
+			if !entry.next.IsZero() && !now.Before(entry.next) {
+				entry.expired = true
+				entry.next = read.NextExpiry(entry.scope.id, now.Add(time.Nanosecond))
+			}
+		}
+		return nil
+	})
+	st.mu.Lock()
+	if disk != st.inventory || st.actors[actor.principal.Owner()] != actor {
+		return
+	}
+	if err != nil {
+		st.failInventoryLocked()
+		return
+	}
+	for _, entry := range due {
+		scope := entry.scope
+		if actor.inventoryByID[scope.id] != scope || scope.proofRevision != entry.revision {
+			// An intervening publication schedules its own notice. Recheck its deadlines on the new snapshot.
+			continue
+		}
+		scope.nextExpiry = entry.next
+		if entry.expired {
+			st.inventoryChangedLocked(actor)
+		}
+	}
+	st.scheduleInventoryExpiryLocked(actor)
+}
+
 func (st *observedSearchStore) pruneInventoryScopesLocked(now time.Time) {
 	for _, actor := range st.actors {
-		st.dropInventoryScopesLocked(actor, func(scope *inventorySearchScope) bool { return !now.Before(scope.deadline) })
+		for _, scope := range actor.inventoryScopes {
+			if !now.Before(scope.deadline) {
+				st.retireInventoryScopeLocked(actor, scope)
+			} else if !scope.nextExpiry.IsZero() && !now.Before(scope.nextExpiry) {
+				// Maintenance may reclaim a due bucket before the window's timer reads it.
+				st.inventoryChangedLocked(actor)
+			}
+		}
 	}
 }
 

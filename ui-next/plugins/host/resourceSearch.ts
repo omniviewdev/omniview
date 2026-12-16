@@ -399,54 +399,72 @@ export function observedResourceSource(transport: ObservedResourceTransport, con
   };
 }
 
-/** Ask again when the host says the index changed, while results for a query show, and never on a clock; refresh separately when the shell context moves. */
+/** Keep one trailing change while a batch is pending or Sources hides the results. A new search reads the current index itself. */
 export function refreshObservedResources(store: PaletteStore, context: ObservedRankingContextSource, transport: Pick<ObservedResourceTransport, 'changed'>): () => void {
-  const queryOf = (state: PaletteState): string => state.open && !state.composing && eligibleKind(state.kind) ? state.query.trim() : '';
-  const visibleQuery = (state: PaletteState): string => state.view === 'results' ? queryOf(state) : '';
-  const pluginOf = (state: PaletteState): string | null => state.chips[0]?.plugin ?? null;
+  const tracksResources = (state: PaletteState): boolean => state.open && !state.composing && eligibleKind(state.kind) && state.query.trim() !== '';
   let rankedIn: ObservedRanking | undefined;
   let listening: (() => void) | undefined;
-  const follow = (query: string): void => {
-    if (query === '') {
+  let stale = false;
+
+  const flush = (state: PaletteState): void => {
+    if (stale && state.view === 'results' && !state.searching) {
+      // A refresh publishes a new snapshot synchronously.
+      stale = false;
+      store.refreshSource(SOURCE);
+    }
+  };
+
+  const follow = (state: PaletteState): void => {
+    stale = false;
+    if (!tracksResources(state)) {
       listening?.();
       listening = undefined;
       return;
     }
 
-    rankedIn = rankingFor(context, pluginOf(store.getSnapshot()));
+    rankedIn = rankingFor(context, state.chips[0]?.plugin ?? null);
     listening ??= transport.changed(() => {
-      store.refreshSource(SOURCE);
+      if (listening !== undefined) {
+        stale = true;
+        flush(store.getSnapshot());
+      }
     });
   };
 
-  const stop = store.subscribeTo(visibleQuery, follow);
-  const stopScope = store.subscribeTo(pluginOf, (plugin) => {
-    if (queryOf(store.getSnapshot()) !== '') {
-      rankedIn = rankingFor(context, plugin);
+  let current = store.getSnapshot();
+  const stop = store.subscribe(() => {
+    const before = current;
+    current = store.getSnapshot();
+    if (current.query !== before.query || current.open !== before.open || current.composing !== before.composing ||
+        current.kind !== before.kind || current.chips !== before.chips) {
+      follow(current);
+    } else {
+      flush(current);
     }
   });
   const stopContext = context.subscribe(() => {
     const state = store.getSnapshot();
-    if (queryOf(state) === '') {
+    if (!tracksResources(state)) {
       return;
     }
 
-    const next = rankingFor(context, pluginOf(state));
+    const next = rankingFor(context, state.chips[0]?.plugin ?? null);
     const before = rankedIn?.rankingContext;
     const after = next.rankingContext;
     if (next.kindHints !== rankedIn?.kindHints || after?.activeTypeVisualKey !== before?.activeTypeVisualKey ||
         after?.pluginID !== before?.pluginID || after?.connectionID !== before?.connectionID ||
         after?.scopeDimension !== before?.scopeDimension || after?.scopeValue !== before?.scopeValue) {
       rankedIn = next;
+      stale = false;
       store.refreshSource(SOURCE, true);
     }
   });
-  follow(visibleQuery(store.getSnapshot()));
+  follow(current);
   return () => {
     stop();
-    stopScope();
     stopContext();
     listening?.();
+    listening = undefined;
   };
 }
 

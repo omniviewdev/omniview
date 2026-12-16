@@ -4,77 +4,125 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 )
 
-// estateInventoryNoticeInterval is the least time between two [EventEstateInventoryChanged] for one window. The first change of a burst starts the wait, and the one event that ends it
-// stands for every change that came meanwhile.
+// The first change starts a batch. A new batch waits at least this long after the previous delivery finishes.
 const estateInventoryNoticeInterval = 250 * time.Millisecond
 
-// estateInventoryNotices tells windows that the index of names they search changed, with [EventEstateInventoryChanged]. The search store tells it, by owner, when a listing lands or the
-// entries of a connection go (see [observedSearchStore.inventoryChangedLocked]). It tells the window that serves the owner, once in an interval, and with nothing in the event: a window
-// that shows results searches again ([ObservedResourceSearch.SearchObservedResources]) under its own principal and its own reach, so it learns nothing that it could not read before.
-//
-// A native window is told through its own, and no other window or listener of the event bus hears it. The page of a browser cannot be addressed: Wails sends what it emits to every page
-// and every socket, so that page is sent the same bare event (see [emitTo]).
-//
-// It holds a timer only for an owner that has a change to tell. An inventory that changes nothing holds none and tells nothing, whatever the time. The zero value is ready to use.
+// estateInventoryNotices tells each affected native window privately. Wails broadcasts a browser event to
+// every page, so only one page in the batch emits. Neither event carries data; each window searches again
+// under its own principal. The search store can enter this lock, never the reverse.
 type estateInventoryNotices struct {
-	mu      sync.Mutex
-	windows viewdata.Windows
-	// waiting holds the timer of each owner whose window is to be told.
-	waiting map[string]*time.Timer
-	closed  bool
+	mu        sync.Mutex
+	windows   viewdata.Windows
+	waiting   map[string]struct{}
+	sending   map[string]struct{}
+	timer     *time.Timer
+	callbacks sync.WaitGroup
+	closed    bool
 }
 
-// setWindows installs the windows that the notices are told to. Native composition only.
-func (n *estateInventoryNotices) setWindows(windows viewdata.Windows) {
+func (n *estateInventoryNotices) setWindows(windows viewdata.Windows) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.closed {
+		return false
+	}
+	if windows == nil {
+		n.detachLocked()
+		return false
+	}
 	n.windows = windows
+	return true
 }
 
-// changed says that the index of the owner's window changed. It never waits and calls nothing but the timer, so the search store calls it under its own lock.
+// changed is called under the store lock. Neither lookup nor dispatch holds either lock.
 func (n *estateInventoryNotices) changed(owner string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.closed || n.windows == nil {
 		return
 	}
-	if _, waiting := n.waiting[owner]; waiting {
+	if _, queued := n.waiting[owner]; queued {
 		return
 	}
 	if n.waiting == nil {
-		n.waiting = make(map[string]*time.Timer)
+		n.waiting = make(map[string]struct{})
 	}
-	// The timer cannot run tell before this returns: tell takes the lock first.
-	n.waiting[owner] = time.AfterFunc(estateInventoryNoticeInterval, func() { n.tell(owner) })
+	n.waiting[owner] = struct{}{}
+	if n.timer == nil {
+		n.startLocked()
+	}
 }
 
-// tell ends the wait of an owner. It tells the window that serves the owner now, and no other: an owner with no window is told nothing. The wait ends before the event is sent, so a change
-// that comes while it is sent starts the next one.
-func (n *estateInventoryNotices) tell(owner string) {
+func (n *estateInventoryNotices) startLocked() {
+	n.callbacks.Add(1)
+	n.timer = time.AfterFunc(estateInventoryNoticeInterval, n.tell)
+}
+
+// Keep the timer occupied through delivery. Changes during a slow lookup or dispatch join the next
+// batch, and retirement can remove an owner from either batch while the lock is released.
+func (n *estateInventoryNotices) tell() {
+	defer n.callbacks.Done()
 	n.mu.Lock()
-	delete(n.waiting, owner)
-	windows, closed := n.windows, n.closed
+	n.sending, n.waiting = n.waiting, n.sending
+	windows := n.windows
+	broadcast := false
+	for owner := range n.sending {
+		n.mu.Unlock()
+		window, err := windows.WindowOf(owner)
+		n.mu.Lock()
+		if _, current := n.sending[owner]; !current || err != nil || window == nil {
+			continue
+		}
+		if invocation.IsBrowserPage(window) {
+			if broadcast {
+				continue
+			}
+			broadcast = true
+		}
+		n.mu.Unlock()
+		emitTo(window, EventEstateInventoryChanged, nil)
+		n.mu.Lock()
+	}
+	clear(n.sending)
+	n.timer = nil
+	if len(n.waiting) > 0 {
+		n.startLocked()
+	}
 	n.mu.Unlock()
-	if closed || windows == nil {
-		return
-	}
-	window, err := windows.WindowOf(owner)
-	if err != nil || window == nil {
-		return
-	}
-	emitTo(window, EventEstateInventoryChanged, nil)
 }
 
-// close lets go of every wait. A change that comes after it is told to no window.
-func (n *estateInventoryNotices) close() {
+func (n *estateInventoryNotices) stopLocked() {
+	if n.timer != nil && n.timer.Stop() {
+		n.timer = nil
+		n.callbacks.Done()
+	}
+}
+
+func (n *estateInventoryNotices) retire(owner string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.closed = true
-	for _, timer := range n.waiting {
-		timer.Stop()
+	delete(n.waiting, owner)
+	delete(n.sending, owner)
+	if len(n.waiting) == 0 {
+		n.stopLocked()
 	}
+}
+
+func (n *estateInventoryNotices) detachLocked() {
+	n.windows = nil
+	n.stopLocked()
 	clear(n.waiting)
+	clear(n.sending)
+}
+
+func (n *estateInventoryNotices) close() {
+	n.mu.Lock()
+	n.closed = true
+	n.detachLocked()
+	n.mu.Unlock()
+	n.callbacks.Wait()
 }

@@ -484,6 +484,32 @@ describe('observed resources through the host palette', () => {
     expect(search.mock.lastCall?.[2]).toEqual({});
   });
 
+  it('shows the latest resources after a pending plugin search, without asking the plugin again', async () => {
+    const late = deferred<never[]>();
+    const remote = vi.fn(async () => late.promise);
+    const contribution = acme({ palette: { providers: { elsewhere: { kind: 'search', section: 'Remote', search: remote } } } });
+    const events = inventoryEvents();
+    const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer([hit('new', 'pump')]));
+    search.mockResolvedValueOnce(searchAnswer([]));
+    mount({ search, resolve: async () => undefined, changed: events.changed }, false, [{ ...acmeEntry, contribution }]);
+    show();
+    query('pump');
+    await advance(200);
+    expect(remote).toHaveBeenCalledOnce();
+    act(() => {
+      events.emit();
+      events.emit();
+    });
+    expect(search).toHaveBeenCalledOnce();
+    await act(async () => {
+      late.resolve([]);
+    });
+    await advance(200);
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(remote).toHaveBeenCalledOnce();
+    expect(screen.getByRole('option', { name: /^Resource: pump,/ })).toBeVisible();
+  });
+
   it('supersedes an in-flight resource search as the active tab changes, without re-asking plugin providers', async () => {
     const late = deferred<unknown>();
     const remote = vi.fn(async () => []);

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPaletteStore, type PaletteSeam } from '../../shell';
 import { observedResourceSource, observedResourceTransport, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
+import { deferred } from './scopes/testing';
 
 // The palette's observed resources ask the host again when the host says that the index they search changed, and on no clock. The host says it with a bare event (`resource/estate-inventory/changed`), at most once in 250 ms for a
 // window; the palette is the real store over the real source, and the event is what a test sends.
@@ -86,17 +87,11 @@ describe('the host\'s event, as the transport hears it', () => {
 
 /** The palette over the real observed-resource source, with the host's event as a test sends it: `emit` is heard by every listener that is on. */
 function palette() {
-  const listeners = new Set<() => void>();
   const search = vi.fn<ObservedResourceTransport['search']>(async () => ({ hits: [], nameWordCount: 1 }));
   const transport: ObservedResourceTransport = {
     search,
     resolve: async () => undefined,
-    changed: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    changed: observedResourceTransport.changed,
   };
   const store = createPaletteStore({ open: opened, onError: () => undefined });
   expect(store.registerProvider(observedResourceSource(transport, context))).toMatchObject({ ok: true });
@@ -105,11 +100,9 @@ function palette() {
     store,
     stop: refreshObservedResources(store, context, transport),
     emit: () => {
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      hear({ name: INVENTORY_CHANGED, data: null });
     },
-    listeners: () => listeners.size,
+    listeners: () => wails.handlers.get(INVENTORY_CHANGED)?.size ?? 0,
   };
 }
 
@@ -138,7 +131,78 @@ describe('the palette asks again when the host says the index changed', () => {
     expect(search).toHaveBeenCalledTimes(3);
   });
 
-  it('listens only while results for a query show: not with no query, and nothing once the palette is closed or the refresh is stopped', async () => {
+  it('keeps one trailing refresh through bursts and reconnects, even during the refresh itself', async () => {
+    const { search, store, emit } = palette();
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    search.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    store.open({});
+    store.setQuery('pump');
+    await vi.advanceTimersByTimeAsync(200);
+    emit();
+    emit();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(search).toHaveBeenCalledOnce();
+    expect(search.mock.lastCall?.[3].aborted).toBe(false);
+
+    first.resolve({ hits: [], nameWordCount: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(search).toHaveBeenCalledTimes(2);
+    for (const reconnect of wails.reconnects) {
+      reconnect();
+      reconnect();
+    }
+
+    expect(search.mock.lastCall?.[3].aborted).toBe(false);
+    second.reject(new Error('connection lost'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(search.mock.calls.map(([query]) => query)).toEqual(['pump', 'pump', 'pump']);
+  });
+
+  it('lets a replacement search consume the queued change and drops outstanding work on stop', async () => {
+    const { search, store, emit, stop } = palette();
+    const first = deferred<unknown>();
+    search.mockReturnValueOnce(first.promise);
+    store.open({});
+    store.setQuery('pump');
+    await vi.advanceTimersByTimeAsync(200);
+    emit();
+    store.setQuery('valve');
+    await vi.advanceTimersByTimeAsync(200);
+    first.resolve({ hits: [], nameWordCount: 1 });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(search.mock.calls.map(([query]) => query)).toEqual(['pump', 'valve']);
+
+    const last = deferred<unknown>();
+    search.mockReturnValueOnce(last.promise);
+    emit();
+    emit();
+    stop();
+    last.resolve({ hits: [], nameWordCount: 1 });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(search).toHaveBeenCalledTimes(3);
+  });
+
+  it('refreshes once on returning from Sources only if changes arrived there', async () => {
+    const { search, store, emit } = palette();
+    store.open({});
+    store.setQuery('pump');
+    await vi.advanceTimersByTimeAsync(200);
+    store.showSources();
+    emit();
+    emit();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(search).toHaveBeenCalledOnce();
+    store.showResults();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(search).toHaveBeenCalledTimes(2);
+    store.showSources();
+    store.showResults();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it('listens only with an eligible query, and stops when the palette closes or refresh is stopped', async () => {
     const { search, store, stop, emit, listeners } = palette();
     store.open({});
     store.setQuery('pump');

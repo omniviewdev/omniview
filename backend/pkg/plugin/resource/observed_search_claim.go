@@ -252,6 +252,7 @@ func (st *observedSearchStore) stageDiskRejectionLocked(actor *observedSearchAct
 	st.inventoryRejections[proof] = struct{}{}
 	st.inventoryReportVersion++
 	scope.revision++
+	st.inventoryChangedLocked(actor)
 	return observedDiskRejection{proof: proof, disk: disk, actor: actor, scope: scope}
 }
 

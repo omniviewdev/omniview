@@ -43,7 +43,6 @@ const (
 type observedSearchStore struct {
 	mu              sync.Mutex
 	actors          map[string]*observedSearchActor
-	expiry          list.List // Earliest expiry first, across all actors.
 	routeClocks     map[observedSearchRouteKey]*observedSearchRouteClock
 	scopeClocks     map[observedSearchScopeClockKey]*observedSearchScopeClock
 	removalVersions int
@@ -68,9 +67,9 @@ type observedSearchStore struct {
 	inventoryMutationQueue                             []*inventoryMutationBatch
 	inventoryMutationWorker                            bool
 
-	// changed tells the window of an owner that the names it searches changed (see inventoryChangedLocked). It is set when the controller is made and never again. It is a leaf: it takes
-	// no lock of the controller or of the store, so the store calls it under its own.
-	changed func(owner string)
+	// Only a host with windows schedules expiry notifications. Callbacks are drained outside mu.
+	notices  *estateInventoryNotices
+	expiring sync.WaitGroup
 }
 
 type observedSearchActor struct {
@@ -84,6 +83,11 @@ type observedSearchActor struct {
 	cost         int
 	scopeCount   int // Indexable scopes, excluding live omission markers.
 	omittedUntil time.Time
+
+	expiry          list.List // Passive proofs, earliest first.
+	inventoryExpiry time.Time // Earliest disk proof across the window's partitions.
+	expiryTimer     *time.Timer
+	expiryAt        time.Time
 
 	inventoryEpoch        uint64
 	inventoryEnabled      bool
@@ -199,11 +203,10 @@ func (st *observedSearchStore) attach(principal invocation.Principal) *observedS
 	return actor
 }
 
-// inventoryChangedLocked says that the names the actor's window searches changed: a listing landed in its inventory, or entries of its inventory went. The window is told once in an
-// interval, with nothing in the event (see [estateInventoryNotices]).
+// Both passive observations and inventory receipts feed the same window-local search.
 func (st *observedSearchStore) inventoryChangedLocked(actor *observedSearchActor) {
-	if st.changed != nil {
-		st.changed(actor.principal.Owner())
+	if st.notices != nil && st.actors[actor.principal.Owner()] == actor {
+		st.notices.changed(actor.principal.Owner())
 	}
 }
 
@@ -211,16 +214,15 @@ func (st *observedSearchStore) dropActor(owner string) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if actor := st.actors[owner]; actor != nil {
-		st.dropInventoryScopesLocked(actor, nil)
 		delete(st.actors, owner)
+		if st.notices != nil {
+			st.notices.retire(owner)
+		}
+		st.stopExpiryLocked(actor)
+		st.dropInventoryScopesLocked(actor, nil)
 		st.rows -= len(actor.byAddress)
 		st.cost -= actor.cost
-		for _, row := range actor.byAddress {
-			st.clearExpiryLocked(row)
-			if row.finite != nil {
-				st.expiry.Remove(row.finite.expiry)
-			}
-		}
+		actor.expiry.Init()
 		for _, scope := range actor.scopes {
 			st.clearScopeOmissionsLocked(scope)
 		}
@@ -394,18 +396,98 @@ func (st *observedSearchStore) promoteWatchLocked(row *observedSearchRecord) boo
 	return false
 }
 
+func (st *observedSearchStore) detachNoticesLocked() {
+	st.notices = nil
+	for _, actor := range st.actors {
+		st.stopExpiryLocked(actor)
+	}
+}
+
+func (st *observedSearchStore) stopNotices() {
+	st.mu.Lock()
+	st.detachNoticesLocked()
+	st.mu.Unlock()
+	st.expiring.Wait()
+}
+
+func (st *observedSearchStore) stopExpiryLocked(actor *observedSearchActor) {
+	if actor.expiryTimer != nil && actor.expiryTimer.Stop() {
+		actor.expiryTimer = nil
+		st.expiring.Done()
+	}
+}
+
+// One one-shot per window covers both stores. A fired timer owns the next scheduling decision
+// until its callback finishes, even while it releases the lock to consult disk.
+func (st *observedSearchStore) scheduleExpiryLocked(actor *observedSearchActor) {
+	if st.notices == nil || st.actors[actor.principal.Owner()] != actor {
+		return
+	}
+	next := actor.inventoryExpiry
+	if first := actor.expiry.Front(); first != nil {
+		row, _ := first.Value.(*observedSearchRecord)
+		deadline := row.deadline
+		if first != row.expiry {
+			deadline = row.finite.deadline
+		}
+		next = earlierEstateInventory(next, deadline)
+	}
+	if next.IsZero() {
+		st.stopExpiryLocked(actor)
+		return
+	}
+	if timer := actor.expiryTimer; timer != nil {
+		if !next.Equal(actor.expiryAt) && timer.Stop() {
+			actor.expiryAt = next
+			timer.Reset(time.Until(next))
+		}
+		return
+	}
+	st.expiring.Add(1)
+	actor.expiryAt = next
+	actor.expiryTimer = time.AfterFunc(time.Until(next), func() { st.expireActor(actor) })
+}
+
+func (st *observedSearchStore) expireActor(actor *observedSearchActor) {
+	defer st.expiring.Done()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.notices != nil && st.actors[actor.principal.Owner()] == actor {
+		now := time.Now()
+		st.pruneActorLocked(actor, now)
+		if !actor.inventoryExpiry.IsZero() && !now.Before(actor.inventoryExpiry) {
+			st.expireInventoryLocked(actor, now)
+		}
+	}
+	actor.expiryTimer = nil
+	st.scheduleExpiryLocked(actor)
+}
+
+func (st *observedSearchStore) removeExpiryLocked(actor *observedSearchActor, expiry *list.Element) {
+	first := expiry == actor.expiry.Front()
+	actor.expiry.Remove(expiry)
+	if first {
+		st.scheduleExpiryLocked(actor)
+	}
+}
+
 func (st *observedSearchStore) expireAtLocked(row *observedSearchRecord, now time.Time) {
 	row.deadline = now.Add(observedSearchTTL)
+	expiry := &row.actor.expiry
+	first := row.expiry == expiry.Front()
 	if row.expiry == nil {
-		row.expiry = st.expiry.PushBack(row)
+		row.expiry = expiry.PushBack(row)
 	} else {
-		st.expiry.MoveToBack(row.expiry)
+		expiry.MoveToBack(row.expiry)
+	}
+	if first {
+		st.scheduleExpiryLocked(row.actor)
 	}
 }
 
 func (st *observedSearchStore) clearExpiryLocked(row *observedSearchRecord) {
 	if row.expiry != nil {
-		st.expiry.Remove(row.expiry)
+		st.removeExpiryLocked(row.actor, row.expiry)
 		row.expiry = nil
 		row.deadline = time.Time{}
 	}
@@ -413,6 +495,7 @@ func (st *observedSearchStore) clearExpiryLocked(row *observedSearchRecord) {
 
 func (st *observedSearchStore) rememberFiniteLocked(row *observedSearchRecord, proof observedSearchEvidence, now time.Time) {
 	finite := row.finite
+	first := finite != nil && finite.expiry == row.actor.expiry.Front()
 	if finite == nil {
 		cost := observedSearchFiniteCost + observedSearchNameCost(row.reference.Address.ID)
 		if !st.fitsLocked(row.actor, cost) {
@@ -421,7 +504,7 @@ func (st *observedSearchStore) rememberFiniteLocked(row *observedSearchRecord, p
 		}
 		st.chargeLocked(row, cost)
 		finite = new(observedSearchFiniteProof)
-		finite.scope, finite.expiry = proof.scope, st.expiry.PushBack(row)
+		finite.scope, finite.expiry = proof.scope, row.actor.expiry.PushBack(row)
 		row.finite = finite
 		proof.scope.rows++
 	} else {
@@ -430,16 +513,19 @@ func (st *observedSearchStore) rememberFiniteLocked(row *observedSearchRecord, p
 			finite.scope = proof.scope
 			proof.scope.rows++
 		}
-		st.expiry.MoveToBack(finite.expiry)
+		row.actor.expiry.MoveToBack(finite.expiry)
 	}
 	finite.representation = proof.representation
 	finite.deadline = now.Add(observedSearchTTL)
+	if first {
+		st.scheduleExpiryLocked(row.actor)
+	}
 	row.touchRouteLocked()
 }
 
 func (st *observedSearchStore) discardFiniteLocked(row *observedSearchRecord) {
 	st.chargeLocked(row, -observedSearchFiniteCost-observedSearchNameCost(row.reference.Address.ID))
-	st.expiry.Remove(row.finite.expiry)
+	st.removeExpiryLocked(row.actor, row.finite.expiry)
 	row.actor.releaseScopeLocked(row.finite.scope)
 	row.finite = nil
 }
@@ -497,7 +583,13 @@ func (st *observedSearchStore) dropScopeLocked(actor *observedSearchActor, scope
 }
 
 func (st *observedSearchStore) pruneLocked(now time.Time) {
-	for first := st.expiry.Front(); first != nil; first = st.expiry.Front() {
+	for _, actor := range st.actors {
+		st.pruneActorLocked(actor, now)
+	}
+}
+
+func (st *observedSearchStore) pruneActorLocked(actor *observedSearchActor, now time.Time) {
+	for first := actor.expiry.Front(); first != nil; first = actor.expiry.Front() {
 		row, _ := first.Value.(*observedSearchRecord)
 		if first != row.expiry {
 			if now.Before(row.finite.deadline) {
@@ -518,6 +610,7 @@ func (st *observedSearchStore) removeLocked(row *observedSearchRecord) {
 	actor.index.Remove(row.handle)
 	delete(actor.byHandle, row.handle)
 	delete(actor.byAddress, row.address)
+	st.inventoryChangedLocked(actor)
 	st.clearExpiryLocked(row)
 	st.rows--
 	st.cost -= row.cost
@@ -525,7 +618,7 @@ func (st *observedSearchStore) removeLocked(row *observedSearchRecord) {
 	actor.unlinkRouteRowLocked(row)
 	actor.releaseScopeLocked(row.scope)
 	if row.finite != nil {
-		st.expiry.Remove(row.finite.expiry)
+		st.removeExpiryLocked(row.actor, row.finite.expiry)
 		actor.releaseScopeLocked(row.finite.scope)
 	}
 	for _, proof := range row.watches {
@@ -819,6 +912,7 @@ func (st *observedSearchStore) indexNameLocked(row *observedSearchRecord, proof 
 	}
 	row.handle = handle
 	actor.byHandle[handle] = row
+	st.inventoryChangedLocked(actor)
 	return true
 }
 

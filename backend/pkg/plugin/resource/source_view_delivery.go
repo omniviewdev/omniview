@@ -43,7 +43,17 @@ func (v *sourceView) Admitter() viewdata.Admitter {
 // Native composition only.
 func (c *controller) SetViewWindows(windows viewdata.Windows) {
 	c.sources.delivery.SetWindows(windows)
-	c.estateNotices.setWindows(windows)
+	st := &c.searchObservations
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !c.estateNotices.setWindows(windows) {
+		st.detachNoticesLocked()
+		return
+	}
+	st.notices = &c.estateNotices
+	for _, actor := range st.actors {
+		st.scheduleExpiryLocked(actor)
+	}
 }
 
 // PullSourceViewEvents returns one batch for the requested views of the admitted owner.
