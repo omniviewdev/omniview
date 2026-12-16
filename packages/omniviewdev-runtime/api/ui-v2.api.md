@@ -1171,16 +1171,19 @@ export interface HostEnumerateRequest {
 export type HostEvaluation = 'schemaChecked' | 'dynamic' | 'unavailable' | 'unsupported';
 
 // @public
+export type HostFactValue = string | readonly string[] | Readonly<Record<string, string>> | boolean | number;
+
+// @public
 export interface HostRecord {
     // (undocumented)
     addressKey: string;
+    displayName?: string;
+    facts?: Readonly<Record<string, HostFactValue>>;
     // (undocumented)
     key: string;
     // (undocumented)
     record: ResourceRecord;
-    // (undocumented)
     route: AccessRoute;
-    // (undocumented)
     targetId: string;
     visuals?: HostRecordVisuals;
 }

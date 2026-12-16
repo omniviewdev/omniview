@@ -67,7 +67,10 @@ func TestTheResourcesArmTellsTheReaderTheStateOfItsBindingWithTheStatusOfItsView
 
 	chunk := waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" })
 	require.Nil(t, chunk.State, "an event that carries no status is told as it is")
-	require.Equal(t, "page-label", chunk.Records[0].TargetID, "the records carry the label the reader gave")
+	require.Equal(t, "page-label", opened.TargetID, "the view tells the label the reader gave once, with its open")
+	require.Equal(t, "page-label", end.TargetID, "and with the event that ends its snapshot, with the route, so that no record carries either")
+	require.Equal(t, target.Target.Route, *end.Route)
+	require.NotEmpty(t, chunk.Records[0].Key)
 }
 
 func TestAViewOpenedForALabelNamesTheProviderAndAuthorityOfTheTargetItStandsFor(t *testing.T) {

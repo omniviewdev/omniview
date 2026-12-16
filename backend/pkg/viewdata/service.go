@@ -39,6 +39,9 @@ type Opened struct {
 	PullCursor string `json:"pullCursor"`
 	// Target is the resource target resolved by the host for this view.
 	Target resourcev2.ReadTarget `json:"target"`
+	// TargetID is the label of the target that the records of the view are keyed by: the reader's own when it gave one, and the host's otherwise. No record carries it: the view tells it once, here
+	// and with the event that ends each snapshot. A source that delivers no records leaves it empty.
+	TargetID string `json:"targetId"`
 }
 
 // OpenRequest is what a window asks to open.
@@ -47,8 +50,8 @@ type OpenRequest struct {
 	Binding string `json:"binding"`
 	// Projection is what the reader takes of each record, as the text of a JSON value ([DecodeProjection] reads it). Empty names nothing: the reader takes whole records.
 	Projection string `json:"projection,omitempty"`
-	// TargetID is the label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with the one of its target:
-	// the runtime's useResources does. Empty lets the host make one. The label moves from each record to the view with the record's envelope, and this member goes with it.
+	// TargetID is the label that the records of the view are keyed by, for a reader that already holds a resolved target and gives the same label to its other calls: the runtime's useResources
+	// does. Empty lets the host make one. The view tells the label back ([Opened]), so a reader that gives none still knows it.
 	TargetID string `json:"targetId,omitempty"`
 	// ExpectedProvider and ExpectedAuthority pin a previously resolved target. A mismatch requires the page to resolve it again. A reader that gives a TargetID holds a resolved target,
 	// and gives both: the host refuses the label of a target that does not say which provider and authority it was resolved for. A reader that holds no target may give neither.

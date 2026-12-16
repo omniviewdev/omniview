@@ -192,11 +192,18 @@ export class Event {
     "viewGeneration": string;
     "sequence": string;
     "kind": string;
-    "records"?: HostRecord[];
-    "upserts"?: HostRecord[];
+    "records"?: ViewRecord[];
+    "upserts"?: ViewRecord[];
     "removes"?: HostRecordRemoval[];
     "status"?: HostSourceStatus | null;
     "reset"?: HostSourceViewReset | null;
+
+    /**
+     * Route and TargetID are what every record of the view shares: the route it reads through and the label of its target. The event that ends a snapshot tells them, once, and no record
+     * carries them. The runtime hands a page each record with both.
+     */
+    "route"?: resourcev2$0.AccessRoute | null;
+    "targetId"?: string;
 
     /**
      * Aligned with Records or Upserts. These native receipts are never part of the resource.
@@ -247,11 +254,12 @@ export class Event {
         const $$createField6_0 = $$createType9;
         const $$createField7_0 = $$createType11;
         const $$createField8_0 = $$createType13;
-        const $$createField9_0 = $$createType14;
+        const $$createField9_0 = $$createType15;
         const $$createField11_0 = $$createType16;
-        const $$createField12_0 = $$createType18;
-        const $$createField13_0 = $$createType20;
-        const $$createField14_0 = $$createType22;
+        const $$createField13_0 = $$createType18;
+        const $$createField14_0 = $$createType20;
+        const $$createField15_0 = $$createType22;
+        const $$createField16_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField4_0($$parsedSource["records"]);
@@ -268,20 +276,23 @@ export class Event {
         if ("reset" in $$parsedSource) {
             $$parsedSource["reset"] = $$createField8_0($$parsedSource["reset"]);
         }
+        if ("route" in $$parsedSource) {
+            $$parsedSource["route"] = $$createField9_0($$parsedSource["route"]);
+        }
         if ("memberRevisions" in $$parsedSource) {
-            $$parsedSource["memberRevisions"] = $$createField9_0($$parsedSource["memberRevisions"]);
+            $$parsedSource["memberRevisions"] = $$createField11_0($$parsedSource["memberRevisions"]);
         }
         if ("graph" in $$parsedSource) {
-            $$parsedSource["graph"] = $$createField11_0($$parsedSource["graph"]);
+            $$parsedSource["graph"] = $$createField13_0($$parsedSource["graph"]);
         }
         if ("read" in $$parsedSource) {
-            $$parsedSource["read"] = $$createField12_0($$parsedSource["read"]);
+            $$parsedSource["read"] = $$createField14_0($$parsedSource["read"]);
         }
         if ("schema" in $$parsedSource) {
-            $$parsedSource["schema"] = $$createField13_0($$parsedSource["schema"]);
+            $$parsedSource["schema"] = $$createField15_0($$parsedSource["schema"]);
         }
         if ("state" in $$parsedSource) {
-            $$parsedSource["state"] = $$createField14_0($$parsedSource["state"]);
+            $$parsedSource["state"] = $$createField16_0($$parsedSource["state"]);
         }
         return new Event($$parsedSource as Partial<Event>);
     }
@@ -357,8 +368,8 @@ export class GraphPayload {
 /**
  * HostRecord is a record as the host hands it out: one resource, as a source session, a get or a query gave it, with the route it was read through. These host envelopes add
  * acquisition membership, never a second resource identity. Source cursors remain native cursors, not host query continuations. Visuals are the resource's non-default visual
- * bindings when it is emitted. The plugin's derived facts stay off the envelope (up to 512 KiB of release membership a window never reads): windows get visuals, backend consumers
- * describe the record through the derived store with PluginFacts.
+ * bindings when it is emitted. The plugin's derived facts stay off the envelope (up to 512 KiB of release membership a window never reads): windows get visuals, and the facts that a
+ * reader's projection names when a view tells it the record ([ViewRecord]); backend consumers describe the record through the derived store with PluginFacts.
  */
 export class HostRecord {
     "key": string;
@@ -393,9 +404,9 @@ export class HostRecord {
      * Creates a new HostRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): HostRecord {
-        const $$createField3_0 = $$createType23;
-        const $$createField4_0 = $$createType24;
-        const $$createField5_0 = $$createType26;
+        const $$createField3_0 = $$createType25;
+        const $$createField4_0 = $$createType14;
+        const $$createField5_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField3_0($$parsedSource["record"]);
@@ -476,9 +487,9 @@ export class HostSourceStatus {
      * Creates a new HostSourceStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStatus {
-        const $$createField3_0 = $$createType28;
-        const $$createField4_0 = $$createType29;
-        const $$createField5_0 = $$createType31;
+        const $$createField3_0 = $$createType29;
+        const $$createField4_0 = $$createType30;
+        const $$createField5_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
@@ -536,8 +547,8 @@ export class OpenRequest {
     "projection"?: string;
 
     /**
-     * TargetID is the label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with the one of its target:
-     * the runtime's useResources does. Empty lets the host make one. The label moves from each record to the view with the record's envelope, and this member goes with it.
+     * TargetID is the label that the records of the view are keyed by, for a reader that already holds a resolved target and gives the same label to its other calls: the runtime's useResources
+     * does. Empty lets the host make one. The view tells the label back ([Opened]), so a reader that gives none still knows it.
      */
     "targetId"?: string;
 
@@ -590,6 +601,12 @@ export class Opened {
      */
     "target": resourcev2$0.ReadTarget;
 
+    /**
+     * TargetID is the label of the target that the records of the view are keyed by: the reader's own when it gave one, and the host's otherwise. No record carries it: the view tells it once, here
+     * and with the event that ends each snapshot. A source that delivers no records leaves it empty.
+     */
+    "targetId": string;
+
     /** Creates a new Opened instance. */
     constructor($$source: Partial<Opened> = {}) {
         if (!("viewId" in $$source)) {
@@ -604,6 +621,9 @@ export class Opened {
         if (!("target" in $$source)) {
             this["target"] = (new resourcev2$0.ReadTarget());
         }
+        if (!("targetId" in $$source)) {
+            this["targetId"] = "";
+        }
 
         Object.assign(this, $$source);
     }
@@ -612,7 +632,7 @@ export class Opened {
      * Creates a new Opened instance from a string or object.
      */
     static createFrom($$source: any = {}): Opened {
-        const $$createField3_0 = $$createType32;
+        const $$createField3_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
@@ -828,10 +848,10 @@ export class SchemaPayload {
      * Creates a new SchemaPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaPayload {
-        const $$createField8_0 = $$createType34;
-        const $$createField9_0 = $$createType36;
-        const $$createField10_0 = $$createType37;
-        const $$createField11_0 = $$createType39;
+        const $$createField8_0 = $$createType35;
+        const $$createField9_0 = $$createType37;
+        const $$createField10_0 = $$createType38;
+        const $$createField11_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
@@ -987,6 +1007,61 @@ export enum Truncation {
     TruncationTime = "time",
 };
 
+/**
+ * ViewRecord is one resource as a view tells its window. It is a [HostRecord] without what every record of one view repeats, and with what the reader asked of the record.
+ * 
+ * The route and the label of the target are the view's. A view tells them once: in the answer to its open ([Opened]) and in the event that ends each of its snapshots ([Event]), and the
+ * runtime hands a page the record with both, as a page has always read it. A record that carried them repeated about 80 bytes of every row of a list. A record that a get or a page of an
+ * enumeration returns is a [HostRecord] and keeps them: the caller of those named no view.
+ * 
+ * The body is the one that the reader's projection takes ([Projection]): a reader that names fields is told those fields and no others, and the record says that its coverage is partial.
+ * DisplayName is what the plugin called the object, and is empty when it gave no name or the reader's projection does not take it ([Projection.TakesDisplayName]). Facts are the derived
+ * facts of the object that the projection names and its type declares, and no others: a reader that names none is told none, and a fact that the type does not declare is never told.
+ */
+export class ViewRecord {
+    "key": string;
+    "addressKey": string;
+    "record": resourcev2$0.Record;
+    "visuals"?: derived$0.Visuals | null;
+    "displayName"?: string;
+    "facts"?: { [_ in string]?: derived$0.Value };
+
+    /** Creates a new ViewRecord instance. */
+    constructor($$source: Partial<ViewRecord> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("addressKey" in $$source)) {
+            this["addressKey"] = "";
+        }
+        if (!("record" in $$source)) {
+            this["record"] = (new resourcev2$0.Record());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ViewRecord instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ViewRecord {
+        const $$createField2_0 = $$createType25;
+        const $$createField3_0 = $$createType27;
+        const $$createField5_0 = $$createType41;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("record" in $$parsedSource) {
+            $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
+        }
+        if ("visuals" in $$parsedSource) {
+            $$parsedSource["visuals"] = $$createField3_0($$parsedSource["visuals"]);
+        }
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField5_0($$parsedSource["facts"]);
+        }
+        return new ViewRecord($$parsedSource as Partial<ViewRecord>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = Event.createFrom;
 const $$createType1 = $Create.Array($$createType0);
@@ -994,7 +1069,7 @@ const $$createType2 = $Create.Map($Create.Any, $Create.Any);
 const $$createType3 = StateSource.createFrom;
 const $$createType4 = StateError.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = HostRecord.createFrom;
+const $$createType6 = ViewRecord.createFrom;
 const $$createType7 = $Create.Array($$createType6);
 const $$createType8 = HostRecordRemoval.createFrom;
 const $$createType9 = $Create.Array($$createType8);
@@ -1002,29 +1077,31 @@ const $$createType10 = HostSourceStatus.createFrom;
 const $$createType11 = $Create.Nullable($$createType10);
 const $$createType12 = HostSourceViewReset.createFrom;
 const $$createType13 = $Create.Nullable($$createType12);
-const $$createType14 = $Create.Array($Create.Any);
-const $$createType15 = GraphPayload.createFrom;
-const $$createType16 = $Create.Nullable($$createType15);
-const $$createType17 = ReadPayload.createFrom;
+const $$createType14 = resourcev2$0.AccessRoute.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = $Create.Array($Create.Any);
+const $$createType17 = GraphPayload.createFrom;
 const $$createType18 = $Create.Nullable($$createType17);
-const $$createType19 = SchemaPayload.createFrom;
+const $$createType19 = ReadPayload.createFrom;
 const $$createType20 = $Create.Nullable($$createType19);
-const $$createType21 = DataState.createFrom;
+const $$createType21 = SchemaPayload.createFrom;
 const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = resourcev2$0.Record.createFrom;
-const $$createType24 = resourcev2$0.AccessRoute.createFrom;
-const $$createType25 = derived$0.Visuals.createFrom;
-const $$createType26 = $Create.Nullable($$createType25);
-const $$createType27 = resourcev2$0.SourceCoverage.createFrom;
-const $$createType28 = $Create.Nullable($$createType27);
-const $$createType29 = resourcev2$0.Count.createFrom;
-const $$createType30 = resourcev2$0.ResourceOperationError.createFrom;
-const $$createType31 = $Create.Nullable($$createType30);
-const $$createType32 = resourcev2$0.ReadTarget.createFrom;
-const $$createType33 = SchemaDocument.createFrom;
-const $$createType34 = $Create.Nullable($$createType33);
-const $$createType35 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType36 = $Create.Nullable($$createType35);
-const $$createType37 = $Create.Array($$createType35);
-const $$createType38 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType39 = $Create.Nullable($$createType38);
+const $$createType23 = DataState.createFrom;
+const $$createType24 = $Create.Nullable($$createType23);
+const $$createType25 = resourcev2$0.Record.createFrom;
+const $$createType26 = derived$0.Visuals.createFrom;
+const $$createType27 = $Create.Nullable($$createType26);
+const $$createType28 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType29 = $Create.Nullable($$createType28);
+const $$createType30 = resourcev2$0.Count.createFrom;
+const $$createType31 = resourcev2$0.ResourceOperationError.createFrom;
+const $$createType32 = $Create.Nullable($$createType31);
+const $$createType33 = resourcev2$0.ReadTarget.createFrom;
+const $$createType34 = SchemaDocument.createFrom;
+const $$createType35 = $Create.Nullable($$createType34);
+const $$createType36 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType37 = $Create.Nullable($$createType36);
+const $$createType38 = $Create.Array($$createType36);
+const $$createType39 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType40 = $Create.Nullable($$createType39);
+const $$createType41 = $Create.Map($Create.Any, $Create.Any);

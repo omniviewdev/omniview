@@ -436,7 +436,7 @@ it('reattaches to a lingering collection without certifying its retained replay 
 });
 
 it('reattaches every mounted observer to one pending Retry, then refreshes the recovered view', async () => {
-  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target };
+  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target, targetId: request.targetId };
   const pending = Promise.withResolvers<ViewDataOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },
@@ -492,7 +492,7 @@ it('reattaches every mounted observer to one pending Retry, then refreshes the r
 });
 
 it('keeps a shared pending Retry alive when its initiating observer unmounts', async () => {
-  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target };
+  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target, targetId: request.targetId };
   const pending = Promise.withResolvers<ViewDataOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },

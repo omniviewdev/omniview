@@ -38,11 +38,16 @@ type Event struct {
 	ViewGeneration string               `json:"viewGeneration"`
 	Sequence       string               `json:"sequence"`
 	Kind           string               `json:"kind"`
-	Records        []HostRecord         `json:"records,omitempty"`
-	Upserts        []HostRecord         `json:"upserts,omitempty"`
+	Records        []ViewRecord         `json:"records,omitempty"`
+	Upserts        []ViewRecord         `json:"upserts,omitempty"`
 	Removes        []HostRecordRemoval  `json:"removes,omitempty"`
 	Status         *HostSourceStatus    `json:"status,omitempty"`
 	Reset          *HostSourceViewReset `json:"reset,omitempty"`
+
+	// Route and TargetID are what every record of the view shares: the route it reads through and the label of its target. The event that ends a snapshot tells them, once, and no record
+	// carries them. The runtime hands a page each record with both.
+	Route    *resourcev2.AccessRoute `json:"route,omitempty"`
+	TargetID string                  `json:"targetId,omitempty"`
 
 	// Aligned with Records or Upserts. These native receipts are never part of the resource.
 	MemberRevisions []string `json:"memberRevisions,omitempty"`

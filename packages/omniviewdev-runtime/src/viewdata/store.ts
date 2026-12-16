@@ -2,9 +2,9 @@ import { replaceEqualDeep } from '@tanstack/react-query';
 import { Events } from '@wailsio/runtime';
 import { parseAppError } from '../errors/parseAppError';
 import { onEventsReconnect } from '../eventsReconnect';
-import type { Value } from '../resource/v2/domain';
+import type { AccessRoute, Value } from '../resource/v2/domain';
 import { CollectionRootSource } from '../resource/v2/extensionRoot';
-import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened } from '../resource/v2/host';
+import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ViewDataRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
 import { classifyFrontendError, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { visualStore } from '../visuals/host';
@@ -358,7 +358,6 @@ async function openViewOf(request: ViewData.OpenRequest): Promise<ViewDataOpened
 }
 
 export async function openView({ request: asked, pluginID, resourceType, connection }: ViewOpen): Promise<SourceViewClient> {
-  const { targetId } = asked;
   const openStart = Date.now();
   // Every open, a reopen after a reconnect included, asks for the reader's own target, and the view that the host opens must be of it.
   const open = () => openViewOf(asked);
@@ -371,6 +370,11 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   }
   let roots: CollectionRootSource | undefined;
   let witnessedGeneration: string | undefined;
+  /**
+   * What every record of the view shares, as the host last told it: the route the view reads through and the label of its target. The host tells it once, with the answer to the open and with the end of each snapshot,
+   * and no record carries it. The store gives each record it holds the two, so that a page reads a record as it always has: the records are the store's own, decoded for it, and nothing else holds them.
+   */
+  let common: { readonly route: AccessRoute; readonly targetId: string } = { route: opened.target.route, targetId: opened.targetId };
   /** The synchronization in flight: a snapshot, resync or reset ends at the next snapshotEnd. */
   let pending: { mode: 'snapshot' | 'resync' | 'reset'; reason: SyncReason; start: number; attempt?: number } | undefined =
     { mode: 'snapshot', reason: 'initial', start: openStart };
@@ -582,7 +586,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
    * after a read copies it once, and the patches that follow before the next read edit that copy. A record
    * whose visuals changed hands them to the window's store before the view tells its readers.
    */
-  function applyChanges(removes: readonly HostRecordRemoval[], upserts: readonly HostRecord[], revisions?: readonly string[]): ReadonlyMap<string, HostRecord> {
+  function applyChanges(removes: readonly HostRecordRemoval[], upserts: readonly ViewDataRecord[], revisions?: readonly string[]): ReadonlyMap<string, HostRecord> {
     let draft = writable;
     for (const removal of removes) {
       if ((draft ?? snapshot.records).has(removal.key)) (draft ??= new Map(snapshot.records)).delete(removal.key);
@@ -590,7 +594,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     }
     const receipts = revisions?.length === upserts.length ? revisions : undefined;
     for (let i = 0; i < upserts.length; i++) {
-      const record = upserts[i];
+      const record: HostRecord = Object.assign(upserts[i], common);
       const held = (draft ?? snapshot.records).get(record.key);
       const shared = shareRecord(record, held, receipts?.[i]);
       if (shared !== held) {
@@ -653,7 +657,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         const records = event.records ?? [];
         const receipts = event.memberRevisions?.length === records.length ? event.memberRevisions : undefined;
         for (let i = 0; i < records.length; i++) {
-          const record = records[i];
+          const record: HostRecord = Object.assign(records[i], common);
           const held = snapshot.records.get(record.key);
           const shared = shareRecord(record, held, receipts?.[i]);
           staging.set(record.key, shared);
@@ -663,6 +667,14 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       }
       case 'snapshotEnd': {
         if (!staging || !event.status) { resync(); return; }
+        if (event.route) {
+          // The host's last word on what the records share. A record staged under another word is given the new one before the snapshot is published.
+          const latest = replaceEqualDeep(common, { route: event.route, targetId: event.targetId ?? common.targetId });
+          if (latest !== common) {
+            common = latest;
+            for (const record of staging.values()) Object.assign(record, common);
+          }
+        }
         writable = staging;
         releaseAbsent(staging);
         const recordCount = staging.size;
@@ -702,9 +714,10 @@ export async function openView({ request: asked, pluginID, resourceType, connect
 
   function listen(view: ViewDataOpened) {
     opened = view;
-    // Only a view of a target that the reader holds issues roots: they are the proof that a record is of that target.
-    roots = view.mode === 'snapshotAndUpdates' && connection && targetId !== undefined
-      ? new CollectionRootSource(pluginID, connection, view.viewId, targetId, view.target.provider, view.target.authority, resourceType)
+    common = { route: view.target.route, targetId: view.targetId };
+    // A view that follows its source issues roots, the proof that a record is of the target the host opened the view for: the reader's own when it holds one, and the host's for a reader of a binding.
+    roots = view.mode === 'snapshotAndUpdates' && connection
+      ? new CollectionRootSource(pluginID, connection, view.viewId, view.targetId, view.target.provider, view.target.authority, resourceType)
       : undefined;
     unsubscribe = listenToView(view.viewId, view.pullCursor, accept, error => fail('Could not read the events of this source view.', error));
   }

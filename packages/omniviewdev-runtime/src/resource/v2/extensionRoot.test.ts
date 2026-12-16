@@ -29,7 +29,7 @@ const send = (kind: ViewDataEvent['kind'], sequence: string, other: Partial<View
   deliver({ data: { events: [{ viewId: 'view', viewGeneration: 'first', sequence, kind,
     memberRevisions: (other.records ?? other.upserts)?.map(() => sequence), ...other }] } });
 async function open(snapshotOnly = false) {
-  io.open.mockResolvedValue({ viewId: 'view', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target });
+  io.open.mockResolvedValue({ viewId: 'view', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target, targetId: request.targetId });
   client = await openSourceView('owner', request);
   return client;
 }
@@ -75,13 +75,24 @@ describe('native extension root', () => {
     expect(extensionRootProof(root!)).toBe(proof);
   });
 
-  it('issues no root for a view of a binding: its reader holds no target, so nothing proves that a record is of one', async () => {
-    io.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target });
+  it('issues a root for a view of a binding: the label the host opened the view under proves that its records are of its target', async () => {
+    io.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target, targetId: 'host-label' });
     client = await openView(bindingOpenOf({ source: 'resources', plugin: 'owner', connection: 'west', type: 'object' }));
     const row = record();
     snapshot(row);
-    expect(client.getSnapshot().records.get(row.key)).toBeDefined();
-    expect(extensionRootOf(client.getSnapshot().records.get(row.key)!)).toBeUndefined();
+    const held = client.getSnapshot().records.get(row.key)!;
+    expect(held.targetId).toBe('host-label');
+    expect(extensionRootProof(extensionRootOf(held)!)).toMatchObject({ owner: 'owner', connection: 'west', rowKey: row.key });
+  });
+
+  it('issues no root for a view that the host opened for another connection than the one asked for', async () => {
+    io.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: { ...request.target, route: { connection: 'east' } }, targetId: request.targetId });
+    client = await openSourceView('owner', request);
+    const row = record();
+    snapshot(row);
+    const held = client.getSnapshot().records.get(row.key)!;
+    expect(held.route.connection).toBe('east');
+    expect(extensionRootOf(held)).toBeUndefined();
   });
 
   it('resolves and rechecks a selected member without traversing or copying the collection', async () => {
@@ -210,19 +221,15 @@ describe('native extension root', () => {
     expect(extensionRootOf(client.getSnapshot().records.get(row.key)!)).toBeUndefined();
   });
 
-  it('refuses snapshot-only sources, missing incarnations, and envelopes outside the exact view target', async () => {
+  it('refuses snapshot-only sources and missing incarnations', async () => {
     await open(true);
     const row = record();
     snapshot(row, { ...ready, mode: 'snapshot', state: 'finished' });
     expect(extensionRootOf(row)).toBeUndefined();
     client.close();
     await open();
-    const other = record('other');
-    other.route.connection = 'east';
-    const wrongTarget = record('unexpected');
-    wrongTarget.targetId = 'another';
     const noUID = record('unbound', '');
-    send('snapshot', '1', { records: [other, wrongTarget, noUID] });
+    send('snapshot', '1', { records: [noUID] });
     send('snapshotEnd', '2', { status: ready });
     for (const retained of client.getSnapshot().records.values()) expect(extensionRootOf(retained)).toBeUndefined();
   });

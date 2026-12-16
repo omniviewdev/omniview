@@ -22,8 +22,12 @@ import (
 const sourceResetClosed = "closed"
 
 type queuedSourceViewEvent struct {
-	event      viewdata.Event
+	event viewdata.Event
+	// fields and projection are what the view's reader takes of each record (see sourceView.projection). The worker sets them when it takes the event off the queue.
 	fields     sourceFieldMask
+	projection viewdata.Projection
+	// sensitive says that the type of the session is one its plugin declares sensitive, as the session knows it when the worker builds the event.
+	sensitive  bool
 	bytes      int
 	transient  int
 	members    []sourceMember
@@ -41,9 +45,11 @@ type sourceSnapshotChunk struct {
 
 type sourceViewSnapshotStatus struct {
 	viewdata.HostSourceStatus
-	state        *viewdata.DataState
-	bytes        int
-	provenance   *sourceMemberProvenance
+	state      *viewdata.DataState
+	bytes      int
+	provenance *sourceMemberProvenance
+	// route is the route the snapshot was read through, which its end tells once for every record of it. A snapshot that failed before it read one has none.
+	route        *resourcev2.AccessRoute
 	syncFailed   bool
 	syncDeferred bool
 }
@@ -84,7 +90,8 @@ type sourceView struct {
 	announce bool
 	// Only the owner's window queue reads and advances these, under its lock.
 	cursors viewdata.Cursors
-	// projection is the reader's own choice and does not change after publication.
+	// projection is the reader's own choice and does not change after publication, and fields is its body fields, compiled once: every record the view tells is pruned to them
+	// when the worker builds it, and the session's own members are never touched, so the view of a reader that names none is told whole bodies.
 	projection viewdata.Projection
 	fields     sourceFieldMask
 	// visible says that the reader's panel is shown, as the reader last told the host (visibleView). The mu guards it.
@@ -595,7 +602,7 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 	if len(item.members) == 0 {
 		return event, nil
 	}
-	records := make([]viewdata.HostRecord, 0, len(item.members))
+	records := make([]viewdata.ViewRecord, 0, len(item.members))
 	if h := item.members[0].header; h != nil && h.memberRevision != "" {
 		event.MemberRevisions = make([]string, len(item.members))
 	}
@@ -605,15 +612,15 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 			return event, err
 		}
 		item.fields.keep(&record.Body)
-		envelope, err := envelopeRecord(item.generation, owner, targetID, item.target, resourcev2.Record{
+		row, err := item.viewRecord(owner, targetID, member, resourcev2.Record{
 			Reference: record.Reference, Body: record.Body, Representation: item.binding,
-			Coverage: sourceViewCoverage(record.Coverage, item.fields != nil), SourceRevision: record.SourceRevision,
+			Coverage: sourceViewCoverage(record.Coverage, item.fields != nil), SourceRevision: record.SourceRevision, Derived: nil,
 		})
 		if err != nil {
 			return event, err
 		}
-		envelope.Visuals = ctrl.visualsOf(envelope.AddressKey)
-		records = append(records, envelope)
+		row.Visuals = ctrl.visualsOf(row.AddressKey)
+		records = append(records, row)
 		if event.MemberRevisions != nil {
 			event.MemberRevisions[i] = member.header.memberRevision
 		}
@@ -804,6 +811,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 		state:        nil,
 		bytes:        viewdata.ControlBytes,
 		provenance:   nil,
+		route:        nil,
 		syncFailed:   true,
 		syncDeferred: false,
 	}
@@ -822,7 +830,7 @@ func (v *sourceView) snapshotMemberTransient(member sourceMember) (int, bool) {
 	return cost, cost >= 0 && cost <= maxSourceTransientBytes
 }
 
-func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev2.Representation, target resourcev2.ReadTarget, limit int) (int, bool) {
+func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev2.Representation, limit int) (int, bool) {
 	h := member.header
 	if h == nil || member.bodyOutput < 0 || member.bodyOutput > limit {
 		return 0, false
@@ -840,15 +848,24 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 		return 0, false
 	}
 	output += visuals
+	// What the reader's projection takes of the record besides its body: the facts it names, whose size is exact, and the display name, which the walk below counts.
+	facts := factBytes(member.facts, v.projection.Facts)
+	if facts > limit-output {
+		return 0, false
+	}
+	output += facts
 	// Row digests have a fixed length. The canonical address key is admitted
 	// once; no body reconstruction or view-specific key is needed for sizing.
-	record := viewdata.HostRecord{
+	record := viewdata.ViewRecord{
 		Key:        "row:" + "0000000000000000000000000000000000000000000000000000000000000000",
-		AddressKey: h.key, TargetID: v.targetID, Route: target.Route, Visuals: nil,
+		AddressKey: h.key, Visuals: nil, DisplayName: "", Facts: nil,
 		Record: resourcev2.Record{
 			Reference: h.reference, Representation: binding,
 			Coverage: sourceViewCoverage(h.coverage, v.fields != nil), SourceRevision: h.sourceRevision,
 		},
+	}
+	if h.displayName != nil && v.projection.TakesDisplayName() {
+		record.DisplayName = *h.displayName
 	}
 	size, ok := sourceViewSize(record, limit-output)
 	return size + output, ok
@@ -874,7 +891,7 @@ func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (i
 		return 0, "Source view transient exceeds host limits."
 	}
 	defer v.transientLedger.release(cost)
-	size, ok := v.sourceViewRecordSize(member, v.snapshotBinding, v.snapshotTarget, limit)
+	size, ok := v.sourceViewRecordSize(member, v.snapshotBinding, limit)
 	if !ok {
 		return 0, "Source view record exceeds host limits."
 	}
@@ -917,11 +934,6 @@ func (v *sourceView) syncLocked(reason string) {
 	v.releaseQueueLocked()
 	v.releaseSnapshotLocked()
 	v.snapshotMode = v.session.mode
-	// Keep the narrow shape across a transparent hand-over. An ordinary
-	// collection or an object that never tapped still gets the provider body.
-	if object := v.session.object; object != nil && object.covered && v.fields == nil {
-		v.fields = sourceFields(v.projection.Fields)
-	}
 	count := len(v.session.members)
 	limit := v.transientLedger.limit()
 	if count > 0 {
@@ -982,11 +994,13 @@ func (v *sourceView) syncLocked(reason string) {
 	if len(v.snapshot) > chunkStart {
 		v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
 	}
-	status := &sourceViewSnapshotStatus{HostSourceStatus: v.session.status, state: nil, bytes: 0, provenance: nil, syncFailed: false, syncDeferred: false}
+	route := v.snapshotTarget.Route
+	status := &sourceViewSnapshotStatus{HostSourceStatus: v.session.status, state: nil, bytes: 0, provenance: nil, route: &route, syncFailed: false, syncDeferred: false}
 	status.Degraded = v.degraded()
 	status.state = v.objectStateLocked(status.HostSourceStatus)
 	base.Kind = "snapshotEnd"
 	base.Status, base.State = &status.HostSourceStatus, status.state
+	base.Route, base.TargetID = status.route, v.targetID
 	if status.bytes, ok = sourceViewSize(base, viewdata.BatchBytes); !ok {
 		v.failSnapshotLocked("Source view status exceeds host limits.")
 		return
@@ -1065,7 +1079,7 @@ func (v *sourceView) changeOutputSize(event viewdata.Event, members []sourceMemb
 	}
 	binding := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	for _, member := range members {
-		record, fits := v.sourceViewRecordSize(member, binding, v.session.target, viewdata.BatchBytes-size-1)
+		record, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-size-1)
 		if !fits {
 			return 0, false
 		}
@@ -1307,6 +1321,9 @@ func (v *sourceView) emitLoop() {
 					item.bytes = v.snapshotStatus.bytes
 					item.event.Status = &v.snapshotStatus.HostSourceStatus
 					item.event.State = v.snapshotStatus.state
+					if route := v.snapshotStatus.route; route != nil {
+						item.event.Route, item.event.TargetID = route, v.targetID
+					}
 					item.event.ViewSyncFailed = v.snapshotStatus.syncFailed
 					item.provenance = v.snapshotStatus.provenance
 					v.snapshotStatus.provenance = nil
@@ -1336,11 +1353,14 @@ func (v *sourceView) emitLoop() {
 				break drain
 			}
 			revision := v.deliveryRevision
-			item.fields = v.fields
+			item.fields, item.projection = v.fields, v.projection
 			v.mu.Unlock()
 			func() {
 				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
 				release := func() { item.release(v.transientLedger) }
+				if len(item.members) != 0 {
+					item.sensitive = v.session.sensitive()
+				}
 				event, err := item.materialize(v.ctrl, v.owner, v.targetID)
 				if err != nil {
 					v.logError("materialize", err)

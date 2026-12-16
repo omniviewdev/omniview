@@ -678,47 +678,6 @@ func TestTapReservesLargeDerivedFactsOnSnapshotAndChanges(t *testing.T) {
 	})
 }
 
-func TestTapProjectionDoesNotChangeUncoveredReaders(t *testing.T) {
-	for _, kind := range []string{"resources", "object"} {
-		t.Run(kind, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				rig := newAudienceRig(t, nil)
-				_, ctx := rig.window(t)
-				arm := rig.ctrl.ViewArm()
-				var binding viewdata.Binding = resourcesBindingOf(rig.target)
-				if kind == "object" {
-					binding = objectBindingOf(rig.target, "a", "")
-				}
-				view, err := arm.Open(ctx, binding, viewdata.Reader{Projection: viewdata.Projection{Fields: []string{"/score"}}})
-				require.NoError(t, err)
-				require.NoError(t, arm.Sync(ctx, view.ViewID))
-				open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
-				row := podRow(open.request.Target, "a", "3", true, "1")
-				sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
-				sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-				synctest.Wait()
-				upserted(open, podRow(open.request.Target, "a", "4", true, "2"))
-				synctest.Wait()
-				requirePlainPodRows(t, rig, view)
-			})
-		})
-	}
-}
-
-func requirePlainPodRows(t *testing.T, rig *audienceRig, view viewdata.Opened) {
-	t.Helper()
-	var seen []string
-	for _, emitted := range rig.events.EventsWithKey(view.ViewID) {
-		event := requireSourceViewEvent(t, emitted)
-		for _, record := range append(event.Records, event.Upserts...) {
-			require.Equal(t, "kept", record.Record.Body.Map["outside"].String)
-			require.Equal(t, "complete", record.Record.Coverage.Kind)
-			seen = append(seen, *record.Record.SourceRevision)
-		}
-	}
-	require.Equal(t, []string{"1", "2"}, seen)
-}
-
 func TestTapReaderProjectionIsAppliedPerViewAtBothBoundaries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)

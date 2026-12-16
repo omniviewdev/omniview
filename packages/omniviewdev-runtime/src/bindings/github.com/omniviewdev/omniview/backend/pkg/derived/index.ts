@@ -33,5 +33,6 @@ export {
 
 export type {
     Binding,
-    Scalar
+    Scalar,
+    Value
 } from "./models.js";
