@@ -3,7 +3,6 @@ import { Activity, createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost } from '@omniviewdev/kit';
 import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
 import { createTabsStore, type TabsStore } from '../../shell';
 import { NOT_LIVE } from '../../shell/core/history/NotLive';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
@@ -13,8 +12,8 @@ import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../pl
 import { Published } from '../../plugins/host/published';
 import { createFollowerDouble, type FollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
-import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
-import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, match, matches, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeHistory, type FakeKinds } from '../testing';
+import { GRAPH_PAGE, paramsOf } from '../route';
+import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeHistory, type FakeKinds } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
@@ -180,7 +179,7 @@ describe('the Graph page, told nothing', () => {
   });
 
   it('makes no call in ten minutes of the History view', async () => {
-    const made = mount({ plugin: PLUGIN, connection: 'north', resource: addressKeyOf(address('widgets', 'w1', CHECKOUT)), view: 'history' });
+    const made = mount({ plugin: PLUGIN, connection: 'north', resource: keyOf(address('widgets', 'w1', CHECKOUT)), view: 'history' });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
       await settle();
@@ -741,7 +740,7 @@ const around = (numbers: readonly number[]): GraphHistoryNeighbourhood => neighb
 const range = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, index) => from + index);
 
 /** The key the page gives a resource of the graph. */
-const resourceId = (type: string, id: string): string => resourceKeyOf(address(type, id));
+const resourceId = (type: string, id: string): string => keyOf(address(type, id));
 
 /** The host says the history changed, and the read for it answers with `read`, `after` ms on. */
 async function updated(made: Mounted, read: GraphHistoryNeighbourhood, after: number): Promise<void> {

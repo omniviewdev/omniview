@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addressKeyOf, paramsOf, requestOf } from '../route';
-import { answerRows, catalogOf, CONNECTION, info, joinsAnswer, PLUGIN, refusal, REQUEST, settle, wireMeta, wireNode, world, type World } from '../testing';
+import { paramsOf, requestOf } from '../route';
+import { answerRows, catalogOf, CONNECTION, info, joinsAnswer, keyOf, PLUGIN, refusal, REQUEST, settle, wireMeta, wireNode, world, type World } from '../testing';
 import { CARRIERS_STATEMENT } from './carriers';
 import { JOINS_STATEMENT } from './joins';
 import { REMEMBER_MS } from './model';
@@ -64,7 +64,7 @@ describe('the view', () => {
   });
 
   it('is entered from a comparison with the later end of it as the time, as turning the comparison off does', async () => {
-    const made = await inQuery({ params: { plugin: PLUGIN, connection: CONNECTION, resource: addressKeyOf({ provider: PLUGIN, authority: 'a', type: 'widgets', scope: [], id: 'w1' }), at: '1000000', compare: '2000000' } });
+    const made = await inQuery({ params: { plugin: PLUGIN, connection: CONNECTION, resource: keyOf({ provider: PLUGIN, authority: 'a', type: 'widgets', scope: [], id: 'w1' }), at: '1000000', compare: '2000000' } });
     made.model.setView('query');
 
     expect(made.routes.at(-1)).toMatchObject({ how: 'push', params: { view: 'query', at: '2000000' } });

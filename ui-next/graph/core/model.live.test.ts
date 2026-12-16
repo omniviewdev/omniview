@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
-import { address, catalogOf, changePage, changes, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, scanned, settle, version, versions, world, type World } from '../testing';
-import { addressKeyOf } from '../route';
+import { address, catalogOf, changePage, changes, connection, coverageResult, edge, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, scanned, settle, version, versions, world, type World } from '../testing';
 import { CHANGES_PAGE, CHANGES_PAGES, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
 
 // A page that follows the history reads it when the host says that it changed and on no other cause. The host here is a client that counts every call and answers when the test says; the clock is the test's, and ten minutes of it pass with the host saying
@@ -53,7 +51,7 @@ const refreshed = async (made: World, after: number, read = READ): Promise<void>
 describe('a page that the host tells nothing', () => {
   it('reads nothing in ten minutes of Explore: not the graph, the axis, the details of what is selected, nor what the host records', async () => {
     const made = await followed();
-    made.model.select({ kind: 'node', id: resourceKeyOf(address('sprockets', 's1')) });
+    made.model.select({ kind: 'node', id: keyOf(address('sprockets', 's1')) });
     made.host.calls.history[0]?.resolve(versions([version('1000')]));
     await settle();
 
@@ -65,7 +63,7 @@ describe('a page that the host tells nothing', () => {
   });
 
   it('reads nothing in ten minutes of a comparison that ends now, nor of one that ends at a time', async () => {
-    const ROUTE = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: instant(-3_600_000) };
+    const ROUTE = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: instant(-3_600_000) };
     for (const compare of ['live', instant(-1_800_000)]) {
       const made = await opened({ params: { ...ROUTE, compare } });
       made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 0));
@@ -80,7 +78,7 @@ describe('a page that the host tells nothing', () => {
   });
 
   it('reads nothing in ten minutes of the History view, nor of the Query view', async () => {
-    const listed = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), view: 'history' } });
+    const listed = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), view: 'history' } });
     listed.host.calls.history[0]?.resolve(versions([version('1000')]));
     listed.host.calls.coverage[0]?.resolve(coverageResult([]));
     await settle();
@@ -97,7 +95,7 @@ describe('a page that the host tells nothing', () => {
   });
 
   it('reads nothing of the past by itself, and nothing for a signal either', async () => {
-    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: instant(-3_600_000) } });
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: instant(-3_600_000) } });
     made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 0));
     made.host.calls.changes[0]?.resolve(settledAt(changes([]), 0));
     made.host.calls.coverage.at(-1)?.resolve(settledAt(coverageResult(OBSERVED), 0));
@@ -115,7 +113,7 @@ describe('a page that the host tells nothing', () => {
 describe('a signal that the history changed', () => {
   it('reads the graph, the coverage and the versions of what is selected again, once each, and the changes once the graph has answered, drawing the last until the new come', async () => {
     const made = await followed();
-    made.model.select({ kind: 'node', id: resourceKeyOf(address('sprockets', 's1')) });
+    made.model.select({ kind: 'node', id: keyOf(address('sprockets', 's1')) });
     made.host.calls.history[0]?.resolve(versions([version('1000')]));
     await settle();
     const before = counts(made);
@@ -402,7 +400,7 @@ describe('the time axis, collapsed to its readout', () => {
   });
 
   it('reads the bands of a time in the past, which the banner and the canvas say, and its bars only when it is shown', async () => {
-    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: instant(-3_600_000) }, memory: { axisHidden: true } });
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: instant(-3_600_000) }, memory: { axisHidden: true } });
     made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 0));
     await settle();
     made.host.calls.coverage.at(-1)?.resolve(settledAt(coverageResult(OBSERVED), 0));
@@ -465,7 +463,7 @@ describe('the instant a page that follows now is as of', () => {
 describe('a page that is hidden, and one that is not told', () => {
   it('holds no read and no timer while it is hidden, whatever the host says, and reads once when it is shown again', async () => {
     const made = await followed();
-    made.model.select({ kind: 'node', id: resourceKeyOf(address('sprockets', 's1')) });
+    made.model.select({ kind: 'node', id: keyOf(address('sprockets', 's1')) });
     made.host.calls.history[0]?.resolve(versions([version('1000')]));
     await settle();
     made.detach();
@@ -609,7 +607,7 @@ describe('what says that the graph is being updated', () => {
     first.advance(UPDATING_AFTER_MS * 10);
     expect(first.model.getSnapshot().updating).toBe(false);
 
-    const past = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: instant(-3_600_000) } });
+    const past = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: instant(-3_600_000) } });
     past.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 0));
     await settle();
     tells(past);
@@ -619,7 +617,7 @@ describe('what says that the graph is being updated', () => {
 });
 
 describe('a resource that is selected and is no longer read', () => {
-  const FIRST = resourceKeyOf(address('sprockets', 's1'));
+  const FIRST = keyOf(address('sprockets', 's1'));
 
   it('stays selected, drawn where it was as a resource that is gone, until another is selected', async () => {
     const made = await followed();
@@ -672,7 +670,7 @@ describe('a resource that is selected and is no longer read', () => {
     await settle();
     expect(made.model.getSnapshot().scene?.nodes).toHaveLength(2);
 
-    made.model.select({ kind: 'node', id: resourceKeyOf(CENTRE) });
+    made.model.select({ kind: 'node', id: keyOf(CENTRE) });
     expect(made.model.getSnapshot().scene?.nodes).toHaveLength(1);
 
     const again = await followed();
@@ -697,7 +695,7 @@ describe('a resource that is selected and is no longer read', () => {
 });
 
 describe('the History view, followed', () => {
-  const ROUTE = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), view: 'history' };
+  const ROUTE = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), view: 'history' };
   const NEWEST = version('3000000000000000', '');
   const MIDDLE = version('2000000000000000', '3000000000000000');
   const OLDEST = version('1000000000000000', '2000000000000000');
@@ -834,7 +832,7 @@ describe('the Query view, followed', () => {
 });
 
 describe('a comparison that ends now, followed', () => {
-  const ROUTE = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: instant(-3_600_000), compare: 'live' };
+  const ROUTE = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: instant(-3_600_000), compare: 'live' };
 
   async function compared(): Promise<World & { readonly detach: () => void }> {
     const made = await opened({ params: ROUTE });
@@ -1129,7 +1127,7 @@ describe('the finder, followed', () => {
   });
 
   it('reads nothing for a time in the past, whatever the host says', async () => {
-    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: instant(-3_600_000) } });
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: instant(-3_600_000) } });
     made.model.setFinderType('widgets');
     made.host.calls.find[0]?.resolve(matches(page(0, 2), '', {}, []));
     await settle();
@@ -1191,7 +1189,7 @@ describe('the finder, followed', () => {
 });
 
 describe('what the page asks the host to tell it', () => {
-  const NOW_ROUTE = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE) };
+  const NOW_ROUTE = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE) };
   const asks = (made: World): boolean[] => made.follower.followed().map((entry) => entry.data);
 
   it('asks to be told that the history changed only while what it shows is read again for it, and is not told of it otherwise', async () => {

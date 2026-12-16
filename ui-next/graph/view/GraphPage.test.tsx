@@ -11,11 +11,11 @@ import { createContributions, type PluginSource } from '../../plugins/host/contr
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { createLinkHandler } from '../../plugins/host/links';
 import { Published } from '../../plugins/host/published';
-import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
+import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createFollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
-import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
+import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page over a host whose every answer the test gives: what each pane draws for each state of the history, and what pressing a control does to the model and to the tab's route. The canvas, the axis and the rest are the kit's parts.
@@ -331,7 +331,7 @@ describe('the Graph page', () => {
       await userEvent.setup().click(screen.getByRole('button', { name: /checkout-api/u }));
     });
 
-    expect(made.params().resource).toBe(addressKeyOf(other));
+    expect(made.params().resource).toBe(keyOf(other));
     expect(made.tabs.canBack()).toBe(true);
   });
 
@@ -456,7 +456,7 @@ describe('the Graph page', () => {
       await userEvent.setup().click(row);
     });
     expect(made.params().at).toBe('1699989999999999');
-    expect(made.params().resource).toBe(addressKeyOf(address('widgets', 'old-api', CHECKOUT)));
+    expect(made.params().resource).toBe(keyOf(address('widgets', 'old-api', CHECKOUT)));
 
     await act(async () => {
       made.history.calls.neighbourhood.at(-1)?.resolve(neighbourhood([node('widgets', 'old-api', 0, 'removed', CHECKOUT)]));
@@ -870,7 +870,7 @@ describe('the Graph page: the axis and what was left out', () => {
       await userEvent.setup().click(within(screen.getByRole('region', { name: 'Find by name' })).getByText('w1'));
     });
 
-    expect(made.params().resource).toBe(addressKeyOf(address('widgets', 'w1', CHECKOUT)));
+    expect(made.params().resource).toBe(keyOf(address('widgets', 'w1', CHECKOUT)));
   });
 
   /** The kind of the map is chosen (the centre of it), the finder answers one resource, and choosing it centres Explore. */
@@ -912,7 +912,7 @@ describe('the Graph page: the axis and what was left out', () => {
     await act(async () => {
       await userEvent.setup().click(card.getByRole('link', { name: /w1/u }));
     });
-    expect(made.params().resource).toBe(addressKeyOf(address('widgets', 'w1', CHECKOUT)));
+    expect(made.params().resource).toBe(keyOf(address('widgets', 'w1', CHECKOUT)));
   });
 
   it('copies the token of the chosen kind from its card', async () => {

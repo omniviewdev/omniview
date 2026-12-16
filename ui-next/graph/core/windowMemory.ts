@@ -1,5 +1,5 @@
+import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
-import { addressKeyOf } from '../route';
 
 // What the Graph pages of one window remember between them, for as long as the window lives (nothing is kept across a restart): the resources that were centred, which the first open of the next tab offers. It is made once for the window (`createGraphPage`)
 // and holds nothing the history says is current: it is about what was seen.
@@ -25,13 +25,14 @@ export function createWindowMemory(): WindowMemory {
   return {
     recent: (connection) => recent.get(connection) ?? NONE,
     centred: (connection, address) => {
-      const addressKey = addressKeyOf(address);
+      const key = addressKey(address);
       const held = recent.get(connection) ?? NONE;
-      if (held[0]?.addressKey === addressKey) {
+      // An address the host would not write a key for is not a resource to offer again.
+      if (key === undefined || held[0]?.addressKey === key) {
         return;
       }
 
-      recent.set(connection, [{ address, addressKey }, ...held.filter((entry) => entry.addressKey !== addressKey)].slice(0, RECENT_MOST));
+      recent.set(connection, [{ address, addressKey: key }, ...held.filter((entry) => entry.addressKey !== key)].slice(0, RECENT_MOST));
     },
   };
 }

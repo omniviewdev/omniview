@@ -39,10 +39,11 @@ import { createGraphModel, type GraphModel, type GraphModelDeps } from './core/m
 import { CARRIERS_STATEMENT } from './core/carriers';
 import { JOINS_STATEMENT } from './core/joins';
 import { instantFromMillis } from '@omniviewdev/kit';
+import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { cancellable, type Cancellable } from './core/lane';
 import type { HistoryPort, KindsPort } from './core/types';
 import { createFollowerDouble } from '../testing/followerDouble';
-import { addressKeyOf, paramsOf, type GraphRequest } from './route';
+import { paramsOf, type GraphRequest } from './route';
 import { createWindowMemory, type WindowMemory } from './core/windowMemory';
 
 // Test support for the Graph page: invented resources, the reads of the history as the host answers them, and a fake host whose every call waits for the test to answer it. Nothing here is a plugin's: the types are widgets and sprockets.
@@ -60,7 +61,7 @@ export const address = (type: string, id: string, scope: ReadonlyArray<readonly 
 
 export const resource = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = []): GraphHistoryResource => {
   const where = address(type, id, scope);
-  return { pluginID: PLUGIN, route: { connection: CONNECTION }, reference: { address: where }, addressKey: addressKeyOf(where) };
+  return { pluginID: PLUGIN, route: { connection: CONNECTION }, reference: { address: where }, addressKey: keyOf(where) };
 };
 
 /** A neighbourhood node: the resource, how far it is from the centre, and how it stands. One the history holds a state of at the instant: `unresolved` is for a resource that only a relationship names. */
@@ -513,8 +514,15 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
   };
 }
 
-/** The address key a route carries for a resource. */
-export const keyOf = addressKeyOf;
+/** The address key of an address the host would write one for (the test's invented addresses all are): what a route carries for a resource, and what the host gives the resource as `addressKey`. */
+export function keyOf(where: ResourceAddress): string {
+  const key = addressKey(where);
+  if (key === undefined) {
+    throw new Error(`The host writes no address key for ${JSON.stringify(where)}.`);
+  }
+
+  return key;
+}
 
 /** The answers reach the model through promise chains: a few turns of the microtask queue deliver them, with no clock involved. */
 export const settle = async (): Promise<void> => {

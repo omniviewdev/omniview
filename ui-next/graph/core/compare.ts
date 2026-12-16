@@ -1,7 +1,7 @@
 import { instantOf, parseInstant, type ChangeListRow, type GraphMark, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphHistoryChanges, GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode } from '@omniviewdev/runtime/models';
 import { idOfEdge, visualOf } from '@omniviewdev/runtime/api';
-import { resourceKeyOf, unobservedSet } from '@omniviewdev/runtime/ui/v2';
+import { unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { COMPARE } from '../words';
 
 // The neighbourhood of a resource at two times, and the changes between them, as one picture: the resources and relationships of both, each marked as added (not there at the earlier time), removed (not there at the later one) or changed (there at both, with
@@ -49,14 +49,14 @@ const edgesOf = (side: GraphHistoryNeighbourhood, keys: readonly string[]): Keye
   });
 
 export function compareOf(read: CompareRead, ends: { readonly a: string; readonly b: string }): CompareData {
-  const keysA = read.a.nodes.map((node) => resourceKeyOf(node.resource.reference.address));
-  const keysB = read.b.nodes.map((node) => resourceKeyOf(node.resource.reference.address));
+  const keysA = read.a.nodes.map((node) => node.resource.addressKey);
+  const keysB = read.b.nodes.map((node) => node.resource.addressKey);
   // A resource is there at a time when the read of that time holds it, whatever state the read gives it: that state says how it stands now, not then. A resource that a read holds only because a relationship names it (the history holds no state of it
   // then) is not there in that sense, and is not known to be missing either: it is neither added nor removed, but unknown.
   const inA = new Set(keysA);
   const inB = new Set(keysB);
-  const referredA = new Set(read.a.nodes.filter((node) => node.unresolved).map((node) => resourceKeyOf(node.resource.reference.address)));
-  const referredB = new Set(read.b.nodes.filter((node) => node.unresolved).map((node) => resourceKeyOf(node.resource.reference.address)));
+  const referredA = new Set(read.a.nodes.filter((node) => node.unresolved).map((node) => node.resource.addressKey));
+  const referredB = new Set(read.b.nodes.filter((node) => node.unresolved).map((node) => node.resource.addressKey));
 
   // The nodes of the union: those of the later time as it read them, then what only the earlier one had. The root first, the rest by distance from it.
   const merged = new Map<string, GraphHistoryNode>();
@@ -101,7 +101,7 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
   for (const page of read.changes) {
     for (const change of page.nodes) {
       if (change.kind === 'modified') {
-        modified.add(resourceKeyOf(change.resource.reference.address));
+        modified.add(change.resource.addressKey);
       }
 
       undated ||= change.atGap !== '';
@@ -212,7 +212,7 @@ export function changeRowsOf(input: { readonly changes: readonly GraphHistoryCha
 
   for (const page of changes) {
     for (const change of page.nodes) {
-      const key = resourceKeyOf(change.resource.reference.address);
+      const key = change.resource.addressKey;
       const id = unique(`n:${change.kind}:${change.at}:${key}`);
       targets.set(id, { kind: 'node', id: key });
       items.push({
@@ -230,8 +230,8 @@ export function changeRowsOf(input: { readonly changes: readonly GraphHistoryCha
     }
 
     for (const change of page.edges) {
-      const source = resourceKeyOf(change.source.reference.address);
-      const target = resourceKeyOf(change.target.reference.address);
+      const source = change.source.addressKey;
+      const target = change.target.addressKey;
       const id = unique(`e:${change.kind}:${change.at}:${change.type}:${source}:${target}`);
       targets.set(id, { kind: 'edge', type: change.type, source, target });
       items.push({

@@ -187,6 +187,9 @@ export type ActionScalar = {
 export type ActionScope = 'instance' | 'type' | 'connection' | 'plugin';
 
 // @public
+export function addressKey(address: ResourceAddress): string | undefined;
+
+// @public
 export interface AppError {
     // (undocumented)
     actions?: AppErrorAction[];
@@ -1878,9 +1881,6 @@ export interface ResourceCapability {
     // (undocumented)
     scope: QueryScope;
 }
-
-// @public
-export const resourceKeyOf: (input: ResourceAddress) => string;
 
 // @public (undocumented)
 export interface ResourceRecord {

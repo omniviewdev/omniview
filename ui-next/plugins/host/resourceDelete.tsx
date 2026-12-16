@@ -1,7 +1,7 @@
-import { parseAppError, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, parseAppError, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
-import { MAX_RESOURCE_DELETE_TARGETS, resourceDeleteAddressKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
+import { MAX_RESOURCE_DELETE_TARGETS } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import type { ListSelectionAction, ListSelectionBatch, ListSelectionOptions } from '../../page/selection';
 import type { NoticesStore } from '../../shell';
 import { LIMITS } from '../../shell/core/notices';
@@ -61,8 +61,10 @@ export type ResourceDeletes = {
   readonly unavailable: (detail?: string) => void;
 };
 
-export function deleteIdentity({ address, incarnation }: ResourceReference): string {
-  return JSON.stringify([resourceDeleteAddressKey(address), incarnation]);
+/** What names the object a delete is for: its address key (the same whatever order the scope is in) and its incarnation. None for an address the host refuses, which no delete can be for. */
+export function deleteIdentity({ address, incarnation }: ResourceReference): string | undefined {
+  const key = addressKey(address);
+  return key === undefined ? undefined : JSON.stringify([key, incarnation]);
 }
 
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
@@ -80,7 +82,8 @@ export function nativeWitness(reference: ResourceReference): string | undefined 
     }
   }
 
-  return RESOURCE_WITNESS + deleteIdentity(reference);
+  const identity = deleteIdentity(reference);
+  return identity === undefined ? undefined : RESOURCE_WITNESS + identity;
 }
 
 /**
@@ -174,7 +177,8 @@ export function matchesDeleteSelection<TRow>(
       }
 
       const current = targetOf(row);
-      if (current === undefined) {
+      const key = current === undefined ? undefined : deleteIdentity(current.reference);
+      if (current === undefined || key === undefined) {
         if (pinned !== undefined) {
           return false;
         }
@@ -186,7 +190,6 @@ export function matchesDeleteSelection<TRow>(
         continue;
       }
 
-      const key = deleteIdentity(current.reference);
       const approved = pinned ?? unverified.get(key);
       if (approved === undefined) {
         continue;
@@ -233,8 +236,8 @@ function snapshotOf(target: ResourceDeleteTargetV1): SnapshotTarget | undefined 
   }
 
   const exact = { address: { provider, authority, type, id, scope: coordinates }, incarnation };
-  const addressKey = resourceDeleteAddressKey(exact.address);
-  return { reference: exact, addressKey, key: JSON.stringify([addressKey, incarnation]), name: shownName, kind: shownKind, expectedRevision };
+  const exactKey = addressKey(exact.address);
+  return exactKey === undefined ? undefined : { reference: exact, addressKey: exactKey, key: JSON.stringify([exactKey, incarnation]), name: shownName, kind: shownKind, expectedRevision };
 }
 
 /** One in-flight request per window. The native lane owns approval and records the result. */

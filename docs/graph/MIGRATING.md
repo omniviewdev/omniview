@@ -663,8 +663,8 @@ of it.
 - **Types.** The helpers read the hub's answers as plain data (`Read*`, `packages/omniviewdev-runtime/src/graph/read.ts`). The classes of the generated `graphquery` model satisfy them, which `read.test.ts` checks at compile time, and so do the hand-written
   types a window holds of the same answers. `Scene`, `SceneNode` and `SceneGhost` carry the type of resource the read held, so the host's page uses `Scene<GraphHistoryResource>` until its code reads the generated model.
 - **What is new.** `settledMillis`, the instant an answer is complete up to in milliseconds, which only the Kubernetes plugin's copy of `refresh.ts` had. A node that is a stub has no reference and stands for no resource: a scene leaves it out, with the
-  relationships that reach it, and `membersOf` leaves it out of the members (the page read `reference.address` of every node). `membersOf` writes its members with the runtime's key (`resourceKeyOf`) where the page used its own `addressKeyOf`: the text
-  differs, and only its equality is used.
+  relationships that reach it, and `membersOf` leaves it out of the members (the page read `reference.address` of every node). `membersOf` writes its members with the key the hub gives each resource (`addressKey`, one key function: G9 PR 1): only its
+  equality is used.
 - **The kit's functions are an argument.** The helpers return the kit's data types and call its `parseInstant`, `justBefore` and `diffRecords`. The two entries name the types and import nothing of the kit at run time: the kit carries a stylesheet, and `@omniviewdev/runtime/api` is loaded by
   the stable build (`scripts/ui-flavour.test.mjs` fails a build whose `api` chunk holds it) and by a plugin's test run. A helper that calls one takes `kit` (`GraphKit`): `settledMillis`, `joinTail`, `joinVersions`, `versionAt`, `defaultVersionRow` and `versionRowsOf` take `parseInstant`;
   `versionRowsOf`, `versionDetailOf` and `versionsCompare` take `diffRecords`; `instantOfVersionRow` takes `justBefore`. A caller passes the kit's own, `{ parseInstant, justBefore, diffRecords }` from `@omniviewdev/kit`; the host's are `GRAPH_KIT` in `ui-next/graph/kit.ts`.
@@ -683,3 +683,36 @@ of it.
 - **For a page of a window (the follower).** A watch is told of a change of keys on the connections it names and no others, so the Graph page and the Relationships section name, with the connection they follow, the connections that the links of the answer they last read reach
   (`GraphHistoryFollowOptions.links`, said again with `GraphHistoryFollowing.links`; at most `GRAPH_WATCH_MAX_TARGETS`, 32, for one watch). `GraphHistoryFollower.onLive` tells its listener whether the page is `complete`, and the page says that it is not live when the watch leaves some of them out
   or the host refused it (`FORBIDDEN`: the window may not read one of them, and the follower follows the connection alone). `ctx.history.onChange` and `onLive` for a plugin are as they were. A link that opens to a connection that no link of the answer reaches is found by the next read. What the resets cost a page is in `budgets.md`.
+
+## One address key in the window (G9 PR 1)
+
+The UI keyed an address in three ways, and none of them wrote Go's bytes for every address. It has one key now: `addressKey(address)`, the bytes `resourcev2.AddressKey` writes (the SDK's `pkg/resource/v2/address_key.go`). Nothing is kept under the
+old names: no alias, no second path. Every caller moved.
+
+### Removed, and what a caller does now
+
+| Before                                                                                                       | Now                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `resourceKeyOf(address)` (`@omniviewdev/runtime/ui/v2`, and the copy a contribution is given)                | `addressKey(address)`, from `@omniviewdev/runtime/ui/v2`. A contribution is passed `addressKey` in its place            |
+| `addressKeyOf(address)` (the Graph page, `ui-next/graph/route.ts`)                                           | `addressKey(address)`, or `subjectKey(request)` for the key of the resource a Graph request names                        |
+| `addressOfKey(text)` (the Graph page, `ui-next/graph/route.ts`)                                              | `addressOfKey(text)`, from `@omniviewdev/runtime/api`                                                                    |
+| `resourceDeleteAddressKey(address)` (runtime, `resource/v2/delete.ts`)                                       | `addressKey(address)`. A delete of an address that has no key is refused, as Go refuses it                               |
+| the key of a record or of a hub resource, computed from its address                                          | `record.addressKey`, `resource.addressKey`: the host's key for the same address, the same bytes. Compute nothing         |
+
+`addressKey` returns `undefined` for an address Go refuses: an empty provider, authority, type or id; an empty dimension, or a dimension named twice; text that has no UTF-8 form (a lone surrogate). It orders the scope by the bytes of
+the dimensions' UTF-8, as Go orders strings, and writes U+2028 and U+2029 as `\u2028` and `\u2029`, as Go does. `addressOfKey` reads back only the exact bytes `addressKey` writes, so a key whose scope is out of order, or that has an empty authority, is
+no longer read.
+
+### What changes for a caller
+
+- **`resourceKeyOf` text differs.** It had no version tag (`[provider, authority, type, [[dimension, value], …], id]`). A plugin that kept such a key (in its saved data, say) holds text that `addressKey` does not write. Read the key from `record.addressKey`, or write it again.
+  `addressKey` is a MINOR addition to `ui/v2`, and the removal of `resourceKeyOf` is a break of that entry: a plugin that imports it fails to build.
+- **Saved Graph routes and links.** `addressKeyOf` wrote the same bytes as `addressKey` for every address but those that hold U+2028 or U+2029 (it left them as they are) or that Go refuses (it wrote a key for them). A tab or a link made before this change
+  that holds such a key is a `resource` parameter the page cannot read: the page ignores it and says so, as it does for a stale link. Nothing is migrated.
+- **Statement rows.** The history records no authority, so a link from a row of an answer to a resource named it with an empty one, which Go refuses. It carries the word `recorded` (`RECORDED_AUTHORITY`) in its place. The reads of the page ask the plugin for the
+  authority that is current for a kind (`withCurrentAuthority`), so no read sends it.
+
+### The golden file
+
+`packages/omniviewdev-runtime/src/resource/v2/testdata/address_key.json` is a copy of the SDK's `pkg/resource/v2/testdata/address_key.json`: every valid address with its exact bytes, and every address Go refuses. The runtime's tests read the copy.
+`TestAddressKeyGoldenCopyIsTheFileOfThePinnedSDK` (`backend/internal/goldens`) fails when the copy is not byte for byte the file of the SDK version in `go.mod`, so a pin that changes the file fails until the copy is copied over.

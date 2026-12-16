@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
-import { address, catalogOf, changePage, changes, coverageResult, drawn, edge, info, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, refuse, settle, version, versions, world, type World } from '../testing';
-import { addressKeyOf } from '../route';
+import { address, catalogOf, changePage, changes, coverageResult, drawn, edge, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, refuse, settle, version, versions, world, type World } from '../testing';
 
 // What the page does with a read that the host refused or that failed: it asks again for the next signal the host raises, and does not draw as a failure a refusal that only says the host has the history closed for now. The host here answers when the test says; its
 // signal and the clock are the test's.
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const CENTRE = address('widgets', 'w1', CHECKOUT);
-const S1 = { kind: 'node', id: resourceKeyOf(address('sprockets', 's1')) } as const;
+const S1 = { kind: 'node', id: keyOf(address('sprockets', 's1')) } as const;
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
 /** What the host's signal names when it is about the connection the page shows, and ten minutes in milliseconds. */
 const TARGET = { pluginID: PLUGIN, connectionID: 'north' };
@@ -20,7 +18,7 @@ const UNAVAILABLE = { type: 'omniview:connection/failed', title: 'Unavailable', 
 const RESET = { type: 'omniview:resource/reset-required', title: 'Reset required', status: 409, detail: 'The connection changed.' };
 const FORBIDDEN = { type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'The host refuses it.' };
 
-const HISTORY = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), view: 'history' };
+const HISTORY = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), view: 'history' };
 const QUERY = { plugin: PLUGIN, connection: 'north', view: 'query' };
 
 /** The host says the history changed (what is drawn is read again), or what it records of the connection changed (the access is asked again). */
@@ -94,7 +92,7 @@ describe('a read that failed', () => {
 
   it('is asked again for a comparison, and for the two versions of what changed in it', async () => {
     const A = '1699990000000000';
-    const route = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: A, compare: 'live' };
+    const route = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: A, compare: 'live' };
     const made = await opened({ params: route });
     made.host.calls.neighbourhood[0]?.reject(BOOM);
     await settle();
@@ -108,7 +106,7 @@ describe('a read that failed', () => {
     await settle();
     expect(made.model.getSnapshot().compare.view.kind).toBe('ready');
 
-    made.model.select({ kind: 'node', id: resourceKeyOf(CENTRE) });
+    made.model.select({ kind: 'node', id: keyOf(CENTRE) });
     made.host.calls.history.at(-1)?.reject(BOOM);
     await settle();
     expect(made.model.getSnapshot().compare.detail.kind).toBe('failed');

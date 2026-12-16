@@ -1,42 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { address } from './testing';
-import { addressKeyOf, addressOfKey, NO_REQUEST, paramsOf, requestOf, sameRequest, titleOf } from './route';
+import { address, keyOf } from './testing';
+import { NO_REQUEST, paramsOf, RECORDED_AUTHORITY, requestOf, sameRequest, subjectKey, titleOf } from './route';
 
 const WIDGET = address('widgets', 'checkout-api', [['region', 'checkout']]);
 
-describe('the address key of a route', () => {
-  it('is the host’s canonical tuple: the version, the provider, the authority, the type, the scope as pairs, and the id', () => {
-    expect(addressKeyOf(WIDGET)).toBe('["omniview.address.v1","acme","north-authority","widgets",[["region","checkout"]],"checkout-api"]');
+// The key itself (every case of the SDK's golden file, every refusal) is the runtime's test, `addressKey.test.ts`: this is what a route does with it.
+describe('the address key of a request', () => {
+  it('is the key the host writes for the resource the route names, and nothing for a route that names none', () => {
+    expect(keyOf(WIDGET)).toBe('["omniview.address.v1","acme","north-authority","widgets",[["region","checkout"]],"checkout-api"]');
+    expect(subjectKey(requestOf({ resource: keyOf(WIDGET) }).request)).toBe(keyOf(WIDGET));
+    expect(subjectKey(NO_REQUEST)).toBe('');
   });
 
-  it('reads back to the same address, and writes the scope in order of dimension whatever order it came in', () => {
+  it('is written back as the route read it, and with the scope in order of dimension whatever order it was given in', () => {
     const scrambled = address('widgets', 'w', [['zone', 'a'], ['region', 'b']]);
-    expect(addressOfKey(addressKeyOf(scrambled))).toEqual({ ...scrambled, scope: [{ dimension: 'region', value: 'b' }, { dimension: 'zone', value: 'a' }] });
-    expect(addressOfKey(addressKeyOf(WIDGET))).toEqual(WIDGET);
+    const written = paramsOf({ ...NO_REQUEST, resource: scrambled });
+    expect(written.resource).toBe(keyOf(scrambled));
+    expect(requestOf(written).request.resource).toEqual({ ...scrambled, scope: [{ dimension: 'region', value: 'b' }, { dimension: 'zone', value: 'a' }] });
+    expect(sameRequest({ ...NO_REQUEST, resource: scrambled }, { ...NO_REQUEST, resource: address('widgets', 'w', [['region', 'b'], ['zone', 'a']]) })).toBe(true);
+    expect(sameRequest({ ...NO_REQUEST, resource: scrambled }, { ...NO_REQUEST, resource: address('widgets', 'x', [['region', 'b'], ['zone', 'a']]) })).toBe(false);
   });
 
-  it('refuses text the host does not write: another version, the wrong shape, an empty part, a repeated dimension or one too long', () => {
-    const refused = [
-      '',
-      'not json',
-      '{}',
-      '["omniview.address.v2","acme","a","widgets",[],"w"]',
-      '["omniview.address.v1","acme","a","widgets",[]]',
-      '["omniview.address.v1","","a","widgets",[],"w"]',
-      '["omniview.address.v1","acme","a","","[]","w"]',
-      '["omniview.address.v1","acme","a","widgets",[],""]',
-      '["omniview.address.v1","acme","a","widgets",[["ns","1"],["ns","2"]],"w"]',
-      '["omniview.address.v1","acme","a","widgets",[["ns"]],"w"]',
-      '["omniview.address.v1","acme","a","widgets",[],"w"]'.replace('"w"', `"${'x'.repeat(600)}"`),
-    ];
-    for (const text of refused) {
-      expect(addressOfKey(text), text.slice(0, 60)).toBeUndefined();
-    }
+  it('reads only the exact bytes the host writes: a key with no authority, or with its scope out of order, is a parameter it cannot read', () => {
+    expect(requestOf({ resource: '["omniview.address.v1","acme","","widgets",[],"w"]' })).toEqual({ request: NO_REQUEST, ignored: ['resource'] });
+    expect(requestOf({ resource: '["omniview.address.v1","acme","a","widgets",[["zone","a"],["region","b"]],"w"]' }).ignored).toEqual(['resource']);
+  });
+
+  it('names a resource of the history, which has no authority, by the word that stands for one, and reads it back', () => {
+    const recorded = { ...WIDGET, authority: RECORDED_AUTHORITY };
+    const written = paramsOf({ ...NO_REQUEST, resource: recorded });
+    expect(written.resource).toBe(keyOf(recorded));
+    expect(requestOf(written).request.resource).toEqual(recorded);
   });
 });
 
 describe('what a route asks for', () => {
-  const key = addressKeyOf(WIDGET);
+  const key = keyOf(WIDGET);
 
   it('is nothing for a route with no parameters, and everything that is set for one that has them all', () => {
     expect(requestOf({})).toEqual({ request: NO_REQUEST, ignored: [] });
@@ -110,7 +109,7 @@ describe('two requests', () => {
 describe('what the tab says', () => {
   it('is the page’s name, and the resource’s when the route names one it can read', () => {
     expect(titleOf({ params: {} })).toBe('Graph');
-    expect(titleOf({ params: { resource: addressKeyOf(WIDGET) } })).toBe('Graph · checkout-api');
+    expect(titleOf({ params: { resource: keyOf(WIDGET) } })).toBe('Graph · checkout-api');
     expect(titleOf({ params: { resource: 'nonsense' } })).toBe('Graph');
   });
 });

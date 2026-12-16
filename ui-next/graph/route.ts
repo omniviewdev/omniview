@@ -1,6 +1,7 @@
 import { parseInstant } from '@omniviewdev/kit';
+import { addressOfKey } from '@omniviewdev/runtime/api';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
-import { sortedScope } from '@omniviewdev/runtime/ui/v2';
+import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import type { Json, Params } from '../shell/core/tabs/types';
 import { pageTitle } from './words';
 
@@ -48,49 +49,15 @@ export type IgnoredParam = 'resource' | 'at' | 'depth' | 'view' | 'compare';
 
 export const NO_REQUEST: GraphRequest = Object.freeze({ plugin: '', connection: '', resource: undefined, at: undefined, depth: undefined, compare: undefined, view: 'explore' });
 
-const VERSION = 'omniview.address.v1';
-const KEY_LIMIT = 8 * 1024;
-const PART_LIMIT = 512;
+/**
+ * The authority a route names a resource by when the resource comes from the history, which records none (a row of a statement's answer). The host issues a connection's authority each time it starts, so a link or a saved tab carries one that is no longer
+ * current anyway, and every read that names a resource asks the connection's plugin for the one that is (`withCurrentAuthority`): no read sends what the route carries. A key cannot be written without an authority (`addressKey`), so a route to such a
+ * resource carries this word in its place.
+ */
+export const RECORDED_AUTHORITY = 'recorded';
 
-const isText = (value: unknown, allowEmpty = false): value is string => typeof value === 'string' && (allowEmpty || value !== '') && value.length <= PART_LIMIT;
-
-/** The key of an address, written as the host writes it: the version, the provider, the authority, the type, the scope as pairs in order of dimension, and the id. */
-export const addressKeyOf = ({ provider, authority, type, scope, id }: ResourceAddress): string =>
-  JSON.stringify([VERSION, provider, authority, type, sortedScope(scope).map(({ dimension, value }) => [dimension, value]), id]);
-
-/** The address a key names, or `undefined` for text that is not one the host writes. */
-export function addressOfKey(text: string): ResourceAddress | undefined {
-  if (text.length > KEY_LIMIT) {
-    return undefined;
-  }
-
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-
-  if (!Array.isArray(value) || value.length !== 6 || value[0] !== VERSION) {
-    return undefined;
-  }
-
-  const [, provider, authority, type, pairs, id]: unknown[] = value;
-  if (!isText(provider) || !isText(authority, true) || !isText(type) || !isText(id) || !Array.isArray(pairs)) {
-    return undefined;
-  }
-
-  const scope: Array<{ dimension: string; value: string }> = [];
-  for (const pair of pairs) {
-    if (!Array.isArray(pair) || pair.length !== 2 || !isText(pair[0]) || !isText(pair[1], true) || scope.some((entry) => entry.dimension === pair[0])) {
-      return undefined;
-    }
-
-    scope.push({ dimension: pair[0], value: pair[1] });
-  }
-
-  return { provider, authority, type, scope: sortedScope(scope).map((entry) => ({ ...entry })), id };
-}
+/** The key a request's resource has, `''` for none: what a request is told apart by, and what the resources the finder found are compared with. The host writes the same bytes for the same address (`HostRecord.addressKey`). */
+export const subjectKey = ({ resource }: GraphRequest): string => (resource === undefined ? '' : (addressKey(resource) ?? ''));
 
 /** The depth a parameter names: a whole number from 1 to 5, as text or as a number. */
 function depthOf(value: Json | undefined): number | undefined {
@@ -153,10 +120,11 @@ export function requestOf(params: Params): { readonly request: GraphRequest; rea
 
 /** The parameters that say a request: only what is set, so the same request is one route. Every one is text. */
 export function paramsOf(request: GraphRequest): Record<string, string> {
+  const resource = subjectKey(request);
   return {
     ...(request.plugin === '' ? {} : { plugin: request.plugin }),
     ...(request.connection === '' ? {} : { connection: request.connection }),
-    ...(request.resource === undefined ? {} : { resource: addressKeyOf(request.resource) }),
+    ...(resource === '' ? {} : { resource }),
     ...(request.at === undefined ? {} : { at: request.at }),
     ...(request.depth === undefined ? {} : { depth: String(request.depth) }),
     ...(request.compare === undefined ? {} : { compare: request.compare }),
@@ -164,10 +132,8 @@ export function paramsOf(request: GraphRequest): Record<string, string> {
   };
 }
 
-const sameAddress = (a: ResourceAddress | undefined, b: ResourceAddress | undefined): boolean => (a === undefined || b === undefined ? a === b : addressKeyOf(a) === addressKeyOf(b));
-
 export const sameRequest = (a: GraphRequest, b: GraphRequest): boolean =>
-  a.plugin === b.plugin && a.connection === b.connection && sameAddress(a.resource, b.resource) && a.at === b.at && a.depth === b.depth && a.compare === b.compare && a.view === b.view;
+  a.plugin === b.plugin && a.connection === b.connection && subjectKey(a) === subjectKey(b) && a.at === b.at && a.depth === b.depth && a.compare === b.compare && a.view === b.view;
 
 /** What the tab says: the page's name, and the resource's when the route names one that the page can read. */
 export function titleOf(route: { readonly params: Params }): string {

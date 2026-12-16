@@ -1,5 +1,5 @@
 import type { DataColor, GraphEdge, GraphEdgeState, GraphKind, GraphMark, GraphNode, GraphNodeState, VisualRef } from '@omniviewdev/kit';
-import { resourceKeyOf, unobservedSet } from '../ui/historyScope';
+import { unobservedSet } from '../ui/historyScope';
 import { resourceVisualKey, typeVisualKey } from '../visuals/keys';
 import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadReference, ReadResource } from './read';
 
@@ -120,7 +120,7 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
       continue;
     }
 
-    const id = resourceKeyOf(node.resource.reference.address);
+    const id = node.resource.addressKey;
     ids.push(id);
     all.push({ id, resource: node.resource, depth: node.depth, state: node.state === '' ? 'removed' : node.state, unobserved: missing.holds(node.resource.reference.address), unresolved: node.unresolved });
   }

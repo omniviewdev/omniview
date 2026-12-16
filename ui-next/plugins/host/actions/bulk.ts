@@ -1,4 +1,4 @@
-import { resourceKeyOf, type ActionDescriptor, type HostRecord, type ResourceRecord, type TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
+import type { ActionDescriptor, HostRecord, ResourceRecord, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ListSelectionAction, ListSelectionBatch } from '../../../page/selection';
 import { useNotices } from '../../../shell';
@@ -190,9 +190,8 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
         return;
       }
 
-      const { record, key, targetId } = observed;
+      const { record, key, targetId, addressKey } = observed;
       const { reference, sourceRevision } = record;
-      const addressKey = resourceKeyOf(reference.address);
       if (addresses.has(addressKey)) {
         unavailable('Select each resource only once.');
         return;
@@ -245,7 +244,7 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
 
         const { record } = observed;
         if (observed.key !== pin.key || observed.targetId !== pin.targetId || record.reference.incarnation !== pin.incarnation ||
-          resourceKeyOf(record.reference.address) !== pin.addressKey) {
+          observed.addressKey !== pin.addressKey) {
           return false;
         }
 

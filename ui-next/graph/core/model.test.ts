@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionRun, address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, refuse, scanned, version, versions, world } from '../testing';
-import { addressKeyOf } from '../route';
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
+import { actionRun, address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, refuse, scanned, version, versions, world } from '../testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { CHANGES_PAGES, FIND_MOST, FIND_PAGE, FIND_REST_MS, FIND_ROUND_PAGES, HISTORY_PAGE, MAX_NODES } from './model';
 
@@ -361,7 +359,7 @@ describe('which connection the page is about', () => {
 
   it('forgets what was read for a connection when another is chosen, and ends the reads that were in flight for it', async () => {
     const made = await drawn({ connections: [connection('north'), connection('south')], recorded: [{ plugin: PLUGIN, connection: 'north' }, { plugin: PLUGIN, connection: 'south' }] });
-    made.model.select({ kind: 'node', id: resourceKeyOf(CENTRE) });
+    made.model.select({ kind: 'node', id: keyOf(CENTRE) });
     made.model.chooseConnection(PLUGIN, 'south');
 
     expect(made.model.getSnapshot().graph).toEqual({ kind: 'idle' });
@@ -376,7 +374,7 @@ describe('the route', () => {
   it('is adopted when it changes some other way, and what the model wrote is not read back as a change', async () => {
     const made = await drawn();
     const other = address('widgets', 'w2', CHECKOUT);
-    made.model.setRoute({ plugin: PLUGIN, connection: 'north', resource: addressKeyOf(other) });
+    made.model.setRoute({ plugin: PLUGIN, connection: 'north', resource: keyOf(other) });
 
     expect(made.host.calls.neighbourhood).toHaveLength(2);
     expect(made.host.calls.neighbourhood[0]?.cancelled()).toBe(false);
@@ -384,12 +382,12 @@ describe('the route', () => {
     expect(made.routes).toEqual([]);
 
     // The same route again is nothing.
-    made.model.setRoute({ plugin: PLUGIN, connection: 'north', resource: addressKeyOf(other) });
+    made.model.setRoute({ plugin: PLUGIN, connection: 'north', resource: keyOf(other) });
     expect(made.host.calls.neighbourhood).toHaveLength(2);
   });
 
   it('reports a parameter it could not read, and keeps what it could', () => {
-    const made = world({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: 'yesterday', depth: '12' } });
+    const made = world({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: 'yesterday', depth: '12' } });
 
     expect(made.model.getSnapshot().ignored).toEqual(['at', 'depth']);
     expect(made.model.getSnapshot().request).toMatchObject({ connection: 'north', at: undefined, depth: undefined });
@@ -397,7 +395,7 @@ describe('the route', () => {
 
   it('carries the depth the route names over the setting, and the instant', async () => {
     const at = '1764931338000000';
-    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at, depth: '4' } });
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at, depth: '4' } });
 
     expect(made.host.calls.neighbourhood[0]?.request).toMatchObject({ at, up: 4, down: 4 });
     expect(made.model.getSnapshot().depth).toBe(4);
@@ -406,12 +404,12 @@ describe('the route', () => {
   it('is written when the person centres on another resource (a new entry in history), moves the time, or changes the steps (the entry stays)', async () => {
     const made = await drawn();
     const other = address('widgets', 'w2', CHECKOUT);
-    made.model.openFound({ address: other, addressKey: addressKeyOf(other), state: 'live', removed: undefined });
+    made.model.openFound({ address: other, addressKey: keyOf(other), state: 'live', removed: undefined });
     made.model.setInstant('1764931338000000');
     made.model.setDepth(3);
     made.model.setInstant('live');
 
-    expect(made.routes.map((route) => [route.how, route.params.at ?? null, route.params.depth ?? null, route.params.resource === addressKeyOf(other)])).toEqual([
+    expect(made.routes.map((route) => [route.how, route.params.at ?? null, route.params.depth ?? null, route.params.resource === keyOf(other)])).toEqual([
       ['push', null, null, true],
       ['replace', '1764931338000000', null, true],
       ['replace', '1764931338000000', '3', true],
@@ -569,7 +567,7 @@ describe('the axis', () => {
 describe('the selection and the inspector', () => {
   it('names the resource drawn, reads its versions at the instant, and dismisses a selection that is no longer drawn', async () => {
     const made = await drawn();
-    made.model.select({ kind: 'node', id: resourceKeyOf(address('sprockets', 's1')) });
+    made.model.select({ kind: 'node', id: keyOf(address('sprockets', 's1')) });
 
     expect(made.model.getSnapshot().inspector?.kind).toBe('node');
     expect(made.host.calls.history).toHaveLength(1);
@@ -590,17 +588,17 @@ describe('the selection and the inspector', () => {
   });
 
   it('reads the newest version too for a resource that is gone, for when it was removed, and the version at the instant for a past time', async () => {
-    const made = await drawn({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: '1764931338000000' } });
+    const made = await drawn({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: '1764931338000000' } });
     made.host.calls.neighbourhood[0]?.resolve(READ);
     await settle();
-    made.model.select({ kind: 'node', id: resourceKeyOf(address('sprockets', 's2')) });
+    made.model.select({ kind: 'node', id: keyOf(address('sprockets', 's2')) });
 
     expect(made.host.calls.history.map((call) => call.request.to ?? null)).toEqual(['1764931338000001', null]);
   });
 
   it('says what could not be read about a resource, and asks again when told to', async () => {
     const made = await drawn();
-    made.model.select({ kind: 'node', id: resourceKeyOf(CENTRE) });
+    made.model.select({ kind: 'node', id: keyOf(CENTRE) });
     made.host.calls.history[0]?.reject(new Error('boom'));
     await settle();
 
@@ -610,10 +608,10 @@ describe('the selection and the inspector', () => {
   });
 
   it('reads nothing of a resource that a relationship only names: the history holds no state of it at the time shown, and the inspector says so', async () => {
-    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: '1764931338000000' } });
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: '1764931338000000' } });
     made.host.calls.neighbourhood[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's9', 1, 'removed', CHECKOUT, true)], [edge(0, 1)]));
     await settle();
-    made.model.select({ kind: 'node', id: resourceKeyOf(address('sprockets', 's9', CHECKOUT)) });
+    made.model.select({ kind: 'node', id: keyOf(address('sprockets', 's9', CHECKOUT)) });
 
     expect(made.model.getSnapshot().inspector?.kind).toBe('node');
     expect(made.model.getSnapshot().details).toBeUndefined();
@@ -623,7 +621,7 @@ describe('the selection and the inspector', () => {
 
   it('is kept in the tab’s memory, and restored with it when the page comes back', async () => {
     const first = await drawn();
-    first.model.select({ kind: 'node', id: resourceKeyOf(CENTRE) });
+    first.model.select({ kind: 'node', id: keyOf(CENTRE) });
     first.model.toggleKind('sprockets');
     first.model.setDisplay('list');
     first.model.setZone('utc');
@@ -689,7 +687,7 @@ describe('the finder', () => {
 
     made.host.calls.find[1]?.resolve(matches([match('widgets', 'w1', CHECKOUT)]));
     await settle();
-    expect(made.model.getSnapshot().finder.results).toEqual({ kind: 'ready', found: [{ address: CENTRE, addressKey: addressKeyOf(CENTRE), state: 'live', removed: undefined }], more: { kind: 'end' }, coverage: COMPLETE, scanCut: false, pages: 1 });
+    expect(made.model.getSnapshot().finder.results).toEqual({ kind: 'ready', found: [{ address: CENTRE, addressKey: keyOf(CENTRE), state: 'live', removed: undefined }], more: { kind: 'end' }, coverage: COMPLETE, scanCut: false, pages: 1 });
   });
 
   it('reads as of the time the page shows, again when the time moves, and now when the page follows live', async () => {
@@ -910,7 +908,7 @@ describe('the finder', () => {
 
 describe('a resource that is gone', () => {
   const AT = '1699996400000000';
-  const PAST = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: AT };
+  const PAST = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: AT };
   const GONE = neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
 
   it('reads when the resource the graph is centred on was removed, from the end of its newest version, and reads nothing for one that exists', async () => {
@@ -970,7 +968,7 @@ describe('a resource that is gone', () => {
     expect(made.model.getSnapshot().centreGone.kind).toBe('ready');
 
     const other = address('widgets', 'w2', CHECKOUT);
-    made.model.openFound({ address: other, addressKey: addressKeyOf(other), state: 'live', removed: undefined });
+    made.model.openFound({ address: other, addressKey: keyOf(other), state: 'live', removed: undefined });
     expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'idle' });
   });
 });
@@ -1037,7 +1035,7 @@ describe('the range of the axis', () => {
 describe('the gaps in what the history observed, in what is read', () => {
   it('keeps when a version began as the history says it: after a gap when it was found after one, and that the read named the bound on its work', async () => {
     const made = await drawn();
-    made.model.select({ kind: 'node', id: resourceKeyOf(address('sprockets', 's1')) });
+    made.model.select({ kind: 'node', id: keyOf(address('sprockets', 's1')) });
     made.host.calls.history[0]?.resolve(scanned(versions([version('2000', '', { fromGap: '1500' })])));
     await settle();
 
@@ -1058,7 +1056,7 @@ describe('the gaps in what the history observed, in what is read', () => {
 });
 
 describe('the History view', () => {
-  const ROUTE = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), view: 'history' };
+  const ROUTE = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), view: 'history' };
   const NEWEST = version('3000000000000000', '', { labels: { app: 'checkout', tier: 'web' } });
   const OLDER = version('1000000000000000', '3000000000000000');
   const GAP = { population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '2000000000000000', to: '2500000000000000' }] };
@@ -1212,7 +1210,7 @@ describe('the History view', () => {
   it('starts the list again for another resource, and keeps nothing of the first', async () => {
     const made = await listed();
     made.model.selectVersion('v:1000000000000000');
-    made.model.setRoute({ ...ROUTE, resource: addressKeyOf(address('sprockets', 's1')) });
+    made.model.setRoute({ ...ROUTE, resource: keyOf(address('sprockets', 's1')) });
 
     expect(made.host.calls.history.at(-1)?.request).toMatchObject({ cursor: '', target: { reference: { address: address('sprockets', 's1') } } });
     expect(made.model.getSnapshot().history).toMatchObject({ versions: { kind: 'loading' }, list: undefined, selected: undefined });
@@ -1220,11 +1218,11 @@ describe('the History view', () => {
 
   it('is the History of the resource that is selected on the graph, and the route carries the view', async () => {
     const made = await drawn();
-    made.model.select({ kind: 'node', id: resourceKeyOf(address('sprockets', 's1')) });
+    made.model.select({ kind: 'node', id: keyOf(address('sprockets', 's1')) });
     made.model.setView('history');
 
     expect(made.model.getSnapshot().request).toMatchObject({ view: 'history', resource: address('sprockets', 's1') });
-    expect(made.routes.at(-1)).toMatchObject({ how: 'push', params: { view: 'history', resource: addressKeyOf(address('sprockets', 's1')) } });
+    expect(made.routes.at(-1)).toMatchObject({ how: 'push', params: { view: 'history', resource: keyOf(address('sprockets', 's1')) } });
     expect(made.host.calls.history.at(-1)?.request).toMatchObject({ target: { reference: { address: address('sprockets', 's1') } }, limit: HISTORY_PAGE });
   });
 
@@ -1233,7 +1231,7 @@ describe('the History view', () => {
     made.model.showGraphAt('1000000000000000');
 
     expect(made.model.getSnapshot().request).toMatchObject({ view: 'explore', at: '1000000000000000' });
-    expect(made.routes.at(-1)).toEqual({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: '1000000000000000' }, how: 'push' });
+    expect(made.routes.at(-1)).toEqual({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: '1000000000000000' }, how: 'push' });
     expect(made.host.calls.neighbourhood.at(-1)?.request).toMatchObject({ at: '1000000000000000' });
     expect(made.host.calls.history[0]?.cancelled()).toBe(true);
     expect(made.model.getSnapshot().history).toMatchObject({ versions: { kind: 'idle' }, gaps: { kind: 'idle' } });
@@ -1243,7 +1241,7 @@ describe('the History view', () => {
 describe('the comparison of two times', () => {
   const A = '1699990000000000';
   const B = '1699999000000000';
-  const ROUTE = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: A, compare: B };
+  const ROUTE = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: A, compare: B };
   const THEN = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
   const NOW = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)], [edge(0, 1)]);
   const windowOf = (made: World) => made.host.calls.changes.filter((call) => call.request.from === A).at(-1);
@@ -1331,7 +1329,7 @@ describe('the comparison of two times', () => {
 
   it('reads the two versions of a resource that changed when it is selected, at each of the two times', async () => {
     const made = await compared();
-    made.model.select({ kind: 'node', id: resourceKeyOf(CENTRE) });
+    made.model.select({ kind: 'node', id: keyOf(CENTRE) });
 
     expect(made.host.calls.history.map((call) => call.request.to ?? null)).toEqual(['1699990000000001', '1699999000000001']);
     expect(made.model.getSnapshot().compare.detail.kind).toBe('loading');
@@ -1346,7 +1344,7 @@ describe('the comparison of two times', () => {
     const [row] = made.model.getSnapshot().compare.rows?.rows ?? [];
     made.model.selectChange(row?.id ?? '');
 
-    expect(made.model.getSnapshot().selection).toEqual({ kind: 'node', id: resourceKeyOf(CENTRE) });
+    expect(made.model.getSnapshot().selection).toEqual({ kind: 'node', id: keyOf(CENTRE) });
     expect(made.model.getSnapshot().compare.selectedRowId).toBe(row?.id);
   });
 });

@@ -1,8 +1,7 @@
 import { sceneOf } from '@omniviewdev/runtime/api';
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { SCENE_WORDS } from '../words';
-import { edge, neighbourhood, node, version } from '../testing';
+import { edge, keyOf, neighbourhood, node, version } from '../testing';
 import { detailsOf, inspectEdge, inspectNode } from './inspector';
 
 const options = { hiddenKinds: new Set<string>(), hiddenRelationships: new Set<string>(), showRemoved: true, kindName: (type: string) => type, words: SCENE_WORDS };
@@ -12,7 +11,7 @@ const CENTRE = node('widgets', 'w1', 0);
 const CHILD = node('sprockets', 's1', 1);
 const USED = node('gadgets', 'g1', 1);
 const scene = sceneOf(neighbourhood([CENTRE, OWNER, CHILD, USED], [edge(1, 0, 'owns'), edge(0, 2, 'owns'), edge(0, 3, 'uses')]), options);
-const idOf = (candidate: typeof CENTRE): string => resourceKeyOf(candidate.resource.reference.address);
+const idOf = (candidate: typeof CENTRE): string => keyOf(candidate.resource.reference.address);
 
 describe('the inspector of a node', () => {
   it('lists its relationships as they read from it: what owns it above, and what it owns or uses after', () => {

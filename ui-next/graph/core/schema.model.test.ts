@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addressKeyOf, paramsOf } from '../route';
-import { address, answerRows, catalogOf, CONNECTION, joinsAnswer, match, matches, opened, PLUGIN, REQUEST, settle, type World } from '../testing';
+import { paramsOf } from '../route';
+import { address, answerRows, catalogOf, CONNECTION, joinsAnswer, keyOf, match, matches, opened, PLUGIN, REQUEST, settle, type World } from '../testing';
 import { CARRIERS_STATEMENT } from './carriers';
 import { JOINS_STATEMENT } from './joins';
 import { FIND_PAGE } from './model';
@@ -176,9 +176,9 @@ describe('choosing a kind on the map', () => {
     made.host.calls.find[0]?.resolve(matches([match('widgets', 'w1', [['region', 'checkout']])]));
     await settle();
     const found = address('widgets', 'w1', [['region', 'checkout']]);
-    made.model.openFound({ address: found, addressKey: addressKeyOf(found), state: 'live', removed: undefined });
+    made.model.openFound({ address: found, addressKey: keyOf(found), state: 'live', removed: undefined });
 
-    expect(made.routes.at(-1)).toMatchObject({ how: 'push', params: { resource: addressKeyOf(found) } });
+    expect(made.routes.at(-1)).toMatchObject({ how: 'push', params: { resource: keyOf(found) } });
   });
 
   it('forgets the kind when the choice is taken back', async () => {

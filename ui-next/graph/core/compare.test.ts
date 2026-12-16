@@ -1,12 +1,11 @@
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
-import { address, changePage, edge, neighbourhood, node, nodeChange, resource } from '../testing';
+import { address, changePage, edge, keyOf, neighbourhood, node, nodeChange, resource } from '../testing';
 import { COMPARE } from '../words';
 import { changeRowsOf, compareOf, gapsIn, type CompareRead } from './compare';
 
 // The picture of a neighbourhood at two times, and the changes between them: what is marked as added, removed or changed, what is left unmarked because it cannot be told, and the list the changes make.
 
-const key = (type: string, id: string): string => resourceKeyOf(address(type, id));
+const key = (type: string, id: string): string => keyOf(address(type, id));
 const read = (a: CompareRead['a'], b: CompareRead['b'], changes: CompareRead['changes'] = [], changesCut = false): CompareRead => ({ a, b, changes, changesCut });
 const ENDS = { a: '100', b: '200' };
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ResourceAddress } from '../resource/v2/domain';
 import type { GraphHistoryPopulation } from '../resource/v2/graph-history';
-import { coverageUnitsOf, populationOf, resourceKeyOf, scopeKeyOf, sortedScope, unobservedSet } from './historyScope';
+import { coverageUnitsOf, populationOf, scopeKeyOf, sortedScope, unobservedSet } from './historyScope';
 
 const address = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = []): ResourceAddress => ({
   provider: 'plugin',
@@ -32,13 +32,10 @@ describe('the scope key', () => {
   });
 });
 
-describe('a resource’s keys', () => {
-  it('are the same for the same address whatever order its scope was written in, and differ in any part', () => {
+describe('a resource’s population', () => {
+  it('is the same for the same address whatever order its scope was written in, and differs in its type', () => {
     const one = address('widgets', 'w', [['b', '1'], ['a', '2']]);
     const other = address('widgets', 'w', [['a', '2'], ['b', '1']]);
-    expect(resourceKeyOf(one)).toBe(resourceKeyOf(other));
-    expect(resourceKeyOf(one)).not.toBe(resourceKeyOf({ ...one, id: 'x' }));
-    expect(resourceKeyOf(one)).not.toBe(resourceKeyOf({ ...one, authority: 'south' }));
     expect(populationOf(one)).toBe(populationOf(other));
     expect(populationOf(one)).not.toBe(populationOf(address('sprockets', 'w', [['b', '1'], ['a', '2']])));
   });

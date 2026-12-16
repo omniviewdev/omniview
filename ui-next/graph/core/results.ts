@@ -1,6 +1,6 @@
 import type { BadgeProps, LinkTarget } from '@omniviewdev/kit';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
-import { paramsOf } from '../route';
+import { paramsOf, RECORDED_AUTHORITY } from '../route';
 import { CELL, relationshipWord } from '../words';
 import { boundsIn, type Cell, type Envelope, type EnvelopeEdge, type EnvelopeEnd, type EnvelopeNode } from './envelope';
 import type { Say } from './present';
@@ -120,13 +120,13 @@ export function sortKeyOf(cell: Cell, numeric: boolean, read: Reading): string |
   return cellText(cell, read);
 }
 
-/** The address of a resource of an answer, as the host names resources. The history carries no authority (the reads of the Graph page ask the connection's plugin for the one that is current), and names the kind by its type token. */
+/** The address of a resource of an answer, as the host names resources. The history carries no authority (the reads of the Graph page ask the connection's plugin for the one that is current: `RECORDED_AUTHORITY` stands in the route), and names the kind by its type token. */
 export function addressOf(node: EnvelopeNode, provider: string): ResourceAddress | undefined {
   if (provider === '') {
     return undefined;
   }
 
-  return { provider, authority: '', type: node.kind, scope: scopeOf(node.scope), id: node.name };
+  return { provider, authority: RECORDED_AUTHORITY, type: node.kind, scope: scopeOf(node.scope), id: node.name };
 }
 
 /**

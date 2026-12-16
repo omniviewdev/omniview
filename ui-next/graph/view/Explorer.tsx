@@ -4,7 +4,7 @@ import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import type { Choice } from '../core/types';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { finderMarksOf, foundRowOf, kindStateMark, problemLine, recordedKinds, recordedMarksOf, recordedOf, withoutAccess, type Say } from '../core/present';
-import { addressKeyOf } from '../route';
+import { subjectKey } from '../route';
 import { CONNECTION, FILTERS, FINDER, LANDMARK, RECORDED, relationshipTitle, typeStateLabel } from '../words';
 import { Catalogue } from './Catalogue';
 import { ChangesPane, CompareCounts } from './Compare';
@@ -153,7 +153,7 @@ function More({ model, state }: PaneProps) {
 
 function Results({ model, state, say }: FinderProps) {
   const { results } = state.finder;
-  const centre = state.request.resource === undefined ? '' : addressKeyOf(state.request.resource);
+  const centre = subjectKey(state.request);
   switch (results.kind) {
     case 'idle':
       return null;

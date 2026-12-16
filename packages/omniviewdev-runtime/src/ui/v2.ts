@@ -291,9 +291,13 @@ export type {
 // graph-history: remove at publication
 export type { GraphHistoryBuildReason } from '../resource/v2/graph-history';
 
-// The names a resource has in the history, written as the host writes them (a scope key, a population, a resource's key in a view's maps), and what tells which resources a read could not observe (`coverage.unobserved`) and which populations a coverage read
+// The key of an address: the bytes Go writes for it, the same text as `HostRecord.addressKey` and a hub resource's `addressKey`, or `undefined` for an address Go refuses. It is the one key function: a plugin compares resources by it and keys its own maps with it,
+// and takes the key of a record it holds from `record.addressKey`. A MINOR addition, on the terms of rule 4. It replaces the key function this entry had before, whose text had no version tag and was not the bytes Go writes.
+export { addressKey } from '../resource/v2/addressKey';
+
+// The names a resource has in the history, written as the host writes them (a scope key, a population), and what tells which resources a read could not observe (`coverage.unobserved`) and which populations a coverage read
 // is asked about: the same text on both sides, so a view and the host agree on the population a resource is in. Pure. A MINOR addition, on the terms of rule 4.
-export { coverageUnitsOf, populationOf, resourceKeyOf, scopeKeyOf, sortedScope, unobservedSet } from './historyScope';
+export { coverageUnitsOf, populationOf, scopeKeyOf, sortedScope, unobservedSet } from './historyScope';
 export type { UnobservedPopulations } from './historyScope';
 
 // A plugin's own saved data (LH2): a JSON value under a key of the plugin's store in the host, read on the first subscriber, swapped on the revision that was read, and followed across windows (`./pluginData` says how it works). A MINOR addition, on the terms of rule 4: a host
