@@ -1,0 +1,146 @@
+import { MenuHost } from '@omniviewdev/kit';
+import type { GraphStatementResult } from '@omniviewdev/runtime/models';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useSyncExternalStore } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sayOf } from '../core/present';
+import type { GraphModel } from '../core/model';
+import { answerRows, CONNECTION, info, PLUGIN, settle, wireEdge, wireNode, world, type World } from '../testing';
+import { Answer } from './Answer';
+
+const first = wireNode('widgets', 'one');
+const second = wireNode('widgets', 'two');
+const together = { nodes: [first, second], edges: [wireEdge(0, 1)] };
+const links = answerRows([['thing', 'any']], [[{ node: 0 }], [{ node: 1 }], [{ node: 1 }], [{ edge: 0 }]], { graph: together });
+const alone = answerRows([['resource', 'node']], [[{ node: 0 }]], { graph: { nodes: [first], edges: [] } });
+const scalar = answerRows([['count', 'integer']], [[{ int: 1 }]]);
+
+function Current({ model }: { readonly model: GraphModel }) {
+  const state = useSyncExternalStore(model.subscribe, model.getSnapshot);
+  const { view } = state.query;
+  return view.kind === 'ready' ? (
+    <MenuHost>
+      <Answer model={model} state={state} answer={view} say={sayOf('utc', undefined, state.now)} layout={undefined} onLayoutChange={vi.fn()} empty={null} />
+    </MenuHost>
+  ) : null;
+}
+
+async function open(memory?: unknown) {
+  const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'query' }, memory });
+  const detach = made.attach();
+  made.host.calls.info[0]?.resolve(info());
+  await settle();
+  made.kinds.calls[0]?.resolve(new Map([['widgets', 'Widget']]));
+  await settle();
+  made.model.setStatement('MATCH (n) RETURN n');
+  const { unmount } = render(<Current model={made.model} />);
+  return { ...made, close() {
+    unmount();
+    detach();
+  } };
+}
+
+async function run(made: World, result: GraphStatementResult) {
+  await act(async () => {
+    made.model.runStatement();
+  });
+  await act(async () => {
+    made.host.calls.statement.at(-1)?.resolve(result);
+    await settle();
+  });
+}
+
+const option = (name: string) => screen.getByRole('radio', { name });
+const choose = (name: string) => fireEvent.click(option(name));
+const row = (index: number) => screen.getByRole('checkbox', { name: `Select row ${String(index)}` });
+async function drawing() {
+  await screen.findByRole('group', { name: 'Graph status' });
+  return document.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
+}
+
+beforeEach(() => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(800);
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(420);
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(420);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('the views of one statement answer', () => {
+  it('keeps a precise row through Graph, shows a node picked on the canvas back in Table and clears both together', async () => {
+    const made = await open();
+    await run(made, links);
+    expect(option('Graph')).toBeChecked();
+    await drawing();
+    choose('Table');
+    fireEvent.click(row(3));
+    choose('Graph');
+    const canvas = await drawing();
+    expect(canvas.querySelector('g[data-ov-hue][data-ov-selected="true"]')).toHaveAttribute('data-ov-id', second.resource.addressKey);
+    choose('Table');
+    expect(row(2)).not.toBeChecked();
+    expect(row(3)).toBeChecked();
+    choose('Graph');
+    const graph = await drawing();
+    fireEvent.keyDown(graph, { key: 'Home' });
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    choose('Table');
+    expect(row(1)).toBeChecked();
+    fireEvent.click(row(1));
+    choose('Graph');
+    const cleared = await drawing();
+    expect(cleared.querySelector('g[data-ov-selected="true"]')).toBeNull();
+    fireEvent.keyDown(cleared, { key: 'c' });
+    fireEvent.keyDown(cleared, { key: 'Enter' });
+    choose('Table');
+    expect(row(4)).toBeChecked();
+    expect(made.host.calls.statement).toHaveLength(1);
+    expect(made.host.calls.neighbourhood).toHaveLength(0);
+    made.close();
+  });
+
+  it('uses the paired run for Graph from Plan and never resubmits that statement', async () => {
+    const made = await open();
+    await run(made, links);
+    await drawing();
+    choose('Plan');
+    await act(async () => {
+      made.host.calls.statement[1]?.resolve(answerRows([['operation', 'string']], [[{ string: 'Scan' }]]));
+      await settle();
+    });
+    expect(option('Plan')).toBeChecked();
+    choose('Graph');
+    expect((await drawing()).querySelectorAll('g[data-ov-hue]')).toHaveLength(2);
+    expect(made.host.calls.statement.map(({ request }) => request.explain)).toEqual([false, true]);
+    made.close();
+  });
+
+  it('uses Table without edges, disables Graph without resources and restores the explicit choice only in its own tab', async () => {
+    const made = await open();
+    await run(made, alone);
+    expect(option('Table')).toBeChecked();
+    choose('Graph');
+    await drawing();
+    await run(made, scalar);
+    expect(option('Table')).toBeChecked();
+    expect(option('Graph')).toHaveAttribute('aria-disabled', 'true');
+    expect(option('Graph')).toHaveAccessibleDescription('No resources');
+    made.close();
+
+    const again = await open(made.memory.read());
+    await run(again, alone);
+    expect(option('Graph')).toBeChecked();
+    choose('Table');
+    await run(again, links);
+    expect(option('Table')).toBeChecked();
+    again.close();
+
+    const other = await open();
+    await run(other, alone);
+    expect(option('Table')).toBeChecked();
+    other.close();
+  });
+});

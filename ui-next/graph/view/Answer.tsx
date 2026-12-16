@@ -1,15 +1,20 @@
 import { Badge, ColumnChooser, IconButton, menuTrigger, Pending, SegmentedControl, Status, tip, useMenu, WorkspaceToolbar, type DataTableLayout } from '@omniviewdev/kit';
+import type { Envelope } from '@omniviewdev/runtime/api';
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { copyToClipboard } from '../../shell/panel/logs/clipboard';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import type { Say } from '../core/present';
-import { cellText, type Reading } from '../core/results';
+import type { ResultGraph } from '../core/resultGraph';
+import { cellText, type Reading, type ResultRow } from '../core/results';
+import { defaultToGraph, graphAvailable, rowFor, targetOf } from '../core/resultSelection';
 import type { StatementAnswer } from '../core/statement';
+import type { Selection } from '../core/types';
 import { STATEMENT } from '../words';
 import styles from './Page.module.css';
 import { chooserColumnsOf, Results, resultOf } from './Results';
 
+const GraphResult = lazy(async () => import('./ResultGraph'));
 const Plan = lazy(async () => import('./Plan'));
 const Raw = lazy(async () => import('./Raw'));
 
@@ -68,7 +73,10 @@ type Props = {
   readonly empty: ReactNode;
 };
 
-type ResultTab = 'table' | 'plan' | 'raw';
+type ResultTab = 'table' | 'graph' | 'plan' | 'raw';
+
+/** Keep the precise row when several name the same resource. Only the table needs to find a row for a canvas selection. */
+type Picked = { readonly of: Envelope; readonly row: string | undefined; readonly target: Selection };
 
 /** Raw is the envelope of the selected result. A plan by itself never runs a statement, even when switching views. */
 export function Answer({ model, state, say, answer, layout, onLayoutChange, empty }: Props) {
@@ -79,7 +87,57 @@ export function Answer({ model, state, say, answer, layout, onLayoutChange, empt
   const table = { of: resultOf(query.sent), envelope, read, link: { asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }, layout, onLayoutChange };
   const [raw, setRaw] = useState(false);
   const plan = query.sent?.explain === true;
-  const columns = useMemo(() => raw || envelope.rows.length === 0 ? undefined : chooserColumnsOf(envelope.columns), [raw, envelope]);
+  const run = plan ? query.paired?.envelope : envelope;
+  const available = run !== undefined && graphAvailable(run);
+  const preference = state.ui.resultView;
+  const graph = useMemo(() => available && (preference === 'graph' || (preference === 'auto' && defaultToGraph(envelope))), [available, preference, envelope]);
+  const tab = raw ? 'raw' : plan ? 'plan' : graph ? 'graph' : 'table';
+  const columns = useMemo(() => tab === 'raw' || tab === 'graph' || envelope.rows.length === 0 ? undefined : chooserColumnsOf(envelope.columns), [tab, envelope]);
+
+  const [walk, setWalk] = useState<{ readonly of: Envelope; readonly graph: ResultGraph }>();
+  const [held, setHeld] = useState<Picked>();
+  const picked = held?.of === envelope ? held : undefined;
+  const row = useMemo(() => tab === 'table' && picked?.target !== undefined ? rowFor(envelope, picked.target, picked.row) : picked?.row, [tab, envelope, picked]);
+  const selectRow = (next: ResultRow | undefined): void => {
+    setHeld(next === undefined ? undefined : { of: envelope, row: next.key, target: targetOf(next.cells) });
+  };
+
+  const select = (kind: 'node' | 'edge', id: string | undefined): void => {
+    // Selecting a node also asks to clear the edge, and vice versa. Clear only the requested kind.
+    setHeld((last) => id === undefined
+      ? last?.target?.kind === kind ? undefined : last
+      : { of: envelope, row: last?.of === envelope ? last.row : undefined, target: { kind, id } });
+  };
+
+  let body: ReactNode;
+  switch (tab) {
+    case 'raw':
+      body = <Raw envelope={result.envelope} />;
+      break;
+    case 'plan':
+      body = <Plan {...table} cost={result.cost} budget={result.budget} />;
+      break;
+    case 'graph':
+      body = (
+        <GraphResult
+          envelope={envelope}
+          kindName={state.kindName}
+          read={model.readResultNeighbours}
+          at={query.sent?.at ?? ''}
+          selection={picked?.target}
+          onSelect={select}
+          expanded={walk?.of === envelope ? walk.graph : undefined}
+          onExpand={(next) => {
+            setWalk(next === undefined ? undefined : { of: envelope, graph: next });
+          }}
+        />
+      );
+      break;
+    case 'table':
+      body = empty ?? <Results {...table} selectedRow={row} onSelectRow={available ? selectRow : undefined} />;
+      break;
+  }
+
   return (
     <>
       <div className={styles.answerMarks}>
@@ -94,23 +152,24 @@ export function Answer({ model, state, say, answer, layout, onLayoutChange, empt
         >
           <SegmentedControl<ResultTab>
             label={STATEMENT.view.label}
-            value={raw ? 'raw' : plan ? 'plan' : 'table'}
+            value={tab}
             options={[
-              { value: 'table', icon: 'table', label: STATEMENT.view.table, disabledReason: plan && !query.paired ? STATEMENT.view.notRun : undefined },
+              { value: 'table', icon: 'table', label: STATEMENT.view.table, disabledReason: run === undefined ? STATEMENT.view.notRun : undefined },
+              { value: 'graph', icon: 'waypoints', label: STATEMENT.view.graph, disabledReason: available ? undefined : STATEMENT.view.noResources },
               { value: 'plan', icon: 'list-ordered', label: STATEMENT.view.plan, disabledReason: !plan && query.again ? STATEMENT.loading : undefined },
               { value: 'raw', icon: 'code', label: STATEMENT.view.raw },
             ]}
             onValueChange={(value) => {
               setRaw(value === 'raw');
               if (value !== 'raw') {
-                model.showStatementResult(value === 'plan');
+                model.showStatementResult(value);
               }
             }}
           />
         </WorkspaceToolbar>
       </div>
       <Suspense fallback={<Pending><Status role="progress">{STATEMENT.loading}</Status></Pending>}>
-        {raw ? <Raw envelope={result.envelope} /> : plan ? <Plan {...table} cost={result.cost} budget={result.budget} /> : empty ?? <Results {...table} />}
+        {body}
       </Suspense>
     </>
   );

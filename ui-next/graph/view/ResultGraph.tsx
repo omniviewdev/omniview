@@ -1,0 +1,131 @@
+import { Button, GraphCanvas, Stack, StatusSummary, type GraphLegend, type StatusSummaryItem } from '@omniviewdev/kit';
+import type { Envelope } from '@omniviewdev/runtime/api';
+import { useLayoutEffect, useMemo, useState } from 'react';
+import { expansionLane, mergeResult, resultGraph, resultKinds, type ResultGraph } from '../core/resultGraph';
+import type { HistoryPort, Selection } from '../core/types';
+import { BANNER, CANVAS, LANDMARK, RESULT_GRAPH, SCHEMA, STATUS_LINE } from '../words';
+
+const LEGEND: GraphLegend = {
+  title: CANVAS.key,
+  entries: [
+    { kind: 'node', state: 'present', label: CANVAS.keyExists },
+    { kind: 'edge', state: 'present', label: SCHEMA.key.joined },
+    { kind: 'node', state: 'group', label: RESULT_GRAPH.group },
+    { kind: 'more', label: SCHEMA.key.itself },
+  ],
+};
+
+type Props = {
+  readonly envelope: Envelope;
+  readonly at: string;
+  readonly kindName: (type: string) => string;
+  readonly read: HistoryPort['neighbourhood'];
+  readonly selection: Selection;
+  readonly onSelect: (kind: 'node' | 'edge', id: string | undefined) => void;
+  /** The answer keeps an expansion when the person visits another result view. */
+  readonly expanded: ResultGraph | undefined;
+  readonly onExpand: (graph: ResultGraph | undefined) => void;
+};
+
+/** The kit keeps the position of every existing node while its centre, steps and fit key stay fixed. The rings the data needs beyond `steps` are drawn automatically. */
+export default function GraphResult({ envelope, at, read, kindName, selection, onSelect, expanded, onExpand }: Props) {
+  const original = useMemo(() => resultGraph(envelope), [envelope]);
+  const graph = expanded ?? original;
+  const kinds = useMemo(() => resultKinds(graph, kindName), [graph, kindName]);
+  const instant = envelope.meta.asOf || at;
+  const lane = useMemo(() => expansionLane(read, instant), [read, instant]);
+  useLayoutEffect(() => lane.stop, [lane, envelope]);
+  const [activity, setActivity] = useState<{ readonly of: Envelope; readonly id: string; readonly kind: 'busy' | 'failed' }>();
+  const phase = activity?.of === envelope ? activity : undefined;
+
+  const expand = (id: string): void => {
+    const node = graph.byId.get(id);
+    if (node === undefined || (lane.busy() && lane.key() === id)) {
+      return;
+    }
+
+    setActivity({ of: envelope, id, kind: 'busy' });
+    lane.start(id, node.resource, (outcome) => {
+      if (outcome.ok) {
+        onExpand(mergeResult(graph, outcome.answer));
+        setActivity(undefined);
+      } else {
+        setActivity({ of: envelope, id, kind: 'failed' });
+      }
+    });
+  };
+
+  const reset = (): void => {
+    lane.stop();
+    setActivity(undefined);
+    if (selection !== undefined && !(selection.kind === 'node' ? original.byId.has(selection.id) : original.edgeIds.has(selection.id))) {
+      onSelect(selection.kind, undefined);
+    }
+
+    onExpand(undefined);
+  };
+
+  const resources = RESULT_GRAPH.count(graph.byId.size, graph.totalNodes, STATUS_LINE.resources(graph.totalNodes));
+  const relationships = RESULT_GRAPH.count(graph.shownEdges, graph.totalEdges, STATUS_LINE.relationships(graph.totalEdges));
+  const status: StatusSummaryItem[] = [resources, relationships];
+  if (graph.cut) {
+    status.push({ badge: { icon: 'ellipsis', label: RESULT_GRAPH.cut } });
+  }
+
+  if (graph.partial) {
+    status.push({ badge: { icon: 'circle-dashed', ...SCHEMA.marks.partial } });
+  }
+
+  if (phase?.kind === 'busy') {
+    status.push({ status: { role: 'progress', label: STATUS_LINE.marks.updating.label } });
+  } else if (phase?.kind === 'failed') {
+    status.push({ badge: { icon: 'triangle-alert', label: CANVAS.failed } });
+  }
+
+  const counts = RESULT_GRAPH.summary(resources, relationships);
+  return (
+    <Stack gap={4}>
+      <GraphCanvas
+        state="ready"
+        label={RESULT_GRAPH.label(counts)}
+        status={counts}
+        time={envelope.meta.live ? 'live' : 'past'}
+        nodes={graph.nodes}
+        edges={graph.edges}
+        kinds={kinds}
+        nouns={{ node: CANVAS.nodes, edge: CANVAS.edges }}
+        layout="rings"
+        centreId={graph.centreId}
+        steps={1}
+        ringLabels={graph.ringLabels}
+        legend={LEGEND}
+        selectedId={selection?.kind === 'node' ? selection.id : undefined}
+        selectedEdgeId={selection?.kind === 'edge' ? selection.id : undefined}
+        onSelect={(id) => {
+          onSelect('node', id);
+        }}
+        onSelectEdge={(id) => {
+          onSelect('edge', id);
+        }}
+        onActivate={expand}
+      />
+      <Stack direction="row" align="center" justify="between" gap={8}>
+        <StatusSummary label={LANDMARK.status} items={status} />
+        {expanded === undefined && phase === undefined ? null : (
+          <Stack direction="row" gap={4}>
+            {phase?.kind === 'failed' ? (
+              <Button size="row" variant="ghost" onClick={() => {
+                expand(phase.id);
+              }}>
+                {BANNER.retry}
+              </Button>
+            ) : null}
+            <Button size="row" variant="ghost" onClick={reset}>
+              {RESULT_GRAPH.reset}
+            </Button>
+          </Stack>
+        )}
+      </Stack>
+    </Stack>
+  );
+}

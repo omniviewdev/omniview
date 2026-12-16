@@ -805,6 +805,18 @@ export const dimensionLabel = (dimension: string): string => `${dimension.charAt
 
 // ---- The Query view ----
 
+type Count = { readonly value: string; readonly label: string };
+
+export const RESULT_GRAPH = {
+  reset: 'Reset',
+  group: 'Not drawn',
+  cut: 'Walk limited',
+  select: (row: number): string => `Select row ${String(row)}`,
+  count: (shown: number, total: number, name: Count): Count => shown === total ? name : { value: `${String(shown)} of ${name.value}`, label: name.label },
+  summary: (nodes: Count, edges: Count): string => `${nodes.value} ${nodes.label}, ${edges.value} ${edges.label}`,
+  label: (summary: string): string => `${LANDMARK.canvas}, ${summary}`,
+} as const;
+
 /** The statement a person runs over what was recorded, and what came of it. A statement only reads. */
 export const STATEMENT = {
   landmark: 'Statement',
@@ -826,7 +838,7 @@ export const STATEMENT = {
     invalid: (name: string): string => `Invalid JSON: $${name}`,
     tooLong: 'Parameters over 16 KiB',
   },
-  view: { label: 'Result view', table: 'Table', plan: 'Plan', raw: 'Raw', notRun: 'Not run' },
+  view: { label: 'Result view', table: 'Table', graph: 'Graph', plan: 'Plan', raw: 'Raw', notRun: 'Not run', noResources: 'No resources' },
   cost: { label: LEGEND.rows.planCost.name, rounds: 'rounds', operations: 'operations', anchors: 'anchors', rows: 'rows' },
   raw: 'Raw JSON',
   previewCut: LEGEND.rows.previewCut.name,

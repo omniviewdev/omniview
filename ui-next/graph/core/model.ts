@@ -247,8 +247,10 @@ export type GraphModel = {
   readonly runStatement: () => void;
   /** Asks only for the plan of the editor's statement. */
   readonly explainStatement: () => void;
-  /** Switches between the table and its plan. May ask for the shown answer's plan, never for a run. */
-  readonly showStatementResult: (explain: boolean) => void;
+  /** Switches between a run's views and its plan. May ask for the shown answer's plan, never for a run. */
+  readonly showStatementResult: (view: 'graph' | 'table' | 'plan') => void;
+  /** One bounded walk from a result. The displayed answer owns the read, not the Explore view. */
+  readonly readResultNeighbours: HistoryPort['neighbourhood'];
   /** Ends the run in flight: nothing is delivered for it, and the page says it was cancelled. */
   readonly cancelStatement: () => void;
   /** Asks again for what failed, including an action run page. */
@@ -260,7 +262,7 @@ export type GraphModel = {
 };
 
 // The range opens on the last week: a day of history is often a handful of bars, and everything is as many as the history holds (the density reads a bounded number of changes), so the week is the range that is read the same in a young history and an old one.
-const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE });
+const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE, resultView: 'auto' });
 
 /** What the tab's memory held, as far as it is what this model wrote: a part of another shape is the default. */
 function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly statement: string; readonly params: Drafts } {
@@ -280,6 +282,7 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       finderType: typeof memory.finderType === 'string' ? memory.finderType : undefined,
       statementAt: memory.statementAt === 'live' ? 'live' : 'shown',
       statementRows: STATEMENT_SIZES.find((size) => size === memory.statementRows) ?? STATEMENT_PAGE,
+      resultView: memory.resultView === 'graph' || memory.resultView === 'table' ? memory.resultView : 'auto',
     },
     selection: (kept?.kind === 'node' || kept?.kind === 'edge') && typeof kept.id === 'string' ? { kind: kept.kind, id: kept.id } : undefined,
     statement: typeof memory.statement === 'string' ? memory.statement : '',
@@ -845,7 +848,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       text: statementText,
       parameters,
       params: drafts,
-      paired: paired !== undefined,
+      paired,
       sent: statementSent,
       view: statementView,
       markers: statementView.kind === 'refused' && !changed ? statementView.markers : NO_MARKERS,
@@ -2542,18 +2545,32 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     explainStatement: () => {
       submit(true);
     },
-    showStatementResult: (explain) => {
-      if (statementView.kind !== 'ready' || statementSent === undefined || statementSent.explain === explain) {
+    readResultNeighbours: history.neighbourhood,
+    showStatementResult: (view) => {
+      if (statementView.kind !== 'ready' || statementSent === undefined) {
         return;
       }
 
-      if (paired !== undefined) {
+      const explain = view === 'plan';
+      if (explain !== statementSent.explain) {
+        if (paired === undefined) {
+          if (explain && !statementAgain) {
+            send({ ...statementSent, explain }, false, statementView);
+          }
+
+          return;
+        }
+
         [statementView, paired] = [paired, statementView];
         statementSent = { ...statementSent, explain };
-        emit();
-      } else if (explain && !statementAgain) {
-        send({ ...statementSent, explain }, false, statementView);
       }
+
+      if (view !== 'plan' && ui.resultView !== view) {
+        ui = { ...ui, resultView: view };
+        remember();
+      }
+
+      emit();
     },
     setStatementRows: (rows) => {
       if ((statementLimit !== undefined && rows > statementLimit) || rows === pageRows() || !STATEMENT_SIZES.some((size) => size === rows)) {

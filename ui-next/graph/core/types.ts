@@ -34,7 +34,7 @@ import type { Join } from './joins';
 import type { Cancellable } from './lane';
 import type { Drafts, Parameter } from './parameters';
 import type { Problem } from './problem';
-import type { Sent, StatementView } from './statement';
+import type { Sent, StatementAnswer, StatementView } from './statement';
 import type { ZoneMode } from './time';
 
 // The vocabulary of the Graph page's model: what it asks of the host (ports), and what it tells the view (the snapshot). Everything here is plain data or a function; the model that makes the snapshots is `model.ts`.
@@ -297,6 +297,8 @@ export type UiState = {
   readonly statementAt: 'shown' | 'live';
   /** How many rows a statement is asked for: the size of the page of its result, one of the steps of `STATEMENT_SIZES`. Load more climbs them, and the person chooses among them. */
   readonly statementRows: number;
+  /** No preference until the person chooses a result view. A scalar answer never clears that choice. */
+  readonly resultView: 'auto' | 'table' | 'graph';
 };
 
 /** What the Query view reads of the history besides the statement: what it holds, with how many of each. */
@@ -316,8 +318,8 @@ export type QueryState = {
   readonly params: Drafts;
   /** What the last run or explanation sent. Nothing before the first. */
   readonly sent: Sent | undefined;
-  /** Both a table and a plan for these exact inputs are held. */
-  readonly paired: boolean;
+  /** The other answer for these exact inputs. Its graph remains available while the plan is shown. */
+  readonly paired: StatementAnswer | undefined;
   readonly view: StatementView;
   /** Where the refusal points in the text, while the text is the one that was refused: the first edit clears them. */
   readonly markers: readonly CodeEditorMarker[];

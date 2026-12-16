@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { Cell, Envelope, Column, EnvelopeNode } from '@omniviewdev/runtime/api';
 import { addressOf, cellText, isNumeric, linkOf, placeOf, rangeMarkOf, rowsOf, sentenceOf, sortKeyOf, tipOf, type LinkContext, type Reading, type ResultRow } from '../core/results';
 import type { Sent } from '../core/statement';
-import { CELL, NO_PAGE, STATEMENT } from '../words';
+import { CELL, NO_PAGE, RESULT_GRAPH, STATEMENT } from '../words';
 
 // The rows of an answer to a statement, as a table whose columns are the answer's. A cell says what it holds in its own way: a resource is a reference to it (its mark, its kind and its name) and a link to the page that shows it when the answer was read now, or to the Explore view at the instant the answer is as of (`linkOf`), a label recorded by name only is a lock, a value that is not
 // there is the dash that is named for what is missing, and a value this version cannot show is a dotted circle. Each glyph is named, and a tip is a name: the one tip of a cell is the kind token of a resource, the word a statement says it by. Nothing is drawn as empty that is not.
@@ -130,9 +130,12 @@ type ResultsProps = {
   /** What the person chose for the columns of this answer (`useResultLayout`). */
   readonly layout: DataTableLayout | undefined;
   readonly onLayoutChange: (next: DataTableLayout) => void;
+  /** Only a run that can be drawn shares a selection with the canvas. */
+  readonly selectedRow?: string | undefined;
+  readonly onSelectRow?: ((row: ResultRow | undefined) => void) | undefined;
 };
 
-export function Results({ of, envelope, read, link, layout, onLayoutChange }: ResultsProps) {
+export function Results({ of, envelope, read, link, layout, onLayoutChange, selectedRow, onSelectRow }: ResultsProps) {
   // The sort is of the statement it was chosen in, whatever page of its rows is shown: another statement is in the order it gave.
   const [held, setHeld] = useState<{ readonly of: string; readonly sort: DataTableSort } | undefined>();
   const sort = held?.of === of ? held.sort : undefined;
@@ -163,6 +166,14 @@ export function Results({ of, envelope, read, link, layout, onLayoutChange }: Re
       label={STATEMENT.table}
       rows={rows}
       getRowKey={rowKey}
+      selection={onSelectRow === undefined ? undefined : {
+        selected: new Set(selectedRow === undefined ? [] : [selectedRow]),
+        label: (row) => RESULT_GRAPH.select(Number(row.key) + 1),
+        onToggle: (row) => {
+          onSelectRow(row.key === selectedRow ? undefined : row);
+        },
+      }}
+      onRowActivate={onSelectRow}
       columns={columns}
       sort={sort}
       onSortChange={(next) => {
