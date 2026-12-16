@@ -4,13 +4,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parseAppError } from '../../errors/parseAppError';
 import { resourceQueryKeys } from '../../resourceQueryKeys';
+import type { OpenRequest } from '../../viewdata/client';
 import { VIEW_LINGER_MS } from '../../viewdata/limits';
 import { useResources } from './useResources';
-import type { HostEnumerateRequest, HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ResourceView } from '../../resource/v2/host';
+import type { HostEnumerateRequest, HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ViewDataRecord, ResourceView } from '../../resource/v2/host';
 import { jsonToValue, valueToJSONText } from '../../resource/v2/value';
 
 const native = vi.hoisted(() => ({
-  enumerate: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), on: vi.fn(),
+  enumerate: vi.fn(), open: vi.fn<(request: OpenRequest) => Promise<ViewDataOpened>>(),
+  sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), on: vi.fn(),
 }));
 vi.mock('@wailsio/runtime', async importOriginal => {
   const actual = await importOriginal<typeof import('@wailsio/runtime')>();
@@ -55,8 +57,11 @@ const accessFailure = (code: string) => ({
   error: { code, title: 'Denied', message: 'Access refused' },
 });
 const bodyText = JSON.stringify(body);
-const row: HostRecord = {
-  key: 'record-one', addressKey: 'address-one', targetId: 'target', route: { connection: 'c' },
+const opened: ViewDataOpened = {
+  viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target, targetId: request.targetId,
+};
+const wireRow: ViewDataRecord = {
+  key: 'record-one', addressKey: 'address-one',
   record: {
     reference: { address: { provider: 'provider', authority: 'authority', type: 'items', scope: [], id: 'one' } },
     body: jsonToValue(body),
@@ -65,6 +70,7 @@ const row: HostRecord = {
     sourceRevision: 'native-revision-1',
   },
 };
+const row: HostRecord = { ...wireRow, targetId: request.targetId, route: request.request.target.route };
 
 function Collection({ name = 'Collection' }: { name?: string }) {
   const { resources, acquired, source } = useResources({ pluginID: 'provider', request, collection: true });
@@ -92,18 +98,21 @@ let client: QueryClient;
 type NativeViewEvent = ViewDataEvent & { viewSyncFailed?: true };
 let hear: (event: { data: ViewDataBatch }) => void;
 /** One event of a view, told to the window as the host tells it: in a batch. */
-const emit = ({ data }: { data: NativeViewEvent }) => { hear({ data: { events: [data] } }); };
+const emit = ({ data }: { data: NativeViewEvent }) => {
+  const event = data.kind === 'snapshotEnd' ? { route: opened.target.route, targetId: opened.targetId, ...data } : data;
+  hear({ data: { events: [event] } });
+};
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.clearAllMocks();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  native.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target });
+  native.open.mockResolvedValue(opened);
   native.on.mockImplementation((_topic: string, listener: typeof hear) => {
     hear = listener;
     return () => {};
   });
   native.sync.mockImplementation(async (viewId: string) => {
-    emit({ data: { viewId, viewGeneration: 'generation-1', sequence: '1', kind: 'snapshot', records: [row] } });
+    emit({ data: { viewId, viewGeneration: 'generation-1', sequence: '1', kind: 'snapshot', records: [wireRow] } });
     emit({ data: {
       viewId, viewGeneration: 'generation-1', sequence: '2', kind: 'snapshotEnd',
       status: following,
@@ -233,12 +242,12 @@ it('shares one collection across page hints and retires it without revoking othe
   expect(native.open).toHaveBeenCalledTimes(1);
 
   // The window tells its views apart by id, as the host issues them: one each.
-  native.open.mockResolvedValueOnce({ viewId: 'scoped-view', mode: 'snapshotAndUpdates', pullCursor: 'scoped-cursor', target: scopedRequest.request.target });
+  native.open.mockResolvedValueOnce({ ...opened, viewId: 'scoped-view', pullCursor: 'scoped-cursor', target: scopedRequest.request.target });
   const scoped = renderHook(() => useCollection(scopedRequest), { wrapper });
   await waitFor(() => expect(scoped.result.current.acquired?.page.records).toEqual([row]));
-  native.open.mockResolvedValueOnce({ viewId: 'finite-view', mode: 'snapshot', pullCursor: 'finite-cursor', target: request.request.target });
+  native.open.mockResolvedValueOnce({ ...opened, viewId: 'finite-view', mode: 'snapshot', pullCursor: 'finite-cursor' });
   native.sync.mockImplementationOnce(async () => {
-    emit({ data: { viewId: 'finite-view', viewGeneration: 'finite', sequence: '1', kind: 'snapshot', records: [row] } });
+    emit({ data: { viewId: 'finite-view', viewGeneration: 'finite', sequence: '1', kind: 'snapshot', records: [wireRow] } });
     emit({ data: {
       viewId: 'finite-view', viewGeneration: 'finite', sequence: '2', kind: 'snapshotEnd',
       status: { ...following, mode: 'snapshot', state: 'finished' },
@@ -250,7 +259,7 @@ it('shares one collection across page hints and retires it without revoking othe
 
   await act(async () => {
     publishShared({ data: {
-      viewId: 'view', viewGeneration: 'generation-1', sequence: '3', kind: 'changes', upserts: [{ ...row, key: 'queued' }],
+      viewId: 'view', viewGeneration: 'generation-1', sequence: '3', kind: 'changes', upserts: [{ ...wireRow, key: 'queued' }],
     } });
     publishShared({ data: {
       viewId: 'view', viewGeneration: 'generation-1', sequence: '4', kind: 'reset',
@@ -295,7 +304,7 @@ it('remembers a denial when a later transient status arrives before refetch', as
     expect(client.getQueryData<ResourceView>(collectionKey)?.records).toEqual([]);
   });
 
-  const recovered = { ...row, key: 'recovered-row' };
+  const recovered = { ...wireRow, key: 'recovered-row' };
   act(() => {
     emit({ data: {
       viewId: 'view', viewGeneration: 'denied', sequence: '3', kind: 'reset',
@@ -304,7 +313,7 @@ it('remembers a denial when a later transient status arrives before refetch', as
     emit({ data: { viewId: 'view', viewGeneration: 'recovered', sequence: '1', kind: 'snapshot', records: [recovered] } });
     emit({ data: { viewId: 'view', viewGeneration: 'recovered', sequence: '2', kind: 'snapshotEnd', status: following } });
   });
-  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([recovered]));
+  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([{ ...row, key: recovered.key }]));
   expect(result.current.resources.isError).toBe(false);
 });
 
@@ -344,7 +353,7 @@ it.each([
 
   act(() => {
     send('generation-1', '3', 'reset', reset);
-    if (!viewSyncFailed) send('limited', '1', 'snapshot', { records: [row] });
+    if (!viewSyncFailed) send('limited', '1', 'snapshot', { records: [wireRow] });
     send('limited', viewSyncFailed ? '1' : '2', 'snapshotEnd', {
       status: viewSyncFailed ? { ...limit, count: { kind: 'unknown' }, coverage: undefined, continuity: undefined } : limit,
       viewSyncFailed: viewSyncFailed ? true : undefined,
@@ -365,13 +374,13 @@ it.each([
     expect(view?.readableGeneration).toBeUndefined();
   }
 
-  const recovered = { ...row, key: 'fresh-row' };
+  const recovered = { ...wireRow, key: 'fresh-row' };
   act(() => {
     if (!viewSyncFailed) send('limited', '3', 'reset', reset);
     send('recovered', '1', 'snapshot', { records: [recovered] });
     send('recovered', '2', 'snapshotEnd', { status: following });
   });
-  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([recovered]));
+  await waitFor(() => expect(result.current.acquired?.page.records).toEqual([{ ...row, key: recovered.key }]));
   expect(result.current.resources.isSuccess).toBe(true);
   expect(result.current.view?.readableGeneration).toBe('recovered');
 });
@@ -412,7 +421,7 @@ it('reattaches to a lingering collection without certifying its retained replay 
   await act(async () => {
     publish('generation-1', '3', 'status', { status: unavailable });
     publish('generation-1', '4', 'reset', { reset: { reason: 'sourceReset', message: 'Retry' } });
-    publish('replay', '1', 'snapshot', { records: [row] });
+    publish('replay', '1', 'snapshot', { records: [wireRow] });
     publish('replay', '2', 'snapshotEnd', { status: unavailable });
     publish('replay', '3', 'status', { status: following });
     await vi.advanceTimersByTimeAsync(1);
@@ -427,7 +436,7 @@ it('reattaches to a lingering collection without certifying its retained replay 
 
   await act(async () => {
     publish('replay', '4', 'reset', { reset: { reason: 'resync', message: 'Fresh boundary' } });
-    publish('fresh', '1', 'snapshot', { records: [{ ...row, key: 'fresh-row' }] });
+    publish('fresh', '1', 'snapshot', { records: [{ ...wireRow, key: 'fresh-row' }] });
     publish('fresh', '2', 'snapshotEnd', { status: following });
   });
   await waitFor(() => expect(second.result.current.view?.readableGeneration).toBe('fresh'));
@@ -436,7 +445,6 @@ it('reattaches to a lingering collection without certifying its retained replay 
 });
 
 it('reattaches every mounted observer to one pending Retry, then refreshes the recovered view', async () => {
-  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target, targetId: request.targetId };
   const pending = Promise.withResolvers<ViewDataOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },
@@ -477,7 +485,7 @@ it('reattaches every mounted observer to one pending Retry, then refreshes the r
   native.refresh.mockImplementationOnce(async () => {
     emit({ data: {
       viewId: 'view', viewGeneration: 'generation-1', sequence: '3', kind: 'changes',
-      upserts: [{ ...row, record: { ...row.record, body: jsonToValue(refreshedBody), sourceRevision: 'native-revision-2' } }],
+      upserts: [{ ...wireRow, record: { ...wireRow.record, body: jsonToValue(refreshedBody), sourceRevision: 'native-revision-2' } }],
     } });
   });
   fireEvent.click(first.getByRole('button', { name: 'Retry' }));
@@ -492,7 +500,6 @@ it('reattaches every mounted observer to one pending Retry, then refreshes the r
 });
 
 it('keeps a shared pending Retry alive when its initiating observer unmounts', async () => {
-  const opened: ViewDataOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: request.request.target, targetId: request.targetId };
   const pending = Promise.withResolvers<ViewDataOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },
@@ -574,7 +581,7 @@ it('renders the rows of a view kept open in the first commit of a remount, witho
 it('lists no row of another authority under the label of the target the page holds: the open that the host answered for it is refused as RESET_REQUIRED and closed', async () => {
   // The page resolved its target while 'authority' served the route; the host has since resolved the binding again, for 'new-authority'.
   native.open.mockResolvedValueOnce({
-    viewId: 'stranger', mode: 'snapshotAndUpdates', pullCursor: 'stranger-cursor', target: { ...request.request.target, authority: 'new-authority' },
+    ...opened, viewId: 'stranger', pullCursor: 'stranger-cursor', target: { ...request.request.target, authority: 'new-authority' },
   });
   const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
   const { result } = renderHook(() => useResources({ pluginID: 'provider', request, collection: true }), { wrapper });
