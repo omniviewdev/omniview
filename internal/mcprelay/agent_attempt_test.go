@@ -173,6 +173,7 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 			require.Equal(t, tc.outcome != sdkaction.OutcomeSucceeded, reply.result.IsError)
 			require.Equal(t, tc.calls, provider.completedActions())
 			record := requireAgentActivity(t, h, tc.outcome)
+			require.Equal(t, groupActionName, record.Presentation.Title)
 			if tc.stage != "group" {
 				require.Equal(t, tc.outcome, receiveRelay(t, history.finished).outcome)
 			}
@@ -354,12 +355,13 @@ func changeToolCall(connection, input string) *mcp.CallToolParams {
 	return &mcp.CallToolParams{Name: changeToolName, Arguments: map[string]any{"connection_id": connection, "name": input}}
 }
 
-type nativeChangeProvider struct{ calls atomic.Int32 }
+type nativeChangeProvider struct {
+	tools []sdkaction.Descriptor
+	calls atomic.Int32
+}
 
-func (*nativeChangeProvider) ListTools(*sdktypes.PluginContext) ([]sdkaction.Descriptor, error) {
-	return []sdkaction.Descriptor{{
-		ID: "change", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil),
-	}}, nil
+func (p *nativeChangeProvider) ListTools(*sdktypes.PluginContext) ([]sdkaction.Descriptor, error) {
+	return p.tools, nil
 }
 
 func (p *nativeChangeProvider) CallTool(*sdktypes.PluginContext, sdktools.CallInput) (*sdktools.Result, error) {
@@ -367,14 +369,26 @@ func (p *nativeChangeProvider) CallTool(*sdktypes.PluginContext, sdktools.CallIn
 	return sdktools.TextResult("changed"), nil
 }
 
+func startNativeTools(t *testing.T, ctrl tools.Controller, plugin string, descriptors ...sdkaction.Descriptor) (*nativeChangeProvider, error) {
+	t.Helper()
+	provider := &nativeChangeProvider{tools: descriptors}
+	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]any{sdktools.PluginID: provider}})
+	meta := config.PluginMeta{ID: plugin}
+	if err := ctrl.OnPluginStart(plugin, meta, backend); err != nil {
+		return nil, err
+	}
+	t.Cleanup(func() { require.NoError(t, ctrl.OnPluginStop(plugin, meta)) })
+	return provider, nil
+}
+
 func TestCustomToolRevokedBeforeNativeAdmissionIsCancelled(t *testing.T) {
 	const plugin, toolName = "custom", "custom_change"
 	authority := NewAuthority()
 	ctrl := tools.NewController(logging.NewNop(), invocation.NewBoundary(authority))
-	provider := new(nativeChangeProvider)
-	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"tools": provider}})
-	require.NoError(t, ctrl.OnPluginStart(plugin, config.PluginMeta{ID: plugin}, backend))
-	t.Cleanup(func() { require.NoError(t, ctrl.OnPluginStop(plugin, config.PluginMeta{})) })
+	provider, err := startNativeTools(t, ctrl, plugin, sdkaction.Descriptor{
+		ID: "change", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil),
+	})
+	require.NoError(t, err)
 
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)

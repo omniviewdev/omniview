@@ -15,6 +15,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -36,6 +37,9 @@ func NewCatalog(entries []CatalogEntry) (*Catalog, error) {
 	catalog := &Catalog{entries: make(map[string]CatalogEntry, len(entries))}
 	for _, entry := range entries {
 		id := entry.Metadata.ID
+		if err := guardHostPluginID(id); err != nil {
+			return nil, err
+		}
 		if err := sdkstate.ValidateComponent(id); err != nil {
 			return nil, fmt.Errorf("invalid built-in ID %q: %w", id, err)
 		}
@@ -120,7 +124,31 @@ func (pm *pluginManager) builtin(id string) (CatalogEntry, bool) {
 	return entry, ok
 }
 
+// A reserved ID is a host refusal, not a build failure. Even a development
+// link reports the same sentence without source paths or plugin output.
+type reservedPluginIDError struct{}
+
+func (reservedPluginIDError) Error() string { return "This plugin ID is reserved for the host." }
+
+// Plugin tools are named <plugin>_<tool>. Both the host ID and any ID
+// starting with the host's MCP prefix would put every tool in that namespace.
+func guardHostPluginID(id string) error {
+	if id == ident.HostPlugin || strings.HasPrefix(id, ident.HostPlugin+"_") {
+		return reservedPluginIDError{}
+	}
+	return nil
+}
+
 func (pm *pluginManager) guardProductOwned(id string) error {
+	if err := guardHostPluginID(id); err != nil {
+		return err
+	}
+	return pm.guardBuiltin(id)
+}
+
+// Only built-ins are protected against removal. An older installation
+// with a now-reserved ID can still be uninstalled or unlinked.
+func (pm *pluginManager) guardBuiltin(id string) error {
 	if _, ok := pm.builtin(id); ok {
 		return fmt.Errorf("plugin %q is built into this product and cannot be installed, replaced, dev-linked, or uninstalled", id)
 	}

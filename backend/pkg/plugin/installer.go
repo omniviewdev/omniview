@@ -75,7 +75,7 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 			l.Errorw(pm.ctx, "panic in dev install", "panic", r, "stack", string(debug.Stack()))
 			err = apperror.Internal(fmt.Errorf("panic: %v", r), "Install in dev mode failed")
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, reservedPluginIDError{}) {
 			var appErr *apperror.AppError
 			if !errors.As(err, &appErr) {
 				appErr = apperror.Wrap(err, apperror.TypePluginInstallFailed,
@@ -714,7 +714,7 @@ func (pm *pluginManager) UninstallPlugin(id string) (info plugintypes.PluginInfo
 func (pm *pluginManager) UnlinkDevPlugin(id string) (info plugintypes.PluginInfo, err error) {
 	ctx, span := installSpanChild(pm.installBaseContext(), "plugin.UnlinkDev", id)
 	defer func() { installSpanEnd(span, err) }()
-	if err := pm.guardProductOwned(id); err != nil {
+	if err = pm.guardBuiltin(id); err != nil {
 		return plugintypes.PluginInfo{}, err
 	}
 	installMu := pm.installOpsLock(id)
@@ -738,7 +738,7 @@ func (pm *pluginManager) UnlinkDevPlugin(id string) (info plugintypes.PluginInfo
 func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
 	started := time.Now()
 	log := pm.installLogger()
-	if err := pm.guardProductOwned(id); err != nil {
+	if err := pm.guardBuiltin(id); err != nil {
 		return plugintypes.PluginInfo{}, err
 	}
 	pm.recordsMu.RLock()

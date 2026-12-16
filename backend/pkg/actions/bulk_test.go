@@ -220,6 +220,23 @@ func TestBulkBoundsAndAtomicAdmission(t *testing.T) {
 	}
 }
 
+func TestBulkRejectsHostActionIDs(t *testing.T) {
+	for _, id := range []string{DeleteActionID, "omniview/dev.plugins.v1", "omniview/graph.action_runs.v2"} {
+		t.Run(id, func(t *testing.T) {
+			f := newBulkTestFixture(t, 2, false, nil)
+			f.catalog.list[0].ID = id
+			for i := range f.input.Requests {
+				f.input.Requests[i].Action = id
+				f.input.Requests[i].ExpectedDescriptor.ID = id
+			}
+			_, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+			requirePipelineCode(t, err, "INVALID_REQUEST")
+			require.Zero(t, f.catalog.p.calls.Load(), "a reserved selector must not reach the provider")
+			require.Empty(t, f.activity.Snapshot().Records)
+		})
+	}
+}
+
 func TestBulkRejectsDifferentPinsInputsAndDuplicateAddresses(t *testing.T) {
 	for _, change := range []string{"address", "descriptor", "input", "operation ID", "route"} {
 		t.Run(change, func(t *testing.T) {

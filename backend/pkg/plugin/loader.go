@@ -449,6 +449,9 @@ func (pm *pluginManager) startBackend(
 // In dev mode only backend plugins need a binary (UI-only plugins are served by
 // the Vite dev server); otherwise the full start validation runs.
 func validateForLoad(id string, metadata config.PluginMeta, location string, isDevMode bool) error {
+	if err := guardHostPluginID(id); err != nil {
+		return err
+	}
 	if err := metadata.Validate(); err != nil {
 		return apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusBadRequest,
 			fmt.Sprintf("Plugin '%s' has invalid connection declarations", id)).WithInstance(id)

@@ -176,7 +176,7 @@ func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 	records := h.activity.Snapshot().Records
 	require.Len(t, records, 1)
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
-	require.Equal(t, fakeWipeName, records[0].Presentation.Title, "a host id has a slash, which a title cannot hold: the row is titled by the name in MCP")
+	require.Equal(t, fakeWipeName, records[0].Presentation.Title, "the row uses the full name the agent called")
 
 	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, ident.HostPlugin, false))
 	require.NotContains(t, toolNames(t, session), fakeEchoName, "the family's switch takes its tools away")

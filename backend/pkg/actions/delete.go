@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -23,7 +24,10 @@ const hostActionPrefix = "@host/"
 // DeleteActionID belongs to the host, never to a provider action handler.
 const DeleteActionID = hostActionPrefix + "delete"
 
-func reservedHostActionID(id string) bool { return strings.HasPrefix(id, hostActionPrefix) }
+func reservedHostActionID(id string) bool {
+	_, err := ident.ParseHostActionID(id)
+	return err == nil || strings.HasPrefix(id, hostActionPrefix)
+}
 
 const (
 	deleteAccepted      = "accepted"

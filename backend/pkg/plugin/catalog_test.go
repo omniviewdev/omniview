@@ -256,6 +256,45 @@ func TestBuiltinFailedFactoryRemainsVisibleAndRetriesFresh(t *testing.T) {
 	require.NoError(t, pm.UnloadPlugin("native"))
 }
 
+func TestHostPluginIDsRejectedAtInstallAndLoad(t *testing.T) {
+	const refusal = "This plugin ID is reserved for the host."
+	for _, id := range []string{"omniview", "omniview_", "omniview_dev", "omniview-dev"} {
+		t.Run(id, func(t *testing.T) {
+			pm := newTestManager(t)
+			manifest := "id: " + id + "\nversion: 1.0.0\ncapabilities: [ui]\n"
+			archive := writeTestTarball(t, []tarEntry{
+				{name: "plugin.yaml", mode: 0644, body: manifest},
+				{name: "assets/", mode: 0755, dir: true},
+				{name: "assets/entry.js", mode: 0644, body: "installed bundle"},
+			})
+			meta, err := pm.InstallPluginFromPath(archive)
+			if id == "omniview-dev" {
+				require.NoError(t, err, "a hyphen does not enter the reserved MCP namespace")
+				require.Equal(t, id, meta.ID)
+				info, loadErr := pm.LoadPlugin(id, nil)
+				require.NoError(t, loadErr)
+				require.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
+				return
+			}
+			require.EqualError(t, err, refusal)
+			_, err = pm.InstallDevPluginFromPath(devSourceFixture(t, manifest))
+			require.EqualError(t, err, refusal)
+			require.NoDirExists(t, pm.pluginsRoot.ResolvePath(id))
+			_, err = NewCatalog([]CatalogEntry{{Metadata: config.PluginMeta{ID: id, Version: "1.0.0"}}})
+			require.EqualError(t, err, refusal)
+
+			// An installation from an earlier release must not run, but can still be removed.
+			installPluginFixture(t, pm, id, []string{"ui"}, false)
+			require.NoError(t, pm.pluginsRoot.MkdirAll(id+"/assets", 0755))
+			_, err = pm.LoadPlugin(id, nil)
+			require.EqualError(t, err, refusal)
+			_, err = pm.UninstallPlugin(id)
+			require.NoError(t, err)
+			require.NoDirExists(t, pm.pluginsRoot.ResolvePath(id))
+		})
+	}
+}
+
 func TestCatalogRejectsDuplicateAndMissingComposition(t *testing.T) {
 	entry := CatalogEntry{Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{"resource"}}}
 	_, err := NewCatalog([]CatalogEntry{entry})

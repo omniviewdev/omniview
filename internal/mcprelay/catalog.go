@@ -8,6 +8,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
@@ -140,28 +141,32 @@ func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
 	return catalog
 }
 
-// nameTool names a tool by the id rule of its kind. It answers the MCP name, the descriptor as the tool lane checks it, and whether the id meets the rule. The lane holds an id to the tool id
-// rule, which no host id meets: a host descriptor is checked under its MCP name, which is a tool id, and every other rule of the lane holds for it. A refused id keeps the name
-// `<plugin>_<id>` in the catalog, so that a person sees which declaration is wrong.
-func nameTool(pluginID string, d sdkaction.Descriptor, kind toolKind) (string, sdkaction.Descriptor, bool) {
-	refused := pluginID + "_" + d.ID
-	switch kind {
-	case hostTool:
-		id, err := ident.ParseHostActionID(d.ID)
-		if err != nil {
-			return refused, d, false
+// nameTool keeps a refused ID as <plugin>_<id> so a person can see which declaration is wrong.
+func nameTool(pluginID, localID string, kind toolKind) (string, bool) {
+	if kind == hostTool {
+		if id, err := ident.ParseHostActionID(localID); err == nil {
+			return id.MCPName(), true
 		}
-		d.ID = id.MCPName()
-		return d.ID, d, true
-	case pluginTool:
-		return refused, d, ident.ValidToolID(d.ID)
 	}
-	return refused, d, false
+	return pluginID + "_" + localID, kind == pluginTool && ident.ValidToolID(localID)
+}
+
+func validToolDescriptor(d sdkaction.Descriptor, kind toolKind, mcpName string) bool {
+	if kind == hostTool {
+		// The tool lane requires a local ID. Check the declared document
+		// before substituting the shorter MCP name, which omits the major.
+		size, err := sdkaction.DescriptorJSONSize(d)
+		if err != nil || size > resourcev2.MaxDocumentBytes {
+			return false
+		}
+		d.ID = mcpName
+	}
+	return sdktools.ValidateDescriptor(d) == nil
 }
 
 // toolInfo names one tool by the id rule of its kind and checks the rest of its descriptor. A refused id is [StatusInvalidName]. The digest is the one of the descriptor as declared.
 func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind) ToolInfo {
-	mcpName, lane, named := nameTool(pluginID, d, kind)
+	mcpName, named := nameTool(pluginID, d.ID, kind)
 	info := ToolInfo{
 		MCPName:         mcpName,
 		PluginID:        pluginID,
@@ -178,7 +183,7 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 		info.Status = StatusInvalidName
 		return info
 	}
-	if err := sdktools.ValidateDescriptor(lane); err != nil {
+	if !validToolDescriptor(d, kind, mcpName) {
 		info.Status = StatusInvalidSchema
 		return info
 	}

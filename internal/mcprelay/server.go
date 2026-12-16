@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,6 +35,7 @@ import (
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -695,7 +697,7 @@ func (r *Relay) discover(revision uint64) {
 	finalizeCatalog(catalog)
 	borrowed := map[string][]string{}
 	for _, tool := range catalog {
-		if tool.ConnectionOwner == "" || r.borrowedConnections == nil {
+		if tool.Status != StatusOK || tool.ConnectionOwner == "" || r.borrowedConnections == nil {
 			continue
 		}
 		key := tool.PluginID + "\x00" + tool.ConnectionOwner
@@ -817,11 +819,9 @@ func (r *Relay) toolsChanged() {
 	r.requestDiscovery()
 }
 
-// finalizeCatalog sorts the catalog and marks the tools whose MCP name is
-// taken twice as conflicts. A name the host's own tool holds (list_connections,
-// a grouped resource tool, a host family's tool) stays the host's: a plugin's
-// tool cannot take it or knock it out. So does a host family's ID, which is
-// its policy switch's key: no tool of a plugin that bears it is offered.
+// finalizeCatalog sorts the catalog and resolves each name as a unit. A host
+// family takes precedence over generated tools, which in turn take precedence
+// over a plugin's own tools.
 func finalizeCatalog(catalog []ToolInfo) {
 	sort.SliceStable(catalog, func(i, j int) bool {
 		if catalog[i].MCPName != catalog[j].MCPName {
@@ -829,27 +829,35 @@ func finalizeCatalog(catalog []ToolInfo) {
 		}
 		return catalog[i].PluginID < catalog[j].PluginID
 	})
-	owns := func(tool ToolInfo) bool { return tool.BuiltIn || tool.Group != "" || tool.Host }
-	counts := make(map[string]int, len(catalog))
-	hostNames := make(map[string]bool)
-	families := make(map[string]bool)
-	for _, tool := range catalog {
-		if tool.Host {
-			families[tool.PluginID] = true
+	for first := 0; first < len(catalog); {
+		end := first + 1
+		for end < len(catalog) && catalog[end].MCPName == catalog[first].MCPName {
+			end++
 		}
+		finalizeToolName(catalog[first:end])
+		first = end
+	}
+}
+
+// The switch and the whole MCP prefix stay reserved even when every host
+// family is idle. Overrides and user presets outlive the tools they name.
+func finalizeToolName(entries []ToolInfo) {
+	reserved := strings.HasPrefix(entries[0].MCPName, ident.HostPlugin+"_")
+	claims := 0
+	for i := range entries {
+		tool := &entries[i]
+		reserved = reserved || tool.Host
+		// BuildCatalog may already have marked one side of a collision.
 		if tool.Status == StatusOK || tool.Status == StatusConflict {
-			counts[tool.MCPName]++
-			if owns(tool) && tool.Status == StatusOK {
-				hostNames[tool.MCPName] = true
-			}
+			claims++
 		}
 	}
-	for i := range catalog {
-		tool := &catalog[i]
-		if tool.Status == StatusOK && counts[tool.MCPName] > 1 && (!owns(*tool) || !hostNames[tool.MCPName]) {
-			tool.Status = StatusConflict
+	for i := range entries {
+		tool := &entries[i]
+		if tool.Host || tool.Status != StatusOK {
+			continue
 		}
-		if tool.Status == StatusOK && !tool.Host && families[tool.PluginID] {
+		if reserved || tool.PluginID == ident.HostPlugin || (claims > 1 && !tool.BuiltIn && tool.Group == "") {
 			tool.Status = StatusConflict
 		}
 	}
@@ -865,6 +873,9 @@ func (r *Relay) projectPolicyLocked(revision uint64, catalogChanged bool) {
 	desired := map[string]ToolInfo{}
 	allowedByRoute := map[string][]string{}
 	for _, tool := range r.catalog {
+		if tool.Status != StatusOK {
+			continue
+		}
 		key := tool.PluginID
 		ids := r.discoveredConnections[tool.PluginID]
 		if tool.Group != "" {
@@ -885,7 +896,7 @@ func (r *Relay) projectPolicyLocked(revision uint64, catalogChanged bool) {
 			}
 			allowedByRoute[key] = allowed
 		}
-		if tool.Status == StatusOK && r.cfg.Listed(tool, allowed) {
+		if r.cfg.Listed(tool, allowed) {
 			desired[tool.MCPName] = tool
 		}
 	}
