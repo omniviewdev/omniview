@@ -99,7 +99,7 @@ type PathResult struct {
 	// first is zero.
 	Nodes []Node `json:"nodes"`
 	// Links are the relationships crossed, as stored: Links[i] joins Nodes[i] and Nodes[i+1], in whichever orientation it was stored, and Sense
-	// says which way it reads. A link that keys made is among them when the query asked for it, with its Via.
+	// says which way it reads. A link that keys made is among them when the query asked for it, with its Via. Each carries the [Link.Attributes] of its edge.
 	Links []Link `json:"links"`
 	// Coverage tells how far to trust the answer: the populations of the resources of the path were observed over the instant, or the search found
 	// none and the populations of the resources it examined were.

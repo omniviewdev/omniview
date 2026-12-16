@@ -145,7 +145,9 @@ type edge struct {
 	holder, target              graphhistory.Ref
 	relationship, label, origin string
 	sense                       graphhistory.Sense
-	from, to                    int64
+	// attributes are the facts the edge was sent with, as they were sent, and none for an edge that was sent none.
+	attributes json.RawMessage
+	from, to   int64
 	// via says what joined the two resources of an edge that keys made, and is nil for one that a resource declared. join says which join of a rule made it, and is
 	// empty for one that a resource declared; conflict is whether the two resources of an edge that a rule of holders made disagree on another exclusive key.
 	via      *graphhistory.LinkVia
@@ -153,13 +155,14 @@ type edge struct {
 	conflict bool
 }
 
-// edgeKey is what makes two edges of one holder the same edge: where it points, the relationship, the label, and the sense the relationship
-// reads in. The origin that declared it is no part of it: an edge that two origins declare is one, and it keeps the origin that opened it.
+// edgeKey is what makes two edges of one holder the same edge: where it points, the relationship, the label, the sense the relationship
+// reads in and the attributes it was sent with. The origin that declared it is no part of it: an edge that two origins declare is one, and it keeps the origin that opened it.
 // Only a graph that is broken to take the origin for a part of the identity of an edge sets it.
 type edgeKey struct {
 	target                      graphhistory.Ref
 	relationship, label, origin string
 	sense                       graphhistory.Sense
+	attributes                  string
 }
 
 // current reports whether the edge was current at an instant, or is current now for the instant zero.
@@ -339,9 +342,12 @@ func (g *graph) sameContent(v *version, u *graphhistory.Upsert) bool {
 
 // keyOf is the identity of an edge that an upsert declares.
 func (g *graph) keyOf(declared *graphhistory.Edge) edgeKey {
-	key := edgeKey{target: declared.Target, relationship: declared.Relationship, label: declared.Label, origin: "", sense: declared.Sense}
+	key := edgeKey{target: declared.Target, relationship: declared.Relationship, label: declared.Label, origin: "", sense: declared.Sense, attributes: string(declared.Attributes)}
 	if g.is(mutSenseNotIdentity) {
 		key.sense = graphhistory.SenseForward
+	}
+	if g.is(mutEdgeAttributesNotIdentity) {
+		key.attributes = ""
 	}
 	if g.is(mutEdgeKeyHasOrigin) {
 		key.origin = declared.Origin
@@ -372,7 +378,9 @@ func (g *graph) edges(res *resource, u *graphhistory.Upsert, stamp int64, reorde
 	}
 	changed := false
 	for key, held := range set.live {
-		if _, keep := wanted[key]; !keep && slices.Contains(u.EdgeOrigins, held.origin) {
+		_, keep := wanted[key]
+		// A reference that is broken to take a repeat of the facts of an edge for a change of them ends the edge and begins it again.
+		if (!keep || key.attributes != "" && g.is(mutEdgeAttributesRepeatReopens)) && slices.Contains(u.EdgeOrigins, held.origin) {
 			held.to = stamp
 			delete(set.live, key)
 			changed = true
@@ -384,7 +392,7 @@ func (g *graph) edges(res *resource, u *graphhistory.Upsert, stamp int64, reorde
 		}
 		opening := &edge{
 			holder: res.ref, target: key.target, relationship: key.relationship, label: key.label, origin: wanted[key].Origin,
-			sense: wanted[key].Sense, from: stamp, to: 0, via: nil, join: "", conflict: false,
+			sense: wanted[key].Sense, attributes: slices.Clone(wanted[key].Attributes), from: stamp, to: 0, via: nil, join: "", conflict: false,
 		}
 		set.all = append(set.all, opening)
 		set.live[key] = opening

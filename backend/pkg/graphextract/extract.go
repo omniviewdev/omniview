@@ -11,7 +11,9 @@
 package graphextract
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -30,6 +32,10 @@ type Links struct {
 	// connection records in the environment of the type. A link to another type makes no edge, and never adds a type to
 	// what is recorded.
 	Targets map[string][]string
+	// Facts are the names of the facts of a link that its edge holds as attributes, sorted: the facts the type records as the changes of a resource's facts are recorded, and none for a type that is
+	// sensitive. A fact kept as last known has no place on an edge, which has no state to overwrite, and a fact of a link that is not among these is never read. An edge holds at most
+	// [graphhistory.MaxEdgeAttributeFacts] of them within [graphhistory.MaxEdgeAttributesBytes] bytes, in the order of their names, and [Result.FactsCut] counts the others.
+	Facts []string
 }
 
 // Reader reads the edges of the members of one type: the declarations of the type that the extractor reads, and the links
@@ -76,6 +82,9 @@ type Result struct {
 	Edges []graphhistory.Edge
 	// Cut counts the edges that the limit left out.
 	Cut int
+	// FactsCut counts the facts of links that the bounds of an edge's attributes left out, as each link that made an edge was read: a fact that would make its edge hold more than
+	// [graphhistory.MaxEdgeAttributeFacts] facts or [graphhistory.MaxEdgeAttributesBytes] bytes. A link that two edges repeat, and an edge that the limit cuts, count theirs all the same.
+	FactsCut int
 	// Unclaimed lists the origins of the selectors that the index cannot answer: it does not cover the scope they select in.
 	// The member says nothing of the edges of these, and a history that holds some keeps them.
 	Unclaimed []string
@@ -111,12 +120,12 @@ func (r Reader) ReadDoc(environment graphhistory.Environment, member Member, doc
 		}
 	}
 	if len(member.Links) > 0 {
-		edges = r.Links.edges(environment, member, edges)
+		edges = r.Links.edges(environment, member, edges, &result.FactsCut)
 	}
 	if len(edges) > 1 {
 		slices.SortFunc(edges, compareEdges)
 		edges = slices.CompactFunc(edges, func(a, b graphhistory.Edge) bool {
-			return a.Origin == b.Origin && a.Target == b.Target && a.Sense == b.Sense
+			return a.Origin == b.Origin && a.Target == b.Target && a.Sense == b.Sense && bytes.Equal(a.Attributes, b.Attributes)
 		})
 	}
 	if len(edges) > limit {
@@ -128,11 +137,14 @@ func (r Reader) ReadDoc(environment graphhistory.Environment, member Member, doc
 }
 
 func compareEdges(a, b graphhistory.Edge) int {
-	return cmp.Or(cmp.Compare(a.Origin, b.Origin), cmp.Compare(a.Target.Scope, b.Target.Scope), cmp.Compare(a.Target.Name, b.Target.Name), cmp.Compare(a.Sense, b.Sense))
+	return cmp.Or(
+		cmp.Compare(a.Origin, b.Origin), cmp.Compare(a.Target.Scope, b.Target.Scope), cmp.Compare(a.Target.Name, b.Target.Name), cmp.Compare(a.Sense, b.Sense),
+		bytes.Compare(a.Attributes, b.Attributes),
+	)
 }
 
 func (r *Rule) edge(target graphhistory.Ref) graphhistory.Edge {
-	return graphhistory.Edge{Relationship: string(r.Descriptor.Type), Sense: r.Sense, Label: r.Label, Target: target, Origin: r.Origin}
+	return graphhistory.Edge{Relationship: string(r.Descriptor.Type), Sense: r.Sense, Label: r.Label, Target: target, Origin: r.Origin, Attributes: nil}
 }
 
 // referenced reads the edges of a field path: the resources of the environment that the body names.
@@ -199,8 +211,9 @@ func (r *Rule) selected(environment graphhistory.Environment, member Member, doc
 // edges adds the edges of the derived links a member carries. A link makes an edge held by the member that carries it, in the
 // direction it states, when its relation is one the type declared and its target is a resource of the same provider, of a type
 // that is recorded, in the scope that names the identity of that type. A link that repeats an edge of a declaration is that
-// edge, and is not recorded twice.
-func (l *Links) edges(environment graphhistory.Environment, member Member, into []graphhistory.Edge) []graphhistory.Edge {
+// edge, and is not recorded twice: it gives the edge the facts it carries when the edge holds none. Two links that name one
+// target in one sense and carry other facts make two edges, which differ in their attributes alone, and two that carry the same make one.
+func (l *Links) edges(environment graphhistory.Environment, member Member, into []graphhistory.Edge, factsCut *int) []graphhistory.Edge {
 	declared := len(into)
 	var seen linkScope
 	for i := range member.Links {
@@ -215,16 +228,68 @@ func (l *Links) edges(environment graphhistory.Environment, member Member, into 
 		}
 		edge := graphhistory.Edge{
 			Relationship: link.Relation, Sense: SenseOf(link.Direction), Label: "",
-			Target: graphhistory.Ref{Environment: environment, Type: link.Target.Type, Scope: key, Name: link.Target.ID}, Origin: LinkOrigin(link.Relation),
+			Target: graphhistory.Ref{Environment: environment, Type: link.Target.Type, Scope: key, Name: link.Target.ID}, Origin: LinkOrigin(link.Relation), Attributes: nil,
 		}
-		if edge.Target.Validate() != nil || slices.ContainsFunc(into[:declared], func(held graphhistory.Edge) bool {
-			return held.Relationship == edge.Relationship && held.Sense == edge.Sense && held.Target == edge.Target
-		}) {
+		if edge.Target.Validate() != nil {
+			continue
+		}
+		edge.Attributes = l.attributesOf(link, factsCut)
+		// A link that repeats an edge of a declaration is that edge, and gives it the facts it carries when the edge holds none. An edge of a declaration that holds
+		// other facts already, from another link, is not that edge: the link makes one of its own, as two edges that differ in their facts alone are two.
+		if held := slices.IndexFunc(into[:declared], func(held graphhistory.Edge) bool {
+			return held.Relationship == edge.Relationship && held.Sense == edge.Sense && held.Target == edge.Target && (len(held.Attributes) == 0 || bytes.Equal(held.Attributes, edge.Attributes))
+		}); held >= 0 {
+			if len(into[held].Attributes) == 0 {
+				into[held].Attributes = edge.Attributes
+			}
 			continue
 		}
 		into = append(into, edge)
 	}
 	return into
+}
+
+// attributesOf returns the attributes of the edge that a link makes: the facts of the link that its type records, as one JSON object in the order of their names, or none when the link holds none of
+// them. A fact that would make the object hold more than [graphhistory.MaxEdgeAttributeFacts] facts or [graphhistory.MaxEdgeAttributesBytes] bytes is left out, and counted in factsCut. The first
+// facts in the order of the names are the ones kept, and a later fact that is small enough to fit is kept with them.
+func (l *Links) attributesOf(link *derived.Link, factsCut *int) json.RawMessage {
+	var object []byte
+	held := 0
+	length := len(`{}`) // what the object is as long as, once it is closed
+	for _, name := range l.Facts {
+		value, found := link.Lookup(name)
+		if !found {
+			continue
+		}
+		raw, err := value.MarshalJSON()
+		if err != nil {
+			continue
+		}
+		size := len(`"":`) + len(name) + len(raw)
+		if held > 0 {
+			size++ // the comma
+		}
+		if held == graphhistory.MaxEdgeAttributeFacts || length+size > graphhistory.MaxEdgeAttributesBytes {
+			*factsCut++
+			continue
+		}
+		if held == 0 {
+			object = make([]byte, 1, length+size)
+			object[0] = '{'
+		} else {
+			object = append(object, ',')
+		}
+		object = append(object, '"')
+		object = append(object, name...)
+		object = append(object, '"', ':')
+		object = append(object, raw...)
+		length += size
+		held++
+	}
+	if held == 0 {
+		return nil
+	}
+	return append(object, '}')
 }
 
 // linkScope remembers the scope key of the last target a link named: the links of a release point at a few scopes, one after

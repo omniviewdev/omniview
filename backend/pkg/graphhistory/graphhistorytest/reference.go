@@ -373,6 +373,13 @@ func (r *Reference) validateUpserts(upserts []graphhistory.Upsert) error {
 			// A reference that is broken to carry as many keys as it is given reads none of the keys of a resource, and so holds no bound on them.
 			checked.Keys = nil
 		}
+		if r.is(mutEdgeAttributesUnbounded) {
+			// A reference that is broken to hold the attributes of an edge to no bound reads none of them, so that more facts than an edge holds, or a text that is no object of facts, are valid.
+			checked.Edges = slices.Clone(checked.Edges)
+			for j := range checked.Edges {
+				checked.Edges[j].Attributes = nil
+			}
+		}
 		if err := checked.Validate(); err != nil {
 			return err
 		}

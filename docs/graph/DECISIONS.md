@@ -374,6 +374,32 @@ Chosen here, where the brief leaves the shape open:
 - **Gate these reads before reach.** The host and windows can read `Linked` and `Dependents`. The plugin UI can read only `Linked` for a page anchor. Plugins, agents and automations have neither read, even if admitted for that operation.
 - **Whether a caller reads every member of a population is the boundary's proof, and the hub keeps none of its own.** `Config.WholePopulation` asks the host's one boundary, with the call's own context and operation, whether its authority covers every resource of a type and scope (`invocation.Boundary.CoversGraphPopulation`). An authority that decides by resource says nothing of a population and certifies nothing, and a hub built without the question never counts. The relay's authority certifies the unconditional local branch, the host and its windows, and an agent only through the native tool of the operation under its live grant. The hub's tests give it a stand-in for the question, and `TestAWindowIsToldTheCountsOfItsClusterThroughTheServiceUnderTheRealAuthority` (`internal/mcprelay`) reads every count through the service, under the realm that created the window and the relay's authority, and is told them: the same window under an authority that says nothing of a population is told `notCounted`.
 
+## Edge attributes: decided (G4)
+
+An edge carries the facts of the derived link it came from, such as the path a resource is mounted at. This is the shape a history provider implements (its layout 12: recorded history restarts once, and the
+journal of action runs is kept).
+
+**Shape.** `Edge.Attributes` (written by the host's ingest) is one JSON object of from one to `MaxEdgeAttributeFacts` (8) facts, each named once by a name of the form of a recorded fact (`[a-z][a-zA-Z0-9.]{0,63}`), in at most
+`MaxEdgeAttributesBytes` (512) bytes, or empty for none: never `{}`, never `null`. `graphhistory.ValidateEdgeAttributes` is the one statement of it and `Edge.Validate` calls it, so a frame that breaks it is `ErrInvalid` and records
+nothing. The host writes the facts in the order of their names with no white space, so that the same facts are the same bytes.
+
+**Identity.** An edge is told by its relationship, label, target, sense and attributes, compared as they were sent, byte for byte. The origin is no part of it. A resource that sends other attributes for an edge ends the edge it
+held and begins another; the same attributes sent again change nothing; two edges of one resource that differ in their attributes alone are two edges (a neighbourhood returns two links; which of them a read that lists one link
+for each neighbour lists is not decided here).
+
+**Reads.** `Link.Attributes` carries them, as sent, in `Neighbourhood`, `Linked` and `Path`, for the edge that was current over the interval of the link. It is absent for an edge sent with none (never an empty object), for a link
+that keys made, and in every link that `Changes`, `Diff` and the feeds tell, and in the graph of a statement: those are slim, and tell a change of attributes as an edge that ended and one that began. The hub refuses an answer
+whose link holds attributes that break the bounds, or a link that keys made that holds any (`INTERNAL`); the attributes go with their edge, so an edge to a resource the caller may not read tells none.
+
+**What the ingest writes.** The facts of a derived link that its holder's type declares and tracks as `changes`, in the order of their names: a fact tracked as last known (`latest`, the default) has no state of an edge to be written
+over and is not recorded, because an edge that held a fact that moves would end and begin again with every move; a fact tracked `none`, one that is not declared, and every fact of a sensitive type are never read. An edge holds at most
+8 facts in 512 bytes: the first by name that fit are kept, a smaller one after a fact that did not fit is kept too, and the ingest says how many it left out, once for a pass (as it says the edges it cut). A link that repeats an
+edge of a declaration is that edge and gives it the facts it carries; two links to one resource that carry other facts are two edges. A change of recorded facts makes the member be sent again (they are part of its digest).
+
+Tested by `graphhistorytest`'s four `edge attributes:` sentences (`a relationship holds the facts it was sent with…`, `they are part of what an edge is…`, `changes, diffs and feeds are slim…`, `an edge holds from one to eight facts…`)
+and the mutations for each; by `TestAnEdgeHoldsFromOneToEightFactsInFiveHundredAndTwelveBytesAndNoOtherAttributes`; by the tests of `graphextract` and of the ingest that read the edges back from the reference; and by the lies of
+`edgeAttributeLies` and `testdata/neighbourhoodEdgeAttributes.json` and `pathEdgeAttributes.json` in the hub.
+
 ## Shapes chosen where the plan names only the concept
 
 | Concept                    | Shape                                                                                                                                                  |

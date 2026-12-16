@@ -1,0 +1,120 @@
+{
+  "next": "",
+  "coverage": {
+    "partial": false,
+    "unobserved": [],
+    "unobservedTotal": 0,
+    "historyStart": "1700000000000001",
+    "beforeHistoryStart": false,
+    "skipped": []
+  },
+  "truncation": {
+    "truncated": false,
+    "causes": []
+  },
+  "settled": "1700000006000014",
+  "found": true,
+  "nodes": [
+    {
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "pods",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "web-0"
+          },
+          "incarnation": "uid-web-0"
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+      },
+      "depth": 0,
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "nodes",
+            "scope": [],
+            "id": "node-1"
+          }
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"nodes\",[],\"node-1\"]"
+      },
+      "depth": 1,
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "pods",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "web-1"
+          },
+          "incarnation": "uid-web-1"
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-1\"]"
+      },
+      "depth": 2,
+      "state": "live",
+      "unresolved": false
+    }
+  ],
+  "edges": [
+    {
+      "source": 0,
+      "target": 1,
+      "type": "runs_on",
+      "label": "",
+      "sense": "forward",
+      "origin": "stored",
+      "attributes": {
+        "mode": "direct",
+        "weight": 3
+      },
+      "from": "1700000006000014",
+      "to": ""
+    },
+    {
+      "source": 2,
+      "target": 1,
+      "type": "runs_on",
+      "label": "",
+      "sense": "forward",
+      "origin": "stored",
+      "from": "1700000000000005",
+      "to": ""
+    }
+  ]
+}

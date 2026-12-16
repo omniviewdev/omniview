@@ -1049,6 +1049,20 @@ A read of changes can opt in to the runs of actions that touched the resources i
 - **Kept from the changes that landed before this one.** A read of changes around one resource is read through `changePage`, as a watch's delta is: admission before any paging, the links that keys make for a window or the host (`ChangesRequest.links`, the reach widened to the connections that bear keys, each end admitted again, `Coverage.Left`), the check of the depth of every entry against the walk, a page filled to its limit with a look ahead for a visible successor, and no link for an agent, an automation or a plugin. A read of populations follows no links and says so: a request that names `links`, a resource, a depth or a relationship together with connections is refused. A window of the host that names no connection reads the connections its own window may read, as a watch does.
 - **Test support.** `liar` has hooks for the two feeds; the golden files `changesPopulations.json` and `actionRunsPopulations.json` are new, `changes.json`, `changesLinks.json` and `diff.json` gain `runs`, and the helper that compares the pages of a window that follows links compares the position a cursor holds, without the signature of its reach, which no two worlds share. The pagination test that counted one read for each page now says that each page costs the same however far along the window is.
 
+## Edge attributes (G4 PR 12)
+
+An edge can hold the facts of the derived link it came from. Nothing is removed; a window reads what it read, and the new member is optional and absent from an edge that holds none.
+
+- **Added: the seam.** `graphhistory.Edge.Attributes` (written), `graphhistory.Link.Attributes` (read), `MaxEdgeAttributeFacts` (8), `MaxEdgeAttributesBytes` (512) and `ValidateEdgeAttributes`, which `Edge.Validate` calls. Attributes are part of the identity of an edge: a change of them ends the edge and
+  begins another. `Neighbourhood`, `Linked` and `Path` return them; changes, diffs and feeds are slim. No method of `Reader` or `Sink` changes. `graphhistory.Edge` and `graphhistory.Link` hold a slice now, so a value of either is no longer comparable with `==` or usable as a map key.
+- **Added: what an implementation of the seam must do.** A history that does not store `Edge.Attributes` records edges without them, and fails the four `edge attributes:` sentences of `graphhistorytest`. A provider that implements them starts a new layout: **recorded history restarts once more**
+  (the older history is set aside, as for a layout it cannot read, and the journal of action runs is kept). Until then nothing the host reads of an edge changes.
+- **Added: the ingest.** The facts of a derived link that its holder's type tracks as `changes` are written as the attributes of its edge (`graphextract.Links.Facts`, `Result.FactsCut`; the ingest's digest covers them), at most 8 facts in 512 bytes, and the facts that do not fit are counted and logged once for a pass
+  ("graph history cut the facts of edges that hold more than it records"). Nothing is written for a type that is sensitive, and none of a fact kept as last known.
+- **Added: the hub and the runtime.** `graphquery.Edge.Attributes` (`json.RawMessage`), checked against the bounds of an edge on every answer that returns links; the runtime's `GraphEdge.attributes` and the plugin-facing `GraphHistoryEdge.attributes` (optional, `Readonly<Record<string, unknown>>`; a changeset).
+  The hub's answers for a connection that has no recorded history (read live) carry none until the live arm reads link facts.
+- **For a test.** `testdata/neighbourhoodEdgeAttributes.json` and `pathEdgeAttributes.json` hold an edge that carries facts; the runtime reads them beside the other files.
+
 ## G7 PR 9: the relay's tool list follows changes; its 30-second timer is gone
 
 The MCP relay no longer reads the host again every 30 seconds. Its tool list changes when something it is a function of changes, and a relay that nobody changes anything for does nothing at all. What an agent lists, the names and ids of the tools, and the policy that decides them do not change.

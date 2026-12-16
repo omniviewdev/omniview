@@ -144,7 +144,7 @@ func (r *Reference) nodeDiffLocked(entries []changeEntry, res *resource, request
 	return entries
 }
 
-// linkIdentity is what makes two relationships between the same two resources one: where it points, its relationship, its label, its sense and, for a
+// linkIdentity is what makes two relationships between the same two resources one: where it points, its relationship, its label, its sense, its attributes and, for a
 // link that keys made, the rule, both values and the verdict on agreement.
 type linkIdentity struct {
 	target                      graphhistory.Ref
@@ -152,10 +152,16 @@ type linkIdentity struct {
 	rule, value, with           string
 	conflict                    bool
 	sense                       graphhistory.Sense
+	attributes                  string
 }
 
-func identityOf(e *edge) linkIdentity {
-	identity := linkIdentity{target: e.target, relationship: e.relationship, label: e.label, origin: "", rule: "", value: "", with: "", conflict: e.conflict, sense: e.sense}
+func (r *Reference) identityOf(e *edge) linkIdentity {
+	identity := linkIdentity{
+		target: e.target, relationship: e.relationship, label: e.label, origin: "", rule: "", value: "", with: "", conflict: e.conflict, sense: e.sense, attributes: string(e.attributes),
+	}
+	if r.is(mutDiffIgnoresEdgeAttributes) {
+		identity.attributes = ""
+	}
 	if e.via != nil {
 		identity.origin, identity.rule, identity.value = linkOrigin, e.via.Rule, e.via.Value
 		if e.via.With != nil {
@@ -190,7 +196,8 @@ func (r *Reference) linkDiffLocked(entries []changeEntry, ref graphhistory.Ref, 
 		if !r.is(mutLeakDiff) && (!admits(request.allow, e.holder) || !admits(request.allow, e.target)) {
 			continue
 		}
-		byIdentity[identityOf(e)] = append(byIdentity[identityOf(e)], e)
+		identity := r.identityOf(e)
+		byIdentity[identity] = append(byIdentity[identity], e)
 	}
 	for _, held := range byIdentity {
 		before := slices.IndexFunc(held, func(e *edge) bool { return e.current(request.from) })
