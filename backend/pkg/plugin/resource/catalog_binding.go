@@ -30,10 +30,11 @@ func captureCatalogAdmission(ctx context.Context, generation *pluginState) catal
 }
 
 func (c *controller) routeCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (catalogAdmission, resourcev2.Catalog, error) {
-	return c.routeCatalogExpected(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false}, nil)
+	return c.routeCatalogExpected(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false}, nil, nil)
 }
 
-func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, request resourcev2.CatalogRequest, expected *catalogAdmission) (catalogAdmission, resourcev2.Catalog, error) {
+// routeCatalogExpected reads the catalog of a route. The windows of a route that plan its inventory together pass its share, so that the provider answers once for all of them.
+func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, request resourcev2.CatalogRequest, expected *catalogAdmission, share *estateInventoryShare) (catalogAdmission, resourcev2.Catalog, error) {
 	route := request.Route
 	if route.Connection == "" {
 		return catalogAdmission{}, resourcev2.Catalog{}, resourcev2.NewError("INVALID_REQUEST", "An explicit access route is required.")
@@ -43,7 +44,10 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}
 	defer cleanup()
-	catalog, err := provider.Catalog(ctx, request)
+	epoch, _ := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
+	catalog, err := share.readCatalog(ctx, generation.ctx, estateInventoryCatalogKey{generation: generation.generationID, epoch: epoch.Epoch}, request.Refresh, func(ctx context.Context) (resourcev2.Catalog, error) {
+		return provider.Catalog(ctx, request)
+	})
 	if err != nil {
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}

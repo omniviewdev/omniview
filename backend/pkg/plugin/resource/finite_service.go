@@ -95,7 +95,7 @@ func (c *controller) Catalog(ctx context.Context, pluginID string, request resou
 		return _result, err
 	}
 	defer finishResource(ctx, &retErr)
-	admission, catalog, err := c.routeCatalogExpected(ctx, pluginID, request, nil)
+	admission, catalog, err := c.routeCatalogExpected(ctx, pluginID, request, nil, nil)
 	if err != nil {
 		return _result, err
 	}

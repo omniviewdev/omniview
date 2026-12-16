@@ -1264,7 +1264,7 @@ func (c *controller) ScopeValues(ctx context.Context, pluginID string, route res
 	if err != nil {
 		return nil, err
 	}
-	return c.readScopeValues(ctx, pluginID, route, dimension, browser, generation, catalog)
+	return c.readScopeValues(ctx, pluginID, route, dimension, browser, generation, catalog, nil)
 }
 
 func scopeValuesInvocationTarget(pluginID string, route resource.AccessRoute, dimension string) invocation.Target {
@@ -1274,12 +1274,16 @@ func scopeValuesInvocationTarget(pluginID string, route resource.AccessRoute, di
 	return target
 }
 
-func (c *controller) readScopeValues(ctx context.Context, pluginID string, route resource.AccessRoute, dimension string, browser resource.ScopeValuesProvider, generation *pluginState, catalog resource.Catalog) ([]string, error) {
+// readScopeValues asks the provider for the values of a dimension. The windows of a route that plan its inventory together pass its share, so that the provider answers once for all of them.
+func (c *controller) readScopeValues(ctx context.Context, pluginID string, route resource.AccessRoute, dimension string, browser resource.ScopeValuesProvider, generation *pluginState, catalog resource.Catalog, share *estateInventoryShare) ([]string, error) {
 	if !declaresScopeDimension(catalog, dimension) {
 		return nil, resource.NewError("UNSUPPORTED", "Scope discovery dimension is not declared on this route.")
 	}
 	ctx = resource.WithCatalogRevision(ctx, catalog.Revision)
-	values, err := browser.ScopeValues(ctx, route, dimension)
+	epoch, _ := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
+	values, err := share.readValues(ctx, generation.ctx, estateInventoryValuesKey{generation: generation.generationID, revision: catalog.Revision, dimension: dimension, epoch: epoch.Epoch}, func(ctx context.Context) ([]string, error) {
+		return browser.ScopeValues(ctx, route, dimension)
+	})
 	if err != nil {
 		return nil, err
 	}

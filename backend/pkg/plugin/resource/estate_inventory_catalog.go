@@ -80,6 +80,7 @@ func (s *EstateInventory) catalogObserved(pluginID string, admission catalogAdmi
 	if lane == nil || lane.stopped {
 		return
 	}
+	lane.share.catalogObserved(stamp.revision)
 	for _, batch := range lane.batches {
 		if batch.admission == admission {
 			batch.catalog.changed = stamp.changes

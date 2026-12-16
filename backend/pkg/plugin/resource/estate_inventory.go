@@ -142,6 +142,8 @@ type estateInventoryLane struct {
 	start          uint64
 	stopped        bool
 	catalogRefresh estateInventoryCatalogRefresh
+	// share is what the provider answered to the windows of this route in the pass that is under way.
+	share *estateInventoryShare
 }
 
 type estateInventoryBatch struct {
@@ -157,6 +159,7 @@ type estateInventoryBatch struct {
 	refresh                  time.Time
 	replans, partial, denied int
 	scopeBudget              int
+	floor                    uint64 // The last answer of the route's pass that a scan of this window has put behind it.
 	typeTurn                 estateInventoryTypeTurn
 	cold                     estateInventoryColdCoverage
 	partitionCursors         map[string]estateInventoryPartitionCursor
@@ -419,6 +422,8 @@ func (s *EstateInventory) connectionReady(pluginID, connection string) {
 		return
 	}
 	lane.start++
+	// A page read before the start is not evidence after it, whoever asks.
+	lane.share.reset()
 	if !lane.stopped {
 		return
 	}
@@ -444,6 +449,12 @@ func (s *EstateInventory) removeBatchLocked(batch *estateInventoryBatch) {
 	batch.window.batches--
 	lane := batch.lane
 	delete(lane.batches, batch.window.principal.Owner())
+	if len(lane.batches) == 0 {
+		// The last window leaving ends a read of the provider that is under way; a window leaving while another stays does not.
+		lane.share.rearm()
+	} else {
+		s.quietLaneLocked(lane)
+	}
 	s.dropLaneLocked(lane)
 	s.counts.Canceled++
 }
@@ -451,6 +462,27 @@ func (s *EstateInventory) removeBatchLocked(batch *estateInventoryBatch) {
 func (s *EstateInventory) dropLaneLocked(lane *estateInventoryLane) {
 	if lane.active == nil && len(lane.batches) == 0 {
 		delete(s.lanes, lane.key)
+		lane.share.close()
+	}
+}
+
+// quietLaneLocked ends what a route's windows shared when none of them needs it any more: the planning wave when no window is planning, and the pass when none has work left, so that the next
+// one reads the provider again.
+func (s *EstateInventory) quietLaneLocked(lane *estateInventoryLane) {
+	if lane.active != nil {
+		return
+	}
+	planning, scanning := false, false
+	for _, batch := range lane.batches {
+		planning = planning || batch.planner.state == estateInventoryPending || batch.planner.state == estateInventoryRunning
+		scanning = scanning || batch.hasScopeWork()
+	}
+	switch {
+	case planning:
+	case scanning:
+		lane.share.endPlanning()
+	default:
+		lane.share.reset()
 	}
 }
 
@@ -593,6 +625,7 @@ func (s *EstateInventory) addBatchLocked(route estateInventoryRoute, owner strin
 		lane = new(estateInventoryLane)
 		lane.key, lane.created = route.key, s.serial
 		lane.batches = make(map[string]*estateInventoryBatch)
+		lane.share = newEstateInventoryShare(s.ctx)
 		s.lanes[route.key] = lane
 	}
 	batch := new(estateInventoryBatch)
@@ -762,6 +795,16 @@ func earlierEstateInventory(current, candidate time.Time) time.Time {
 }
 
 func (s *EstateInventory) startRefreshLocked(batch *estateInventoryBatch) {
+	s.refreshBatchLocked(batch)
+	// The windows of a route are refreshed together, so that the provider is read once for all of them and not once for each.
+	for _, other := range batch.lane.batches {
+		if other != batch && !other.refresh.IsZero() {
+			s.refreshBatchLocked(other)
+		}
+	}
+}
+
+func (s *EstateInventory) refreshBatchLocked(batch *estateInventoryBatch) {
 	batch.refresh = time.Time{}
 	batch.replans = 0
 	s.enqueuePlanLocked(batch, time.Time{})

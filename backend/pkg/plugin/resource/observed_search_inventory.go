@@ -41,6 +41,10 @@ type inventorySearchRun struct {
 	ttl       time.Duration
 	writeGate chan struct{}
 	proof     *inventoryCatalogProof
+	// share is the pass that the windows of the route read together; it is nil for a scan that no scheduler drives. sharedFloor is the number of the last answer of
+	// that pass that the scan has taken or has put behind it: a retry, or a scan that starts again, reads the provider again for what is that old.
+	share       *estateInventoryShare
+	sharedFloor uint64
 
 	// Protected by store.mu.
 	read                        observedSearchRouteRead

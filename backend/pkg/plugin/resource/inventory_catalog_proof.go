@@ -35,7 +35,9 @@ func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID strin
 	if run == nil {
 		return c.admitOperationCatalog(ctx, pluginID, provider, generation, target.Route, target.Authority, target.Provider, request)
 	}
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: target.Route, Refresh: false})
+	reach, release := run.reach(ctx, generation)
+	catalog, err := provider.Catalog(reach, resourcev2.CatalogRequest{Route: target.Route, Refresh: false})
+	release()
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}

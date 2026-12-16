@@ -192,7 +192,7 @@ func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 		report := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted+r.Denied == 4 && r.Pending+r.Running == 0 })
 		require.Equal(t, 2, report.Denied)
 		require.Equal(t, 2, report.Retained)
-		require.EqualValues(t, 2, scopeCalls.Load())
+		require.EqualValues(t, 1, scopeCalls.Load(), "the windows of a route discover its partitions once")
 		require.EqualValues(t, 2, pageCalls.Load())
 		search := NewObservedResourceSearch(ctrl, owner)
 		results, err := search.SearchObservedResources(t.Context(), "blue-visible", 5, ObservedResourceScope{})

@@ -53,6 +53,7 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 		if result.err != nil {
 			return result
 		}
+		result.run.share, result.run.sharedFloor = batch.lane.share, batch.floor
 	}
 	input := HostEnumerateRequest{TargetID: resolved.TargetID, Request: resourcev2.EnumerateRequest{
 		Target: resolved.Target, PageSize: uint32(s.options.PageSize), Cursor: job.cursor, //nolint:gosec // Options are normalized to the SDK page-size bound.
@@ -77,6 +78,7 @@ func (s *EstateInventory) complete(batch *estateInventoryBatch, job *estateInven
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	lane := batch.lane
+	defer s.quietLaneLocked(lane)
 	lane.active = nil
 	lane.ready = now.Add(s.options.PagePace)
 	s.running--
@@ -112,6 +114,7 @@ func (s *EstateInventory) complete(batch *estateInventoryBatch, job *estateInven
 
 func (s *EstateInventory) parkLaneLocked(lane *estateInventoryLane) {
 	lane.stopped = true
+	lane.share.reset()
 	s.saturatedUntil = time.Time{}
 	var turn estateInventoryTypeTurn
 	var cold estateInventoryColdCoverage
@@ -350,6 +353,8 @@ func (s *EstateInventory) resetScopeLocked(batch *estateInventoryBatch, job *est
 	}
 	job.resets++
 	s.counts.Resets++
+	// What the provider answered before it reset the cursor is not read again for this window's next scan.
+	batch.floor = batch.lane.share.mark()
 	job.closeRun()
 	if replan {
 		if batch.replans >= estateInventoryRetries {
