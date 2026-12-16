@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // recreatePod records a pod again under another incarnation: the history says it was recreated, and what its name stands for from then on is the new object.
@@ -28,21 +27,6 @@ func withoutIncarnation(target Target) Target {
 	reference.Incarnation = nil
 	target.Reference = &reference
 	return target
-}
-
-// secret is a resource of a type that the connection of the fixture does not observe: it is out of the reach of the caller.
-func (f *fixture) secret() Target {
-	address := resourcev2.ResourceAddress{
-		Provider: "kubernetes", Authority: "authority:c1", Type: "secrets", Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}}, ID: "token",
-	}
-	uid := "uid-token"
-	return Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: &uid}}
-}
-
-// node is a resource of which the history records no incarnation, named with one.
-func (f *fixture) node(incarnation string) Target {
-	address := resourcev2.ResourceAddress{Provider: "kubernetes", Authority: "authority:c1", Type: "nodes", Scope: nil, ID: "node-1"}
-	return Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: &incarnation}}
 }
 
 // incarnationRead is a read about one resource that holds it to the incarnation its reference names, as a window asks it.
@@ -102,7 +86,7 @@ func TestTheIncarnationAReferenceNamesChangesNoAnswerAboutAResourceOutOfReach(t 
 	for _, read := range incarnationReads() {
 		t.Run(read.name, func(t *testing.T) {
 			f := newFixture(t, true)
-			recorded := f.secret()
+			recorded := withIncarnation(f.secret("token"), "uid-token")
 			reads := f.reader.readCount()
 
 			refused := read.read(f, recorded)
@@ -292,7 +276,7 @@ func TestAReferenceThatNamesAnIncarnationOfAResourceThatRecordsNoneIsReadByItsAd
 		t.Run(read.name, func(t *testing.T) {
 			f := newFixture(t, false)
 
-			require.NoError(t, read.read(f, f.node("an incarnation the history does not record")))
+			require.NoError(t, read.read(f, withIncarnation(f.node(), "an incarnation the history does not record")))
 		})
 	}
 }
