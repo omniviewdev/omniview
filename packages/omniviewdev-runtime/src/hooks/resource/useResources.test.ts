@@ -8,6 +8,7 @@ import { useResolvedResourceTarget } from './useResolvedResourceTarget';
 import { useResource } from './useResource';
 import { useResourceGroups } from './useResourceGroups';
 import { useResourceTypes } from './useResourceTypes';
+import { ResourcePrefetchScope } from './prefetchScope';
 import { useResourceType } from './useResourceType';
 import { useResourceMutations } from './useResourceMutations';
 import { useExecuteAction } from './useResourceActions';
@@ -1333,6 +1334,31 @@ it('does not retry a failed catalog when rows mount, and recovers when a screen 
   expect(native.catalog).toHaveBeenCalledTimes(2);
   page.unmount();
   first.unmount();
+  client.clear();
+});
+
+it('keeps a failed screen stable across sidebar hovers but retries on navigation', async () => {
+  native.catalog.mockImplementationOnce(() => denied('catalog timed out'));
+  const { client, wrapper } = setup();
+  const page = openScreen(wrapper);
+  await waitFor(() => expect(page.result.current.resourceTypes.isError).toBe(true));
+  const error = page.result.current.resourceTypes.error;
+  const hover: Wrapper = ({ children }) =>
+    React.createElement(wrapper, { children: React.createElement(ResourcePrefetchScope, null, children) });
+
+  for (let i = 0; i < 3; i++) {
+    const preview = openScreen(hover);
+    await act(async () => {});
+    expect(native.catalog).toHaveBeenCalledTimes(1);
+    expect(page.result.current.resourceTypes.error).toBe(error);
+    preview.unmount();
+  }
+
+  const next = openScreen(wrapper);
+  await waitFor(() => expect(next.result.current.resourceTypes.isSuccess).toBe(true));
+  expect(native.catalog).toHaveBeenCalledTimes(2);
+  next.unmount();
+  page.unmount();
   client.clear();
 });
 
