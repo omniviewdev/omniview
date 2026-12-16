@@ -746,8 +746,6 @@ func namedResource(location access.Location) (Resource, error) {
 // connectionEntry is the connection of the caller that observes the resources of one type of one environment, as the reach names it once for a call.
 type connectionEntry struct {
 	environment, kind, connection string
-	// quoted is the connection as a JSON string, for an envelope.
-	quoted []byte
 }
 
 // lookupConnection finds the connection that was named for a type of an environment, and is nil when none was. It allocates nothing: an envelope asks it of every reference.
@@ -770,11 +768,7 @@ func (c *call) connectionFor(ref graphhistory.Ref) (*connectionEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	quoted, err := encodeString([]byte(location.Route.Connection))
-	if err != nil {
-		return nil, err
-	}
-	c.connections = append(c.connections, connectionEntry{environment: string(ref.Environment), kind: ref.Type, connection: location.Route.Connection, quoted: quoted})
+	c.connections = append(c.connections, connectionEntry{environment: string(ref.Environment), kind: ref.Type, connection: location.Route.Connection})
 	return &c.connections[len(c.connections)-1], nil
 }
 

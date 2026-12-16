@@ -378,9 +378,9 @@ describe('what a window is sent', () => {
     expect(Object.keys(golden('watchNudgeBare.json')), 'the nudge that reaches every page has no token and no flag').toEqual([]);
   });
 
-  it('names no environment: the envelope says its connections, and its version is 2', () => {
+  it('names no environment: the envelope says its connections, and its version is 3', () => {
     const statement = golden('statement.json');
-    expect(statement.envelopeVersion).toBe(2);
+    expect(statement.envelopeVersion).toBe(3);
     expect(statement.skipped).toEqual([]);
     expect(JSON.stringify(statement)).not.toMatch(/"env"/);
   });

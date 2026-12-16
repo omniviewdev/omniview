@@ -1,0 +1,921 @@
+package graphquery
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The envelope of a statement, as the hub reads it from the history and writes it for a window (version 3), and as ReadEnvelope reads it again. The pass over the bytes is held to an oracle
+// that reads the same document another way (by encoding/json, member by member, and names every resource through the same call) over words that exercise each member, in each spelling,
+// order and layout, and over what the reference of the kit answers; and the document it writes is held to the reader.
+
+// translationEnvironment is the handle of the environment that the envelopes of these tests name: the connection c1 of the plugin kubernetes reaches it.
+const translationEnvironment = "env-ref-1"
+
+// admissions are the resources that the host was asked to admit, in order, as the type and the name of each.
+type admissions struct{ names []string }
+
+// translationCall is a call that reads the envelopes of the environment, through the connection c1, over a host that admits every resource and says which it was asked about.
+func translationCall(tb testing.TB) (*call, *admissions) {
+	tb.Helper()
+	asked := &admissions{names: nil}
+	hub := &Hub{admit: func(_ context.Context, _ string, location access.Location) error {
+		asked.names = append(asked.names, location.Reference.Address.Type+"/"+location.Reference.Address.ID)
+		return nil
+	}}
+	return &call{hub: hub, reach: reachOfTypes(translationEnvironment, "nodes", "pods", "replicasets", "deployments", "k", "po")}, asked
+}
+
+// translated is what the pass makes of an envelope: the document, and the error.
+func translated(tb testing.TB, raw []byte) ([]byte, error) {
+	tb.Helper()
+	c, _ := translationCall(tb)
+	return c.envelopeOf(context.Background(), raw)
+}
+
+const (
+	seamPod     = `{"env":"env-ref-1","kind":"pods","scope":"namespace=shop","name":"web-1"}`
+	seamNode    = `{"env":"env-ref-1","kind":"nodes","scope":"","name":"node-1"}`
+	seamSet     = `{"env":"env-ref-1","kind":"replicasets","scope":"namespace=shop","name":"web"}`
+	seamInstant = `"2026-11-17T02:14:00.000001Z"`
+	seamBefore  = `"2026-11-17T02:13:00.000000Z"`
+)
+
+// microsOf is the instant that an instant of these tests is, in the hub's form.
+func microsOf(tb testing.TB, text string) string {
+	tb.Helper()
+	at, err := time.Parse("2006-01-02T15:04:05.000000Z", strings.Trim(text, `"`))
+	require.NoError(tb, err)
+	return strconv.FormatInt(at.UnixMicro(), 10)
+}
+
+// seamEnvelope is the envelope of a history, made of the members it is given.
+func seamEnvelope(members ...string) []byte {
+	return []byte(`{"version":1,` + strings.Join(members, ",") + `}`)
+}
+
+// A statement's envelope holds what the hub reads of the history's, in the hub's terms: resources the host named and admitted, relationships in the sense they read, the nodes that a
+// relationship refers to and the history did not list, the instants of the hub, the populations by their connection, and nothing of what the hub does not read.
+func TestTheEnvelopeOfAStatementIsWrittenInTheTermsOfTheHub(t *testing.T) {
+	raw := seamEnvelope(
+		`"columns":[{"name":"p","type":"node"},{"name":"r","type":"edge"},{"name":"t","type":"timestamp"}]`,
+		`"rows":[[{"node":0},{"edge":1},{"time":"2026-11-17T02:14:00.000000Z"}]]`,
+		`"graph":{"nodes":[{"id":"n0","ref":`+seamPod+`,"labels":{"b":"2","a":"1"},"withheld_labels":["w"],"valid_from":`+seamInstant+`,"valid_from_gap":`+seamBefore+`,"attrs":{"ready":true},"keys":["secret"]}],`+
+			`"edges":[{"id":"e0","src":"n0","dst":"n1","src_ref":`+seamPod+`,"dst_ref":`+seamNode+`,"type":"runs_on","label":"","sense":"forward","inverse":false,"valid_from":`+seamInstant+`},`+
+			`{"id":"e1","src_ref":`+seamPod+`,"dst_ref":`+seamSet+`,"type":"owns","label":"owned by","sense":"inverse","inverse":true,"valid_from":`+seamInstant+`,"valid_to":"2026-11-17T02:15:00.000000Z"}]}`,
+		`"meta":{"as_of":"2026-11-17T02:15:00.000000Z","live":true,"complete":true,"truncated":["fan_out","rows"],"cuts":[{"op":"o1","causes":["rows"],"effect":"incomplete","note":"words of the history"}],`+
+			`"limit_reached":false,"partial":false,"unobserved":[{"env":"env-ref-1","kind":"nodes","scope":""}],"unobserved_total":3,"budgets":{"max_rows":500,"rounds":2},"bounded_instants":true,"notices":[],"ops":[{"id":"o1"}]}`,
+	)
+	c, asked := translationCall(t)
+
+	out, err := c.envelopeOf(context.Background(), raw)
+
+	require.NoError(t, err)
+	got, err := ReadEnvelope(out)
+	require.NoError(t, err, "the hub writes what the reader reads: %s", out)
+	assert.Equal(t, []string{"pods/web-1", "nodes/node-1", "replicasets/web"}, asked.names, "each resource is admitted once: the one the history listed, and the two that the relationships refer to")
+	require.Len(t, got.Graph.Nodes, 3)
+	pod, node, set := got.Graph.Nodes[0], got.Graph.Nodes[1], got.Graph.Nodes[2]
+	assert.Equal(t, "pods", pod.Resource.Reference.Address.Type)
+	assert.Equal(t, "web-1", pod.Resource.Reference.Address.ID)
+	assert.Equal(t, "c1", pod.Resource.Route.Connection)
+	assert.Equal(t, "kubernetes", pod.Resource.PluginID)
+	assert.NotEmpty(t, pod.Resource.AddressKey)
+	assert.Equal(t, []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "shop"}}, pod.Resource.Reference.Address.Scope)
+	assert.Equal(t, Instant(microsOf(t, seamInstant)), pod.From)
+	assert.Equal(t, Instant(microsOf(t, seamBefore)), pod.FromGap)
+	assert.Equal(t, map[string]string{"a": "1", "b": "2"}, pod.Labels)
+	assert.Equal(t, []string{"w"}, pod.WithheldLabels)
+	assert.JSONEq(t, `{"ready":true}`, string(pod.Attributes))
+	assert.False(t, pod.Unresolved)
+	assert.True(t, node.Unresolved, "a resource that only a relationship names is not recorded at the instant")
+	assert.True(t, set.Unresolved)
+	assert.Empty(t, node.Labels)
+	assert.NotNil(t, node.WithheldLabels)
+	require.Len(t, got.Graph.Edges, 2)
+	runs, owns := got.Graph.Edges[0], got.Graph.Edges[1]
+	assert.Equal(t, EnvelopeEdge{Edge: Edge{Source: 0, Target: 1, Type: "runs_on", Label: "", Sense: SenseForward, Origin: OriginStored, Via: nil, Conflict: false, From: Instant(microsOf(t, seamInstant)), To: ""}, FromGap: "", ToGap: ""}, runs)
+	assert.Equal(t, EnvelopeEdge{Edge: Edge{
+		Source: 2, Target: 0, Type: "owns", Label: "owned by", Sense: SenseInverse, Origin: OriginStored, Via: nil, Conflict: false,
+		From: Instant(microsOf(t, seamInstant)), To: Instant(microsOf(t, `"2026-11-17T02:15:00.000000Z"`)),
+	}, FromGap: "", ToGap: ""}, owns, "a relationship of the inverse sense reads from the owner to the owned, whichever end holds it")
+	assert.Equal(t, EnvelopeMeta{
+		AsOf: Instant(microsOf(t, `"2026-11-17T02:15:00.000000Z"`)), Live: true, Complete: false, Truncated: []Cause{CauseFanOut, CauseRows},
+		Cuts:         []EnvelopeCut{{Op: "o1", Causes: []Cause{CauseRows}, Effect: CutIncomplete}},
+		LimitReached: false, Partial: false, Unobserved: []Population{{Connection: "c1", Type: "nodes", Scope: ""}}, UnobservedTotal: 3, MaxRows: 500, BoundedInstants: true,
+	}, got.Meta, "complete is never more than the rest of the meta says")
+	assert.Equal(t, []Cell{{Tag: CellNode, Value: json.RawMessage(`0`)}, {Tag: CellEdge, Value: json.RawMessage(`1`)}, {Tag: CellTime, Value: json.RawMessage(`"2026-11-17T02:14:00.000000Z"`)}}, got.Rows[0])
+	for _, unread := range []string{"env", "secret", "words of the history", "notices", "ops", `"id":"n0"`, "keys", "src_ref"} {
+		assert.NotContains(t, string(out), unread, "what the hub does not read is not told")
+	}
+}
+
+// The graph is read nodes first whichever order the history writes its members in, so that a node that a relationship refers to and the history lists is the node it lists.
+func TestAnEnvelopeIsWrittenAlikeWhateverOrderAndLayoutItWasReadIn(t *testing.T) {
+	members := []string{
+		`"columns":[{"name":"p","type":"node"}]`,
+		`"rows":[[{"node":0}],[null]]`,
+		`"graph":{"nodes":[{"ref":` + seamPod + `,"valid_from":` + seamInstant + `}],"edges":[{"src_ref":` + seamPod + `,"dst_ref":` + seamNode + `,"type":"runs_on","sense":"forward"}]}`,
+		`"meta":{"as_of":` + seamInstant + `,"unobserved":[]}`,
+	}
+	want, err := translated(t, seamEnvelope(members...))
+	require.NoError(t, err)
+
+	reordered := seamEnvelope(members[3], members[2], members[1], members[0])
+	got, err := translated(t, reordered)
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(got), "the members of the envelope in another order")
+
+	edgesFirst := seamEnvelope(members[0], members[1], `"graph":{"edges":[{"src_ref":`+seamPod+`,"dst_ref":`+seamNode+`,"type":"runs_on","sense":"forward"}],"nodes":[{"ref":`+seamPod+`,"valid_from":`+seamInstant+`}]}`, members[3])
+	got, err = translated(t, edgesFirst)
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(got), "the edges of the graph before its nodes")
+
+	var indented bytes.Buffer
+	require.NoError(t, json.Indent(&indented, seamEnvelope(members...), "  ", "\t"))
+	got, err = translated(t, indented.Bytes())
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(got), "the envelope laid out with white space")
+}
+
+// A statement that the history answers with nothing of a part says nothing of it: the parts that are absent or null are empty ones, in the one form.
+func TestAnEnvelopeThatLacksAPartIsWrittenWithItEmpty(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"version":1}`, `{"columns":null,"rows":null,"graph":null,"meta":null}`, `{"graph":{"nodes":null,"edges":null},"meta":{"unobserved":null,"truncated":null,"cuts":null}}`} {
+		out, err := translated(t, []byte(raw))
+		require.NoError(t, err, raw)
+		envelope, err := ReadEnvelope(out)
+		require.NoError(t, err, raw)
+		assert.Empty(t, envelope.Columns)
+		assert.Empty(t, envelope.Rows)
+		assert.Empty(t, envelope.Graph.Nodes)
+		assert.Empty(t, envelope.Graph.Edges)
+		assert.Zero(t, envelope.Meta.UnobservedTotal)
+		assert.False(t, envelope.Meta.Complete, "an answer that says nothing of how complete it is is not complete")
+		assert.Contains(t, string(out), `"rows":[]`)
+	}
+}
+
+// What the pass refuses is the history's fault: each of these is no envelope the seam describes, and each is told in the host's one sentence.
+func TestAnEnvelopeThatIsNoAnswerOfTheSeamIsRefused(t *testing.T) {
+	ends := `"src_ref":` + seamPod + `,"dst_ref":` + seamNode
+	for name, raw := range map[string]string{
+		"a node listed twice":                         `{"graph":{"nodes":[{"ref":` + seamPod + `},{"ref":` + seamPod + `}]}}`,
+		"a node that names no resource":               `{"graph":{"nodes":[{"labels":{}}]}}`,
+		"a node that is null":                         `{"graph":{"nodes":[null]}}`,
+		"a node whose environment is empty":           `{"graph":{"nodes":[{"ref":{"env":"","kind":"pods","scope":"","name":"a"}}]}}`,
+		"a node whose name is empty":                  `{"graph":{"nodes":[{"ref":{"env":"env-ref-1","kind":"pods","scope":"","name":""}}]}}`,
+		"a label whose value is no text":              `{"graph":{"nodes":[{"ref":` + seamPod + `,"labels":{"a":1}}]}}`,
+		"a label that is named twice":                 `{"graph":{"nodes":[{"ref":` + seamPod + `,"labels":{"a":"1","\u0061":"2"}}]}}`,
+		"attributes that are no object":               `{"graph":{"nodes":[{"ref":` + seamPod + `,"attrs":[]}]}}`,
+		"a gap that starts after its instant":         `{"graph":{"nodes":[{"ref":` + seamPod + `,"valid_from":` + seamBefore + `,"valid_from_gap":` + seamInstant + `}]}}`,
+		"a gap of an instant that is not given":       `{"graph":{"nodes":[{"ref":` + seamPod + `,"valid_from_gap":` + seamBefore + `}]}}`,
+		"an instant that is not in the form":          `{"graph":{"nodes":[{"ref":` + seamPod + `,"valid_from":"2026-11-17T02:14:00Z"}]}}`,
+		"an instant before the epoch":                 `{"graph":{"nodes":[{"ref":` + seamPod + `,"valid_from":"1969-12-31T23:59:59.000000Z"}]}}`,
+		"an instant that does not exist":              `{"graph":{"nodes":[{"ref":` + seamPod + `,"valid_from":"2026-02-30T02:14:00.000000Z"}]}}`,
+		"a relationship without a type":               `{"graph":{"edges":[{` + ends + `}]}}`,
+		"a relationship without an end":               `{"graph":{"edges":[{"src_ref":` + seamPod + `,"type":"runs_on"}]}}`,
+		"a sense that is none of the three":           `{"graph":{"edges":[{` + ends + `,"type":"runs_on","sense":"sideways"}]}}`,
+		"a sense that its inverse contradicts":        `{"graph":{"edges":[{` + ends + `,"type":"owns","sense":"inverse","inverse":false}]}}`,
+		"a relationship that keys made":               `{"graph":{"edges":[{` + ends + `,"type":"runs_on","sense":"forward","via":{"kind":"k","value":"v","rule":"r","strength":"strong"}}]}}`,
+		"a member named twice":                        `{"graph":{"edges":[{` + ends + `,"type":"a","type":"b"}]}}`,
+		"a cut whose effect is none of the two":       `{"meta":{"cuts":[{"op":"o1","causes":[],"effect":"gone"}]}}`,
+		"a cut that names no operation":               `{"meta":{"cuts":[{"causes":[],"effect":"bound"}]}}`,
+		"a cause that is no token":                    `{"meta":{"truncated":["a cause with words"]}}`,
+		"a count that is no whole number":             `{"meta":{"unobserved_total":1.5}}`,
+		"a count below zero":                          `{"meta":{"unobserved_total":-1}}`,
+		"a population without an environment":         `{"meta":{"unobserved":[{"kind":"pods","scope":""}]}}`,
+		"a flag that is no boolean":                   `{"meta":{"live":"yes"}}`,
+		"a column that is no object":                  `{"columns":["a"]}`,
+		"a column whose name is no text":              `{"columns":[{"name":1,"type":"any"}]}`,
+		"rows that are no list":                       `{"rows":{}}`,
+		"a graph that is no object":                   `{"graph":[]}`,
+		"the graph twice":                             `{"graph":{},"graph":{}}`,
+		"an environment the reach does not hold":      `{"graph":{"nodes":[{"ref":{"env":"env-ref-9","kind":"pods","scope":"","name":"a"}}]}}`,
+		"a type the reach does not hold":              `{"graph":{"nodes":[{"ref":{"env":"env-ref-1","kind":"secrets","scope":"","name":"a"}}]}}`,
+		"a population of an environment not in reach": `{"meta":{"unobserved":[{"env":"env-ref-9","kind":"pods","scope":""}]}}`,
+		"a document that is no object":                `[]`,
+		"nothing":                                     ``,
+		"more than one document":                      `{}{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := translated(t, []byte(raw))
+
+			require.Error(t, err)
+			assert.Nil(t, out)
+			assert.Contains(t, []string{"INTERNAL", "RESET_REQUIRED"}, codeOf(err))
+			assert.NotContains(t, err.Error(), "env-ref")
+		})
+	}
+}
+
+// A member of the seam that the host reads and the history spells in another case is read two ways, which the pass refuses (see graphhistory.EnvelopeObject.MisspellsMember); a member that
+// the hub alone reads is exact by being read by one reader, and a spelling that is not its own is a member that is not read.
+func TestAnEnvelopeThatSpellsAMemberTheSeamReadsInAnotherCaseIsRefused(t *testing.T) {
+	for name, raw := range map[string]string{
+		"the graph":                    `{"Graph":{}}`,
+		"the edges of a graph":         `{"graph":{"EDGES":[]}}`,
+		"the edges, with a long s":     "{\"graph\":{\"edge\u017f\":[]}}",
+		"the end of an edge":           `{"graph":{"edges":[{"SRC_REF":` + seamPod + `}]}}`,
+		"an instant of a node":         `{"graph":{"nodes":[{"ref":` + seamPod + `,"VALID_TO":` + seamInstant + `}]}}`,
+		"a member of a reference":      `{"graph":{"nodes":[{"ref":{"env":"env-ref-1","KIND":"pods","scope":"","name":"a"}}]}}`,
+		"the kelvin sign in a member":  "{\"graph\":{\"nodes\":[{\"ref\":{\"env\":\"env-ref-1\",\"\u212aind\":\"pods\",\"scope\":\"\",\"name\":\"a\"}}]}}",
+		"the populations not observed": `{"meta":{"Unobserved":[]}}`,
+		"the rows":                     `{"ROWS":[]}`,
+		"a column":                     `{"columns":[{"NAME":"n","type":"any"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := translated(t, []byte(raw))
+			require.Error(t, err)
+			assert.Equal(t, "INTERNAL", codeOf(err))
+		})
+	}
+	for _, raw := range []string{`{"meta":{"As_Of":` + seamInstant + `}}`, `{"graph":{"nodes":[{"ref":` + seamPod + `,"ATTRS":{"a":1}}]}}`} {
+		out, err := translated(t, []byte(raw))
+		require.NoError(t, err, "a member that nothing else reads another way is not read: %s", raw)
+		assert.NotContains(t, string(out), `"a":1`)
+	}
+}
+
+// A column or a cell of a row that holds the handle of an environment of the call is the history's fault; a cell that holds no handle of one is told as it is.
+func TestACellThatIsTheHandleOfAnEnvironmentIsRefusedAndNoOtherIsChanged(t *testing.T) {
+	for name, raw := range map[string]string{
+		"a column name": `{"columns":[{"name":"env-ref-1","type":"any"}]}`,
+		"a text":        `{"rows":[[{"string":"env-ref-1"}]]}`,
+		"a map key":     `{"rows":[[{"map":{"env-ref-1":null}}]]}`,
+		"a document":    `{"rows":[[{"json":{"a":["env-ref-1"]}}]]}`,
+		"an escaped":    `{"rows":[[{"string":"env\u002dref\u002d1"}]]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := translationCall(t)
+			c.reach = reachOfTypes("env-ref-1", "pods")
+
+			_, err := c.envelopeOf(context.Background(), []byte(raw))
+
+			require.Error(t, err)
+			assert.Equal(t, "INTERNAL", codeOf(err))
+		})
+	}
+	out, err := translated(t, []byte(`{"rows":[[{"string":"env-ref-12"},{"string":"an env-ref-1 text"}]]}`))
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"env-ref-12"`)
+}
+
+// The rows are copied as they came, without their white space and with the separators that a window reads as the end of a line written as escapes, and are counted against the request.
+func TestTheRowsOfAnEnvelopeAreCopiedAsTheyCameAndCountedAgainstTheRequest(t *testing.T) {
+	out, err := translated(t, []byte("{\"rows\":[ [ {\"string\" : \"a\u2028b\\u00e9\"} , null ] , [ {\"int\":3},{\"list\":[]} ] ]}"))
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"rows":[[{"string":"a\u2028b\u00e9"},null],[{"int":3},{"list":[]}]]`)
+
+	c, _ := translationCall(t)
+	c.maxRows = 1
+	_, err = c.envelopeOf(context.Background(), []byte(`{"rows":[[1],[2]]}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "more than the request allows")
+}
+
+// The pass names each resource once for the call, however many times the answer says it: the resources that are listed and the ends of relationships that are not.
+func TestEachResourceOfAnEnvelopeIsAdmittedOnceHoweverOftenItIsNamed(t *testing.T) {
+	var edges []string
+	for range 50 {
+		edges = append(edges, `{"src_ref":`+seamPod+`,"dst_ref":`+seamNode+`,"type":"runs_on","sense":"forward"}`)
+	}
+	c, asked := translationCall(t)
+
+	out, err := c.envelopeOf(context.Background(), seamEnvelope(`"graph":{"nodes":[{"ref":`+seamNode+`,"valid_from":`+seamInstant+`}],"edges":[`+strings.Join(edges, ",")+`]}`))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"nodes/node-1", "pods/web-1"}, asked.names)
+	envelope, err := ReadEnvelope(out)
+	require.NoError(t, err)
+	require.Len(t, envelope.Graph.Nodes, 2)
+	assert.False(t, envelope.Graph.Nodes[0].Unresolved || !envelope.Graph.Nodes[1].Unresolved, "the node the history listed is the first, and the pod that only the relationships name is the second")
+	for _, edge := range envelope.Graph.Edges {
+		assert.Equal(t, 1, edge.Source)
+		assert.Equal(t, 0, edge.Target)
+	}
+}
+
+// A host that refuses to admit a resource of the answer fails the call, and shows nothing of the answer.
+func TestAResourceTheHostRefusesFailsTheWholeEnvelope(t *testing.T) {
+	c, _ := translationCall(t)
+	refused := resourcev2.NewError("NOT_FOUND", "no")
+	c.hub.admit = func(_ context.Context, _ string, location access.Location) error {
+		if location.Reference.Address.ID == "node-1" {
+			return refused
+		}
+		return nil
+	}
+
+	out, err := c.envelopeOf(context.Background(), seamEnvelope(`"graph":{"nodes":[{"ref":`+seamPod+`}],"edges":[{"src_ref":`+seamPod+`,"dst_ref":`+seamNode+`,"type":"runs_on","sense":"forward"}]}`))
+
+	require.Error(t, err)
+	assert.Nil(t, out)
+}
+
+// An envelope that is nested deeper than the host reads is refused, at the level the host refuses it.
+func TestAnEnvelopeNestedDeeperThanTheHostReadsIsRefused(t *testing.T) {
+	deep := func(depth int) string { return strings.Repeat("[", depth) + strings.Repeat("]", depth) }
+	// The envelope, its rows and a row are three levels, and the value of a cell is the rest.
+	for _, depth := range []int{1, 100, maxEnvelopeDepth - 3} {
+		_, err := translated(t, []byte(`{"rows":[[`+deep(depth)+`]]}`))
+		require.NoError(t, err, depth)
+	}
+	for _, depth := range []int{maxEnvelopeDepth - 2, maxEnvelopeDepth - 1, maxEnvelopeDepth, maxEnvelopeDepth + 1} {
+		_, err := translated(t, []byte(`{"rows":[[`+deep(depth)+`]]}`))
+		require.Error(t, err, depth)
+	}
+	_, err := translated(t, []byte(`{"graph":{"nodes":[{"ref":`+seamPod+`,"attrs":{"a":`+deep(maxEnvelopeDepth)+`}}]}}`))
+	require.Error(t, err)
+}
+
+// appendQuoted writes what encoding/json writes, for every byte and for the runes that it escapes or replaces.
+func TestAStringIsWrittenAsEncodingJSONWritesIt(t *testing.T) {
+	texts := []string{"", "plain", "a\"b\\c/d", "\u2028\u2029", "é世界😀", "<a&b>", "\x7f", "a\xffb", "\xe2\x80", "\xed\xa0\x80", "tab\there\nnew\rline\bback\ffeed"}
+	for b := range 256 {
+		texts = append(texts, string([]byte{byte(b)}), "x"+string([]byte{byte(b)})+"y")
+	}
+	for _, text := range texts {
+		var want bytes.Buffer
+		encoder := json.NewEncoder(&want)
+		encoder.SetEscapeHTML(false)
+		require.NoError(t, encoder.Encode(text))
+		expected := strings.TrimSuffix(want.String(), "\n")
+
+		assert.Equal(t, expected, string(appendQuoted(nil, text)), "the text %q", text)
+		assert.Equal(t, expected, string(appendQuoted(nil, []byte(text))), "the bytes of %q", text)
+		assert.True(t, utf8.ValidString(expected), "what is written is text")
+	}
+}
+
+// A resource is written as encoding/json writes it, whatever it holds.
+func TestAResourceIsWrittenAsEncodingJSONWritesIt(t *testing.T) {
+	incarnation := "uid-é\u2028"
+	address := func(scope []resourcev2.ScopeEntry, id string) resourcev2.ResourceAddress {
+		return resourcev2.ResourceAddress{Provider: "p", Authority: "a:c1", Type: "pods", Scope: scope, ID: id}
+	}
+	for name, resource := range map[string]Resource{
+		"a resource with a scope": {PluginID: "kubernetes", Subject: resourcev2.Subject{
+			Route:     resourcev2.AccessRoute{Connection: "c1"},
+			Reference: &resourcev2.ResourceReference{Address: address([]resourcev2.ScopeEntry{{Dimension: "namespace", Value: "a\"b"}, {Dimension: "z", Value: ""}}, "web-<1>&"), Incarnation: &incarnation},
+			Part:      &resourcev2.Part{Kind: "container", Name: "app"},
+		}, AddressKey: `["k"]`, Handle: "h-1"},
+		"a resource without a scope":     {PluginID: "kubernetes", Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address(nil, "x")}}, AddressKey: "k"},
+		"a resource with an empty scope": {PluginID: "kubernetes", Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address([]resourcev2.ScopeEntry{}, "x")}}, AddressKey: "k"},
+		"a resource that is a stub":      {PluginID: "kubernetes", Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: ""}}, AddressKey: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			want, err := json.Marshal(resource)
+			require.NoError(t, err)
+
+			written := appendResource(nil, &resource)
+
+			assert.JSONEq(t, string(want), string(written), "the same document, whichever way a character is written: the SDK escapes what HTML reads in an address")
+			if resource.Reference == nil {
+				return
+			}
+			var again Resource
+			require.NoError(t, json.Unmarshal(written, &again))
+			if len(resource.Reference.Address.Scope) == 0 {
+				resource.Reference.Address.Scope = []resourcev2.ScopeEntry{}
+			}
+			assert.Equal(t, resource, again)
+		})
+	}
+}
+
+// An instant of the envelope is read in the one form the seam writes it, and no other.
+func TestAnInstantOfTheEnvelopeIsReadInTheOneFormTheSeamWritesIt(t *testing.T) {
+	for text, want := range map[string]int64{
+		"2026-11-17T02:14:00.000001Z": time.Date(2026, 11, 17, 2, 14, 0, 1000, time.UTC).UnixMicro(),
+		"1970-01-01T00:00:00.000001Z": 1,
+		"2024-02-29T23:59:59.999999Z": time.Date(2024, 2, 29, 23, 59, 59, 999_999_000, time.UTC).UnixMicro(),
+	} {
+		got, ok := instantMicros([]byte(text))
+		assert.True(t, ok, text)
+		assert.Equal(t, want, got, text)
+	}
+	for _, text := range []string{
+		"", "2026-11-17T02:14:00Z", "2026-11-17T02:14:00.000000", "2026-11-17 02:14:00.000000Z", "2026-11-17T02:14:00.000000z", "2026-13-17T02:14:00.000000Z", "2026-11-31T02:14:00.000000Z",
+		"2025-02-29T02:14:00.000000Z", "2026-11-17T24:00:00.000000Z", "2026-11-17T02:60:00.000000Z", "2026-11-17T02:14:60.000000Z", "2026-11-17T02:14:00.0000000Z", "1970-01-01T00:00:00.000000Z",
+		"1969-12-31T23:59:59.999999Z", "2026-11-17T02:14:0a.000000Z", "+026-11-17T02:14:00.000000Z",
+	} {
+		_, ok := instantMicros([]byte(text))
+		assert.False(t, ok, text)
+	}
+}
+
+// The reader refuses what the hub does not write.
+func TestTheReaderRefusesWhatTheHubDoesNotWrite(t *testing.T) {
+	address := resourcev2.ResourceAddress{Provider: "p", Authority: "a", Type: "pods", Scope: []resourcev2.ScopeEntry{}, ID: "a"}
+	written := appendResource(nil, &Resource{PluginID: "kubernetes", Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address}}, AddressKey: "k"})
+	node := `{"resource":` + string(written) + `,"from":"","to":"","fromGap":"","toGap":"","labels":{},"withheldLabels":[],"attributes":null,"unresolved":false}`
+	const edge = `{"source":0,"target":0,"type":"owns","label":"","sense":"forward","origin":"stored","from":"","to":"","fromGap":"","toGap":""}`
+	const meta = `"meta":{"asOf":"","live":false,"complete":false,"truncated":[],"cuts":[],"limitReached":false,"partial":false,"unobserved":[],"unobservedTotal":0,"maxRows":0,"boundedInstants":false}`
+	whole := func(columns, rows, nodes, edges string) string {
+		return `{"version":3,"columns":[` + columns + `],"rows":[` + rows + `],"graph":{"nodes":[` + nodes + `],"edges":[` + edges + `]},` + meta + `}`
+	}
+	column := `{"name":"n","type":"any"}`
+	_, err := ReadEnvelope([]byte(whole(column, `[null]`, node, edge)))
+	require.NoError(t, err, "the envelope the cases below break")
+	for name, raw := range map[string]string{
+		"another version":                     strings.Replace(whole(column, `[null]`, node, edge), `"version":3`, `"version":2`, 1),
+		"no object":                           `[]`,
+		"a row of another width":              whole(column, `[null,null]`, node, edge),
+		"a cell of two members":               whole(column, `[{"string":"a","int":1}]`, node, edge),
+		"a cell that is no object":            whole(column, `["a"]`, node, edge),
+		"a text that is no text":              whole(column, `[{"string":1}]`, node, edge),
+		"a position the graph does not carry": whole(column, `[{"node":1}]`, node, edge),
+		"a position that is negative":         whole(column, `[{"edge":-1}]`, node, edge),
+		"a path to a node the graph lacks":    whole(column, `[{"path":{"nodes":[0,5],"edges":[0]}}]`, node, edge),
+		"a label that is withheld and not":    whole(column, `[{"withheld":false}]`, node, edge),
+		"a list with a bad cell":              whole(column, `[{"list":[{"node":9}]}]`, node, edge),
+		"a map with a bad cell":               whole(column, `[{"map":{"a":{"bool":"x"}}}]`, node, edge),
+		"a node with no reference":            whole(column, `[null]`, strings.Replace(node, `"reference"`, `"x"`, 1), edge),
+		"a node with an instant that is no":   whole(column, `[null]`, strings.Replace(node, `"from":""`, `"from":"x"`, 1), edge),
+		"a relationship to a node it lacks":   whole(column, `[null]`, node, strings.Replace(edge, `"target":0`, `"target":1`, 1)),
+		"a relationship in no sense":          whole(column, `[null]`, node, strings.Replace(edge, `"forward"`, `"sideways"`, 1)),
+		"a relationship without a type":       whole(column, `[null]`, node, strings.Replace(edge, `"owns"`, `""`, 1)),
+		"a keyed relationship without via":    whole(column, `[null]`, node, strings.Replace(edge, `"stored"`, `"keys"`, 1)),
+		"a stored relationship with via":      whole(column, `[null]`, node, strings.Replace(edge, `"origin":"stored"`, `"origin":"stored","via":{"kind":"k","value":"v","rule":"r","strength":"strong"}`, 1)),
+		"a population without a connection":   strings.Replace(whole(column, `[null]`, node, edge), `"unobserved":[]`, `"unobserved":[{"connection":"","type":"pods","scope":""}]`, 1),
+		"more populations than are counted":   strings.Replace(whole(column, `[null]`, node, edge), `"unobserved":[]`, `"unobserved":[{"connection":"c","type":"pods","scope":""}]`, 1),
+	} {
+		_, refused := ReadEnvelope([]byte(raw))
+		require.ErrorIs(t, refused, ErrEnvelope, name)
+	}
+	keyed := strings.Replace(edge, `"origin":"stored"`, `"origin":"keys","via":{"kind":"k","value":"v","rule":"r","strength":"strong"}`, 1)
+	read, err := ReadEnvelope([]byte(whole(column, `[null]`, node, keyed)))
+	require.NoError(t, err, "a relationship that keys made says what joined its ends")
+	assert.Equal(t, OriginKeys, read.Graph.Edges[0].Origin)
+	assert.Equal(t, &Via{Kind: "k", Value: "v", Rule: "r", Strength: "strong", With: nil}, read.Graph.Edges[0].Via)
+	unknown, err := ReadEnvelope([]byte(whole(column, `[{"hologram":{"a":1}}]`, node, edge)))
+	require.NoError(t, err, "a tag this version does not know is kept for the reader to say it cannot draw")
+	assert.Equal(t, CellTag("hologram"), unknown.Rows[0][0].Tag)
+}
+
+// Every golden file of a statement is an envelope the reader reads, and the reader writes back what it read.
+func TestEveryGoldenStatementIsReadByTheReader(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("testdata", "statement*.json"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			data, readErr := os.ReadFile(file)
+			require.NoError(t, readErr)
+			var result StatementResult
+			require.NoError(t, json.Unmarshal(data, &result))
+			require.Equal(t, StatementEnvelopeVersion, result.EnvelopeVersion)
+
+			envelope, parseErr := ReadEnvelope(result.Envelope)
+
+			require.NoError(t, parseErr)
+			written, writeErr := json.Marshal(envelope)
+			require.NoError(t, writeErr)
+			assert.JSONEq(t, string(result.Envelope), string(written), "the reader keeps every member that the hub wrote")
+		})
+	}
+}
+
+// FuzzTheReaderOfAnEnvelope: what the reader accepts it writes in a form that it reads again, and writes again alike.
+func FuzzTheReaderOfAnEnvelope(f *testing.F) {
+	for _, seed := range []string{
+		`{"version":3,"columns":[{"name":"n","type":"any"}],"rows":[[{"string":"a"}],[null]],"graph":{"nodes":[],"edges":[]},"meta":{"asOf":"","unobservedTotal":0}}`,
+		`{"version":3,"columns":[],"rows":[],"graph":{"nodes":[],"edges":[]},"meta":{}}`,
+		`{"version":3,"columns":[{"name":"p","type":"path"}],"rows":[[{"path":{"nodes":[],"edges":[]}}]],"graph":{"nodes":[],"edges":[]},"meta":{}}`,
+		`{"version":2}`, `null`, `{"version":3,"rows":[[{"list":[{"map":{"a":null}}]}]]}`,
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		envelope, err := ReadEnvelope(raw)
+		if err != nil {
+			require.ErrorIs(t, err, ErrEnvelope)
+			return
+		}
+		written, err := json.Marshal(envelope)
+		require.NoError(t, err)
+		again, err := ReadEnvelope(written)
+		require.NoError(t, err, "what the reader read is read again: %s", written)
+		rewritten, err := json.Marshal(again)
+		require.NoError(t, err)
+		assert.Equal(t, string(written), string(rewritten))
+	})
+}
+
+// oracle reads an envelope of the history a second way: by encoding/json, member by member and by their exact names, naming the resources through a call of its own. It returns the document that
+// the pass must write, as a value of JSON, and false for a document that the pass is allowed to refuse.
+type oracle struct {
+	ctx context.Context
+	c   *call
+	ok  bool
+}
+
+func (o *oracle) members(raw json.RawMessage) map[string]json.RawMessage {
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || len(raw) == 0 {
+		return map[string]json.RawMessage{}
+	}
+	var held map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &held); err != nil || held == nil {
+		o.ok = false
+		return map[string]json.RawMessage{}
+	}
+	return held
+}
+
+func (o *oracle) list(raw json.RawMessage) []json.RawMessage {
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || len(raw) == 0 {
+		return nil
+	}
+	var held []json.RawMessage
+	if err := json.Unmarshal(raw, &held); err != nil {
+		o.ok = false
+	}
+	return held
+}
+
+func (o *oracle) text(raw json.RawMessage) string {
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		o.ok = false
+	}
+	return text
+}
+
+func (o *oracle) flag(raw json.RawMessage) bool {
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return false
+	}
+	var flag bool
+	if err := json.Unmarshal(raw, &flag); err != nil {
+		o.ok = false
+	}
+	return flag
+}
+
+func (o *oracle) number(raw json.RawMessage) int {
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return 0
+	}
+	var number int
+	if err := json.Unmarshal(raw, &number); err != nil || number < 0 {
+		o.ok = false
+	}
+	return number
+}
+
+func (o *oracle) instant(raw json.RawMessage) string {
+	text := o.text(raw)
+	if text == "" {
+		return ""
+	}
+	micros, ok := instantMicros([]byte(text))
+	if !ok {
+		o.ok = false
+	}
+	return strconv.FormatInt(micros, 10)
+}
+
+func (o *oracle) ref(raw json.RawMessage) graphhistory.Ref {
+	held := o.members(raw)
+	ref := graphhistory.Ref{Environment: graphhistory.Environment(o.text(held["env"])), Type: o.text(held["kind"]), Scope: o.text(held["scope"]), Name: o.text(held["name"])}
+	if ref.Environment == "" || ref.Type == "" || ref.Name == "" {
+		o.ok = false
+	}
+	return ref
+}
+
+func (o *oracle) resource(ref graphhistory.Ref) any {
+	resource, err := o.c.resourceOf(o.ctx, ref, "")
+	if err != nil {
+		o.ok = false
+		return nil
+	}
+	encoded, _ := json.Marshal(resource)
+	return json.RawMessage(encoded)
+}
+
+func (o *oracle) causes(raw json.RawMessage) []any {
+	names := []any{}
+	for _, item := range o.list(raw) {
+		name := o.text(item)
+		cause, valid := causeOf([]byte(name))
+		if !valid {
+			o.ok = false
+		}
+		names = append(names, string(cause))
+	}
+	return names
+}
+
+// oracleGraph is what the oracle has read of the graph so far: the nodes in the order they were listed or named, and where each reference is.
+type oracleGraph struct {
+	nodes    []any
+	position map[graphhistory.Ref]int
+}
+
+// listedNode reads a node that the graph lists.
+func (o *oracle) listedNode(graph *oracleGraph, held map[string]json.RawMessage) {
+	ref := o.ref(held["ref"])
+	labels := map[string]string{}
+	for key, value := range o.members(held["labels"]) {
+		labels[key] = o.text(value)
+	}
+	withheld := []string{}
+	for _, key := range o.list(held["withheld_labels"]) {
+		withheld = append(withheld, o.text(key))
+	}
+	var attributes any
+	if attrs := o.members(held["attrs"]); len(held["attrs"]) > 0 && !bytes.Equal(bytes.TrimSpace(held["attrs"]), []byte("null")) {
+		attributes = attrs
+	}
+	from, fromGap, to, toGap := o.instant(held["valid_from"]), o.instant(held["valid_from_gap"]), o.instant(held["valid_to"]), o.instant(held["valid_to_gap"])
+	if _, listed := graph.position[ref]; listed || fromGap != "" && (from == "" || fromGap > from && len(fromGap) >= len(from)) || toGap != "" && to == "" {
+		o.ok = false
+	}
+	graph.position[ref] = len(graph.nodes)
+	graph.nodes = append(graph.nodes, map[string]any{
+		"resource": o.resource(ref), "from": from, "to": to, "fromGap": fromGap, "toGap": toGap, "labels": labels, "withheldLabels": withheld, "attributes": attributes, "unresolved": from == "",
+	})
+}
+
+// endOf reads the reference at an end of a relationship: where the graph lists it, or where it is put when it does not.
+func (o *oracle) endOf(graph *oracleGraph, raw json.RawMessage) int {
+	ref := o.ref(raw)
+	if at, listed := graph.position[ref]; listed {
+		return at
+	}
+	graph.position[ref] = len(graph.nodes)
+	graph.nodes = append(graph.nodes, map[string]any{
+		"resource": o.resource(ref), "from": "", "to": "", "fromGap": "", "toGap": "", "labels": map[string]string{}, "withheldLabels": []string{}, "attributes": nil, "unresolved": true,
+	})
+	return graph.position[ref]
+}
+
+// edgeOf reads a relationship of the graph, in the sense its type reads.
+func (o *oracle) edgeOf(graph *oracleGraph, held map[string]json.RawMessage) map[string]any {
+	sense := Sense(o.text(held["sense"]))
+	inverse := o.flag(held["inverse"])
+	if sense == "" {
+		sense = SenseForward
+		if inverse {
+			sense = SenseInverse
+		}
+	}
+	if _, valid := edgeSense(graphhistory.Sense(sense)); !valid || inverse != (sense == SenseInverse) || o.text(held["type"]) == "" || len(held["via"]) > 0 && string(bytes.TrimSpace(held["via"])) != "null" {
+		o.ok = false
+	}
+	src, dst := o.endOf(graph, held["src_ref"]), o.endOf(graph, held["dst_ref"])
+	source, target := edgeEnds(sense, src, dst)
+	return map[string]any{
+		"source": source, "target": target, "type": o.text(held["type"]), "label": o.text(held["label"]), "sense": string(sense), "origin": "stored",
+		"from": o.instant(held["valid_from"]), "to": o.instant(held["valid_to"]), "fromGap": o.instant(held["valid_from_gap"]), "toGap": o.instant(held["valid_to_gap"]),
+	}
+}
+
+func (o *oracle) document(raw []byte) (map[string]any, bool) {
+	o.ok = true
+	root := o.members(raw)
+	graph := &oracleGraph{nodes: []any{}, position: map[graphhistory.Ref]int{}}
+	graphParts := o.members(root["graph"])
+	for _, item := range o.list(graphParts["nodes"]) {
+		o.listedNode(graph, o.members(item))
+	}
+	edges := []any{}
+	for _, item := range o.list(graphParts["edges"]) {
+		edges = append(edges, o.edgeOf(graph, o.members(item)))
+	}
+	nodes := graph.nodes
+	columns := []any{}
+	for _, item := range o.list(root["columns"]) {
+		held := o.members(item)
+		columns = append(columns, map[string]any{"name": o.text(held["name"]), "type": o.text(held["type"])})
+	}
+	var rows any = []any{}
+	if o.list(root["rows"]) != nil {
+		rows = root["rows"]
+	}
+	meta := o.members(root["meta"])
+	unobserved := []any{}
+	for _, item := range o.list(meta["unobserved"]) {
+		held := o.members(item)
+		population, err := o.c.populationOf(graphhistory.Population{Environment: graphhistory.Environment(o.text(held["env"])), Type: o.text(held["kind"]), Scope: o.text(held["scope"])})
+		if err != nil || o.text(held["env"]) == "" || o.text(held["kind"]) == "" {
+			o.ok = false
+		}
+		unobserved = append(unobserved, map[string]any{"connection": population.Connection, "type": population.Type, "scope": population.Scope})
+	}
+	cuts := []any{}
+	for _, item := range o.list(meta["cuts"]) {
+		held := o.members(item)
+		effect := o.text(held["effect"])
+		if o.text(held["op"]) == "" || effect != string(CutIncomplete) && effect != string(CutBound) || !isToken([]byte(o.text(held["op"]))) {
+			o.ok = false
+		}
+		cuts = append(cuts, map[string]any{"op": o.text(held["op"]), "causes": o.causes(held["causes"]), "effect": effect})
+	}
+	truncated := o.causes(meta["truncated"])
+	total := len(unobserved)
+	if _, said := meta["unobserved_total"]; said {
+		total = o.number(meta["unobserved_total"])
+	}
+	return map[string]any{
+		"version": StatementEnvelopeVersion, "columns": columns, "rows": rows,
+		"graph": map[string]any{"nodes": nodes, "edges": edges},
+		"meta": map[string]any{
+			"asOf": o.instant(meta["as_of"]), "live": o.flag(meta["live"]), "complete": o.flag(meta["complete"]) && len(truncated) == 0 && !o.flag(meta["partial"]) && len(unobserved) == 0,
+			"truncated": truncated, "cuts": cuts, "limitReached": o.flag(meta["limit_reached"]), "partial": o.flag(meta["partial"]), "unobserved": unobserved, "unobservedTotal": total,
+			"maxRows": o.number(o.members(meta["budgets"])["max_rows"]), "boundedInstants": o.flag(meta["bounded_instants"]),
+		},
+	}, o.ok
+}
+
+// requireTheOracleAgrees holds the pass to the oracle on a document: where the pass writes an envelope, it is the one the oracle says, and the oracle reads the document too.
+func requireTheOracleAgrees(t testing.TB, raw []byte) {
+	t.Helper()
+	got, err := translated(t, raw)
+	if err != nil {
+		return
+	}
+	wantCall, _ := translationCall(t)
+	want, ok := (&oracle{ctx: context.Background(), c: wantCall, ok: true}).document(raw)
+	if !ok {
+		// The oracle may read what the pass refuses, but never the other way: the pass refuses a document that names a member twice, which a map takes the last of.
+		require.Failf(t, "the pass wrote an envelope for a document that the oracle refuses", "%q wrote %q", raw, got)
+	}
+	expected, marshalErr := json.Marshal(want)
+	require.NoError(t, marshalErr)
+	require.JSONEq(t, string(expected), string(got), "the envelope %q", raw)
+}
+
+// words are documents that exercise each member the pass reads, each way a member may be written that it must read alike, and each way it may be broken.
+func envelopeWords() []string {
+	words := []string{
+		`{}`, ` {"version":1} `, `{"graph":null}`, `{"meta":null}`, `{"graph":{}}`, `{"meta":{}}`, `{"rows":[[{"string":"a"},{"int":3},{"node":0}]],"columns":[{"name":"n","type":"node"}]}`,
+		`{"graph":{"nodes":[{"ref":` + seamPod + `,"id":"n0","labels":{"a":"b","é":"\u00e9"},"withheld_labels":["w"],"valid_from":` + seamInstant + `,"attrs":{"n":[1,-2.5e+3,true,null,"s"],"o":{"a":{"b":[]}}}}]}}`,
+		`{"graph":{"nodes":[{"ref":` + seamPod + `}],"edges":[{"src_ref":` + seamPod + `,"dst_ref":` + seamNode + `,"type":"runs_on","sense":"forward","inverse":false}]}}`,
+		`{"graph":{"edges":[{"src_ref":` + seamPod + `,"dst_ref":` + seamNode + `,"type":"runs_on","inverse":true,"label":"a\"b\u2028","valid_from":` + seamInstant + `,"valid_from_gap":` + seamBefore + `}],"nodes":[{"ref":` + seamNode + `}]}}`,
+		`{"graph":{"edges":[{"src_ref":` + seamPod + `,"dst_ref":` + seamSet + `,"type":"owns","sense":"symmetric"}]}}`,
+		`{"graph":{"nodes":[{"ref":{"name":"web-1","scope":"namespace=shop","kind":"pods","env":"env-ref-1"}}]}}`,
+		`{"graph":{"nodes":[{"ref":{"env":"env\u002dref\u002d1","kind":"po\u0064s","scope":"","name":"\u0077eb"}}]}}`,
+		`{"graph":{"nodes":[{"ref":{"env":"env-ref-1","kind":"pods","scope":"","name":"a\"b\\c\/d\n\t\u0001"}}]}}`,
+		`{"graph":{"nodes":[{"ref":{"env":"env-ref-1","kind":"pods","scope":"","name":"é世界😀"}}]}}`,
+		"{\"graph\":{\"nodes\":[{\"ref\":{\"env\":\"env-ref-1\",\"kind\":\"pods\",\"scope\":\"\",\"name\":\"a\xffb\"}}]}}",
+		"{\"graph\":{\"nodes\":[{\"ref\":{\"env\":\"env-ref-1\",\"kind\":\"pods\",\"scope\":\"\",\"name\":\"a\u2028b\u2029\"}}]}}",
+		`{"graph":{"nodes":[{"ref":` + seamPod + `,"labels":{"a":"\u2028","b":"<>&"}}]}}`,
+		`{"meta":{"as_of":` + seamInstant + `,"live":true,"complete":true,"truncated":[],"unobserved":[],"budgets":{"max_rows":7},"bounded_instants":false}}`,
+		`{"meta":{"complete":true,"truncated":["scan"],"limit_reached":true,"partial":true,"unobserved":[{"env":"env-ref-1","kind":"nodes","scope":""},{"env":"env-ref-1","kind":"pods","scope":"namespace=shop","name":"x"}],"unobserved_total":9}}`,
+		`{"meta":{"truncated":["fan_out","depth","0x40"],"cuts":[{"op":"shape","causes":["fan_out"],"effect":"bound","note":"words"},{"op":"o2","causes":[],"effect":"incomplete"}]}}`,
+		`{"rows":[[{"string":"<>&é\u00e9\/"}],[null]],"meta":{"notices":["a\u0000b"]}}`,
+		`{"rows":[],"graph":{"nodes":[],"edges":[]},"columns":[],"meta":{"unobserved":[]},"version":1}`,
+		`{"graph":{"nodes":[` + `{"ref":` + seamPod + `}` + `,null]}}`, `{"graph":{"nodes":[3]}}`, `{"graph":{"edges":[[]]}}`, `{"graph":3}`, `{"meta":3}`, `{"meta":[]}`, `{"rows":3}`, `{"columns":{}}`,
+		`{"graph":{"nodes":[{"ref":` + seamPod + `,"labels":{"a":null}}]}}`, `{"graph":{"nodes":[{"ref":` + seamPod + `,"withheld_labels":[1]}]}}`, `{"meta":{"truncated":[1]}}`, `{"meta":{"cuts":[1]}}`,
+		`null`, `[]`, `3`, `"a"`, `true`, ``, ` `, `{`, `}`, `{"a"`, `{"a":`, `{"a":1`, `{"a":1,`, `{"a":1,}`, `{"a":1}{}`, `{'a':1}`, "{\"a\":\"\x01\"}", `{"a":01}`, `{"a":-}`, `{"a":1.}`,
+		`{"a":tru}`, `{"a":"\x"}`, `{"a":"\u12"}`, `{"a":[1,2,]}`, `{"a":1.5e}`, "\ufeff{}",
+	}
+	for _, inside := range []string{`"graph"`, `"meta"`, `"rows"`, `"columns"`, `"nodes"`, `"edges"`, `"ref"`, `"src_ref"`, `"unobserved"`, `"labels"`, `"attrs"`, `"truncated"`, `"cuts"`, `"budgets"`} {
+		for _, value := range []string{`null`, `0`, `-1.5e3`, `"s"`, `true`, `[]`, `{}`, `[{}]`, `[null]`, `[0]`, `{"a":1}`, `[` + seamPod + `]`, seamPod} {
+			words = append(words,
+				`{`+inside+`:`+value+`}`, `{"graph":{`+inside+`:`+value+`}}`, `{"graph":{"nodes":[{`+inside+`:`+value+`}]}}`, `{"graph":{"edges":[{`+inside+`:`+value+`}]}}`, `{"meta":{`+inside+`:`+value+`}}`,
+			)
+		}
+	}
+	return words
+}
+
+func TestTheEnvelopeIsWrittenAsTheOracleReadsIt(t *testing.T) {
+	for _, words := range envelopeWords() {
+		requireTheOracleAgrees(t, []byte(words))
+	}
+	for _, envelope := range referenceEnvelopes(t) {
+		var indented bytes.Buffer
+		require.NoError(t, json.Indent(&indented, envelope, "  ", "\t"))
+		requireTheOracleAgrees(t, envelope)
+		requireTheOracleAgrees(t, indented.Bytes())
+	}
+}
+
+// A document damaged by one byte is refused or written as the oracle reads it, and never anything else.
+func TestTheEnvelopeIsWrittenAsTheOracleReadsItWhenOneByteIsDamaged(t *testing.T) {
+	seed := []byte(`{"version":1,"columns":[{"name":"n","type":"node"}],"rows":[[{"node":0},{"string":"a\u00e9\n"}]],` +
+		`"graph":{"nodes":[{"id":"n0","ref":` + seamPod + `,"labels":{"a":"b"},"valid_from":` + seamInstant + `}],` +
+		`"edges":[{"id":"e0","src_ref":` + seamPod + `,"dst_ref":{"env":"env-ref-1","kind":"k","scope":"","name":"é"},"type":"x","valid_to":null}]},` +
+		`"meta":{"unobserved":[{"env":"env-ref-1","kind":"nodes","scope":""}],"live":true,"n":-1.5e+3}}`)
+	damage := []byte(`{}[]",:\ 0e-+.tfnua/Ā` + "\n\x00\x01\x7f\xff\xe2")
+	for at := range seed {
+		requireTheOracleAgrees(t, seed[:at])
+		requireTheOracleAgrees(t, append(append([]byte{}, seed[:at]...), seed[at+1:]...))
+		for _, b := range damage {
+			requireTheOracleAgrees(t, append(append(append([]byte{}, seed[:at]...), b), seed[at:]...))
+			requireTheOracleAgrees(t, append(append(append([]byte{}, seed[:at]...), b), seed[at+1:]...))
+		}
+	}
+}
+
+// FuzzTheEnvelopeIsWrittenAsTheOracleReadsIt: no document is written as anything but what the oracle reads of it, and what is written is read by the reader and names no environment.
+func FuzzTheEnvelopeIsWrittenAsTheOracleReadsIt(f *testing.F) {
+	for _, words := range envelopeWords() {
+		f.Add([]byte(words))
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		requireTheOracleAgrees(t, raw)
+		out, err := translated(t, raw)
+		if err != nil {
+			assert.Contains(t, []string{"INTERNAL", "RESET_REQUIRED"}, codeOf(err))
+			return
+		}
+		assert.NotContains(t, string(out), translationEnvironment, "no environment is told, but in the cells of the rows, which the guard holds to the handles")
+	})
+}
+
+// newReferenceOfEnvelopes is a reference of the kit that holds two nodes and three pods that run on them, one of which moved, over an environment whose handle is translationEnvironment.
+func newReferenceOfEnvelopes(t testing.TB) *graphhistorytest.Reference {
+	t.Helper()
+	ctx := context.Background()
+	reference := graphhistorytest.NewReference()
+	t.Cleanup(func() { _ = reference.Close(ctx) })
+	environment, err := reference.EnsureEnvironment(ctx, graphhistory.EnvironmentSpec{
+		Fingerprints: []graphhistory.Fingerprint{{Scheme: "test.target", Value: "estate", Strong: true, Exclusive: false}}, DisplayName: "estate",
+	})
+	require.NoError(t, err)
+	require.Equal(t, graphhistory.Environment(translationEnvironment), environment)
+	namespaced := graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: "shop"}})
+	population := func(kind, scope string) graphhistory.Population {
+		return graphhistory.Population{Environment: environment, Type: kind, Scope: scope}
+	}
+	ref := func(kind, scope, name string) graphhistory.Ref {
+		return graphhistory.Ref{Environment: environment, Type: kind, Scope: scope, Name: name}
+	}
+	upsert := func(scope, name string, edges ...graphhistory.Edge) graphhistory.Upsert {
+		return graphhistory.Upsert{
+			Scope: scope, Name: name, Incarnation: "uid-" + name, Labels: map[string]string{"app": "web", "rev": "1"}, WithheldLabels: nil, Attributes: nil, SourceRevision: "", EventTime: "",
+			Edges: edges, EdgeOrigins: []string{"test"},
+		}
+	}
+	edge := func(target graphhistory.Ref, relationship string, sense graphhistory.Sense) graphhistory.Edge {
+		return graphhistory.Edge{Relationship: relationship, Sense: sense, Label: "", Target: target, Origin: "test"}
+	}
+	list := func(kind, scope string, upserts ...graphhistory.Upsert) {
+		require.NoError(t, reference.BeginSnapshot(population(kind, scope)))
+		require.NoError(t, reference.SnapshotPart(population(kind, scope), upserts))
+		require.NoError(t, reference.EndSnapshot(population(kind, scope), true))
+	}
+	list("nodes", "", upsert("", "node-1"), upsert("", "node-2"))
+	list("pods", namespaced,
+		upsert(namespaced, "web-1", edge(ref("nodes", "", "node-1"), "runs_on", graphhistory.SenseForward)),
+		upsert(namespaced, "web-2", edge(ref("nodes", "", "node-2"), "runs_on", graphhistory.SenseForward)),
+		upsert(namespaced, "web-é", edge(ref("nodes", "", "node-2"), "runs_on", graphhistory.SenseInverse)))
+	reference.Advance(1_000_000)
+	require.NoError(t, reference.Update(population("pods", namespaced), []graphhistory.Upsert{upsert(namespaced, "web-1", edge(ref("nodes", "", "node-2"), "runs_on", graphhistory.SenseForward))}, nil))
+	return reference
+}
+
+// referenceEnvelopes are the envelopes that the reference of the kit answers statements with, over an environment whose handle is translationEnvironment.
+func referenceEnvelopes(t testing.TB) [][]byte {
+	t.Helper()
+	ctx := context.Background()
+	reference := newReferenceOfEnvelopes(t)
+	allow := []graphhistory.Population{
+		{Environment: translationEnvironment, Type: "nodes", Scope: ""}, {Environment: translationEnvironment, Type: "pods", Scope: graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: "shop"}})},
+		{Environment: translationEnvironment, Type: "replicasets", Scope: ""},
+	}
+	var envelopes [][]byte
+	for _, text := range []string{
+		"MATCH (p:pods) RETURN p.name ORDER BY p.name", "MATCH (p:pods)-[r]->(n) RETURN p.name, r, n.name ORDER BY p.name", "MATCH (p:pods {name: 'web-1'}) RETURN p",
+		"MATCH (p:pods {name: 'absent'}) RETURN count(*)", "MATCH (r:replicasets) RETURN r.name", "EXPLAIN MATCH (p:pods) RETURN p.name", "MATCH (p:pods)-[r]->(n) RETURN p, r, n ORDER BY p.name",
+	} {
+		result, err := reference.Statement(ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: false, MaxRows: 0, Allow: allow})
+		require.NoError(t, err, text)
+		envelopes = append(envelopes, result.Envelope)
+	}
+	return envelopes
+}
+
+func TestTheNameOfAHandleIsNotInTheEnvelopeTheReferenceAnswers(t *testing.T) {
+	for _, envelope := range referenceEnvelopes(t) {
+		out, err := translated(t, envelope)
+		require.NoError(t, err)
+		_, err = ReadEnvelope(out)
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), fmt.Sprintf("%q", translationEnvironment))
+	}
+}

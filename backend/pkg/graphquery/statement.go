@@ -9,11 +9,11 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the envelope of the history, which the hub holds to the bounds
-// of the request and to the rules of the seam, and checks against the allow list for every resource and population it names, and then names in the caller's terms:
-// every reference to a resource or a population says its connection, and no environment handle is passed on: the language names none, so a cell of a row that is one fails the
-// call. It is for the host's own Graph page: a plugin's views use the typed reads. The statement reads the environments of the connection that the request names, and of
-// every connection the caller may read when it names none: it never selects one itself.
+// Statement runs one bounded, read-only statement over what the caller may read, and returns its result as an [Envelope] of version 3, which the hub reads from the envelope of the history,
+// after it has held it to the bounds of the request and to the rules of the seam, and checked it against the allow list for every resource and population it names (see [call.envelopeOf]):
+// every node is a resource that the host names and admits, every population names its connection, and no environment handle is passed on: the language names none, so a cell of a row that is
+// one fails the call. It is for the host's own Graph page and for the agents: a plugin's views use the typed reads. The statement reads the environments of the connection that the request names,
+// and of every connection the caller may read when it names none: it never selects one itself.
 //
 // A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, with its code and its place, so that an editor can show what is wrong beside
 // the text, whether the statement was to run or to be explained. Any other failure is told by its class and nothing else.
@@ -46,7 +46,7 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 		h.report.Broke(ctx, c.operation, err)
 		return StatementResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an answer that cannot be shown.")
 	}
-	envelope, err := c.envelopeOf(out.Envelope)
+	envelope, err := c.envelopeOf(ctx, out.Envelope)
 	if err != nil {
 		// An envelope that cannot be named for the caller, or that holds more rows than were asked for, is the history's fault. A reference that cannot be located is not.
 		if resourcev2.ErrorCode(err) == "INTERNAL" {

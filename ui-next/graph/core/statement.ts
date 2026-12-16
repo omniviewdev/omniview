@@ -1,7 +1,7 @@
 import { parseInstant, type CodeEditorMarker } from '@omniviewdev/kit';
 import type { GraphStatementResult } from '@omniviewdev/runtime/models';
 import { markersOf } from './diagnostic';
-import { ENVELOPE_VERSION, readEnvelope, type Envelope } from './envelope';
+import { ENVELOPE_VERSION, readEnvelope, type Envelope } from '@omniviewdev/runtime/api';
 import type { Problem } from './problem';
 import { isRecord } from './wire';
 
@@ -94,7 +94,7 @@ export function moreRowsOf(view: StatementView, sent: Sent | undefined, rowLimit
   }
 
   const { meta, rows } = view.envelope;
-  if (meta.cut.length === 0 || meta.cut.some((cause) => cause !== 'rows') || meta.limitReached || rows.length < (meta.maxRows ?? sent.rows)) {
+  if (meta.truncated.length === 0 || meta.truncated.some((cause) => cause !== 'rows') || meta.limitReached || rows.length < (meta.maxRows ?? sent.rows)) {
     return undefined;
   }
 

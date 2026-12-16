@@ -450,36 +450,32 @@ func TestAStatementRefusesOnlyTheHandlesOfEnvironmentsInReach(t *testing.T) {
 	}
 }
 
-func TestTheStatementEnvelopeNamesConnectionsAndIsVersionTwo(t *testing.T) {
+func TestTheStatementEnvelopeIsVersionThreeAndNamesEveryNodeAsAResource(t *testing.T) {
 	f := newFixture(t, true)
 
 	result, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
 
 	require.NoError(t, err)
 	assert.Equal(t, StatementEnvelopeVersion, result.EnvelopeVersion)
-	var envelope struct {
-		Version int `json:"version"`
-		Graph   struct {
-			Nodes []struct {
-				Ref map[string]string `json:"ref"`
-			} `json:"nodes"`
-			Edges []struct {
-				Src map[string]string `json:"src_ref"`
-				Dst map[string]string `json:"dst_ref"`
-			} `json:"edges"`
-		} `json:"graph"`
-	}
-	require.NoError(t, json.Unmarshal(result.Envelope, &envelope))
-	assert.Equal(t, 2, envelope.Version)
+	envelope, err := ReadEnvelope(result.Envelope)
+	require.NoError(t, err)
 	require.NotEmpty(t, envelope.Graph.Nodes)
 	require.NotEmpty(t, envelope.Graph.Edges)
 	for _, node := range envelope.Graph.Nodes {
-		assert.Equal(t, "c1", node.Ref["connection"])
-		assert.NotContains(t, node.Ref, "env")
+		assert.Equal(t, "c1", node.Resource.Route.Connection)
+		assert.Equal(t, "kubernetes", node.Resource.PluginID)
+		require.NotNil(t, node.Resource.Reference)
+		key, keyErr := resourcev2.AddressKey(node.Resource.Reference.Address)
+		require.NoError(t, keyErr)
+		assert.Equal(t, key, node.Resource.AddressKey, "a statement's node carries the key of its address, as a neighbourhood's does")
+		assert.Empty(t, node.Resource.Handle, "a window is told no handle")
 	}
 	for _, edge := range envelope.Graph.Edges {
-		assert.Equal(t, "c1", edge.Src["connection"])
-		assert.Equal(t, "c1", edge.Dst["connection"])
+		assert.Equal(t, OriginStored, edge.Origin)
+		assert.Nil(t, edge.Via)
+	}
+	for _, handle := range []string{string(f.env), string(f.other)} {
+		assert.NotContains(t, string(result.Envelope), handle)
 	}
 }
 
@@ -515,8 +511,8 @@ func TestAHandleThatDoesNotLocateFailsTheCall(t *testing.T) {
 			assert.Equal(t, "RESET_REQUIRED", codeOf(err))
 		})
 	}
-	_, err := c.envelopeOf([]byte(`{"version":1,"graph":{"nodes":[{"ref":{"env":"env-ref-2","kind":"pods","scope":"","name":"web-0"}}],"edges":[]}}`))
-	assert.Equal(t, "RESET_REQUIRED", codeOf(err))
+	_, err := c.envelopeOf(context.Background(), []byte(`{"version":1,"graph":{"nodes":[{"ref":{"env":"env-ref-2","kind":"pods","scope":"","name":"web-0"}}],"edges":[]}}`))
+	assert.Equal(t, "INTERNAL", codeOf(err), "a node of an environment the call does not read is a resource that the caller may not read: the history was given the list, and kept to none of it")
 }
 
 func TestEachResourceOfAnAnswerIsAdmittedOnceForTheCall(t *testing.T) {

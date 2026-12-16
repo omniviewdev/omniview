@@ -300,6 +300,8 @@ func paritySituations() map[string]paritySituation {
 			expected: everyRead(parityAnswered, map[string]string{
 				parityFind: parityBindingFails, parityFindNodes: parityBindingFails, parityHistory: parityBindingFails, parityNeighbourhood: parityBindingFails,
 				parityChanges: parityBindingFails, parityActionRuns: parityBindingFails, parityHistoryOfASecret: parityBindingFails, parityHistoryOfANode: parityBindingFails,
+				// A statement names every resource of its answer by the host's own route (envelope version 3), so it is refused as every other read that names one is.
+				parityStatement: parityBindingFails, parityStatementOfEvery: parityBindingFails,
 			}),
 			allowed: both,
 		},

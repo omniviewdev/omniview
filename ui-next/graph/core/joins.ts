@@ -1,5 +1,5 @@
 import type { GraphStatementResult } from '@omniviewdev/runtime/models';
-import type { Envelope } from './envelope';
+import type { Envelope } from '@omniviewdev/runtime/api';
 import { answerOf, LIST_ROWS, moreRowsOf } from './statement';
 
 // How the kinds of a connection are joined, as the history says it of what it holds: the relationship and the kind at each end, which way the relationship reads, with how many of it there are. The map of the kinds is made of it, and so are the examples of the
@@ -43,7 +43,7 @@ export function readJoins(result: GraphStatementResult, asked: number = LIST_ROW
   const sent = { text: JOINS_STATEMENT, at: '', rows: asked };
   const view = answerOf(result, sent, 0);
   const joins = view.kind === 'ready' ? joinsOf(view.envelope) : undefined;
-  return view.kind === 'ready' && joins !== undefined ? { joins, cut: view.envelope.meta.cut.includes('scan'), rowsCut: moreRowsOf(view, sent, undefined) !== undefined } : undefined;
+  return view.kind === 'ready' && joins !== undefined ? { joins, cut: view.envelope.meta.truncated.includes('scan'), rowsCut: moreRowsOf(view, sent, undefined) !== undefined } : undefined;
 }
 
 /** A relationship between two kinds, whichever sense its relationships are stored in: the rows of the pair, and how many there are in all, which is a lower bound when the count of any row is. */

@@ -521,7 +521,7 @@ export const causeWord = (cause: string, depth: number): string => {
   }
 };
 
-/** The name of a bound that cut a read, for a tip: a statement's causes are written `fan_out` and a graph's `fanOut`. */
+/** The name of a bound that cut a read, for a tip: the hub names the bounds of a statement as it names those of every other read. */
 export const causeName = (cause: string): string => {
   switch (cause) {
     case 'depth':
@@ -531,7 +531,6 @@ export const causeName = (cause: string): string => {
     case 'edges':
       return 'Edge limit';
     case 'fanOut':
-    case 'fan_out':
       return 'Fan-out limit';
     case 'rows':
       return 'Row limit';
@@ -900,7 +899,7 @@ export const STATEMENT = {
         return 'The statement reads more resources than one read holds.';
       case 'edges':
         return 'More relationships exist than one read holds.';
-      case 'fan_out':
+      case 'fanOut':
         return 'A resource has more connections than are followed.';
       case 'depth':
         return 'The statement follows connections only so far, and there are more beyond.';

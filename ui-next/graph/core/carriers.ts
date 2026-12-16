@@ -1,5 +1,5 @@
 import type { GraphStatementResult } from '@omniviewdev/runtime/models';
-import type { Envelope } from './envelope';
+import type { Envelope } from '@omniviewdev/runtime/api';
 import { answerOf, LIST_ROWS, moreRowsOf } from './statement';
 
 // Which kinds carry which label keys, as the history says it of what it holds: the kind, the key, and how many resources of the kind carry it. The example of a label in the Query view is made from it, because a statement that filters by a label

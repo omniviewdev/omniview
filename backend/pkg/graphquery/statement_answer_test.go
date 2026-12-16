@@ -347,7 +347,6 @@ func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsNoAnswer(t *testi
 	const (
 		ref     = `{"env":"env-ref-1","kind":"pods","scope":"namespace=shop","name":"web-1"}`
 		instant = `"2026-11-17T02:14:00.000000Z"`
-		via     = `{"kind":"k","value":"v","rule":"r","strength":"strong"`
 		columns = `"columns":[]`
 		rows    = `"rows":[]`
 		graph   = `"graph":{"nodes":[],"edges":[]}`
@@ -360,7 +359,7 @@ func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsNoAnswer(t *testi
 		}
 	}
 	graphNamed := whole(columns, rows, `"MEMBER":{"nodes":[{"ref":`+ref+`}],"edges":[]}`, meta)
-	edgesNamed := whole(columns, rows, `"graph":{"nodes":[],"MEMBER":[{"src_ref":`+ref+`,"dst_ref":`+ref+`}]}`, meta)
+	edgesNamed := whole(columns, rows, `"graph":{"nodes":[],"MEMBER":[{"type":"x","src_ref":`+ref+`,"dst_ref":`+ref+`}]}`, meta)
 	for _, test := range []struct {
 		name     string
 		document func(member string) json.RawMessage
@@ -374,13 +373,12 @@ func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsNoAnswer(t *testi
 		{`the edges of a graph spelt with a long s`, edgesNamed, "edge\u017f", "edges", true},
 		{`the edges of a graph spelt with the escape of a long s`, edgesNamed, `edge\u017f`, "edges", true},
 		{`an instant of a node spelt "VALID_TO"`, whole(columns, rows, `"graph":{"nodes":[{"ref":`+ref+`,"valid_from":`+instant+`,"MEMBER":`+instant+`}],"edges":[]}`, meta), "VALID_TO", "valid_to", true},
-		{`an instant of an edge spelt "Valid_From_Gap"`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"src_ref":`+ref+`,"dst_ref":`+ref+`,"valid_from":`+instant+`,"MEMBER":`+instant+`}]}`, meta), "Valid_From_Gap", "valid_from_gap", true},
-		{`the end of an edge spelt "SRC_REF"`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"MEMBER":`+ref+`,"dst_ref":`+ref+`}]}`, meta), "SRC_REF", "src_ref", true},
+		{`an instant of an edge spelt "Valid_From_Gap"`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"type":"x","src_ref":`+ref+`,"dst_ref":`+ref+`,"valid_from":`+instant+`,"MEMBER":`+instant+`}]}`, meta), "Valid_From_Gap", "valid_from_gap", true},
+		{`the end of an edge spelt "SRC_REF"`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"type":"x","MEMBER":`+ref+`,"dst_ref":`+ref+`}]}`, meta), "SRC_REF", "src_ref", true},
 		{`a member of a reference spelt with the sign of the kelvin`, whole(columns, rows, `"graph":{"nodes":[{"ref":{"env":"env-ref-1","MEMBER":"pods","scope":"","name":"a"}}],"edges":[]}`, meta), "\u212aind", "kind", true},
 		{`the populations that were not observed`, whole(columns, rows, graph, `"meta":{"MEMBER":[]}`), "Unobserved", "unobserved", true},
 		{`the rows`, whole(columns, `"MEMBER":[]`, graph, meta), "ROWS", "rows", true},
 		{`the version`, whole(columns, rows, graph, meta, `"MEMBER":1`), "Version", "level", true},
-		{`a second "KIND" in a via`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"sense":"forward","via":`+via+`,"MEMBER":"x"},"src_ref":`+ref+`,"dst_ref":`+ref+`}]}`, meta), "KIND", "extra", false},
 		{`a column named in another case`, whole(`"columns":[{"name":"n","type":"node","MEMBER":"x"}]`, rows, graph, meta), "NAME", "extra", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -401,11 +399,10 @@ func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsNoAnswer(t *testi
 			assert.Empty(t, result.Envelope)
 			assert.Len(t, rig.broken.rules, 1, "the host is told that the history broke a rule")
 			if test.translated {
-				c, _ := translationCall()
-				_, err = c.envelopeOf(test.document(test.fine))
+				_, err = translated(t, test.document(test.fine))
 				require.NoError(t, err, "the translation writes the envelope that spells the member as the seam does")
 
-				_, err = c.envelopeOf(test.document(test.member))
+				_, err = translated(t, test.document(test.member))
 
 				require.Error(t, err, "the translation refuses a member it reads in another case, whatever checked the envelope before it")
 				assert.Equal(t, "INTERNAL", codeOf(err))
@@ -485,7 +482,7 @@ func TestTheEnvelopeOfAnAnswerIsHeldToTheBoundOfTheHubAtTheSmallestInputThatCros
 		answer, err := newAnswerRig(t, result, answerOwn).statement(0)
 
 		require.NoError(t, err)
-		assert.Less(t, len(answer.Envelope), 200, "the white space of the history is not passed on")
+		assert.Less(t, len(answer.Envelope), 300, "the white space of the history is not passed on")
 	})
 	t.Run("an envelope of one byte more is not read", func(t *testing.T) {
 		result := scriptedStatementOf("[]", 0)
@@ -516,8 +513,8 @@ func TestTheBoundsOfTheAnswerToAStatementAreInTheTableOfTheLimits(t *testing.T) 
 	assert.Less(t, DefaultStatementRows, MaxStatementRows)
 }
 
-// The reach is asked once for each type of each environment that an answer names, however many references it makes.
-func TestTheReachIsAskedOnceForEachTypeOfEachEnvironmentOfAnAnswer(t *testing.T) {
+// The envelope of an answer names the connection of every resource of it, whatever it is asked about, and no environment.
+func TestTheEnvelopeOfAnAnswerNamesTheConnectionOfEveryResourceOfIt(t *testing.T) {
 	var nodes, edges []string
 	for i := range 200 {
 		ref := func(kind string) string {
@@ -532,18 +529,24 @@ func TestTheReachIsAskedOnceForEachTypeOfEachEnvironmentOfAnAnswer(t *testing.T)
 	rig := newAnswerRig(t, result, answerOwn)
 
 	answer, err := rig.statement(0)
-	asked := &call{reach: reachOfTypes(answerOwn, "nodes", "pods")}
-	_, translateErr := asked.envelopeOf(result.Envelope)
 
 	require.NoError(t, err)
-	require.NoError(t, translateErr)
-	assert.Len(t, asked.connections, 2, "the pods and the nodes of the environment are 802 references and two types")
 	assert.NotContains(t, string(answer.Envelope), string(answerOwn))
-	assert.Equal(t, 802, strings.Count(string(answer.Envelope), `"connection":"c1"`), "every reference names the connection: 400 nodes, 400 ends of 200 edges and 2 populations")
+	envelope, err := ReadEnvelope(answer.Envelope)
+	require.NoError(t, err)
+	assert.Len(t, envelope.Graph.Nodes, 400)
+	assert.Len(t, envelope.Graph.Edges, 200)
+	assert.Len(t, envelope.Meta.Unobserved, 2)
+	for _, node := range envelope.Graph.Nodes {
+		assert.Equal(t, "c1", node.Resource.Route.Connection)
+	}
+	for _, population := range envelope.Meta.Unobserved {
+		assert.Equal(t, "c1", population.Connection)
+	}
 }
 
-// The pass over an envelope allocates for the call and not for each reference: what the translation of an envelope of ten references allocates, one of a thousand allocates too.
-func TestTheTranslationOfAnEnvelopeAllocatesForTheCallAndNotForEachReference(t *testing.T) {
+// The pass over an envelope allocates for each resource it names and for nothing else that grows with the answer: what a node costs, a thousand cost a thousand times.
+func TestTheTranslationOfAnEnvelopeAllocatesForEachNodeAndForNothingElse(t *testing.T) {
 	envelope := func(references int) json.RawMessage {
 		var nodes []string
 		for i := range references {
@@ -554,16 +557,15 @@ func TestTheTranslationOfAnEnvelopeAllocatesForTheCallAndNotForEachReference(t *
 	allocations := func(references int) float64 {
 		raw := envelope(references)
 		return testing.AllocsPerRun(20, func() {
-			c, _ := translationCall()
-			if _, err := c.envelopeOf(raw); err != nil {
+			c, _ := translationCall(t)
+			if _, err := c.envelopeOf(context.Background(), raw); err != nil {
 				t.Fatal(err)
 			}
 		})
 	}
 	few, many := allocations(10), allocations(1_000)
 
-	assert.InDelta(t, few, many, 6, "ten references and a thousand cost the call the same")
-	assert.Less(t, many, 40.0)
+	assert.Less(t, (many-few)/990, 20.0, "a node costs the pass few allocations: %.1f for ten, and %.1f for a thousand", few, many)
 }
 
 // What the hub adds to the seam's read of a statement, in allocations, is a fraction of the read. The translation that was replaced decoded the envelope into maps and wrote

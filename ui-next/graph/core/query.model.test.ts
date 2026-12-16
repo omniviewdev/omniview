@@ -175,7 +175,7 @@ describe('running a statement', () => {
 describe('the rows a statement is asked for', () => {
   /** An answer of `count` rows that says the rows are what cut it, at `limit`. */
   const cutAt = (count: number, limit: number) =>
-    answerRows([['n.name', 'string']], Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: limit } } });
+    answerRows([['n.name', 'string']], Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, truncated: ['rows'], maxRows: limit } });
   /** The page with a statement run, and the first read answered with a cut at 500 rows. */
   const cut = async (options: Parameters<typeof inQuery>[0] = {}, text = 'MATCH (n) RETURN n.name') => {
     const made = await inQuery(options);
@@ -239,9 +239,9 @@ describe('the rows a statement is asked for', () => {
 
   /** An answer of the list of how the kinds are joined, or of the label keys they carry, of `count` rows that the history says the rows are what cut, at `limit`. */
   const joinsCutAt = (count: number, limit: number) =>
-    joinsAnswer(Array.from({ length: count }, (_, index) => ['owns', `k${String(index)}`, 'sprockets', false, 3] as const), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: limit } } });
+    joinsAnswer(Array.from({ length: count }, (_, index) => ['owns', `k${String(index)}`, 'sprockets', false, 3] as const), { meta: { complete: false, truncated: ['rows'], maxRows: limit } });
   const carriersCutAt = (count: number, limit: number) =>
-    answerRows(CARRIER_COLUMNS, Array.from({ length: count }, (_, index) => [{ string: `k${String(index)}` }, { string: 'app' }, { int: 8 }]), { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: limit } } });
+    answerRows(CARRIER_COLUMNS, Array.from({ length: count }, (_, index) => [{ string: `k${String(index)}` }, { string: 'app' }, { int: 8 }]), { meta: { complete: false, truncated: ['rows'], maxRows: limit } });
   const UNBOUNDED = { unbounded: true, rounds: 0, operations: 0, anchors: 0, rows: 0 };
   const GUEST = { unbounded: false, rounds: 2, operations: 6, anchors: 50, rows: 500 };
 
@@ -382,9 +382,9 @@ describe('the rows a statement is asked for', () => {
 
     const answers = [
       NAMES,
-      answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['scan'], budgets: { max_rows: 500 } } }),
-      answerRows([['n.name', 'string']], Array.from({ length: 500 }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, truncated: ['scan'], budgets: { max_rows: 500 } } }),
-      answerRows([['n.name', 'string']], Array.from({ length: 500 }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, limit_reached: true, budgets: { max_rows: 500 } } }),
+      answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['scan'], maxRows: 500 } }),
+      answerRows([['n.name', 'string']], Array.from({ length: 500 }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, truncated: ['scan'], maxRows: 500 } }),
+      answerRows([['n.name', 'string']], Array.from({ length: 500 }, (_, index) => [{ string: `w${String(index)}` }]), { meta: { complete: false, limitReached: true, maxRows: 500 } }),
     ];
     for (const answer of answers) {
       const made = await inQuery();
@@ -504,7 +504,7 @@ describe('what came of a statement', () => {
 
   it('is unreadable when the answer is not what the envelope says, and is never drawn as an empty table', async () => {
     const made = await run();
-    made.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 2, columns: [{ name: 'n', type: 'node' }], rows: [[{ node: 3 }]], graph: { nodes: [], edges: [] }, meta: wireMeta() }, diagnostic: null, skipped: [] });
+    made.host.calls.statement[0]?.resolve({ envelopeVersion: 3, envelope: { version: 3, columns: [{ name: 'n', type: 'node' }], rows: [[{ node: 3 }]], graph: { nodes: [], edges: [] }, meta: wireMeta() }, diagnostic: null, skipped: [] });
     await settle();
 
     expect(snapshot(made).view).toEqual({ kind: 'unreadable' });
@@ -512,14 +512,14 @@ describe('what came of a statement', () => {
 
   it('is of a version the page does not know when the answer says so, in the answer or in the envelope', async () => {
     const answer = await run();
-    answer.host.calls.statement[0]?.resolve({ envelopeVersion: 3, envelope: { version: 3 }, diagnostic: null, skipped: [] });
+    answer.host.calls.statement[0]?.resolve({ envelopeVersion: 4, envelope: { version: 4 }, diagnostic: null, skipped: [] });
     await settle();
-    expect(snapshot(answer).view).toEqual({ kind: 'version', version: 3 });
+    expect(snapshot(answer).view).toEqual({ kind: 'version', version: 4 });
 
     const inside = await run();
-    inside.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 3 }, diagnostic: null, skipped: [] });
+    inside.host.calls.statement[0]?.resolve({ envelopeVersion: 3, envelope: { version: 4 }, diagnostic: null, skipped: [] });
     await settle();
-    expect(snapshot(inside).view).toEqual({ kind: 'version', version: 3 });
+    expect(snapshot(inside).view).toEqual({ kind: 'version', version: 4 });
   });
 
   it('is read with the nodes it names, which a link to them is made from', async () => {
@@ -528,7 +528,7 @@ describe('what came of a statement', () => {
     await settle();
 
     const { view } = snapshot(made);
-    expect(view.kind === 'ready' ? view.envelope.rows[0]?.[0] : undefined).toMatchObject({ tag: 'node', node: { kind: 'widgets', name: 'w1', scope: 'region=checkout' } });
+    expect(view.kind === 'ready' ? view.envelope.rows[0]?.[0] : undefined).toMatchObject({ tag: 'node', node: { resource: wireNode('widgets', 'w1').resource, unresolved: false } });
   });
 
   it('is forgotten when the page is about another connection, with the list of what is recorded, how its kinds are joined and which of them carry which label keys', async () => {

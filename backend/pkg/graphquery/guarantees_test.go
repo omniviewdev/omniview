@@ -1,6 +1,7 @@
 package graphquery
 
 import (
+	"context"
 	"encoding/json"
 	"go/ast"
 	"go/parser"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -230,16 +232,16 @@ func FuzzEnvelope(f *testing.F) {
 	}
 	reach := reachOfTypes("ENV", "pods", "nodes", "k", "po")
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		c := &call{reach: reach}
+		c := &call{reach: reach, hub: &Hub{admit: func(context.Context, string, access.Location) error { return nil }}}
 
-		out, err := c.envelopeOf(raw)
+		out, err := c.envelopeOf(context.Background(), raw)
 
 		if err != nil {
 			return
 		}
 		var root map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(out, &root))
-		assert.JSONEq(t, "2", string(root["version"]))
+		assert.JSONEq(t, "3", string(root["version"]))
 		requireNoEnvironment(t, root)
 	})
 }
@@ -272,11 +274,10 @@ func requireNoEnvironment(t *testing.T, root map[string]json.RawMessage) {
 	}
 	graph := object(member(root, "graph"))
 	for _, node := range list(member(graph, "nodes")) {
-		check(member(object(node), "ref"))
+		check(member(object(node), "resource"))
 	}
 	for _, edge := range list(member(graph, "edges")) {
-		check(member(object(edge), "src_ref"))
-		check(member(object(edge), "dst_ref"))
+		check(edge)
 	}
 	for _, population := range list(member(object(member(root, "meta")), "unobserved")) {
 		check(population)

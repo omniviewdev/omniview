@@ -1332,10 +1332,11 @@ export type GraphStatementBudget = {
 /**
  * The result of a statement: the envelope, or the diagnostic of its refusal, never both. A statement refused without a
  * diagnostic is not a result but the host's error for an invalid request. A window rejects an envelope version it does not
- * know: the version is 2, and the host has checked the envelope against the rules of its seam (a label recorded by name only is
- * the cell `{"withheld": true}`, a relationship says its sense in `inverse`, and no label holds a control character). A node or an
- * edge of the envelope's graph whose time the history noticed only after a gap carries the start of that gap (`valid_from_gap`,
- * `valid_to_gap`), as a version's `fromGap` and `toGap` say it.
+ * know: the version is 3, and the host has read the envelope of the history into the hub's own terms (every node of the graph is
+ * a `resource` the host names and has admitted, a relationship reads from its `source` to its `target` in the sense of its type,
+ * every instant is the hub's, and a population names its connection). `readEnvelope` of `@omniviewdev/runtime/api` reads it. A node
+ * or an edge of the envelope's graph whose time the history noticed only after a gap carries the start of that gap (`fromGap`,
+ * `toGap`), as a version's say it.
  */
 export type GraphStatementResult =
   | {
