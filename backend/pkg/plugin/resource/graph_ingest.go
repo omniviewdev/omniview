@@ -306,6 +306,9 @@ func (g *GraphIngest) decideAgain() {
 		return
 	}
 	g.invalidateActionRuns(func(_ ingestConnectionKey, environment graphhistory.Environment) bool { return g.clearing(environment) })
+	// What the connections that the person records hold from their plugins' own configuration adds to the rules is made again from the switches before any connection decides: a connection that
+	// decides sends every contribution there is, and the writers list nothing while the history is off or being cleared, so what they last listed may be what the switches no longer ask for.
+	g.refreshConfiguredKeys()
 	for _, held := range g.held() {
 		held.wake()
 	}

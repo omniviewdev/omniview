@@ -6,6 +6,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -30,21 +31,31 @@ func configuredKeysOf(connection types.Connection, policy *GraphKeyPolicy, prepa
 	return keys, withheld, len(connection.Keys) - len(keys) - withheld
 }
 
+// configuredKindsOf returns the kinds of the keys that a plugin lists with a connection from its own configuration and that the core table accepts, sorted, once each: what the rules need of the
+// connection. It reads the keys as [configuredKeysOf] does and asks nothing of the key custody, so that what the rules need of a connection does not depend on whether a value can be hashed now.
+func configuredKindsOf(connection types.Connection) []string {
+	core := link.Core()
+	var kinds []string
+	for _, key := range connection.Keys {
+		if kind, known := core.Lookup(key.Kind); known {
+			if _, accepted := kind.Normalize(key.Value); accepted {
+				kinds = append(kinds, kind.Name)
+			}
+		}
+	}
+	slices.Sort(kinds)
+	return slices.Compact(kinds)
+}
+
 // configuredKeyContribution is what the configured keys of the connections of a plugin add to the rules that join keys (see [keyRulesOf]): the kinds that the connections hold, and nothing of
-// their values. A connection holds the kinds of its own keys, so that a pair of kinds is in force when one connection holds both, as it is for the resources of a catalog; connections that hold the
-// same kinds are one holder, so that what the connections of a plugin add does not depend on how many there are. None of them refers to a value: a configured key is held. It is none when no
-// connection holds a key.
-func configuredKeyContribution(plugin string, configured [][]graphhistory.Key) *keyContribution {
+// their values. configured holds the kinds of each connection, sorted and once each (see [configuredKindsOf]). A connection holds the kinds of its own keys, so that a pair of kinds is in force when one
+// connection holds both, as it is for the resources of a catalog; connections that hold the same kinds are one holder, so that what the connections of a plugin add does not depend on how many there are.
+// None of them refers to a value: a configured key is held. It is none when no connection holds a key.
+func configuredKeyContribution(plugin string, configured [][]string) *keyContribution {
 	core := link.Core()
 	var kinds []keyKind
 	var holders []keyHolder
-	for _, keys := range configured {
-		held := make([]string, 0, len(keys))
-		for _, key := range keys {
-			held = append(held, key.Kind)
-		}
-		slices.Sort(held)
-		held = slices.Compact(held)
+	for _, held := range configured {
 		if len(held) == 0 || slices.ContainsFunc(holders, func(known keyHolder) bool { return slices.Equal(known.kinds, held) }) {
 			continue
 		}
@@ -77,14 +88,48 @@ func (g *GraphIngest) onceKeyHasher() func() graphextract.KeyHasher {
 	}
 }
 
+// configuredContributions says, for each plugin that the topic names (all of them when it is empty) that runs and whose list the host knows, what the keys that the connections the person records
+// hold from their plugin's own configuration add to the rules: the connections that are inside the bound of a plugin, whatever order it lists them in, and none that the person does not record. A plugin
+// that is not among them adds nothing. It reads the switches as they are in recording, and holds only kinds.
+func (g *GraphIngest) configuredContributions(topic string, recording func(pluginID, connection string) bool) map[string]keyContribution {
+	contributions := make(map[string]keyContribution)
+	for _, pluginID := range g.listedPlugins(topic) {
+		// A plugin that is not running is not vouched for, whatever list the host still holds of it.
+		if _, err := g.ctrl.getProvider(pluginID); err != nil {
+			continue
+		}
+		connections := g.ctrl.getConnections(pluginID)
+		_, chosen := chooseRecorded(pluginID, connections, hostgraph.MaxPerPlugin, recording)
+		held := make([][]string, 0, len(chosen))
+		for _, i := range chosen {
+			held = append(held, configuredKindsOf(connections[i]))
+		}
+		if contribution := configuredKeyContribution(pluginID, held); contribution != nil {
+			contributions[pluginID] = *contribution
+		}
+	}
+	return contributions
+}
+
 // followConfiguredKeys gives the key catalog what the connections that the person records hold from their plugins' own configuration, for the plugins that the topic names, or all of them when it is
-// empty. A plugin that is not among them, because it stopped, was removed, or has no recorded connection that holds a key, adds nothing any more. The rules follow what is recorded: they are
-// asked for by no connection that the person does not record, and a connection that is closed holds its configured keys all the same, so that a pair of kinds that one connection holds stays in force while
-// every connection that holds it is closed. It is called with the listing that the host environment makes of the connections, on the goroutine of the writers, and never from the controller. The set is
-// sent only when what the connections add changed, and the catalog sends it only when it is not the set the history was last given: opening and closing connections moves neither.
-func (g *GraphIngest) followConfiguredKeys(topic string, configured map[string]keyContribution) {
-	if g.ruleSet == nil || !g.ruleSet.replaceConfigured(topic, configured) {
+// empty, and sends the rules to the history when they are not the ones it holds. A plugin that is not among them, because it stopped, was removed, or has no recorded connection that holds a key,
+// adds nothing any more. The rules follow what is recorded: they are asked for by no connection that the person does not record, and a connection that is closed holds its configured keys all the same,
+// so that a pair of kinds that one connection holds stays in force while every connection that holds it is closed. It is called with the listing that the host environment makes of the connections, on
+// the goroutine of the writers, and never from the controller; the catalog sends only a set that is not the one in force, so opening and closing connections moves nothing.
+func (g *GraphIngest) followConfiguredKeys(topic string, recording func(pluginID, connection string) bool) {
+	if g.ruleSet == nil || g.ctrl == nil {
 		return
 	}
+	g.ruleSet.replaceConfigured(topic, g.configuredContributions(topic, recording))
 	g.ruleSet.send(g.ctx)
+}
+
+// refreshConfiguredKeys makes again what the connections that the person records hold from their plugins' own configuration add to the rules, from the switches and the lists as they are now. It is
+// called when the connections decide again, before any of them does: a connection that decides sends every contribution there is, and what the switches no longer ask for, or a list no longer holds, must
+// not be among them, while the history was off or being cleared and the writers listed nothing. It tells the history nothing: the connections that decide send the set, and the writers do when none does.
+func (g *GraphIngest) refreshConfiguredKeys() {
+	if g.ruleSet == nil || g.ctrl == nil {
+		return
+	}
+	g.ruleSet.replaceConfigured("", g.configuredContributions("", g.settings.Recording()))
 }

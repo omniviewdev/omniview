@@ -281,8 +281,8 @@ func (k *graphKeyCatalog) declaredKind(allowed []access.Key, name string) (link.
 }
 
 // replaceConfigured takes what the connections of the plugins the topic names hold from their plugins' own configuration, in place of what they held before: all the plugins when the topic is empty, and the
-// one plugin it names otherwise, the others being as they were. A plugin that next does not name adds nothing from now on. It reports whether what the plugins add changed: the rules are made again only then.
-func (k *graphKeyCatalog) replaceConfigured(topic string, next map[string]keyContribution) bool {
+// one plugin it names otherwise, the others being as they were. A plugin that next does not name adds nothing from now on. The rules are made again only when what the plugins add changed.
+func (k *graphKeyCatalog) replaceConfigured(topic string, next map[string]keyContribution) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	held := make(map[string]keyContribution, len(k.configured)+len(next))
@@ -297,11 +297,10 @@ func (k *graphKeyCatalog) replaceConfigured(topic string, next map[string]keyCon
 		}
 	}
 	if maps.EqualFunc(k.configured, held, keyContribution.same) {
-		return false
+		return
 	}
 	k.configured = held
 	k.derive()
-	return true
 }
 
 // same says whether two contributions add the same to the rules.

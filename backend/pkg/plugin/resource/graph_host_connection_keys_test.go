@@ -240,9 +240,14 @@ func TestHostConnectionsListTheConfiguredKeysFirstAndThenTheKeysOfTheCatalogWhil
 }
 
 func TestConfiguredKeysContributionIsTheKindsTheConnectionsHoldOnceForEachSetOfKinds(t *testing.T) {
-	origin, authority, account := heldKey(link.KindHTTPOrigin, northOrigin), heldKey(link.KindX509SPKI, northAuthority), heldKey(link.KindAWSAccount, acmeAccount)
+	account := heldKey(link.KindAWSAccount, acmeAccount)
+	server := []string{link.KindHTTPOrigin, link.KindX509SPKI}
+	assert.Equal(t, server, configuredKindsOf(acmeConnection("north", configuredKey(link.KindX509SPKI, northAuthoritySpelled), configuredKey(link.KindHTTPOrigin, northOriginSpelled), configuredKey(link.KindX509SPKI, southAuthority))),
+		"the kinds a connection holds are sorted, once each")
+	assert.Equal(t, []string{link.KindHTTPOrigin}, configuredKindsOf(acmeConnection("north", configuredKey(link.KindHTTPOrigin, northOrigin), configuredKey(link.KindX509SPKI, "not a hash"), configuredKey("acme.serial", "x"))),
+		"and a key that the core table refuses holds no kind")
 
-	contribution := configuredKeyContribution("acme", [][]graphhistory.Key{{origin, authority}, {authority, origin}, {account}, nil})
+	contribution := configuredKeyContribution("acme", [][]string{server, server, {link.KindAWSAccount}, nil})
 
 	require.NotNil(t, contribution)
 	assert.Equal(t, []keyHolder{
@@ -255,7 +260,7 @@ func TestConfiguredKeysContributionIsTheKindsTheConnectionsHoldOnceForEachSetOfK
 		{name: link.KindX509SPKI, cardinality: link.Shared, strength: link.Strong},
 	}, contribution.kinds, "the kinds are those of the core table")
 	assert.Empty(t, contribution.references, "a configured key is held, and none refers to a value")
-	assert.Nil(t, configuredKeyContribution("acme", [][]graphhistory.Key{nil, {}}), "no connection holds a key: nothing is added to the rules")
+	assert.Nil(t, configuredKeyContribution("acme", [][]string{nil, {}}), "no connection holds a key: nothing is added to the rules")
 	keys, withheld, refused := configuredKeysOf(types.Connection{Keys: []link.ConnectionKey{configuredKey(link.KindAWSAccount, acmeAccount), configuredKey("acme.serial", "x")}}, nil, nil)
 	assert.Equal(t, []graphhistory.Key{account}, keys)
 	assert.Zero(t, withheld)
@@ -363,11 +368,11 @@ func TestKeyRulesAreSentOnceWhileConnectionsOpenAndCloseAndTheKindsThePluginsCon
 	sink := newIngestSink()
 	catalog := newGraphKeyCatalog(sink, logging.NewNop())
 	ctx := context.Background()
-	origin, authority, account := heldKey(link.KindHTTPOrigin, northOrigin), heldKey(link.KindX509SPKI, northAuthority), heldKey(link.KindAWSAccount, acmeAccount)
-	held := configuredKeyContribution("acme", [][]graphhistory.Key{{origin, authority}})
+	server := []string{link.KindHTTPOrigin, link.KindX509SPKI}
+	held := configuredKeyContribution("acme", [][]string{server})
 	require.NotNil(t, held)
 
-	require.True(t, catalog.replaceConfigured("", map[string]keyContribution{"acme": *held}), "the first listing of the connections changes what they add")
+	catalog.replaceConfigured("", map[string]keyContribution{"acme": *held})
 	catalog.send(ctx)
 	require.Len(t, sink.ruleCalls(), 1)
 	assert.Equal(t, []string{pairRuleName}, ruleNames(sink.ruleCalls()[0]))
@@ -380,16 +385,18 @@ func TestKeyRulesAreSentOnceWhileConnectionsOpenAndCloseAndTheKindsThePluginsCon
 	catalog.drop(connection)
 	catalog.send(ctx)
 	assert.Len(t, sink.ruleCalls(), 1, "and one that disconnects leaves the rules of its configuration in force")
-	assert.False(t, catalog.replaceConfigured("acme", map[string]keyContribution{"acme": *held}), "a listing of the same kinds is no change")
-	assert.False(t, catalog.replaceConfigured("widgets", nil), "and a plugin that adds nothing and is told to add nothing is none")
+	catalog.replaceConfigured("acme", map[string]keyContribution{"acme": *held})
+	catalog.replaceConfigured("widgets", nil)
+	catalog.send(ctx)
+	assert.Len(t, sink.ruleCalls(), 1, "a listing of the same kinds is no change, and a plugin that adds nothing and is told to add nothing is none")
 
-	more := configuredKeyContribution("acme", [][]graphhistory.Key{{origin, authority}, {account}})
-	require.True(t, catalog.replaceConfigured("acme", map[string]keyContribution{"acme": *more}))
+	more := configuredKeyContribution("acme", [][]string{server, {link.KindAWSAccount}})
+	catalog.replaceConfigured("acme", map[string]keyContribution{"acme": *more})
 	catalog.send(ctx)
 	require.Len(t, sink.ruleCalls(), 2, "a connection that holds another kind changes the set, and the set is sent")
 	assert.Equal(t, []string{"same aws.account", pairRuleName}, ruleNames(sink.ruleCalls()[1]))
 
-	require.True(t, catalog.replaceConfigured("acme", nil), "a plugin that lists no connection that holds a key adds nothing")
+	catalog.replaceConfigured("acme", nil)
 	catalog.send(ctx)
 	require.Len(t, sink.ruleCalls(), 3)
 	assert.Empty(t, sink.ruleCalls()[2])

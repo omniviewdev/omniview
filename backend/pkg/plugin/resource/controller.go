@@ -826,6 +826,7 @@ func (c *controller) startConnection(
 		c.connsMu.Lock()
 		c.connections[pluginID] = upsertEffectiveConnectionStatus(c.connections[pluginID], *conn.Connection)
 		c.connsMu.Unlock()
+		c.connectionListChanged(pluginID)
 	}
 
 	if conn.Status == types.ConnectionStatusConnected {
@@ -945,6 +946,8 @@ func (c *controller) stopNative(
 	c.connsMu.Lock()
 	c.connections[pluginID] = upsertEffectiveConnectionStatus(c.connections[pluginID], conn)
 	c.connsMu.Unlock()
+	// The connection was told to the writers when it stopped, before the plugin said what it is now: they list it as it is now.
+	c.connectionListChanged(pluginID)
 
 	c.forgetStartFailure(pluginID, connectionID)
 	c.healthUntrack(pluginID, connectionID)
