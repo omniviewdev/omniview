@@ -3,6 +3,7 @@ package graphquery
 import (
 	"context"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -41,7 +42,23 @@ func (s *timedObservation) Observe(ctx context.Context, plugin, connection strin
 }
 
 func BenchmarkWideStatementOverhead(b *testing.B) {
-	e := newEstate(b).widened(b, graphhistory.MaxAllow)
+	base := newEstate(b)
+	b.Run("types", func(b *testing.B) {
+		measureStatementOverhead(b, base.widened(b, graphhistory.MaxAllow))
+	})
+	// A host connection can reach the same width with many scopes per type.
+	// Group only the empty populations; the five populated types stay unchanged.
+	b.Run("scopes", func(b *testing.B) {
+		e := base.widened(b, graphhistory.MaxAllow)
+		for i := range len(e.allow) - len(base.allow) {
+			e.allow[i].Type = "kind-" + strconv.Itoa(i/64)
+			e.allow[i].Scope = scopeOfNamespace(i % 64)
+		}
+		measureStatementOverhead(b, e)
+	})
+}
+
+func measureStatementOverhead(b *testing.B, e *estate) {
 	reader := &timedStatementReader{Reader: e.hub.reader}
 	source := &timedObservation{fixture: &fixture{env: e.env, allow: e.allow}}
 	e.hub.reader = reader
