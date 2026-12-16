@@ -316,6 +316,36 @@ func TestKeysWithConditionsReadThroughTheDocOfTheEdgesAsTheExtractorOfTheSDKRead
 	}
 }
 
+func TestKeysInterleavedConditionsAtFieldLimit(t *testing.T) {
+	// Interleave exact matches, overlapping prefixes, a second path and
+	// unconditional fields. Each declaration must read its list at most
+	// once, including the invalid item counted in the marks.
+	guards := []*link.KeyCondition{
+		{Path: "driver", Values: []string{"net", "network"}},
+		nil,
+		{Path: "state", Values: []string{"ready"}},
+		{Path: "driver", Values: []string{"net", "network"}, Prefix: true},
+	}
+	fields := make([]link.KeyField, link.MaxKeyFieldsPerType)
+	for i := range fields {
+		fields[i] = link.KeyField{Kind: link.KindDNSName, Path: "targets", Relationship: fmt.Sprintf("ref%d", i), When: guards[i%len(guards)]}
+	}
+	sdk, err := link.NewExtractor(link.Core(), fields)
+	require.NoError(t, err)
+	keys, err := graphextract.NewKeyReader(link.Core(), fields, nil, nil)
+	require.NoError(t, err)
+	edges := edgesOver(fields)
+	var doc graphextract.Doc
+	for _, body := range []string{
+		`{"driver":"net\u0077ork","state":"ready","targets":["a.test",1]}`,
+		`{"driver":"network-2","driver":"net","targets":["b.test",1]}`,
+		`{"driver":null,"state":"ready","targets":["c.test",1]}`,
+	} {
+		requireReadThroughTheDoc(t, sdk, keys, edges, &doc, body, false)
+		requireReadThroughTheDoc(t, sdk, keys, edges, &doc, body, true)
+	}
+}
+
 // edgesOver is the reader of a type whose edges read the paths that the conditions of its keys read and the paths that the keys under them read, so that what a lookup for an edge found is what a condition is read
 // from.
 func edgesOver(fields []link.KeyField) graphextract.Reader {
@@ -694,6 +724,20 @@ func TestExtractDocMatchesGJSON(t *testing.T) {
 		cases[len(cases)-1] = generatedCase(string(bits[:1+random.IntN(len(bits))]))
 		compareDoc(t, &doc, cases, []byte(body))
 		compareDoc(t, &doc, cases, []byte(array))
+	}
+}
+
+func TestExtractDocQuotedBoundaries(t *testing.T) {
+	// Move escaped and unescaped quotes across word boundaries and the
+	// transition to bulk search, both in a skipped group and in a match.
+	var doc graphextract.Doc
+	cases := []docCase{compileCase(nil, "value", "after")}
+	for n := range 80 {
+		for _, suffix := range []string{``, `\\`, `\"#}[]`, `\\\"#}[]\\`} {
+			value := strings.Repeat("x", n) + suffix
+			body := `{"group":{"skip":"` + value + `"},"value":"` + value + `","value":"later","after":"ok"}`
+			compareDoc(t, &doc, cases, []byte(body))
+		}
 	}
 }
 
