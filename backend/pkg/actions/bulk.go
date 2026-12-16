@@ -457,6 +457,7 @@ func bulkTerminalObserver(recording Recording, proof *bulkChildProof, streaming 
 		delivered.Do(func() {
 			if !streaming {
 				if proof.dispatched() {
+					markDispatched(recording)
 					recordActionSnapshot(recording, snapshot)
 				} else {
 					recordBulkPredispatchSnapshot(recording, snapshot)

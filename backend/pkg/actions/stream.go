@@ -131,6 +131,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 		return "", recording, err
 	}
 
+	opening.recording = recording
 	producerBase, stopProducer := context.WithTimeout(reservationCtx, action.deadline())
 	defer func() {
 		if !transferred {
@@ -275,6 +276,7 @@ type streamEstablishment struct {
 	deadline   time.Time
 	dispatched bool
 	committed  bool
+	recording  Recording
 }
 
 func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelCauseFunc) func() {
@@ -318,6 +320,9 @@ func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, ac
 		err = proof.consume(producerCtx, ctx, action.Request)
 	}
 	s.dispatched = err == nil
+	if s.dispatched {
+		markDispatched(s.recording)
+	}
 	return err
 }
 

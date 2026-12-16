@@ -79,7 +79,7 @@ func TestTheDeliverySamplesWhatItHoldsAndHasUsedForEachWindowAndCountsWhatItDid(
 		}()
 		d.add("quiet", viewEventOf("other", "status", "1"), sourceControlBytes, noCharge)
 		synctest.Wait()
-		d.run(700 * time.Millisecond)
+		d.run(t, 700*time.Millisecond)
 
 		stats := d.stats()
 		require.EqualValues(t, 2, stats.windows)
@@ -91,7 +91,7 @@ func TestTheDeliverySamplesWhatItHoldsAndHasUsedForEachWindowAndCountsWhatItDid(
 		require.False(t, d.degraded("quiet"))
 		require.Zero(t, stats.dropped)
 
-		d.run(time.Minute)
+		d.run(t, time.Minute)
 		stats = d.stats()
 		require.Zero(t, stats.held)
 		require.Zero(t, stats.degraded)

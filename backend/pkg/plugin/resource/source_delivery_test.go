@@ -56,42 +56,31 @@ func (c *deliveryClock) afterFunc(wait time.Duration, call func()) func() bool {
 	}
 }
 
-// nextTimer is when the timer that falls due first does, if there is one.
-func (c *deliveryClock) nextTimer() (time.Time, bool) {
+// fireNext runs just one callback, even if it arms another timer at the same instant.
+func (c *deliveryClock) fireNext(until time.Time) bool {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	var next time.Time
-	found := false
+	var next *deliveryTimer
 	for _, timer := range c.timers {
-		if !timer.stopped && (!found || timer.at.Before(next)) {
-			next, found = timer.at, true
+		if !timer.stopped && !timer.at.After(until) && (next == nil || timer.at.Before(next.at)) {
+			next = timer
 		}
 	}
-	return next, found
+	if next == nil {
+		c.now = until
+		c.mu.Unlock()
+		return false
+	}
+	next.stopped = true
+	c.now = next.at
+	c.mu.Unlock()
+	next.call()
+	return true
 }
 
 // advance moves the time, and runs the timers that fall due on the way in the order they fall due.
 func (c *deliveryClock) advance(by time.Duration) {
-	c.mu.Lock()
-	until := c.now.Add(by)
-	c.mu.Unlock()
-	for {
-		c.mu.Lock()
-		var next *deliveryTimer
-		for _, timer := range c.timers {
-			if !timer.stopped && !timer.at.After(until) && (next == nil || timer.at.Before(next.at)) {
-				next = timer
-			}
-		}
-		if next == nil {
-			c.now = until
-			c.mu.Unlock()
-			return
-		}
-		next.stopped = true
-		c.now = next.at
-		c.mu.Unlock()
-		next.call()
+	until := c.Now().Add(by)
+	for c.fireNext(until) {
 	}
 }
 

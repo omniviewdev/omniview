@@ -385,6 +385,9 @@ func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval,
 		})
 	}, nil)
 	sent, requestID := gate.seal()
+	if sent {
+		markDispatched(recording)
+	}
 	return deleteChildOutcome(request, reference, requestID, sent, err)
 }
 

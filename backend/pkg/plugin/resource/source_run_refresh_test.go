@@ -34,7 +34,7 @@ func (r *audienceRig) runStart(plugin, connection, id string) actions.RunStart {
 		}},
 		Action: "scale",
 	}
-	return actions.RunStart{PluginID: plugin, Request: request}
+	return actions.RunStart{PluginID: plugin, Request: request, Dispatched: func() bool { return true }}
 }
 
 // runEnds is the end of an action run on a row, as the history that the resource service keeps of runs is told of it. The run is bound before it ends, as a recorder binds it before the
@@ -181,8 +181,11 @@ func TestAnActionRunThatWasNeverDispatchedChangedNothingAndRefreshesNothing(t *t
 		snapshot(opens[0], "web-1")
 		synctest.Wait()
 
-		rig.runEnds(t, "p1", "conn-1", "web-1", sdkaction.OutcomeDenied)
-		rig.runEnds(t, "p1", "conn-1", "web-1", "skipped")
+		start := rig.runStart("p1", "conn-1", "web-1")
+		start.Dispatched = func() bool { return false }
+		for _, outcome := range []sdkaction.Outcome{sdkaction.OutcomeDenied, "skipped", sdkaction.OutcomeCancelled, sdkaction.OutcomeFailed, sdkaction.OutcomeUnknown} {
+			rig.ctrl.RefreshAfterRuns().BindActionRun(t.Context(), start).Finish(outcome)
+		}
 		synctest.Wait()
 		again, _ := rig.provider.drain()
 		require.Empty(t, again, "a run that was refused before it was dispatched, or skipped, did not touch the row")
@@ -239,6 +242,199 @@ func TestASessionIsRefreshedForRunsAtMostOnceInFiveSecondsAndTheRunsOfTheWaitAre
 		require.Equal(t, 1, refreshes())
 		// Nothing is waiting once the refresh is made: a window that is quiet holds no timer, and the bubble ends with no goroutine that waits for time.
 	})
+}
+
+func TestSourceRunRefreshSkipsOneShotRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, listOfPodsWithoutUpdates)
+		_, ctx := rig.window(t)
+		read := acquireNativeRead(ctx, t, rig.ctrl, rig.target, "none")
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "r1")
+		synctest.Wait()
+		key, err := resourcev2.AddressKey(rig.runStart("p1", "conn-1", "r1").Request.Reference.Address)
+		require.NoError(t, err)
+		nativeBaseline(ctx, t, read, key)
+		rig.runEnds(t, "p1", "conn-1", "r1", sdkaction.OutcomeSucceeded)
+		synctest.Wait()
+		again, _ := rig.provider.drain()
+		require.Empty(t, again, "a query must not be restarted by an unrelated run")
+	})
+}
+
+func TestSourceRunRefreshConsumesOwedTimerAtDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, listOfPodsWithoutUpdates)
+		sc := rig.ctrl.sources
+		var fire func()
+		sc.runAfterFunc = func(_ time.Duration, call func()) func() bool {
+			fire = call
+			return func() bool { return false } // The callback already left the timer queue.
+		}
+		_, ctx := rig.window(t)
+		rig.open(ctx, t)
+		check := func(n int) {
+			t.Helper()
+			synctest.Wait()
+			opens, _ := rig.provider.drain()
+			require.Len(t, opens, n)
+			for _, open := range opens {
+				snapshot(open, "web-1")
+			}
+			synctest.Wait()
+		}
+		check(1)
+		end := func() { rig.runEnds(t, "p1", "conn-1", "web-1", sdkaction.OutcomeSucceeded) }
+		end()
+		check(1)
+		end()
+		check(0)
+		require.NotNil(t, fire)
+		time.Sleep(sourceRunRefreshInterval - time.Millisecond)
+		fire()
+		check(0)
+		stale := fire
+		time.Sleep(time.Millisecond)
+		end()
+		check(1)
+		end()
+		check(0)
+		stale()
+		check(0)
+		time.Sleep(sourceRunRefreshInterval)
+		fire()
+		check(1)
+	})
+}
+
+func TestSourceRunRefreshCoalescesBeforeAWorkerWaitsForAdmission(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, listOfPodsWithoutUpdates)
+		gate := rig.gate()
+		a, actx := rig.window(t)
+		_, bctx := rig.window(t)
+		rig.open(actx, t)
+		other := admittedReadTarget(t, rig.ctrl, "p1", "conn-2", "native::Pod")
+		open, err := rig.ctrl.OpenSourceView(bctx, "p1", HostSourceViewRequest{TargetID: other.TargetID, Target: other.Target, Updates: "none"})
+		require.NoError(t, err)
+		require.NoError(t, rig.ctrl.SyncSourceView(bctx, "p1", open.ViewID))
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 2)
+		for _, first := range opens {
+			snapshot(first, "web-1")
+		}
+		synctest.Wait()
+		park := gate.parkNext(a, observedWatchOperation, nil)
+		defer close(park.release)
+		rig.runEnds(t, "p1", "conn-1", "web-1", sdkaction.OutcomeSucceeded)
+		synctest.Wait()
+		select {
+		case <-park.reached:
+		default:
+			t.Fatal("refresh never reached the reader gate")
+		}
+		for range 500 {
+			rig.runEnds(t, "p1", "conn-1", "web-1", sdkaction.OutcomeSucceeded)
+		}
+		start := rig.runStart("p1", "conn-2", "web-1")
+		start.Request.Reference.Address.Authority = other.Target.Authority
+		rig.ctrl.RefreshAfterRuns().BindActionRun(t.Context(), start).Finish(sdkaction.OutcomeSucceeded)
+		synctest.Wait()
+		again, _ := rig.provider.drain()
+		require.Len(t, again, 1, "a slow admission must not block other sessions")
+		require.Equal(t, "conn-2", again[0].request.Target.Route.Connection)
+		sc := rig.ctrl.sources
+		sc.mu.Lock()
+		workers, waiting := sc.runWorkers, len(sc.runQueue)
+		sc.mu.Unlock()
+		require.Equal(t, 1, workers, "only the slow session owns a worker")
+		require.Zero(t, waiting, "new completions coalesce with the active session")
+	})
+}
+
+func TestDeliveryReadmitsRefreshRowsWithoutAnotherFrame(t *testing.T) {
+	for _, sink := range []string{"native", "page", "replay"} {
+		t.Run(sink, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { checkRefreshHandoff(t, sink) })
+		})
+	}
+}
+
+func checkRefreshHandoff(t *testing.T, sink string) {
+	t.Helper()
+	rig := newAudienceRig(t, listOfPodsWithoutUpdates)
+	gate := rig.gate()
+	a, actx := rig.window(t)
+	b, bctx := rig.window(t)
+	d := newDeliveryUnderTest()
+	rig.ctrl.sources.delivery = d.sourceDelivery
+	wa, wb := newDeliveredWindow(), newDeliveredWindow()
+	d.windows.reach(a.Principal().Owner(), wa)
+	if sink == "native" {
+		d.windows.reach(b.Principal().Owner(), wb)
+	} else {
+		d.windows.reach(b.Principal().Owner(), &deliveredPage{deliveredWindow: wb})
+	}
+	viewA := rig.open(actx, t)
+	viewB, secondB := rig.open(bctx, t), rig.open(bctx, t)
+	synctest.Wait()
+	opens, _ := rig.provider.drain()
+	require.Len(t, opens, 1)
+	snapshot(opens[0], "old")
+	synctest.Wait()
+	d.run(t, sourceBatchInterval)
+	ids := []string{viewB.ViewID, secondB.ViewID}
+	since := map[string]string{viewB.ViewID: viewB.PullCursor, secondB.ViewID: secondB.PullCursor}
+	pull := func() HostSourceViewBatch {
+		reply, err := rig.ctrl.PullSourceViewEvents(bctx, ids, since)
+		require.NoError(t, err)
+		return reply
+	}
+	if sink != "native" {
+		first := pull()
+		require.Len(t, first.Cursors, 2)
+		since = first.Cursors
+		require.Empty(t, pull())
+	}
+	rig.runEnds(t, "p1", "conn-1", "old", sdkaction.OutcomeSucceeded)
+	synctest.Wait()
+	again, _ := rig.provider.drain()
+	require.Len(t, again, 1)
+	snapshot(again[0], "private")
+	synctest.Wait()
+	if sink != "native" {
+		d.run(t, sourceBatchInterval)
+		if sink == "replay" {
+			require.Len(t, pull().Cursors, 2)
+		}
+	}
+	asked := len(gate.authoritiesAsked(b, observedWatchOperation))
+	gate.refuseType(b, rig.target.Target.Type)
+	var events []HostSourceViewEvent
+	if sink == "native" {
+		before := len(wb.batches)
+		d.run(t, sourceBatchInterval)
+		events = slices.Concat(wb.batches[before:]...)
+	} else {
+		events = pull().Events
+	}
+	synctest.Wait()
+	for _, event := range events {
+		require.Empty(t, event.Records)
+		require.Empty(t, event.Upserts)
+		require.Empty(t, event.Removes)
+		require.Empty(t, event.MemberRevisions)
+	}
+	require.Len(t, gate.authoritiesAsked(b, observedWatchOperation), asked+1, "one ticket for both views")
+	require.False(t, rig.hasView(viewB))
+	require.False(t, rig.hasView(secondB))
+	require.True(t, rig.hasView(viewA))
+	require.True(t, slices.ContainsFunc(slices.Concat(wa.batches...), func(event HostSourceViewEvent) bool {
+		return len(event.Records) == 1 && event.Records[0].Record.Reference.Address.ID == "private"
+	}))
 }
 
 func TestARefreshForARunIsAdmittedLikeAnyReadAndRetiresTheReaderTheHostRefuses(t *testing.T) {

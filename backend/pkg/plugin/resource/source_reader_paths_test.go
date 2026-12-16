@@ -34,7 +34,11 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		// A view is given a batch of changes.
 		"changesLocked": {"(*sourceSession).deliverChangesLocked"},
 		// Both sinks, and the admission and cancellation of queued deliveries, check the view's revision.
-		"deliveryCurrent": {"(*windowQueue).tell", "(*sourceDelivery).pull", "(*sourceDelivery).add", "(*sourceDelivery).cancel"},
+		"deliveryCurrent": {
+			"(*windowQueue).tell", "(*sourceDelivery).pull", "(*sourceDelivery).add", "(*sourceDelivery).cancel",
+			"(*pendingViewEvent).needsAdmission", "(*windowQueue).readmitLocked",
+		},
+		"readmitLocked": {"(*windowQueue).tell", "(*sourceDelivery).pull"},
 		// The session builds its views from the snapshot it holds, or from the changes it applied.
 		"deliverSnapshotLocked": {"(*sourceSession).commitSnapshotLocked", "(*sourceSession).refreshLocked", "(*sourceSession).resetLocked"},
 		"deliverChangesLocked":  {"(*sourceSession).applyLocked"},
@@ -46,7 +50,7 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		// holds them to: a reader's retry of the sources of a connection, a window's refresh of its view, the end of an action run (source_run_refresh.go) and the host's own reading
 		// again of a linked source that no view reads.
 		"refreshBoundLocked": {
-			"(*sourceSession).refresh", "(*sourceSession).refreshView", "(*sourceSession).refreshForRun", "(*visualDemand).refresh",
+			"(*sourceSession).refresh", "(*sourceSession).refreshView", "(*sourceSession).refreshAfterRun", "(*visualDemand).refresh",
 		},
 	}
 	found, gates, calls := callSitesOf(t, expected)

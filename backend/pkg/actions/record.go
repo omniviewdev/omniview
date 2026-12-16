@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -117,6 +118,7 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 				evidence.RetryOf = r.service.OwnedActionRetryRoot(owner, started.ID)
 			}
 		}
+		evidence.Dispatched = recording.dispatched.Load
 		recording.observer = r.history.bind(recordCtx, started, evidence)
 	}
 	return recording, nil
@@ -222,6 +224,7 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 		if evidence.DescriptorDigest != "" {
 			if i < len(requests) {
 				evidence.Request = requests[i]
+				evidence.Dispatched = recording.dispatched.Load
 				recording.observer = r.history.bind(recordCtx, child, evidence)
 			} else {
 				panic("activity batch has more children than admitted requests")
@@ -283,6 +286,7 @@ type ownedRecording struct {
 	owner      string
 	id         string
 	diagnostic *actionRecordDiagnostic
+	dispatched atomic.Bool
 
 	mu        sync.Mutex
 	committed sdkactivity.Record
@@ -292,7 +296,7 @@ type ownedRecording struct {
 
 func newOwnedRecording(service *hostactivity.Service, owner string, started sdkactivity.Record) ownedRecording {
 	return ownedRecording{
-		service: service, owner: owner, id: started.ID, diagnostic: nil,
+		service: service, owner: owner, id: started.ID, diagnostic: nil, dispatched: atomic.Bool{},
 		mu: sync.Mutex{}, committed: started, outcome: "", observer: nil,
 	}
 }

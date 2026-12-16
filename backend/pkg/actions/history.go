@@ -99,10 +99,10 @@ type runResultReferenceBinder interface {
 	BindResultReference(resourcev2.ResourceReference)
 }
 
-// JoinRunHistories makes one history of several, so that a run is observed by each of them: the graph's record of it, and whatever else follows the runs that the host tracks (the
-// resource service refreshes the sources that read a target when a run for it ends). A nil history is left out. A run is bound to the observers of the histories that bound it, and
-// to none if none did. Each observer is told each frame and the end of the run, in the order of the histories, and the optional parts of an observer (ReserveFinish and
-// BindResultReference) reach the observers that have them.
+// JoinRunHistories keeps binding, borrowed frames, result evidence and outcome
+// reservations synchronous. Each joined history has its own FIFO for terminal
+// callbacks. A slow sink cannot delay completion or another sink's notifications.
+// Workers drain on shutdown and exit as soon as their queues are empty.
 func JoinRunHistories(histories ...RunHistory) RunHistory {
 	var kept []RunHistory
 	for _, history := range histories {
@@ -116,30 +116,99 @@ func JoinRunHistories(histories ...RunHistory) RunHistory {
 	case 1:
 		return kept[0]
 	default:
-		return &joinedRunHistory{histories: kept}
+		j := &joinedRunHistory{histories: kept, queues: make([]runFinishQueue, len(kept))}
+		for i := range j.queues {
+			j.queues[i].slots = make(chan struct{}, maxRunNotifications)
+		}
+		return j
 	}
 }
 
-type joinedRunHistory struct{ histories []RunHistory }
+// Reserve space at bind, not at completion. The bound includes running attempts
+// and callbacks in flight, so accepted runs never lose their terminal outcome.
+const maxRunNotifications = 1024
 
-func (j *joinedRunHistory) BindActionRun(ctx context.Context, start RunStart) RunObserver {
-	var bound []RunObserver
-	for _, history := range j.histories {
-		if observer := history.BindActionRun(ctx, start); observer != nil {
-			bound = append(bound, observer)
+type runFinishQueue struct {
+	slots   chan struct{}
+	mu      sync.Mutex
+	pending []finishedRun
+	drained chan struct{}
+}
+
+func (q *runFinishQueue) enqueue(finish finishedRun) {
+	q.mu.Lock()
+	q.pending = append(q.pending, finish)
+	if q.drained == nil {
+		q.drained = make(chan struct{})
+		go q.publish()
+	}
+	q.mu.Unlock()
+}
+
+func (q *runFinishQueue) publish() {
+	for {
+		q.mu.Lock()
+		if len(q.pending) == 0 {
+			q.pending = nil
+			close(q.drained)
+			q.drained = nil
+			q.mu.Unlock()
+			return
+		}
+		next := q.pending[0]
+		clear(q.pending[:1])
+		q.pending = q.pending[1:]
+		q.mu.Unlock()
+		next.publish()
+		<-q.slots
+	}
+}
+
+type joinedRunHistory struct {
+	histories []RunHistory
+	queues    []runFinishQueue
+}
+
+// drain waits for queued terminals, never for an unfinished run. If shutdown's
+// deadline expires, the workers still drain independently of the waiting caller.
+func (j *joinedRunHistory) drain(ctx context.Context) error {
+	for i := range j.queues {
+		q := &j.queues[i]
+		q.mu.Lock()
+		done := q.drained
+		q.mu.Unlock()
+		if done != nil {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 		}
 	}
-	switch len(bound) {
-	case 0:
-		return nil
-	case 1:
-		return bound[0]
-	default:
-		return &joinedRunObserver{observers: bound}
-	}
+	return nil
 }
 
-type joinedRunObserver struct{ observers []RunObserver }
+func (j *joinedRunHistory) BindActionRun(ctx context.Context, start RunStart) RunObserver {
+	var bound []queuedRunObserver
+	for i, history := range j.histories {
+		if observer := history.BindActionRun(ctx, start); observer != nil {
+			q := &j.queues[i]
+			q.slots <- struct{}{}
+			bound = append(bound, queuedRunObserver{RunObserver: observer, queue: q})
+		}
+	}
+	if len(bound) == 0 {
+		return nil
+	}
+	return &joinedRunObserver{observers: bound}
+}
+
+type queuedRunObserver struct {
+	RunObserver
+	queue *runFinishQueue
+}
+
+type joinedRunObserver struct{ observers []queuedRunObserver }
 
 func (j *joinedRunObserver) Affected(frame *sdkaction.AffectedFrame) {
 	for _, observer := range j.observers {
@@ -149,13 +218,13 @@ func (j *joinedRunObserver) Affected(frame *sdkaction.AffectedFrame) {
 
 func (j *joinedRunObserver) Finish(outcome sdkaction.Outcome) {
 	for _, observer := range j.observers {
-		observer.Finish(outcome)
+		observer.queue.enqueue(finishedRun{observer: observer.RunObserver, outcome: outcome})
 	}
 }
 
 func (j *joinedRunObserver) ReserveFinish(outcome sdkaction.Outcome) {
 	for _, observer := range j.observers {
-		if reserver, ok := observer.(runFinishReserver); ok {
+		if reserver, ok := observer.RunObserver.(runFinishReserver); ok {
 			reserver.ReserveFinish(outcome)
 		}
 	}
@@ -163,27 +232,40 @@ func (j *joinedRunObserver) ReserveFinish(outcome sdkaction.Outcome) {
 
 func (j *joinedRunObserver) BindResultReference(reference resourcev2.ResourceReference) {
 	for _, observer := range j.observers {
-		if binder, ok := observer.(runResultReferenceBinder); ok {
+		if binder, ok := observer.RunObserver.(runResultReferenceBinder); ok {
 			binder.BindResultReference(reference)
 		}
 	}
 }
 
-// Dispatched says that a run which ended with this outcome asked the provider to act, so that it may have changed its target. A run that was refused before dispatch (denied) or never
-// reached it (skipped, a child of a batch that was stopped) changed nothing.
-func Dispatched(outcome sdkaction.Outcome) bool {
-	return outcome != sdkaction.OutcomeDenied && outcome != runOutcomeSkipped
+// markDispatched records the provider handoff independently of the outcome.
+// For example, a cancellation can happen on either side of this point.
+func markDispatched(recording Recording) {
+	if r, ok := recording.(interface{ markDispatched() }); ok {
+		r.markDispatched()
+	}
+}
+
+func (r *ownedRecording) markDispatched() {
+	r.dispatched.Store(true)
+}
+
+func deleteRecording(ctx context.Context, consent *DeleteConsent) Recording {
+	if consent != nil {
+		return consent.recording
+	}
+	return agentRecording(ctx)
+}
+
+// MarkDeleteDispatched records the native or relay Delete at its final gate.
+func MarkDeleteDispatched(ctx context.Context, consent *DeleteConsent) {
+	markDispatched(deleteRecording(ctx, consent))
 }
 
 // BindDeleteResultReference forwards only the reference of a successful native
 // Delete after the host validates its exact address against the admitted request.
 func BindDeleteResultReference(ctx context.Context, consent *DeleteConsent, reference resourcev2.ResourceReference) {
-	var recording Recording
-	if consent != nil {
-		recording = consent.recording
-	} else {
-		recording = agentRecording(ctx)
-	}
+	recording := deleteRecording(ctx, consent)
 	if recorder, ok := recording.(interface {
 		bindResultReference(resourcev2.ResourceReference)
 	}); ok {
@@ -218,6 +300,9 @@ type RunStart struct {
 	// a pre-dispatch gate, or "" if dispatch may have committed. It never
 	// blocks and retains neither caller context nor request input.
 	RevokedOutcome func() sdkaction.Outcome
+	// Dispatched reports whether this attempt reached the provider. Read at
+	// Finish; no terminal outcome alone establishes that a call was made.
+	Dispatched func() bool
 }
 
 const (

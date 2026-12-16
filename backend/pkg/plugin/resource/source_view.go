@@ -45,7 +45,7 @@ type sourceViewSnapshotStatus struct {
 type sourceView struct {
 	session             *sourceSession
 	ctrl                *controller
-	transientLedger     *sourceTransientLedger
+	transientLedger     *sourceWindowScratch
 	id, owner, targetID string
 	mu                  sync.Mutex
 	wake                chan struct{}
@@ -81,8 +81,105 @@ type sourceView struct {
 	pullNext   string
 }
 
+// A window shares its slice of the session's scratch among all of its views.
+// Check both limits under the session ledger lock, including charges retained
+// by a native dispatch or an unacknowledged page reply after its view closed.
+type sourceWindowScratch struct {
+	session     *sourceSession
+	owner       string
+	views, used int
+	pinned      atomic.Int64 // Snapshot arrays and changes queued behind them.
+}
+
+func (s *sourceSession) attachScratch(owner string) *sourceWindowScratch {
+	s.viewTransientLedger.mu.Lock()
+	defer s.viewTransientLedger.mu.Unlock()
+	if s.viewScratch == nil {
+		s.viewScratch = make(map[string]*sourceWindowScratch)
+	}
+	w := s.viewScratch[owner]
+	if w == nil {
+		w = new(sourceWindowScratch)
+		w.session, w.owner = s, owner
+		s.viewScratch[owner] = w
+	}
+	w.views++
+	return w
+}
+
+func (w *sourceWindowScratch) limitLocked() int {
+	return maxSourceTransientBytes / max(1, len(w.session.viewScratch))
+}
+
+func (w *sourceWindowScratch) limit() int {
+	w.session.viewTransientLedger.mu.Lock()
+	defer w.session.viewTransientLedger.mu.Unlock()
+	return w.limitLocked()
+}
+
+func (w *sourceWindowScratch) fitsLocked(size int) bool {
+	return size >= 0 && size <= w.limitLocked()-w.used && size <= maxSourceTransientBytes-w.session.viewTransientLedger.used
+}
+
+func (w *sourceWindowScratch) reserve(size int) bool {
+	pool := &w.session.viewTransientLedger
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if !w.fitsLocked(size) {
+		return false
+	}
+	pool.used += size
+	w.used += size
+	return true
+}
+
+func (w *sourceWindowScratch) release(size int) {
+	if size == 0 {
+		return
+	}
+	pool := &w.session.viewTransientLedger
+	pool.mu.Lock()
+	pool.used -= size
+	w.used -= size
+	w.removeUnusedLocked()
+	pool.notifyLocked()
+	pool.mu.Unlock()
+}
+
+func (w *sourceWindowScratch) detach() {
+	pool := &w.session.viewTransientLedger
+	pool.mu.Lock()
+	w.views--
+	w.removeUnusedLocked()
+	pool.notifyLocked()
+	pool.mu.Unlock()
+}
+
+func (w *sourceWindowScratch) removeUnusedLocked() {
+	if w.views == 0 && w.used == 0 {
+		delete(w.session.viewScratch, w.owner)
+	}
+}
+
+func (w *sourceWindowScratch) whenAvailable(size int) <-chan struct{} {
+	pool := &w.session.viewTransientLedger
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if w.views == 0 || w.fitsLocked(size) {
+		return nil
+	}
+	if pool.changed == nil {
+		pool.changed = make(chan struct{})
+	}
+	return pool.changed
+}
+
 func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
-	return &sourceView{session: s, ctrl: s.coordinator.ctrl, transientLedger: &s.viewTransientLedger, id: id, owner: owner, targetID: targetID, wake: make(chan struct{}, 1)}
+	v := new(sourceView)
+	v.session, v.ctrl, v.transientLedger = s, s.coordinator.ctrl, s.attachScratch(owner)
+	v.id, v.owner, v.targetID = id, owner, targetID
+	v.wake = make(chan struct{}, 1)
+	return v
 }
 func sourceReferenceKey(ref resourcev2.ResourceReference) (string, error) {
 	return resourcev2.AddressKey(ref.Address)
@@ -136,8 +233,8 @@ func (v *sourceView) takeAnnounce() bool {
 	return announce
 }
 
-// announceStatus tells the window the view's status again, as it is now. It is advice and not a state of the view: it carries no row, so it asks the host about no one, and a view whose
-// queue is full goes without it, since the reset that the overflow makes tells the window what the budget says as well.
+// A full queue is not itself an overflow. Keep the announcement pending and
+// sample the current status again after the worker makes room.
 func (v *sourceView) announceStatus() {
 	s := v.session
 	s.mu.Lock()
@@ -157,6 +254,7 @@ func (v *sourceView) announceStatus() {
 	if !v.appendLocked(event) {
 		// The sequence of an event that was never queued is not used: the window would take the gap for a loss.
 		v.sequence--
+		v.announce = true
 		return
 	}
 	if status.Coverage != nil {
@@ -333,7 +431,7 @@ func (v *sourceView) releaseQueueLocked() {
 	v.bytes = 0
 }
 
-func (item queuedSourceViewEvent) release(ledger *sourceTransientLedger) {
+func (item queuedSourceViewEvent) release(ledger *sourceWindowScratch) {
 	for _, member := range item.members {
 		member.release()
 	}
@@ -401,13 +499,13 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 // acknowledgment. A worker cannot wait on changes queued behind its snapshot.
 func (v *sourceView) pinSnapshotLocked(bytes int) {
 	v.snapshotPinned += bytes
-	v.session.viewPinned.Add(int64(bytes))
+	v.transientLedger.pinned.Add(int64(bytes))
 }
 
 // releaseSnapshotLocked drops references to un-emitted members and coverage.
 func (v *sourceView) releaseSnapshotLocked() {
 	if v.snapshotPinned != 0 {
-		v.session.viewPinned.Add(-int64(v.snapshotPinned))
+		v.transientLedger.pinned.Add(-int64(v.snapshotPinned))
 		v.snapshotPinned = 0
 	}
 	for i := range v.snapshot {
@@ -675,13 +773,15 @@ func (v *sourceView) syncLocked(reason string) {
 	v.releaseSnapshotLocked()
 	v.snapshotMode = v.session.mode
 	count := len(v.session.members)
+	limit := v.transientLedger.limit()
 	if count > 0 {
+		const arrayOverhead = 256
 		perMember := int(unsafe.Sizeof(sourceMember{})) + 32
-		if count > (maxSourceTransientBytes-256)/perMember {
+		if count > (limit-arrayOverhead)/perMember {
 			v.failSnapshotLocked("Source view snapshot exceeds host limits.")
 			return
 		}
-		bytes := 256 + count*perMember
+		bytes := arrayOverhead + count*perMember
 		if !v.transientLedger.reserve(bytes) {
 			v.retrySnapshotLocked(bytes)
 			return
@@ -698,7 +798,7 @@ func (v *sourceView) syncLocked(reason string) {
 	baseBytes, ok := sourceViewSize(base, sourceViewQueueBytes)
 	chunkBytes := baseBytes
 	chunkTransient := 0
-	chunkTransientLimit := maxSourceTransientBytes - v.snapshotArrayBytes
+	chunkTransientLimit := limit - v.snapshotArrayBytes
 	chunkStart := 0
 	for _, member := range v.session.members {
 		cost, valid := v.snapshotMemberTransient(member)
@@ -947,6 +1047,7 @@ func (v *sourceView) stop(unsubscribe bool) {
 	v.unsubscribed = v.unsubscribed || unsubscribe
 	if !v.closed {
 		v.closed = true
+		v.transientLedger.detach()
 		// Only access loss must be delivered ahead of the closed reset.
 		if v.snapshotStatus == nil || !sourceStatusDenied(&v.snapshotStatus.HostSourceStatus) {
 			v.finishCloseLocked()
@@ -976,8 +1077,11 @@ func (v *sourceView) finishCloseLocked() {
 // that would still block progress after every outstanding delivery drains needs
 // a new snapshot. Normal delivery pressure leaves the chunk and sequence intact.
 func (v *sourceView) waitChunkLocked(transient int) {
-	if v.session.viewPinned.Load() > int64(maxSourceTransientBytes-transient) {
-		required := v.snapshotArrayBytes + transient
+	limit := v.transientLedger.limit()
+	if v.transientLedger.pinned.Load() > int64(limit-transient) {
+		// A newly attached window may have reduced the share since sizing.
+		// Retry with smaller chunks instead of waiting for an impossible fit.
+		required := min(limit, v.snapshotArrayBytes+transient)
 		v.queueResetLocked("overflow", "Source view queue overflowed.")
 		v.retrySnapshotLocked(required)
 		v.mu.Unlock()

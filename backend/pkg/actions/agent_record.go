@@ -195,6 +195,7 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 	var evidence RunStart
 	evidence.PluginID, evidence.ActorKind, evidence.SessionLabel, evidence.Request = plugin, runActorAgent, r.sessionLabel, input
 	evidence.Origin = r.origin
+	evidence.Dispatched = r.dispatched.Load
 	observer := history.bind(ctx, started, evidence)
 	if span != nil {
 		span.SetAttributes(attribute.Bool("graph_bound", observer != nil))

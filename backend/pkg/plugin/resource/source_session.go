@@ -85,7 +85,7 @@ type sourceSession struct {
 	// retained/staging budgets and SDK in-flight wire limits.
 	legacyTransientLedger sourceTransientLedger
 	viewTransientLedger   sourceTransientLedger
-	viewPinned            atomic.Int64 // Snapshot arrays and changes queued behind them across all views.
+	viewScratch           map[string]*sourceWindowScratch // Guarded by viewTransientLedger.mu.
 	staging               map[string]sourceMember
 	stagingBytes          int
 	status                HostSourceStatus
@@ -113,10 +113,12 @@ type sourceSession struct {
 	searchResnapshot bool
 	// ticket is what the host answered of the owners of the session, for the critical section that took the lock with lockAdmitted (source_readers.go).
 	ticket readerTicket
-	// runRefreshedAt is when the session was last refreshed because an action run ended, and runRefreshOwed says that a refresh for the runs that ended since is waiting for the least
-	// time between two to be over (source_run_refresh.go). The session's lock guards both.
+	// The coordinator lock guards run refresh scheduling, including while a
+	// worker is blocked on this session's lock or on reader admission.
 	runRefreshedAt time.Time
-	runRefreshOwed bool
+	runTimer       *sourceRunTimer
+	runKeys        map[string]struct{}
+	runQueued      bool
 }
 
 func (s *sourceSession) updateCount() {
@@ -768,6 +770,7 @@ func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) error {
 
 // Caller holds both coordinator and session locks.
 func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resourcev2.SourceStreamOpener, generation *pluginState, ctx context.Context, cancel context.CancelFunc, mode string) {
+	s.cancelRunRefreshLocked()
 	s.cancel()
 	s.retireAttemptLocked()
 	if s.stream != nil {
@@ -792,6 +795,7 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 
 // Caller holds both coordinator and session locks.
 func (s *sourceSession) rebindFailedLocked(err error) {
+	s.cancelRunRefreshLocked()
 	s.dropSearchSourceLocked()
 	if s.generationCancel != nil {
 		s.generationCancel()

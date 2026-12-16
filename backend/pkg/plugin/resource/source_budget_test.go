@@ -52,17 +52,15 @@ func (w *timedWindow) account(sizeOf func(HostSourceViewEvent) int) ([]string, [
 
 // run moves the clock on by the time, one timer at a time, and lets every goroutine that a timer woke finish before the next one falls due: what a test sees does not depend on how the
 // scheduler orders the worker of a view and a timer.
-func (d *deliveryUnderTest) run(by time.Duration) {
+func (d *deliveryUnderTest) run(t *testing.T, by time.Duration) {
+	t.Helper()
 	end := d.clock.Now().Add(by)
-	for {
-		at, found := d.clock.nextTimer()
-		if !found || at.After(end) {
-			break
+	for ticks := 0; d.clock.fireNext(end); ticks++ {
+		if ticks >= 1000 {
+			t.Fatalf("delivery timers did not settle by %s (clock stuck at %s)", end, d.clock.Now())
 		}
-		d.clock.advance(max(0, at.Sub(d.clock.Now())))
 		synctest.Wait()
 	}
-	d.clock.advance(end.Sub(d.clock.Now()))
 	synctest.Wait()
 }
 
@@ -112,7 +110,7 @@ func TestAWindowThatStaysWithinItsBudgetIsToldAtItsIntervalAndIsNeverMarked(t *t
 		// 256 KiB every 100 ms is 2.5 MiB in a second: under the sustained rate, whatever the time.
 		for i := range 100 {
 			d.add("window", viewEventOf("view", "changes", strconv.Itoa(i+1)), mib/4, noCharge)
-			d.run(d.interval)
+			d.run(t, d.interval)
 		}
 		require.Len(t, window.told(), 100, "each change is told at once, the window having been quiet for its interval")
 		require.False(t, d.degraded("window"))
@@ -139,7 +137,7 @@ func TestAWindowOverItsBudgetIsHeldToItAndItsIntervalWidensInStepsAndNarrowsWhen
 
 		var levels []int32
 		for range 700 {
-			d.run(100 * time.Millisecond)
+			d.run(t, 100*time.Millisecond)
 			if q := d.lookup("window"); q != nil {
 				if last := len(levels) - 1; last < 0 || levels[last] != q.level.Load() {
 					levels = append(levels, q.level.Load())
@@ -162,6 +160,92 @@ func TestAWindowOverItsBudgetIsHeldToItAndItsIntervalWidensInStepsAndNarrowsWhen
 	})
 }
 
+func TestDeliveryBudgetWidensForBackloggedSmallChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newDeliveryUnderTest()
+		window := newTimedWindow(d.clock)
+		d.windows.reach("window", window)
+		start := d.clock.Now()
+		const size, count = 64 << 10, 640
+		go func() {
+			for i := range count {
+				d.add("window", viewEventOf("list", sourceChangesKind, strconv.Itoa(i)), size, noCharge)
+			}
+		}()
+		synctest.Wait()
+		d.run(t, 4*time.Second)
+		require.True(t, d.degraded("window"))
+		last := len(window.times) - 1
+		require.Positive(t, last)
+		require.Equal(t, sourceIntervalSlow, window.times[last].Sub(window.times[last-1]),
+			"the window reached the slow interval even though a single record needs only 16 ms of tokens")
+		d.run(t, 10*time.Second)
+		names, sizes := window.account(func(HostSourceViewEvent) int { return size })
+		require.Len(t, names, count)
+		requireWithinTheBudget(t, start, window.times, sizes)
+		require.Equal(t, []string{"window", "window"}, d.announced)
+		require.False(t, d.degraded("window"))
+		require.Zero(t, d.timers())
+	})
+}
+
+func TestDeliveryBudgetChargesPageRepliesAndRetriesNotIdleOutbox(t *testing.T) {
+	for _, replay := range []bool{false, true} {
+		t.Run(map[bool]string{false: "fresh", true: "replay"}[replay], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { checkPageReplyBudget(t, replay) })
+		})
+	}
+}
+
+func checkPageReplyBudget(t *testing.T, replay bool) {
+	t.Helper()
+	d := newDeliveryUnderTest()
+	page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+	d.windows.reach("page", page)
+	defer d.retire("page")
+	add := func(n int) {
+		d.add("page", viewEventOf("list", "snapshot", strconv.Itoa(n)), sourceBatchBytes, noCharge)
+	}
+	add(1)
+	add(2)
+	d.run(t, 5*time.Second)
+	require.Zero(t, d.stats().used)
+	start := d.clock.Now()
+	cursor := "initial"
+	var first HostSourceViewBatch
+	for n := 1; n <= 4; n++ {
+		reply := d.pageBatch("page", "list", cursor)
+		require.Len(t, reply.Events, 1)
+		if n == 1 {
+			first = reply
+		}
+		if replay {
+			require.Equal(t, first, reply)
+		} else {
+			require.Equal(t, strconv.Itoa(n), reply.Events[0].Sequence)
+			cursor = reply.Cursors["list"]
+			if n > 1 {
+				add(n + 1)
+			}
+		}
+		if n > 1 {
+			d.run(t, sourceBatchInterval)
+		}
+	}
+	require.Empty(t, d.pageBatch("page", "list", cursor), "the page cannot spend another 4 MiB in 300 ms")
+	notices := len(page.told())
+	d.run(t, start.Add(time.Second-time.Nanosecond).Sub(d.clock.Now()))
+	require.Empty(t, d.pageBatch("page", "list", cursor))
+	d.run(t, time.Nanosecond)
+	require.Greater(t, len(page.told()), notices, "a blocked pull must get a new wakeup without producer traffic")
+	next := d.pageBatch("page", "list", cursor)
+	if replay {
+		require.Equal(t, first, next)
+	} else {
+		require.Equal(t, []string{"list/snapshot/5"}, eventsOf(next.Events))
+	}
+}
+
 func TestAWindowThatGoesQuietWhileOverItsBudgetIsMarkedUntilItsBudgetIsHalfBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newDeliveryUnderTest()
@@ -174,7 +258,7 @@ func TestAWindowThatGoesQuietWhileOverItsBudgetIsMarkedUntilItsBudgetIsHalfBack(
 		}()
 		synctest.Wait()
 		// 32 MiB: 16 MiB in the burst, told in four batches at the interval, and the rest at 4 MiB in a second. The last is told at 4 s, and the burst is then used up.
-		d.run(4 * time.Second)
+		d.run(t, 4*time.Second)
 		require.Equal(t, [][]string{
 			{"view/changes/1"}, {"view/changes/2"}, {"view/changes/3"}, {"view/changes/4"}, {"view/changes/5"}, {"view/changes/6"}, {"view/changes/7"}, {"view/changes/8"},
 		}, window.told())
@@ -182,9 +266,9 @@ func TestAWindowThatGoesQuietWhileOverItsBudgetIsMarkedUntilItsBudgetIsHalfBack(
 		require.True(t, d.degraded("window"), "the window has nothing left to be told, and its budget is not back")
 		require.Equal(t, 1, d.timers(), "the one timer waits for the budget of a quiet window: half the burst is 2 s after the last batch")
 
-		d.run(1900 * time.Millisecond)
+		d.run(t, 1900*time.Millisecond)
 		require.True(t, d.degraded("window"), "the budget is not yet half back")
-		d.run(100 * time.Millisecond)
+		d.run(t, 100*time.Millisecond)
 		require.False(t, d.degraded("window"))
 		require.Equal(t, []string{"window", "window"}, d.announced, "and the views were told that it is not")
 		require.Zero(t, d.timers())
@@ -210,7 +294,7 @@ func TestASnapshotThatIsLargerThanTheBurstIsPacedAndDoesNotMarkTheWindow(t *test
 			d.add("window", viewEventOf("list", "snapshotEnd", strconv.Itoa(chunks+1)), sourceControlBytes, noCharge)
 		}()
 		synctest.Wait()
-		d.run(30 * time.Second)
+		d.run(t, 30*time.Second)
 
 		got, told := window.account(func(event HostSourceViewEvent) int {
 			if event.Kind == "snapshot" {
@@ -249,7 +333,7 @@ func TestASnapshotOfFiveThousandPodsFitsTheBurstAndIsToldAtTheInterval(t *testin
 			d.add("window", viewEventOf("list", "snapshot", strconv.Itoa(i+1)), size, noCharge)
 		}
 		d.add("window", viewEventOf("list", "snapshotEnd", "4"), sourceControlBytes, noCharge)
-		d.run(time.Second)
+		d.run(t, time.Second)
 		require.Equal(t, [][]string{{"list/snapshot/1"}, {"list/snapshot/2"}, {"list/snapshot/3", "list/snapshotEnd/4"}}, window.told())
 		require.Equal(t, []time.Time{start, start.Add(d.interval), start.Add(2 * d.interval)}, window.times, "no batch waited for the budget: the burst held the snapshot, and it was told at the interval")
 		require.False(t, d.degraded("window"))

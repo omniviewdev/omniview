@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -47,6 +49,13 @@ func TestJoinedRunHistoriesAreToldARunThatWasRefusedAsEachOfThemIsTold(t *testin
 		start := <-history.starts
 		history.requireEnd(t, start.RunID, sdkaction.OutcomeDenied)
 	}
+}
+
+func drainJoinedHistory(t *testing.T, history RunHistory) {
+	t.Helper()
+	joined, ok := history.(*joinedRunHistory)
+	require.True(t, ok)
+	require.NoError(t, joined.drain(t.Context()))
 }
 
 // recordedRun is an observer that notes what it was told.
@@ -109,6 +118,7 @@ func TestAJoinedObserverTellsEachObserverEachFrameAndTheEndAndTheOptionalPartsRe
 	reference := resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{ID: "web-1"}}
 	binder.BindResultReference(reference)
 	observer.Finish(sdkaction.OutcomeSucceeded)
+	drainJoinedHistory(t, history)
 
 	for _, run := range []*recordedRun{full, other} {
 		require.Equal(t, 2, run.frames)
@@ -129,14 +139,93 @@ func TestJoinedRunHistoriesAreWhatTheirMembersBind(t *testing.T) {
 	declining := testRunHistoryFunc(func(context.Context, RunStart) RunObserver { return nil })
 	binding := testRunHistoryFunc(func(context.Context, RunStart) RunObserver { return run })
 	require.Nil(t, JoinRunHistories(declining, declining).BindActionRun(t.Context(), RunStart{}), "a run that no history observes has no observer")
-	require.Same(t, run, JoinRunHistories(declining, binding).BindActionRun(t.Context(), RunStart{}), "a run that one history observes has that observer, with nothing around it")
+	history := JoinRunHistories(declining, binding)
+	history.BindActionRun(t.Context(), RunStart{}).Finish(sdkaction.OutcomeSucceeded)
+	drainJoinedHistory(t, history)
+	require.Equal(t, 1, run.outcomes)
 }
 
-func TestARunThatWasNotDispatchedChangedItsTargetNoMoreThanOneThatNeverRan(t *testing.T) {
-	for _, outcome := range []sdkaction.Outcome{sdkaction.OutcomeSucceeded, sdkaction.OutcomeFailed, sdkaction.OutcomeCancelled, sdkaction.OutcomeUnknown} {
-		require.True(t, Dispatched(outcome), "a run that ended %s asked the provider to act", outcome)
+func TestRunDispatchEvidenceDistinguishesConsentFailureFromProviderCall(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		outcome sdkaction.Outcome
+	}{
+		{"cancel", sdkaction.OutcomeCancelled},
+		{"timeout", sdkaction.OutcomeFailed},
+		{"called", sdkaction.OutcomeSucceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				held := heldApprover{asked: make(chan struct{})}
+				approval := WithAutomation(held)
+				if tc.name == "called" {
+					approval = WithAutomation(&countedApprover{approved: true})
+				}
+				rig := newAutomationRig(t, nil, automationAuthorizer(), approval)
+				history := newTestRunHistory()
+				rig.hub.SetRecorder(NewRecorder(rig.service, nil, history))
+				ctx, cancel := context.WithCancel(automationCaller(t))
+				defer cancel()
+				done := make(chan error, 1)
+				go func() {
+					_, err := rig.hub.Action(ctx, pipelineGuardPlugin, rig.request)
+					done <- err
+				}()
+				if tc.name == "called" {
+					require.NoError(t, <-done)
+				} else {
+					<-held.asked
+					if tc.name == "cancel" {
+						cancel()
+					} else {
+						time.Sleep(confirmationTimeout)
+					}
+					require.Error(t, <-done)
+				}
+				start := <-history.starts
+				require.Equal(t, testFinishedRun{id: start.RunID, outcome: tc.outcome}, <-history.ends)
+				require.Len(t, rig.service.Snapshot().Records, 1)
+				require.NotNil(t, start.Dispatched)
+				require.Equal(t, tc.name == "called", start.Dispatched())
+				require.Equal(t, rig.provider.dispatches.Load() != 0, start.Dispatched())
+			})
+		})
 	}
-	for _, outcome := range []sdkaction.Outcome{sdkaction.OutcomeDenied, runOutcomeSkipped} {
-		require.False(t, Dispatched(outcome), "a run that ended %s did not", outcome)
-	}
+}
+
+func TestJoinedRunHistorySlowFinishIsIndependentAndDrainsInOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		var slow, fast []string
+		lane := func(ids *[]string, wait bool) RunHistory {
+			return testRunHistoryFunc(func(_ context.Context, start RunStart) RunObserver {
+				return testRunObserver{finish: func(sdkaction.Outcome) {
+					*ids = append(*ids, start.RunID)
+					if wait {
+						<-block
+					}
+				}}
+			})
+		}
+		history := JoinRunHistories(lane(&slow, true), lane(&fast, false))
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for _, id := range []string{"first", "second"} {
+				history.BindActionRun(t.Context(), RunStart{RunID: id}).Finish(sdkaction.OutcomeSucceeded)
+			}
+		}()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			close(block)
+			t.Fatal("a terminal observer blocked synchronous completion")
+		}
+		require.Equal(t, []string{"first"}, slow)
+		require.Equal(t, []string{"first", "second"}, fast)
+		close(block)
+		drainJoinedHistory(t, history)
+		require.Equal(t, fast, slow)
+	})
 }

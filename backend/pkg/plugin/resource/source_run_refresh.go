@@ -26,6 +26,12 @@ import (
 // sourceRunRefreshInterval is the least time between two refreshes that action runs make of one session.
 const sourceRunRefreshInterval = 5 * time.Second
 
+const sourceRunRefreshWorkers = 4
+
+// A fired timer stays owed until a worker claims it. Its identity fences a
+// callback that was already running when a newer completion took the work.
+type sourceRunTimer struct{ stop func() bool }
+
 // RefreshAfterRuns is the history of action runs that refreshes the sources that read what a run changed. It is composed with the other histories of runs (actions.JoinRunHistories).
 // Native composition only.
 func (c *controller) RefreshAfterRuns() actions.RunHistory {
@@ -46,40 +52,76 @@ func (h sourceRunHistory) BindActionRun(_ context.Context, start actions.RunStar
 	if err != nil {
 		return nil
 	}
-	return &sourceRunObserver{sc: h.sc, plugin: strings.Clone(start.PluginID), connection: strings.Clone(request.Route.Connection), key: key}
+	return &sourceRunObserver{sc: h.sc, plugin: strings.Clone(start.PluginID), connection: strings.Clone(request.Route.Connection), key: key, dispatched: start.Dispatched}
 }
 
 // sourceRunObserver is the end of one run, for the row it acted on.
 type sourceRunObserver struct {
 	sc                      *sourceCoordinator
 	plugin, connection, key string
+	dispatched              func() bool
 }
 
 // Affected is not used: the row that a session holds is the run's target.
 func (*sourceRunObserver) Affected(*sdkaction.AffectedFrame) {}
 
-// Finish is the end of the run. The refresh is made on a goroutine of its own, so that the end of a run is never held up by the host asking about readers or by a source that is slow to
-// close.
-func (o *sourceRunObserver) Finish(outcome sdkaction.Outcome) {
-	if actions.Dispatched(outcome) {
-		go o.sc.refreshAfterRun(o.plugin, o.connection, o.key)
+// Finish records work, never taking a session lock. Only a call that reached
+// the plugin can have changed the row, whatever the recorded outcome.
+func (o *sourceRunObserver) Finish(sdkaction.Outcome) {
+	if o.dispatched == nil || !o.dispatched() {
+		return
+	}
+	sc := o.sc
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	for _, s := range sc.sessions {
+		if s.pluginID != o.plugin || s.target.Route.Connection != o.connection || s.mode != resourcev2.SourceModeSnapshot || !s.hasRowReader() {
+			continue
+		}
+		// A refresh already owed covers every later completion before its
+		// deadline. At the deadline a run can claim it ahead of the timer.
+		if s.runTimer != nil && sc.now().Before(s.runRefreshedAt.Add(sourceRunRefreshInterval)) {
+			continue
+		}
+		if s.runKeys == nil {
+			s.runKeys = make(map[string]struct{})
+		}
+		s.runKeys[o.key] = struct{}{}
+		sc.queueRunRefreshLocked(s)
 	}
 }
 
-// refreshAfterRun refreshes the sessions of a connection that send no updates, that a view or a demand reads, and that hold the row a run acted on. A session with updates is told of the
-// change by its source. A session that only a read reads (a query that is answered once) is left to its read.
-func (sc *sourceCoordinator) refreshAfterRun(plugin, connection, key string) {
+// A session owns one queue entry or one worker, never both. Only workers
+// inspect membership, admit readers and close streams.
+func (sc *sourceCoordinator) queueRunRefreshLocked(s *sourceSession) {
+	if s.runQueued {
+		return
+	}
+	s.runQueued = true
+	sc.runQueue = append(sc.runQueue, s)
+	if sc.runWorkers < sourceRunRefreshWorkers {
+		sc.runWorkers++
+		go sc.runRefreshWorker()
+	}
+}
+
+func (sc *sourceCoordinator) runRefreshWorker() {
 	sc.mu.Lock()
-	var holders []*sourceSession
-	for _, s := range sc.sessions {
-		if s.pluginID == plugin && s.target.Route.Connection == connection && s.mode == resourcev2.SourceModeSnapshot && s.hasRowReader() {
-			holders = append(holders, s)
+	for len(sc.runQueue) != 0 {
+		s := sc.runQueue[0]
+		sc.runQueue[0] = nil
+		sc.runQueue = sc.runQueue[1:]
+		sc.mu.Unlock()
+		s.refreshAfterRun()
+		sc.mu.Lock()
+		s.runQueued = false
+		if len(s.runKeys) != 0 || s.runTimer != nil && s.runTimer.stop == nil {
+			sc.queueRunRefreshLocked(s)
 		}
 	}
+	sc.runQueue = nil
+	sc.runWorkers--
 	sc.mu.Unlock()
-	for _, s := range holders {
-		s.refreshAfterRun(key)
-	}
 }
 
 // hasRowReader says that an owner reads the session through a view or a demand: someone is shown the rows, or the derived store is fed them.
@@ -92,62 +134,80 @@ func (s *sourceSession) hasRowReader() bool {
 	return false
 }
 
-// refreshAfterRun refreshes the session for a run that ended for the row key, when the session holds the row and it is not within sourceRunRefreshInterval of the last refresh a run
-// made: a run that ends inside the interval leaves the session owed a refresh for when it is over.
-func (s *sourceSession) refreshAfterRun(key string) {
+// A timer and a completion use the same claim. Check the clock again even
+// for a timer, and consume any earlier debt before releasing the lock.
+func (s *sourceSession) refreshAfterRun() {
+	sc := s.coordinator
 	s.mu.Lock()
-	if _, holds := s.members[key]; s.closed || s.mode != resourcev2.SourceModeSnapshot || !holds {
+	sc.mu.Lock()
+	keys := s.runKeys
+	s.runKeys = nil
+	due := s.runTimer != nil && s.runTimer.stop == nil
+	sc.mu.Unlock()
+	for key := range keys {
+		if _, holds := s.members[key]; holds {
+			due = true
+			break
+		}
+	}
+	if !due {
 		s.mu.Unlock()
 		return
 	}
-	now := s.coordinator.now()
-	if wait := sourceRunRefreshInterval - now.Sub(s.runRefreshedAt); !s.runRefreshedAt.IsZero() && wait > 0 {
-		s.oweRunRefreshLocked(wait)
-		s.mu.Unlock()
-		return
-	}
-	s.runRefreshedAt = now
+	sc.mu.Lock()
+	claim := s.claimRunRefreshLocked()
+	sc.mu.Unlock()
+	ctx := s.ctx
 	s.mu.Unlock()
-	s.refreshForRun()
-}
-
-// oweRunRefreshLocked sees to it that the session is refreshed when the wait is over, once, whatever the number of runs that ended meanwhile. The wait ends with the session: a session
-// that is closed or bound to another target reads its source again anyway. The caller holds the session's lock.
-func (s *sourceSession) oweRunRefreshLocked(wait time.Duration) {
-	if s.runRefreshOwed {
-		return
-	}
-	s.runRefreshOwed = true
-	go s.refreshWhenDue(s.ctx, wait)
-}
-
-// refreshWhenDue is the refresh that the end of the wait makes, for the session as it was when the refresh became owed.
-func (s *sourceSession) refreshWhenDue(owed context.Context, wait time.Duration) {
-	select {
-	case <-s.coordinator.after(wait):
-	case <-owed.Done():
-	}
-	s.mu.Lock()
-	s.runRefreshOwed = false
-	due := owed.Err() == nil && !s.closed
-	if due {
-		s.runRefreshedAt = s.coordinator.now()
-	}
-	s.mu.Unlock()
-	if due {
-		s.refreshForRun()
-	}
-}
-
-// refreshForRun reads the session's source again for the owners that the host still admits: each owner that is given rows is asked about again, by its own principal, and the ones the
-// host refuses are retired, with their views, before the session sends its rows again. A refresh that fails is left to the refresh that a person asks for.
-func (s *sourceSession) refreshForRun() {
-	if !s.lockAdmitted(true, false) {
+	if !claim || !s.lockAdmitted(true, false) {
 		return
 	}
 	defer s.unlockAdmitted()
-	if s.mode != resourcev2.SourceModeSnapshot {
+	if ctx.Err() != nil || s.closed || s.mode != resourcev2.SourceModeSnapshot || !s.hasRowReader() {
 		return
 	}
-	_ = s.refreshBoundLocked(s.ctx)
+	// Runs completed while admission waited are covered by this same read.
+	sc.mu.Lock()
+	s.runKeys = nil
+	s.runRefreshedAt = sc.now()
+	sc.mu.Unlock()
+	_ = s.refreshBoundLocked(ctx)
+}
+
+// The caller holds both session and coordinator locks.
+func (s *sourceSession) claimRunRefreshLocked() bool {
+	sc := s.coordinator
+	if s.closed || sc.sessions[s.key] != s || s.mode != resourcev2.SourceModeSnapshot || !s.hasRowReader() {
+		s.cancelRunRefreshLocked()
+		return false
+	}
+	now := sc.now()
+	if wait := s.runRefreshedAt.Add(sourceRunRefreshInterval).Sub(now); !s.runRefreshedAt.IsZero() && wait > 0 {
+		if s.runTimer == nil || s.runTimer.stop == nil {
+			timer := new(sourceRunTimer)
+			s.runTimer = timer
+			timer.stop = sc.runAfterFunc(wait, func() {
+				sc.mu.Lock()
+				defer sc.mu.Unlock()
+				if s.runTimer == timer {
+					timer.stop = nil
+					sc.queueRunRefreshLocked(s)
+				}
+			})
+		}
+		return false
+	}
+	s.cancelRunRefreshLocked()
+	return true
+}
+
+// The coordinator lock fences cancellation against the callback. Rebinding
+// or removing a session also invalidates completions for its old target.
+func (s *sourceSession) cancelRunRefreshLocked() {
+	if timer := s.runTimer; timer != nil && timer.stop != nil {
+		timer.stop()
+	}
+	s.runTimer = nil
+	s.runKeys = nil
+	s.runRefreshedAt = time.Time{}
 }

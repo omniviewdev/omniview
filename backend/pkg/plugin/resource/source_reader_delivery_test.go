@@ -100,7 +100,7 @@ func TestAnOwnerThatLeftIsGivenNothingWhileItsViewsAreStillBeingTakenOut(t *test
 		return left.generation
 	}
 	before := generationOf()
-	session.ticket = session.askReaders(session.stampLocked(), true, false)
+	session.ticket = session.askReaders(session.stampLocked(), true, false, "")
 	session.deliverSnapshotLocked("resync")
 	session.ticket = readerTicket{owners: nil, admitted: nil, search: nil, refused: nil}
 	after := generationOf()
@@ -253,8 +253,7 @@ func TestOneRefreshTimerServesEveryOwnerOfASnapshotLinkedSource(t *testing.T) {
 	})
 }
 
-// A frame that gives rows asks the host once for each owner of the session, by the owner's own principal: that is what the admission costs for each frame, since the
-// window boundary has no policy revision that an answer could be kept against.
+// A frame asks once per owner; a batch asks once more for its recipient.
 func TestAFrameThatGivesRowsAsksTheHostOnceForEachOwner(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
@@ -272,8 +271,8 @@ func TestAFrameThatGivesRowsAsksTheHostOnceForEachOwner(t *testing.T) {
 		beforeA, beforeB := asked(a), asked(b)
 		upserted(opens[0], resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(sourceTestRecord(opens[0].request.Target, "r2", ""))})
 		synctest.Wait()
-		require.Equal(t, 1, asked(a)-beforeA)
-		require.Equal(t, 1, asked(b)-beforeB)
+		require.Equal(t, 2, asked(a)-beforeA)
+		require.Equal(t, 2, asked(b)-beforeB)
 	})
 }
 
@@ -424,7 +423,7 @@ func TestAViewIsNotBuiltFromTheRowsTheSessionHoldsWithoutTheAnswersOfTheHost(t *
 		before := generationOf()
 		held.syncLocked("resync")
 		require.Equal(t, before, generationOf(), "with no answers of the host the view is not built again")
-		session.ticket = session.askReaders(session.stampLocked(), true, false)
+		session.ticket = session.askReaders(session.stampLocked(), true, false, "")
 		held.syncLocked("resync")
 		require.NotEqual(t, before, generationOf(), "with them it is")
 		session.ticket = readerTicket{}

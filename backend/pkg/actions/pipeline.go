@@ -89,6 +89,11 @@ func (h *Hub) ShutdownActions(ctx context.Context) error {
 	}()
 	select {
 	case <-done:
+		if recorder, ok := h.recorder.(*nativeRecorder); ok && recorder.history != nil {
+			if joined, queued := recorder.history.RunHistory.(*joinedRunHistory); queued {
+				return joined.drain(ctx)
+			}
+		}
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -298,6 +303,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		}
 		return resourcev2.Value{}, false, admissionErr
 	}
+	markDispatched(recording)
 	if observation != nil {
 		stop := context.AfterFunc(ctx, func() {
 			observation.publish(ctx, actionObservationLostEvent(observation.requestID), false, ctx.Err())

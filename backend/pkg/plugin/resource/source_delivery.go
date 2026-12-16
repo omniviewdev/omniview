@@ -41,7 +41,7 @@ const (
 	// what it makes meanwhile.
 	sourcePendingBytes = 2 * sourceBatchBytes
 	// A page that stops pulling cannot keep a session's scratch indefinitely.
-	// Even a partially filled outbox may exhaust the shared transient ledger.
+	// Even a partially filled outbox may exhaust its window's scratch share.
 	sourcePageIdle = 30 * time.Second
 	// sourceControlBytes is what an event that carries no rows is taken to weigh.
 	sourceControlBytes = 512
@@ -357,7 +357,7 @@ func (d *sourceDelivery) pull(owner string, viewIDs []string, since map[string]s
 		q.missedLocked(nil)
 		return HostSourceViewBatch{Events: nil, Cursors: nil}
 	}
-	defer q.mu.Unlock()
+	q.outbox = q.readmitLocked(q.outbox, requested)
 	var replay uint64
 	acknowledged := false
 	q.outbox = q.discardLocked(q.outbox, func(item *pendingViewEvent) bool {
@@ -383,11 +383,17 @@ func (d *sourceDelivery) pull(owner string, viewIDs []string, since map[string]s
 		}
 		return false
 	})
+	before := q.level.Load() != sourceWithinBudget
 	reply := q.replyLocked(requested, replay)
+	moved := before != (q.level.Load() != sourceWithinBudget)
 	if len(q.outbox) == 0 {
 		q.stopExpiryLocked()
 	} else if acknowledged || len(reply.Events) != 0 {
 		q.watchOutboxLocked()
+	}
+	q.mu.Unlock()
+	if moved {
+		d.announce(owner)
 	}
 	return reply
 }
@@ -406,19 +412,125 @@ func (v *sourceView) acknowledgePullLocked(cursor string) bool {
 	return true
 }
 
+func (item *pendingViewEvent) needsAdmission(requested map[string]string) bool {
+	if !item.hasRows() {
+		return false
+	}
+	v := item.view
+	if requested != nil {
+		cursor := requested[v.id]
+		// A next cursor only acknowledges a previous offer. It can receive
+		// rows from a new offer, but will not receive those old rows again.
+		if !sameCursor(cursor, v.pullCursor) && (item.offered != 0 || !sameCursor(cursor, v.pullNext)) {
+			return false
+		}
+	}
+	return item.deliveryCurrent(requested != nil)
+}
+
+// readmitLocked checks each session of the recipient once. Refusing a reader
+// cancels its queued deliveries, so release mu before taking a ticket. A native
+// batch is private to its emitter. A page's outbox can change under us; inspect
+// it again for new recipients before using any answers or advancing cursors.
+func (q *windowQueue) readmitLocked(batch []pendingViewEvent, requested map[string]string) []pendingViewEvent {
+	page := requested != nil
+	answers := make(map[*sourceSession]bool)
+	var ask []*sourceSession
+	for {
+		for i := range batch {
+			item := &batch[i]
+			s := item.view.session
+			if _, checked := answers[s]; !checked && item.needsAdmission(requested) {
+				answers[s] = false
+				ask = append(ask, s)
+			}
+		}
+		if len(ask) == 0 {
+			break
+		}
+		q.mu.Unlock()
+		for _, s := range ask {
+			answers[s] = s.admitDelivery(q.owner)
+		}
+		q.mu.Lock()
+		if !page {
+			break
+		}
+		batch = q.outbox
+		ask = ask[:0]
+	}
+	return q.discardLocked(batch, func(item *pendingViewEvent) bool {
+		allowed, checked := answers[item.view.session]
+		return !item.deliveryCurrent(page) || item.hasRows() && checked && !allowed
+	})
+}
+
+// pageAllowanceLocked prices the actual reply, not the notice. A retry must
+// wait for the entire original offer: acknowledging a prefix with its cursor
+// would also acknowledge the missing tail.
+func (q *windowQueue) pageAllowanceLocked(requested map[string]string, replay uint64) int {
+	q.budget.fill(q.d.now())
+	total, allowed, blocked, changes := 0, 0, 0, 0
+	for i := range q.outbox {
+		item := &q.outbox[i]
+		if item.offered != replay || !sameCursor(requested[item.view.id], item.view.pullCursor) {
+			continue
+		}
+		total += item.bytes
+		if item.event.Kind == sourceChangesKind {
+			changes = total
+		}
+		if total > sourceBatchBytes || blocked != 0 {
+			continue
+		}
+		if q.budget.need(int64(item.bytes)) > q.budget.bytes()-int64(allowed) {
+			blocked = item.bytes
+			continue
+		}
+		allowed = total
+	}
+	if replay != 0 && blocked != 0 {
+		allowed, blocked = 0, total
+	}
+	q.budget.take(int64(allowed))
+	q.widenLocked(changes - allowed)
+	if blocked != 0 && q.pullWake == nil {
+		q.pullWake = q.d.afterFunc(max(q.interval(), q.budget.until(int64(blocked))), q.wakePage)
+	}
+	if len(q.pending) == 0 {
+		q.recoverLocked()
+		q.recoverSoonLocked()
+	}
+	return allowed
+}
+
+// The page stops pulling after an empty reply. Wake it when tokens return,
+// even if no producer ever gives this window another event.
+func (q *windowQueue) wakePage() {
+	q.mu.Lock()
+	q.pullWake = nil
+	waiting := !q.dead && len(q.outbox) != 0
+	q.mu.Unlock()
+	if waiting {
+		if window, err := q.d.resolve(q.owner); err == nil && isBrowserPage(window) {
+			q.d.notify(window)
+		}
+	}
+}
+
 // replyLocked preserves a lost reply's boundary even if more events arrived.
 // One offer number groups its events; each view has its own independent cursor.
 func (q *windowQueue) replyLocked(requested map[string]string, replay uint64) HostSourceViewBatch {
 	var reply HostSourceViewBatch
-	bytes := 0
+	left := q.pageAllowanceLocked(requested, replay)
 	for i := range q.outbox {
+		if left == 0 {
+			break
+		}
 		item := &q.outbox[i]
 		v := item.view
 		if item.offered != replay || !sameCursor(requested[v.id], v.pullCursor) {
 			continue
-		}
-		if item.bytes > sourceBatchBytes-bytes {
-			break
 		}
 		if reply.Cursors == nil {
 			reply.Cursors = make(map[string]string)
@@ -434,7 +546,7 @@ func (q *windowQueue) replyLocked(requested map[string]string, replay uint64) Ho
 		}
 		reply.Cursors[v.id] = v.pullNext
 		reply.Events = append(reply.Events, item.event)
-		bytes += item.bytes
+		left -= item.bytes
 	}
 	return reply
 }
@@ -489,6 +601,9 @@ func (d *sourceDelivery) timers() int {
 			timers++
 		}
 		if q.expiry != nil {
+			timers++
+		}
+		if q.pullWake != nil {
 			timers++
 		}
 		if q.recovering != nil {
@@ -556,6 +671,7 @@ type windowQueue struct {
 	bytes  int
 	// One deadline for the page, renewed by pulls, never by producer traffic.
 	expiry      func() bool
+	pullWake    func() bool // A bare notice for a pull blocked by the byte budget.
 	deadline    time.Time
 	expiryEpoch uint64 // Fences waiters and window lookups that outlive expiry and resume.
 	// A timed-out page stays lost until a pull proves it holds a live view.
@@ -586,6 +702,9 @@ func (q *windowQueue) watchOutboxLocked() {
 }
 
 func (q *windowQueue) stopExpiryLocked() {
+	if q.pullWake != nil && q.pullWake() {
+		q.pullWake = nil
+	}
 	// If the callback is already waiting for mu it will observe an empty
 	// outbox or rearm for the new deadline, without a second timer racing it.
 	if q.expiry != nil && q.expiry() {
@@ -605,6 +724,7 @@ func (q *windowQueue) expireOutbox() {
 		return
 	}
 	q.expiryEpoch++
+	q.stopExpiryLocked()
 	q.paused = make(map[string]*sourceView)
 	for _, list := range [][]pendingViewEvent{q.outbox, q.pending} {
 		for i := range list {
@@ -700,18 +820,20 @@ func (q *windowQueue) kill() {
 
 // takeLocked transfers a prefix to the emitter without releasing its charge. The prefix is as many events as a batch holds and the window's budget holds, in the order they were
 // given: an event that the budget cannot yet hold ends it, however small the events behind it are, so that no view's events overtake another's.
-func (q *windowQueue) takeLocked() []pendingViewEvent {
+func (q *windowQueue) takeLocked(page bool) []pendingViewEvent {
 	n, bytes := 0, 0
 	allowed := q.budget.bytes()
 	for n < len(q.pending) {
 		item := &q.pending[n]
-		if item.bytes > sourceBatchBytes-bytes || q.budget.need(int64(item.bytes)) > allowed-int64(bytes) {
+		if item.bytes > sourceBatchBytes-bytes || !page && q.budget.need(int64(item.bytes)) > allowed-int64(bytes) {
 			break
 		}
 		bytes += item.bytes
 		n++
 	}
-	q.budget.take(int64(bytes))
+	if !page {
+		q.budget.take(int64(bytes))
+	}
 	batch := q.pending[:n:n]
 	q.pending = q.pending[n:]
 	if len(q.pending) == 0 {
@@ -778,11 +900,11 @@ type takenBatch struct {
 // takeBatchLocked takes the batch that is due, as far as the budget holds, and arms the timer of the one after it: the interval of the window is over, and the budget holds what is
 // next. A window that is over its budget is within it again only when it has nothing left to be told and its budget is half full: while events wait, the interval stays as wide as it
 // is, since a narrower one would use the budget up again. The caller holds mu.
-func (q *windowQueue) takeBatchLocked() takenBatch {
+func (q *windowQueue) takeBatchLocked(page bool) takenBatch {
 	now := q.d.now()
 	before := q.level.Load() != sourceWithinBudget
 	q.budget.fill(now)
-	batch := q.takeLocked()
+	batch := q.takeLocked(page)
 	if len(batch) > 0 {
 		q.last = now
 		q.d.coalesced.Add(int64(len(batch) - 1))
@@ -793,8 +915,7 @@ func (q *windowQueue) takeBatchLocked() takenBatch {
 		q.recoverLocked()
 		q.recoverSoonLocked()
 	} else {
-		held := q.budget.until(int64(q.pending[0].bytes))
-		q.widenLocked(held)
+		held := q.budgetDelayLocked(page)
 		if wait := max(q.last.Add(q.interval()).Sub(now), held); wait > 0 {
 			q.timer = q.d.afterFunc(wait, q.due)
 		} else {
@@ -805,10 +926,29 @@ func (q *windowQueue) takeBatchLocked() takenBatch {
 	return taken
 }
 
-// widenLocked widens the window's interval by a step when its budget holds back a change for longer than the interval would have. Only a change decides: a snapshot that the budget
-// paces is the window being told a great deal, and a window that is told it is not degraded.
-func (q *windowQueue) widenLocked(held time.Duration) {
-	if level := q.level.Load(); level < sourceFarOverBudget && held > q.interval() && q.pending[0].event.Kind == sourceChangesKind {
+// Pages stage events without spending tokens. Native batches wait for the
+// first event, but choose the interval according to the entire backlog.
+func (q *windowQueue) budgetDelayLocked(page bool) time.Duration {
+	if page {
+		return 0
+	}
+	if q.level.Load() < sourceFarOverBudget {
+		total, changes := 0, 0
+		for i := range q.pending {
+			total += q.pending[i].bytes
+			if q.pending[i].event.Kind == sourceChangesKind {
+				changes = total
+			}
+		}
+		q.widenLocked(changes)
+	}
+	return q.budget.until(int64(q.pending[0].bytes))
+}
+
+// Count all bytes through the last waiting change. An individual small change
+// may need very few tokens while the backlog needs seconds of replenishment.
+func (q *windowQueue) widenLocked(changes int) {
+	if level := q.level.Load(); changes > 0 && level < sourceFarOverBudget && q.budget.until(int64(changes)) > q.interval() {
 		q.level.Store(level + 1)
 	}
 }
@@ -867,13 +1007,22 @@ func (q *windowQueue) flush() {
 			q.mu.Unlock()
 			return
 		}
-		taken := q.takeBatchLocked()
+		epoch := q.expiryEpoch
+		q.mu.Unlock()
+		window, err := q.d.resolve(q.owner)
+		page := err == nil && isBrowserPage(window)
+		q.mu.Lock()
+		if epoch != q.expiryEpoch || q.dead || len(q.pending) == 0 {
+			q.mu.Unlock()
+			continue
+		}
+		taken := q.takeBatchLocked(page)
 		q.mu.Unlock()
 		if taken.moved {
 			q.d.announce(q.owner)
 		}
 		if len(taken.batch) > 0 {
-			q.tell(taken.batch, taken.epoch)
+			q.tell(taken.batch, taken.epoch, window, err, page)
 		}
 		if !taken.again {
 			return
@@ -885,8 +1034,7 @@ func (q *windowQueue) flush() {
 //
 // A window that is gone is let go of with what it holds. A page whose events socket is not registered is told nothing, and nothing is told in its place: the batch is let go, and the
 // page is marked. When the page can be reached again, what it is then sent is let go too, and its views are built again, which tells it a reset and every row that its views hold.
-func (q *windowQueue) tell(batch []pendingViewEvent, epoch uint64) {
-	window, err := q.d.resolve(q.owner)
+func (q *windowQueue) tell(batch []pendingViewEvent, epoch uint64, window application.Window, err error, page bool) {
 	q.mu.Lock()
 	if epoch != q.expiryEpoch {
 		q.dropLocked(batch)
@@ -903,10 +1051,18 @@ func (q *windowQueue) tell(batch []pendingViewEvent, epoch uint64) {
 		q.missedLocked(err)
 		return
 	}
-	page := isBrowserPage(window)
-	batch = q.discardLocked(batch, func(item *pendingViewEvent) bool {
-		return !item.deliveryCurrent(page)
-	})
+	if page {
+		batch = q.discardLocked(batch, func(item *pendingViewEvent) bool {
+			return !item.deliveryCurrent(true)
+		})
+	} else {
+		batch = q.readmitLocked(batch, nil)
+		if q.dead {
+			q.releaseLocked(batch)
+			q.mu.Unlock()
+			return
+		}
+	}
 	if len(batch) == 0 {
 		q.mu.Unlock()
 		return

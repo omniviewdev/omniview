@@ -36,6 +36,46 @@ func degradedOf(statuses []HostSourceStatus) []bool {
 	return marks
 }
 
+func TestDeliveryBudgetAnnouncementSurvivesAFullViewQueue(t *testing.T) {
+	for _, degraded := range []bool{true, false} {
+		t.Run(map[bool]string{true: "degradation", false: "recovery"}[degraded], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := boundedSourceViewFixture(t, 0, 0)
+				defer v.close()
+				v.session.views = map[string]*sourceView{v.id: v}
+				d := newDeliveryUnderTest()
+				v.session.coordinator.delivery = d.sourceDelivery
+				window := newDeliveredWindow()
+				d.windows.reach(v.owner, window)
+				q := d.queueOf(v.owner)
+				if !degraded {
+					q.level.Store(sourceOverBudget)
+				}
+				v.syncLocked("")
+				for range sourceViewQueueItems {
+					v.statusLocked()
+				}
+				require.Len(t, v.queue, sourceViewQueueItems)
+				q.level.Store(sourceWithinBudget)
+				if degraded {
+					q.level.Store(sourceOverBudget)
+					q.budget.take(q.budget.burst)
+				}
+				v.announceLater()
+				go v.emitLoop()
+				synctest.Wait()
+				d.run(t, time.Second)
+				marks := degradedOf(statusesOf(window, v.id))
+				require.Len(t, marks, sourceViewQueueItems+2)
+				require.Equal(t, degraded, marks[len(marks)-1])
+				last := window.batches[len(window.batches)-1]
+				require.Equal(t, strconv.Itoa(sourceViewQueueItems+2), last[len(last)-1].Sequence)
+				require.Zero(t, d.rebuilds.Load())
+			})
+		})
+	}
+}
+
 func TestTheViewsOfAWindowOverItsBudgetSayDegradedOnTheirStatusAndTheViewsOfAnotherWindowDoNot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
@@ -73,14 +113,14 @@ func TestTheViewsOfAWindowOverItsBudgetSayDegradedOnTheirStatusAndTheViewsOfAnot
 			}
 		}
 		synctest.Wait()
-		d.run(time.Second)
+		d.run(t, time.Second)
 		require.Equal(t, []bool{false}, degradedOf(statusesOf(windowA.deliveredWindow, busy.ViewID)), "a window within its budget says nothing of it")
 
 		for i := range 60 {
 			upserted(feed, resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(sourceTestRecord(feed.request.Target, "row-"+strconv.Itoa(i), ""))})
 		}
 		synctest.Wait()
-		d.run(5 * time.Minute)
+		d.run(t, 5*time.Minute)
 
 		marks := degradedOf(statusesOf(windowA.deliveredWindow, busy.ViewID))
 		require.Equal(t, []bool{false, true, false}, marks, "the window was over its budget while its changes waited: its view said so, and said when it was not")
@@ -122,9 +162,9 @@ func TestAViewThatOpensWhileItsWindowIsOverItsBudgetSaysSoFromItsFirstStatus(t *
 		view := rig.open(actx, t)
 		snapshot(sourceNextOpen(t, rig.provider.scriptedSourceProvider), "r0")
 		synctest.Wait()
-		d.run(time.Second)
+		d.run(t, time.Second)
 		require.Equal(t, []bool{true}, degradedOf(statusesOf(window, view.ViewID)), "the first status that the view tells its window says that the window is over its budget")
-		d.run(2 * time.Second)
+		d.run(t, 2*time.Second)
 		require.Equal(t, []bool{true, false}, degradedOf(statusesOf(window, view.ViewID)), "and the next, when the budget is back, says that it is not")
 	})
 }

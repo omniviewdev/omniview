@@ -166,6 +166,11 @@ type sourceCoordinator struct {
 	// delivery tells each window the events of its views (source_delivery.go).
 	delivery *sourceDelivery
 	now      func() time.Time
+	// Completed runs share a bounded set of workers. mu guards the queue,
+	// worker count and each session's pending refresh and timer.
+	runQueue     []*sourceSession
+	runWorkers   int
+	runAfterFunc func(time.Duration, func()) func() bool
 	// Retired host-issued owners cannot regain interests through an in-flight open.
 	retiredOwners map[string]struct{}
 	// lingerSeq numbers the linger of each session that lingers, so that the one that began first is told from the rest (source_linger.go). The coordinator's lock guards it.
@@ -182,6 +187,7 @@ func newSourceCoordinator(c *controller) *sourceCoordinator {
 	sc := new(sourceCoordinator)
 	sc.ctrl, sc.now, sc.after, sc.linger = c, time.Now, time.After, sourceSessionLinger
 	sc.delivery = newSourceDelivery(sc.resyncOwner, sc.announceOwner)
+	sc.runAfterFunc = realAfterFunc
 	sc.sessions = make(map[string]*sourceSession)
 	sc.views = make(map[string]*sourceView)
 	sc.interests = make(map[string]*sourceInterest)

@@ -26,14 +26,14 @@ func TestAnEventThatArrivesAfterAQuietIntervalWaitsForTheBudgetToHoldIt(t *testi
 		q.mu.Unlock()
 
 		// Half a second of the sustained rate has come back: 2 MiB.
-		d.run(500 * time.Millisecond)
+		d.run(t, 500*time.Millisecond)
 		d.add("window", viewEventOf("list", "snapshot", "1"), 3*mib, noCharge)
 		synctest.Wait()
 		require.Empty(t, window.told(), "the window has been quiet for longer than its interval, and its budget holds 2 MiB of the 3 MiB the event needs")
 
-		d.run(249 * time.Millisecond)
+		d.run(t, 249*time.Millisecond)
 		require.Empty(t, window.told(), "the last MiB takes 250 ms to come back")
-		d.run(time.Millisecond)
+		d.run(t, time.Millisecond)
 		require.Equal(t, [][]string{{"list/snapshot/1"}}, window.told())
 		require.Equal(t, []time.Time{start.Add(750 * time.Millisecond)}, window.times, "the event was told when the budget held it")
 		require.False(t, d.degraded("window"), "a snapshot that waits for the budget is paced, and is no degradation")
@@ -77,12 +77,12 @@ func TestTwoWindowsThatReadOneSessionAreMarkedEachByItsOwnBudget(t *testing.T) {
 		require.Equal(t, 1, rig.sessions())
 		snapshot(opens[0], "r0")
 		synctest.Wait()
-		d.run(time.Second)
+		d.run(t, time.Second)
 		require.Equal(t, []bool{true}, degradedOf(statusesOf(windowA, viewA.ViewID)), "the view of the window that is over its budget says so")
 		require.Equal(t, []bool{false}, degradedOf(statusesOf(windowB, viewB.ViewID)), "the view of the other window, of the same session, does not")
 
 		// The first window's budget comes back: its view says so, and the other is told nothing.
-		d.run(2 * time.Second)
+		d.run(t, 2*time.Second)
 		require.Equal(t, []bool{true, false}, degradedOf(statusesOf(windowA, viewA.ViewID)))
 		require.Equal(t, []bool{false}, degradedOf(statusesOf(windowB, viewB.ViewID)))
 		require.Equal(t, []string{ownerA}, d.announced, "only the views of the window whose budget changed were asked to say so")
