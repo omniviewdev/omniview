@@ -804,7 +804,7 @@ The graph family gains its tenth tool, and `omniview_graph_action_runs` gains a 
 
 | Piece | What a caller does now |
 | --- | --- |
-| `actions.MCPHostTool.NativeOperation` | `NativeOperations`, a list. The first operation is the one the call is recorded under. The authority admits each of them against the session's connection settings, and no other. A tool that follows a watch declares `graphquery.OperationWatch` beside its own |
+| `actions.MCPHostTool.NativeOperation` | `NativeOperations`, a list. The first operation is the one the call is recorded under. The authority admits each of them against the session's connection settings, and certifies a whole population for each of them (`CoversGraphPopulation`), and for no other. A tool that follows a watch declares `graphquery.OperationWatch` beside its own |
 | `graphquery.Hub.Next` | unchanged. `Hub.NextIn` also takes a `graphquery.ReadPool` for reads and a projection that removes changes the caller cannot see. A follow holds no pool slot while it waits |
 | `connections` in `omniview_graph_changes` | Both windows and follows read every permitted connection in the list, regardless of order. The answer says if some were left out, without distinguishing blocked, unknown and disconnected connections. Only a list with no readable connection is refused with `FORBIDDEN` |
 

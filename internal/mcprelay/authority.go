@@ -448,7 +448,7 @@ func (a *Authority) CoversGraphPopulation(p invocation.Principal, operation stri
 	}
 	a.mu.Lock()
 	c := a.calls[p.Owner()]
-	native := c != nil && c.bound && c.dispatched && c.tool.nativeOperation == operation
+	native := c != nil && c.bound && c.dispatched && slices.Contains(c.tool.nativeOperations, operation)
 	a.mu.Unlock()
 	// Authorize checks the live grant under the lock again and records the connection for revocation.
 	return native && a.Authorize(p, operation, target) == nil
