@@ -11,7 +11,7 @@ import type { RelationshipsPort } from './port';
 //
 // WHAT IT READS. One read of the neighbourhood of the object, one step each way, and the names of the kinds its plugin gives (so that the rows say "Gadget" and not a token). The hub answers the first from the history of the connection when it records
 // one and from the connection as it is now when it does not, in the same model: which one is in the edges (`origin`). Nothing else is read, and nothing is read for the object's own page: a page that is hidden holds no read, and one that is shown again reads once.
-// The hub holds the read to the incarnation the object names: an object that was deleted and made again is not found, and the section says so in the host's sentence, as it does for any read that is refused.
+// The hub holds the read to the incarnation the object names. If that object is not found, hide its section until the page supplies a new identity.
 //
 // WHAT IT FOLLOWS. The connection of the object, and the connections that the links of what it has read reach (`linkedConnectionsOf`): a link opens or closes when keys change at either end of it, and the host tells the window only of the connections that its follower names.
 // A link to a connection that no link of the answer reaches yet is found by the next read, whatever caused it.
@@ -37,11 +37,13 @@ export type RelationshipsRequest = {
 };
 
 /** What the host said of a read that failed: its sentence, and whether asking again can change the answer. */
-export type Problem = { readonly detail: string; readonly retry: boolean };
+export type Problem = { readonly type: string; readonly detail: string; readonly retry: boolean };
 
 export type RelationshipsState =
   /** The first read has not answered: nothing is drawn. */
   | { readonly kind: 'loading' }
+  /** The object named by the page is no longer at this address. */
+  | { readonly kind: 'missing' }
   /** The read failed. `busy`: the person asked again and the new read has not answered. */
   | { readonly kind: 'failed'; readonly problem: Problem; readonly busy: boolean }
   | { readonly kind: 'ready'; readonly relationships: Relationships };
@@ -68,7 +70,7 @@ const FINAL: ReadonlySet<string> = new Set([ErrorTypes.VALIDATION, ErrorTypes.RE
 /** What a failed read says: the host's sentence, cleaned to one line, and whether a Retry can help. */
 export function problemOf(error: unknown): Problem {
   const { type, detail } = parseAppError(error);
-  return { detail: line(detail, 300), retry: !FINAL.has(type) };
+  return { type, detail: line(detail, 300), retry: !FINAL.has(type) };
 }
 
 /** One read: the neighbourhood of the object, joined with the names of the kinds. Ending it ends the neighbourhood's call and leaves the names to whoever asked for them. */
@@ -128,7 +130,7 @@ export function createRelationshipsRead(port: RelationshipsPort, request: Relati
   };
 
   /** The last read was refused for good: nothing but the person reads it again. */
-  const refused = (): boolean => state.kind === 'failed' && !state.problem.retry;
+  const refused = (): boolean => state.kind === 'missing' || (state.kind === 'failed' && !state.problem.retry);
 
   const read = (): void => {
     if (document.hidden) {
@@ -150,7 +152,15 @@ export function createRelationshipsRead(port: RelationshipsPort, request: Relati
         linked = linkedConnectionsOf(answer, centre);
         following?.links(linked);
       } else if (!isCancelledError(outcome.error)) {
-        say({ kind: 'failed', problem: problemOf(outcome.error), busy: false });
+        const problem = problemOf(outcome.error);
+        if (problem.type === ErrorTypes.RESOURCE_NOT_FOUND && (request.reference.incarnation ?? '') !== '') {
+          held = undefined;
+          linked = [];
+          say({ kind: 'missing' });
+          following?.links(linked);
+        } else {
+          say({ kind: 'failed', problem, busy: false });
+        }
       } else if (state.kind === 'failed' && state.busy) {
         // The call the person asked for ended with no answer: they are not waiting for it any more.
         say({ ...state, busy: false });

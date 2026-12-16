@@ -208,6 +208,8 @@ const (
 	EndRoom EndCause = "room"
 	// EndRetired means the window that held the watch was retired.
 	EndRetired EndCause = "retired"
+	// EndReplaced means another incarnation now holds the address of the watch's root.
+	EndReplaced EndCause = "replaced"
 )
 
 // Nudge is what the host tells a window of a watch: the token and which parts have something. It carries no data and never will: no instant, no count, no resource and no

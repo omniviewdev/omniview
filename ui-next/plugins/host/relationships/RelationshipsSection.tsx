@@ -33,6 +33,7 @@ export function RelationshipsSection({ port, request, refreshes }: Props) {
   const state = useSyncExternalStore(read.subscribe, read.getSnapshot);
   switch (state.kind) {
     case 'loading':
+    case 'missing':
       return null;
     case 'failed':
       return (

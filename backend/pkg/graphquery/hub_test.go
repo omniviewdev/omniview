@@ -570,7 +570,7 @@ func (r clearingReader) ActionRuns(ctx context.Context, query graphhistory.Actio
 func TestPagingAskedForTheNextPageCostsOneReadWhateverThePosition(t *testing.T) {
 	f := newFixture(t, false)
 	cursor, pages := "", 0
-	// The first page holds the root to the incarnation its reference names, with one read of its own (see [call.checkRoot]). The pages that follow continue the answer it began and cost no such read.
+	// The first page holds the root to the incarnation its reference names, with one read of its own (see [Hub.checkRoot]). The pages that follow continue the answer it began and cost no such read.
 	const checks = 1
 	var reads, reaches int
 	for {

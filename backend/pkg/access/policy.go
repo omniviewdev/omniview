@@ -108,10 +108,18 @@ type Observed struct {
 // nothing else: which of the connections a session may read are read, how much of each, and what of the host, links and stubs a read of an agent is given, are the rules of this package, and no
 // answer of the port widens them.
 type AgentPolicy interface {
+	// SessionCurrent says whether this is a live session of the current relay epoch. Like Reads, it is a leaf.
+	// A watch of global state names no connection and still needs a current session.
+	SessionCurrent(session string) bool
 	// Reads says whether the session of an agent may read the connection. It answers false for a session it does not know, one that ended and one of an earlier epoch of the relay. It
 	// is asked for each connection of each call, at the moment of the call, and nothing of it is kept, so that a change of the relay's settings or the end of the session takes effect at
 	// the next read. It is a leaf: this package holds no lock of its own when it asks, and the port must call nothing of this package.
 	Reads(session, plugin, connection string) bool
+}
+
+// AgentCurrent says whether the relay still knows the session, independently of the connections it may read.
+func (p *Policy) AgentCurrent(session string) bool {
+	return p.agents != nil && session != "" && p.agents.SessionCurrent(session)
 }
 
 // AgentObserver receives invalidations after the relay has released its lock. A nonempty session

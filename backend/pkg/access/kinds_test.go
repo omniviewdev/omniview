@@ -105,6 +105,8 @@ const agentSession = "session-1"
 // allowOnly is the policy of a relay that lets each session it names read the connections it names, and lets every other session, and the one that has no name, read nothing.
 type allowOnly map[string]map[Key]bool
 
+func (a allowOnly) SessionCurrent(session string) bool { return a[session] != nil }
+
 func (a allowOnly) Reads(session, plugin, connection string) bool {
 	return a[session][Key{Plugin: plugin, Connection: connection}]
 }
@@ -300,6 +302,8 @@ func TestAPolicyThatAllowsEveryConnectionGivesAnAgentNoHostSource(t *testing.T) 
 }
 
 type allowEverything struct{}
+
+func (allowEverything) SessionCurrent(session string) bool { return session != "" }
 
 func (allowEverything) Reads(string, string, string) bool { return true }
 

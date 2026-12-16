@@ -45,9 +45,6 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return Changes{}, err
 	}
-	if err = c.checkRoot(ctx, cursor != "", c.root, request.Target.Reference, graphhistory.Instant(request.To)); err != nil {
-		return Changes{}, err
-	}
 	c.beginLinks(request.Links, request.Relationships)
 	if c.link != nil {
 		if err = c.reachLinked(ctx); err != nil {
@@ -123,7 +120,7 @@ func (c *call) changePage(ctx context.Context, query graphhistory.ChangesQuery, 
 }
 
 func (c *call) readChanges(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
-	page, err := c.hub.reader.Changes(ctx, query)
+	page, err := c.hub.rootChanges(ctx, query, c.target.Reference)
 	if err != nil {
 		return graphhistory.ChangesResult{}, c.changeError(ctx, err)
 	}

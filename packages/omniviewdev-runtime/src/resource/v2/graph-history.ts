@@ -961,8 +961,8 @@ export type GraphWatchDelta = {
   readonly state: GraphWatchStateFlags;
 };
 
-/** Why a watch no longer exists: `room`, it was let go of to make room for a newer load of the same window, and its page asks again, or `retired`, its window was retired. */
-export type GraphWatchEndCause = 'room' | 'retired';
+/** Why a watch no longer exists: `room`, a newer page load needed room; `retired`, its window was retired; `replaced`, another object now holds its root's address. */
+export type GraphWatchEndCause = 'room' | 'retired' | 'replaced';
 
 /**
  * What the host tells a window of a watch, with the `resource/graph-watch/changed` event. It carries no data and never will: no instant, no count, no resource and no population. The window reads the delta with

@@ -22,6 +22,26 @@ const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', sta
 
 type World = ReturnType<typeof world>;
 
+function centreWith(incarnation: string, state: 'live' | 'removed' | 'historical') {
+  const centre = node('widgets', 'w1', 0, state, CHECKOUT);
+  return neighbourhood([{ ...centre, resource: { ...centre.resource, reference: { address: CENTRE, incarnation } } }]);
+}
+
+/** At each end of the window the hub refuses any incarnation other than the one that stood there. */
+function answerAcrossRecreation(made: World): void {
+  const replacement = '1699995000000000';
+  for (const call of made.host.calls.history) {
+    const then = call.request.to !== undefined && call.request.to <= replacement;
+    const at = then ? version('1699980000000000', replacement, { incarnation: 'old', endReason: 'recreated' }) : version(replacement, '', { incarnation: 'new' });
+    const wanted = call.request.target.reference?.incarnation;
+    if (wanted !== undefined && wanted !== at.incarnation) {
+      call.reject(NOT_FOUND);
+    } else {
+      call.resolve(versions([at]));
+    }
+  }
+}
+
 /** A page that is attached and has been answered what the connection records, so that its first neighbourhood read is in flight. */
 async function opened(options: Parameters<typeof world>[0] = {}, answer = info()): Promise<World & { readonly detach: () => void }> {
   const made = world(options);
@@ -596,6 +616,18 @@ describe('the selection and the inspector', () => {
     expect(made.host.calls.history.map((call) => call.request.to ?? null)).toEqual(['1764931338000001', null]);
   });
 
+  it('shows the recorded details at the selected instant even when the name now holds another object', async () => {
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: '1699990000000000' } });
+    made.host.calls.neighbourhood[0]?.resolve(centreWith('old', 'historical'));
+    await settle();
+    made.model.select({ kind: 'node', id: keyOf(CENTRE) });
+    answerAcrossRecreation(made);
+    await settle();
+
+    expect(made.model.getSnapshot().details).toMatchObject({ kind: 'ready', recorded: { began: { at: '1699980000000000' } }, removed: undefined });
+    expect(made.host.calls.history[1]?.request.target.reference).toEqual({ address: CENTRE });
+  });
+
   it('says what could not be read about a resource, and asks again when told to', async () => {
     const made = await drawn();
     made.model.select({ kind: 'node', id: keyOf(CENTRE) });
@@ -925,6 +957,16 @@ describe('a resource that is gone', () => {
     made.host.calls.history[0]?.resolve(versions([version('1699980000000000', '1699990000000000', { endReason: 'removed', toGap: '1699985000000000' })]));
     await settle();
     expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'ready', gone: { when: { at: '1699990000000000', after: '1699985000000000' }, reason: 'removed' } });
+  });
+
+  it('does not report a read failure if the centre is recreated before the removal read', async () => {
+    const made = await opened({ params: PAST });
+    made.host.calls.neighbourhood[0]?.resolve(centreWith('old', 'removed'));
+    await settle();
+    answerAcrossRecreation(made);
+    await settle();
+
+    expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'ready', gone: undefined });
   });
 
   it('says it could not read when the resource was removed when that read fails, and asks again on retry', async () => {
@@ -1337,6 +1379,20 @@ describe('the comparison of two times', () => {
     made.host.calls.history.at(-1)?.resolve(versions([version(B, '', { attributes: { phase: 'Running', restarts: 2 } })]));
     await settle();
     expect(made.model.getSnapshot().compare.detail).toMatchObject({ kind: 'ready' });
+  });
+
+  it.each(['live', B])('compares both objects at the same address across a recreation up to %s', async (compare) => {
+    const made = await opened({ params: { ...ROUTE, compare } });
+    made.host.calls.neighbourhood[0]?.resolve(centreWith('old', 'historical'));
+    made.host.calls.neighbourhood[1]?.resolve(centreWith('new', 'live'));
+    windowOf(made)?.resolve(changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT)]));
+    await settle();
+    made.model.select({ kind: 'node', id: keyOf(CENTRE) });
+    answerAcrossRecreation(made);
+    await settle();
+
+    expect(made.model.getSnapshot().compare.detail).toMatchObject({ kind: 'ready', before: { incarnation: 'old' }, after: { incarnation: 'new' } });
+    expect(made.host.calls.history[1]?.request.target.reference).toEqual({ address: CENTRE });
   });
 
   it('selects on the graph what a row of the list of changes stands for, and the row of what is selected is the one that stands for it', async () => {

@@ -88,6 +88,114 @@ func TestTheCursorOfAnAgentIsItsSessionsAndNotTheCallsItWasGivenIn(t *testing.T)
 	}
 }
 
+func TestAgentPageCursorDoesNotSurviveRegrantWithoutWatches(t *testing.T) {
+	f := sessionsFixture(t)
+	upkeep := &Upkeep{registry: f.hub.watches}
+	request := HistoryRequest{Target: f.pod("web-0"), Limit: 1}
+	page, err := f.hub.History(f.ctx, f.principal, request)
+	require.NoError(t, err)
+	require.NotEmpty(t, page.Next)
+	request.Cursor = page.Next
+	upkeep.AgentReachChanged("session-2")
+	_, err = f.hub.History(f.ctx, f.principal, request)
+	require.NoError(t, err, "another session ending does not change this grant")
+
+	f.hub.policy = access.New(f, access.WithAgents(accesstest.NewAgents("session-1")))
+	upkeep.AgentReachChanged("")
+	f.hub.policy = access.New(f, access.WithAgents(accesstest.NewAgents("session-1", fixtureKey())))
+	upkeep.AgentReachChanged("")
+	before := f.reader.callCount()
+	_, err = f.hub.History(f.ctx, f.principal, request)
+	require.EqualError(t, err, refusedCursor().Error())
+	require.Equal(t, before, f.reader.callCount())
+	request.Cursor = ""
+	page, err = f.hub.History(f.ctx, f.principal, request)
+	require.NoError(t, err)
+	request.Cursor = page.Next
+	_, err = f.hub.History(f.ctx, f.principal, request)
+	require.NoError(t, err, "new cursors belong to the new grant")
+}
+
+func TestAgentWatchCursorDoesNotSurviveRegrant(t *testing.T) {
+	rig := agentWatchRig(t)
+	p, ctx := rig.principal(invocation.KindAgent, "first")
+	w := rig.watchConnection(p, ctx, "")
+	require.NotEmpty(t, w.Cursor)
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("first")))
+	rig.hub.AgentReachChanged("")
+	require.Zero(t, rig.hub.watches.listening.Load())
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("first", fixtureKey())))
+	rig.hub.AgentReachChanged("")
+	resume := WatchRequest{Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection}}}, Cursor: w.Cursor}
+	_, err := rig.hub.Watch(ctx, p, resume, DetailTrimmed)
+	require.EqualError(t, err, refusedCursor().Error())
+	require.Zero(t, rig.hub.watches.listening.Load())
+}
+
+func TestExpandedWatchCannotReuseAPositionAfterRegrant(t *testing.T) {
+	rig := agentWatchRig(t)
+	caller, ctx := rig.principal(invocation.KindAgent, "first")
+	keep := access.Key{Plugin: rigOther, Connection: rigOtherConn}
+	both := accesstest.NewAgents("first", keep, access.Key{Plugin: rigPlugin, Connection: rigConnection})
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(both))
+	watched, err := rig.hub.Watch(ctx, caller, WatchRequest{Changes: &WatchChanges{}}, DetailTrimmed)
+	require.NoError(t, err)
+	require.NotEmpty(t, watched.Cursor)
+
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("first", keep)))
+	rig.hub.AgentReachChanged("")
+	rig.updatePod("web-0", "2")
+	rig.settle()
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(both))
+	rig.hub.AgentReachChanged("")
+	page, err := rig.hub.Next(ctx, caller, watched.Token, watched.Cursor, 0, DetailTrimmed)
+	require.EqualError(t, err, refusedCursor().Error())
+	require.Empty(t, page)
+}
+
+func TestEndedSessionDropsGlobalStateWaitingForDelivery(t *testing.T) {
+	rig := agentWatchRig(t)
+	caller, ctx := rig.principal(invocation.KindAgent, "first")
+	data := rig.watchConnection(caller, ctx, "")
+	state, err := rig.hub.Watch(ctx, caller, WatchRequest{State: &WatchState{}, Notify: true}, DetailTrimmed)
+	require.NoError(t, err)
+	entered, release := make(chan struct{}), make(chan struct{})
+	registry := rig.hub.watches
+	registry.nudge = func(owner string, n Nudge) {
+		if n.Token == data.Token {
+			close(entered)
+			<-release
+		}
+		rig.log.add(owner, n)
+	}
+	rig.updatePod("web-0", "2")
+	rig.settle()
+	registry.step(ctx)
+	<-entered
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Recording: true})
+	registry.step(ctx)
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("second")))
+	close(release)
+
+	require.Empty(t, rig.log.of(state.Token))
+	require.Zero(t, registry.listening.Load(), "delivery learned of the session end before the relay's notification")
+}
+
+func TestEndedSessionCannotCollectGlobalStateBeforeNotification(t *testing.T) {
+	rig := agentWatchRig(t)
+	p, ctx := rig.principal(invocation.KindAgent, "first")
+	state, err := rig.hub.Watch(ctx, p, WatchRequest{State: &WatchState{}}, DetailTrimmed)
+	require.NoError(t, err)
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Recording: true})
+	rig.step()
+	// The authority has ended the session but has not called the registry yet.
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("second", fixtureKey())))
+	got, err := rig.hub.Next(ctx, p, state.Token, "", 0, DetailTrimmed)
+	require.EqualError(t, err, unknownWatch().Error())
+	require.Empty(t, got)
+	require.False(t, rig.hub.StateWatched())
+}
+
 // A watch that an agent took in one call is the session's: any call of the session reads it and lets go of it, and no other caller does. A caller that does not hold it is told what it is told of a token
 // that names no watch, and what it lets go of is not let go of.
 func TestAWatchOfAnAgentIsHeldByItsSessionAndReadByEveryCallOfIt(t *testing.T) {
@@ -220,6 +328,8 @@ func TestRetiringASessionLetsGoOfEveryWatchOfItAndRefusesAnother(t *testing.T) {
 	kept := rig.watchConnection(other, otherCtx, "")
 
 	rig.hub.RetireOwner("first")
+	rig.hub.AgentReachChanged("first")
+	require.Empty(t, rig.log.all(), "retirement before the relay's notification must also be silent")
 
 	reader, readerCtx := rig.principal(invocation.KindAgent, "first")
 	for _, w := range held {

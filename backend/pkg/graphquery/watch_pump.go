@@ -65,7 +65,7 @@ type peekDone struct {
 	work    *peekWork
 	changed bool
 	settled graphhistory.Instant
-	failed  bool
+	err     error
 }
 
 // stateChange holds only the flags this watch may receive from a batch.
@@ -540,7 +540,7 @@ func (r *registry) touchLocked(e *entry) {
 // dueEntriesLocked produces the entries that were marked and whose interval allows. An entry of connections is produced by the mark alone: what a commit names is exact. An entry of a
 // neighbourhood is produced by a read, which is returned: at most MaxPeeksPerStep of them, the entries that were served longest ago first, so that one owner's many entries cannot
 // keep another's from being read; the rest stay marked, and the answer says that the next turn must read them. The watches of such an entry that hold a reset that no read has taken
-// are told by the mark alone, since a reset is what maintenance or an overflow said, and no change of the history tells it; the others are told only if the read finds the
+// are told by the mark alone unless a named root needs a check for replacement; the others are told only if the read finds the
 // neighbourhood changed, so that a watch that never reads does not make a mark of its own tell the watches that do. It answers the time the nearest entry that must wait for its
 // interval is due, zero when none waits.
 func (r *registry) dueEntriesLocked(now time.Time) ([]*peekWork, time.Time, bool) {
@@ -593,8 +593,7 @@ func (r *registry) dueEntriesLocked(now time.Time) ([]*peekWork, time.Time, bool
 	return peeks, waiting, carried
 }
 
-// touchResetsLocked tells the watches of the entry that are told of things and hold a reset that no read has taken, and says whether every watch that is told of things was one of
-// them. The others are not told: the neighbourhood is read for them.
+// touchResetsLocked marks the watches that have a reset and says whether the pump may skip the read. A commit alongside a reset may still have replaced a named root.
 func (r *registry) touchResetsLocked(e *entry) bool {
 	all := true
 	for _, w := range e.watches {
@@ -607,7 +606,7 @@ func (r *registry) touchResetsLocked(e *entry) bool {
 			all = false
 		}
 	}
-	return all
+	return all && (!e.committed || !namesIncarnation(e.changes.Root.Target.Reference))
 }
 
 // interested says that some watch of the entry is told of things.
@@ -646,19 +645,22 @@ func (r *registry) peeksOf(ctx context.Context, work []*peekWork) []peekDone {
 // nothing yet learns where it stands, which tells its watches that the reach was computed again. A history that is off, or does not answer, is told once.
 func (r *registry) peek(ctx context.Context, work *peekWork) peekDone {
 	if !r.hub.gate.Active() {
-		return peekDone{work: work, changed: false, settled: "", failed: true}
+		return peekDone{work: work, changed: false, settled: "", err: graphhistory.ErrUnavailable}
 	}
 	ctx, release := r.bounded(ctx)
 	defer release()
 	if !permitsRoot(ctx, work.e.admission, work.walk) {
-		return peekDone{work: work, changed: false, settled: "", failed: false}
+		return peekDone{work: work, changed: false, settled: "", err: nil}
 	}
 	allow := work.reach.Allow()
 	if work.from == "" {
 		out, err := r.hub.reader.PopulationChanges(ctx, graphhistory.PopulationChangesQuery{
 			Populations: allow, From: "", To: "", Limit: 1, Cursor: "", Allow: allow,
 		})
-		return peekDone{work: work, changed: err == nil, settled: out.Settled, failed: err != nil}
+		if err == nil {
+			err = r.hub.checkRoot(ctx, work.root, work.walk.Target.Reference, allow, "", out.Settled)
+		}
+		return peekDone{work: work, changed: err == nil, settled: out.Settled, err: err}
 	}
 	query := graphhistory.ChangesQuery{
 		Root: work.root, Up: work.walk.Up, Down: work.walk.Down, Relationships: work.walk.Relationships, Links: work.e.linking, Weak: false,
@@ -671,14 +673,14 @@ func (r *registry) peek(ctx context.Context, work *peekWork) peekDone {
 		c.root, c.reach = work.root, work.reach
 		out, err = c.changePage(ctx, query, admission)
 	} else {
-		out, err = r.hub.reader.Changes(ctx, query)
+		out, err = r.hub.rootChanges(ctx, query, work.walk.Target.Reference)
 	}
 	if err != nil {
-		return peekDone{work: work, changed: false, settled: "", failed: true}
+		return peekDone{work: work, changed: false, settled: "", err: err}
 	}
 	// The page is dropped. What it says is that something changed, and a page that has more says it too.
 	changed := len(out.Nodes)+len(out.Links)+len(out.Keys) > 0 || out.Next != ""
-	return peekDone{work: work, changed: changed, settled: out.Settled, failed: false}
+	return peekDone{work: work, changed: changed, settled: out.Settled, err: nil}
 }
 
 // applyPeeksLocked puts what the reads said on the entries. A read that was made for a reach that the entry no longer has says nothing of it.
@@ -692,7 +694,11 @@ func (r *registry) applyPeeksLocked(done []peekDone) {
 			r.markLocked(e, 0)
 			continue
 		}
-		if done[i].failed {
+		if errors.Is(done[i].err, errRootReplaced) {
+			r.endEntryLocked(e, EndReplaced)
+			continue
+		}
+		if done[i].err != nil {
 			if !e.failing {
 				e.failing = true
 				r.touchLocked(e)
@@ -739,7 +745,7 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 			links, w.telling = w.telling, nil
 		}
 		if w.notify {
-			r.tellLocked(w.owner, Nudge{
+			r.tellLocked(w, Nudge{
 				Token: w.token, Data: bits&flagData != 0, Recording: bits&flagRecording != 0, Record: bits&flagRecord != 0, Ended: "",
 			}, links)
 		}

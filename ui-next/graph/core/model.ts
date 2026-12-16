@@ -1367,7 +1367,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       compareDetail = { kind: 'loading' };
     }
 
-    const target = { pluginID: request.plugin, route: { connection: request.connection }, reference: picked.resource.reference };
+    // The comparison joins by address. The selected node comes from the union and its incarnation need not stand at both instants.
+    const target = { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: picked.resource.reference.address } };
     // A read of the versions up to an instant ends just after it, as the inspector's does.
     const upTo = (instant: string): string => instantOf((parseInstant(instant) ?? 0n) + 1n);
     compareDetailLane.start(key, { at: { target, limit: 1, to: upTo(from) }, newest: to === 'live' ? { target, limit: 1 } : { target, limit: 1, to: upTo(to) } }, (outcome) => {
@@ -1555,7 +1556,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       details = { kind: 'loading' };
     }
 
-    detailsLane.start(key, { at: { target, ...(point === undefined ? {} : { to: instantOf(point + 1n) }), limit: 1 }, newest: picked.state === 'live' ? undefined : { target, limit: 1 } }, (outcome) => {
+    // Only the read at the selected instant is about that object. A different object can hold the address now.
+    const newest = picked.state === 'live' ? undefined : { target: { ...target, reference: { address: target.reference.address } }, limit: 1 };
+    detailsLane.start(key, { at: { target, ...(point === undefined ? {} : { to: instantOf(point + 1n) }), limit: 1 }, newest }, (outcome) => {
       if (!outcome.ok && !shown && closedForNow(kindStateOf(access, picked.resource.reference.address))) {
         return;
       }
@@ -1693,7 +1696,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     gone = { kind: 'loading' };
-    goneLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: centre.resource.reference }, limit: 1 }, (outcome) => {
+    goneLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: centre.resource.reference.address } }, limit: 1 }, (outcome) => {
       if (!outcome.ok && closedForNow(kindStateOf(access, centre.resource.reference.address))) {
         return;
       }

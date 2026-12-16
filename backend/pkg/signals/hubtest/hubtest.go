@@ -221,6 +221,8 @@ func Policy(open []access.Key, agentReads ...access.Key) *access.Policy {
 // is about which session reads what, which is the access package's to hold.
 type everySession []access.Key
 
+func (everySession) SessionCurrent(session string) bool { return session != "" }
+
 // Reads says whether the connection is one the policy holds, for a session that has a name.
 func (e everySession) Reads(session, plugin, connection string) bool {
 	return session != "" && slices.Contains(e, access.Key{Plugin: plugin, Connection: connection})

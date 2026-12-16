@@ -3,6 +3,8 @@ package graphquery
 import (
 	"cmp"
 	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 // The nudges leave the registry here. The pump decides who is told, and never tells: it hands each nudge to the owner of the watch, and a goroutine of that owner's, which exists for
@@ -22,6 +24,7 @@ type queuedNudge struct {
 
 // outbox is what waits to be told to one owner.
 type outbox struct {
+	agent  bool
 	tokens []string
 	nudges map[string]queuedNudge
 	// sending says that a goroutine is telling the nudges of the owner, and ended how many of the nudges that wait tell a watch ended.
@@ -49,13 +52,14 @@ func mergeNudges(held, later Nudge) Nudge {
 
 // tellLocked queues a nudge for the owner of its watch, and starts the goroutine that tells it when the owner has none. A hub with no emitter, and a registry that is closed, tell
 // nobody.
-func (r *registry) tellLocked(owner string, n Nudge, links *linkBatch) {
+func (r *registry) tellLocked(w *watch, n Nudge, links *linkBatch) {
 	if r.nudge == nil || r.closed {
 		return
 	}
+	owner := w.owner
 	box := r.outboxes[owner]
 	if box == nil {
-		box = &outbox{tokens: nil, nudges: make(map[string]queuedNudge), sending: false, ended: 0}
+		box = &outbox{agent: w.principal.Kind() == invocation.KindAgent, tokens: nil, nudges: make(map[string]queuedNudge), sending: false, ended: 0}
 		r.outboxes[owner] = box
 	}
 	queued, found := box.nudges[n.Token]
@@ -88,7 +92,7 @@ func (r *registry) send(owner string, box *outbox) {
 	defer r.senders.Done()
 	for {
 		r.mu.Lock()
-		if r.closed || len(box.tokens) == 0 {
+		if r.closed || len(box.tokens) == 0 || (box.agent && !r.agentCurrentLocked(owner)) {
 			box.sending = false
 			if r.outboxes[owner] == box {
 				delete(r.outboxes, owner)

@@ -51,6 +51,18 @@ func sameGraphAccess(before, after Config) bool {
 		})
 }
 
+// SessionCurrent reports whether the relay still holds this session, including for operations that name no connection.
+func (a *Authority) SessionCurrent(session string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.sessionCurrentLocked(session)
+}
+
+func (a *Authority) sessionCurrentLocked(session string) bool {
+	held := a.sessionIDs[session]
+	return a.cfg.Enabled && held != nil && held.epoch == a.epoch && held.ctx.Err() == nil
+}
+
 // Reads says whether the session of an agent may read a connection. It may when the relay is on, the session is one that this authority knows, of the current epoch and not ended, the
 // plugin's switch is on and the connection's access is allowed: the facts the relay already uses to say which connections it names to an agent, answered on the settings as they stand now.
 // A session that the authority does not know reads nothing: that holds for the receipt of a credential that opened no session, for a session that was closed, and for one that a change of the
@@ -62,9 +74,5 @@ func sameGraphAccess(before, after Config) bool {
 func (a *Authority) Reads(session, plugin, connection string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	held := a.sessionIDs[session]
-	if held == nil || held.epoch != a.epoch || held.ctx.Err() != nil {
-		return false
-	}
-	return a.cfg.Enabled && a.cfg.PluginOn(plugin) && a.cfg.ConnectionAccess(plugin, connection)
+	return a.sessionCurrentLocked(session) && a.cfg.PluginOn(plugin) && a.cfg.ConnectionAccess(plugin, connection)
 }

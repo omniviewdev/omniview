@@ -1,6 +1,7 @@
 package graphquery
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -158,6 +159,131 @@ func TestTheIncarnationThatStoodAtTheInstantOfAReadIsTheOneItIsHeldTo(t *testing
 		require.Less(t, pages, 20)
 	}
 	assert.Greater(t, pages, 2, "the history of the pod holds the versions of both incarnations")
+}
+
+func TestChangesIncludesTheIncarnationAtTheLastMicrosecond(t *testing.T) {
+	f := newFixture(t, false)
+	old := f.pod("web-0")
+	current := withIncarnation(old, "uid-web-0-again")
+	f.recreatePod("web-0", "uid-web-0-again")
+	newest, err := f.hub.History(f.ctx, f.principal, HistoryRequest{Target: current, Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, newest.Versions, 1)
+	at := newest.Versions[0].From
+
+	page, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: old, To: at})
+	require.Error(t, err)
+	require.Equal(t, "NOT_FOUND", codeOf(err))
+	require.Empty(t, page)
+	page, err = f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: current, To: at})
+	require.NoError(t, err)
+	require.NotEmpty(t, page.Nodes)
+	require.Equal(t, at, page.Nodes[len(page.Nodes)-1].At)
+}
+
+type recreatingReader struct {
+	Reader
+	recreate func()
+	before   bool
+}
+
+func (r recreatingReader) Changes(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
+	if r.before {
+		r.recreate()
+	}
+	page, err := r.Reader.Changes(ctx, query)
+	if !r.before {
+		r.recreate()
+	}
+	return page, err
+}
+
+func TestChangesChecksTheIncarnationAtItsOwnSnapshot(t *testing.T) {
+	for _, when := range []string{"before", "after"} {
+		t.Run(when, func(t *testing.T) {
+			f := newFixture(t, false)
+			f.hub.reader = recreatingReader{
+				Reader: f.reader, before: when == "before", recreate: func() { f.recreatePod("web-0", "uid-web-0-again") },
+			}
+			page, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: f.pod("web-0"), Limit: 1})
+			if when == "before" {
+				require.Error(t, err)
+				require.Equal(t, "NOT_FOUND", codeOf(err))
+				require.Empty(t, page)
+				require.Empty(t, f.admitted, "even an earlier row of a window about the replacement must not be admitted")
+				return
+			}
+			require.NoError(t, err, "a replacement committed after the page settled belongs to the next window")
+			require.NotEmpty(t, page.Nodes)
+		})
+	}
+}
+
+func TestWatchOfAnObservedRootWithHistoryOff(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.gate.set(func(g *scriptedGate) { g.off = true })
+	rig.hub.reader = nil
+	window, ctx := rig.window()
+	w := rig.watchRoot(window, ctx, rig.rootOf("web-0", false))
+	require.NotEmpty(t, w.Token)
+	require.Empty(t, w.Cursor)
+	delta := rig.next(window, ctx, w, "")
+	require.NotNil(t, delta.Reset)
+	require.Equal(t, ResetUnavailable, delta.Reset.Cause)
+}
+
+func TestWatchReplacementWinsOverAPendingReset(t *testing.T) {
+	for _, first := range []string{"pump", "next"} {
+		t.Run(first, func(t *testing.T) {
+			rig := newWatchRig(t, true)
+			rig.listPods("web-0")
+			rig.settle()
+			window, ctx := rig.window()
+			watched := rig.watchRoot(window, ctx, rig.rootOf("web-0", true))
+			rig.recreatePod("web-0", "replacement")
+			rig.settle()
+			rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired})
+			if first == "pump" {
+				rig.step()
+			}
+			page, err := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, 0, DetailTrimmed)
+			require.Error(t, err)
+			require.Equal(t, "NOT_FOUND", codeOf(err))
+			require.Empty(t, page)
+			require.Equal(t, []Nudge{{Token: watched.Token, Ended: EndReplaced}}, rig.log.of(watched.Token))
+		})
+	}
+}
+
+func TestWatchEndsWhenItsRootIsReplaced(t *testing.T) {
+	for _, first := range []string{"pump", "next"} {
+		t.Run(first, func(t *testing.T) {
+			rig := newWatchRig(t, true)
+			rig.listPods("web-0")
+			rig.settle()
+			window, ctx := rig.window()
+			pinned := rig.watchRoot(window, ctx, rig.rootOf("web-0", false))
+			byName := rig.rootOf("web-0", false)
+			byName.Root.Target.Reference.Incarnation = nil
+			tracking := rig.watchRoot(window, ctx, byName)
+
+			rig.recreatePod("web-0", "uid-web-0-again")
+			rig.settle()
+			if first == "pump" {
+				rig.step()
+				require.Equal(t, []Nudge{{Token: pinned.Token, Ended: "replaced"}}, rig.log.of(pinned.Token))
+			}
+			got, err := rig.hub.Next(ctx, window, pinned.Token, pinned.Cursor, 0, DetailTrimmed)
+			require.Error(t, err)
+			require.Equal(t, "NOT_FOUND", codeOf(err))
+			require.Empty(t, got)
+			rig.step()
+			require.Equal(t, []Nudge{{Token: pinned.Token, Ended: "replaced"}}, rig.log.of(pinned.Token))
+			require.NotEmpty(t, rig.next(window, ctx, tracking, tracking.Cursor).Nodes)
+			require.EqualValues(t, 1, rig.hub.watches.listening.Load())
+			require.NoError(t, rig.hub.watches.invariants())
+		})
+	}
 }
 
 // A resource of which the history records no incarnation is read by its address though the reference names one: there is nothing recorded to tell it from.

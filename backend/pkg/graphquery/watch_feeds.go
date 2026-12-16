@@ -134,6 +134,9 @@ func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, ch
 		if err != nil {
 			return nil, err
 		}
+		if position.grants != c.grants {
+			return nil, refusedCursor()
+		}
 		n.start, n.base, n.resumed = position.after, position.reach, true
 	}
 	if linksFor(principal.Kind()) {
@@ -156,8 +159,8 @@ func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, ch
 	}
 	c.reach, n.reach = reach, reach
 	if root := changes.Root; root != nil {
-		if err = c.checkWatchRoot(ctx, root); err != nil {
-			return nil, err
+		if err = c.checkWatchRoot(ctx, root, ""); err != nil {
+			return nil, c.words(ctx, err)
 		}
 	}
 	if !n.resumed {
@@ -379,7 +382,7 @@ type watchRead struct {
 func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail) (Delta, bool, error) {
 	r := h.watches
 	r.mu.Lock()
-	if !w.live {
+	if !r.currentLocked(w) {
 		r.mu.Unlock()
 		return Delta{}, false, unknownWatch()
 	}
@@ -391,20 +394,26 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, detail Detail) 
 	r.mu.Unlock()
 	delta := emptyDelta(cursor)
 	next := held
+	var err error
 	if w.entry != nil {
-		var err error
-		if next, err = h.deltaOf(ctx, w, cursor, held, &delta); err != nil {
-			return Delta{}, false, err
-		}
+		next, err = h.deltaOf(ctx, w, cursor, held, &delta)
 	}
 	r.mu.Lock()
-	if !w.live {
+	if !r.currentLocked(w) {
 		r.mu.Unlock()
 		return Delta{}, false, unknownWatch()
 	}
 	if w.narrowed != narrowed {
 		r.mu.Unlock()
 		return Delta{}, false, historyForbidden()
+	}
+	if err != nil {
+		if errors.Is(err, errRootReplaced) {
+			r.endEntryLocked(w.entry, EndReplaced)
+			err = unknownWatch()
+		}
+		r.mu.Unlock()
+		return Delta{}, false, err
 	}
 	w.unread &^= held.state
 	w.resets &^= held.events
@@ -452,6 +461,9 @@ func (h *Hub) deltaOf(ctx context.Context, w *watch, cursor string, held watchRe
 	if next.signature != position.reach {
 		causes |= ResetReach.bit()
 		position.reach = next.signature
+	} else if cursor != "" && position.grants != c.grants {
+		// A revocation followed by a re-grant can leave the same reach. The old position must not continue.
+		return held, refusedCursor()
 	}
 	unavailable, err := h.unavailable(ctx, c)
 	if err != nil {
@@ -476,7 +488,10 @@ func (h *Hub) deltaOf(ctx context.Context, w *watch, cursor string, held watchRe
 	}
 	switch {
 	case causes != 0:
-		return next, h.resetOf(ctx, c, causes, &position, cursor, !unavailable, out)
+		if err = h.resetOf(ctx, c, causes, &position, cursor, !unavailable, out); err != nil {
+			return held, err
+		}
+		return next, c.checkResetRoot(ctx, entry, out.Settled)
 	case next.events&resetLinks != 0 && (unavailable || len(allow) == 0):
 		return next, h.resetOf(ctx, c, resetLinks, &position, cursor, false, out)
 	case unavailable || len(allow) == 0:
@@ -653,11 +668,12 @@ func (h *Hub) readNodes(ctx context.Context, c *call, entry *entry, position *wa
 			From: position.after, To: "", Limit: limit, Cursor: cursor, Allow: allow,
 		}
 		if entry.linking && !resetting {
-			c.root, query.To = ref, position.end
+			c.root, c.target, query.To = ref, root.Target, position.end
 			c.beginLinks(LinksStrong, root.Relationships)
 			out, err := c.changePage(ctx, query, nil)
 			return out, true, err
 		}
+		c.target = root.Target
 		out, err := c.readChanges(ctx, query)
 		return out, true, err
 	}
@@ -739,6 +755,8 @@ func (h *Hub) takeRuns(ctx context.Context, win *windowRead) (bool, error) {
 // The delta it leaves holds no page: what the window read of the feed before is dropped with it.
 func (h *Hub) failedWindow(ctx context.Context, win *windowRead, err error) error {
 	switch {
+	case errors.Is(err, errRootReplaced):
+		return err
 	case errors.Is(err, graphhistory.ErrNotFound):
 		win.next.health |= healthClearing
 		if win.held&healthClearing == 0 {

@@ -132,6 +132,28 @@ func TestAWatchOfOneCallOfARelaySessionIsReadByTheNextCallAndEndsWithTheSession(
 	}
 }
 
+func TestEndedSessionCannotRegisterALateGlobalStateWatch(t *testing.T) {
+	authority, _ := reachFixture(t)
+	session := openSession(t, authority)
+	policy := access.New(accesstest.NewSources(), access.WithAgents(authority))
+	hub, upkeep := graphquery.New(graphquery.Config{Policy: policy, Gate: relayRecording{}})
+	t.Cleanup(upkeep.Close)
+	scope := invocation.ForAgent(session.id)
+	allow := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+	ctx, err := invocation.NewBoundary(allow).Admit(scope.Context(t.Context()), graphquery.OperationWatch, invocation.Target{})
+	require.NoError(t, err)
+	request := graphquery.WatchRequest{State: &graphquery.WatchState{}}
+	watch, err := hub.Watch(ctx, scope.Principal(), request, graphquery.DetailTrimmed)
+	require.NoError(t, err, "a live session does not need a connection to watch global state")
+	require.NoError(t, hub.Unwatch(ctx, scope.Principal(), watch.Token))
+	require.NoError(t, authority.CloseSession(authority.Authenticate(t.Context()), session.native))
+
+	late, err := hub.Watch(ctx, scope.Principal(), request, graphquery.DetailTrimmed)
+	require.Error(t, err, "the end preceded the reservation, so no generation fence can catch it")
+	require.Empty(t, late)
+	require.False(t, upkeep.StateWatched())
+}
+
 // sessionKeeper is a host family that keeps something for a session, and hears that it ended.
 type sessionKeeper struct {
 	ended chan string

@@ -348,6 +348,37 @@ describe('what it says of the resource and of how far to trust what it lists', (
 });
 
 describe('a read that failed', () => {
+  const missing = { code: 'NOT_FOUND', title: 'Not found', message: 'No history was found for this request.' };
+
+  it('hides the old object’s relationships until the page changes identity, without retrying on signals', async () => {
+    const double = createPortDouble();
+    const request = { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'old' } };
+    render(<RelationshipsSection port={double.port} request={request} refreshes={createRefreshes()} />);
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    expect(section()).not.toBeNull();
+    await act(async () => {
+      double.follower.signal({ data: true });
+      double.follower.signal({ data: true });
+      double.asked[1]?.fail(missing);
+      await Promise.resolve();
+    });
+    expect(section()).toBeNull();
+    act(() => {
+      double.follower.signal({ recording: true });
+    });
+    expect(double.asked).toHaveLength(2);
+  });
+
+  it('still offers Retry when a read by address alone is not found', async () => {
+    const double = open();
+    await act(async () => {
+      double.asked[0]?.fail(missing);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
   it('says the host\'s sentence with a Retry, which reads again', async () => {
     const double = open();
     await act(async () => {

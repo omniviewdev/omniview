@@ -127,6 +127,9 @@ func (a *Agents) Also(session string, allowed ...access.Key) *Agents {
 	return a
 }
 
+// SessionCurrent reports whether the session belongs to this relay, even if it can read no connections.
+func (a *Agents) SessionCurrent(session string) bool { return a.allowed[session] != nil }
+
 // Reads says whether the policy lets the session read the connection.
 func (a *Agents) Reads(session, plugin, connection string) bool {
 	_, allowed := a.allowed[session][access.Key{Plugin: plugin, Connection: connection}]

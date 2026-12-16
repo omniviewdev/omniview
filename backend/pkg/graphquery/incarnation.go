@@ -3,6 +3,8 @@ package graphquery
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -18,9 +20,13 @@ import (
 // and the root of a watch. A read that is about the runs of one exact incarnation says so in its request, and the history holds it there. A read of a connection that no history holds is
 // walked live, and the walk holds the root to its incarnation itself.
 
+func namesIncarnation(reference *resourcev2.ResourceReference) bool {
+	return reference != nil && reference.Incarnation != nil && *reference.Incarnation != ""
+}
+
 // staleIncarnation says that a reference names an incarnation of its resource and that the history recorded another one at its address. Neither side is a claim when it is empty.
 func staleIncarnation(reference *resourcev2.ResourceReference, recorded string) bool {
-	return reference != nil && reference.Incarnation != nil && *reference.Incarnation != "" && recorded != "" && recorded != *reference.Incarnation
+	return namesIncarnation(reference) && recorded != "" && recorded != *reference.Incarnation
 }
 
 // checkIncarnation holds a read of one resource to the incarnation its reference names, which recorded is the one the history holds at the address: the answer of the read has it, as a
@@ -32,34 +38,75 @@ func (c *call) checkIncarnation(ctx context.Context, reference *resourcev2.Resou
 	return c.words(ctx, graphhistory.ErrNotFound)
 }
 
-// checkRoot is checkIncarnation for a read whose answer does not say which incarnation stands at the address of its root: the changes around a resource, and the root of a watch. It asks the
-// history for the newest version of the root before the instant the read ends at (a page of one, in the reach of the call), once, and only for a reference that names an incarnation.
-// A root that the history holds nothing of is no stale one: the read that follows answers as it does for any root that was never recorded. A page that continues another is not checked: the cursor
-// is bound to the reference, and the first page held the answer it continues to it.
-func (c *call) checkRoot(ctx context.Context, continued bool, root graphhistory.Ref, reference *resourcev2.ResourceReference, to graphhistory.Instant) error {
-	if continued || reference == nil || reference.Incarnation == nil || *reference.Incarnation == "" {
+// A watch must distinguish a replacement from a temporary clearing. Other reads disclose only ErrNotFound.
+var errRootReplaced = fmt.Errorf("watch root replaced: %w", graphhistory.ErrNotFound)
+
+// rootChanges checks the first page before any changes or links are admitted. The page fixes its own snapshot; a probe before the read could miss a replacement in that page.
+// Subsequent pages continue the same snapshot under the cursor bound to the reference.
+func (h *Hub) rootChanges(ctx context.Context, query graphhistory.ChangesQuery, reference *resourcev2.ResourceReference) (graphhistory.ChangesResult, error) {
+	page, err := h.reader.Changes(ctx, query)
+	if err != nil || query.Cursor != "" {
+		return page, err
+	}
+	if err = h.checkRoot(ctx, query.Root, reference, query.Allow, query.To, page.Settled); err != nil {
+		return graphhistory.ChangesResult{}, err
+	}
+	return page, nil
+}
+
+// checkRoot checks a named incarnation through the inclusive end of the changes, no later than the page's snapshot. History excludes its upper bound.
+// An unrecorded root or a resource that records no incarnation makes no claim about which object holds the address.
+func (h *Hub) checkRoot(ctx context.Context, root graphhistory.Ref, reference *resourcev2.ResourceReference, allow []graphhistory.Population, until, settled graphhistory.Instant) error {
+	if !namesIncarnation(reference) {
 		return nil
 	}
-	newest, err := c.hub.reader.History(ctx, graphhistory.HistoryQuery{
-		Node: root, From: "", To: to, Attributes: nil, CountOnly: false, Limit: 1, Cursor: "", Allow: c.reach.Allow(),
+	end, _ := until.Micros()
+	if snapshot, _ := settled.Micros(); snapshot > 0 && (end == 0 || snapshot < end) {
+		end = snapshot
+	}
+	var to graphhistory.Instant
+	if end > 0 && end < math.MaxInt64 {
+		to = graphhistory.InstantFromMicros(end + 1)
+	}
+	newest, err := h.reader.History(ctx, graphhistory.HistoryQuery{
+		Node: root, From: "", To: to, Attributes: nil, CountOnly: false, Limit: 1, Cursor: "", Allow: allow,
 	})
 	switch {
 	case errors.Is(err, graphhistory.ErrNotFound):
 		return nil
 	case err != nil:
-		return c.words(ctx, err)
-	case len(newest.Versions) == 0:
-		return nil
+		return err
+	case len(newest.Versions) > 0 && staleIncarnation(reference, newest.Versions[0].Incarnation):
+		return errRootReplaced
 	}
-	return c.checkIncarnation(ctx, reference, newest.Versions[0].Incarnation)
+	return nil
 }
 
-// checkWatchRoot holds the root of a watch of a neighbourhood to the incarnation it names, when the watch is taken: the watch follows the address from then on, and every change it tells names
-// the incarnation it is of. A root that the reach does not name is not read, and is followed once it does.
-func (c *call) checkWatchRoot(ctx context.Context, root *WatchRoot) error {
+// checkWatchRoot skips a live-only root. The first readable changes window will check the incarnation against its own snapshot.
+func (c *call) checkWatchRoot(ctx context.Context, root *WatchRoot, settled graphhistory.Instant) error {
+	if !namesIncarnation(root.Target.Reference) || !c.hub.gate.Active() {
+		return nil
+	}
 	ref, why := c.reach.Ref(root.Target.PluginID, root.Target.Route, *root.Target.Reference)
 	if why != access.Reads {
 		return nil
 	}
-	return c.checkRoot(ctx, false, ref, root.Target.Reference, "")
+	err := c.hub.checkRoot(ctx, ref, root.Target.Reference, c.reach.Allow(), "", settled)
+	if errors.Is(err, graphhistory.ErrUnavailable) || errors.Is(err, graphhistory.ErrClosed) {
+		return nil
+	}
+	return err
+}
+
+// A reset advances the watch without reading a changes page. It must not carry a watch past the replacement of its root.
+func (c *call) checkResetRoot(ctx context.Context, e *entry, settled Instant) error {
+	root := e.changes.Root
+	if settled == "" || root == nil || !namesIncarnation(root.Target.Reference) || !permitsRoot(ctx, e.admission, root) {
+		return nil
+	}
+	err := c.checkWatchRoot(ctx, root, graphhistory.Instant(settled))
+	if errors.Is(err, errRootReplaced) {
+		return err
+	}
+	return c.words(ctx, err)
 }

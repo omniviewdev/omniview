@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -207,6 +208,9 @@ type fields struct{ sum hash.Hash }
 func (c *call) request() *fields {
 	f := &fields{sum: sha256.New()}
 	f.text(c.principal.Holder(), string(c.principal.Kind()), c.operation)
+	if c.principal.Kind() == invocation.KindAgent {
+		f.text(strconv.FormatUint(c.grants, decimal))
+	}
 	// The connections the call names besides its target are what it reads: the answer, and so the cursor, is theirs.
 	f.count(len(c.extra))
 	for i := range c.extra {

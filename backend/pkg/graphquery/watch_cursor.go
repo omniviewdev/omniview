@@ -40,6 +40,8 @@ type watchPosition struct {
 	// the reach to be another tells the watcher to read again (see ResetReach). The last read's signature only controls nudges:
 	// a read whose answer was lost, or a watch that continues one that ended, still compares against the caller's cursor.
 	reach uint64
+	// grants is sealed with the position. An expanded watch may still report a reach reset, but cannot resume changes across a revocation.
+	grants uint64
 	// after is the start of the window, exclusive: the Settled of the answer before it, and empty for the start of the history.
 	after graphhistory.Instant
 	// end is the end of the window, inclusive, once its first page said it, and empty before.
@@ -50,16 +52,18 @@ type watchPosition struct {
 
 // positionAfter is the position of a window that begins after an instant and has not been read, under the reach that has the signature.
 func positionAfter(after graphhistory.Instant, reach uint64) watchPosition {
-	return watchPosition{reach: reach, after: after, end: "", nodes: feedPosition{state: feedFirst, cursor: ""}, runs: feedPosition{state: feedFirst, cursor: ""}}
+	return watchPosition{reach: reach, grants: 0, after: after, end: "", nodes: feedPosition{state: feedFirst, cursor: ""}, runs: feedPosition{state: feedFirst, cursor: ""}}
 }
 
-// text writes the position: the signature of the reach and the two instants, each ended by a colon, then each feed as its state and its cursor, the cursor of the first with its
-// length, so that it can be told from what follows. The signature and an instant are digits only, so nothing in them can be taken for a colon.
+// text writes the position: the signature of the reach, grant generation and two instants, each ended by a colon, then each feed as its state and its cursor, the cursor of the first with its
+// length, so that it can be told from what follows. The signature, generation and instants are digits only, so nothing in them can be taken for a colon.
 func (p *watchPosition) text() string {
 	var text strings.Builder
-	text.Grow(len(p.after) + len(p.end) + len(p.nodes.cursor) + len(p.runs.cursor) + positionFraming + maxReachChars)
+	text.Grow(len(p.after) + len(p.end) + len(p.nodes.cursor) + len(p.runs.cursor) + positionFraming + 2*maxReachChars)
 	var digits [maxReachChars]byte
 	text.Write(strconv.AppendUint(digits[:0], p.reach, decimal))
+	text.WriteByte(':')
+	text.Write(strconv.AppendUint(digits[:0], p.grants, decimal))
 	text.WriteByte(':')
 	text.WriteString(string(p.after))
 	text.WriteByte(':')
@@ -77,16 +81,15 @@ func (p *watchPosition) text() string {
 // parsePosition reads a position the hub wrote, and says false for text that is not one: a cursor that opened is the hub's own, so that this is a defence and not a case.
 func parsePosition(text string) (watchPosition, bool) {
 	var position watchPosition
-	sum, rest, found := strings.Cut(text, ":")
-	if !found {
-		return position, false
+	for _, field := range [...]*uint64{&position.reach, &position.grants} {
+		part, rest, found := strings.Cut(text, ":")
+		value, err := strconv.ParseUint(part, decimal, 64)
+		if !found || err != nil || strconv.FormatUint(value, decimal) != part {
+			return position, false
+		}
+		*field, text = value, rest
 	}
-	reach, err := strconv.ParseUint(sum, decimal, 64)
-	if err != nil || strconv.FormatUint(reach, decimal) != sum {
-		return position, false
-	}
-	position.reach = reach
-	after, rest, found := strings.Cut(rest, ":")
+	after, rest, found := strings.Cut(text, ":")
 	if !found {
 		return position, false
 	}
@@ -155,6 +158,7 @@ func (c *call) bindWatch(changes *WatchChanges) {
 
 // sealPosition writes a position as the cursor a caller is given.
 func (c *call) sealPosition(position *watchPosition) string {
+	position.grants = c.grants
 	return c.hub.cursors.sealText(position.text(), &c.bound)
 }
 
