@@ -51,10 +51,17 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 			return Neighbourhood{}, err
 		}
 	}
+	projected := request.Counts || len(request.Attributes) > 0
+	restricted := c.anchored == nil && (projected || c.link != nil) && !c.wholeReach(ctx)
+	narrow := projected && restricted
+	limit := c.maxNodesAsked(request.MaxNodes)
+	if narrow {
+		limit = 0 // Apply the caller's node budget only after member admission.
+	}
 	root := c.root
 	out, err := h.reader.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
 		Root: root, At: graphhistory.Instant(request.At), Up: request.Up, Down: request.Down,
-		Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(), Beyond: c.link.stubsTold(), Attributes: request.Attributes, MaxNodes: c.maxNodesAsked(request.MaxNodes), Allow: c.allow(),
+		Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(), Beyond: c.link.stubsTold(), Attributes: request.Attributes, MaxNodes: limit, Allow: c.allow(),
 	})
 	if err = c.walkError(ctx, err, out.Truncation, out.Coverage); err != nil {
 		return Neighbourhood{}, err
@@ -73,13 +80,18 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 			return Neighbourhood{}, err
 		}
 	}
-	if c.anchored != nil {
-		c.keepVisible(&out, &request)
+	if c.anchored != nil || narrow {
+		if err = c.admitWalk(ctx, &out, &request); err != nil {
+			return Neighbourhood{}, err
+		}
+	}
+	if restricted {
+		out.Settled = "" // A population watermark can include updates to refused holders.
 	}
 	var counts Counts
 	var counted bool
 	if request.Counts {
-		if counts, counted, err = c.firstHop(ctx, &request, &out); err != nil {
+		if counts, counted, err = c.firstHop(ctx, &request, &out, narrow); err != nil {
 			return Neighbourhood{}, err
 		}
 	}
@@ -299,6 +311,7 @@ func (c *call) showNodes(nodes []Node, in []graphhistory.Node) error {
 		nodes[i].Resource = resource
 		if resource.Reference == nil {
 			nodes[i].Stub = &Stub{Plugin: resource.PluginID, Type: in[i].Ref.Type}
+			nodes[i].Attributes = nil
 		}
 	}
 	return nil

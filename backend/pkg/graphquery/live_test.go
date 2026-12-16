@@ -140,6 +140,18 @@ func TestLiveRouteTellsEveryOtherReadThatNothingIsRecordedForTheConnectionByName
 				live := &scriptedLive{answer: ownedPods()}
 				f.withLive(live, nil)
 				off(f)
+				if read == "linked" && len(f.allow) == 0 {
+					answer, err := f.hub.Linked(f.ctx, f.principal, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots(), Types: []string{"nodes", "pods"}})
+					require.NoError(t, err)
+					require.Len(t, answer.Roots, len(f.linkedRoots()))
+					for i, root := range f.linkedRoots() {
+						pending := len(f.unobserved) != 0 && root.Address.Type == "pods"
+						assert.Equal(t, LinkedRoot{Nodes: []Node{}, Edges: []Edge{}, Count: Count{AtLeast: pending}}, answer.Roots[i])
+					}
+					assert.Zero(t, f.reader.readCount())
+					assert.Empty(t, live.asked())
+					return
+				}
 				call = callsAs(f.ctx, f, f.principal)[read]
 
 				err := call()

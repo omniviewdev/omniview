@@ -123,6 +123,10 @@ func TestEveryReadComputesTheReachBeforeItAsksTheHistory(t *testing.T) {
 				switch {
 				case name == "info":
 					require.NoError(t, err, "Info answers for a connection that reaches nothing")
+				case caller != "a window" && (name == "linked" || name == "linkedResource" || name == "dependents"):
+					assert.Equal(t, "FORBIDDEN", codeOf(err), "a kind of caller that reads no list of links and no dependents is refused before its reach is read")
+					assert.Zero(t, f.reader.callCount())
+					reaches = 0
 				case name == "statement" && refusesStatements(f.principal):
 					assert.Equal(t, "FORBIDDEN", codeOf(err), "a kind of caller that runs no statement is refused before its reach is read")
 					reaches = 0
@@ -292,7 +296,7 @@ func newPluginFixture(t *testing.T, withOutside bool, ui bool) *fixture {
 	var err error
 	f.ctx, err = invocation.NewBoundary(admitAll).Admit(scope.Context(context.Background()), OperationActionRuns, invocation.Target{Provider: "kubernetes", Connection: "c1"})
 	require.NoError(t, err)
-	f.hub, _ = New(Config{Reader: f.reader, Policy: access.New(f), Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
+	f.hub, _ = New(Config{Reader: f.reader, Policy: access.New(f), Admit: f.admit, WholePopulation: f.wholePopulation, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
 	return f
 }
 
@@ -304,6 +308,38 @@ func pluginFixtures() map[string]func(*testing.T, bool) *fixture {
 	}
 }
 
+func TestOperationKindsBeforeGraphReach(t *testing.T) {
+	window := invocation.ForWindow(nil, "", nil)
+	for name, scope := range map[string]*invocation.Scope{
+		"host":       invocation.NewScope(invocation.KindHost),
+		"window":     window,
+		"plugin":     invocation.ForPlugin("kubernetes"),
+		"plugin UI":  invocation.ForPluginUI("kubernetes", window.Principal()),
+		"automation": invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "kubernetes", "c1")),
+		"agent":      invocation.ForAgent("session-1"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAgentFixture(t, false)
+			ctx, principal := admittedAs(t, scope, OperationLinked)
+			_, batch := f.hub.Linked(ctx, principal, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots()[:1], Types: []string{"pods"}})
+			_, single := f.hub.Linked(ctx, principal, LinkedRequest{Target: f.node(), Types: []string{"pods"}})
+			ctx, principal = admittedAs(t, scope, OperationDependents)
+			_, deps := f.hub.Dependents(ctx, principal, DependentsRequest{Target: f.node()})
+			for _, err := range []error{batch, single, deps} {
+				if name == "host" || name == "window" {
+					require.NoError(t, err)
+					continue
+				}
+				require.Error(t, err)
+				assert.Equal(t, "FORBIDDEN", codeOf(err))
+				assert.Equal(t, resourcev2.NewError("FORBIDDEN", "Graph history is not read by this kind of caller.").Error(), err.Error())
+				assert.Zero(t, f.reaches)
+				assert.Zero(t, f.reader.callCount())
+			}
+		})
+	}
+}
+
 func TestAnswersWithAndWithoutAPopulationOutsideTheAllowListAreIdentical(t *testing.T) {
 	builders := map[string]func(*testing.T, bool) *fixture{"a window": newFixture, "an agent whose session reads the connection": newAgentFixture}
 	maps.Copy(builders, pluginFixtures())
@@ -312,42 +348,18 @@ func TestAnswersWithAndWithoutAPopulationOutsideTheAllowListAreIdentical(t *test
 			left, right := build(t, false), build(t, true)
 			// Compare the same process-local names for the runs the caller is allowed to read.
 			right.hub.rows = left.hub.rows
+			// Statements give the wall clock as well as the visible watermark.
+			now, _ := left.ref.Clock().Micros()
+			later, _ := right.ref.Clock().Micros()
+			left.ref.Advance(time.Duration(later-now) * time.Microsecond)
 			without, with := left.answers(), right.answers()
 
 			require.Len(t, with, len(without))
 			for read, answer := range without {
-				assert.JSONEq(t, withoutSettled(t, answer), withoutSettled(t, with[read]), read)
+				assert.JSONEq(t, withoutHandles(t, answer), withoutHandles(t, with[read]), read)
 			}
 		})
 	}
-}
-
-// withoutSettled drops what an answer says of itself: the instant it is complete up to belongs to one answer, for what the caller may read, and the time a
-// statement is as of is the clock of the history, which moved when the population the caller may not read was recorded; and the handles of a plugin are sealed afresh for each answer.
-func withoutSettled(t *testing.T, answer string) string {
-	t.Helper()
-	var value any
-	require.NoError(t, json.Unmarshal([]byte(answer), &value))
-	var strip func(any)
-	strip = func(node any) {
-		switch typed := node.(type) {
-		case map[string]any:
-			delete(typed, "settled")
-			delete(typed, "as_of")
-			delete(typed, "handle")
-			for _, child := range typed {
-				strip(child)
-			}
-		case []any:
-			for _, child := range typed {
-				strip(child)
-			}
-		}
-	}
-	strip(value)
-	stripped, err := json.Marshal(value)
-	require.NoError(t, err)
-	return string(stripped)
 }
 
 // No answer of any read shows an environment handle, whatever the handle is made of: the bytes of the handles that the history issued for the two environments of the

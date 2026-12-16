@@ -2,11 +2,13 @@ package graphquery
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -22,9 +24,13 @@ func linkedNames(root LinkedRoot) []string {
 
 func TestLinkedListsTheFirstHopOfEveryRootAndCountsItWithOneReadOfTheHistory(t *testing.T) {
 	f := newFixture(t, false)
+	roots := f.linkedRoots()
+	for i := range roots {
+		roots[i].Incarnation = nil
+	}
 
 	got, err := f.hub.Linked(f.ctx, f.principal, LinkedRequest{
-		Target: f.connection(), Roots: f.linkedRoots(), Types: []string{"nodes", "pods", "replicasets"}, Attributes: []string{"ready", "replicas"},
+		Target: f.connection(), Roots: roots, Types: []string{"nodes", "pods", "replicasets"}, Attributes: []string{"ready", "replicas"},
 	})
 
 	require.NoError(t, err)
@@ -77,7 +83,7 @@ func TestLinkedAnswersARootTheCallerMayNotReadAsOneThatWasNeverRecorded(t *testi
 	hiddenAnswer := asked(*hidden)
 	assert.Equal(t, reads, f.reader.readCount(), "a root that the reach cannot name is never sent to the history")
 	assert.Equal(t, hiddenAnswer, asked(elsewhere), "a root of a type that nothing observes is answered as a hidden one")
-	assert.Equal(t, hiddenAnswer.Roots, asked(*absent).Roots, "and as one that was never recorded, whose page is the history's own")
+	assert.Equal(t, hiddenAnswer, asked(*absent), "an absent root must not disclose whether a scan ran")
 	mixed := asked(*hidden, *f.pod("web-1").Reference, *absent)
 	assert.Equal(t, hiddenAnswer.Roots[0], mixed.Roots[0])
 	assert.Equal(t, hiddenAnswer.Roots[0], mixed.Roots[2])
@@ -87,13 +93,131 @@ func TestLinkedAnswersARootTheCallerMayNotReadAsOneThatWasNeverRecorded(t *testi
 	assert.Equal(t, Count{N: 0, AtLeast: false}, mixed.Roots[0].Count)
 }
 
-func TestLinkedHoldsEveryResourceItNamesToTheAdmissionOfTheHost(t *testing.T) {
+func TestLinkedAdmitsNeighboursBeforeCountingOrCutting(t *testing.T) {
+	without, with := newFixture(t, false), newFixture(t, false)
+	hidden := make([]graphhistory.Upsert, MaxLinkedPerRoot+1)
+	for i := range hidden {
+		name := fmt.Sprintf("zz-%03d", i)
+		if i == 0 {
+			name = "aaa"
+		}
+		without.denied[name], with.denied[name] = true, true
+		hidden[i] = upsertOf(namespaceDefault, name, "1", name, edgeOf(nodeRef(with), "runs_on", graphhistory.SenseForward))
+	}
+	require.NoError(t, with.ref.Update(graphhistory.Population{Environment: with.env, Type: "pods"}, hidden, nil))
+	for _, limit := range []int{1, 2, MaxLinkedPerRoot} {
+		read := func(f *fixture) Linked {
+			answer, err := f.hub.Linked(f.ctx, f.principal, LinkedRequest{
+				Target: f.connection(), Roots: []resourcev2.ResourceReference{*f.node().Reference}, Types: []string{"pods"}, PerRoot: limit,
+			})
+			require.NoError(t, err)
+			return answer
+		}
+		got := read(with)
+		assert.Equal(t, read(without), got)
+		assert.Equal(t, []string{"web-0", "web-1"}[:min(2, limit)], linkedNames(got.Roots[0]))
+		assert.Equal(t, Count{N: 2, AtLeast: true}, got.Roots[0].Count)
+		assert.Empty(t, got.Settled)
+		if limit == 1 {
+			assert.Equal(t, Truncation{Truncated: true, Causes: []Cause{CauseNodes}}, got.Truncation)
+		} else {
+			assert.False(t, got.Truncation.Truncated)
+		}
+	}
+}
+
+func TestLinkedSkipsStaleRootBeforeScanningItsReplacement(t *testing.T) {
 	f := newFixture(t, false)
-	f.denied["web-0"] = true
+	before := Instant(f.ref.Clock())
+	f.recreatePod("web-0", "new-object")
+	var scanned []graphhistory.Ref
+	f.hub.reader = &liar{Reader: f.reader, linked: func(q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+		scanned = q.Roots
+		return f.reader.Linked(f.ctx, q)
+	}}
+	ask := func(first Target, at Instant) Linked {
+		got, err := f.hub.Linked(f.ctx, f.principal, LinkedRequest{
+			Target: f.connection(), Roots: []resourcev2.ResourceReference{*first.Reference, *f.pod("web-1").Reference}, Types: []string{"nodes"}, At: at,
+		})
+		require.NoError(t, err)
+		return got
+	}
+	stale := ask(f.pod("web-0"), "")
+	assert.Equal(t, []graphhistory.Ref{podOf(f, "web-1")}, scanned)
+	assert.Equal(t, ask(f.pod("ghost"), ""), stale)
+	assert.True(t, stale.Roots[1].Found)
+	assert.True(t, ask(f.pod("web-0"), before).Roots[0].Found)
+	assert.True(t, ask(withIncarnation(f.pod("web-0"), "new-object"), "").Roots[0].Found)
+}
 
-	_, err := f.hub.Linked(f.ctx, f.principal, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots()[:1], Types: []string{"pods"}})
+func TestLinkedPinsNamedRootToItsCheckedSnapshot(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.reader = &liar{Reader: f.reader, linked: func(q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+		replacement := upsertOf(namespaceDefault, "web-0", "6", "new-object")
+		require.NoError(t, f.ref.Update(graphhistory.Population{Environment: f.env, Type: "pods"}, []graphhistory.Upsert{replacement}, nil))
+		return f.reader.Linked(f.ctx, q)
+	}}
+	got, err := f.hub.Linked(f.ctx, f.principal, LinkedRequest{
+		Target: f.connection(), Roots: []resourcev2.ResourceReference{*f.pod("web-0").Reference}, Types: []string{"nodes"},
+	})
+	require.NoError(t, err)
+	require.True(t, got.Roots[0].Found)
+	assert.Equal(t, []string{"node-1"}, linkedNames(got.Roots[0]))
+}
 
-	assert.Equal(t, "FORBIDDEN", codeOf(err), "a resource that the host refuses fails the whole read, and is never shown")
+func TestLinkedRechecksUnpinnedRootAtScanSnapshot(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.reader = &liar{
+		Reader: f.reader,
+		history: func(q graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+			got, err := f.reader.History(f.ctx, q)
+			got.Settled = "" // This provider cannot pin the scan from a history page.
+			return got, err
+		},
+		linked: func(q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+			f.recreatePod("web-0", "replacement")
+			return f.reader.Linked(f.ctx, q)
+		},
+	}
+	read := func(name string) Linked {
+		got, err := f.hub.Linked(f.ctx, f.principal, LinkedRequest{
+			Target: f.connection(), Roots: []resourcev2.ResourceReference{*f.pod(name).Reference}, Types: []string{"nodes"},
+		})
+		require.NoError(t, err)
+		return got
+	}
+	assert.Equal(t, read("ghost"), read("web-0"))
+	assert.NotContains(t, f.admitted, "node-1", "never map the replacement's neighbours")
+}
+
+func TestLinkedDistinguishesUnknownRootsFromAbsentOnes(t *testing.T) {
+	for _, scenario := range []string{"pending", "only pending", "capped"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newFixture(t, false)
+			switch scenario {
+			case "pending":
+				f.allow = f.allow[:2]
+			case "only pending":
+				f.allow = nil
+			case "capped":
+				for i := range graphhistory.MaxAllow + 1 {
+					f.allow = append(f.allow, graphhistory.Population{Environment: f.env, Type: fmt.Sprintf("more-%d", i)})
+				}
+			}
+			f.unobserved = []access.Unobserved{{Type: "pods", Reason: access.Pending}}
+			roots := []resourcev2.ResourceReference{*f.pod("web-0").Reference, *f.pod("web-1").Reference}
+			got, err := f.hub.Linked(f.ctx, f.principal, LinkedRequest{Target: f.connection(), Roots: roots, Types: []string{"nodes"}})
+			require.NoError(t, err)
+			require.Len(t, got.Roots, 2)
+			for _, root := range got.Roots {
+				assert.Equal(t, LinkedRoot{Nodes: []Node{}, Edges: []Edge{}, Count: Count{AtLeast: true}}, root)
+			}
+			assert.True(t, got.Coverage.Partial)
+			assert.Equal(t, []Population{{Connection: "c1", Type: "pods", Scope: namespaceDefault}}, got.Coverage.Unobserved)
+			assert.Equal(t, 1, got.Coverage.UnobservedTotal)
+			assert.Zero(t, f.reader.readCount())
+		})
+	}
 }
 
 func TestLinkedReadsTheInstantItIsAskedFor(t *testing.T) {

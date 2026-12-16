@@ -220,6 +220,23 @@ func (b *Boundary) CoversResourceGets(ctx context.Context, target Target) bool {
 	return ok && policy.CoversResourceGets(request.principal, target.clone())
 }
 
+// CoversGraphPopulation requires a policy that authorizes every resource of this type and scope for the
+// admitted graph operation. Authorizing a single target, even one with no object, cannot establish this.
+func (b *Boundary) CoversGraphPopulation(ctx context.Context, operation string, target Target) bool {
+	request, ok := FromContext(ctx)
+	if !ok || ctx.Err() != nil || request.boundary != b || !request.OwnedBy(ctx) || request.operation != operation ||
+		target.Provider == "" || target.Connection == "" || target.ResourceType == "" || target.Object != "" {
+		return false
+	}
+	if b == nil || b.authorizer == nil {
+		return request.principal.kind == KindWindow || request.principal.kind == KindHost
+	}
+	policy, ok := b.authorizer.(interface {
+		CoversGraphPopulation(Principal, string, Target) bool
+	})
+	return ok && policy.CoversGraphPopulation(request.principal, operation, target.clone())
+}
+
 // Delegation is a host-created, invocation-bound resource grant.
 type Delegation struct {
 	Consumer   string

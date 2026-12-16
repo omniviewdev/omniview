@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -147,16 +148,18 @@ func TestAnAnchoredLinkedReadIsTheSameWhetherOrNotTheRestOfTheAnchorsPopulationH
 		})
 	}
 	assert.Equal(t, without.reader.readCount(), with.reader.readCount(), "what the rest of the population holds does not change how many reads the history is asked for")
-	assert.Contains(t, withLog.names(), "web-2", "the history did list it, or the comparison above compared nothing")
+	assert.NotContains(t, withLog.names(), "web-2", "the foreign type must not take a place in the history's list")
 	assert.NotContains(t, withoutLog.names(), "web-2")
 
 	cut, err := with.linkedAs(with.ui("acme"), LinkedRequest{Target: with.pod("web-0"), Types: []string{"gadgets", "pods"}, PerRoot: 1})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"gadget-1"}, listedNames(cut.Roots[0]))
 	assert.Equal(t, Count{N: 2, AtLeast: false}, cut.Roots[0].Count, "the count is of what the caller may read, which is the two gadgets and never the pod that it may not")
+	assert.Equal(t, Truncation{Truncated: true, Causes: []Cause{CauseNodes}}, cut.Truncation)
+	assert.Empty(t, cut.Settled)
 }
 
-func TestAnAnchoredLinkedReadRefusesAListThatTheHistoryCutAndOnlyThat(t *testing.T) {
+func TestAnchoredLinkedSkipsForeignKindsBeforeTheLimit(t *testing.T) {
 	hiddenPods := func(w *anchorWorld, count int) {
 		t.Helper()
 		pods := make([]graphhistory.Upsert, count)
@@ -169,15 +172,15 @@ func TestAnAnchoredLinkedReadRefusesAListThatTheHistoryCutAndOnlyThat(t *testing
 
 	t.Run("more than a root lists", func(t *testing.T) {
 		w := newAnchorWorld(t, false)
+		request := LinkedRequest{Target: w.pod("web-0"), Types: []string{"pods", "gadgets"}, PerRoot: 1}
+		before, err := w.linkedAs(w.ui("acme"), request)
+		require.NoError(t, err)
 		hiddenPods(w, MaxLinkedPerRoot+1)
-
-		answer, err := w.linkedAs(w.ui("acme"), LinkedRequest{Target: w.pod("web-0"), Types: []string{"pods", "gadgets"}, PerRoot: 1})
-
-		require.Error(t, err)
-		assert.Equal(t, "RESOURCE_LIMIT", codeOf(err))
-		assert.Contains(t, err.Error(), "The neighbourhood is too large to read from here.")
-		assert.Empty(t, answer.Roots)
-		assert.Equal(t, []string{"web-0"}, w.admissions(), "nothing of the list was named: the anchor was admitted, and that is all")
+		answer, err := w.linkedAs(w.ui("acme"), request)
+		require.NoError(t, err)
+		assert.Equal(t, shape(t, before, nil), shape(t, answer, nil))
+		assert.Equal(t, []string{"gadget-1"}, listedNames(answer.Roots[0]))
+		assert.Empty(t, answer.Settled)
 	})
 
 	t.Run("as many as a root lists", func(t *testing.T) {
@@ -192,41 +195,38 @@ func TestAnAnchoredLinkedReadRefusesAListThatTheHistoryCutAndOnlyThat(t *testing
 	})
 }
 
-func TestAnAnchoredLinkedReadRefusesEverySeamCapInTheSameWords(t *testing.T) {
-	w := newAnchorWorld(t, false)
-	ctx, caller := admittedAs(t, w.ui("acme"), OperationLinked)
-	root := w.hub.PageAnchor(caller, w.pod("web-0"))
-	failures := map[string]func(graphhistory.LinkedQuery) (graphhistory.LinkedResult, error){
-		"the limit of the history": func(graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
-			return graphhistory.LinkedResult{}, graphhistory.ErrLimit
-		},
-		"a list of unobserved populations that was cut": func(q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
-			out, err := w.reader.Linked(ctx, q)
-			out.Coverage.UnobservedTotal = len(out.Coverage.Unobserved) + 1
-			return out, err
-		},
-		"a cut that names no cause": func(q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
-			out, err := w.reader.Linked(ctx, q)
-			out.Truncation = graphhistory.Truncation{Truncated: true}
-			return out, err
-		},
+func TestAnchoredLinkedRefusesSharedTypeBeforeReading(t *testing.T) {
+	for _, extras := range []bool{false, true} {
+		w := newAnchorWorld(t, extras)
+		w.sources.Sources = accesstest.NewSources(
+			accesstest.Observing("kubernetes", "k1", w.env, "pods"),
+			accesstest.Observing("acme", "a1", "other", "pods", "gadgets"),
+		)
+		_, err := w.linkedAs(w.ui("acme"), LinkedRequest{Target: w.pod("web-0"), Types: []string{"pods", "gadgets"}})
+		require.Error(t, err)
+		assert.Equal(t, "RESOURCE_LIMIT", codeOf(err))
+		assert.Equal(t, anchoredTooLarge().Error(), err.Error())
+		assert.Zero(t, w.reader.readCount())
 	}
-	for _, cause := range []graphhistory.Cause{graphhistory.CauseNodes, graphhistory.CauseEdges, graphhistory.CauseFanOut, graphhistory.CauseScan} {
-		failures["a cut by "+string(cause)] = func(q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
-			out, err := w.reader.Linked(ctx, q)
-			out.Truncation = graphhistory.Cut(cause)
-			return out, err
-		}
+}
+
+func TestAnchoredLinkedWithNoReadableKindChecksOnlyTheRoot(t *testing.T) {
+	w := newAnchorWorld(t, true)
+	w.hub.reader = &liar{Reader: w.reader, linked: func(graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+		t.Fatal("no requested type is readable")
+		return graphhistory.LinkedResult{}, nil
+	}}
+	read := func(target Target) (Linked, error) {
+		return w.linkedAs(w.ui("acme"), LinkedRequest{Target: target, Types: []string{"pods"}})
 	}
-	for name, failure := range failures {
-		w.hub.reader = &liar{Reader: w.reader, linked: failure}
-
-		answer, err := w.hub.Linked(ctx, caller, LinkedRequest{Target: root, Types: []string{"gadgets"}})
-
-		require.Error(t, err, name)
-		assert.Equal(t, "RESOURCE_LIMIT", codeOf(err), name)
-		assert.Equal(t, anchoredTooLarge().Error(), err.Error(), "%s: the words of a neighbourhood and of an explanation that were cut", name)
-		assert.Empty(t, answer.Roots, name)
+	got, err := read(withoutIncarnation(w.pod("web-0")))
+	require.NoError(t, err)
+	assert.True(t, got.Roots[0].Found)
+	assert.Equal(t, Count{}, got.Roots[0].Count)
+	assert.Empty(t, got.Settled)
+	for _, missing := range []Target{withoutIncarnation(w.pod("absent")), withIncarnation(w.pod("web-0"), "stale")} {
+		_, err = read(missing)
+		assert.Equal(t, "NOT_FOUND", codeOf(err))
 	}
 }
 
@@ -310,8 +310,7 @@ func TestARootThatTheHostRefusesIsNeverSentToTheHistoryAndIsAnsweredAsOneThatWas
 	require.NoError(t, err)
 	require.Len(t, linked.Roots, 3)
 	require.Len(t, asked, 1)
-	require.Len(t, asked[0].Roots, 2, "the root that the host refuses is not asked about")
-	assert.Equal(t, []string{"web-1", "nothing"}, []string{asked[0].Roots[0].Name, asked[0].Roots[1].Name})
+	assert.Equal(t, []graphhistory.Ref{podRef(w.env, "web-1")}, asked[0].Roots, "neither a refused nor a missing named object spends scan capacity")
 	assert.True(t, linked.Roots[1].Found)
 	assert.Equal(t, shape(t, linked.Roots[2], nil), shape(t, linked.Roots[0], nil), "refused and never recorded are told alike")
 	assert.False(t, linked.Roots[0].Found)
@@ -388,6 +387,30 @@ func TestAnAnchoredNeighbourhoodHoldsNoCountsBecauseTheyWouldCountWhatTheCallerM
 	}
 }
 
+func TestAnchoredLinkedDropsRefusedOwnNeighbourWithoutASeamMark(t *testing.T) {
+	read := func(extra bool) Linked {
+		w := newAnchorWorld(t, false)
+		w.hub.wholePopulation = nil
+		w.hub.admit = func(_ context.Context, _ string, location access.Location) error {
+			if location.Reference.Address.ID == "gadget-2" {
+				return errors.New("refused")
+			}
+			return nil
+		}
+		if extra {
+			w.linkSecondGadget()
+		}
+		got, err := w.linkedAs(w.ui("acme"), LinkedRequest{Target: w.pod("web-0"), Types: []string{"gadgets"}, PerRoot: 1})
+		require.NoError(t, err)
+		return got
+	}
+	left, right := read(false), read(true)
+	assert.Equal(t, shape(t, left, nil), shape(t, right, nil))
+	assert.Equal(t, []string{"gadget-1"}, listedNames(right.Roots[0]))
+	assert.Equal(t, Count{N: 1, AtLeast: true}, right.Roots[0].Count)
+	assert.False(t, right.Truncation.Truncated)
+}
+
 func TestEveryResourceOfALinkedListIsAdmittedBeforeTheListIsCutOrCounted(t *testing.T) {
 	w := newAnchorWorld(t, true)
 	w.linkSecondGadget()
@@ -397,5 +420,5 @@ func TestEveryResourceOfALinkedListIsAdmittedBeforeTheListIsCutOrCounted(t *test
 	require.NoError(t, err)
 	assert.Equal(t, []string{"gadget-1"}, listedNames(linked.Roots[0]))
 	assert.Equal(t, Count{N: 2, AtLeast: false}, linked.Roots[0].Count)
-	assert.ElementsMatch(t, []string{"web-0", "gadget-1"}, w.admissions(), "what the list cut away is never named: the caller is told of one resource and counts two")
+	assert.ElementsMatch(t, []string{"web-0", "gadget-1", "gadget-2"}, w.admissions(), "the count includes both admitted neighbours")
 }

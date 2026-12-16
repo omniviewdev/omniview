@@ -1163,7 +1163,8 @@ export type GraphAttributeCount = { readonly value?: unknown; readonly count: Gr
 /** The first hop around a resource, counted and never listed. It counts the relationships that resources declare, and no link that keys make. */
 export type GraphCounts = {
   /** How many distinct resources the first hop reaches, the resource itself not counted. */
-  readonly total: GraphCount;
+  readonly total?: GraphCount;
+  readonly reason?: GraphCountReason;
   /** `total` partitioned by relationship, direction and far type. */
   readonly byRelationship: readonly GraphRelationshipCount[];
   /** `total` partitioned by the value of the fact that `countBy` named. Left out when none was named. */
@@ -1173,8 +1174,8 @@ export type GraphCounts = {
 /** The types a find counts: from one to 64, each once. */
 export type GraphFindCount = { readonly types: readonly string[] };
 
-/** Why a type of a connection has no count: `pending`, it is not read yet or not just now (ask again); `refused`, the plugin refused to list it for the connection; `neverRecorded`, nothing was recorded of it in the scope that was asked. */
-export type GraphCountReason = 'pending' | 'refused' | 'neverRecorded';
+/** A type is pending, refused or never recorded. A whole-population count outside the caller's admission is `notCounted`. */
+export type GraphCountReason = 'pending' | 'refused' | 'neverRecorded' | 'notCounted';
 
 /**
  * How many resources of one type one connection reads, in the scope a find asked for. A type that the connection cannot list is not counted as zero: its row names the `reason` and holds no `count`. Two connections to one cluster share what they
@@ -1195,7 +1196,7 @@ export type GraphCountRow = {
 export type GraphLinkedRequest = {
   /** The connection every root is read through, with no resource, or the one resource that is the root, with no `roots`. */
   readonly target: GraphTarget;
-  /** From one to 50 resources, by reference, when `target` names a connection, and none when it names a resource. The history reads each by its address: an incarnation that a reference names is not compared. */
+  /** From one to 50 resources when `target` names a connection. A different incarnation at the requested instant has an absent slot. */
   readonly roots?: readonly ResourceReference[];
   /** Empty means now. */
   readonly at?: GraphHistoryInstant;
@@ -1211,13 +1212,13 @@ export type GraphLinkedRequest = {
 
 /** The answer for one root of a linked read. */
 export type GraphLinkedRoot = {
-  /** True when the root has a state at the instant. A resource the caller may not read, one that was never recorded, one removed before the instant and one that began after it are answered alike: false, no resources, an exact zero. A read about one resource fails instead, as every read about one does. */
+  /** True when the root has a state at the instant. An absent or refused root has an exact zero. An unobserved root has a lower bound and partial coverage. */
   readonly found: boolean;
   /** The resources linked to the root that the request's types and relationships select, the first `perRoot` of them, down and then up: `depth` is 1 for a resource the root reads to and -1 for one that reads to the root. */
   readonly nodes: readonly GraphNode[];
   /** `edges[i]` links `nodes[i]` to the root. Its ends are positions: 0 is the root, and i+1 is `nodes[i]`. */
   readonly edges: readonly GraphEdge[];
-  /** How many resources the root links to, the ones past `perRoot` included: exact, or at least the bound the history counts to. */
+  /** Includes neighbours past `perRoot`. With member-level admission this is a lower bound from visible neighbours in the first hundred. */
   readonly count: GraphCount;
 };
 
@@ -1249,7 +1250,8 @@ export type GraphTypeCount = { readonly type: string; readonly count: GraphCount
 
 /** How many resources depend on one resource, in all and by type. A resource that depends on it in both ways of the table is counted once for each. */
 export type GraphDependents = {
-  readonly total: GraphCount;
+  readonly total?: GraphCount;
+  readonly reason?: GraphCountReason;
   readonly byType: readonly GraphTypeCount[];
   readonly coverage: GraphCoverage;
   readonly truncation: GraphTruncation;

@@ -50,8 +50,8 @@ func validateFindCount(request *FindRequest) ([]string, string, error) {
 // countedPopulation is a population of the reach that a find counts, with the connection that reads it: the first of the connections of the call, in the order it named them, that
 // observes it, so that two connections to one cluster are counted once.
 type countedPopulation struct {
-	population         graphhistory.Population
-	plugin, connection string
+	population graphhistory.Population
+	owner      countOwner
 }
 
 // countOwner is what the row of a count is of: a connection of a plugin, and one of its types.
@@ -59,27 +59,62 @@ type countOwner struct{ plugin, connection, kind string }
 
 // countedPopulations lists the populations the reach holds of the types a find counts, in the scope it asked for: every scope the caller reads of the type when the scope is empty, and
 // the one scope when it is named, of the populations that cover it.
-func (c *call) countedPopulations(types []string, scope string) []countedPopulation {
-	allow := c.reach.Allow()
+func (c *call) countedPopulations(ctx context.Context, types []string, scope string) ([]countedPopulation, map[countOwner]*Count) {
 	counted := make([]countedPopulation, 0, len(types))
-	seen := make(map[graphhistory.Population]struct{}, len(types))
-	for _, population := range allow {
-		if !slices.Contains(types, population.Type) || (scope != "" && population.Scope != "" && population.Scope != scope) {
+	totals := make(map[countOwner]*Count, len(types))
+	seen := make(map[graphhistory.Population]bool, len(types))
+	for _, pop := range c.reach.Allow() {
+		if !slices.Contains(types, pop.Type) || (scope != "" && pop.Scope != "" && pop.Scope != scope) {
 			continue
 		}
-		asked := population
 		if scope != "" {
-			asked.Scope = scope
+			pop.Scope = scope
 		}
-		if _, again := seen[asked]; again {
+		if seen[pop] || seen[allScopes(pop)] {
+			continue // A preceding wildcard owns every narrower scope.
+		}
+		seen[pop] = true
+		location, found := c.reach.Locate(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""})
+		if !found {
 			continue
 		}
-		seen[asked] = struct{}{}
-		if location, found := c.reach.Locate(graphhistory.Ref{Environment: asked.Environment, Type: asked.Type, Scope: asked.Scope, Name: ""}); found {
-			counted = append(counted, countedPopulation{population: asked, plugin: location.PluginID, connection: location.Route.Connection})
+		owner := countOwner{plugin: location.PluginID, connection: location.Route.Connection, kind: pop.Type}
+		if c.hub.wholePopulation == nil || !c.hub.wholePopulation(ctx, c.operation, location) {
+			totals[owner] = nil // No partial sum when even one scope of a row is restricted.
+		} else if _, known := totals[owner]; !known {
+			totals[owner] = &Count{N: 0, AtLeast: false}
+		}
+		counted = append(counted, countedPopulation{population: pop, owner: owner})
+	}
+	return counted, totals
+}
+
+func allScopes(pop graphhistory.Population) graphhistory.Population {
+	pop.Scope = ""
+	return pop
+}
+
+// A wildcard after a restricted scope would count its members again. Never send either to the
+// shared scan; even a discarded result can change the exactness of a later population.
+func countable(counted []countedPopulation, totals map[countOwner]*Count) []graphhistory.Population {
+	allow := make([]graphhistory.Population, 0, len(counted))
+	var blocked map[graphhistory.Population]bool
+	for _, part := range counted {
+		if totals[part.owner] == nil {
+			if blocked == nil {
+				blocked = make(map[graphhistory.Population]bool)
+			}
+			blocked[allScopes(part.population)] = true
+		} else if blocked[part.population] {
+			totals[part.owner] = nil
 		}
 	}
-	return counted
+	for _, part := range counted {
+		if totals[part.owner] != nil {
+			allow = append(allow, part.population)
+		}
+	}
+	return allow
 }
 
 // checkPopulationCounts refuses the answer of the history to a count of populations that holds what was not asked for: a population that was not asked about, one that is counted twice, a count
@@ -123,17 +158,17 @@ func (h *Hub) findCounts(ctx context.Context, principal invocation.Principal, re
 	if err != nil {
 		return Matches{}, err
 	}
-	counted := c.countedPopulations(types, scope)
+	counted, totals := c.countedPopulations(ctx, types, scope)
+	asked := graphhistory.CountQuery{Allow: countable(counted, totals), At: graphhistory.Instant(request.At)}
 	var out graphhistory.CountResult
-	if len(counted) > 0 {
-		asked := graphhistory.CountQuery{Allow: make([]graphhistory.Population, len(counted)), At: graphhistory.Instant(request.At)}
-		for i := range counted {
-			asked.Allow[i] = counted[i].population
-		}
+	if len(asked.Allow) > 0 {
 		if out, err = h.reader.Count(ctx, asked); err != nil {
 			return Matches{}, c.words(ctx, err)
 		}
 		if err = checkPopulationCounts(&asked, &out); err != nil {
+			return Matches{}, err
+		}
+		if err = sumPopulations(counted, totals, &out); err != nil {
 			return Matches{}, err
 		}
 	}
@@ -141,27 +176,47 @@ func (h *Hub) findCounts(ctx context.Context, principal invocation.Principal, re
 	if err != nil {
 		return Matches{}, err
 	}
-	return Matches{Page: page, Matches: []Match{}, Counts: c.countRows(types, request.Scope, scope, counted, &out)}, nil
+	return Matches{Page: page, Matches: []Match{}, Counts: c.countRows(types, request.Scope, scope, totals)}, nil
 }
 
-// countRows is the rows of the counts of the types of a find, from the reach of the call and what the history counted.
-func (c *call) countRows(types []string, scopeEntries []resourcev2.ScopeEntry, scope string, counted []countedPopulation, out *graphhistory.CountResult) []CountRow {
+// The seam counts an overlapping wildcard separately. Its owner receives just the remainder after
+// earlier narrow scopes. Subtracting a lower bound would not yield a lower bound.
+func sumPopulations(counted []countedPopulation, totals map[countOwner]*Count, out *graphhistory.CountResult) error {
 	got := make(map[graphhistory.Population]graphhistory.Count, len(out.Populations))
 	for i := range out.Populations {
 		got[out.Populations[i].Population] = out.Populations[i].Count
 	}
-	totals := make(map[countOwner]*Count, len(counted))
-	for i := range counted {
-		owner := countOwner{plugin: counted[i].plugin, connection: counted[i].connection, kind: counted[i].population.Type}
-		total := totals[owner]
+	var prior map[graphhistory.Population]graphhistory.Count
+	for _, part := range counted {
+		total := totals[part.owner]
 		if total == nil {
-			total = &Count{N: 0, AtLeast: false}
-			totals[owner] = total
+			continue
 		}
-		// A population that has nothing live is not listed by the history: it is an exact zero.
-		n := got[counted[i].population]
+		pop := part.population
+		n := got[pop] // The history omits exact zeroes.
+		if pop.Scope != "" {
+			if prior == nil {
+				prior = make(map[graphhistory.Population]graphhistory.Count)
+			}
+			all := allScopes(pop)
+			prefix := prior[all]
+			prior[all] = graphhistory.Count{N: prefix.N + n.N, AtLeast: prefix.AtLeast || n.AtLeast}
+		} else if prefix, overlaps := prior[pop]; overlaps {
+			if !n.AtLeast && n.N < prefix.N {
+				return answeredWrongly("Graph history counted fewer resources in all scopes than in their parts.")
+			}
+			n.N = max(0, n.N-prefix.N)
+			if prefix.AtLeast {
+				n.N, n.AtLeast = 0, true
+			}
+		}
 		total.N, total.AtLeast = total.N+n.N, total.AtLeast || n.AtLeast
 	}
+	return nil
+}
+
+// countRows is the rows of the counts of the types of a find, from the reach of the call and what the history counted.
+func (c *call) countRows(types []string, scopeEntries []resourcev2.ScopeEntry, scope string, totals map[countOwner]*Count) []CountRow {
 	connections := c.reach.Connections()
 	rows := make([]CountRow, 0, len(connections)*len(types))
 	named := make(map[access.Key]struct{}, len(connections))
@@ -184,8 +239,11 @@ func (c *call) countRows(types []string, scopeEntries []resourcev2.ScopeEntry, s
 // connection that the call named before it, which counts it.
 func (c *call) countRow(connection *access.Connection, typ string, scopeEntries []resourcev2.ScopeEntry, scope string, totals map[countOwner]*Count) (CountRow, bool) {
 	row := CountRow{Plugin: connection.Plugin, Connection: connection.Connection, Type: typ, Count: nil, Reason: ""}
-	if total := totals[countOwner{plugin: connection.Plugin, connection: connection.Connection, kind: typ}]; total != nil {
+	if total, own := totals[countOwner{plugin: connection.Plugin, connection: connection.Connection, kind: typ}]; own {
 		row.Count = total
+		if total == nil {
+			row.Reason = CountNotCounted
+		}
 		return row, true
 	}
 	if i := slices.IndexFunc(connection.Unobserved, func(unobserved access.Unobserved) bool { return unobserved.Type == typ }); i >= 0 {

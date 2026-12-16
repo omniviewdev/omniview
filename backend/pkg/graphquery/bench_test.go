@@ -135,6 +135,7 @@ func newEstate(tb testing.TB) *estate {
 	e.source = f
 	e.hub, _ = New(Config{
 		Reader: fixedInfo{Reader: ref, info: info}, Policy: e.policyOf(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
+		WholePopulation: everyMember,
 	})
 	scope := invocation.NewScope(invocation.KindWindow)
 	e.principal = scope.Principal()

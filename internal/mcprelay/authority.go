@@ -437,6 +437,23 @@ func (*Authority) CoversResourceGets(p invocation.Principal, _ invocation.Target
 	return unfilteredLocalPrincipal(p)
 }
 
+// CoversGraphPopulation certifies only the unconditional local branch and native graph tools, whose
+// authorization is by connection. An object-specific grant must never certify an aggregate.
+func (a *Authority) CoversGraphPopulation(p invocation.Principal, operation string, target invocation.Target) bool {
+	if unfilteredLocalPrincipal(p) {
+		return true
+	}
+	if p.Kind() != invocation.KindAgent || operation == "" {
+		return false
+	}
+	a.mu.Lock()
+	c := a.calls[p.Owner()]
+	native := c != nil && c.bound && c.dispatched && c.tool.nativeOperation == operation
+	a.mu.Unlock()
+	// Authorize checks the live grant under the lock again and records the connection for revocation.
+	return native && a.Authorize(p, operation, target) == nil
+}
+
 // Authorize is the single native invocation authorizer. Relay policy is checked
 // here against the actual operation and target, not against an MCP tool hint.
 // The calls of an automation are the grant's to say, not the relay's.

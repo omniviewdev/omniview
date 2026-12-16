@@ -34,19 +34,20 @@ func newGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, pol
 	}
 	windows := newGraphWatchWindows(clock)
 	hub, upkeep := graphquery.New(graphquery.Config{
-		Reader:  reader,
-		Policy:  policy,
-		Admit:   admission.admitLocation,
-		Gate:    graphQueryGate{settings: admission.settings, ingest: admission.ingest},
-		Depth:   admission.settings.NeighbourhoodDepth,
-		Report:  graphQueryReporter{log: admission.log},
-		Clock:   clock,
-		Nudge:   windows.tell,
-		State:   state,
-		Live:    live,
-		Holders: holders,
-		Links:   linkSource,
-		Keys:    keys,
+		Reader:          reader,
+		Policy:          policy,
+		Admit:           admission.admitLocation,
+		WholePopulation: admission.wholePopulation,
+		Gate:            graphQueryGate{settings: admission.settings, ingest: admission.ingest},
+		Depth:           admission.settings.NeighbourhoodDepth,
+		Report:          graphQueryReporter{log: admission.log},
+		Clock:           clock,
+		Nudge:           windows.tell,
+		State:           state,
+		Live:            live,
+		Holders:         holders,
+		Links:           linkSource,
+		Keys:            keys,
 	})
 	if ingest := admission.ingest; ingest != nil {
 		ingest.attachWatches(&graphWatchFeed{upkeep: upkeep, windows: windows, state: newGraphWatchState(ingest, upkeep, ingest.clock)})

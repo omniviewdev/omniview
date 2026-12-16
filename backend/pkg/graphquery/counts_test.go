@@ -33,7 +33,7 @@ func TestNeighbourhoodCountsTheFirstHopWhateverTheWalkReachedAndNamesTheFactsAsk
 	require.NoError(t, err)
 	assert.Len(t, got.Nodes, 1, "the walk holds the root alone")
 	require.NotNil(t, got.Counts)
-	assert.Equal(t, Count{N: 2, AtLeast: false}, got.Counts.Total, "and the count of the first hop is not cut by it")
+	assert.Equal(t, &Count{N: 2, AtLeast: false}, got.Counts.Total, "and the count of the first hop is not cut by it")
 	assert.ElementsMatch(t, []RelationshipCount{
 		{Relationship: "owns", Sense: SenseInverse, Direction: CountUp, Type: "replicasets", Count: Count{N: 1}},
 		{Relationship: "runs_on", Sense: SenseForward, Direction: CountDown, Type: "nodes", Count: Count{N: 1}},
@@ -90,7 +90,7 @@ func TestCountsAndFactsAreTheAnswerOfACallerThatReadsNoneOfWhatItMayNotRead(t *t
 			right, err := read(with)
 			require.NoError(t, err)
 
-			assert.JSONEq(t, withoutSettled(t, asJSON(t, left)), withoutSettled(t, asJSON(t, right)), "a population the caller may not read changes nothing of what it is told, exact or not")
+			assert.Equal(t, left, right, "a population the caller may not read changes nothing of what it is told, exact or not")
 		})
 	}
 	_, hidden := with.hub.Dependents(with.ctx, with.principal, DependentsRequest{Target: with.secret("token")})
@@ -99,6 +99,56 @@ func TestCountsAndFactsAreTheAnswerOfACallerThatReadsNoneOfWhatItMayNotRead(t *t
 	require.Error(t, hidden)
 	assert.Equal(t, absent.Error(), hidden.Error(), "a resource of a type that the caller may not read is answered as one that was never recorded")
 	assert.Equal(t, never.Error(), hidden.Error(), "whether or not the type is recorded at all")
+}
+
+func TestNarrowAdmissionWithholdsWholePopulationCounts(t *testing.T) {
+	without, with := newFixture(t, false), newFixture(t, false)
+	hidden := withFacts(upsertOf(namespaceDefault, "hidden", "1", "uid-hidden", edgeOf(nodeRef(with), "runs_on", graphhistory.SenseForward)), `{"phase":"private"}`)
+	require.NoError(t, with.ref.Update(graphhistory.Population{Environment: with.env, Type: "pods"}, []graphhistory.Upsert{hidden}, nil))
+	for _, f := range []*fixture{without, with} {
+		f.denied["hidden"] = true
+		f.hub.wholePopulation = func(_ context.Context, _ string, location access.Location) bool {
+			return location.Reference.Address.Type != "pods"
+		}
+	}
+	read := func(f *fixture) (Matches, Neighbourhood, Dependents) {
+		rows, err := f.hub.Find(f.ctx, f.principal, FindRequest{Target: f.connection(), Count: &FindCount{Types: []string{"pods", "nodes"}}})
+		require.NoError(t, err)
+		require.Len(t, rows.Counts, 2)
+		assert.Nil(t, rows.Counts[0].Count)
+		assert.Equal(t, CountNotCounted, rows.Counts[0].Reason)
+		assert.Equal(t, &Count{N: 1}, rows.Counts[1].Count)
+
+		hood, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.node(), Up: 1, MaxNodes: 3, Counts: true, CountBy: "phase"})
+		require.NoError(t, err)
+		require.NotNil(t, hood.Counts)
+		assert.JSONEq(t, `{"reason":"notCounted","byRelationship":[]}`, asJSON(t, hood.Counts))
+		assert.Equal(t, []string{"node-1", "web-0", "web-1"}, anchoredNames(hood))
+		assert.False(t, hood.Truncation.Truncated)
+
+		deps, err := f.hub.Dependents(f.ctx, f.principal, DependentsRequest{Target: f.node()})
+		require.NoError(t, err)
+		assert.Equal(t, CountNotCounted, deps.Reason)
+		assert.Nil(t, deps.Total)
+		assert.Empty(t, deps.ByType)
+		assert.NotContains(t, asJSON(t, deps), `"total"`)
+		return rows, hood, deps
+	}
+	left, walk, dependents := read(without)
+	right, otherWalk, otherDependents := read(with)
+	assert.Equal(t, left, right)
+	assert.Equal(t, walk, otherWalk)
+	assert.Equal(t, dependents, otherDependents)
+}
+
+func TestUnknownPopulationAdmissionCannotCertifyCounts(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.wholePopulation = nil
+	got, err := f.hub.Find(f.ctx, f.principal, FindRequest{Target: f.connection(), Count: &FindCount{Types: []string{"pods"}}})
+	require.NoError(t, err)
+	assert.Equal(t, []CountRow{{Plugin: "kubernetes", Connection: "c1", Type: "pods", Reason: CountNotCounted}}, got.Counts)
+	assert.Empty(t, got.Settled)
+	assert.Zero(t, f.reader.readCount(), "a count the caller cannot use must not spend scan capacity")
 }
 
 func TestDependentsCountsWhatDependsOnAResourceAndNeverListsIt(t *testing.T) {
@@ -113,14 +163,41 @@ func TestDependentsCountsWhatDependsOnAResourceAndNeverListsIt(t *testing.T) {
 	owner := ask(DependentsRequest{Target: f.set()})
 	pod := ask(DependentsRequest{Target: f.pod("web-0")})
 
-	assert.Equal(t, Dependents{Page: node.Page, Total: Count{N: 2}, ByType: []TypeCount{{Type: "pods", Count: Count{N: 2}}}}, node, "the pods run on the node: they read to it, and depend on it")
-	assert.Equal(t, Count{N: 2}, owner.Total, "what a resource owns goes with it: the pods depend on the replica set that owns them")
+	assert.Equal(t, Dependents{Page: node.Page, Total: &Count{N: 2}, ByType: []TypeCount{{Type: "pods", Count: Count{N: 2}}}}, node, "the pods run on the node: they read to it, and depend on it")
+	assert.Equal(t, &Count{N: 2}, owner.Total, "what a resource owns goes with it: the pods depend on the replica set that owns them")
 	assert.Equal(t, []TypeCount{{Type: "pods", Count: Count{N: 2}}}, owner.ByType)
-	assert.Equal(t, Count{N: 0}, pod.Total, "nothing depends on a pod here")
+	assert.Equal(t, &Count{N: 0}, pod.Total, "nothing depends on a pod here")
 	assert.Equal(t, []TypeCount{}, pod.ByType, "and the list is an array on the wire, never null")
-	assert.Equal(t, Count{N: 0}, ask(DependentsRequest{Target: f.node(), Relationships: []string{"owns"}}).Total, "the caller's own relationships replace the table: the node owns nothing")
-	assert.Equal(t, Count{N: 2}, ask(DependentsRequest{Target: f.node(), Relationships: []string{"runs_on"}, Depth: 1}).Total)
-	assert.Equal(t, Count{N: 0}, ask(DependentsRequest{Target: f.node(), Relationships: []string{"consumes"}}).Total, "a relationship the table does not know is followed up, and nothing reads to the node by it")
+	assert.Equal(t, &Count{N: 0}, ask(DependentsRequest{Target: f.node(), Relationships: []string{"owns"}}).Total, "the caller's own relationships replace the table: the node owns nothing")
+	assert.Equal(t, &Count{N: 2}, ask(DependentsRequest{Target: f.node(), Relationships: []string{"runs_on"}, Depth: 1}).Total)
+	assert.Equal(t, &Count{N: 0}, ask(DependentsRequest{Target: f.node(), Relationships: []string{"consumes"}}).Total, "a relationship the table does not know is followed up, and nothing reads to the node by it")
+}
+
+func TestStoppedDependentSweepMarksTypesFromBothSweeps(t *testing.T) {
+	for _, stopUp := range []bool{true, false} {
+		f := newFixture(t, false)
+		f.hub.reader = &liar{Reader: f.reader, tally: func(q graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
+			kind, direction := "replicasets", graphhistory.TallyDown
+			if q.Up > 0 {
+				kind, direction = "pods", graphhistory.TallyUp
+			}
+			n := graphhistory.Count{N: 1, AtLeast: (q.Up > 0) == stopUp}
+			out := graphhistory.TallyResult{Total: n, ByRelationship: []graphhistory.RelationshipCount{{
+				Kind: kind, Direction: direction, Relationship: q.Relationships[0], Sense: graphhistory.SenseForward, Count: n,
+			}}}
+			if n.AtLeast {
+				out.Truncation = graphhistory.Cut(graphhistory.CauseScan)
+			}
+			return out, nil
+		}}
+		got, err := f.hub.Dependents(f.ctx, f.principal, DependentsRequest{Target: f.node()})
+		require.NoError(t, err)
+		assert.Equal(t, &Count{N: 2, AtLeast: true}, got.Total)
+		assert.Equal(t, []TypeCount{
+			{Type: "pods", Count: Count{N: 1, AtLeast: true}},
+			{Type: "replicasets", Count: Count{N: 1, AtLeast: true}},
+		}, got.ByType)
+	}
 }
 
 func TestDependentsOfAResourceThatNamesAnotherIncarnationIsAnsweredAsOneNeverRecorded(t *testing.T) {
@@ -307,6 +384,50 @@ func TestAFindThatCountsCountsTwoConnectionsToOneClusterOnceAndNeverSumsEnvironm
 		{Plugin: "kubernetes", Connection: "w1", Type: "nodes", Count: nil, Reason: CountNeverRecorded},
 		{Plugin: "kubernetes", Connection: "w1", Type: "pods", Count: &Count{N: 2}},
 	}, got.Counts, "the connection e2 reads what e1 reads, which is counted once through the first of them, and another cluster is a count of its own")
+}
+
+func TestFindCountPartitionsWildcardByFirstOwner(t *testing.T) {
+	c := newClusters(t)
+	other := upsertOf(sidebarScope("other"), "another", "1", "another-uid")
+	require.NoError(t, c.ref.Update(graphhistory.Population{Environment: c.east, Type: "pods"}, []graphhistory.Upsert{other}, nil))
+	c.sources[0].Observed = []access.Observed{{Type: "pods", Authority: "authority-of-e1", Environment: c.east, Scopes: []string{namespaceDefault}}}
+	c.open()
+	count := func(first, second string) []CountRow {
+		got, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget(first), Count: &FindCount{Types: []string{"pods"}}}, WithTargets(alsoTarget(second, "")))
+		require.NoError(t, err)
+		return got.Counts
+	}
+	assert.Equal(t, []CountRow{
+		{Plugin: "kubernetes", Connection: "e1", Type: "pods", Count: &Count{N: 1}},
+		{Plugin: "kubernetes", Connection: "e2", Type: "pods", Count: &Count{N: 1}},
+	}, count("e1", "e2"))
+	assert.Equal(t, []CountRow{
+		{Plugin: "kubernetes", Connection: "e2", Type: "pods", Count: &Count{N: 2}},
+	}, count("e2", "e1"))
+	c.hub.wholePopulation = func(_ context.Context, _ string, loc access.Location) bool { return loc.Route.Connection != "e1" }
+	assert.Equal(t, []CountRow{
+		{Plugin: "kubernetes", Connection: "e1", Type: "pods", Reason: CountNotCounted},
+		{Plugin: "kubernetes", Connection: "e2", Type: "pods", Reason: CountNotCounted},
+	}, count("e1", "e2"), "a wildcard must not recover a restricted earlier population")
+}
+
+func TestFindCountNeverSubtractsAnUnknownPrefixAsExact(t *testing.T) {
+	c := newClusters(t)
+	c.sources[0].Observed = []access.Observed{{Type: "pods", Authority: "authority-of-e1", Environment: c.east, Scopes: []string{namespaceDefault}}}
+	c.open()
+	c.hub.reader = &liar{Reader: c.seam, count: func(q graphhistory.CountQuery) (graphhistory.CountResult, error) {
+		return graphhistory.CountResult{
+			Populations: []graphhistory.PopulationCount{
+				{Population: q.Allow[0], Count: graphhistory.Count{N: 6, AtLeast: true}},
+				{Population: q.Allow[1], Count: graphhistory.Count{N: 8, AtLeast: true}},
+			},
+			Truncation: graphhistory.Cut(graphhistory.CauseScan),
+		}, nil
+	}}
+	got, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("e1"), Count: &FindCount{Types: []string{"pods"}}}, WithTargets(alsoTarget("e2", "")))
+	require.NoError(t, err)
+	assert.Equal(t, &Count{N: 6, AtLeast: true}, got.Counts[0].Count)
+	assert.Equal(t, &Count{N: 0, AtLeast: true}, got.Counts[1].Count)
 }
 
 func TestAFindThatCountsReachesNothingTheCallerMayNotRead(t *testing.T) {
@@ -574,7 +695,7 @@ func TestAgentsReadTheCountingReadsAsAWindowDoesAndAreFencedByRevocation(t *test
 		require.NoError(t, err, name)
 		got, err := read(agent)
 		require.NoError(t, err, name)
-		assert.JSONEq(t, withoutSettled(t, asJSON(t, want)), withoutSettled(t, asJSON(t, got)), name)
+		assert.Equal(t, want, got, name)
 	}
 
 	agent.hub.policy = access.New(agent, access.WithAgents(accesstest.NewAgents("session-1")))

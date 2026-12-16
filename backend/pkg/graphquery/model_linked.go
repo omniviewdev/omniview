@@ -49,11 +49,12 @@ type AttributeCount struct {
 // It counts the relationships that resources declare, and no link that keys make.
 type Counts struct {
 	// Total is how many distinct resources the first hop reaches, the resource itself not counted.
-	Total Count `json:"total"`
+	Total *Count `json:"total,omitempty"`
 	// ByRelationship partitions Total by relationship, direction and far type, in the order the history first met them.
 	ByRelationship []RelationshipCount `json:"byRelationship"`
 	// ByAttribute partitions Total by the value of the fact the request named, and holds an entry without a value for the resources that hold none. It is left out when the request named no fact.
 	ByAttribute []AttributeCount `json:"byAttribute,omitempty"`
+	Reason      CountReason      `json:"reason,omitempty"`
 }
 
 // FindCount asks a find to count the resources of some types instead of listing them: one row for each connection and type (see [CountRow]), in the scope the request names.
@@ -73,6 +74,8 @@ const (
 	CountRefused CountReason = "refused"
 	// CountNeverRecorded means nothing was recorded of the type in the scope that was asked, for the connection.
 	CountNeverRecorded CountReason = "neverRecorded"
+	// CountNotCounted means admission does not cover every member of the populations the history would count.
+	CountNotCounted CountReason = "notCounted"
 )
 
 // CountRow is how many resources of one type one connection reads, in the scope a find asked for, as of the instant it asked for. A type that the connection cannot list is not counted as
@@ -92,9 +95,10 @@ type CountRow struct {
 type LinkedRequest struct {
 	// Target names the connection that every root is read through, with no resource, or the one resource that is the root, with no Roots.
 	Target Target `json:"target"`
-	// Roots are the resources to read, from one to MaxLinkedRoots, by reference, when Target names a connection, and none when it names a resource. The history reads each by its address: an incarnation
-	// that a reference names is not compared.
+	// Roots names the resources of a connection. A reference naming another incarnation at the requested instant has an absent slot.
 	Roots []resourcev2.ResourceReference `json:"roots"`
+	// omitted holds the positions the host refused at the boundary, before the call took a slot.
+	omitted uint64
 	// At is the instant to read, and now when empty.
 	At Instant `json:"at"`
 	// Types are the resource types of the far ends to list and to count, from one to MaxCountTypes of them.
@@ -109,8 +113,7 @@ type LinkedRequest struct {
 
 // LinkedRoot is the answer for one root of a [LinkedRequest].
 type LinkedRoot struct {
-	// Found is true when the root has a state at the instant read. A resource that the caller may not read, one that was never recorded, one that was removed before the instant and one that
-	// began after it are answered alike, with Found false, no resources and an exact zero. A call about one resource fails instead, as every read about one resource does, and Found is true.
+	// Found is true when the root has a state at the instant read. An absent or refused root has an exact zero. An unobserved root has a lower bound and partial coverage.
 	Found bool `json:"found"`
 	// Nodes are the resources linked to the root that the request's types and relationships select, the first PerRoot of them, down and then up, as the history chose them: a resource is
 	// listed once, however many relationships join it to the root. Depth is 1 for a resource that the root reads to and -1 for one that reads to the root. It is empty, never null, when the
@@ -119,7 +122,7 @@ type LinkedRoot struct {
 	// Edges holds the relationship that links each of Nodes to the root: Edges[i] is the one of Nodes[i]. As in a neighbourhood it reads from its Source to its Target in the sense its
 	// relationship has, and its ends are positions: 0 is the root, and i+1 is Nodes[i].
 	Edges []Edge `json:"edges"`
-	// Count is how many resources the root links to, the ones past PerRoot included: exact, or at least the bound the history counts to.
+	// Count includes neighbours past PerRoot. With member-level admission it is a lower bound from the visible neighbours in the first hundred.
 	Count Count `json:"count"`
 }
 
@@ -151,6 +154,7 @@ type TypeCount struct {
 // Dependents is how many resources depend on one resource, in all and by type. A resource that depends on it in both ways of the table is counted once for each.
 type Dependents struct {
 	Page
-	Total  Count       `json:"total"`
+	Total  *Count      `json:"total,omitempty"`
 	ByType []TypeCount `json:"byType"`
+	Reason CountReason `json:"reason,omitempty"`
 }

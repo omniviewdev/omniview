@@ -14,6 +14,21 @@ import (
 
 func countOf(in graphhistory.Count) Count { return Count{N: in.N, AtLeast: in.AtLeast} }
 
+// wholeReach is a policy decision, not a test of the members that happened to be returned. A walk can
+// charge any population in its allow list before applying relationship or far-type filters.
+func (c *call) wholeReach(ctx context.Context) bool {
+	if c.hub.wholePopulation == nil {
+		return false
+	}
+	for _, pop := range c.reach.Allow() {
+		location, ok := c.reach.Locate(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""})
+		if !ok || !c.hub.wholePopulation(ctx, c.operation, location) {
+			return false
+		}
+	}
+	return true
+}
+
 // checkCount refuses a count over the bound the history was asked to keep it to.
 func checkCount(count graphhistory.Count, bound int) error {
 	if count.N < 0 || count.N > bound {
@@ -131,7 +146,8 @@ func (c *call) checkTally(asked *graphhistory.TallyQuery, out *graphhistory.Tall
 
 // tallyCounts names what the history counted in the hub's terms. The answer was held to what was asked by checkTally.
 func tallyCounts(out *graphhistory.TallyResult) Counts {
-	counts := Counts{Total: countOf(out.Total), ByRelationship: make([]RelationshipCount, len(out.ByRelationship)), ByAttribute: nil}
+	total := countOf(out.Total)
+	counts := Counts{Total: &total, ByRelationship: make([]RelationshipCount, len(out.ByRelationship)), ByAttribute: nil, Reason: ""}
 	for i := range out.ByRelationship {
 		group := &out.ByRelationship[i]
 		sense, _ := edgeSense(group.Sense)
@@ -152,13 +168,17 @@ func tallyCounts(out *graphhistory.TallyResult) Counts {
 // in a read of its own, after the nodes, and the answer is the history's as it is then. What the root of the count is is the root of the answer, which has been read; the history says
 // that it has no state at the instant when the neighbourhood named it only because a relationship does, or when it was removed before the instant, and then there are no counts to give.
 // A count that a bound stopped is named in the truncation of the answer.
-func (c *call) firstHop(ctx context.Context, request *NeighbourhoodRequest, out *graphhistory.NeighbourhoodResult) (Counts, bool, error) {
+func (c *call) firstHop(ctx context.Context, request *NeighbourhoodRequest, out *graphhistory.NeighbourhoodResult, narrow bool) (Counts, bool, error) {
+	if narrow {
+		return Counts{Total: nil, ByRelationship: []RelationshipCount{}, ByAttribute: nil, Reason: CountNotCounted}, true, nil
+	}
 	asked := graphhistory.TallyQuery{
 		Root: c.root, At: graphhistory.Instant(request.At), Up: 1, Down: 1, Relationships: request.Relationships, Kinds: nil, Attribute: request.CountBy, Allow: c.reach.Allow(),
 	}
 	tallied, err := c.hub.reader.Tally(ctx, asked)
 	if errors.Is(err, graphhistory.ErrNotFound) {
-		return Counts{Total: Count{N: 0, AtLeast: false}, ByRelationship: nil, ByAttribute: nil}, false, nil
+		var none Counts
+		return none, false, nil
 	}
 	if err != nil {
 		return Counts{}, false, c.words(ctx, err)

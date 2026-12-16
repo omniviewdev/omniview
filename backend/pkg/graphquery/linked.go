@@ -3,6 +3,7 @@ package graphquery
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -12,20 +13,12 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Linked returns, for each of up to fifty resources of one connection, the resources linked to it one relationship away in either direction, as of an instant or now: the first PerRoot of
-// them, with the relationship that links each, and how many there are in all. It follows the relationships that resources declare and no link that keys make. The history is asked once, for
-// every root at the same state of the history, so that the roots of a list are read together and the reach is laid out once.
-//
-// A request names its roots, through a connection, or names one resource as its target and no roots. A root that the caller may not read, one that was never recorded, one that was removed before the
-// instant and one that began after it are answered alike: Found is false, and nothing of the root is told. A root that the reach cannot name, or that the host refuses, is not sent to the history at
-// all. What the caller may not read is not linked, listed, counted or placed in an order: the history is asked for the reach, and every resource of the answer is admitted again for the caller before it is
-// returned. The answer is held to what was asked: a list longer than PerRoot, a resource of a type that was not asked for, a relationship that was not asked for, a link that does not join the root and the
-// resource it is listed with, facts that were not asked for, and a count that is lower than the list or was stopped without a word of the bound that did it fail the whole read.
-//
-// A call about one resource is a call about it as every other read about one resource is: a resource that was not found, or that is another object than its reference names, is answered as one that was
-// never recorded. It is also the call that takes an anchor (see [takesAnchor]): the UI of a plugin reads the resource its page is about, and what of its own plugin is linked to it, and the answer is the
-// one the caller would be given if the rest of the population that holds the resource held nothing. The history is asked for all it lists for the root, the resources that the caller may not read are
-// dropped, and what is left is cut to what the caller asked for and counted; a list that the history cut refuses the whole read.
+// OmitRoot keeps a refused slot in a validated batch without sending its resource to the history.
+// MaxLinkedRoots is fifty. Only the host can set this mask; it can only narrow a request.
+func (r *LinkedRequest) OmitRoot(index int) { r.omitted |= 1 << index }
+
+// Linked lists one hop in either direction for each admitted root. Named incarnations are checked
+// before the shared scan. An absent batch root retains its position; an absent single target fails.
 func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, request LinkedRequest, opts ...Option) (Linked, error) {
 	if err := validateLinked(&request); err != nil {
 		return Linked{}, err
@@ -34,78 +27,126 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 	if err != nil {
 		return Linked{}, err
 	}
-	refs, positions, err := c.linkedRoots(ctx, &request)
+	kinds, err := c.linkedKinds(request.Types)
 	if err != nil {
 		return Linked{}, err
 	}
 	asked := graphhistory.LinkedQuery{
-		Roots: refs, At: graphhistory.Instant(request.At), Kinds: request.Types, Relationships: request.Relationships, Attributes: request.Attributes, PerRoot: c.perRootAsked(request.PerRoot),
-		Allow: c.allow(),
+		Roots: nil, At: graphhistory.Instant(request.At), Kinds: kinds, Relationships: request.Relationships,
+		Attributes: request.Attributes, PerRoot: request.PerRoot, Allow: c.allow(),
+	}
+	batch, err := c.linkedRoots(ctx, &request, &asked)
+	if err != nil {
+		return Linked{}, err
 	}
 	var out graphhistory.LinkedResult
-	if len(refs) > 0 {
-		if out, err = c.readLinked(ctx, &request, &asked); err != nil {
+	if len(asked.Roots) != 0 {
+		if out, err = c.readLinked(ctx, &request, &asked, &batch); err != nil {
 			return Linked{}, err
 		}
 	}
-	return c.linkedOf(ctx, max(len(request.Roots), 1), positions, &asked, &out)
+	return c.linkedOf(ctx, &batch, &asked, &out)
 }
 
-// readLinked asks the history for the lists of the roots and holds its answer to what was asked and to the root of a call about one resource.
-func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+// The history needs the whole anchor population to locate one resource. It must not spend a place
+// on another member. A type shared with the caller cannot be separated before that limit.
+func (c *call) linkedKinds(types []string) ([]string, error) {
+	if c.anchored == nil {
+		return types, nil
+	}
+	kinds := make([]string, 0, len(types))
+	for _, kind := range types {
+		if !c.holdsType(kind) {
+			continue
+		}
+		if kind == c.anchored.Root.Type {
+			return nil, anchoredTooLarge()
+		}
+		kinds = append(kinds, kind)
+	}
+	return kinds, nil
+}
+
+func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery, batch *linkedBatch) (graphhistory.LinkedResult, error) {
+	narrow := !c.wholeReach(ctx)
+	if narrow || c.anchored != nil {
+		asked.PerRoot = MaxLinkedPerRoot
+	}
 	out, err := c.hub.reader.Linked(ctx, *asked)
-	if err = c.walkError(ctx, err, out.Truncation, out.Coverage); err != nil {
-		return out, err
+	if err != nil {
+		return out, c.words(ctx, err)
 	}
 	if err = checkLinked(asked, &out); err != nil {
 		return out, err
 	}
-	if request.Target.Reference == nil {
-		return out, nil
+	if err = c.checkUnpinned(ctx, batch, asked, &out); err != nil {
+		return out, err
 	}
-	return out, c.aboutRoot(ctx, request, asked, &out)
-}
-
-// aboutRoot holds the answer to a read about one resource to the resource: the history must have found it, which is answered as a resource that was never recorded when it did not, it must be the object that
-// the reference names when it names one, and the list of a call that has an anchor is what the caller may read of it.
-func (c *call) aboutRoot(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery, out *graphhistory.LinkedResult) error {
-	if !out.Roots[0].Found {
-		return c.words(ctx, graphhistory.ErrNotFound)
+	if request.Target.Reference != nil && !out.Roots[0].Found {
+		return out, notFound()
 	}
-	if err := c.hub.checkRoot(ctx, c.root, request.Target.Reference, asked.Allow, graphhistory.Instant(request.At), out.Settled); err != nil {
-		return c.words(ctx, err)
+	// A partial list from a narrowed population cannot certify a total or a cut, even if
+	// every resource that happened to fit was admitted. Rebuild both from visible nodes only.
+	if narrow {
+		out.Settled, out.Truncation = "", graphhistory.Cut()
 	}
-	if c.anchored == nil {
-		return nil
-	}
-	return c.keepVisibleLinked(request, &out.Roots[0], &out.Coverage)
-}
-
-// keepVisibleLinked is keepVisible for the list of the root of a linked read: it drops the resources of the list that the caller may not read, which are the rest of the population that holds the anchor,
-// before anything of the list is named or counted, and cuts what is left to what the caller asked for. The list is all that is linked to the root, or the read is refused: a list that the history cut may have
-// held the resources that the caller may not read in the place of ones that it may, and what was dropped cannot be recovered.
-func (c *call) keepVisibleLinked(request *LinkedRequest, got *graphhistory.LinkedRoot, coverage *graphhistory.Coverage) error {
-	if got.Count.AtLeast || got.Count.N > len(got.Nodes) {
-		return anchoredTooLarge()
-	}
-	nodes, links := got.Nodes[:0], got.Links[:0]
-	for i := range got.Nodes {
-		if c.within(got.Nodes[i].Ref) {
-			nodes, links = append(nodes, got.Nodes[i]), append(links, got.Links[i])
+	limit := cmp.Or(request.PerRoot, DefaultLinkedPerRoot)
+	for i := range out.Roots {
+		cut, admitErr := c.admitLinked(ctx, &out.Roots[i], narrow, limit)
+		if admitErr != nil {
+			return out, admitErr
+		}
+		if cut {
+			out.Truncation = joinTruncation(out.Truncation, graphhistory.Cut(graphhistory.CauseNodes))
 		}
 	}
-	total := len(nodes)
-	if limit := cmp.Or(request.PerRoot, DefaultLinkedPerRoot); total > limit {
-		nodes, links = nodes[:limit], links[:limit]
+	if narrow || c.anchored != nil {
+		c.visibleLinkedCoverage(asked, &out, request.At)
 	}
-	got.Nodes, got.Links, got.Count = nodes, links, graphhistory.Count{N: total, AtLeast: false}
-	visible := make([]graphhistory.Population, len(nodes))
-	for i := range nodes {
-		ref := nodes[i].Ref
-		visible[i] = graphhistory.Population{Environment: ref.Environment, Type: ref.Type, Scope: ref.Scope}
+	return out, nil
+}
+
+func (c *call) admitLinked(ctx context.Context, got *graphhistory.LinkedRoot, narrow bool, limit int) (bool, error) {
+	if !got.Found {
+		return false, nil
 	}
-	c.restrictCoverage(coverage, visible, request.At)
-	return nil
+	visible := 0
+	for i := range got.Nodes {
+		ok, err := c.admitEnd(ctx, got.Nodes[i].Ref, true)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			continue
+		}
+		if visible < limit && visible != i {
+			got.Nodes[visible], got.Links[visible] = got.Nodes[i], got.Links[i]
+		}
+		visible++
+	}
+	if narrow || visible < len(got.Nodes) {
+		got.Count = graphhistory.Count{N: visible, AtLeast: true}
+	}
+	listed := min(visible, limit)
+	got.Nodes, got.Links = got.Nodes[:listed], got.Links[:listed]
+	return visible > limit, nil
+}
+
+func (c *call) visibleLinkedCoverage(asked *graphhistory.LinkedQuery, out *graphhistory.LinkedResult, at Instant) {
+	var visible []graphhistory.Population
+	add := func(ref graphhistory.Ref) {
+		visible = append(visible, graphhistory.Population{Environment: ref.Environment, Type: ref.Type, Scope: ref.Scope})
+	}
+	for i := range out.Roots {
+		root := &out.Roots[i]
+		if root.Found && c.anchored == nil {
+			add(asked.Roots[i])
+		}
+		for j := range root.Nodes {
+			add(root.Nodes[j].Ref)
+		}
+	}
+	c.restrictCoverage(&out.Coverage, visible, at)
 }
 
 // ValidateRoots checks the roots of a read about resources of one connection before the host is asked about any of them: the call is about a connection, it names from one to MaxLinkedRoots resources, and
@@ -155,32 +196,110 @@ func validateLinked(request *LinkedRequest) error {
 	return validateAttributes(request.Attributes)
 }
 
-// linkedRoots names the roots the reach can name, in the history's terms, in the order of the request, with the position each has in it, and admits each before the history is asked anything. A root that
-// the reach cannot name, or that the host refuses, is never sent to the history: the caller may not read it, or nothing of its type or scope is observed, and the answer for it is the answer for a root
-// that was never recorded. The root of a call about one resource is the resource: the reach and the host refuse it as they refuse every read about one.
-func (c *call) linkedRoots(ctx context.Context, request *LinkedRequest) ([]graphhistory.Ref, []int, error) {
-	if request.Target.Reference != nil {
-		if _, err := c.nameOf(ctx, c.root); err != nil {
-			return nil, nil, err
-		}
-		return []graphhistory.Ref{c.root}, []int{0}, nil
-	}
-	refs := make([]graphhistory.Ref, 0, len(request.Roots))
-	positions := make([]int, 0, len(request.Roots))
-	for i := range request.Roots {
-		ref, why := c.reach.Ref(request.Target.PluginID, request.Target.Route, request.Roots[i])
-		if why != access.Reads {
+type linkedBatch struct {
+	answers   []LinkedRoot
+	positions []int
+	unknown   []Population
+	unpinned  []unpinnedRoot
+}
+
+type unpinnedRoot struct {
+	index int
+	root  *resourcev2.ResourceReference
+}
+
+// A provider can omit the watermark. In that case the preflight still excludes stale names before
+// the scan, but a replacement in between must also be excluded at the scan's own snapshot.
+func (c *call) checkUnpinned(ctx context.Context, batch *linkedBatch, asked *graphhistory.LinkedQuery, out *graphhistory.LinkedResult) error {
+	for _, check := range batch.unpinned {
+		if !out.Roots[check.index].Found {
 			continue
 		}
-		admitted, err := c.admitEnd(ctx, ref, true)
-		if err != nil {
-			return nil, nil, err
-		}
-		if admitted {
-			refs, positions = append(refs, ref), append(positions, i)
+		err := c.hub.checkRoot(ctx, asked.Roots[check.index], check.root, asked.Allow, asked.At, out.Settled)
+		if errors.Is(err, errRootReplaced) {
+			var absent graphhistory.LinkedRoot
+			out.Roots[check.index] = absent
+		} else if err != nil {
+			return c.words(ctx, err)
 		}
 	}
-	return refs, positions, nil
+	return nil
+}
+
+// Admit each end before the scan. Only an observed and admitted root can spend scan capacity.
+func (c *call) linkedRoots(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery) (linkedBatch, error) {
+	n := max(1, len(request.Roots))
+	batch := linkedBatch{answers: make([]LinkedRoot, n), positions: make([]int, 0, n), unknown: nil, unpinned: nil}
+	asked.Roots = make([]graphhistory.Ref, 0, n)
+	for i := range batch.answers {
+		batch.answers[i] = LinkedRoot{Found: false, Nodes: []Node{}, Edges: []Edge{}, Count: Count{N: 0, AtLeast: false}}
+	}
+	if request.Target.Reference != nil {
+		err := c.singleLinkedRoot(ctx, &batch, asked, request.Target.Reference)
+		return batch, err
+	}
+	for i := range request.Roots {
+		if request.omitted&(1<<i) != 0 {
+			continue
+		}
+		root := &request.Roots[i]
+		ref, why := c.reach.Ref(request.Target.PluginID, request.Target.Route, *root)
+		if why == access.NotObserved || why == access.Capped {
+			batch.answers[i].Count.AtLeast = true
+			pop := Population{Connection: request.Target.Route.Connection, Type: root.Address.Type, Scope: access.ScopeKey(root.Address.Scope)}
+			if !containsPopulation(batch.unknown, pop) {
+				batch.unknown = append(batch.unknown, pop)
+			}
+		}
+		if why == access.Reads {
+			if err := c.addLinkedRoot(ctx, &batch, asked, ref, root, i); err != nil {
+				return batch, err
+			}
+		}
+	}
+	return batch, nil
+}
+
+func (c *call) singleLinkedRoot(ctx context.Context, batch *linkedBatch, asked *graphhistory.LinkedQuery, target *resourcev2.ResourceReference) error {
+	if _, err := c.nameOf(ctx, c.root); err != nil {
+		return err
+	}
+	if len(asked.Kinds) == 0 {
+		batch.answers[0].Found = true
+		return c.requireRoot(ctx, target, Instant(asked.At))
+	}
+	if err := c.addLinkedRoot(ctx, batch, asked, c.root, target, 0); err != nil {
+		return err
+	}
+	if len(asked.Roots) == 0 {
+		return notFound()
+	}
+	return nil
+}
+
+func (c *call) addLinkedRoot(ctx context.Context, batch *linkedBatch, asked *graphhistory.LinkedQuery, ref graphhistory.Ref, root *resourcev2.ResourceReference, index int) error {
+	ok, err := c.admitEnd(ctx, ref, true)
+	if err != nil || !ok {
+		return err
+	}
+	if namesIncarnation(root) {
+		// Pin subsequent checks and the scan to the first snapshot. A replacement installed
+		// between the check and the scan must never supply this root's neighbours.
+		at, found, checkErr := c.hub.checkedRoot(ctx, ref, root, asked.Allow, asked.At)
+		if errors.Is(checkErr, errRootReplaced) {
+			return nil
+		}
+		if checkErr != nil || !found {
+			return c.words(ctx, checkErr)
+		}
+		asked.At = at
+		if at == "" {
+			batch.unpinned = append(batch.unpinned, unpinnedRoot{index: len(asked.Roots), root: root})
+		}
+	}
+	asked.Roots = append(asked.Roots, ref)
+	batch.positions = append(batch.positions, index)
+	return nil
 }
 
 // checkLinked refuses the answer of the history to a linked read that holds what was not asked for. The history is not trusted to have kept to the reach or to what the request named.
@@ -232,25 +351,39 @@ func checkLinkedRoot(asked *graphhistory.LinkedQuery, got *graphhistory.LinkedRo
 	return nil
 }
 
-// linkedOf names what the history answered in the caller's terms: every resource of the lists is admitted again for the caller and named, and each is given the edge that links it to its root.
-// An entry that was not sent to the history, and one of a root that was not found, is the answer for a root that is not found.
-func (c *call) linkedOf(ctx context.Context, roots int, positions []int, asked *graphhistory.LinkedQuery, out *graphhistory.LinkedResult) (Linked, error) {
-	answers := make([]LinkedRoot, roots)
-	for i := range answers {
-		answers[i] = LinkedRoot{Found: false, Nodes: []Node{}, Edges: []Edge{}, Count: Count{N: 0, AtLeast: false}}
-	}
+func (c *call) linkedOf(ctx context.Context, batch *linkedBatch, asked *graphhistory.LinkedQuery, out *graphhistory.LinkedResult) (Linked, error) {
+	found := false
 	for i := range out.Roots {
+		if !out.Roots[i].Found {
+			continue
+		}
+		found = true
 		answer, err := c.linkedRootOf(ctx, asked.Roots[i], &out.Roots[i])
 		if err != nil {
 			return Linked{}, err
 		}
-		answers[positions[i]] = answer
+		batch.answers[batch.positions[i]] = answer
+	}
+	if !found {
+		// Do not say whether any absent root reached the history.
+		var empty graphhistory.Coverage
+		out.Coverage, out.Truncation, out.Settled = empty, graphhistory.Cut(), ""
 	}
 	page, err := c.pageOf("", out.Coverage, out.Truncation, out.Settled)
 	if err != nil {
 		return Linked{}, err
 	}
-	return Linked{Page: page, Roots: answers}, nil
+	for _, pop := range batch.unknown {
+		if containsPopulation(page.Coverage.Unobserved, pop) {
+			continue
+		}
+		page.Coverage.Partial = true
+		page.Coverage.UnobservedTotal++
+		if len(page.Coverage.Unobserved) < MaxUnobserved {
+			page.Coverage.Unobserved = append(page.Coverage.Unobserved, pop)
+		}
+	}
+	return Linked{Page: page, Roots: batch.answers}, nil
 }
 
 // linkedRootOf names the resources of the list of one root, and the edge of each.

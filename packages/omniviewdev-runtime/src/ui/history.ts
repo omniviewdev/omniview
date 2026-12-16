@@ -209,8 +209,8 @@ export type GraphHistoryAttributeCount = { readonly value?: unknown; readonly co
 
 /** The first hop around a resource, counted and never listed. It counts the relationships that resources declare, and no link that keys make. */
 export type GraphHistoryCounts = {
-  /** How many distinct resources the first hop reaches, the resource itself not counted. */
-  readonly total: GraphHistoryCount;
+  readonly total?: GraphHistoryCount;
+  readonly reason?: GraphHistoryCountReason;
   /** `total` partitioned by relationship, direction and far type. */
   readonly byRelationship: readonly GraphHistoryRelationshipCount[];
   /** `total` partitioned by the value of the fact that `countBy` named. Left out when none was named. */
@@ -220,8 +220,8 @@ export type GraphHistoryCounts = {
 /** The types a find counts: from one to 64, each once. */
 export type GraphHistoryFindCount = { readonly types: readonly string[] };
 
-/** Why a type of a connection has no count: `pending`, it is not read yet or not just now (ask again); `refused`, the plugin refused to list it for the connection; `neverRecorded`, nothing was recorded of it in the scope that was asked. */
-export type GraphHistoryCountReason = 'pending' | 'refused' | 'neverRecorded';
+/** A type is pending, refused or never recorded. A whole-population count outside the caller's admission is `notCounted`. */
+export type GraphHistoryCountReason = 'pending' | 'refused' | 'neverRecorded' | 'notCounted';
 
 /**
  * How many resources of one type one connection reads, in the scope a find asked for. A type that the connection cannot list is not counted as zero: its row names the `reason` and holds no `count`. Two connections to one cluster share what they

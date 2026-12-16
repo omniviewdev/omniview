@@ -7,7 +7,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // GraphQueryInfo is what a window learns before it asks for anything of the graph: what the hub says of the history, and what the host records of the connection
@@ -70,8 +69,9 @@ func (s *GraphQueryService) readEnds(
 // readRoots is read for a call about several resources of one connection: every root is checked before the host is asked about any, and admitted as the target of a call is, each by its own
 // boundary, before a slot is taken.
 func (s *GraphQueryService) readRoots(
-	ctx context.Context, operation string, target graphquery.Target, roots []resourcev2.ResourceReference, run func(context.Context, invocation.Principal) error,
+	ctx context.Context, request *graphquery.LinkedRequest, run func(context.Context, invocation.Principal) error,
 ) error {
+	target, roots := request.Target, request.Roots
 	if err := graphquery.ValidateRoots(target, roots); err != nil {
 		return err
 	}
@@ -79,7 +79,14 @@ func (s *GraphQueryService) readRoots(
 	for i := range roots {
 		ends[i] = graphquery.Target{PluginID: target.PluginID, Route: target.Route, Reference: &roots[i]}
 	}
-	return s.serve(ctx, operation, target, ends, s.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
+	return s.serve(ctx, graphquery.OperationLinked, target, ends, s.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error {
+		for i := range ends {
+			if ends[i].Reference == nil {
+				request.OmitRoot(i)
+			}
+		}
+		return run(ctx, principalOf(ctx))
+	})
 }
 
 // Info says whether the history can be read, and why not when it cannot. See [graphquery.Hub.Info]: what the host records of the connection a request names is told
@@ -219,7 +226,7 @@ func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindReq
 // all. See [graphquery.Hub.Linked]. Every root is admitted as the resource of a call is, before the call takes a slot.
 func (s *GraphQueryService) Linked(ctx context.Context, request graphquery.LinkedRequest) (graphquery.Linked, error) {
 	var result graphquery.Linked
-	err := s.readRoots(ctx, graphquery.OperationLinked, request.Target, request.Roots, func(ctx context.Context, principal invocation.Principal) error {
+	err := s.readRoots(ctx, &request, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
 		result, err = s.hub.Linked(ctx, principal, request)
 		return err

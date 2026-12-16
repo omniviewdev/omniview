@@ -256,7 +256,7 @@ func answerJSON(t *testing.T, hood Neighbourhood) string {
 	t.Helper()
 	encoded, err := json.Marshal(hood)
 	require.NoError(t, err)
-	return withoutSettled(t, string(encoded))
+	return withoutHandles(t, string(encoded))
 }
 
 // A pair that both ends of are recorded is joined by the history and not again by the hub, and one that has an end that is live only is the hub's: whichever the world, the pair is one link,

@@ -79,7 +79,21 @@ func (h *Hub) Dependents(ctx context.Context, principal invocation.Principal, re
 	if err != nil {
 		return Dependents{}, err
 	}
-	walks := c.dependentWalks(&request, depth)
+	if _, err = c.nameOf(ctx, c.root); err != nil {
+		if ctx.Err() != nil {
+			return Dependents{}, ctx.Err()
+		}
+		return Dependents{}, notFound()
+	}
+	if !c.wholeReach(ctx) {
+		return c.uncountedDependents(ctx, &request)
+	}
+	return c.tallyDependents(ctx, &request, depth)
+}
+
+func (c *call) tallyDependents(ctx context.Context, request *DependentsRequest, depth int) (Dependents, error) {
+	walks := c.dependentWalks(request, depth)
+	var err error
 	var coverage graphhistory.Coverage
 	var truncation graphhistory.Truncation
 	var settled graphhistory.Instant
@@ -87,7 +101,7 @@ func (h *Hub) Dependents(ctx context.Context, principal invocation.Principal, re
 	byType := []TypeCount{}
 	var out graphhistory.TallyResult
 	for i := range walks {
-		if out, err = h.reader.Tally(ctx, walks[i]); err != nil {
+		if out, err = c.hub.reader.Tally(ctx, walks[i]); err != nil {
 			return Dependents{}, c.words(ctx, err)
 		}
 		if err = c.checkTally(&walks[i], &out); err != nil {
@@ -101,15 +115,35 @@ func (h *Hub) Dependents(ctx context.Context, principal invocation.Principal, re
 		total = Count{N: total.N + out.Total.N, AtLeast: total.AtLeast || out.Total.AtLeast}
 		byType = addTypeCounts(byType, out.ByRelationship)
 	}
-	if err = h.checkRoot(ctx, c.root, request.Target.Reference, c.reach.Allow(), graphhistory.Instant(request.At), settled); err != nil {
+	if err = c.hub.checkRoot(ctx, c.root, request.Target.Reference, c.reach.Allow(), graphhistory.Instant(request.At), settled); err != nil {
 		return Dependents{}, c.words(ctx, err)
 	}
 	page, err := c.pageOf("", coverage, truncation, settled)
 	if err != nil {
 		return Dependents{}, err
 	}
+	if total.AtLeast || saysScan(truncation) {
+		total.AtLeast = true
+		for i := range byType {
+			byType[i].Count.AtLeast = true
+		}
+	}
 	slices.SortFunc(byType, func(a, b TypeCount) int { return strings.Compare(a.Type, b.Type) })
-	return Dependents{Page: page, Total: total, ByType: byType}, nil
+	return Dependents{Page: page, Total: &total, ByType: byType, Reason: ""}, nil
+}
+
+// A tally lists groups, not their members. Without whole-population admission the only
+// question the history can safely answer is whether the named object exists.
+func (c *call) uncountedDependents(ctx context.Context, request *DependentsRequest) (Dependents, error) {
+	if err := c.requireRoot(ctx, request.Target.Reference, request.At); err != nil {
+		return Dependents{}, err
+	}
+	var empty graphhistory.Coverage
+	page, err := c.pageOf("", empty, graphhistory.Cut(), "")
+	if err != nil {
+		return Dependents{}, err
+	}
+	return Dependents{Page: page, Total: nil, ByType: []TypeCount{}, Reason: CountNotCounted}, nil
 }
 
 // dependentWalks is the counts of the walks of a count of dependents: one up from the resource, through the relationships that read to it, and one down, through the relationships that it

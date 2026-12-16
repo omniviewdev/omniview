@@ -283,7 +283,7 @@ describe('what a window is sent', () => {
       readsAs(node, keysOf<GraphNode>('resource', 'depth', 'state', 'unresolved', 'attributes'));
     }
     const counts = counted.counts as GraphCounts;
-    readsAs(counts, keysOf<GraphCounts>('total', 'byRelationship'), keysOf<GraphCounts>('byAttribute'));
+    readsAs(counts, keysOf<GraphCounts>('total', 'byRelationship'), keysOf<GraphCounts>('byAttribute', 'reason'));
     readsAs(counts.total, keysOf<GraphCount>('n', 'atLeast'));
     for (const group of counts.byRelationship) {
       readsAs(group, keysOf<GraphRelationshipCount>('relationship', 'sense', 'direction', 'type', 'count'));
@@ -330,7 +330,7 @@ describe('what a window is sent', () => {
     expect((linked.roots as GraphLinkedRoot[]).map((root) => root.found), 'a root that was never recorded and one the caller may not read are answered alike').toEqual([true, true, true, true, false, false]);
 
     const dependents = golden('dependents.json');
-    readsAs(dependents, keysOf<GraphDependents>('total', 'byType', 'coverage', 'truncation'), ['settled'], ['next']);
+    readsAs(dependents, keysOf<GraphDependents>('total', 'byType', 'coverage', 'truncation'), ['settled', 'reason'], ['next']);
   });
 
   it('reads the info and the action runs as the hand-written types', () => {

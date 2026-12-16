@@ -310,7 +310,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 	}
 	policy := access.New(historySources(), policyOptions...)
 	hub, upkeep := graphquery.New(graphquery.Config{
-		Reader: backend, Policy: policy, Admit: admission.admitLocation, Gate: graphQueryGate{settings: settings, ingest: nil},
+		Reader: backend, Policy: policy, Admit: admission.admitLocation, WholePopulation: admission.wholePopulation, Gate: graphQueryGate{settings: settings, ingest: nil},
 		Depth: settings.NeighbourhoodDepth, Report: graphQueryReporter{log: admission.log},
 	})
 	t.Cleanup(upkeep.Close)
@@ -510,8 +510,29 @@ func TestGraphQueryAdmitsBothEndsBeforeTakingASlot(t *testing.T) {
 	}
 }
 
-// Every root of a linked read is admitted as the target of a call is, each by its own boundary, with its own authority checked, before the call takes a slot: with every slot taken, a root that
-// the host refuses or whose authority is not current is still the answer, and the history is asked nothing.
+func TestGraphQueryMissingCatalogTypeKeepsItsLinkedSlot(t *testing.T) {
+	f := newHistoryFixture(t, fixtureOptions{refuse: func(ref resourcev2.ResourceReference) error {
+		if ref.Address.Type == "missing" {
+			return resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
+		}
+		return nil
+	}})
+	missing := historyPod("missing")
+	missing.Address.Type = "missing"
+	f.backend.linked = func(q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+		assert.Equal(t, []graphhistory.Ref{historyRef("visible")}, q.Roots)
+		return graphhistory.LinkedResult{Roots: []graphhistory.LinkedRoot{{Found: true}}}, nil
+	}
+	got, err := f.service.Linked(t.Context(), graphquery.LinkedRequest{
+		Target: historyConnection(), Roots: []resourcev2.ResourceReference{missing, historyPod("visible")}, Types: []string{"pods"},
+	})
+	require.NoError(t, err)
+	require.Len(t, got.Roots, 2)
+	assert.Equal(t, graphquery.LinkedRoot{Nodes: []graphquery.Node{}, Edges: []graphquery.Edge{}}, got.Roots[0])
+	assert.True(t, got.Roots[1].Found)
+}
+
+// Every root has its own boundary and current authority, checked before the call takes a slot.
 func TestGraphQueryAdmitsEveryRootOfALinkedReadBeforeTakingASlot(t *testing.T) {
 	roots := []resourcev2.ResourceReference{historyPod("web-0"), historyPod("web-1")}
 	denied := referenceTarget("kubernetes", resourcev2.AccessRoute{Connection: "c1"}, roots[1])
@@ -539,11 +560,38 @@ func TestGraphQueryAdmitsEveryRootOfALinkedReadBeforeTakingASlot(t *testing.T) {
 	stale[1].Address.Authority = "stale"
 	assert.Equal(t, "RESET_REQUIRED", codeOf(t, read(stale)))
 	assert.Equal(t, []string{"web-0", "web-1"}, *f.validated, "every root has its own authority checked")
-	refused = true
-	assert.Equal(t, "FORBIDDEN", codeOf(t, read(roots)))
-	assert.Equal(t, denied, (*f.admitted)[len(*f.admitted)-1], "every root has its own boundary: the last is the one that is refused")
 	assert.Zero(t, f.backend.infoCount())
 	assert.Zero(t, f.backend.readCount())
+	for range cap(f.admission.slots) {
+		<-f.admission.slots
+	}
+	refused = true
+	asked := []string{}
+	f.backend.linked = func(q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+		got := graphhistory.LinkedResult{Roots: make([]graphhistory.LinkedRoot, len(q.Roots)), Settled: "12345"}
+		for i, root := range q.Roots {
+			asked = append(asked, root.Name)
+			got.Roots[i].Found = root.Name != "absent"
+		}
+		return got, nil
+	}
+	get := func(names ...string) graphquery.Linked {
+		list := make([]resourcev2.ResourceReference, len(names))
+		for i, name := range names {
+			list[i] = historyPod(name)
+		}
+		answer, err := f.service.Linked(t.Context(), graphquery.LinkedRequest{Target: historyConnection(), Roots: list, Types: []string{"pods"}})
+		require.NoError(t, err)
+		return answer
+	}
+	mixed := get("web-0", "web-1", "web-2")
+	assert.Equal(t, []string{"web-0", "web-2"}, asked)
+	require.Len(t, mixed.Roots, 3)
+	assert.True(t, mixed.Roots[0].Found && mixed.Roots[2].Found)
+	assert.False(t, mixed.Roots[1].Found)
+	assert.Equal(t, get("web-0", "absent", "web-2"), mixed)
+	assert.Equal(t, get("absent"), get("web-1"), "not even the watermark distinguishes an absent slot")
+	assert.NotContains(t, asked, "web-1")
 }
 
 // A linked read about one resource names it as its target and names no roots: the service admits the target once, as it does for every read about one resource, and a request that names roots as well

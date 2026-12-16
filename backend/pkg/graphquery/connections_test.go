@@ -219,7 +219,8 @@ func (c *clusters) open() *clusters {
 	var upkeep *Upkeep
 	c.hub, upkeep = New(Config{
 		Reader: c.seam, Policy: access.New(accesstest.NewSources(c.sources...), options...), Admit: func(context.Context, string, access.Location) error { return nil },
-		Gate: c.gate, Depth: func() int { return 2 }, Report: &recordedFailures{},
+		WholePopulation: everyMember,
+		Gate:            c.gate, Depth: func() int { return 2 }, Report: &recordedFailures{},
 	})
 	c.t.Cleanup(upkeep.Close)
 	var err error

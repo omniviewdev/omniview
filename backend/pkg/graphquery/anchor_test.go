@@ -153,6 +153,7 @@ func newAnchorWorld(t *testing.T, extras bool) *anchorWorld {
 	w.reader, w.gate = &seamLog{countingReader: &countingReader{Reader: ref}}, &scriptedGate{}
 	w.hub, _ = New(Config{
 		Reader: w.reader, Policy: access.New(w.sources), Admit: w.admit, Gate: w.gate, Depth: func() int { return 2 }, Report: &recordedFailures{}, Live: w.live,
+		WholePopulation: everyMember,
 	})
 	return w
 }
@@ -363,7 +364,7 @@ func shape(t *testing.T, answer any, err error) string {
 	}
 	encoded, marshalErr := json.Marshal(answer)
 	require.NoError(t, marshalErr)
-	return withoutSettled(t, string(encoded))
+	return withoutHandles(t, string(encoded))
 }
 
 func anchoredNames(hood Neighbourhood) []string {
@@ -409,6 +410,46 @@ func TestAPluginUIReadsTheResourceItsPageIsAboutAndWhatOfItsOwnPluginIsLinkedToI
 		assert.NotContains(t, plain, hidden, "the public fields hold neither the foreign address nor an environment handle")
 	}
 	assert.Equal(t, []string{"web-0"}, slices.DeleteFunc(w.admissions(), func(name string) bool { return strings.HasPrefix(name, "gadget") }), "the resources the hub admitted are the anchor and the caller's own")
+}
+
+func TestAnchoredFactsWithholdRefusedNeighbours(t *testing.T) {
+	read := func(extra bool) Neighbourhood {
+		w := newAnchorWorld(t, false)
+		w.hub.wholePopulation = nil
+		w.hub.admit = func(_ context.Context, _ string, location access.Location) error {
+			if location.Reference.Address.ID == "gadget-2" {
+				return errors.New("refused")
+			}
+			return nil
+		}
+		if extra {
+			w.linkSecondGadget()
+		}
+		answer, err := w.neighbourhood(w.ui("acme"), NeighbourhoodRequest{Target: w.pod("web-0"), Up: 1, MaxNodes: 2, Attributes: []string{"phase"}})
+		require.NoError(t, err)
+		return answer
+	}
+	without, with := read(false), read(true)
+	require.Len(t, with.Nodes, 2)
+	assert.Equal(t, shape(t, without, nil), shape(t, with, nil))
+	assert.False(t, with.Truncation.Truncated)
+}
+
+func TestAnchorStubWithholdsProjectedFacts(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	pod := withFacts(upsertOf(namespaceDefault, "web-0", "2", "uid-web-0"), `{"state":"private"}`)
+	gadget := withFacts(upsertOf("", "gadget-1", "2", "uid-gadget-1", edgeOf(podRef(w.env, "web-0"), "uses", graphhistory.SenseForward)), `{"state":"public"}`)
+	require.NoError(t, w.ref.Update(graphhistory.Population{Environment: w.env, Type: "pods"}, []graphhistory.Upsert{pod}, nil))
+	require.NoError(t, w.ref.Update(graphhistory.Population{Environment: w.env, Type: "gadgets"}, []graphhistory.Upsert{gadget}, nil))
+
+	got, err := w.neighbourhood(w.ui("acme"), NeighbourhoodRequest{Target: w.pod("web-0"), Up: 1, Attributes: []string{"state"}})
+
+	require.NoError(t, err)
+	require.Len(t, got.Nodes, 2)
+	require.NotNil(t, got.Nodes[0].Stub)
+	assert.Nil(t, got.Nodes[0].Attributes)
+	assert.NotContains(t, asJSON(t, got), "private")
+	assert.JSONEq(t, `{"state":"public"}`, string(got.Nodes[1].Attributes))
 }
 
 func TestAnAnchoredReadIsTheSameWhetherOrNotTheRestOfTheAnchorsPopulationHoldsAnything(t *testing.T) {
@@ -826,6 +867,7 @@ func TestAnAnchoredAnswerDoesNotNameTheAnchorsPopulationAsOneThatWasNotObserved(
 	c := &call{hub: w.hub, principal: principal, anchor: &target}
 	c.useReach(reach)
 	require.NotNil(t, c.anchored)
+	c.root = c.anchored.Root
 
 	anchorPopulation := graphhistory.Population{Environment: w.env, Type: "pods", Scope: namespaceDefault}
 	ownPopulation := graphhistory.Population{Environment: w.env, Type: "gadgets", Scope: ""}

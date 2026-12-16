@@ -217,8 +217,8 @@ func (e *estate) benchDependents(b *testing.B) {
 				}
 			}, func() {
 				result, err := e.hub.Dependents(e.ctx, e.principal, DependentsRequest{Target: e.resource(root, "")})
-				if err != nil || result.Total.N == 0 {
-					b.Fatalf("what depends on a resource of the dataset is %d: %v", result.Total.N, err)
+				if err != nil || result.Total == nil || result.Total.N == 0 {
+					b.Fatalf("what depends on a resource of the dataset is %v: %v", result.Total, err)
 				}
 			})
 		})
