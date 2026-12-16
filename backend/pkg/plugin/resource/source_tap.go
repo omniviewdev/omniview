@@ -1,8 +1,10 @@
 package resource
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"reflect"
 	"sync"
 	"sync/atomic"
 
@@ -10,7 +12,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// A detail page that opens an object while a list of its collection is open reads the object from the list, and opens no stream of its own: the plugin is asked once.
+// A window's detail page can read the object from the same window's open collection. Other windows never join that detail.
 //
 // The object is still a session of its own, with its own readers, its own admission of each reader and its own phase (ready, replaced, not found or unavailable). What changes is
 // where it reads from. Its opener (sourceTapOpener) looks first for a session that covers it (source_cover.go: the same audience, plugin generation and representation, a scope that
@@ -19,10 +21,8 @@ import (
 // applies them as it applies any: only the facts that a row carries travel beside the frame, because a member that is read back from the cover does not hold the facts that the
 // plugin derived.
 //
-// A tap lives while the cover has a reader. When the cover loses its last one, and would linger or close, each tap is handed over: the object's session opens the stream of its own
-// that it would have opened with no cover. Its last confirmed rows are stale until the new stream replaces them. A tap that ends
-// any other way (the cover lost its continuity, failed or was closed) ends the object's stream as a plugin's stream ends: the session resets, and opens again, from a cover if one is
-// synced then and from the plugin if not.
+// When the window closes its last list view, the tap keeps following during the list's linger while the detail opens its own stream. The new snapshot replaces the tap at
+// commit. Only a real change of the object reaches the views. If the tap fails first, the detail reconnects just as it would after losing its own stream.
 //
 // LOCKS. Lock the list before the coordinator, then the tap registry (tapsMu). A closing detail can unlink under the registry alone.
 // The tap's own lock is a leaf. Never lock the detail while holding the list or registry, including during hand-over.
@@ -74,11 +74,10 @@ func tapCoverage(coverage resourcev2.SourceCoverage) resourcev2.SourceCoverage {
 
 // sourceTap is what a cover keeps of one session that reads an object from it.
 type sourceTap struct {
-	cover *sourceSession
-	owner *sourceSession
-	// generation is the generation of the attempt of the owner that this tap feeds.
-	generation string
-	key        string
+	cover    *sourceSession
+	owner    *sourceSession
+	key      string
+	transfer atomic.Bool
 	// The cover's lock guards the last membership and sanitized coverage sent.
 	held         tapHeld
 	lastCoverage resourcev2.SourceCoverage
@@ -157,8 +156,9 @@ func (t *sourceTap) fail(err error) {
 }
 
 // close ends the tap for its reader, which has stopped reading it.
-func (t *sourceTap) close() {
+func (t *sourceTap) close() bool {
 	t.mu.Lock()
+	continuous := t.end == nil && !t.closed
 	t.closed = true
 	t.releaseLocked()
 	t.signalLocked()
@@ -167,6 +167,7 @@ func (t *sourceTap) close() {
 	t.cover.tapsMu.Lock()
 	delete(t.cover.taps, t)
 	t.cover.tapsMu.Unlock()
+	return continuous
 }
 
 // next is the next change of the tap, with ok set, or the error that ends it. Neither means that the reader waits.
@@ -210,6 +211,8 @@ const (
 type sourceTapStream struct {
 	tap      *sourceTap
 	ctx      context.Context
+	attempt  context.Context
+	inner    resourcev2.SourceStreamOpener
 	request  resourcev2.SourceOpenRequest
 	step     int
 	sequence uint64
@@ -309,6 +312,9 @@ func (st *sourceTapStream) recv() (resourcev2.SourceFrame, error) {
 		return st.frame(frame), nil
 	}
 	for {
+		if t.transfer.Load() && t.transfer.Swap(false) {
+			st.handOver()
+		}
 		item, ok, err := t.next()
 		if err != nil {
 			return resourcev2.SourceFrame{}, err
@@ -332,14 +338,12 @@ type sourceTapOpener struct {
 	sc      *sourceCoordinator
 	session *sourceSession
 	inner   resourcev2.SourceStreamOpener
-	// own makes the next open the plugin's, once: the cover let go of the session's reader.
-	own atomic.Bool
 }
 
 // Both initial acquisition and binding recovery install the same opener.
 func (s *sourceSession) setOpener(inner resourcev2.SourceStreamOpener, mode string) {
 	s.opener = inner
-	if s.object != nil && mode == resourcev2.SourceModeSnapshotAndUpdates {
+	if s.object != nil && s.object.window != "" && mode == resourcev2.SourceModeSnapshotAndUpdates {
 		opener := new(sourceTapOpener)
 		opener.sc, opener.session, opener.inner = s.coordinator, s, inner
 		s.opener = opener
@@ -347,8 +351,9 @@ func (s *sourceSession) setOpener(inner resourcev2.SourceStreamOpener, mode stri
 }
 
 func (o *sourceTapOpener) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
-	if !o.own.Swap(false) && request.Mode == resourcev2.SourceModeSnapshotAndUpdates {
+	if request.Mode == resourcev2.SourceModeSnapshotAndUpdates {
 		if stream := o.sc.tapCover(ctx, o.session, request); stream != nil {
+			stream.inner = o.inner
 			return stream, nil
 		}
 	}
@@ -356,7 +361,7 @@ func (o *sourceTapOpener) OpenSourceStream(ctx context.Context, request resource
 }
 
 // tapCover makes a tap on the first session that covers the object of the session, and nil when none does.
-func (sc *sourceCoordinator) tapCover(ctx context.Context, object *sourceSession, request resourcev2.SourceOpenRequest) resourcev2.SourceStream {
+func (sc *sourceCoordinator) tapCover(ctx context.Context, object *sourceSession, request resourcev2.SourceOpenRequest) *sourceTapStream {
 	binding, ok := ctx.Value(sourceBindingKey{}).(sourceBinding)
 	if !ok || object.object == nil {
 		return nil
@@ -375,19 +380,19 @@ func (sc *sourceCoordinator) tapCover(ctx context.Context, object *sourceSession
 
 // tapFor attaches a tap of the object to the session, if the session still covers it and has a reader to keep it open. The session's lock is taken before the coordinator's, as
 // every check of a session that is joined is.
-func (s *sourceSession) tapFor(ctx context.Context, sc *sourceCoordinator, want sourceCover, object *sourceSession, request resourcev2.SourceOpenRequest) resourcev2.SourceStream {
+func (s *sourceSession) tapFor(ctx context.Context, sc *sourceCoordinator, want sourceCover, object *sourceSession, request resourcev2.SourceOpenRequest) *sourceTapStream {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
-	if sc.sessions[s.key] != s || ctx.Err() != nil || !sc.coverUsableLocked(s, want) {
+	if sc.sessions[s.key] != s || ctx.Err() != nil || s.ownerSet()[object.object.window].views == 0 || !sc.coverUsableLocked(s, want) {
 		return nil
 	}
 	if s.status.Continuity != resourcev2.SourceGuaranteeForTarget(want.binding.Descriptor, request.Target) {
 		return nil
 	}
 	tap := new(sourceTap)
-	tap.cover, tap.owner, tap.generation = s, object, request.Generation
+	tap.cover, tap.owner = s, object
 	tap.key = object.object.key
 	tap.wake = make(chan struct{}, 1)
 	tap.continuity = s.status.Continuity
@@ -480,65 +485,88 @@ func (s *sourceSession) endTapsLocked() {
 	s.taps = nil
 }
 
-// settleTaps hands over the taps of a session that has no reader left, which is about to linger or close.
-func (s *sourceSession) settleTaps() {
-	if len(s.ownerSet()) != 0 {
-		return
-	}
+// The coordinator calls this when a window drops its last view of the list.
+// Other windows can still read the list. Only wake the affected tap readers:
+// they keep receiving the list's changes until their own snapshots commit.
+func (s *sourceSession) settleTaps(window string) {
 	s.tapsMu.Lock()
-	if len(s.ownerSet()) != 0 {
-		s.tapsMu.Unlock()
-		return
-	}
-	taps := s.taps
-	s.taps = nil
-	s.tapsMu.Unlock()
-	for tap := range taps {
-		if tap.failure() == nil {
-			tap.handOver()
+	defer s.tapsMu.Unlock()
+	for tap := range s.taps {
+		if tap.owner.object.window == window {
+			tap.mu.Lock()
+			tap.transfer.Store(true)
+			tap.signalLocked()
+			tap.mu.Unlock()
 		}
 	}
 }
 
-// handOver lets the session that reads the tap go on without its cover. A session that nobody reads is closed, since it would only open a stream for no reader. One that is read opens
-// its own stream and readmits its readers before replaying the last confirmed rows as stale.
-func (t *sourceTap) handOver() {
-	object := t.owner
-	sc := object.coordinator
+// The tap reader starts the other receive loop only after its initial
+// snapshot. Both use the same logical attempt and admission generation;
+// each tracks its own frame sequence. Only the new loop stages a snapshot.
+func (st *sourceTapStream) handOver() {
+	s := st.tap.owner
+	sc := s.coordinator
 	sc.mu.Lock()
-	idle := object.lingering != nil || !sc.hasInterestsLocked(object)
-	if idle && sc.sessions[object.key] == object {
-		sc.removeSessionLocked(object)
+	idle := s.lingering != nil || !sc.hasInterestsLocked(s)
+	if idle && sc.sessions[s.key] == s {
+		sc.removeSessionLocked(s)
 	}
 	sc.mu.Unlock()
 	if idle {
-		object.closeWithoutJoin()
-	} else if object.lockAdmitted(true, false) {
-		if !object.closed && object.generation == t.generation {
-			object.switchUpstreamLocked()
-		}
-		object.unlockAdmitted()
+		s.closeWithoutJoin()
+		return
 	}
-	t.close()
+	if !s.lockAdmitted(true, false) {
+		return
+	}
+	defer s.unlockAdmitted()
+	if s.closed || s.generation != st.request.Generation || s.stream != st || s.handover != nil || st.tap.failure() != nil {
+		return
+	}
+	s.handover = st
+	s.staging = make(map[string]sourceMember)
+	s.done = make(chan struct{})
+	go s.receive(st.attempt, st.request, s.done, st.inner, s.pluginGeneration)
 }
 
-// Retire the old delivery before opening. A sync and a queued page reply
-// must agree that the last confirmed rows are no longer being followed.
-func (s *sourceSession) switchUpstreamLocked() {
-	if opener, ok := s.opener.(*sourceTapOpener); ok {
-		opener.own.Store(true)
+// Detach the old receiver under the session fence. A concurrent loss of
+// continuity wins over the swap if the list ended the tap first.
+func (s *sourceSession) detachTapLocked() bool {
+	if s.handover == nil {
+		return true
 	}
-	s.attempts, s.autoReopening = nil, false
-	s.retireAttemptLocked()
-	if s.stream != nil {
-		s.stream.Close()
-		s.stream = nil
+	old := s.handover
+	s.handover = nil
+	return old.tap.close()
+}
+
+func (s *sourceSession) receivingLocked(generation string, tap *sourceTapStream) bool {
+	return !s.closed && s.generation == generation && (tap == nil || s.stream == tap || s.handover == tap)
+}
+
+// Compare the actual observations, not just optional provider revisions.
+// Keep the existing header, view receipts and as-of time on an equal read.
+func sameTapMember(old, next sourceMember) bool {
+	if old.header == nil || next.header == nil {
+		return old.header == next.header
 	}
-	s.staleReadRowsLocked()
-	for _, v := range s.views {
-		v.resetLocked("resync", "Object source changed.")
-		s.coordinator.delivery.Cancel(v)
+	before, after := *old.header, *next.header
+	after.memberRevision = before.memberRevision
+	return old.facts == next.facts && bytes.Equal(old.body, next.body) &&
+		reflect.DeepEqual(before, after) && reflect.DeepEqual(old.metadata, next.metadata)
+}
+
+func (s *sourceSession) handoverChangesLocked() ([]sourceMember, []resourcev2.ResourceReference) {
+	old := s.members[s.object.key]
+	next := s.staging[s.object.key]
+	var upserts []sourceMember
+	var removes []resourcev2.ResourceReference
+	if next.header != nil {
+		upserts = []sourceMember{next}
 	}
-	s.openAttemptLocked(nil)
-	s.deliverSnapshotLocked("")
+	if old.header != nil && (next.header == nil || !sameIncarnation(old.header.reference.Incarnation, next.header.reference.Incarnation)) {
+		removes = []resourcev2.ResourceReference{old.header.reference}
+	}
+	return upserts, removes
 }

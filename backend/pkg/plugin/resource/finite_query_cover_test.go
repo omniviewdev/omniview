@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -132,20 +133,44 @@ func TestAFiniteQueryIsAnsweredFromTheLiveListOfAWindowAndAsksThePluginNothing(t
 	})
 }
 
+func teamQueryCatalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := canonicalTestCatalog("p1", "native::Pod")
+	descriptor := &catalog.Types[0]
+	descriptor.IdentityDimensions = []resourcev2.Dimension{{Name: "team"}}
+	descriptor.QueryDimensions = []resourcev2.Dimension{{Name: "team"}}
+	descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Guarantee: resourcev2.ContinuityGapFree})
+	for i := range descriptor.Capabilities {
+		descriptor.Capabilities[i].Scope = resourcev2.QueryScope{{Dimension: "team", Match: resourcev2.ScopeAny}}
+	}
+	return catalog, nil
+}
+
+func TestFiniteQueryCoverChargesOnlyTheSelectedTeamForScannedRows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newScopedQueryRig(t, teamQueryCatalog, resourcev2.QueryScope{oneOfScope("team", "blue")})
+		_, ctx := rig.window(t)
+		list := rig.open(ctx, t)
+		open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		for i := 0; i < maxFiniteScanRows; i += defaultSourceMaxBatchItems {
+			rows := make([]resourcev2.SourceObservation, min(defaultSourceMaxBatchItems, maxFiniteScanRows-i))
+			for j := range rows {
+				rows[j] = teamRow(open.request.Target, "red", strconv.Itoa(i+j), "1")
+			}
+			sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: rows}})
+		}
+		answer(open, teamRow(open.request.Target, "blue", "mine", "2"))
+		synctest.Wait()
+		require.Len(t, rig.sessionOf(list).members, maxFiniteScanRows+1)
+		result, err := rig.ctrl.QueryOnce(ctx, "p1", rig.encoded)
+		require.NoError(t, err)
+		require.Equal(t, []string{"mine"}, rig.ids(t, result))
+		require.Empty(t, rig.provider.opens)
+	})
+}
+
 func TestAFiniteQueryOfOneTeamIsAnsweredFromTheListOfEveryTeamWithTheRowsOfItsTeamOnly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		teams := func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			catalog := canonicalTestCatalog("p1", "native::Pod")
-			descriptor := &catalog.Types[0]
-			descriptor.IdentityDimensions = []resourcev2.Dimension{{Name: "team"}}
-			descriptor.QueryDimensions = []resourcev2.Dimension{{Name: "team"}}
-			descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Guarantee: resourcev2.ContinuityGapFree})
-			for i := range descriptor.Capabilities {
-				descriptor.Capabilities[i].Scope = resourcev2.QueryScope{{Dimension: "team", Match: resourcev2.ScopeAny}}
-			}
-			return catalog, nil
-		}
-		rig := newScopedQueryRig(t, teams, resourcev2.QueryScope{oneOfScope("team", "blue")})
+		rig := newScopedQueryRig(t, teamQueryCatalog, resourcev2.QueryScope{oneOfScope("team", "blue")})
 		_, ctx := rig.window(t)
 		target := rig.target.Target
 		rig.open(ctx, t)

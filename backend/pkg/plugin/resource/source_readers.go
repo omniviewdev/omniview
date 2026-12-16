@@ -182,8 +182,6 @@ func (s *sourceSession) lockReaderTicket(rows, searchable bool, selection reader
 	}
 	if len(ticket.refused) != 0 && s.retireRefusedLocked(ticket.refused) {
 		s.mu.Unlock()
-		// The host refused every reader that there was: the objects that the session feeds are handed over to streams of their own, as they are when its last reader leaves.
-		s.settleTaps()
 		s.closeWithoutJoin()
 		return ticket, false
 	}

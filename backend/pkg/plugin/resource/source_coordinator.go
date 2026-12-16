@@ -245,11 +245,15 @@ type sourceBinding struct {
 	Epoch           sourceEpochSnapshot
 }
 
-func boundSourceKey(pluginID string, audience access.Audience, target resourcev2.ReadTarget, mode string, binding sourceBinding, viewKey viewdata.Key) string {
+func boundSourceKey(pluginID string, audience access.Audience, target resourcev2.ReadTarget, mode string, binding sourceBinding, viewKey viewdata.Key, object *sourceObject) string {
 	// Native identity and the selected body format form a stable lookup key.
 	// SDK comparison below admits the exact operation/scope contract; unrelated
 	// capabilities, defaults, presentation and catalog revisions are not keys.
-	b, err := json.Marshal([]any{sourceKey(pluginID, audience, target, mode), binding.Representation, binding.Epoch, viewKey.String()})
+	var selection any = viewKey.String()
+	if object != nil && object.window != "" {
+		selection = [2]string{object.window, viewKey.String()}
+	}
+	b, err := json.Marshal([]any{sourceKey(pluginID, audience, target, mode), binding.Representation, binding.Epoch, selection})
 	if err != nil {
 		logging.Default().Debugw(
 			context.Background(),
@@ -429,6 +433,9 @@ func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID st
 	//nolint:exhaustruct // An interest starts with no session, open, with no admission and no read: the zero value of each.
 	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil}
 	interest.joinPolicy = policy
+	if object != nil && interest.window {
+		object.window = interest.owner
+	}
 	if err = sc.registerInterest(interest); err != nil {
 		return nil, err
 	}
@@ -454,7 +461,7 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 	}
 	key := interest.id
 	if interest.joinPolicy != joinNoSession {
-		key = boundSourceKey(pluginID, audience, target, mode, binding, viewKey)
+		key = boundSourceKey(pluginID, audience, target, mode, binding, viewKey, object)
 	}
 	links := sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
 	// The context and the principal of a session this call opens, when there is none to join.
@@ -679,10 +686,6 @@ func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sou
 		}
 	}
 	sc.mu.Unlock()
-	// A session that has lost its last reader lets go of the objects that it feeds before it lingers or closes (source_tap.go).
-	for s := range candidates {
-		s.settleTaps()
-	}
 	for _, interest := range closedReads {
 		s := interest.session
 		s.mu.Lock()
@@ -904,10 +907,6 @@ func (c *controller) RetireSourceOwner(owner string) {
 		}
 	}
 	sc.mu.Unlock()
-	// A session that the window was the last to read lets go of the objects that it feeds.
-	for s := range left {
-		s.settleTaps()
-	}
 	// What a session that stays keeps for the owner goes with the owner: the reads it held, its views, its search actor and its route in the derived store.
 	for s, interests := range staying {
 		s.mu.Lock()
@@ -1054,7 +1053,7 @@ func sourceSelection(audience access.Audience, binding viewdata.Binding) (viewda
 		return viewdata.Key{}, nil, err
 	}
 	return key, &sourceObject{
-		key: address, grant: referenceTarget(object.Plugin, object.Subject.Route, *ref),
+		window: "", covered: false, key: address, grant: referenceTarget(object.Plugin, object.Subject.Route, *ref),
 		reference: copySourceReference(*ref), replacement: nil, phase: viewdata.PhaseLoading,
 	}, nil
 }

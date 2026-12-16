@@ -19,13 +19,6 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-func ptrOrEmpty(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-
 // openedBeside opens a list of the rig's Pods for a window, answers it with the rows, and opens the detail of one Pod for the same window. It returns the list's view, the stream the plugin
 // opened for the list, and the detail's view.
 func openedBeside(ctx context.Context, t *testing.T, rig *audienceRig, pod, incarnation string, rows ...string) (viewdata.Opened, scriptedSourceOpen, viewdata.Opened) {
@@ -58,10 +51,12 @@ func TestTapReaderNeedsCollectionAndReferenceAtOpenAndPublication(t *testing.T) 
 		t.Run("deny-"+id, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				rig := newAudienceRig(t, nil)
-				_, holder := rig.window(t)
 				reader, ctx := rig.window(t)
 				deny := restrictTapReader(rig, reader, id)
-				list, open, allowed := openedBeside(holder, t, rig, "a", "", "a")
+				list := rig.open(ctx, t)
+				open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+				snapshot(open, "a")
+				synctest.Wait()
 				arm := rig.ctrl.ViewArm()
 				binding := objectBindingOf(rig.target, "a", "")
 				deny.Store(true)
@@ -79,8 +74,7 @@ func TestTapReaderNeedsCollectionAndReferenceAtOpenAndPublication(t *testing.T) 
 				synctest.Wait()
 				require.False(t, rig.hasView(detail))
 				require.Equal(t, []string{"a"}, rig.delivered(t, detail))
-				require.Equal(t, []string{"a", "a"}, rig.delivered(t, allowed))
-				require.True(t, rig.hasView(list))
+				require.Equal(t, id != "", rig.hasView(list), "a collection refusal also retires the window's list")
 			})
 		})
 	}
@@ -169,6 +163,56 @@ func TestAPodsDetailBesideItsListReadsTheListAndAsksThePluginNothingMore(t *test
 	})
 }
 
+func TestTapNeverCrossesWindowsEvenForTheSameObject(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		_, a := rig.window(t)
+		_, b := rig.window(t)
+		list, upstream, first := openedBeside(a, t, rig, "a", "", "a")
+		arm := rig.ctrl.ViewArm()
+		second, err := arm.Open(b, objectBindingOf(rig.target, "a", ""), viewdata.Reader{})
+		require.NoError(t, err)
+		require.NoError(t, arm.Sync(b, second.ViewID))
+		synctest.Wait()
+		require.NotSame(t, rig.sessionOf(first), rig.sessionOf(second))
+		require.Len(t, rig.provider.opens, 1)
+		own := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		snapshot(own, "a")
+		synctest.Wait()
+		before := rig.events.EventsWithKey(second.ViewID)
+		upserted(upstream, coverageObservation(upstream.request.Target, "a", "", "2"))
+		synctest.Wait()
+		require.Equal(t, []string{"a", "a"}, rig.delivered(t, first))
+		require.NoError(t, arm.Close(a, list.ViewID))
+		synctest.Wait()
+		require.Equal(t, before, rig.events.EventsWithKey(second.ViewID))
+		upserted(own, coverageObservation(own.request.Target, "a", "", "3"))
+		synctest.Wait()
+		require.Equal(t, []string{"a", "a"}, rig.delivered(t, second))
+	})
+}
+
+func TestTapOwnerLeavesWhileAnotherWindowStillReadsTheList(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		_, a := rig.window(t)
+		_, b := rig.window(t)
+		list, upstream, detail := openedBeside(a, t, rig, "a", "", "a")
+		other := rig.open(b, t)
+		synctest.Wait()
+		require.Same(t, rig.sessionOf(list), rig.sessionOf(other))
+		require.NoError(t, rig.ctrl.closeView(a, "p1", list.ViewID))
+		synctest.Wait()
+		require.Len(t, rig.provider.opens, 1)
+		snapshot(sourceNextOpen(t, rig.provider.scriptedSourceProvider), "a")
+		synctest.Wait()
+		upserted(upstream, coverageObservation(upstream.request.Target, "a", "", "2"))
+		synctest.Wait()
+		require.Equal(t, []string{"a"}, rig.delivered(t, detail))
+		require.Equal(t, []string{"a", "a"}, rig.delivered(t, other))
+	})
+}
+
 func TestADetailAsksThePluginForItsOwnStreamWhenNoListCoversIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
@@ -204,14 +248,14 @@ func TestAListThatLosesItsLastReaderHandsItsDetailToAStreamOfItsOwnAndTheDetailS
 		require.Len(t, opens, 1, "the detail opens a stream of its own before its cover lingers out")
 		own := opens[0]
 		require.Equal(t, 2, rig.sessions(), "the list lingers for a reader that may return")
-		require.Greater(t, len(rig.events.EventsWithKey(detail.ViewID)), told)
-		require.Equal(t, viewdata.FreshnessStale, lastBindingEvent(t, rig, detail).State.Freshness)
+		require.Len(t, rig.events.EventsWithKey(detail.ViewID), told)
 		require.Equal(t, []string{"a"}, rig.rows(t, detail))
-		require.NoError(t, rig.ctrl.ViewArm().Sync(ctx, detail.ViewID))
-		require.Equal(t, viewdata.FreshnessStale, lastBindingEvent(t, rig, detail).State.Freshness)
-		require.Equal(t, []string{"a"}, rig.rows(t, detail))
-
-		snapshot(own, "a", "b")
+		sourceSend(own.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observationsOf(own.request.Target, "a", "b")}})
+		synctest.Wait()
+		require.Len(t, rig.events.EventsWithKey(detail.ViewID), told)
+		sourceSend(own.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+		require.Len(t, rig.events.EventsWithKey(detail.ViewID), told, "no reset, replay or status reveals a clean hand-over")
 		end := lastBindingEvent(t, rig, detail)
 		require.Equal(t, viewdata.PhaseReady, end.State.Phase)
 		require.Equal(t, viewdata.FreshnessLive, end.State.Freshness)
@@ -228,26 +272,48 @@ func TestAListThatLosesItsLastReaderHandsItsDetailToAStreamOfItsOwnAndTheDetailS
 	})
 }
 
-func TestAListThatIsReadingAgainWhenItLosesItsLastReaderHandsItsDetailOverAndTheDetailIsNotTouchedByTheList(t *testing.T) {
+func TestTapHandoverKeepsChangesLiveUntilReplacementCommits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
 		_, ctx := rig.window(t)
-		list, _, detail := openedBeside(ctx, t, rig, "a", "", "a", "b")
-		require.NoError(t, rig.ctrl.refreshView(ctx, "p1", list.ViewID))
-		again := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
-
+		list, upstream, detail := openedBeside(ctx, t, rig, "a", "", "a")
+		cover := rig.sessionOf(list)
 		require.NoError(t, rig.ctrl.closeView(ctx, "p1", list.ViewID))
+		own := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		update := coverageObservation(own.request.Target, "a", "", "2")
+		sourceSend(own.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{update}}})
 		synctest.Wait()
-		opens, _ := rig.provider.drain()
-		require.Len(t, opens, 1, "the list is mid-resync, and the detail opens a stream of its own")
-		require.Equal(t, viewdata.FreshnessStale, lastBindingEvent(t, rig, detail).State.Freshness)
-		// Finishing the detached list's read must not make the detail live.
-		snapshot(again, "b")
-		require.Equal(t, viewdata.FreshnessStale, lastBindingEvent(t, rig, detail).State.Freshness)
-		require.Equal(t, []string{"a"}, rig.rows(t, detail))
-		snapshot(opens[0], "a", "b")
+		upserted(upstream, update)
+		synctest.Wait()
+		require.Equal(t, []string{"a", "a"}, rig.delivered(t, detail))
 		require.Equal(t, viewdata.FreshnessLive, lastBindingEvent(t, rig, detail).State.Freshness)
+		told := len(rig.events.EventsWithKey(detail.ViewID))
+		sourceSend(own.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+		require.Empty(t, cover.taps)
+		upserted(upstream, coverageObservation(upstream.request.Target, "a", "", "3"))
+		synctest.Wait()
+		require.Len(t, rig.events.EventsWithKey(detail.ViewID), told)
 		require.Equal(t, []string{"a"}, rig.rows(t, detail))
+	})
+}
+
+func TestTapHandoverLosingTheListBeforeCommitReconnects(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		_, ctx := rig.window(t)
+		list, upstream, detail := openedBeside(ctx, t, rig, "a", "", "a")
+		require.NoError(t, rig.ctrl.closeView(ctx, "p1", list.ViewID))
+		own := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		// A terminal list failure leaves just the detail to reconnect.
+		sourceSend(upstream.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "RESOURCE_LIMIT"}})
+		synctest.Wait()
+		require.True(t, streamClosed(own))
+		require.Equal(t, viewdata.FreshnessStale, lastBindingEvent(t, rig, detail).State.Freshness)
+		time.Sleep(sourceReopenBackoff[0])
+		next := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		snapshot(next, "a")
+		require.Equal(t, viewdata.FreshnessLive, lastBindingEvent(t, rig, detail).State.Freshness)
 	})
 }
 
@@ -286,14 +352,11 @@ func TestAChangeMadeWhileADetailChangesStreamsReachesItInTheSnapshotOfItsOwnStre
 		sourceSend(opens[0].stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{coverageObservation(opens[0].request.Target, "a", "", "9")}}})
 		sourceSend(opens[0].stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		synctest.Wait()
-		requireCoverageRows(t, rig.events, detail, lastBindingEvent(t, rig, detail), "a")
-		var revisions []string
-		for _, emitted := range rig.events.EventsWithKey(detail.ViewID) {
-			for _, record := range requireSourceViewEvent(t, emitted).Records {
-				revisions = append(revisions, ptrOrEmpty(record.Record.SourceRevision))
-			}
-		}
-		require.Equal(t, "9", revisions[len(revisions)-1], "the detail holds the Pod as its own stream read it")
+		require.Equal(t, []string{"a"}, rig.rows(t, detail))
+		end := lastBindingEvent(t, rig, detail)
+		require.Equal(t, "changes", end.Kind)
+		require.Len(t, end.Upserts, 1)
+		require.Equal(t, "9", *end.Upserts[0].Record.SourceRevision)
 	})
 }
 
@@ -388,26 +451,31 @@ func TestADetailReadFromAListIsToldHowCompleteTheListWasAndNeverWhyNot(t *testin
 	})
 }
 
+// Hold only the object grant. The same window's collection must keep reading.
+func parkTapPublication(rig *audienceRig) *gateParking {
+	park := &gateParking{reached: make(chan struct{}), release: make(chan struct{})}
+	var waiting atomic.Bool
+	rig.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
+		if operation == viewdata.OperationOpen && target.Object == "a" && waiting.CompareAndSwap(false, true) {
+			close(park.reached)
+			<-park.release
+		}
+		return nil
+	}))
+	return park
+}
+
 func TestTapMergedCoverageCannotProveAnEarlierOmission(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
-		gate := rig.gate()
 		_, ctx := rig.window(t)
-		reader, other := rig.window(t)
-		list := rig.open(ctx, t)
-		open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
-		snapshot(open, "a")
-		synctest.Wait()
+		list, open, detail := openedBeside(ctx, t, rig, "a", "", "a")
 		arm := rig.ctrl.ViewArm()
-		detail, err := arm.Open(other, objectBindingOf(rig.target, "a", ""), viewdata.Reader{})
-		require.NoError(t, err)
-		require.NoError(t, arm.Sync(other, detail.ViewID))
-		synctest.Wait()
 		require.Equal(t, viewdata.PhaseReady, lastBindingEvent(t, rig, detail).State.Phase)
 
 		// Hold the detail on the preceding upsert while the list replaces
 		// its snapshot, then updates coverage without addressing the object.
-		park := gate.parkNext(reader, viewdata.OperationOpen, nil)
+		park := parkTapPublication(rig)
 		upserted(open, coverageObservation(open.request.Target, "a", "", "2"))
 		<-park.reached
 		require.NoError(t, arm.Refresh(ctx, list.ViewID))
@@ -467,7 +535,7 @@ func TestTapReevaluatesAbsentObjectOnReplacement(t *testing.T) {
 	}
 }
 
-func TestTapHandoverFencesPageBacklogBeforeSync(t *testing.T) {
+func TestTapHandoverKeepsPendingPageAndSyncLive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
 		owner, ctx := rig.window(t)
@@ -481,8 +549,11 @@ func TestTapHandoverFencesPageBacklogBeforeSync(t *testing.T) {
 		require.NotEmpty(t, first.Events)
 		require.Equal(t, viewdata.FreshnessLive, first.Events[len(first.Events)-1].State.Freshness)
 		require.NoError(t, rig.ctrl.closeView(ctx, "p1", list.ViewID))
-		sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		own := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		synctest.Wait()
+		require.Equal(t, first, d.pageBatch(owner.Principal().Owner(), detail.ViewID, detail.PullCursor))
 		require.NoError(t, rig.ctrl.ViewArm().Sync(ctx, detail.ViewID))
+		snapshot(own, "a")
 		synctest.Wait()
 		d.clock.advance(d.interval)
 		synctest.Wait()
@@ -490,10 +561,10 @@ func TestTapHandoverFencesPageBacklogBeforeSync(t *testing.T) {
 		require.NotEmpty(t, batch.Events)
 		for _, event := range batch.Events {
 			if event.State != nil {
-				require.Equal(t, viewdata.FreshnessStale, event.State.Freshness)
+				require.Equal(t, viewdata.FreshnessLive, event.State.Freshness)
 			}
 		}
-		require.Equal(t, viewdata.FreshnessStale, batch.Events[len(batch.Events)-1].State.Freshness)
+		require.Equal(t, viewdata.FreshnessLive, batch.Events[len(batch.Events)-1].State.Freshness)
 	})
 }
 
@@ -542,6 +613,47 @@ func TestTapReservesLargeDerivedFactsOnSnapshotAndChanges(t *testing.T) {
 		check()
 		require.Equal(t, []string{"a", "a"}, rig.delivered(t, detail))
 	})
+}
+
+func TestTapProjectionDoesNotChangeUncoveredReaders(t *testing.T) {
+	for _, kind := range []string{"resources", "object"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newAudienceRig(t, nil)
+				_, ctx := rig.window(t)
+				arm := rig.ctrl.ViewArm()
+				var binding viewdata.Binding = resourcesBindingOf(rig.target)
+				if kind == "object" {
+					binding = objectBindingOf(rig.target, "a", "")
+				}
+				view, err := arm.Open(ctx, binding, viewdata.Reader{Projection: viewdata.Projection{Fields: []string{"/score"}}})
+				require.NoError(t, err)
+				require.NoError(t, arm.Sync(ctx, view.ViewID))
+				open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+				row := podRow(open.request.Target, "a", "3", true, "1")
+				sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+				sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+				synctest.Wait()
+				upserted(open, podRow(open.request.Target, "a", "4", true, "2"))
+				synctest.Wait()
+				requirePlainPodRows(t, rig, view)
+			})
+		})
+	}
+}
+
+func requirePlainPodRows(t *testing.T, rig *audienceRig, view viewdata.Opened) {
+	t.Helper()
+	var seen []string
+	for _, emitted := range rig.events.EventsWithKey(view.ViewID) {
+		event := requireSourceViewEvent(t, emitted)
+		for _, record := range append(event.Records, event.Upserts...) {
+			require.Equal(t, "kept", record.Record.Body.Map["outside"].String)
+			require.Equal(t, "complete", record.Record.Coverage.Kind)
+			seen = append(seen, *record.Record.SourceRevision)
+		}
+	}
+	require.Equal(t, []string{"1", "2"}, seen)
 }
 
 func TestTapReaderProjectionIsAppliedPerViewAtBothBoundaries(t *testing.T) {
@@ -753,19 +865,9 @@ func TestTapReattachesAfterBindingRecovery(t *testing.T) {
 func TestTapOnlyQueuesChangedCoverageForSlowDetail(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
-		gate := rig.gate()
-		_, holder := rig.window(t)
-		reader, ctx := rig.window(t)
-		list := rig.open(holder, t)
-		open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
-		snapshot(open, "a")
-		synctest.Wait()
-		arm := rig.ctrl.ViewArm()
-		detail, err := arm.Open(ctx, objectBindingOf(rig.target, "a", ""), viewdata.Reader{})
-		require.NoError(t, err)
-		require.NoError(t, arm.Sync(ctx, detail.ViewID))
-		synctest.Wait()
-		park := gate.parkNext(reader, viewdata.OperationOpen, nil)
+		_, ctx := rig.window(t)
+		list, open, detail := openedBeside(ctx, t, rig, "a", "", "a")
+		park := parkTapPublication(rig)
 		upserted(open, coverageObservation(open.request.Target, "a", "", "2"))
 		<-park.reached
 		upserted(open, coverageObservation(open.request.Target, "a", "", "3"))

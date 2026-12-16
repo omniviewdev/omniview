@@ -103,7 +103,7 @@ func (sc *sourceCoordinator) coverUsableLocked(s *sourceSession, want sourceCove
 		coverage := s.provenance
 		if !exactSourceState(state, s.status.Continuity) || coverage == nil ||
 			coverage.coverage.Enumeration != resourcev2.EnumerationExhausted || coverage.coverage.Consistency != resourcev2.ConsistencyPointInTime ||
-			len(s.members)+len(s.stale) > maxFiniteScanRows {
+			len(s.members)+len(s.stale) > maxFiniteScanRows && scopeSame(s.target.Scope, want.target.Scope) {
 			return false
 		}
 	}

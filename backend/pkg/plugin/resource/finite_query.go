@@ -432,7 +432,7 @@ func finiteQuerySnapshotSource(snapshot *sourceReadSnapshot, wider bool) (Finite
 		}
 		return source, watermark, resourcev2.NewError("UNSUPPORTED", "Exact queries require a complete point-in-time snapshot.")
 	}
-	if snapshot.rows > maxFiniteScanRows {
+	if !wider && snapshot.rows > maxFiniteScanRows {
 		return source, watermark, resourcev2.NewError("RESOURCE_LIMIT", "Query source exceeds the scan row limit.")
 	}
 	watermark = snapshot.revision()
@@ -455,10 +455,15 @@ func evaluateFiniteQuery(ctx context.Context, snapshot *sourceReadSnapshot, plan
 	window := plan.NewWindow()
 	policy := resourcecatalog.DefaultPolicy()
 	remaining := maxFiniteScanBytes
+	remainingRows := maxFiniteScanRows
 	if err := snapshot.rangeMembers(ctx, func(member sourceReadMember) error {
 		if target.rowScope != nil && !addressWithinScope(member.member.header.reference.Address, target.rowScope) {
 			return nil
 		}
+		if remainingRows == 0 {
+			return resourcev2.NewError("RESOURCE_LIMIT", "Query source exceeds the scan row limit.")
+		}
+		remainingRows--
 		if member.stale {
 			return resourcev2.NewError("RESET_REQUIRED", "The query snapshot contains stale records.")
 		}

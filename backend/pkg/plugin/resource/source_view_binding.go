@@ -99,6 +99,10 @@ func objectScope(catalog resourcev2.Catalog, address resourcev2.ResourceAddress)
 // address and incarnation. Its phase is committed with its membership under
 // the session lock, never inferred later from the number of delivered rows.
 type sourceObject struct {
+	// A tapped object must never carry one window's list into another
+	// window's detail, including a later join or binding recovery.
+	window      string
+	covered     bool
 	key         string
 	grant       invocation.Target
 	reference   resourcev2.ResourceReference

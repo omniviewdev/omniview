@@ -23,6 +23,7 @@ const sourceResetClosed = "closed"
 
 type queuedSourceViewEvent struct {
 	event      viewdata.Event
+	fields     sourceFieldMask
 	bytes      int
 	transient  int
 	members    []sourceMember
@@ -85,6 +86,7 @@ type sourceView struct {
 	cursors viewdata.Cursors
 	// projection is the reader's own choice and does not change after publication.
 	projection viewdata.Projection
+	fields     sourceFieldMask
 	// visible says that the reader's panel is shown, as the reader last told the host (visibleView). The mu guards it.
 	visible bool
 }
@@ -584,7 +586,7 @@ func sourceViewCoverage(coverage resourcev2.Coverage, projected bool) resourcev2
 // all decode/output scratch remain charged through synchronous delivery. Each
 // record carries its visuals as the derived store holds them now, so a record is
 // never older than a visual change emitted before it.
-func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID string, fields sourceFieldMask) (viewdata.Event, error) {
+func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID string) (viewdata.Event, error) {
 	event := item.event
 	if event.Status != nil && event.Status.Coverage != nil {
 		status := event.Status.CopyCoverage()
@@ -602,10 +604,10 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 		if err != nil {
 			return event, err
 		}
-		fields.keep(&record.Body)
+		item.fields.keep(&record.Body)
 		envelope, err := envelopeRecord(item.generation, owner, targetID, item.target, resourcev2.Record{
 			Reference: record.Reference, Body: record.Body, Representation: item.binding,
-			Coverage: sourceViewCoverage(record.Coverage, fields != nil), SourceRevision: record.SourceRevision,
+			Coverage: sourceViewCoverage(record.Coverage, item.fields != nil), SourceRevision: record.SourceRevision,
 		})
 		if err != nil {
 			return event, err
@@ -845,7 +847,7 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 		AddressKey: h.key, TargetID: v.targetID, Route: target.Route, Visuals: nil,
 		Record: resourcev2.Record{
 			Reference: h.reference, Representation: binding,
-			Coverage: sourceViewCoverage(h.coverage, len(v.projection.Fields) != 0), SourceRevision: h.sourceRevision,
+			Coverage: sourceViewCoverage(h.coverage, v.fields != nil), SourceRevision: h.sourceRevision,
 		},
 	}
 	size, ok := sourceViewSize(record, limit-output)
@@ -915,6 +917,11 @@ func (v *sourceView) syncLocked(reason string) {
 	v.releaseQueueLocked()
 	v.releaseSnapshotLocked()
 	v.snapshotMode = v.session.mode
+	// Keep the narrow shape across a transparent hand-over. An ordinary
+	// collection or an object that never tapped still gets the provider body.
+	if object := v.session.object; object != nil && object.covered && v.fields == nil {
+		v.fields = sourceFields(v.projection.Fields)
+	}
 	count := len(v.session.members)
 	limit := v.transientLedger.limit()
 	if count > 0 {
@@ -1249,7 +1256,6 @@ func (v *sourceView) waitChunkLocked(transient int) {
 }
 
 func (v *sourceView) emitLoop() {
-	fields := sourceFields(v.projection.Fields)
 	defer func() {
 		v.mu.Lock()
 		defer v.mu.Unlock()
@@ -1330,11 +1336,12 @@ func (v *sourceView) emitLoop() {
 				break drain
 			}
 			revision := v.deliveryRevision
+			item.fields = v.fields
 			v.mu.Unlock()
 			func() {
 				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
 				release := func() { item.release(v.transientLedger) }
-				event, err := item.materialize(v.ctrl, v.owner, v.targetID, fields)
+				event, err := item.materialize(v.ctrl, v.owner, v.targetID)
 				if err != nil {
 					v.logError("materialize", err)
 				}

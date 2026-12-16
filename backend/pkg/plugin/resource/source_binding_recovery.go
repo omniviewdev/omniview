@@ -148,7 +148,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	}
 	if err == nil {
 		nextBinding, _ := nextCtx.Value(sourceBindingKey{}).(sourceBinding)
-		key := boundSourceKey(s.pluginID, s.audience, target, nextMode, nextBinding, s.viewKey)
+		key := boundSourceKey(s.pluginID, s.audience, target, nextMode, nextBinding, s.viewKey, s.object)
 		if existing := sc.sessions[key]; existing != nil && existing != s {
 			err = resourcev2.NewError("RESET_REQUIRED", "A source session already exists for the new binding.")
 		} else {
