@@ -121,6 +121,8 @@ type liveWalk struct {
 	route     resourcev2.AccessRoute
 	root      resourcev2.ResourceReference
 	operation string
+	// review reads one-off ownership snapshots, not a neighbourhood of the recorded graph.
+	review bool
 
 	admission   catalogAdmission
 	observation Observation
@@ -187,6 +189,19 @@ type livePermit struct {
 }
 
 func (l *GraphLive) newWalk(ctx context.Context, request graphquery.LiveRequest) (*liveWalk, error) {
+	walk, err := l.prepareWalk(ctx, request, false)
+	if err != nil {
+		return nil, err
+	}
+	if err = walk.compile(ctx); err != nil {
+		walk.close()
+		return nil, err
+	}
+	return walk, nil
+}
+
+// prepareWalk binds the walk to the caller and the connection before either the graph or a deletion review chooses what it must list.
+func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequest, review bool) (*liveWalk, error) {
 	ctrl := l.ctrl
 	if ctrl == nil || request.Target.Reference == nil {
 		return nil, resourcev2.NewError("UNAVAILABLE", "Graph source coordinator is unavailable.")
@@ -220,7 +235,7 @@ func (l *GraphLive) newWalk(ctx context.Context, request graphquery.LiveRequest)
 		return nil, resourcev2.NewError("UNSUPPORTED", "Relationships are not supported.")
 	}
 	walk := &liveWalk{ //nolint:exhaustruct // the walk is made in two steps: what it reads and retains is set as it goes
-		live: l, request: request, pluginID: pluginID, route: route, root: *request.Target.Reference, operation: request.Operation, admission: admission, catalog: catalog,
+		live: l, request: request, pluginID: pluginID, route: route, root: *request.Target.Reference, operation: request.Operation, admission: admission, catalog: catalog, review: review,
 		declarations: make(map[string][]resourcev2.RelationshipDescriptor), revision: catalog.Revision, authorities: make(map[string]string),
 		targets: make(map[string]resourcev2.ReadTarget), interests: make(map[string]*sourceInterest), covers: make(map[string]liveCover),
 		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), unread: make(map[string]graphquery.UnreadReason),
@@ -254,9 +269,6 @@ func (l *GraphLive) newWalk(ctx context.Context, request graphquery.LiveRequest)
 	if err = ctrl.currentGeneration(ctx, pluginID, generation); err != nil {
 		return nil, err
 	}
-	if err = walk.compile(ctx); err != nil {
-		return nil, err
-	}
 	accepted = true
 	return walk, nil
 }
@@ -265,14 +277,27 @@ func (l *GraphLive) newWalk(ctx context.Context, request graphquery.LiveRequest)
 // type, so every type is asked; asking does not acquire a population.
 func (w *liveWalk) declare(ctx context.Context, relations resourcev2.RelationshipProvider, acquisitionScratch int) error {
 	for _, descriptor := range w.catalog.Types {
+		if w.review && !ownershipPopulation(descriptor, w.root.Address.Scope) {
+			continue
+		}
 		admitted, err := w.live.boundary.Admit(ctx, w.operation, invocation.Target{
 			Provider: w.pluginID, Connection: w.route.Connection, ResourceType: descriptor.Type, Object: "", Action: "", Scope: nil,
 		})
 		if err != nil {
+			if w.review && ctx.Err() == nil {
+				w.cut = true
+				continue
+			}
 			return err
 		}
 		declarations, err := relations.GetRelationships(resourcev2.WithCatalogRevision(admitted, w.catalog.Revision), w.route, descriptor.Type)
 		if err != nil {
+			if w.review && ctx.Err() == nil {
+				// The listing can still supply derived ownership links even if the declarations are unavailable.
+				w.cut = true
+				w.declarations[descriptor.Type] = nil
+				continue
+			}
 			return err
 		}
 		if len(declarations) > resourcev2.MaxRelationshipTargets {
@@ -327,7 +352,6 @@ func (w *liveWalk) compile(ctx context.Context) error {
 // compileLiveReaders makes what reads the edges of each type of a catalog from the declarations of its types, and says which types selectors select the members of: what a walk
 // reads its members for is a function of the two, so that a walk is carried on over a catalog of another revision only when they make the same.
 func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.RelationshipDescriptor, catalogTypes []resourcev2.ResourceType) (map[string]graphextract.Reader, map[string]bool) {
-	readers, candidates := make(map[string]graphextract.Reader), make(map[string]bool)
 	declared, _ := graphextract.Admit(pluginID, declarations)
 	types, _ := graphextract.AdmitLinks(pluginID, catalogTypes)
 	byType := make(map[string]resourcev2.ResourceType, len(types))
@@ -349,6 +373,12 @@ func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.Re
 			}
 		}
 	}
+	return readersOf(kept, byType, declared)
+}
+
+// readersOf compiles only edges between the types the read includes.
+func readersOf(kept map[string]bool, byType map[string]resourcev2.ResourceType, declared map[string][]resourcev2.RelationshipDescriptor) (map[string]graphextract.Reader, map[string]bool) {
+	readers, candidates := make(map[string]graphextract.Reader), make(map[string]bool)
 	for typ := range kept {
 		descriptor := byType[typ]
 		reader := graphextract.Reader{Rules: ingestRulesOf(typ, declared, byType, kept), Links: liveLinksOf(descriptor, kept, byType)}
@@ -690,15 +720,11 @@ func (w *liveWalk) acquire(ctx context.Context) error {
 		if !wanted {
 			continue // a population of a type that the plugin refused: the walk has dropped them all
 		}
-		admitted, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, target))
+		interest, err := w.openPopulation(ctx, target, "ifSupported")
 		if err != nil {
-			return err
-		}
-		interest, err := w.live.ctrl.sources.acquire(admitted, w.pluginID, target, "ifSupported")
-		if err != nil {
-			return err
-		}
-		if err = w.live.ctrl.sources.attachReadInterest(interest); err != nil {
+			if interest == nil {
+				return err
+			}
 			refused := w.refusing(ctx, key, interest, err)
 			w.live.ctrl.sources.releaseInterest(interest)
 			if refused {
@@ -710,6 +736,19 @@ func (w *liveWalk) acquire(ctx context.Context) error {
 		w.interests[key] = interest
 	}
 	return nil
+}
+
+// openPopulation admits the population for this caller and opens its source. The caller releases any interest returned, even when attaching the read failed.
+func (w *liveWalk) openPopulation(ctx context.Context, target resourcev2.ReadTarget, updates string) (*sourceInterest, error) {
+	admitted, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, target))
+	if err != nil {
+		return nil, err
+	}
+	interest, err := w.live.ctrl.sources.acquire(admitted, w.pluginID, target, updates)
+	if err != nil {
+		return nil, err
+	}
+	return interest, w.live.ctrl.sources.attachReadInterest(interest)
 }
 
 // needsBody says whether the body of a member is read: its type holds an edge that the walk follows from it, and the member is one the walk reads as a holder.
@@ -877,7 +916,7 @@ func refusedByPlugin(err error) bool {
 // project reads the populations the walk has acquired and turns what their members declare into edges. The labels of the members that selectors select go to the index of
 // selectors, and a type is covered when every population of it that the walk reads was listed, so that a selector is answered only by a scope that was listed whole. Members
 // that were read before and did not change are not read again.
-func (w *liveWalk) project(ctx context.Context) error { //nolint:gocognit // one pass over the populations, in the steps of the old projection
+func (w *liveWalk) project(ctx context.Context) error {
 	for i := range w.populations {
 		w.populations[i].release()
 	}
@@ -910,6 +949,11 @@ func (w *liveWalk) project(ctx context.Context) error { //nolint:gocognit // one
 			return err
 		}
 	}
+	return w.projectMembers(ctx, seen, metadataBytes)
+}
+
+// projectMembers reads the members of complete populations, whether held open for a walk or listed once for a deletion review.
+func (w *liveWalk) projectMembers(ctx context.Context, seen map[string]sourceMember, metadataBytes int) error {
 	if metadataBytes > w.memberMetadataCharge {
 		if !w.reserveMetadata(metadataBytes - w.memberMetadataCharge) {
 			return resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph member metadata is saturated.")
@@ -1230,8 +1274,11 @@ func (w *liveWalk) current(ctx context.Context) error {
 		return resourcev2.NewError("RESET_REQUIRED", "Graph root authority retired.")
 	}
 	for _, population := range w.populations {
-		if err = ctrl.sources.graphPopulationCurrent(population); err != nil {
-			return err
+		// A one-off deletion snapshot is checked at its final boundary, before its batch releases it. Its binding and admission are checked again below.
+		if !w.review {
+			if err = ctrl.sources.graphPopulationCurrent(population); err != nil {
+				return err
+			}
 		}
 		if _, err = w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, population.target)); err != nil {
 			return err
@@ -1248,6 +1295,9 @@ func (w *liveWalk) current(ctx context.Context) error {
 		return err
 	}
 	if catalog.Revision != w.revision {
+		if w.review {
+			return resourcev2.NewError("RESET_REQUIRED", "The catalog changed during deletion review.")
+		}
 		if err = w.sameDeclarations(ctx, catalog); err != nil {
 			return err
 		}

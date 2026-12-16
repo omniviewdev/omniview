@@ -32,6 +32,8 @@ import (
 type sourceOwner struct {
 	// interests is how many interests the owner holds in the session: the views it reads, and the interests that read for it (a graph demand, a query, an ingest).
 	interests int
+	// visualReaders counts the interests that ask for linked sources. A one-off deletion review can share a list without starting or prolonging any of its watches.
+	visualReaders int
 	// views is how many of them are views. A view is given what the session reads, so the owner of one is asked again, whenever the session reads a new snapshot, whether
 	// its own principal may still be given it.
 	views int
@@ -70,15 +72,19 @@ func (s *sourceSession) addOwnerLocked(interest *sourceInterest) {
 	maps.Copy(next, current)
 	held, joined := current[interest.owner]
 	if !joined {
-		held = sourceOwner{interests: 0, views: 0, demands: 0, window: interest.window, ctx: interest.ctx}
+		held = sourceOwner{interests: 0, visualReaders: 0, views: 0, demands: 0, window: interest.window, ctx: interest.ctx}
 	}
 	held.interests++
+	visual := interest.wantsVisualDemand()
+	if visual {
+		held.visualReaders++
+	}
 	if interest.demand {
 		held.demands++
 	}
 	next[interest.owner] = held
 	s.owners.Store(&next)
-	if !joined {
+	if visual && held.visualReaders == 1 {
 		s.coordinator.ctrl.visualDemand.readersChanged(s)
 	}
 }
@@ -105,8 +111,11 @@ func (s *sourceSession) dropOwnerLocked(interest *sourceInterest) {
 		return
 	}
 	next := maps.Clone(current)
-	left := held.interests <= 1
-	if left {
+	visual := interest.wantsVisualDemand()
+	if visual {
+		held.visualReaders--
+	}
+	if held.interests <= 1 {
 		delete(next, interest.owner)
 	} else {
 		held.interests--
@@ -119,7 +128,7 @@ func (s *sourceSession) dropOwnerLocked(interest *sourceInterest) {
 		next[interest.owner] = held
 	}
 	s.owners.Store(&next)
-	if left {
+	if visual && held.visualReaders == 0 {
 		s.coordinator.ctrl.visualDemand.readersChanged(s)
 	}
 }

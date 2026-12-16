@@ -4,7 +4,9 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -152,13 +154,44 @@ func senseAnswer(sense graphhistory.Sense) graphquery.Sense {
 	return graphquery.SenseForward
 }
 
+// A deletion must account even for types outside the recorded graph. Read a bounded number of their snapshots at once so the review does not hold the connection's
+// session allowance, or leave a watch open for each type. The review has one deadline, not a fresh one for each batch.
+const (
+	maxDeletePopulations = 256
+	deleteSnapshotBatch  = 8
+	deleteReadTimeout    = 30 * time.Second
+)
+
 // Owned lists the descendants a deletion takes with it by ownership. The walk follows only ownership, down from the resource: every node after the root is a distinct
 // dependent, nearest first. The root takes one extra place. A refused type or a walk cut by a bound leaves the list incomplete.
 func (l *GraphLive) Owned(ctx context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, limit int) ([]resourcev2.ResourceReference, bool, error) {
-	answer, err := l.Neighbourhood(ctx, graphquery.LiveRequest{
+	ctx, cancel := context.WithTimeout(ctx, deleteReadTimeout)
+	defer cancel()
+	walk, err := l.prepareWalk(ctx, graphquery.LiveRequest{
 		Operation: "resource.Get", Target: graphquery.Target{PluginID: pluginID, Route: route, Reference: &reference}, Up: 0, Down: graphquery.MaxNeighbourhoodDepth,
 		Relationships: []string{string(resourcev2.RelOwns)}, MaxNodes: limit + 1, Admit: nil, Reads: nil, ReadScopes: nil,
-	})
+	}, true)
+	if err != nil {
+		return nil, false, err
+	}
+	defer walk.close()
+	root, err := nodeAt(reference.Address)
+	if err != nil {
+		return nil, false, err
+	}
+	seen := make(map[string]sourceMember)
+	metadataBytes := 0
+	read := context.WithValue(WithObservation(ctx, walk.observation), skipVisualDemandKey{}, true)
+	for batch := range slices.Chunk(walk.ownershipTargets(), deleteSnapshotBatch) {
+		if err = ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		walk.ownershipBatch(read, batch, seen, &metadataBytes)
+	}
+	if err = walk.projectMembers(ctx, seen, metadataBytes); err != nil {
+		return nil, false, err
+	}
+	answer, err := walk.answer(ctx, root)
 	if err != nil {
 		return nil, false, err
 	}
@@ -167,4 +200,97 @@ func (l *GraphLive) Owned(ctx context.Context, pluginID string, route resourcev2
 		owned[i] = *answer.Nodes[i+1].Resource.Reference
 	}
 	return owned, len(answer.Unread) == 0 && !answer.Truncation.Truncated, nil
+}
+
+// ownershipTargets includes every stored type that can name an owner in the root's scope, whether by a declaration or a link. Ownership is held on the child, so one
+// listing of each such type suffices for all levels. A create-only request type has no stored members; a readable type without listing support is incomplete evidence.
+func (w *liveWalk) ownershipTargets() []resourcev2.ReadTarget {
+	root := w.root.Address
+	byType := make(map[string]resourcev2.ResourceType, len(w.catalog.Types))
+	for _, d := range w.catalog.Types {
+		byType[d.Type] = d
+	}
+	kept := map[string]bool{root.Type: true}
+	declared := make(map[string][]resourcev2.RelationshipDescriptor)
+	var targets []resourcev2.ReadTarget
+	for _, d := range w.catalog.Types {
+		edges, admitted := w.declarations[d.Type]
+		if !admitted || !ingestSameEnvironment(d, byType[root.Type]) {
+			continue
+		}
+		for _, edge := range edges {
+			if edge.Type == resourcev2.RelOwns && ingestRecordable(d, edge, byType) {
+				declared[d.Type] = append(declared[d.Type], edge)
+			}
+		}
+		if len(declared[d.Type]) == 0 && !slices.Contains(d.Links, resourcev2.LinkRelationOwns) {
+			continue
+		}
+		if len(targets) == maxDeletePopulations {
+			w.cut = true
+			break
+		}
+		target, err := w.typeTarget(d.Type, root.Scope)
+		if err != nil {
+			w.cut = true
+			continue
+		}
+		kept[d.Type], w.whole[d.Type] = true, true
+		targets = append(targets, target)
+	}
+	w.readers, w.candidates = readersOf(kept, byType, declared)
+	return targets
+}
+
+func ownershipPopulation(d resourcev2.ResourceType, scope []resourcev2.ScopeEntry) bool {
+	for _, entry := range scope {
+		if !slices.ContainsFunc(d.IdentityDimensions, func(dim resourcev2.Dimension) bool { return dim.Name == entry.Dimension }) {
+			return false
+		}
+	}
+	return slices.ContainsFunc(d.Capabilities, func(c resourcev2.Capability) bool {
+		return c.Operation != resourcev2.OperationCreate && c.Operation != resourcev2.OperationAction
+	})
+}
+
+// ownershipBatch starts only the sources of this batch. A failed population makes the evidence incomplete but does not erase a sibling or a nearer dependent.
+func (w *liveWalk) ownershipBatch(ctx context.Context, batch []resourcev2.ReadTarget, seen map[string]sourceMember, metadataBytes *int) {
+	interests := make([]*sourceInterest, 0, len(batch))
+	for _, target := range batch {
+		interest, err := w.openPopulation(ctx, target, "none")
+		if err != nil {
+			w.cut = true
+			if interest != nil {
+				w.live.ctrl.sources.releaseInterest(interest)
+			}
+			continue
+		}
+		interests = append(interests, interest)
+	}
+	defer w.live.ctrl.sources.releaseInterests(interests)
+	for _, interest := range interests {
+		retained, before := 0, *metadataBytes
+		p, err := w.live.ctrl.sources.graphPopulation(ctx, interest, func(member sourceMember) error {
+			return w.take(seen, member, &retained, metadataBytes)
+		})
+		p.retained, p.ledger, p.aggregate = retained, &w.retained, &w.live.ctrl.graphRetained
+		if err == nil {
+			err = w.live.ctrl.sources.graphPopulationCurrent(p)
+		}
+		if err != nil {
+			w.cut = true
+			p.release()
+			// A failed snapshot may have delivered rows before it failed. Each type is listed exactly once.
+			if *metadataBytes != before {
+				maps.DeleteFunc(seen, func(_ string, m sourceMember) bool { return m.header.reference.Address.Type == interest.target.Type })
+				*metadataBytes = before
+			}
+			continue
+		}
+		p.interest, p.changed = nil, nil
+		w.populations = append(w.populations, p)
+		if w.candidates[p.target.Type] {
+			w.index.Cover(p.target.Type, graphextract.Coverage{All: len(w.root.Address.Scope) == 0, Scopes: []string{refOf(w.root.Address).Scope}})
+		}
+	}
 }

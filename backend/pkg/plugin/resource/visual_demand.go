@@ -59,6 +59,14 @@ type demandEntry struct {
 // demandInterestKey marks the context of an interest that keeps a linked source open.
 type demandInterestKey struct{}
 
+// skipVisualDemandKey marks an interest that needs facts but does not display rows. A linked source opened for a real reader still follows links itself, even
+// when that reader joined a snapshot opened first by the one-off read.
+type skipVisualDemandKey struct{}
+
+func (i *sourceInterest) wantsVisualDemand() bool {
+	return i.demand || i.ctx.Value(skipVisualDemandKey{}) == nil
+}
+
 // demandRefresher re-reads one snapshot-only linked source: one timer for the session, however many owners keep it open.
 type demandRefresher struct {
 	timer  *time.Timer
@@ -302,7 +310,7 @@ type demandSubject struct {
 	closed bool
 	unseen bool            // no membership has been committed yet
 	base   context.Context // the session's own, to read its route's catalog; nil once closed
-	// readers are the owners that read the session; none once closed.
+	// readers are the owners that need linked sources; none once closed.
 	readers  []demandReader
 	plugin   string
 	route    resourcev2.AccessRoute
@@ -335,8 +343,12 @@ func demandSubjectOf(s *sourceSession) demandSubject {
 		owners := s.ownerSet()
 		subject.readers = make([]demandReader, 0, len(owners))
 		for owner, held := range owners {
-			subject.readers = append(subject.readers, demandReader{owner: owner, base: context.WithValue(context.WithoutCancel(held.ctx), observationKey{}, nil)})
+			if held.visualReaders > 0 {
+				subject.readers = append(subject.readers, demandReader{owner: owner, base: context.WithValue(context.WithoutCancel(held.ctx), observationKey{}, nil)})
+			}
 		}
+		// No reader needs links: release any demands without asking for the catalog. A new reader queues the session again.
+		subject.closed = len(subject.readers) == 0
 	}
 	return subject
 }

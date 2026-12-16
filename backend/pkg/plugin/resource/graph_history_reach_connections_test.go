@@ -363,6 +363,8 @@ func TestGraphHistoryAnEnumerationThatWasNotCompleteIsNotAReach(t *testing.T) {
 			ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
 			ingestSnapshot(pods, test.enumeration, ingestObservation(pods, "pod-1", "uid-p1", ingestNodeName("node-1"), nil))
 			rig.listed(t, "pods", 1)
+			// Until the connection observes the nodes, a partial pod listing leaves the whole history unavailable.
+			rig.observes(t, reachFull, "nodes")
 			require.Eventually(t, func() bool {
 				return slices.ContainsFunc(rig.ingest.recording("p1", reachFull).Types, func(recorded GraphHistoryRecordedType) bool {
 					return recorded.Type == "pods" && recorded.State == test.state
