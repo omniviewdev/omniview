@@ -14,7 +14,8 @@ import (
 
 // nodeFacts is what the pass has read of a node of the graph that the history listed.
 type nodeFacts struct {
-	ref refSlots
+	ref              refSlots
+	refStart, refEnd int
 	// from, to, fromGap and toGap are instants as microseconds since the epoch, zero for one that the node does not give.
 	from, to, fromGap, toGap int64
 }
@@ -48,7 +49,9 @@ func (t *translation) nodeMember(facts *nodeFacts, name []byte) error {
 	case "id":
 		return t.skip()
 	case "ref":
-		return t.refObject(&facts.ref)
+		facts.refStart = t.pos
+		err = t.refObject(&facts.ref)
+		facts.refEnd = t.pos
 	case "labels":
 		return t.labelMap()
 	case "withheld_labels":
@@ -92,6 +95,20 @@ func (t *translation) labelMap() error {
 	if t.at() == 'n' {
 		return t.literal("null")
 	}
+	// A batch of states can share a label map. Match both braces and every
+	// byte between. Restore the keys too, so a subsequent withheld list
+	// still checks duplicates and the combined limit. When withheld keys
+	// came first, check the map against them as usual.
+	if t.labelKeys.count == 0 && t.labelKeys.large == nil && t.labelWire != nil && bytes.HasPrefix(t.src[t.pos:], t.labelWire) {
+		t.pos += len(t.labelWire)
+		t.labels = t.labels[:t.labelSize]
+		for i := range t.pairs {
+			t.labelKeys.small[i] = t.pairs[i].key
+		}
+		t.labelKeys.count = len(t.pairs)
+		return nil
+	}
+	start := t.pos
 	t.pairs = t.pairs[:0]
 	err := t.readObject(nil, &t.labelKeys, graphhistory.MaxNameBytes, func(key []byte) error {
 		if err := t.labelKey(key); err != nil {
@@ -111,7 +128,9 @@ func (t *translation) labelMap() error {
 	if err != nil {
 		return err
 	}
-	slices.SortFunc(t.pairs, func(a, b labelPair) int { return bytes.Compare(a.key, b.key) })
+	if len(t.pairs) > 1 {
+		slices.SortFunc(t.pairs, func(a, b labelPair) int { return bytes.Compare(a.key, b.key) })
+	}
 	t.labels = append(t.labels, '{')
 	for i, pair := range t.pairs {
 		if i > 0 {
@@ -121,6 +140,7 @@ func (t *translation) labelMap() error {
 		t.labels = appendQuoted(t.labels, pair.value)
 	}
 	t.labels = append(t.labels, '}')
+	t.labelWire, t.labelSize = t.src[start:t.pos], len(t.labels)
 	return nil
 }
 
@@ -195,9 +215,12 @@ func (t *translation) within(ref graphhistory.Ref) bool {
 	if len(t.populations) == maxScans {
 		return t.call.within(ref)
 	}
-	for _, pop := range t.call.reach.Allow() {
-		if pop.Covers(ref) {
-			t.populations = append(t.populations, pop)
+	// A wide reach can share one environment. Reject other types before
+	// comparing the same environment handle for every population.
+	allow := t.call.reach.Allow()
+	for i := range allow {
+		if allow[i].Type == ref.Type && allow[i].Covers(ref) {
+			t.populations = append(t.populations, allow[i])
 			return true
 		}
 	}
@@ -223,6 +246,7 @@ func (t *translation) admittedLocation(ref graphhistory.Ref) (access.Location, e
 // admission and the encoded resource belong to the first occurrence of the reference.
 type listedVersion struct {
 	first, start, end int
+	refStart, refEnd  int
 	from, to          int64
 }
 
@@ -265,9 +289,7 @@ func (t *translation) nameNode(parts *refParts, facts *nodeFacts) error {
 	if err != nil {
 		return err
 	}
-	// The index and location now own the reference string. Reuse the scratch
-	// for the SDK's validated address key, consumed before the next reference.
-	t.key, err = resourcev2.AppendAddressKey(t.key[:0], location.Reference.Address)
+	form, err := t.addressForm(&location)
 	if err != nil {
 		return err
 	}
@@ -286,12 +308,41 @@ func (t *translation) nameNode(parts *refParts, facts *nodeFacts) error {
 	if err != nil {
 		return err
 	}
+	if form == nil && resource.Handle == "" && resource.Reference != nil && resource.Reference.Incarnation == nil {
+		form = &t.forms[t.nextForm]
+		t.nextForm = (t.nextForm + 1) % len(t.forms)
+		address := &location.Reference.Address
+		form.plugin, form.connection = location.PluginID, location.Route.Connection
+		form.provider, form.authority, form.kind = address.Provider, address.Authority, address.Type
+		form.scope = append(form.scope[:0], address.Scope...)
+		form.id = 0
+	}
 	if t.nodeCount == 0 {
 		t.startGraph()
 	}
 	t.index[key] = t.nodeCount
-	t.appendNode(t.nodeCount, &resource, t.key, facts)
+	t.appendNode(t.nodeCount, &resource, form, facts)
 	return nil
+}
+
+// The SDK validates every admitted address. Only the encoding of the fields
+// shared by resources on the same route and in the same scope can be reused.
+func (t *translation) addressForm(location *access.Location) (*resourceForm, error) {
+	address := &location.Reference.Address
+	if location.Reference.Incarnation == nil {
+		for i := range t.forms {
+			form := &t.forms[i]
+			if form.id != 0 && form.kind == address.Type && form.plugin == location.PluginID && form.connection == location.Route.Connection &&
+				form.provider == address.Provider && form.authority == address.Authority && slices.Equal(form.scope, address.Scope) {
+				return form, resourcev2.ValidateAddress(*address)
+			}
+		}
+	}
+	// The index and location now own the reference string. Reuse the scratch
+	// for the SDK's validated address key, consumed before the next reference.
+	var err error
+	t.key, err = resourcev2.AppendAddressKey(t.key[:0], *address)
+	return nil, err
 }
 
 const (
@@ -324,23 +375,28 @@ func (t *translation) startGraph() {
 }
 
 // appendNode writes a node of the graph: one that the history listed, or, with no facts, one that only a relationship refers to.
-func (t *translation) appendNode(first int, resource *Resource, addressKey []byte, facts *nodeFacts) {
+func (t *translation) appendNode(first int, resource *Resource, form *resourceForm, facts *nodeFacts) {
 	if t.nodeCount != 0 {
 		t.nodes = append(t.nodes, ',')
 	}
 	t.nodeCount++
 	t.nodes = append(t.nodes, `{"resource":`...)
 	start := len(t.nodes)
-	if resource != nil {
-		t.nodes = appendResource(t.nodes, resource, addressKey)
-	} else {
+	switch {
+	case resource == nil:
 		prior := &t.listed[first]
 		t.nodes = append(t.nodes, t.nodes[prior.start:prior.end]...)
+	case form != nil && form.id != 0:
+		t.nodes = form.appendID(t.nodes, resource.Reference.Address.ID)
+	default:
+		t.nodes = appendResource(t.nodes, resource, t.key, form)
 	}
 	var from, to, fromGap, toGap int64
 	var labels, withheld, attrs []byte
 	if facts != nil {
-		t.listed = append(t.listed, listedVersion{first: first, start: start, end: len(t.nodes), from: facts.from, to: facts.to})
+		t.listed = append(t.listed, listedVersion{
+			first: first, start: start, end: len(t.nodes), refStart: facts.refStart, refEnd: facts.refEnd, from: facts.from, to: facts.to,
+		})
 		from, to, fromGap, toGap = facts.from, facts.to, facts.fromGap, facts.toGap
 		labels, withheld, attrs = t.labels, t.withheld, t.attrs
 	}
@@ -363,9 +419,31 @@ func appendOr(dst, written []byte, none string) []byte {
 	return append(dst, written...)
 }
 
+type edgeEnd struct {
+	ref    refSlots
+	listed *listedVersion
+}
+
+// A graph often lists nodes in order of first use. Compare the entire reference
+// object, including both braces, with the next admitted one at the same depth.
+// Neither IDs nor order establish identity. A different spelling goes through
+// the normal parser and index, as do all ends needing version resolution.
+func (t *translation) edgeRef(end *edgeEnd) error {
+	if t.versions == nil && t.nextEnd < len(t.listed) {
+		node := &t.listed[t.nextEnd]
+		if wire := t.src[node.refStart:node.refEnd]; bytes.HasPrefix(t.src[t.pos:], wire) {
+			t.pos += len(wire)
+			t.nextEnd++
+			end.listed = node
+			return nil
+		}
+	}
+	return t.refObject(&end.ref)
+}
+
 // edgeFacts is what the pass has read of an edge of the graph.
 type edgeFacts struct {
-	src, dst           refSlots
+	src, dst           edgeEnd
 	kind, label, sense quoted
 	inverse            bool
 	from, to           int64
@@ -388,7 +466,7 @@ func (t *translation) edgeList(nodesRead bool) error {
 		if nodesRead && t.versions == nil {
 			return t.addEdge(&facts)
 		}
-		if facts.kind.end == 0 || facts.src[refName].end == 0 || facts.dst[refName].end == 0 {
+		if facts.kind.end == 0 || facts.src.ref[refName].end == 0 || facts.dst.ref[refName].end == 0 {
 			return envelopeBroken()
 		}
 		t.pending = append(t.pending, facts)
@@ -414,9 +492,9 @@ func (t *translation) edgeMember(facts *edgeFacts, name []byte) error {
 	case "via":
 		return t.literal("null")
 	case "src_ref":
-		return t.refObject(&facts.src)
+		return t.edgeRef(&facts.src)
 	case "dst_ref":
-		return t.refObject(&facts.dst)
+		return t.edgeRef(&facts.dst)
 	case "valid_from":
 		facts.from, err = t.instant()
 	case "valid_to":
@@ -452,8 +530,11 @@ func (t *translation) senseOf(facts *edgeFacts) (Sense, error) {
 
 // endAt is the position among the nodes of the resource that an end of a relationship names. A resource that the history did not list is named, admitted and written now, as a node that is only
 // referred to, after the ones it listed, so that the positions that the rows name stay where they are.
-func (t *translation) endAt(fields *refSlots, edge *edgeFacts, other int) (int, error) {
-	parts, err := t.partsOf(fields)
+func (t *translation) endAt(end *edgeEnd, edge *edgeFacts, other int) (int, error) {
+	if end.listed != nil {
+		return end.listed.first, nil
+	}
+	parts, err := t.partsOf(&end.ref)
 	if err != nil {
 		return 0, err
 	}
@@ -462,6 +543,12 @@ func (t *translation) endAt(fields *refSlots, edge *edgeFacts, other int) (int, 
 			at = t.versionAt(at, versions, edge, other)
 		}
 		return at, nil
+	}
+	// This end adds a node after we started writing edges. Move the edges
+	// out of the way before extending the node list.
+	if t.inlineEdges {
+		t.edges = slices.Clone(t.edges)
+		t.inlineEdges = false
 	}
 	at := t.nodeCount
 	return at, t.nameNode(&parts, nil)
@@ -542,7 +629,17 @@ func (t *translation) addEdge(facts *edgeFacts) error {
 		t.edges = append(t.edges, ',')
 	} else {
 		count := min(max(t.lastEdge, 0), len(t.src)/typicalEdgeBytes) + 1
-		t.edges = make([]byte, 0, count*typicalEdgeBytes)
+		size := count * typicalEdgeBytes
+		// startGraph reserved space for projected edges after the nodes.
+		// Use it directly when it fits. If appending outgrows it, assemble
+		// also needs a larger buffer and copies the edges from there.
+		start := len(t.nodes) + len(edgesStart)
+		if t.prefixed && cap(t.nodes)-start >= size {
+			t.edges = t.nodes[start:start]
+			t.inlineEdges = true
+		} else {
+			t.edges = make([]byte, 0, size)
+		}
 	}
 	t.edges = strconv.AppendInt(append(t.edges, `{"source":`...), int64(source), decimal)
 	t.edges = strconv.AppendInt(append(t.edges, `,"target":`...), int64(end), decimal)

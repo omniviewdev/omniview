@@ -660,6 +660,59 @@ func TestStatementKeysFollowTheVisibleReference(t *testing.T) {
 	}
 }
 
+func TestStatementKeysUseEachAdmittedIDAndScope(t *testing.T) {
+	var nodes []string
+	for _, name := range []string{`first-\"\\\u2028é`, `plain`, `last<&>\n\u2029`} {
+		ref := strings.Replace(seamPod, "web-1", name, 1)
+		nodes = append(nodes, `{"ref":`+ref+`}`, `{"ref":`+strings.Replace(ref, "namespace=shop", "namespace=other", 1)+`}`)
+	}
+	raw := seamEnvelope(`"graph":{"nodes":[` + strings.Join(nodes, ",") + `]}`)
+	out := requireTheOracleAgrees(t, raw)
+	require.NotNil(t, out)
+	got, err := ReadEnvelope(out)
+	require.NoError(t, err)
+	require.Len(t, got.Graph.Nodes, len(nodes))
+	for _, node := range got.Graph.Nodes {
+		key, keyErr := resourcev2.AddressKey(node.Resource.Reference.Address)
+		require.NoError(t, keyErr)
+		assert.Equal(t, key, node.Resource.AddressKey)
+	}
+}
+
+func TestStatementEdgeReferencesMustMatchInFull(t *testing.T) {
+	graph := func(src, dst string) []byte {
+		return seamEnvelope(`"graph":{"nodes":[{"ref":` + seamPod + `},{"ref":` + seamNode + `}],` +
+			`"edges":[{"type":"runs_on","src_ref":` + src + `,"dst_ref":` + dst + `}]}`)
+	}
+	control := graph(seamPod, seamNode)
+	requireBrokenEnvelope(t, control, graph(seamPod, strings.TrimSuffix(seamNode, "}")+`,"name":"other"}`))
+	other := strings.Replace(seamNode, "node-1", "node-2", 1)
+	out, err := translated(t, graph(seamPod, other))
+	require.NoError(t, err)
+	got, err := ReadEnvelope(out)
+	require.NoError(t, err)
+	require.Len(t, got.Graph.Nodes, 3)
+	require.Len(t, got.Graph.Edges, 1)
+	assert.Equal(t, 2, got.Graph.Edges[0].Target)
+	assert.Equal(t, "node-2", got.Graph.Nodes[2].Resource.Reference.Address.ID)
+}
+
+func TestStatementLateUnresolvedEndPreservesPreviousEdges(t *testing.T) {
+	raw := seamEnvelope(`"columns":[{"name":"r","type":"edge"}]`, `"rows":[[{"edge":0}],[{"edge":1}]]`,
+		`"graph":{"nodes":[{"ref":`+seamPod+`},{"ref":`+seamNode+`}],"edges":[`+
+			`{"type":"runs_on","src_ref":`+seamPod+`,"dst_ref":`+seamNode+`},`+
+			`{"type":"owns","src_ref":`+seamSet+`,"dst_ref":`+seamPod+`}]}`)
+	out := requireTheOracleAgrees(t, raw)
+	require.NotNil(t, out)
+	got, err := ReadEnvelope(out)
+	require.NoError(t, err)
+	require.Len(t, got.Graph.Nodes, 3)
+	require.Len(t, got.Graph.Edges, 2)
+	assert.Equal(t, 1, got.Graph.Edges[0].Target)
+	assert.Equal(t, 2, got.Graph.Edges[1].Source)
+	assert.True(t, got.Graph.Nodes[2].Unresolved)
+}
+
 func TestStatementDenseEdgesDoNotRetainSpaceForDistinctEnds(t *testing.T) {
 	const count = 18
 	var refs, nodes, edges, rows []string
@@ -725,6 +778,18 @@ func TestStatementRechecksPopulationsAcrossTheAnswer(t *testing.T) {
 		other := strings.Replace(meta, "env-ref-1", "env-ref-2", 1)
 		requireBrokenEnvelope(t, seamEnvelope(graph, meta), seamEnvelope(graph, other))
 	}
+}
+
+func TestStatementRepeatedLabelsStillCheckWithheldKeys(t *testing.T) {
+	const labels = `"labels":{"rev":"1","team":"search"}`
+	graph := func(members string) []byte {
+		return seamEnvelope(`"graph":{"nodes":[{"ref":` + seamPod + `,` + labels + `},{"ref":` + seamSet +
+			`,"withheld_labels":["owner"]},{"ref":` + seamNode + `,` + members + `}]}`)
+	}
+	control := graph(labels + `,"withheld_labels":["owner"]`)
+	require.NotNil(t, requireTheOracleAgrees(t, control))
+	requireBrokenEnvelope(t, control, graph(labels+`,"withheld_labels":["rev"]`))
+	requireBrokenEnvelope(t, control, graph(`"withheld_labels":["team"],`+labels))
 }
 
 func TestStatementLabelLimitStartsFreshAfterLargeNode(t *testing.T) {
@@ -815,7 +880,7 @@ func TestAResourceIsWrittenAsEncodingJSONWritesIt(t *testing.T) {
 			want, err := json.Marshal(resource)
 			require.NoError(t, err)
 
-			written := appendResource(nil, &resource, []byte(resource.AddressKey))
+			written := appendResource(nil, &resource, []byte(resource.AddressKey), nil)
 
 			assert.JSONEq(t, string(want), string(written), "the same document, whichever way a character is written: the SDK escapes what HTML reads in an address")
 			if resource.Reference == nil {
@@ -895,7 +960,7 @@ func TestStatementReadersRejectBadEnvelopes(t *testing.T) {
 // The reader refuses what the hub does not write.
 func TestTheReaderRefusesWhatTheHubDoesNotWrite(t *testing.T) {
 	address := resourcev2.ResourceAddress{Provider: "p", Authority: "a", Type: "pods", Scope: []resourcev2.ScopeEntry{}, ID: "a"}
-	written := appendResource(nil, &Resource{PluginID: "kubernetes", Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address}}}, []byte("k"))
+	written := appendResource(nil, &Resource{PluginID: "kubernetes", Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address}}}, []byte("k"), nil)
 	node := `{"resource":` + string(written) + `,"from":"","to":"","fromGap":"","toGap":"","labels":{},"withheldLabels":[],"attributes":null,"unresolved":false}`
 	const edge = `{"source":0,"target":0,"type":"owns","label":"","sense":"forward","origin":"stored","from":"","to":"","fromGap":"","toGap":""}`
 	const meta = `"meta":{"asOf":"","live":false,"complete":false,"truncated":[],"cuts":[],"limitReached":false,"partial":false,"unobserved":[],"unobservedTotal":0,"maxRows":0,"boundedInstants":false}`

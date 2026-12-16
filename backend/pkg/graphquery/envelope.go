@@ -36,11 +36,13 @@ func (c *call) envelopeOf(ctx context.Context, raw json.RawMessage) (json.RawMes
 	var refs memberOrder
 	t := translation{
 		call: c, ctx: ctx, src: raw, pos: 0, depth: 0, depthLimit: maxEnvelopeDepth, rows: 0, out: nil, emit: true,
-		allowed: nil, kinds: nil, listed: nil, versions: nil, pending: nil, edgeCount: 0, lastNode: -1, lastEdge: -1,
+		allowed: nil, kinds: nil, listed: nil, nextEnd: 0, versions: nil, pending: nil, edgeCount: 0, lastNode: -1, lastEdge: -1,
 		paths: pathChecks{nodes: nil, edges: nil, hops: nil}, edgePairs: nil, handles: c.statementHandles(),
-		refOrder: refs, instants: [2]parsedInstant{},
-		columns: nil, rowList: nil, nodes: nil, edges: nil, meta: nil, metaWritten: false, prefixed: false, nodeCount: 0, index: nil, key: nil, locate: nil, populations: nil,
+		refOrder: refs, instants: [2]parsedInstant{}, forms: [2]resourceForm{}, nextForm: 0,
+		columns: nil, rowList: nil, nodes: nil, edges: nil, meta: nil, metaWritten: false, prefixed: false, inlineEdges: false,
+		nodeCount: 0, index: nil, key: nil, locate: nil, populations: nil,
 		labels: nil, withheld: nil, attrs: nil, pairs: nil, labelKeys: memberSet{small: [smallMembers][]byte{}, count: 0, large: nil},
+		labelWire: nil, labelSize: 0,
 		truncated: nil, cuts: nil, unobserved: nil, causes: nil,
 	}
 	t.space()
@@ -121,12 +123,13 @@ type translation struct {
 	instants           [2]parsedInstant
 	// Only a resource listed at several instants needs the second index, by version start.
 	listed   []listedVersion
+	nextEnd  int
 	versions map[int]*versionIndex
 	pending  []edgeFacts
 	// When the columns and rows precede the graph, nodes starts with the final
 	// document prefix. Otherwise the parts are assembled in order at the end.
 	columns, rowList, nodes, edges, meta []byte
-	metaWritten, prefixed                bool
+	metaWritten, prefixed, inlineEdges   bool
 	// nodeCount is how many nodes the answer holds so far: the ones the history listed, and then the ones that a relationship refers to and the history did not list.
 	nodeCount int
 	// index is the position of the first node that names each reference (see [translation.partsOf]).
@@ -134,10 +137,15 @@ type translation struct {
 	key         []byte
 	locate      func(graphhistory.Ref) (access.Location, bool)
 	populations []graphhistory.Population
+	// Keep the recent resource forms of the two ends of a relationship.
+	forms    [2]resourceForm
+	nextForm int
 	// labels, withheld and attrs are the parts of the node that is being read, and pairs its labels.
 	labels, withheld, attrs []byte
 	pairs                   []labelPair
 	labelKeys               memberSet
+	labelWire               []byte
+	labelSize               int
 	// truncated, cuts and unobserved are the lists of the meta that is being read, and causes the list of one cut.
 	truncated, cuts, unobserved, causes []byte
 }
@@ -762,12 +770,13 @@ func (t *translation) prefix(out []byte) []byte {
 	return append(out, `,"graph":{"nodes":[`...)
 }
 
+const edgesStart = `],"edges":[`
+
 // assemble puts the parts of the answer in the order a window reads them.
 func (t *translation) assemble() []byte {
 	const (
-		edgesStart = `],"edges":[`
-		metaStart  = `]},"meta":`
-		minSlack   = 32 << 10
+		metaStart = `]},"meta":`
+		minSlack  = 32 << 10
 	)
 	out := t.nodes
 	if !t.prefixed {
@@ -780,9 +789,15 @@ func (t *translation) assemble() []byte {
 		size := len(out) + len(edgesStart) + len(t.edges) + len(metaStart) + len(t.meta) + 1
 		if cap(out) < size || cap(out)-size > max(size, minSlack) {
 			out = append(make([]byte, 0, size), out...)
+			t.inlineEdges = false
 		}
 	}
-	out = append(append(out, edgesStart...), t.edges...)
+	out = append(out, edgesStart...)
+	if t.inlineEdges {
+		out = out[:len(out)+len(t.edges)]
+	} else {
+		out = append(out, t.edges...)
+	}
 	out = append(append(out, metaStart...), t.meta...)
 	return append(out, '}')
 }

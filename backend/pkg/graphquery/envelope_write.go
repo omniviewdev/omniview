@@ -129,15 +129,36 @@ func instantMicros(text []byte) (int64, bool) {
 	return micros, micros > 0
 }
 
+// A resource without a handle, incarnation or part has just two variable
+// fields within a route and scope: the ID and that same JSON string at the
+// end of the SDK's AddressKey array. Keep the surrounding bytes by offset
+// in the output, so growing it cannot retain an old backing array.
+type resourceForm struct {
+	plugin, connection, provider, authority, kind string
+	scope                                         []resourcev2.ScopeEntry
+	start, id, afterID, keyID                     int
+}
+
+func (f *resourceForm) appendID(dst []byte, id string) []byte {
+	dst = append(dst, dst[f.start:f.id]...)
+	start := len(dst)
+	dst = appendQuoted(dst, id)
+	quotedID := dst[start:]
+	dst = append(dst, dst[f.afterID:f.keyID]...)
+	dst = appendKeyText(dst, quotedID)
+	return append(dst, `]"}`...)
+}
+
 // appendResource writes a resource as encoding/json writes it: its plugin, its route, its reference, its part and its key, and its handle when it has one.
-func appendResource(dst []byte, resource *Resource, addressKey []byte) []byte {
+func appendResource(dst []byte, resource *Resource, addressKey []byte, form *resourceForm) []byte {
+	start := len(dst)
 	dst = append(dst, `{"pluginID":`...)
 	dst = appendQuoted(dst, resource.PluginID)
 	dst = append(dst, `,"route":{"connection":`...)
 	dst = appendQuoted(dst, resource.Route.Connection)
 	dst = append(dst, '}')
 	if reference := resource.Reference; reference != nil {
-		dst = appendReference(append(dst, `,"reference":`...), reference)
+		dst = appendReference(append(dst, `,"reference":`...), reference, form)
 	} else {
 		// shown strips the reference for a foreign handle. Its key is private too.
 		addressKey = nil
@@ -153,13 +174,15 @@ func appendResource(dst []byte, resource *Resource, addressKey []byte) []byte {
 	// the compact JSON key. Only its quotes and backslashes need escaping
 	// again when the document itself becomes a JSON string.
 	dst = append(dst, `,"addressKey":"`...)
-	for _, b := range addressKey {
-		if b == '"' || b == '\\' {
-			dst = append(dst, '\\')
-		}
-		dst = append(dst, b)
+	if form != nil {
+		form.start = start
+		// AddressKey ends in the quoted ID and the closing bracket.
+		split := len(addressKey) - (form.afterID - form.id) - 1
+		dst = appendKeyText(dst, addressKey[:split])
+		form.keyID = len(dst)
+		addressKey = addressKey[split:]
 	}
-	dst = append(dst, '"')
+	dst = append(appendKeyText(dst, addressKey), '"')
 	if resource.Handle != "" {
 		dst = append(dst, `,"handle":`...)
 		dst = appendQuoted(dst, resource.Handle)
@@ -167,8 +190,18 @@ func appendResource(dst []byte, resource *Resource, addressKey []byte) []byte {
 	return append(dst, '}')
 }
 
+func appendKeyText(dst, text []byte) []byte {
+	for _, b := range text {
+		if b == '"' || b == '\\' {
+			dst = append(dst, '\\')
+		}
+		dst = append(dst, b)
+	}
+	return dst
+}
+
 // appendReference writes the reference of a resource: its address and, when the history recorded one, its incarnation.
-func appendReference(dst []byte, reference *resourcev2.ResourceReference) []byte {
+func appendReference(dst []byte, reference *resourcev2.ResourceReference, form *resourceForm) []byte {
 	address := &reference.Address
 	dst = append(dst, `{"address":{"provider":`...)
 	dst = appendQuoted(dst, address.Provider)
@@ -189,7 +222,11 @@ func appendReference(dst []byte, reference *resourcev2.ResourceReference) []byte
 	}
 	dst = append(dst, ']')
 	dst = append(dst, `,"id":`...)
+	id := len(dst)
 	dst = appendQuoted(dst, address.ID)
+	if form != nil {
+		form.id, form.afterID = id, len(dst)
+	}
 	dst = append(dst, '}')
 	if reference.Incarnation != nil {
 		dst = append(dst, `,"incarnation":`...)
