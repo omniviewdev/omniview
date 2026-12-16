@@ -1,0 +1,21 @@
+{
+  "next": "",
+  "coverage": {
+    "partial": false,
+    "unobserved": [],
+    "unobservedTotal": 0,
+    "historyStart": "1700000000000001",
+    "beforeHistoryStart": false,
+    "skipped": []
+  },
+  "truncation": {
+    "truncated": false,
+    "causes": []
+  },
+  "settled": "1700000004000011",
+  "versions": [],
+  "count": {
+    "n": 4,
+    "atLeast": false
+  }
+}

@@ -70,9 +70,24 @@ func (c *call) maxNodesAsked(requested int) int {
 func (c *call) walkError(ctx context.Context, err error, cut graphhistory.Truncation, coverage graphhistory.Coverage) error {
 	if c.anchored != nil && (errors.Is(err, graphhistory.ErrLimit) || coverage.UnobservedTotal > len(coverage.Unobserved) ||
 		(cut.Truncated && len(cut.Causes) == 0) || slices.ContainsFunc(cut.Causes, func(cause graphhistory.Cause) bool { return cause != graphhistory.CauseDepth })) {
-		return resourcev2.NewError("RESOURCE_LIMIT", "The neighbourhood is too large to read from here.")
+		return anchoredTooLarge()
 	}
 	return c.words(ctx, err)
+}
+
+// anchoredTooLarge is the answer to an anchored read that the history cut: what it cut cannot be told from what the caller may not read, so the whole read is refused, in the same words for every read
+// that takes an anchor.
+func anchoredTooLarge() error {
+	return resourcev2.NewError("RESOURCE_LIMIT", "The neighbourhood is too large to read from here.")
+}
+
+// perRootAsked is the most resources the history is asked to list for the root of a linked read: what the request says, and for an anchored call the most it lists, so that the cut that the request asks for is
+// made here, after what the caller may not read is dropped.
+func (c *call) perRootAsked(requested int) int {
+	if c.anchored != nil {
+		return MaxLinkedPerRoot
+	}
+	return requested
 }
 
 // A sweep never changes direction. Keep both distances even after one wins: the other can reach

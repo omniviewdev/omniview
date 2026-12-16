@@ -102,6 +102,21 @@ func (s *seamAllows) Statement(ctx context.Context, q graphhistory.StatementQuer
 	return s.Reader.Statement(ctx, q)
 }
 
+func (s *seamAllows) Count(ctx context.Context, q graphhistory.CountQuery) (graphhistory.CountResult, error) {
+	s.seen(q.Allow)
+	return s.Reader.Count(ctx, q)
+}
+
+func (s *seamAllows) Tally(ctx context.Context, q graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
+	s.seen(q.Allow)
+	return s.Reader.Tally(ctx, q)
+}
+
+func (s *seamAllows) Linked(ctx context.Context, q graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+	s.seen(q.Allow)
+	return s.Reader.Linked(ctx, q)
+}
+
 func (s *seamAllows) Catalog(ctx context.Context, q graphhistory.CatalogQuery) (graphhistory.CatalogResult, error) {
 	s.seen(q.Allow)
 	return s.Reader.Catalog(ctx, q)

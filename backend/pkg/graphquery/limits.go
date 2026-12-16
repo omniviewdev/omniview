@@ -67,6 +67,28 @@ const (
 	anchoredHops = 1
 )
 
+// The limits of the reads that name recorded facts, count, list the links of several resources at once and count dependents. The first are the seam's own bounds, read from it.
+const (
+	// MaxAttributeNames is the most recorded facts a read may name.
+	MaxAttributeNames = graphhistory.MaxAttributeNames
+	// MaxCount bounds a count that reads no node: the resources of a type in a scope, the first hop around a resource, the versions of a resource in a window. Past it a count is at least that many.
+	MaxCount = graphhistory.MaxCount
+	// MaxTally bounds a count that reads nodes: by the value of a fact, deeper than one hop, the dependents of a resource. Past it a count is at least that many.
+	MaxTally = graphhistory.MaxTally
+	// MaxCountTypes is the most types a find may count, and a linked read may name for the far ends of its links.
+	MaxCountTypes = graphhistory.MaxKindFilters
+	// MaxLinkedRoots is the most resources one linked read names.
+	MaxLinkedRoots = graphhistory.MaxLinkedRoots
+	// DefaultLinkedPerRoot is how many resources are listed for each root of a linked read when its request names no number.
+	DefaultLinkedPerRoot = graphhistory.DefaultLinkedPerRoot
+	// MaxLinkedPerRoot is the most resources a linked read lists for one root.
+	MaxLinkedPerRoot = graphhistory.MaxLinkedPerRoot
+	// DefaultDependentsDepth is how far a count of dependents reaches when its request names no depth.
+	DefaultDependentsDepth = 3
+	// MaxDependentsDepth is the furthest a count of dependents reaches.
+	MaxDependentsDepth = MaxNeighbourhoodDepth
+)
+
 // The limits of the answer to a statement, which the seam states in words and does not bound in bytes. The hub holds an answer to them before it reads any of it.
 const (
 	// DefaultStatementRows is how many rows a statement returns when its request leaves MaxRows at zero.

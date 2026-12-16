@@ -24,6 +24,9 @@ import (
 // A find that names labels, a key or a name matches every filter it names, and needs no type: it reads every type and every environment that the caller may read, or the one type it
 // names, in one read of the history, in order of environment, type, scope and name (see [Hub.findBy]).
 func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request FindRequest, opts ...Option) (Matches, error) {
+	if request.Count != nil {
+		return h.findCounts(ctx, principal, request, opts)
+	}
 	unit, err := validateFind(request)
 	if err != nil {
 		return Matches{}, err
@@ -53,7 +56,7 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 }
 
 func (r *FindRequest) bindFind(f *fields) *fields {
-	return f.target(&r.Target).scope(r.Scope).text(r.Type, r.Prefix, string(r.At)).flag(r.IncludeRemoved).count(r.Limit)
+	return f.target(&r.Target).scope(r.Scope).text(r.Type, r.Prefix, string(r.At)).flag(r.IncludeRemoved).count(r.Limit).list(r.Attributes)
 }
 
 // findIn reads the environments of a find from the one a page goes on in, until the page holds what its limit allows or the environments end, and names what it found in the
@@ -69,7 +72,7 @@ func (c *call) findIn(ctx context.Context, request FindRequest, unit graphhistor
 	for ; position < len(environments); position++ {
 		asked := graphhistory.FindQuery{
 			Environment: environments[position], Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: "", Labels: nil,
-			Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: graphhistory.Instant(request.At),
+			Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: graphhistory.Instant(request.At), Attributes: request.Attributes,
 			Limit: limit - len(found), Cursor: cursor, Allow: c.reach.Allow(), IncludeRemoved: request.IncludeRemoved,
 		}
 		out, err := c.hub.reader.Find(ctx, asked)
@@ -140,6 +143,9 @@ func validateFind(request FindRequest) (graphhistory.Unit, error) {
 	if err := validateInstant(request.At); err != nil {
 		return graphhistory.Unit{}, err
 	}
+	if err := validateAttributes(request.Attributes); err != nil {
+		return graphhistory.Unit{}, err
+	}
 	// The cursor of a find that reads the environments one after another names the one it goes on in; the cursor of a find that names a filter does not.
 	_, sealed, written := tagOfCursor(request.Cursor, !filtered)
 	if !written {
@@ -163,6 +169,9 @@ func checkFound(matches []graphhistory.Match, asked *graphhistory.FindQuery) err
 		}
 		if !removalFits(match, asked) {
 			return resourcev2.NewError("INTERNAL", "Graph history returned a removal that does not fit what was asked.")
+		}
+		if err := checkFacts(match.Attributes, asked.Attributes); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -195,11 +204,13 @@ func (c *call) matchesOf(ctx context.Context, found []graphhistory.Match, next s
 		if err != nil {
 			return Matches{}, err
 		}
-		matches = append(matches, Match{Resource: resource, State: NodeState(match.State), Removed: match.Removed, RemovedAt: Instant(match.RemovedAt), RemovedGap: Instant(match.RemovedGap)})
+		matches = append(matches, Match{
+			Resource: resource, State: NodeState(match.State), Removed: match.Removed, RemovedAt: Instant(match.RemovedAt), RemovedGap: Instant(match.RemovedGap), Attributes: match.Attributes,
+		})
 	}
 	page, err := c.pageOfSealed(next, said.coverage, said.truncation, said.settled)
 	if err != nil {
 		return Matches{}, err
 	}
-	return Matches{Page: page, Matches: matches}, nil
+	return Matches{Page: page, Matches: matches, Counts: nil}, nil
 }

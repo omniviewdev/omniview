@@ -132,7 +132,7 @@ func TestLiveRouteTellsEveryOtherReadThatNothingIsRecordedForTheConnectionByName
 	for name, off := range recordingOff() {
 		for read, call := range callsAs(context.Background(), newFixture(t, false), newFixture(t, false).principal) {
 			// A read of populations names connections and none as its own: what it is told of a connection that records nothing is the reach's, and is not the name of one.
-			if read == "info" || read == "neighbourhood" || read == "changesOfPopulations" {
+			if read == "info" || read == "neighbourhood" || read == "neighbourhoodCounts" || read == "changesOfPopulations" {
 				continue
 			}
 			t.Run(name+"/"+read, func(t *testing.T) {

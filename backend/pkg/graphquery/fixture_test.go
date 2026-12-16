@@ -96,6 +96,21 @@ func (r *countingReader) Find(ctx context.Context, query graphhistory.FindQuery)
 	return r.Reader.Find(ctx, query)
 }
 
+func (r *countingReader) Count(ctx context.Context, query graphhistory.CountQuery) (graphhistory.CountResult, error) {
+	r.count()
+	return r.Reader.Count(ctx, query)
+}
+
+func (r *countingReader) Tally(ctx context.Context, query graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
+	r.count()
+	return r.Reader.Tally(ctx, query)
+}
+
+func (r *countingReader) Linked(ctx context.Context, query graphhistory.LinkedQuery) (graphhistory.LinkedResult, error) {
+	r.count()
+	return r.Reader.Linked(ctx, query)
+}
+
 func (r *countingReader) Path(ctx context.Context, query graphhistory.PathQuery) (graphhistory.PathResult, error) {
 	r.count()
 	return r.Reader.Path(ctx, query)
@@ -224,6 +239,12 @@ func podRef(env graphhistory.Environment, name string) graphhistory.Ref {
 	return graphhistory.Ref{Environment: env, Type: "pods", Scope: namespaceDefault, Name: name}
 }
 
+// withFacts is an upsert that records the facts of a resource: a JSON object, as its plugin declares them.
+func withFacts(upsert graphhistory.Upsert, facts string) graphhistory.Upsert {
+	upsert.Attributes = json.RawMessage(facts)
+	return upsert
+}
+
 func upsertOf(scope, name, revision, incarnation string, edges ...graphhistory.Edge) graphhistory.Upsert {
 	return graphhistory.Upsert{
 		Scope: scope, Name: name, Incarnation: incarnation, Labels: map[string]string{"rev": revision}, WithheldLabels: nil, Attributes: nil, SourceRevision: "",
@@ -272,8 +293,8 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 	}
 	f.allow = []graphhistory.Population{population("nodes"), population("replicasets"), population("pods")}
 	node, set := graphhistory.Ref{Environment: env, Type: "nodes", Scope: "", Name: "node-1"}, graphhistory.Ref{Environment: env, Type: "replicasets", Scope: namespaceDefault, Name: "rs-1"}
-	listing(t, ref, population("nodes"), upsertOf("", "node-1", "1", ""))
-	listing(t, ref, population("replicasets"), upsertOf(namespaceDefault, "rs-1", "1", ""))
+	listing(t, ref, population("nodes"), withFacts(upsertOf("", "node-1", "1", ""), `{"ready":true,"zone":"a"}`))
+	listing(t, ref, population("replicasets"), withFacts(upsertOf(namespaceDefault, "rs-1", "1", ""), `{"replicas":2}`))
 	listing(t, ref, population("pods"),
 		upsertOf(namespaceDefault, "web-0", "1", "uid-web-0", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward)),
 		upsertOf(namespaceDefault, "web-1", "1", "uid-web-1", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward)),
@@ -403,6 +424,14 @@ func (f *fixture) pod(name string) Target {
 	return Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: &uid}}
 }
 
+// linkedRoots are the roots of the linked read that the golden file of the fixture is: a replica set, the node, a pod and a pod that holds a relationship the caller may not read when
+// the fixture records one, a pod that was never recorded, and a secret, which the caller may not read.
+func (f *fixture) linkedRoots() []resourcev2.ResourceReference {
+	return []resourcev2.ResourceReference{
+		*f.set().Reference, *f.node().Reference, *f.pod("web-0").Reference, *f.pod("web-1").Reference, *f.pod("ghost").Reference, *f.secret("token").Reference,
+	}
+}
+
 func (f *fixture) connection() Target {
 	return Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: nil}
 }
@@ -475,5 +504,15 @@ func (f *fixture) answers() map[string]string {
 	}
 	catalog, err := f.hub.Catalog(ctx(OperationCatalog), p, CatalogRequest{Target: f.connection()})
 	put("catalog", catalog, err)
+	linked, err := f.hub.Linked(ctx(OperationLinked), p, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots(), Types: []string{"nodes", "pods", "replicasets", "secrets"}, Attributes: []string{"ready", "replicas"}})
+	put("linked", linked, err)
+	dependents, err := f.hub.Dependents(ctx(OperationDependents), p, DependentsRequest{Target: f.node()})
+	put("dependents", dependents, err)
+	counted, err := f.hub.Find(ctx(OperationFind), p, FindRequest{Target: f.connection(), Count: &FindCount{Types: []string{"pods", "nodes", "secrets"}}})
+	put("findCounts", counted, err)
+	counts, err := f.hub.Neighbourhood(ctx(OperationNeighbourhood), p, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1, Attributes: []string{"ready", "replicas"}, Counts: true, CountBy: "ready"})
+	put("neighbourhoodCounts", counts, err)
+	versions, err := f.hub.History(ctx(OperationHistory), p, HistoryRequest{Target: f.pod("web-0"), Count: true})
+	put("historyCount", versions, err)
 	return answers
 }

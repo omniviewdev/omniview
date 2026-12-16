@@ -74,6 +74,15 @@ export function Coverage(request: graphquery$0.CoverageRequest): $CancellablePro
 }
 
 /**
+ * Dependents counts the resources that depend on one resource, as of an instant or now, in all and by type. See [graphquery.Hub.Dependents].
+ */
+export function Dependents(request: graphquery$0.DependentsRequest): $CancellablePromise<graphquery$0.Dependents> {
+    return $Call.ByID(2667360948, request).then(($result: any) => {
+        return $$createType4($result);
+    });
+}
+
+/**
  * Diff returns what differs between the state of one resource and its neighbours at one instant and their state at a later one, optionally with the runs of the actions recorded between the two that
  * touched them. See [graphquery.Hub.Diff]. A window of the host that the transport authenticated is shown the runs as the person's own.
  */
@@ -88,7 +97,7 @@ export function Diff(request: graphquery$0.DiffRequest): $CancellablePromise<gra
  */
 export function Explain(request: graphquery$0.ExplainRequest): $CancellablePromise<graphquery$0.Explanation> {
     return $Call.ByID(1778408459, request).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -97,7 +106,7 @@ export function Explain(request: graphquery$0.ExplainRequest): $CancellablePromi
  */
 export function Find(request: graphquery$0.FindRequest): $CancellablePromise<graphquery$0.Matches> {
     return $Call.ByID(3241672871, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -106,7 +115,7 @@ export function Find(request: graphquery$0.FindRequest): $CancellablePromise<gra
  */
 export function History(request: graphquery$0.HistoryRequest): $CancellablePromise<graphquery$0.HistoryResult> {
     return $Call.ByID(102403700, request).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType7($result);
     });
 }
 
@@ -116,7 +125,17 @@ export function History(request: graphquery$0.HistoryRequest): $CancellablePromi
  */
 export function Info(request: graphquery$0.InfoRequest): $CancellablePromise<$models.GraphQueryInfo> {
     return $Call.ByID(4166854088, request).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
+    });
+}
+
+/**
+ * Linked returns, for each of up to fifty resources of one connection, the resources linked to it one relationship away in either direction, as of an instant or now, with how many there are in
+ * all. See [graphquery.Hub.Linked]. Every root is admitted as the resource of a call is, before the call takes a slot.
+ */
+export function Linked(request: graphquery$0.LinkedRequest): $CancellablePromise<graphquery$0.Linked> {
+    return $Call.ByID(1292017045, request).then(($result: any) => {
+        return $$createType9($result);
     });
 }
 
@@ -125,7 +144,7 @@ export function Info(request: graphquery$0.InfoRequest): $CancellablePromise<$mo
  */
 export function Neighbourhood(request: graphquery$0.NeighbourhoodRequest): $CancellablePromise<graphquery$0.Neighbourhood> {
     return $Call.ByID(4211529477, request).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType10($result);
     });
 }
 
@@ -134,7 +153,7 @@ export function Neighbourhood(request: graphquery$0.NeighbourhoodRequest): $Canc
  */
 export function Path(request: graphquery$0.PathRequest): $CancellablePromise<graphquery$0.Path> {
     return $Call.ByID(518040675, request).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType11($result);
     });
 }
 
@@ -148,7 +167,7 @@ export function Path(request: graphquery$0.PathRequest): $CancellablePromise<gra
  */
 export function RefreshLinks(request: $models.GraphRefreshLinksRequest): $CancellablePromise<$models.GraphRefreshLinksResult> {
     return $Call.ByID(997878592, request).then(($result: any) => {
-        return $$createType10($result);
+        return $$createType12($result);
     });
 }
 
@@ -159,7 +178,7 @@ export function RefreshLinks(request: $models.GraphRefreshLinksRequest): $Cancel
  */
 export function Statement(request: graphquery$0.StatementRequest): $CancellablePromise<graphquery$0.StatementResult> {
     return $Call.ByID(3774989425, request).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType13($result);
     });
 }
 
@@ -185,7 +204,7 @@ export function Unwatch(token: string): $CancellablePromise<void> {
  */
 export function Watch(request: $models.GraphWatchRequest): $CancellablePromise<graphquery$0.Watch> {
     return $Call.ByID(866198823, request).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType14($result);
     });
 }
 
@@ -197,7 +216,7 @@ export function Watch(request: $models.GraphWatchRequest): $CancellablePromise<g
  */
 export function WatchNext(token: string, cursor: string): $CancellablePromise<graphquery$0.Delta> {
     return $Call.ByID(4009205126, token, cursor).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType15($result);
     });
 }
 
@@ -206,13 +225,15 @@ const $$createType0 = graphquery$0.ActionRunsResult.createFrom;
 const $$createType1 = graphquery$0.CatalogResult.createFrom;
 const $$createType2 = graphquery$0.Changes.createFrom;
 const $$createType3 = graphquery$0.CoverageResult.createFrom;
-const $$createType4 = graphquery$0.Explanation.createFrom;
-const $$createType5 = graphquery$0.Matches.createFrom;
-const $$createType6 = graphquery$0.HistoryResult.createFrom;
-const $$createType7 = $models.GraphQueryInfo.createFrom;
-const $$createType8 = graphquery$0.Neighbourhood.createFrom;
-const $$createType9 = graphquery$0.Path.createFrom;
-const $$createType10 = $models.GraphRefreshLinksResult.createFrom;
-const $$createType11 = graphquery$0.StatementResult.createFrom;
-const $$createType12 = graphquery$0.Watch.createFrom;
-const $$createType13 = graphquery$0.Delta.createFrom;
+const $$createType4 = graphquery$0.Dependents.createFrom;
+const $$createType5 = graphquery$0.Explanation.createFrom;
+const $$createType6 = graphquery$0.Matches.createFrom;
+const $$createType7 = graphquery$0.HistoryResult.createFrom;
+const $$createType8 = $models.GraphQueryInfo.createFrom;
+const $$createType9 = graphquery$0.Linked.createFrom;
+const $$createType10 = graphquery$0.Neighbourhood.createFrom;
+const $$createType11 = graphquery$0.Path.createFrom;
+const $$createType12 = $models.GraphRefreshLinksResult.createFrom;
+const $$createType13 = graphquery$0.StatementResult.createFrom;
+const $$createType14 = graphquery$0.Watch.createFrom;
+const $$createType15 = graphquery$0.Delta.createFrom;

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,6 +84,27 @@ func callsAs(ctx context.Context, f *fixture, p invocation.Principal) map[string
 			return err
 		},
 		"catalog": func() error { _, err := f.hub.Catalog(ctx, p, CatalogRequest{Target: f.connection()}); return err },
+		"linked": func() error {
+			_, err := f.hub.Linked(ctx, p, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots(), Types: []string{"nodes", "pods"}})
+			return err
+		},
+		"dependents": func() error { _, err := f.hub.Dependents(ctx, p, DependentsRequest{Target: f.node()}); return err },
+		"findCounts": func() error {
+			_, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Count: &FindCount{Types: []string{"pods"}}})
+			return err
+		},
+		"linkedResource": func() error {
+			_, err := f.hub.Linked(ctx, p, LinkedRequest{Target: f.pod("web-0"), Types: []string{"nodes", "replicasets"}})
+			return err
+		},
+		"neighbourhoodCounts": func() error {
+			_, err := f.hub.Neighbourhood(ctx, p, NeighbourhoodRequest{Target: f.pod("web-0"), Down: 1, Attributes: []string{"ready"}, Counts: true})
+			return err
+		},
+		"historyCount": func() error {
+			_, err := f.hub.History(ctx, p, HistoryRequest{Target: f.pod("web-0"), Count: true})
+			return err
+		},
 	}
 }
 
@@ -186,6 +208,50 @@ func TestARequestThatBreaksABoundNeverReachesTheHistory(t *testing.T) {
 			target := f.pod("web-0")
 			target.Reference.Incarnation = nil
 			_, err := f.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: target}, DetailFull)
+			return err
+		},
+		"a linked read of no resources": func() error {
+			_, err := f.hub.Linked(ctx, p, LinkedRequest{Target: f.connection(), Types: []string{"pods"}})
+			return err
+		},
+		"a linked read of more resources than it may": func() error {
+			_, err := f.hub.Linked(ctx, p, LinkedRequest{Target: f.connection(), Roots: slices.Repeat(f.linkedRoots(), MaxLinkedRoots), Types: []string{"pods"}})
+			return err
+		},
+		"a linked read of no far types": func() error {
+			_, err := f.hub.Linked(ctx, p, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots()})
+			return err
+		},
+		"a linked read that lists more for each root than it may": func() error {
+			_, err := f.hub.Linked(ctx, p, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots(), Types: []string{"pods"}, PerRoot: MaxLinkedPerRoot + 1})
+			return err
+		},
+		"a read of more facts than it may name": func() error {
+			_, err := f.hub.Neighbourhood(ctx, p, NeighbourhoodRequest{Target: f.pod("web-0"), Attributes: slices.Repeat([]string{"ready"}, MaxAttributeNames+1)})
+			return err
+		},
+		"a fact that is not a name": func() error {
+			_, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Type: "pods", Attributes: []string{"Ready"}})
+			return err
+		},
+		"counts by a fact that were not asked for": func() error {
+			_, err := f.hub.Neighbourhood(ctx, p, NeighbourhoodRequest{Target: f.pod("web-0"), CountBy: "ready"})
+			return err
+		},
+		"a count of versions that takes a page": func() error {
+			_, err := f.hub.History(ctx, p, HistoryRequest{Target: f.pod("web-0"), Count: true, Limit: 10})
+			return err
+		},
+		"a find that counts and lists": func() error {
+			_, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Type: "pods", Count: &FindCount{Types: []string{"pods"}}})
+			return err
+		},
+		"a find that counts no types": func() error {
+			_, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Count: &FindCount{}})
+			return err
+		},
+		"dependents deeper than they are counted": func() error {
+			_, err := f.hub.Dependents(ctx, p, DependentsRequest{Target: f.node(), Depth: MaxDependentsDepth + 1})
 			return err
 		},
 		"coverage of units and a type": func() error {

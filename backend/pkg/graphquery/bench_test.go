@@ -68,6 +68,8 @@ type estate struct {
 	windows   *accesstest.Windows
 	person    invocation.Principal
 	personCtx context.Context
+	// source is what the connection of the dataset observes, which a leaf that adds types to the dataset says so to.
+	source *fixture
 }
 
 func benchScope(namespace string) string {
@@ -130,6 +132,7 @@ func newEstate(tb testing.TB) *estate {
 	info, err := ref.Info(ctx)
 	require.NoError(tb, err)
 	f := &fixture{env: env, allow: e.allow, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
+	e.source = f
 	e.hub, _ = New(Config{
 		Reader: fixedInfo{Reader: ref, info: info}, Policy: e.policyOf(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
 	})
@@ -364,6 +367,12 @@ func BenchmarkGraphRead(b *testing.B) {
 	b.Run("ActionRunsOfPopulations", e.benchRunsOfPopulations)
 	b.Run("Wide", e.benchWide)
 	b.Run("Connections", e.benchConnections)
+	// These record more of the dataset (facts, versions and types), so they come last.
+	b.Run("Linked", e.benchLinkedRead)
+	b.Run("Dependents", e.benchDependents)
+	b.Run("NeighbourhoodFacts", e.benchNeighbourhoodFacts)
+	b.Run("HistoryProjection", e.benchHistoryProjection)
+	b.Run("FindCount", e.benchFindCount)
 }
 
 // benchConnections reads the neighbourhood of the busiest node through one connection and through four: the connection of the dataset, and three that observe the five types of

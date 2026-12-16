@@ -27,6 +27,8 @@ const (
 	OperationCoverage      = "graphquery.Coverage"
 	OperationStatement     = "graphquery.Statement"
 	OperationCatalog       = "graphquery.Catalog"
+	OperationLinked        = "graphquery.Linked"
+	OperationDependents    = "graphquery.Dependents"
 	OperationWatch         = "graphquery.Watch"
 )
 

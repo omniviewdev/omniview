@@ -42,6 +42,9 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	if err != nil {
 		return Neighbourhood{}, err
 	}
+	if c.anchored != nil && request.Counts {
+		return Neighbourhood{}, Invalid("A neighbourhood that the page of a plugin reads holds no counts.")
+	}
 	c.beginLinks(request.Links, request.Relationships)
 	if c.link != nil {
 		if err = c.reachLinked(ctx); err != nil {
@@ -51,7 +54,7 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	root := c.root
 	out, err := h.reader.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
 		Root: root, At: graphhistory.Instant(request.At), Up: request.Up, Down: request.Down,
-		Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(), Beyond: c.link.stubsTold(), MaxNodes: c.maxNodesAsked(request.MaxNodes), Allow: c.allow(),
+		Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(), Beyond: c.link.stubsTold(), Attributes: request.Attributes, MaxNodes: c.maxNodesAsked(request.MaxNodes), Allow: c.allow(),
 	})
 	if err = c.walkError(ctx, err, out.Truncation, out.Coverage); err != nil {
 		return Neighbourhood{}, err
@@ -73,9 +76,19 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	if c.anchored != nil {
 		c.keepVisible(&out, &request)
 	}
+	var counts Counts
+	var counted bool
+	if request.Counts {
+		if counts, counted, err = c.firstHop(ctx, &request, &out); err != nil {
+			return Neighbourhood{}, err
+		}
+	}
 	answer, join, err := c.neighbourhoodOf(ctx, &request, out)
 	if err != nil {
 		return Neighbourhood{}, err
+	}
+	if counted {
+		answer.Counts = &counts
 	}
 	if join != nil {
 		join.start(&answer)
@@ -102,7 +115,15 @@ func validateNeighbourhood(request NeighbourhoodRequest) error {
 	if request.MaxNodes < 0 || request.MaxNodes > MaxNeighbourhoodNodes {
 		return Invalid(fmt.Sprintf("A neighbourhood holds at most %d nodes.", MaxNeighbourhoodNodes))
 	}
-	return nil
+	if request.CountBy != "" {
+		if !request.Counts {
+			return Invalid("Counts by a fact are counts: ask for them.")
+		}
+		if err := validateAttributes([]string{request.CountBy}); err != nil {
+			return err
+		}
+	}
+	return validateAttributes(request.Attributes)
 }
 
 // checkNodes refuses an answer with a node that is unresolved and holds a state: a resource of which the history holds no state at the instant has no
@@ -129,7 +150,7 @@ func (c *call) neighbourhoodOf(ctx context.Context, request *NeighbourhoodReques
 	} else if len(out.LinkCuts) > 0 || len(out.Coverage.Dangling) > 0 {
 		return Neighbourhood{}, nil, resourcev2.NewError("INTERNAL", "Graph history counted links that were not asked for.")
 	}
-	nodes, position, err := c.nodesOf(ctx, out.Nodes, join)
+	nodes, position, err := c.nodesOf(ctx, out.Nodes, join, request.Attributes)
 	if err != nil {
 		return Neighbourhood{}, nil, err
 	}
@@ -146,7 +167,7 @@ func (c *call) neighbourhoodOf(ctx context.Context, request *NeighbourhoodReques
 	if err != nil {
 		return Neighbourhood{}, nil, err
 	}
-	return Neighbourhood{Page: page, Nodes: nodes, Edges: edges, LinkCuts: nil}, join, nil
+	return Neighbourhood{Page: page, Nodes: nodes, Edges: edges, LinkCuts: nil, Counts: nil}, join, nil
 }
 
 // admitRecorded checks key ends in both orientations and every node reached in an added connection, even through
@@ -226,12 +247,16 @@ func (c *call) restrictCoverage(coverage *graphhistory.Coverage, visible []graph
 	coverage.Partial = len(coverage.Unobserved) != 0
 }
 
-// nodesOf names the nodes of an answer, and tells the joiner the links beyond the reach that the history says of each. It returns the position of each resource among them.
-func (c *call) nodesOf(ctx context.Context, in []graphhistory.Node, join *joiner) ([]Node, map[graphhistory.Ref]int, error) {
+// nodesOf names the nodes of an answer, and tells the joiner the links beyond the reach that the history says of each. It returns the position of each resource among them. The facts of a node
+// are the ones that the request named, and a node that holds a name that was not asked for fails the call: a read that names none is answered nodes without facts.
+func (c *call) nodesOf(ctx context.Context, in []graphhistory.Node, join *joiner, asked []string) ([]Node, map[graphhistory.Ref]int, error) {
 	nodes := make([]Node, 0, len(in))
 	position := make(map[graphhistory.Ref]int, len(in))
 	for i := range in {
 		node := &in[i]
+		if err := checkFacts(node.Attributes, asked); err != nil {
+			return nil, nil, err
+		}
 		var resource Resource
 		if first, again := position[node.Ref]; again {
 			resource = nodes[first].Resource
@@ -249,7 +274,7 @@ func (c *call) nodesOf(ctx context.Context, in []graphhistory.Node, join *joiner
 			resource.Reference.Incarnation = &node.Incarnation // its own reference: made by nameOf or copied above
 		}
 		position[node.Ref] = len(nodes)
-		nodes = append(nodes, Node{Resource: resource, Depth: node.Depth, State: NodeState(node.State), Unresolved: node.Unresolved, Stub: nil})
+		nodes = append(nodes, Node{Resource: resource, Depth: node.Depth, State: NodeState(node.State), Unresolved: node.Unresolved, Stub: nil, Attributes: node.Attributes})
 		if err := join.takeBeyond(ctx, i, node.Beyond); err != nil {
 			return nil, nil, err
 		}

@@ -240,6 +240,11 @@ type HistoryRequest struct {
 	// From is the earliest instant, inclusive, and empty for the start of the history. To is the end, exclusive, and empty for now.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
+	// Attributes limits every version to these recorded facts, at most MaxAttributeNames of them: a version holds those it has and no other, and one that has none holds an empty object. Empty keeps every
+	// recorded fact. A count takes none.
+	Attributes []string `json:"attributes,omitempty"`
+	// Count asks how many versions the resource has in the window instead of the versions: exact up to MaxCount, and at least that many past it. A count has no page and no cursor.
+	Count bool `json:"count,omitempty"`
 	// Limit is the page size: 50 when zero, at most MaxHistoryVersions.
 	Limit int `json:"limit"`
 	// Cursor continues an answer: the next of the page before it.
@@ -291,6 +296,8 @@ type Version struct {
 type HistoryResult struct {
 	Page
 	Versions []Version `json:"versions"`
+	// Count is the number of versions of a request that counts. It is left out of every other answer, and its Versions are empty.
+	Count *Count `json:"count,omitempty"`
 }
 
 // ActionOrigin identifies the finding behind a fix or rollback. Only the full view includes
@@ -408,6 +415,10 @@ type Node struct {
 	// Stub is set on a node that stands for a resource that a link reaches and the caller may not read: it names the plugin and the type and nothing else, and the resource of the node
 	// holds the plugin alone. It is left out of every other node.
 	Stub *Stub `json:"stub,omitempty"`
+	// Attributes is the JSON object of the recorded facts that the request named, as they were recorded in the state that was read: a fact that the resource does not hold is absent, never a null, and a
+	// resource that holds none of them, or an unresolved one, holds an empty object. It is left out when the request named none, and from the answer of a connection that the history holds nothing of, which
+	// is walked live and holds no facts.
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 }
 
 // Edge is a relationship between two nodes of a neighbourhood. It reads from Source to Target in the sense Type has, whichever end the history stored it on:
@@ -443,6 +454,12 @@ type NeighbourhoodRequest struct {
 	Down int `json:"down"`
 	// Relationships limits the edges followed. Empty follows every relationship.
 	Relationships []string `json:"relationships"`
+	// Attributes names the recorded facts to return on each node, at most MaxAttributeNames of them. Empty asks for none.
+	Attributes []string `json:"attributes,omitempty"`
+	// Counts asks for the first hop around the resource to be counted (see [Counts]): not cut by the nodes the answer holds or by the depth of the walk.
+	Counts bool `json:"counts,omitempty"`
+	// CountBy also counts the resources of the first hop by the value of this recorded fact. It needs Counts.
+	CountBy string `json:"countBy,omitempty"`
 	// MaxNodes is the most nodes the answer holds, the resource included: MaxNeighbourhoodNodes when zero.
 	MaxNodes int `json:"maxNodes"`
 	// Links says which links that keys make the walk crosses, besides the edges that resources declare: strong ones when it is empty, none for [LinksOff], and the weak ones as well for
@@ -458,6 +475,9 @@ type Neighbourhood struct {
 	// LinkCuts counts, by rule, the resources the caller may read that a reference could have been linked to and was not, because one reference joins at most
 	// [graphhistory.MaxLinksPerReference] holders. It is left out when none was.
 	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
+	// Counts is the first hop around the resource, counted, when the request asked for it and the resource has a state at the instant read. A count that a bound stopped is named in Truncation. The answer
+	// of a connection that the history holds nothing of, which is walked live, holds none.
+	Counts *Counts `json:"counts,omitempty"`
 }
 
 // FindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now. A request that names labels, a key or a name asks for the
@@ -487,6 +507,10 @@ type FindRequest struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	// Key matches the resources that hold this key, or that refer to its value under its relationship. The host normalizes the value and hashes it for sensitive kinds.
 	Key *FindKey `json:"key,omitempty"`
+	// Attributes names the recorded facts to return on each match, at most MaxAttributeNames of them. Empty asks for none.
+	Attributes []string `json:"attributes,omitempty"`
+	// Count asks for the resources of some types to be counted instead of listed (see [FindCount]): the request then names the scope and the instant, and nothing else.
+	Count *FindCount `json:"count,omitempty"`
 }
 
 // FindKey is a key a find looks for: the kind of the value, the value before normalization or hashing, and the relationship of a reference. Without a relationship it matches the resources
@@ -507,12 +531,16 @@ type Match struct {
 	// RemovedAt is when the last state of a removed resource ended, as the host noticed it. RemovedGap says of it what AtGap of a change says of At.
 	RemovedAt  Instant `json:"removedAt"`
 	RemovedGap Instant `json:"removedGap"`
+	// Attributes is the JSON object of the recorded facts that the request named, as the matching state held them. It is left out when the request named none.
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 }
 
 // Matches is a page of the resources a find matched, in ascending order of scope and then name, byte for byte.
 type Matches struct {
 	Page
 	Matches []Match `json:"matches"`
+	// Counts is one row for each connection and type that a find that counts was asked for. It is left out of every other answer.
+	Counts []CountRow `json:"counts,omitempty"`
 }
 
 // ChangesRequest asks what changed in a window: among one resource and its neighbours, when its Target names a resource, and otherwise in the populations that the caller may read of

@@ -182,6 +182,59 @@ export type GraphHistoryDangling = { readonly kind: string; readonly rule: strin
 /** A type the caller may read that the history does not record: a read of another instant than now left its live ends out. It names no resource. */
 export type GraphHistoryLeftOut = { readonly plugin: string; readonly connection: string; readonly type: string };
 
+/** The recorded facts of a resource that a read named: a JSON object, holding only those names. */
+export type GraphHistoryFacts = Readonly<Record<string, unknown>>;
+
+/**
+ * A number the history counted. `n` is exact unless `atLeast` is set: then a bound stopped the count and there are `n` or more. There is no other word for a number the history did not reach, and never "about". An answer that holds a count
+ * that a bound stopped names the bound in its `truncation` (`scan`), and a resource the caller may not read is never counted, so it never decides which of the two a count is.
+ */
+export type GraphHistoryCount = { readonly n: number; readonly atLeast: boolean };
+
+/** Which way a walk went to reach what a count holds: `down` followed the relationship in the sense it reads in, `up` against it. */
+export type GraphHistoryCountDirection = 'down' | 'up';
+
+/** The resources of one type that a walk reached by one relationship, in one direction: each resource is counted once, by the last step of the shortest walk to it, and down wins a tie with up. */
+export type GraphHistoryRelationshipCount = {
+  readonly relationship: string;
+  readonly sense: GraphHistorySense;
+  readonly direction: GraphHistoryCountDirection;
+  /** The resource type of the far end. */
+  readonly type: string;
+  readonly count: GraphHistoryCount;
+};
+
+/** The resources that a count reached that hold one value of a fact. `value` is the JSON as it was recorded, not rewritten, and is absent from the entry that counts the resources that hold no such fact. */
+export type GraphHistoryAttributeCount = { readonly value?: unknown; readonly count: GraphHistoryCount };
+
+/** The first hop around a resource, counted and never listed. It counts the relationships that resources declare, and no link that keys make. */
+export type GraphHistoryCounts = {
+  /** How many distinct resources the first hop reaches, the resource itself not counted. */
+  readonly total: GraphHistoryCount;
+  /** `total` partitioned by relationship, direction and far type. */
+  readonly byRelationship: readonly GraphHistoryRelationshipCount[];
+  /** `total` partitioned by the value of the fact that `countBy` named. Left out when none was named. */
+  readonly byAttribute?: readonly GraphHistoryAttributeCount[];
+};
+
+/** The types a find counts: from one to 64, each once. */
+export type GraphHistoryFindCount = { readonly types: readonly string[] };
+
+/** Why a type of a connection has no count: `pending`, it is not read yet or not just now (ask again); `refused`, the plugin refused to list it for the connection; `neverRecorded`, nothing was recorded of it in the scope that was asked. */
+export type GraphHistoryCountReason = 'pending' | 'refused' | 'neverRecorded';
+
+/**
+ * How many resources of one type one connection reads, in the scope a find asked for. A type that the connection cannot list is not counted as zero: its row names the `reason` and holds no `count`. Two connections to one cluster share what they
+ * read, and it is counted once, in the row of the first of them in the order the call named them.
+ */
+export type GraphHistoryCountRow = {
+  readonly plugin: string;
+  readonly connection: string;
+  readonly type: string;
+  readonly count?: GraphHistoryCount;
+  readonly reason?: GraphHistoryCountReason;
+};
+
 /**
  * The resources of one type whose names begin with a prefix, as of an instant.
  *
@@ -218,6 +271,13 @@ export type GraphHistoryFindRequest = {
   readonly labels?: Readonly<Record<string, string>>;
   /** Matches resources that hold this key or refer to it under the given relationship. The host normalizes the value and hashes it for sensitive kinds. */
   readonly key?: GraphHistoryFindKey;
+  /** The recorded facts to return on each match, at most 16 names. Empty asks for none. */
+  readonly attributes?: readonly string[];
+  /**
+   * Count the resources of some types instead of listing them: one row for each connection and type that the caller may read, in the scope this request names (every scope the caller may read when it names none) and as of `at`. The request
+   * then names the connection, a scope and an instant, and nothing else. The answer holds `counts` and no `matches`.
+   */
+  readonly count?: GraphHistoryFindCount;
 };
 
 /** A key a find looks for: its kind, its value before normalization or hashing and, for a reference, its relationship (at most 512 bytes of kind and relationship together, with no slash in the relationship). */
@@ -328,6 +388,11 @@ export type GraphHistoryNode = {
   readonly unresolved: boolean;
   /** Set on a node that stands for a resource that a link reaches and the caller may not read: the plugin and the type, and nothing else. Its `resource` holds the plugin alone, and the node stands for no resource of the caller's. */
   readonly stub?: GraphHistoryStub;
+  /**
+   * The recorded facts that the request named, as they were recorded in the state that was read: a fact the resource does not hold is absent, never null, and a resource that holds none of them holds an empty object. Left out when the request
+   * named none, and from the answer of a connection that has no recorded history, which is walked live.
+   */
+  readonly attributes?: GraphHistoryFacts;
 };
 
 /** A relationship between two nodes of a neighbourhood, as it was recorded or, for a connection that has no recorded history, as the connection shows it now. `source` and `target` index `nodes`. */
@@ -354,6 +419,8 @@ export type GraphHistoryNeighbourhood = {
   readonly edges: readonly GraphHistoryEdge[];
   /** The resources a rule would have linked that the read left out, by rule: one reference joins at most 8 holders. Left out when none was. */
   readonly linkCuts?: readonly GraphHistoryLinkCut[];
+  /** The first hop around the resource, counted, when the request asked for it and the resource has a state at the instant read. A count that a bound stopped is named in `truncation`. Left out of the answer of a connection that has no recorded history. */
+  readonly counts?: GraphHistoryCounts;
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;
   /**
@@ -388,6 +455,8 @@ export type GraphHistoryMatch = {
   readonly removedAt: GraphHistoryInstant;
   /** As `GraphHistoryNodeChange.atGap` says of a change: the resource was removed after `removedGap` and no later than `removedAt`. Empty when the host saw the removal, and when `removed` is false. */
   readonly removedGap: GraphHistoryInstant;
+  /** The recorded facts that the request named, as the matching state held them. Left out when the request named none. */
+  readonly attributes?: GraphHistoryFacts;
 };
 
 /**
@@ -398,6 +467,8 @@ export type GraphHistoryMatch = {
  */
 export type GraphHistoryMatches = {
   readonly matches: readonly GraphHistoryMatch[];
+  /** One row for each connection and type that a find that counts was asked for, in the order of the connections and then of the types. Left out of every other answer. */
+  readonly counts?: readonly GraphHistoryCountRow[];
   readonly next: string;
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;
@@ -533,6 +604,8 @@ export type GraphHistoryVersion = {
 /** A page of the versions of one resource, newest first. */
 export type GraphHistoryVersions = {
   readonly versions: readonly GraphHistoryVersion[];
+  /** How many versions the resource has in the window, for a request that counts: `versions` is then empty. Left out of every other answer. */
+  readonly count?: GraphHistoryCount;
   readonly next: string;
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;

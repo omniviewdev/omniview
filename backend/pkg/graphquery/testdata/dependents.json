@@ -1,0 +1,29 @@
+{
+  "next": "",
+  "coverage": {
+    "partial": false,
+    "unobserved": [],
+    "unobservedTotal": 0,
+    "historyStart": "1700000000000001",
+    "beforeHistoryStart": false,
+    "skipped": []
+  },
+  "truncation": {
+    "truncated": false,
+    "causes": []
+  },
+  "settled": "1700000004000011",
+  "total": {
+    "n": 2,
+    "atLeast": false
+  },
+  "byType": [
+    {
+      "type": "pods",
+      "count": {
+        "n": 2,
+        "atLeast": false
+      }
+    }
+  ]
+}

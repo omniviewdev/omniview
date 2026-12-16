@@ -22,6 +22,9 @@ type Reader interface {
 	Neighbourhood(ctx context.Context, query graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
 	Path(ctx context.Context, query graphhistory.PathQuery) (graphhistory.PathResult, error)
 	Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error)
+	Count(ctx context.Context, query graphhistory.CountQuery) (graphhistory.CountResult, error)
+	Tally(ctx context.Context, query graphhistory.TallyQuery) (graphhistory.TallyResult, error)
+	Linked(ctx context.Context, query graphhistory.LinkedQuery) (graphhistory.LinkedResult, error)
 	Changes(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
 	Diff(ctx context.Context, query graphhistory.DiffQuery) (graphhistory.DiffResult, error)
 	Coverage(ctx context.Context, query graphhistory.CoverageQuery) (graphhistory.CoverageResult, error)
@@ -54,14 +57,13 @@ func anchoredAt(target *Target) Option {
 }
 
 // takesAnchor says whether a read takes an anchor as its root. Every other read refuses a target in a connection of another plugin as it refuses every connection that the rules of its caller do not
-// read, so that what a plugin's UI reads of another plugin's connection is one resource, as the root of a neighbourhood or of an explanation, and nothing else. A read that is added to this list must
-// drop what its answer says of the rest of the population of the anchor (see [call.keepVisible]) before it names anything.
+// read, so that what a plugin's UI reads of another plugin's connection is one resource, as the root of a neighbourhood, of a linked read or of an explanation, and nothing else. A read that is added to
+// this list must drop what its answer says of the rest of the population of the anchor (see [call.keepVisible] and [call.keepVisibleLinked]) before it names anything.
 func takesAnchor(operation string) bool {
-	// Decide whether OperationLinked takes an anchor when G4 PR 9 adds it.
 	switch operation {
-	case OperationNeighbourhood, OperationExplain:
+	case OperationNeighbourhood, OperationExplain, OperationLinked:
 		return true
-	case OperationInfo, OperationHistory, OperationActionRuns, OperationFind, OperationPath, OperationDiff, OperationChanges, OperationCoverage, OperationStatement, OperationCatalog, OperationWatch:
+	case OperationInfo, OperationHistory, OperationActionRuns, OperationFind, OperationPath, OperationDiff, OperationChanges, OperationCoverage, OperationStatement, OperationCatalog, OperationWatch, OperationDependents:
 		return false
 	}
 	return false
@@ -657,9 +659,10 @@ func (c *call) namedOf(ctx context.Context, ref graphhistory.Ref, incarnation st
 }
 
 // namesTwice says whether the answer of the read may name a resource more than once: the changes of a window and the differences between two instants name it for each change and each
-// edge that reaches it, and so does the delta of a watch. The nodes of a neighbourhood or of a path and the matches of a find are each a resource once.
+// edge that reaches it, and so does the delta of a watch, and the lists of the roots of a linked read name a resource that several of the roots link to for each. The nodes of a neighbourhood
+// or of a path and the matches of a find are each a resource once.
 func (c *call) namesTwice() bool {
-	return c.operation == OperationChanges || c.operation == OperationDiff || c.operation == OperationWatch
+	return c.operation == OperationChanges || c.operation == OperationDiff || c.operation == OperationWatch || c.operation == OperationLinked
 }
 
 // nameOf names a resource the history returned, and admits it.

@@ -664,6 +664,16 @@ func TestEveryReadButTheOnesThatTakeAnAnchorRefusesAResourceOfAnotherPluginsConn
 					_, err := w.hub.Find(ctx, p, FindRequest{Target: connection, Type: "pods"})
 					return err
 				},
+				"findCount": func() error {
+					ctx, p := operation(OperationFind)
+					_, err := w.hub.Find(ctx, p, FindRequest{Target: connection, Count: &FindCount{Types: []string{"pods"}}})
+					return err
+				},
+				"dependents": func() error {
+					ctx, p := operation(OperationDependents)
+					_, err := w.hub.Dependents(ctx, p, DependentsRequest{Target: target})
+					return err
+				},
 				"coverage": func() error {
 					ctx, p := operation(OperationCoverage)
 					_, err := w.hub.Coverage(ctx, p, CoverageRequest{Target: connection})
@@ -689,7 +699,7 @@ func TestEveryReadButTheOnesThatTakeAnAnchorRefusesAResourceOfAnotherPluginsConn
 		for name, call := range reads(other) {
 			err := call()
 			require.Error(t, err, name)
-			assert.Equal(t, "FORBIDDEN", codeOf(err), "%s names the anchor of the page, which only a neighbourhood and an explanation take: extras=%v", name, extras)
+			assert.Equal(t, "FORBIDDEN", codeOf(err), "%s names the anchor of the page, which only a neighbourhood, a linked read and an explanation take: extras=%v", name, extras)
 			assert.Equal(t, "FORBIDDEN", codeOf(reads(missing)[name]()), "%s: what exists and what does not are told alike", name)
 		}
 		assert.Zero(t, w.reader.callCount(), "the history is not asked anything for a read that the rules refuse, not even its Info")

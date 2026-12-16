@@ -8,12 +8,16 @@ import type {
   GraphChangesReadRequest,
   GraphCoverageRequest,
   GraphCoverageResult,
+  GraphDependents,
+  GraphDependentsRequest,
   GraphDiffRequest,
   GraphExplainRequest,
   GraphExplanation,
   GraphFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
+  GraphLinked,
+  GraphLinkedRequest,
   GraphMatches,
   GraphNeighbourhood,
   GraphNeighbourhoodRequest,
@@ -51,6 +55,17 @@ export function actionRuns(request: GraphActionRunsRequest): CancellablePromise<
 /** The resources around one resource at an instant. */
 export function Neighbourhood(request: GraphNeighbourhoodRequest): CancellablePromise<GraphNeighbourhood> {
   return Call.ByName(`${service}.Neighbourhood`, request);
+}
+/**
+ * The resources linked to each of up to 50 resources of one connection, one relationship away, in one read: the list of a column or the rows of an extension. A request that names one resource as its target and no roots reads that resource.
+ * Each root is answered alone: one the caller may not read, or that was never recorded, is answered as not found.
+ */
+export function Linked(request: GraphLinkedRequest): CancellablePromise<GraphLinked> {
+  return Call.ByName(`${service}.Linked`, request);
+}
+/** How many resources depend on one resource, in all and by type, through the relationships of the host's table of dependents: a count, never a list. */
+export function Dependents(request: GraphDependentsRequest): CancellablePromise<GraphDependents> {
+  return Call.ByName(`${service}.Dependents`, request);
 }
 /**
  * The resources of one type whose names begin with a prefix, or that carry labels, hold a key or have a name, as of an instant, a page at a time. A request that names labels, a key or a name needs no type and reads every type the caller may read.
