@@ -169,7 +169,6 @@ func (c *controller) finishSourceRetirementLocked(pluginID string, generation *p
 
 func (c *controller) removeRetiredConnection(pluginID, connection string) {
 	c.connsMu.Lock()
-	defer c.connsMu.Unlock()
 	cached := c.connections[pluginID]
 	for i := range cached {
 		if cached[i].ID == connection {
@@ -179,6 +178,8 @@ func (c *controller) removeRetiredConnection(pluginID, connection string) {
 		}
 	}
 	c.pruneStartFailuresLocked(pluginID)
+	c.connsMu.Unlock()
+	c.connectionListChanged(pluginID)
 }
 
 // Caller holds pluginsMu.RLock across its final mutation/delivery fence.

@@ -168,6 +168,13 @@ func keepsListOnFailure(ctx context.Context) bool {
 	return keep
 }
 
+// connectionListChanged tells the writers of the host environment that the list the host holds of a plugin's connections changed without the plugin listing them: a profile that a person saved,
+// imported, reset or removed, a load that failed, a connection that was retired. The host environment records what the host lists, so the writers list the plugin again, and a node does not keep
+// the keys of a target that its connection no longer points at, or a connection that is gone, until something else lists the plugin. It never waits, and tells nobody when the host has no history.
+func (c *controller) connectionListChanged(pluginID string) {
+	c.graphIngest.Load().hostChangedFor(pluginID)
+}
+
 // emptyConnections is what a failed load does to the list of the generation: the plugin may have changed what it lists.
 func (c *controller) emptyConnections(pluginID string, generation *pluginState) {
 	c.pluginsMu.RLock()
@@ -179,6 +186,7 @@ func (c *controller) emptyConnections(pluginID string, generation *pluginState) 
 	c.connections[pluginID] = nil
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
+	c.connectionListChanged(pluginID)
 }
 
 // Native discovery may mutate existing configurations. Fence every admitted
@@ -298,6 +306,7 @@ func (c *controller) publishProfileConnections(ctx context.Context, pluginID str
 	c.connections[pluginID] = effective
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
+	c.connectionListChanged(pluginID)
 	return nil
 }
 

@@ -264,6 +264,7 @@ func (h *Host) Marks() Marks {
 			marks := marked.Marks()
 			total.OverCap += marks.OverCap
 			total.Withheld += marks.Withheld
+			total.KeysRefused += marks.KeysRefused
 		}
 	}
 	h.mu.Lock()

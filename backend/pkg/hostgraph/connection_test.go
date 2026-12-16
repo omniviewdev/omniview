@@ -581,3 +581,51 @@ func TestConnectionWriterRecordsNothingThatAConnectionIsMadeOfBeyondItsPluginIts
 	assert.Empty(t, member.Incarnation)
 	assert.Empty(t, member.SourceRevision)
 }
+
+// A connection holds the keys its plugin lists from its own configuration and the keys its catalog declares: the source gives the configured ones first, a key that both give is one, and a
+// node holds at most as many keys as a resource carries, so that what the bound cuts is the catalog's keys, which exist only while the connection is connected.
+func TestConnectionWriterHoldsAKeyOnceThatBothSourcesGiveAndKeepsTheConfiguredKeysInsideTheBound(t *testing.T) {
+	r := newConnectionRig(t)
+	configured := []graphhistory.Key{{Kind: "acme.origin", Value: "https://east.acme.test", Relationship: ""}, {Kind: "acme.authority", Value: "a1", Relationship: ""}}
+	catalog := []graphhistory.Key{configured[0], {Kind: "acme.cluster", Value: "cluster-1", Relationship: ""}}
+	var many []graphhistory.Key
+	for i := range graphhistory.MaxKeys {
+		many = append(many, graphhistory.Key{Kind: "acme.serial", Value: fmt.Sprintf("configured-%02d", i), Relationship: ""})
+	}
+	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
+		{ID: "east", Name: "East", Keys: slices.Concat(configured, catalog), Withheld: 0, Refused: 0},
+		{ID: "west", Name: "West", Keys: slices.Concat(many, []graphhistory.Key{{Kind: "acme.cluster", Value: "cluster-3", Relationship: ""}}), Withheld: 0, Refused: 0},
+	}})
+	r.start(t)
+	r.waitEvents(t, 2)
+
+	byName := map[string]graphhistory.Upsert{}
+	for _, part := range r.sink.of("part") {
+		for _, member := range part.upserts {
+			byName[member.Name] = member
+		}
+	}
+	assert.Equal(t, []graphhistory.Key{configured[0], configured[1], catalog[1]}, byName["acme/east"].Keys, "the configured keys come first, and the key that the catalog gives again is not held twice")
+	assert.Len(t, byName["acme/west"].Keys, graphhistory.MaxKeys, "a node holds at most as many keys as a resource carries")
+	assert.Equal(t, many, byName["acme/west"].Keys, "and what the bound leaves out is what comes last: the keys of the catalog")
+}
+
+// What the source left out of a connection because the core kinds refuse it is counted for the connections that are listed and for no other, and the count carries no name and no value.
+func TestConnectionWriterCountsTheConfiguredKeysTheSourceRefusedForTheConnectionsItListsOnly(t *testing.T) {
+	r := newConnectionRig(t)
+	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
+		{ID: "east", Name: "East", Keys: nil, Withheld: 1, Refused: 2}, {ID: "west", Name: "West", Keys: nil, Withheld: 0, Refused: 1},
+	}})
+	r.start(t)
+	r.waitEvents(t, 2)
+	r.settle()
+
+	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 1, Invalid: 0, KeysRefused: 3}, r.host.Marks(), "the keys that were refused are counted, apart from the keys that were withheld")
+
+	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{{ID: "east", Name: "East", Keys: nil, Withheld: 1, Refused: 2}}})
+	r.host.WakeTopic("acme")
+	r.waitEvents(t, 2)
+	r.settle()
+
+	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 1, Invalid: 0, KeysRefused: 2}, r.host.Marks(), "a connection that the source no longer lists is no part of the count")
+}

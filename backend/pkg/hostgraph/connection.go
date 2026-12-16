@@ -57,12 +57,17 @@ type Connection struct {
 	ID string
 	// Name is the name a person sees for the connection.
 	Name string
-	// Keys identify what the connection reaches, as its plugin declares them: the cluster of a connection to a cluster, the account of a connection to an account, each
-	// written as its kind writes it. The connection holds each, and refers to none, so that it and what it reaches are one thing seen twice. A key that refers to a value
-	// is left out, as is one the history cannot hold.
+	// Keys identify what the connection reaches, each written as its kind writes it: the origin and the certificate authority of the cluster of a connection to a cluster, the account
+	// of a connection to an account. They come from two sources. The keys that the plugin lists with the connection from its own configuration exist whether or not the connection
+	// is connected, so they are listed always. The keys that the plugin declares in its catalog exist while the connection is connected, so they are listed then. A key that both give is
+	// one. The source puts the configured keys first, so that they are the ones inside the bound when there are more keys than a node holds. The connection holds each, and refers to none,
+	// so that it and what it reaches are one thing seen twice. A key that refers to a value is left out, as is one the history cannot hold.
 	Keys []graphhistory.Key
 	// Withheld counts the keys that the source left out of Keys because their kind is sensitive and the host had no key to hash a value with (the key custody was not available): a plain value is never sent.
 	Withheld int
+	// Refused counts the keys that the plugin listed from its own configuration and the source left out of Keys because the table of core kinds refuses them: a kind that is not a core kind,
+	// or a value that its kind does not accept.
+	Refused int
 }
 
 // PluginConnections is what the host knows of the connections of one plugin.
@@ -87,11 +92,12 @@ type Source func(topic string, limit int) []PluginConnections
 // initialized, and until it does the writer closes the connections of no plugin that does not run: a plugin that has not started is no plugin that is gone.
 type Installed func() (map[string]struct{}, bool)
 
-// entry is a connection the writer may list: its scope, its node, and how many keys the source left out of it.
+// entry is a connection the writer may list: its scope, its node, and how many keys the source left out of it, by why.
 type entry struct {
 	scope    string
 	member   graphhistory.Upsert
 	withheld int
+	refused  int
 }
 
 // heard is what the writer holds of a plugin whose list the host knows: the connections it may list, the first by identifier, and how many the person records in all.
@@ -126,15 +132,16 @@ type ConnectionWriter struct {
 	plugins map[string]heard
 	// listed holds the plugin of each scope the writer listed and has not ended.
 	listed map[string]string
-	// withheld holds, for each scope listed, how many keys the source left out of it, and over how many recorded connections are outside the bounds.
+	// withheld and refused hold, for each scope listed, how many keys the source left out of it, by why, and over how many recorded connections are outside the bounds.
 	withheld map[string]int
+	refused  map[string]int
 	over     int
 }
 
 // NewConnectionWriter returns the writer of the connections of the host over a source and what it knows of the plugins that are installed.
 func NewConnectionWriter(source Source, installed Installed) *ConnectionWriter {
 	return &ConnectionWriter{
-		source: source, installed: installed, mu: sync.Mutex{}, plugins: make(map[string]heard), listed: make(map[string]string), withheld: make(map[string]int), over: 0,
+		source: source, installed: installed, mu: sync.Mutex{}, plugins: make(map[string]heard), listed: make(map[string]string), withheld: make(map[string]int), refused: make(map[string]int), over: 0,
 	}
 }
 
@@ -195,10 +202,11 @@ func (w *ConnectionWriter) Lists(_ context.Context, topic string) ([]Listing, er
 	for _, listing := range ended {
 		delete(w.listed, listing.Scope)
 		delete(w.withheld, listing.Scope)
+		delete(w.refused, listing.Scope)
 	}
 	for _, listing := range listed {
 		each := chosen[listing.Scope]
-		w.listed[listing.Scope], w.withheld[listing.Scope] = each.plugin, each.entry.withheld
+		w.listed[listing.Scope], w.withheld[listing.Scope], w.refused[listing.Scope] = each.plugin, each.entry.withheld, each.entry.refused
 	}
 	return slices.Concat(ended, unvouched, listed), nil
 }
@@ -266,19 +274,23 @@ func entriesOf(plugin PluginConnections) []entry {
 			continue
 		}
 		named[scope] = struct{}{}
-		entries = append(entries, entry{scope: scope, member: member, withheld: connection.Withheld})
+		entries = append(entries, entry{scope: scope, member: member, withheld: connection.Withheld, refused: connection.Refused})
 	}
 	slices.SortFunc(entries, func(a, b entry) int { return cmp.Compare(a.member.Name, b.member.Name) })
 	return entries
 }
 
-// Marks counts the connections the writer left out for its bounds, as they stand, and the keys it was told were withheld.
+// Marks counts the connections the writer left out for its bounds, as they stand, and the keys it was told were withheld or refused. It counts only what it listed: a connection that
+// the person does not record, or that is outside the bounds, is none of the counts.
 func (w *ConnectionWriter) Marks() Marks {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	marks := Marks{OverCap: w.over, Withheld: 0, Invalid: 0}
+	marks := Marks{OverCap: w.over, Withheld: 0, Invalid: 0, KeysRefused: 0}
 	for _, count := range w.withheld {
 		marks.Withheld += count
+	}
+	for _, count := range w.refused {
+		marks.KeysRefused += count
 	}
 	return marks
 }

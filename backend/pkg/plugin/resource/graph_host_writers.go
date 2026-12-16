@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // The ingest records what the host observes of the connections whose history a person turned on, and it also records what the host knows of itself: the populations of
@@ -192,8 +193,13 @@ func (g *GraphIngest) connectionsRemoved(pluginID string) {
 // hostConnections says what the host knows of the connections of its plugins, for the host environment: for each plugin that runs and whose connections it knows, the
 // connections that the person records, at most limit of them, the first by identifier, and the count of all; and for each plugin that is gone for good, that it is, before the
 // plugin is listed when it is back. A connection that the person does not record leaves no trace in the history, its name and what it reaches included. The name is the one a
-// person sees, and the keys are what the connection's plugin declared of what it reaches when the connection was last planned, which is while it is connected. A topic names the
-// one plugin to ask about. The person's switches are read once for the call, and a plugin gone for good is told once: the writer holds it until the history has it.
+// person sees, and the keys are what the connection's plugin lists with it from its own configuration, which it does whether or not the connection is connected, and what the plugin
+// declared of what it reaches in the catalog the connection was last planned from, which is while it is connected. A topic names the one plugin to ask about. The person's switches
+// are read once for the call, and a plugin gone for good is told once: the writer holds it until the history has it.
+//
+// The same reading tells the key catalog what the connections it lists hold from their plugins' own configuration (see [GraphIngest.followConfiguredKeys]), so that the rules that join
+// keys follow what is recorded: the plugin lists, stops or is removed, the person turns a connection's switch, and the list the host holds changes without the plugin listing, each wake the
+// writers to list again, and so reach the rules by the listing that reaches the history.
 func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.PluginConnections {
 	if g.ctrl == nil {
 		return nil
@@ -204,14 +210,16 @@ func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.Plugi
 		listed = append(listed, hostgraph.PluginConnections{Plugin: pluginID, Total: 0, Connections: nil, Removed: true})
 	}
 	recording := g.settings.Recording()
+	prepare := g.onceKeyHasher()
 	for _, pluginID := range known {
 		// A plugin that is not running is not vouched for, whatever list the host still holds of it.
 		if _, err := g.ctrl.getProvider(pluginID); err != nil {
 			continue
 		}
-		total, recorded := g.recordedConnections(pluginID, limit, recording)
+		total, recorded := g.recordedConnections(pluginID, limit, recording, prepare)
 		listed = append(listed, hostgraph.PluginConnections{Plugin: pluginID, Total: total, Connections: recorded, Removed: false})
 	}
+	g.followConfiguredKeys(topic, recording)
 	return listed
 }
 
@@ -220,12 +228,8 @@ func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.Plugi
 func (g *GraphIngest) connectionPlugins(topic string) ([]string, []string) {
 	g.connectionListsMu.Lock()
 	defer g.connectionListsMu.Unlock()
-	var known, gone []string
-	for pluginID := range g.connectionLists {
-		if topic == "" || topic == pluginID {
-			known = append(known, pluginID)
-		}
-	}
+	known := g.listedPluginsLocked(topic)
+	var gone []string
 	for pluginID := range g.removedPlugins {
 		if topic == "" || topic == pluginID {
 			gone = append(gone, pluginID)
@@ -235,11 +239,28 @@ func (g *GraphIngest) connectionPlugins(topic string) ([]string, []string) {
 	return known, gone
 }
 
-// recordedConnections returns how many connections of a plugin the person records according to the switches, and the first limit of them by identifier, whatever order the
-// plugin lists them in: it counts the rest and builds nothing for them, so that a plugin with a great many connections costs no more than the bound.
-func (g *GraphIngest) recordedConnections(pluginID string, limit int, recording func(pluginID, connection string) bool) (int, []hostgraph.Connection) {
-	connections := g.ctrl.getConnections(pluginID)
-	// chosen holds the positions of the first limit recorded connections by identifier, in that order.
+// listedPlugins returns the plugins whose connections the host knows that the topic names: all of them when it is empty. It takes nothing, as [GraphIngest.connectionPlugins] does.
+func (g *GraphIngest) listedPlugins(topic string) []string {
+	g.connectionListsMu.Lock()
+	defer g.connectionListsMu.Unlock()
+	return g.listedPluginsLocked(topic)
+}
+
+// listedPluginsLocked is listedPlugins with connectionListsMu held.
+func (g *GraphIngest) listedPluginsLocked(topic string) []string {
+	var known []string
+	for pluginID := range g.connectionLists {
+		if topic == "" || topic == pluginID {
+			known = append(known, pluginID)
+		}
+	}
+	return known
+}
+
+// chooseRecorded returns how many of the connections of a plugin the person records according to the switches, and the positions of the first limit of them by identifier, in that order, whatever
+// order the plugin lists them in: it counts the rest and keeps nothing of them, so that a plugin with a great many connections costs no more than the bound. A connection that the person does not
+// record is none of them, and the bound is decided after the reach, never before.
+func chooseRecorded(pluginID string, connections []types.Connection, limit int, recording func(pluginID, connection string) bool) (int, []int) {
 	chosen := make([]int, 0, min(limit, len(connections)))
 	total := 0
 	for i := range connections {
@@ -257,17 +278,34 @@ func (g *GraphIngest) recordedConnections(pluginID string, limit int, recording 
 		}
 		chosen = slices.Insert(chosen, at, i)
 	}
+	return total, chosen
+}
+
+// recordedConnections returns how many connections of a plugin the person records according to the switches, and the first limit of them by identifier, whatever order the plugin lists them in
+// (see [chooseRecorded]): it builds nothing for the rest, their keys included, so that a plugin with a great many connections costs no more than the bound, and a connection that the person does not
+// record is no part of what it returns, counts or builds. A connection holds its configured keys always and the keys of its catalog while it is connected, the configured ones first, once each; prepare
+// asks the key custody for its key, when a value of a sensitive kind is hashed.
+func (g *GraphIngest) recordedConnections(
+	pluginID string, limit int, recording func(pluginID, connection string) bool, prepare func() graphextract.KeyHasher,
+) (int, []hostgraph.Connection) {
+	connections := g.ctrl.getConnections(pluginID)
+	total, chosen := chooseRecorded(pluginID, connections, limit, recording)
+	policy := g.keyPolicy()
 	recorded := make([]hostgraph.Connection, 0, len(chosen))
 	for _, i := range chosen {
 		id := connections[i].ID
-		keys, withheld := g.identityOf(pluginID, id)
-		recorded = append(recorded, hostgraph.Connection{ID: id, Name: g.ctrl.displayedName(pluginID, id, connections[i].Name), Keys: keys, Withheld: withheld})
+		own, left, refused := configuredKeysOf(connections[i], policy, prepare)
+		declared, withheld := g.identityOf(pluginID, id)
+		recorded = append(recorded, hostgraph.Connection{
+			ID: id, Name: g.ctrl.displayedName(pluginID, id, connections[i].Name), Keys: slices.Concat(own, declared), Withheld: left + withheld, Refused: refused,
+		})
 	}
 	return total, recorded
 }
 
 // identityOf returns the keys that identify what a connection reaches, as its plugin declared them in the catalog the connection was last planned from, and how many of them
-// were left out as sensitive: none for a connection that is not connected, which has no plan.
+// were left out as sensitive: none for a connection that is not connected, which has no plan. These are the keys that exist while the connection is connected, and the history closes them when it
+// is not; the keys that the plugin lists with the connection from its own configuration are known always, and are [configuredKeysOf].
 func (g *GraphIngest) identityOf(pluginID, connection string) ([]graphhistory.Key, int) {
 	held := g.connection(pluginID, connection)
 	if held == nil {
@@ -329,7 +367,8 @@ func connectionKeysIn(table *link.Table, declared []link.ConnectionKey, policy *
 }
 
 // HostMarks counts what the host leaves out of what it records of itself, by why, for the status to show: the connections beyond the bounds of the writer, the keys of a
-// sensitive kind that no node holds, and the members the history could not hold. It tells no name and no value.
+// sensitive kind that no node holds, the keys that a plugin listed from its own configuration and the core kinds refuse, and the members the history could not hold. It counts what the
+// person records and the writer lists, and nothing of a connection that the person does not record. It tells no name and no value.
 func (g *GraphIngest) HostMarks() hostgraph.Marks {
 	var none hostgraph.Marks
 	if g == nil {

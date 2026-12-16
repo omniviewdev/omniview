@@ -89,7 +89,8 @@ type GraphIngest struct {
 	keys ingestKeyState
 	// linkIndex is the host's live key index and what bounds how often a list is asked for to keep it current (see graph_ingest_linkindex.go).
 	linkIndex ingestLinks
-	// ruleSet is the key catalog the host admitted: what the catalogs of the connections it follows declare of keys, and the rules that join them that the history holds (see graph_key_rules.go).
+	// ruleSet is the key catalog the host admitted: what the catalogs of the connections it follows declare of keys, what the connections it records hold of keys from their plugins' own configuration,
+	// and the rules that join them that the history holds (see graph_key_rules.go).
 	ruleSet *graphKeyCatalog
 
 	// mu guards the fields below and nothing else: it is a leaf lock, never held across a call into the controller, the
@@ -305,6 +306,9 @@ func (g *GraphIngest) decideAgain() {
 		return
 	}
 	g.invalidateActionRuns(func(_ ingestConnectionKey, environment graphhistory.Environment) bool { return g.clearing(environment) })
+	// What the connections that the person records hold from their plugins' own configuration adds to the rules is made again from the switches before any connection decides: a connection that
+	// decides sends every contribution there is, and the writers list nothing while the history is off or being cleared, so what they last listed may be what the switches no longer ask for.
+	g.refreshConfiguredKeys()
 	for _, held := range g.held() {
 		held.wake()
 	}
