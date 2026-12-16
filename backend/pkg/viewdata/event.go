@@ -84,7 +84,8 @@ type HostSourceViewReset struct {
 	Message string `json:"message"`
 }
 
-// HostSourceStatus is the state of a source session, and, on the events of a view, of the view.
+// HostSourceStatus is what a source session says of itself and, on the events of a view, what the view tells its window. It is the one status type: State is a
+// [SessionState] word, and [StateOfSession] maps the status onto the [DataState] of a reader.
 type HostSourceStatus struct {
 	State      string                             `json:"state"`
 	Mode       string                             `json:"mode"`

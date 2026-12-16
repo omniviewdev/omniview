@@ -134,24 +134,14 @@ const (
 	SessionClosed SessionState = "closed"
 )
 
-// SessionStatus is what a source session says of itself, with only the words that [StateOfSession] reads. The resource package makes it from the status of a session.
-// The count of the status is not here: it says how many, and not how things stand. Nor is the continuity: it says how a source follows its snapshot, and the table
-// already says that a session is followed or is not.
-type SessionStatus struct {
-	// State is the session's state word. A word that is not a [SessionState] is not trusted.
-	State string
-	// Coverage is the coverage that the snapshot's end reported. It is nil until a snapshot has ended.
-	Coverage *resourcev2.SourceCoverage
-	// Error is the failure of a failed session.
-	Error *resourcev2.ResourceOperationError
-	// Degraded says that the window of the reader is told the session's events later than usual, because it is over its budget of bytes. Nothing is dropped.
-	Degraded bool
-}
-
 const codeInternal = "INTERNAL"
 
-// StateOfSession maps what a source session says onto a [DataState], for the reader of the binding whose upstream key is key. asOf is when the session last confirmed
-// the data, and the zero time when it has not.
+// StateOfSession maps what a source session says of itself onto a [DataState], for the reader of the binding whose upstream key is key. What a session says is a
+// [HostSourceStatus], the one status type: the status that a view tells its window is the session's status with the mark that the window is over its budget of bytes
+// (Degraded), and that is the status to map for a reader. The table reads the state word, the coverage that the snapshot's end reported, the error of a failed session
+// and that mark. It does not read the count, which says how many and not how things stand, nor the mode, nor the continuity, which says how a source follows its
+// snapshot: the table already says that a session is followed or is not. A state word is read as the session writes it, and a word that is not a [SessionState] is not
+// trusted. asOf is when the session last confirmed the data, and the zero time when it has not.
 //
 // The table, by the session's state word:
 //
@@ -170,7 +160,7 @@ const codeInternal = "INTERNAL"
 //
 // The rows say what the four flags that the runtime derives from the same words say today: syncing is loading, synced is ready, live is ready and live, and a source
 // error is a failure, a denial or an unavailable source. The one addition is the byte budget: a window over it is told stale, and nothing in the runtime reads that yet.
-func StateOfSession(key Key, status SessionStatus, asOf time.Time) DataState {
+func StateOfSession(key Key, status HostSourceStatus, asOf time.Time) DataState {
 	var s DataState
 	s.Coverage, s.Truncated, s.AsOf = CoverageUnknown, TruncationNone, asOf
 	s.Source = StateSource{Owner: OwnerSessions, Key: key.String()}

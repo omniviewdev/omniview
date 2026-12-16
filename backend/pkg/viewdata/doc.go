@@ -1,7 +1,7 @@
 // Package viewdata is the data plane of the views. A panel names the data it reads with one value, a binding. The host keeps one upstream for every binding that
 // readers share, and tells each reader one state, [DataState], whatever the owner of the data says in its own words. This package holds the value, its key and the
-// state. It owns no data and answers no read: resources stay with the source sessions, graph reads with the graph hub, read actions with the action hub and schemas
-// with the resource catalog.
+// state, and the delivery that tells a window what its bindings hold. It owns no data and answers no read: resources stay with the source sessions, graph reads with the graph
+// hub, read actions with the action hub and schemas with the resource catalog.
 //
 // # The binding
 //
@@ -63,6 +63,21 @@
 //
 // One table maps each owner's words onto it, and each table has a test. [StateOfSession] is the table of the source sessions. Each arm that follows adds the table of
 // its own owner with its own test: the graph hub's coverage, truncation and settled instant, the action hub's run outcomes, and the catalog's resolution states.
+//
+// # Delivery
+//
+// One [Delivery] tells each window the events of its views, whatever arm the views are of. A view gives each event it makes to the delivery of its window, through the
+// [View] that it implements, with the bytes the event weighs. The delivery keeps the events in the order they were given and tells the window in batches, on one topic,
+// [EventViewData]: a [Batch] holds the [Event]s of every view the window holds, and the runtime tells the views apart by their ids. An event keeps the fields of a view of a
+// source session (its rows, its changes, its status and its reset), carries the payload of an arm that has one (graph, read, schema), and carries the [DataState] of its
+// binding.
+//
+// A window has one queue and one byte budget, whatever the number of its views and the arms they read. It is told at most one batch in an interval, and never two at once.
+// A native window is told the batch through its own. A page of a browser cannot be addressed: it is sent the topic with no data, and pulls the events of its own views with
+// a private cursor for each view ([Delivery.Pull]). Both ways, the delivery asks again at hand-off whether the event is still of its view's current delivery, and whether the
+// host still admits the recipient of the rows ([Admitter]). An arm with a rhythm of its own marks its events [Item.Immediate], and the delivery adds no second delay to them:
+// they are told at once, in order with what waits ahead of them and within the window's budget. The type [Delivery] states the order, the budget, the hand-off and the lock
+// order.
 //
 // # The surface host/view-binding@1
 //

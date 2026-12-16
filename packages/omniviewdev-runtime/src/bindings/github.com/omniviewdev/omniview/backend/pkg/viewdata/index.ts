@@ -3,14 +3,20 @@
 
 export {
     Batch,
+    Coverage,
+    DataOwner,
     DataState,
-    DataStateError,
     Event,
+    Freshness,
     GraphPayload,
     HostRecord,
     HostRecordRemoval,
     HostSourceStatus,
     HostSourceViewReset,
+    Phase,
     ReadPayload,
-    SchemaPayload
+    SchemaPayload,
+    StateError,
+    StateSource,
+    Truncation
 } from "./models.js";

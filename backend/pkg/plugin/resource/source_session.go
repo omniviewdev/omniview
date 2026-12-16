@@ -24,13 +24,15 @@ import (
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
 
+// The words a session says of its state are the data plane's (viewdata.SessionState), written once: the table that maps them onto a reader's state (viewdata.StateOfSession)
+// reads the status that this package keeps, and reads a word exactly as it is written here.
 const (
-	sourceStateFailed             = "failed"
-	sourceStateFollowing          = "following"
-	sourceStateOpening            = "opening"
-	sourceStateSnapshotting       = "snapshotting"
-	sourceStateFinished           = "finished"
-	sourceStateResetRequired      = "resetRequired"
+	sourceStateFailed             = string(viewdata.SessionFailed)
+	sourceStateFollowing          = string(viewdata.SessionFollowing)
+	sourceStateOpening            = string(viewdata.SessionOpening)
+	sourceStateSnapshotting       = string(viewdata.SessionSnapshotting)
+	sourceStateFinished           = string(viewdata.SessionFinished)
+	sourceStateResetRequired      = string(viewdata.SessionResetRequired)
 	sourceCountUnknown            = "unknown"
 	maxSourceMemberRevisionDigits = 20 // Longest decimal representation of a uint64.
 	sourceStaleMapCompactRatio    = 4  // Rebuild only when the surviving table is at most a quarter full.

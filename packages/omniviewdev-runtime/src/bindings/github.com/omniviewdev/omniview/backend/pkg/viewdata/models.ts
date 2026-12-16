@@ -43,55 +43,103 @@ export class Batch {
 }
 
 /**
- * DataState is the one state every binding reports. It carries what the owner of the data says of it, in the words of the host: the phase of the read, how fresh the data is, how much of
- * it there is, whether it was cut short, when the owner last confirmed it, where it comes from and what went wrong.
+ * Coverage says whether the data is all of what the binding names. Unknown is never a healthy answer: the data may be incomplete, and nothing says so.
+ */
+export enum Coverage {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The coverage words. They are declared together, in one block of one file.
+     *
+     * CoverageComplete means the owner says that it has read all of what the binding names.
+     */
+    CoverageComplete = "complete",
+
+    /**
+     * CoveragePartial means the owner says that some of it is missing.
+     */
+    CoveragePartial = "partial",
+
+    /**
+     * CoverageUnknown means the owner does not say, or has not answered yet.
+     */
+    CoverageUnknown = "unknown",
+};
+
+/**
+ * DataOwner says which owner of the data answers a binding: the source sessions, the graph hub, the action hub or the catalog. It is not the owner of a window's
+ * views. Each arm names the owner that it routes to, and adds its own word here with its mapping table.
+ */
+export enum DataOwner {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The owners of data. They are declared together, in one block of one file.
+     *
+     * OwnerSessions is the source sessions of the resource service.
+     */
+    OwnerSessions = "sessions",
+};
+
+/**
+ * DataState is what one binding reports to the reader that holds it. Every arm maps its owner's own words onto it with one table, and each table has a test: a page
+ * reads this value and never the owner's words.
  */
 export class DataState {
     /**
-     * Phase is where the read is: idle, loading, ready, failed, denied, unavailable or not-found.
+     * Phase says where the binding is in answering.
      */
-    "phase": string;
+    "phase": Phase;
 
     /**
-     * Freshness is live, stale or paused. Stale keeps the last data and shows its time; paused means hidden past the linger.
+     * Freshness says how the data stands to its owner.
      */
-    "freshness": string;
+    "freshness": Freshness;
 
     /**
-     * Coverage is complete, partial or unknown. Unknown never reads as healthy.
+     * Coverage says whether the data is all of what the binding names.
      */
-    "coverage": string;
+    "coverage": Coverage;
 
     /**
-     * Truncated is empty when the data is whole, and else the cause: limit, budget, reach or time.
+     * Truncated says which bound cut the data short. It is left out when none did.
      */
-    "truncated"?: string;
+    "truncated"?: Truncation;
 
     /**
-     * AsOf is when the owner last confirmed the data.
+     * AsOf is when the owner last confirmed the data. It is left out when the owner never has.
      */
-    "asOf"?: string | null;
+    "asOf"?: string;
 
     /**
-     * Source is the owner and the key of the binding, which the debugger and the provenance line use.
+     * Source says which owner answers the binding, and under which key.
      */
-    "source"?: string;
+    "source": StateSource;
 
     /**
-     * Error is a code and a sentence in the host's words: plugin text never reaches a page.
+     * Error is the code and the sentence of a failure. It is left out unless the phase is a failure.
      */
-    "error"?: DataStateError | null;
+    "error"?: StateError | null;
 
     /** Creates a new DataState instance. */
     constructor($$source: Partial<DataState> = {}) {
         if (!("phase" in $$source)) {
-            this["phase"] = "";
+            this["phase"] = Phase.$zero;
         }
         if (!("freshness" in $$source)) {
-            this["freshness"] = "";
+            this["freshness"] = Freshness.$zero;
         }
         if (!("coverage" in $$source)) {
-            this["coverage"] = "";
+            this["coverage"] = Coverage.$zero;
+        }
+        if (!("source" in $$source)) {
+            this["source"] = (new StateSource());
         }
 
         Object.assign(this, $$source);
@@ -101,40 +149,16 @@ export class DataState {
      * Creates a new DataState instance from a string or object.
      */
     static createFrom($$source: any = {}): DataState {
-        const $$createField6_0 = $$createType4;
+        const $$createField5_0 = $$createType3;
+        const $$createField6_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("source" in $$parsedSource) {
+            $$parsedSource["source"] = $$createField5_0($$parsedSource["source"]);
+        }
         if ("error" in $$parsedSource) {
             $$parsedSource["error"] = $$createField6_0($$parsedSource["error"]);
         }
         return new DataState($$parsedSource as Partial<DataState>);
-    }
-}
-
-/**
- * DataStateError is what went wrong, as the host says it.
- */
-export class DataStateError {
-    "code": string;
-    "message": string;
-
-    /** Creates a new DataStateError instance. */
-    constructor($$source: Partial<DataStateError> = {}) {
-        if (!("code" in $$source)) {
-            this["code"] = "";
-        }
-        if (!("message" in $$source)) {
-            this["message"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new DataStateError instance from a string or object.
-     */
-    static createFrom($$source: any = {}): DataStateError {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new DataStateError($$parsedSource as Partial<DataStateError>);
     }
 }
 
@@ -197,16 +221,16 @@ export class Event {
      * Creates a new Event instance from a string or object.
      */
     static createFrom($$source: any = {}): Event {
-        const $$createField4_0 = $$createType6;
-        const $$createField5_0 = $$createType6;
-        const $$createField6_0 = $$createType8;
-        const $$createField7_0 = $$createType10;
-        const $$createField8_0 = $$createType12;
-        const $$createField9_0 = $$createType13;
-        const $$createField11_0 = $$createType15;
-        const $$createField12_0 = $$createType17;
-        const $$createField13_0 = $$createType19;
-        const $$createField14_0 = $$createType21;
+        const $$createField4_0 = $$createType7;
+        const $$createField5_0 = $$createType7;
+        const $$createField6_0 = $$createType9;
+        const $$createField7_0 = $$createType11;
+        const $$createField8_0 = $$createType13;
+        const $$createField9_0 = $$createType14;
+        const $$createField11_0 = $$createType16;
+        const $$createField12_0 = $$createType18;
+        const $$createField13_0 = $$createType20;
+        const $$createField14_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField4_0($$parsedSource["records"]);
@@ -241,6 +265,33 @@ export class Event {
         return new Event($$parsedSource as Partial<Event>);
     }
 }
+
+/**
+ * Freshness says how the rows a reader holds stand to their owner: kept current, the last that the owner confirmed, or not kept while the panel is hidden.
+ */
+export enum Freshness {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The freshness words. They are declared together, in one block of one file.
+     *
+     * FreshnessLive means the owner keeps the data current and tells the reader of every change.
+     */
+    FreshnessLive = "live",
+
+    /**
+     * FreshnessStale means the data is the last that the owner confirmed, which AsOf dates, and the owner is not keeping it current now.
+     */
+    FreshnessStale = "stale",
+
+    /**
+     * FreshnessPaused means the reader's panel has been hidden past the hidden pause, and the reader is told no changes until it is shown.
+     */
+    FreshnessPaused = "paused",
+};
 
 /**
  * GraphPayload is what the graph arm tells a window.
@@ -301,9 +352,9 @@ export class HostRecord {
      * Creates a new HostRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): HostRecord {
-        const $$createField3_0 = $$createType22;
-        const $$createField4_0 = $$createType23;
-        const $$createField5_0 = $$createType25;
+        const $$createField3_0 = $$createType23;
+        const $$createField4_0 = $$createType24;
+        const $$createField5_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField3_0($$parsedSource["record"]);
@@ -347,7 +398,8 @@ export class HostRecordRemoval {
 }
 
 /**
- * HostSourceStatus is the state of a source session, and, on the events of a view, of the view.
+ * HostSourceStatus is what a source session says of itself and, on the events of a view, what the view tells its window. It is the one status type: State is a
+ * [SessionState] word, and [StateOfSession] maps the status onto the [DataState] of a reader.
  */
 export class HostSourceStatus {
     "state": string;
@@ -383,9 +435,9 @@ export class HostSourceStatus {
      * Creates a new HostSourceStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStatus {
-        const $$createField3_0 = $$createType27;
-        const $$createField4_0 = $$createType28;
-        const $$createField5_0 = $$createType30;
+        const $$createField3_0 = $$createType28;
+        const $$createField4_0 = $$createType29;
+        const $$createField5_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
@@ -429,6 +481,53 @@ export class HostSourceViewReset {
 }
 
 /**
+ * Phase says where a binding is in answering its reader. The words are the plan's, and not-found is added for a binding whose subject is gone, or never was.
+ */
+export enum Phase {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The phases. They are declared together, in one block of one file, because the binding generator orders the members of an enum by where they are declared.
+     *
+     * PhaseIdle means no upstream runs for the binding: it is not opened yet, or it was closed.
+     */
+    PhaseIdle = "idle",
+
+    /**
+     * PhaseLoading means the first answer is on its way, or a new one is replacing the old.
+     */
+    PhaseLoading = "loading",
+
+    /**
+     * PhaseReady means the owner has answered. A ready binding with no rows is an empty result.
+     */
+    PhaseReady = "ready",
+
+    /**
+     * PhaseFailed means the owner could not answer, and asking again may help. It is an error, and it never looks like an empty result.
+     */
+    PhaseFailed = "failed",
+
+    /**
+     * PhaseDenied means the caller may not read what the binding names.
+     */
+    PhaseDenied = "denied",
+
+    /**
+     * PhaseUnavailable means the owner cannot be reached now and may be later.
+     */
+    PhaseUnavailable = "unavailable",
+
+    /**
+     * PhaseNotFound means the object or the graph subject that the binding names is gone, or never was.
+     */
+    PhaseNotFound = "not-found",
+};
+
+/**
  * ReadPayload is what the read arm tells a window.
  */
 export class ReadPayload {
@@ -468,35 +567,131 @@ export class SchemaPayload {
     }
 }
 
+/**
+ * StateError is the failure of a binding, in the host's own words. The code is one of the host's reviewed error codes and the sentence is the host's: text that a
+ * plugin wrote never reaches a page through it.
+ */
+export class StateError {
+    "code": string;
+    "message": string;
+
+    /** Creates a new StateError instance. */
+    constructor($$source: Partial<StateError> = {}) {
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StateError instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StateError {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StateError($$parsedSource as Partial<StateError>);
+    }
+}
+
+/**
+ * StateSource is the owner that answers a binding and the key of its upstream, for the provenance line and the debugger. The key names the audience of the reader and
+ * a digest, and nothing of the binding's own fields.
+ */
+export class StateSource {
+    "owner": DataOwner;
+    "key": string;
+
+    /** Creates a new StateSource instance. */
+    constructor($$source: Partial<StateSource> = {}) {
+        if (!("owner" in $$source)) {
+            this["owner"] = DataOwner.$zero;
+        }
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StateSource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StateSource {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StateSource($$parsedSource as Partial<StateSource>);
+    }
+}
+
+/**
+ * Truncation says which bound cut the data short: no bound did when it is empty.
+ */
+export enum Truncation {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The truncation causes. They are declared together, in one block of one file.
+     *
+     * TruncationNone means no bound cut the data.
+     */
+    TruncationNone = "",
+
+    /**
+     * TruncationLimit means a cap on the size of the answer withheld some of it.
+     */
+    TruncationLimit = "limit",
+
+    /**
+     * TruncationBudget means a budget of work or of bytes ended the read before it was done.
+     */
+    TruncationBudget = "budget",
+
+    /**
+     * TruncationReach means the caller's reach withheld some of it.
+     */
+    TruncationReach = "reach",
+
+    /**
+     * TruncationTime means the owner's records begin later than the time that was asked for.
+     */
+    TruncationTime = "time",
+};
+
 // Private type creation functions
 const $$createType0 = Event.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = $Create.Map($Create.Any, $Create.Any);
-const $$createType3 = DataStateError.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = HostRecord.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = HostRecordRemoval.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = HostSourceStatus.createFrom;
-const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = HostSourceViewReset.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = $Create.Array($Create.Any);
-const $$createType14 = GraphPayload.createFrom;
-const $$createType15 = $Create.Nullable($$createType14);
-const $$createType16 = ReadPayload.createFrom;
-const $$createType17 = $Create.Nullable($$createType16);
-const $$createType18 = SchemaPayload.createFrom;
-const $$createType19 = $Create.Nullable($$createType18);
-const $$createType20 = DataState.createFrom;
-const $$createType21 = $Create.Nullable($$createType20);
-const $$createType22 = resourcev2$0.Record.createFrom;
-const $$createType23 = resourcev2$0.AccessRoute.createFrom;
-const $$createType24 = derived$0.Visuals.createFrom;
-const $$createType25 = $Create.Nullable($$createType24);
-const $$createType26 = resourcev2$0.SourceCoverage.createFrom;
-const $$createType27 = $Create.Nullable($$createType26);
-const $$createType28 = resourcev2$0.Count.createFrom;
-const $$createType29 = resourcev2$0.ResourceOperationError.createFrom;
-const $$createType30 = $Create.Nullable($$createType29);
+const $$createType3 = StateSource.createFrom;
+const $$createType4 = StateError.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = HostRecord.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = HostRecordRemoval.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = HostSourceStatus.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);
+const $$createType12 = HostSourceViewReset.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = $Create.Array($Create.Any);
+const $$createType15 = GraphPayload.createFrom;
+const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = ReadPayload.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);
+const $$createType19 = SchemaPayload.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);
+const $$createType21 = DataState.createFrom;
+const $$createType22 = $Create.Nullable($$createType21);
+const $$createType23 = resourcev2$0.Record.createFrom;
+const $$createType24 = resourcev2$0.AccessRoute.createFrom;
+const $$createType25 = derived$0.Visuals.createFrom;
+const $$createType26 = $Create.Nullable($$createType25);
+const $$createType27 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType28 = $Create.Nullable($$createType27);
+const $$createType29 = resourcev2$0.Count.createFrom;
+const $$createType30 = resourcev2$0.ResourceOperationError.createFrom;
+const $$createType31 = $Create.Nullable($$createType30);
