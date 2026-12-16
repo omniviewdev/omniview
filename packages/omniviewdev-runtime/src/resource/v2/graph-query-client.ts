@@ -1,28 +1,28 @@
 import { Call, type CancellablePromise } from '@wailsio/runtime';
 import type {
   GraphActionRunsResult,
-  GraphHistoryCatalog,
-  GraphHistoryCatalogRequest,
-  GraphHistoryActionRunsRequest,
-  GraphHistoryChanges,
-  GraphHistoryChangesReadRequest,
-  GraphHistoryCoverageRequest,
-  GraphHistoryCoverageResult,
-  GraphHistoryDiffRequest,
-  GraphHistoryExplainRequest,
-  GraphHistoryExplanation,
-  GraphHistoryFindRequest,
+  GraphCatalogResult,
+  GraphCatalogRequest,
+  GraphActionRunsRequest,
+  GraphChanges,
+  GraphChangesReadRequest,
+  GraphCoverageRequest,
+  GraphCoverageResult,
+  GraphDiffRequest,
+  GraphExplainRequest,
+  GraphExplanation,
+  GraphFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
-  GraphHistoryMatches,
-  GraphHistoryNeighbourhood,
-  GraphHistoryNeighbourhoodRequest,
-  GraphHistoryPath,
-  GraphHistoryPathRequest,
+  GraphMatches,
+  GraphNeighbourhood,
+  GraphNeighbourhoodRequest,
+  GraphPath,
+  GraphPathRequest,
   GraphHistoryRequest,
-  GraphHistoryStatementRequest,
-  GraphHistoryStatementResult,
-  GraphHistoryVersions,
+  GraphStatementRequest,
+  GraphStatementResult,
+  GraphHistoryResult,
   GraphWatch,
   GraphWatchDelta,
   GraphWatchRequest,
@@ -41,50 +41,50 @@ export function Info(request: GraphHistoryInfoRequest): CancellablePromise<Graph
   return Call.ByName(`${service}.Info`, request);
 }
 /** The versions of one resource, newest first. */
-export function History(request: GraphHistoryRequest): CancellablePromise<GraphHistoryVersions> {
+export function History(request: GraphHistoryRequest): CancellablePromise<GraphHistoryResult> {
   return Call.ByName(`${service}.History`, request);
 }
 /** Terminal action runs linked to one exact resource incarnation, newest first, or those that touched resources of the populations of a connection, oldest first. */
-export function actionRuns(request: GraphHistoryActionRunsRequest): CancellablePromise<GraphActionRunsResult> {
+export function actionRuns(request: GraphActionRunsRequest): CancellablePromise<GraphActionRunsResult> {
   return Call.ByName(`${service}.ActionRuns`, request);
 }
 /** The resources around one resource at an instant. */
-export function Neighbourhood(request: GraphHistoryNeighbourhoodRequest): CancellablePromise<GraphHistoryNeighbourhood> {
+export function Neighbourhood(request: GraphNeighbourhoodRequest): CancellablePromise<GraphNeighbourhood> {
   return Call.ByName(`${service}.Neighbourhood`, request);
 }
 /**
  * The resources of one type whose names begin with a prefix, or that carry labels, hold a key or have a name, as of an instant, a page at a time. A request that names labels, a key or a name needs no type and reads every type the caller may read.
  * Cancel the call to stop the read.
  */
-export function Find(request: GraphHistoryFindRequest): CancellablePromise<GraphHistoryMatches> {
+export function Find(request: GraphFindRequest): CancellablePromise<GraphMatches> {
   return Call.ByName(`${service}.Find`, request);
 }
 /** The shortest chain of relationships between two resources of one connection, as of an instant. */
-export function Path(request: GraphHistoryPathRequest): CancellablePromise<GraphHistoryPath> {
+export function Path(request: GraphPathRequest): CancellablePromise<GraphPath> {
   return Call.ByName(`${service}.Path`, request);
 }
 /** Whether two resources of one connection are related, how, and why not when they are not. */
-export function Explain(request: GraphHistoryExplainRequest): CancellablePromise<GraphHistoryExplanation> {
+export function Explain(request: GraphExplainRequest): CancellablePromise<GraphExplanation> {
   return Call.ByName(`${service}.Explain`, request);
 }
 /** What differs between the state of one resource and its neighbours at one instant and their state at a later one: the net of the changes between them. */
-export function Diff(request: GraphHistoryDiffRequest): CancellablePromise<GraphHistoryChanges> {
+export function Diff(request: GraphDiffRequest): CancellablePromise<GraphChanges> {
   return Call.ByName(`${service}.Diff`, request);
 }
 /** What changed in a window, among one resource and its neighbours or in the populations of some connections, optionally with action runs. */
-export function Changes(request: GraphHistoryChangesReadRequest): CancellablePromise<GraphHistoryChanges> {
+export function Changes(request: GraphChangesReadRequest): CancellablePromise<GraphChanges> {
   return Call.ByName(`${service}.Changes`, request);
 }
 /** Since when, and when not, the populations of a connection were observed. */
-export function Coverage(request: GraphHistoryCoverageRequest): CancellablePromise<GraphHistoryCoverageResult> {
+export function Coverage(request: GraphCoverageRequest): CancellablePromise<GraphCoverageResult> {
   return Call.ByName(`${service}.Coverage`, request);
 }
 /** One read-only statement over what the caller may read. */
-export function Statement(request: GraphHistoryStatementRequest): CancellablePromise<GraphHistoryStatementResult> {
+export function Statement(request: GraphStatementRequest): CancellablePromise<GraphStatementResult> {
   return Call.ByName(`${service}.Statement`, request);
 }
 /** The types, relationships and label keys the history of a connection holds. */
-export function Catalog(request: GraphHistoryCatalogRequest): CancellablePromise<GraphHistoryCatalog> {
+export function Catalog(request: GraphCatalogRequest): CancellablePromise<GraphCatalogResult> {
   return Call.ByName(`${service}.Catalog`, request);
 }
 /**

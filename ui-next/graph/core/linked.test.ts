@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GraphHistoryEdge, GraphHistoryNode } from '@omniviewdev/runtime/models';
+import type { GraphEdge, GraphNode } from '@omniviewdev/runtime/models';
 import { edge, neighbourhood, node, resource } from '../testing';
 import { linkedConnectionsOf } from './linked';
 
@@ -8,23 +8,23 @@ import { linkedConnectionsOf } from './linked';
 const CENTRE = { pluginID: 'acme', connectionID: 'north' };
 
 /** A resource of a connection of a plugin, `depth` steps from the centre. */
-const at = (plugin: string, key: string, depth = 1): GraphHistoryNode => {
+const at = (plugin: string, key: string, depth = 1): GraphNode => {
   const id = `${plugin}-${key}-${String(depth)}`;
   return { ...node('gadgets', id, depth), resource: { ...resource('gadgets', id), pluginID: plugin, route: { connection: key } } };
 };
 
 /** A resource that the caller may not read, as the hub answers it: the plugin and the type, and no connection. */
-const stub = (depth = 1): GraphHistoryNode => ({
-  resource: { pluginID: 'globex', route: { connection: '' }, addressKey: '' } as unknown as GraphHistoryNode['resource'],
+const stub = (depth = 1): GraphNode => ({
+  resource: { pluginID: 'globex', route: { connection: '' }, addressKey: '' } as unknown as GraphNode['resource'],
   depth,
   state: 'live',
   unresolved: false,
   stub: { plugin: 'globex', type: 'gadgets' },
 });
 
-const keyed = (source: number, target: number): GraphHistoryEdge => ({ ...edge(source, target, 'uses'), origin: 'keys' });
+const keyed = (source: number, target: number): GraphEdge => ({ ...edge(source, target, 'uses'), origin: 'keys' });
 
-const reached = (nodes: readonly GraphHistoryNode[], edges: readonly GraphHistoryEdge[]) => linkedConnectionsOf(neighbourhood(nodes, edges), CENTRE);
+const reached = (nodes: readonly GraphNode[], edges: readonly GraphEdge[]) => linkedConnectionsOf(neighbourhood(nodes, edges), CENTRE);
 
 describe('the connections that the links of an answer reach', () => {
   it('are the connections of the ends of its edges of keys, other than the connection the page follows', () => {

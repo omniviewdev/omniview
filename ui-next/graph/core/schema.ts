@@ -1,5 +1,5 @@
 import type { CanvasEdge, GraphKind, CanvasNode, GraphNodeState, StatusSummaryItem } from '@omniviewdev/kit';
-import type { GraphHistoryCatalog, GraphHistoryRecording, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
+import type { GraphCatalogResult, GraphHistoryRecording, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
 import { hueOf } from '@omniviewdev/runtime/api';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { BANNER, FAILURE, relationshipWord, SCHEMA, typeStateLabel } from '../words';
@@ -80,7 +80,7 @@ export type SchemaMap = {
 };
 
 export type SchemaInput = {
-  readonly catalog: GraphHistoryCatalog;
+  readonly catalog: GraphCatalogResult;
   /** How the kinds are joined, when that is known. */
   readonly joins: readonly Join[];
   readonly recording: GraphHistoryRecording | undefined;

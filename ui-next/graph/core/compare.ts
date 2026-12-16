@@ -1,5 +1,5 @@
 import { instantOf, parseInstant, type ChangeListRow, type GraphMark, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryChanges, GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphHistoryResource } from '@omniviewdev/runtime/models';
+import type { GraphChanges, GraphEdge, GraphNeighbourhood, GraphNode, GraphResource } from '@omniviewdev/runtime/models';
 import { idOfEdge, visualOf, type Scene } from '@omniviewdev/runtime/api';
 import { unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { COMPARE } from '../words';
@@ -11,9 +11,9 @@ import { COMPARE } from '../words';
 
 /** What the host answered: the neighbourhood at each time, and the pages of changes in the window between them. `changesCut`: the changes were read only as far as the page's bound on them, and more exist. */
 export type CompareRead = {
-  readonly a: GraphHistoryNeighbourhood;
-  readonly b: GraphHistoryNeighbourhood;
-  readonly changes: readonly GraphHistoryChanges[];
+  readonly a: GraphNeighbourhood;
+  readonly b: GraphNeighbourhood;
+  readonly changes: readonly GraphChanges[];
   readonly changesCut: boolean;
 };
 
@@ -24,7 +24,7 @@ export type CompareData = {
   readonly a: string;
   readonly b: string;
   /** The union of the two neighbourhoods, in the shape of one, for the scene. */
-  readonly read: GraphHistoryNeighbourhood;
+  readonly read: GraphNeighbourhood;
   readonly marks: CompareMarks;
   /**
    * The ids of the resources that are at both times as two objects: the name held one at the earlier time and holds another at the later one, as the incarnation each read gives it says. A read that names no incarnation for a resource says nothing of it, so it is never here.
@@ -34,7 +34,7 @@ export type CompareData = {
   /** The ids of the resources that are in one read only and whose population was not observed at the time of the other, and of those that a read holds only because a relationship names them: they are drawn as last known, with no mark. */
   readonly unknown: ReadonlySet<string>;
   readonly counts: { readonly added: number; readonly removed: number; readonly changed: number; readonly replaced: number; readonly unknown: number };
-  readonly changes: readonly GraphHistoryChanges[];
+  readonly changes: readonly GraphChanges[];
   readonly changesCut: boolean;
   /** The bounds that cut the neighbourhood at each time. */
   readonly truncation: { readonly a: readonly string[]; readonly b: readonly string[] };
@@ -44,9 +44,9 @@ export type CompareData = {
   readonly beforeStart: { readonly a: boolean; readonly b: boolean };
 };
 
-type Keyed = { readonly id: string; readonly source: string; readonly target: string; readonly edge: GraphHistoryEdge };
+type Keyed = { readonly id: string; readonly source: string; readonly target: string; readonly edge: GraphEdge };
 
-const edgesOf = (side: GraphHistoryNeighbourhood, keys: readonly string[]): Keyed[] =>
+const edgesOf = (side: GraphNeighbourhood, keys: readonly string[]): Keyed[] =>
   side.edges.flatMap((edge) => {
     const source = keys[edge.source];
     const target = keys[edge.target];
@@ -54,7 +54,7 @@ const edgesOf = (side: GraphHistoryNeighbourhood, keys: readonly string[]): Keye
   });
 
 /** The incarnation each node of a read has, by the key of its address: the object that held the name at the time read. Nothing is kept of a node whose read names none (a plugin that gives none, a resource that only a relationship names). */
-const objectsOf = (side: GraphHistoryNeighbourhood, keys: readonly string[]): ReadonlyMap<string, string> => {
+const objectsOf = (side: GraphNeighbourhood, keys: readonly string[]): ReadonlyMap<string, string> => {
   const objects = new Map<string, string>();
   side.nodes.forEach((node, index) => {
     const incarnation = node.resource.reference.incarnation ?? '';
@@ -78,7 +78,7 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
   const referredB = new Set(read.b.nodes.filter((node) => node.unresolved).map((node) => node.resource.addressKey));
 
   // The nodes of the union: those of the later time as it read them, then what only the earlier one had. The root first, the rest by distance from it.
-  const merged = new Map<string, GraphHistoryNode>();
+  const merged = new Map<string, GraphNode>();
   read.b.nodes.forEach((node, index) => {
     merged.set(keysB[index] ?? '', node);
   });
@@ -105,7 +105,7 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
     }
   }
 
-  const union: GraphHistoryNeighbourhood = {
+  const union: GraphNeighbourhood = {
     ...read.b,
     nodes: ordered.map(([, node]) => node),
     edges: [...unionEdges.values()].flatMap(({ edge, source, target }) => {
@@ -199,7 +199,7 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
  * The scene of a comparison with the resources that were replaced called so, in the words of the list and of a screen reader: the canvas draws them with the mark of a change, which is all it has for them. What the scene already says of a node (it was replaced since
  * the later time too) stays.
  */
-export function sayReplaced(scene: Scene<GraphHistoryResource>, replaced: ReadonlySet<string>): Scene<GraphHistoryResource> {
+export function sayReplaced(scene: Scene<GraphResource>, replaced: ReadonlySet<string>): Scene<GraphResource> {
   if (replaced.size === 0) {
     return scene;
   }
@@ -237,7 +237,7 @@ const timeOf = (at: string, gap: string): { readonly at: string } | { readonly b
  * The changes of the window as the list of changes draws them, newest first, and the stretches in which nothing was observed in the window (`gaps`) in line among them: a change that happened in one is not dated, and a gap says that what changed in it is unknown,
  * not absent.
  */
-export function changeRowsOf(input: { readonly changes: readonly GraphHistoryChanges[]; readonly gaps: readonly TimeSpan[]; readonly kindName: (type: string) => string; readonly relationshipName: (type: string) => string }): ChangeRows {
+export function changeRowsOf(input: { readonly changes: readonly GraphChanges[]; readonly gaps: readonly TimeSpan[]; readonly kindName: (type: string) => string; readonly relationshipName: (type: string) => string }): ChangeRows {
   const { changes, gaps, kindName, relationshipName } = input;
   const items: Array<{ readonly at: bigint; readonly order: number; readonly row: ChangeListRow }> = [];
   const targets = new Map<string, RowTarget>();

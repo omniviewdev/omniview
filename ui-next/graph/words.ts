@@ -1,5 +1,5 @@
 import type { SceneWords, VersionWords } from '@omniviewdev/runtime/api';
-import type { GraphHistoryDetails, GraphHistoryEndReason, GraphHistoryNodeState, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
+import type { GraphHistoryDetails, GraphEndReason, GraphHistoryNodeState, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
 
 // The Graph page's words (docs/ui-next/AGENTS.md: strings live in `words.ts` per area). Plain sentences in sentence case. Time is "found after a gap", "not observed", "history starts", and never a storage term. A failed read is said in the
 // page with a way to ask again, in the host's own words, and is never drawn as an empty graph. "Nothing was observed" and "observed, and nothing changed" are different sentences. No sentence holds a number the page did not read.
@@ -727,7 +727,7 @@ export const FAILURE = {
 } as const;
 
 /** The words of a node's end: why a version of a resource ended. */
-export const endReasonWord = (reason: GraphHistoryEndReason): string => {
+export const endReasonWord = (reason: GraphEndReason): string => {
   switch (reason) {
     case '':
       return 'Current';

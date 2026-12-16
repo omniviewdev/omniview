@@ -1,5 +1,5 @@
 import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryActionRunsRequest, GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryResource, GraphHistoryStatementRequest, GraphHistoryTypeState, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
+import type { GraphActionRunsRequest, GraphCatalogRequest, GraphChanges, GraphChangesRequest, GraphHistoryDetails, GraphFindRequest, GraphHistoryInfo, GraphMatches, GraphNeighbourhood, GraphNeighbourhoodRequest, GraphHistoryRequest, GraphResource, GraphStatementRequest, GraphHistoryTypeState, GraphVersion, GraphHistoryResult } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v2';
 import {
   axisChangesOf,
@@ -136,7 +136,7 @@ export type GraphSnapshot = {
   readonly turningOn: { readonly busy: boolean; readonly failed: boolean };
   readonly kindName: (type: string) => string;
   readonly graph: GraphView;
-  readonly scene: Scene<GraphHistoryResource> | undefined;
+  readonly scene: Scene<GraphResource> | undefined;
   readonly axis: AxisView;
   readonly selection: Selection;
   readonly inspector: NodeInspector | EdgeInspector | undefined;
@@ -287,7 +287,7 @@ function both<A, B>(first: Cancellable<A>, second: Cancellable<B>): Cancellable<
 }
 
 /** The versions of a resource at an instant, and for one that is gone the newest it has: two reads as one, or the first alone. */
-function versionsRead(history: HistoryPort, at: GraphHistoryRequest, newest: GraphHistoryRequest | undefined): Cancellable<readonly [GraphHistoryVersions, GraphHistoryVersions | undefined]> {
+function versionsRead(history: HistoryPort, at: GraphHistoryRequest, newest: GraphHistoryRequest | undefined): Cancellable<readonly [GraphHistoryResult, GraphHistoryResult | undefined]> {
   const first = history.history(at);
   if (newest !== undefined) {
     return both(first, history.history(newest));
@@ -298,17 +298,17 @@ function versionsRead(history: HistoryPort, at: GraphHistoryRequest, newest: Gra
   });
 }
 
-type ChangesRead = { readonly pages: readonly GraphHistoryChanges[]; readonly cut: boolean };
+type ChangesRead = { readonly pages: readonly GraphChanges[]; readonly cut: boolean };
 
 /** What one read of the changes asks: the request, and how many pages of it are read (a read again of what came after the changes held is one page). */
-type ChangesAsk = { readonly request: GraphHistoryChangesRequest; readonly pages: number };
+type ChangesAsk = { readonly request: GraphChangesRequest; readonly pages: number };
 
 /** The changes of a window, a page at a time, up to a few pages: it says whether it left some out. */
-function readChanges(history: HistoryPort, base: GraphHistoryChangesRequest, pages: number): Cancellable<ChangesRead> {
+function readChanges(history: HistoryPort, base: GraphChangesRequest, pages: number): Cancellable<ChangesRead> {
   let ended = false;
-  let current: Cancellable<GraphHistoryChanges> | undefined;
+  let current: Cancellable<GraphChanges> | undefined;
   const promise = (async (): Promise<ChangesRead> => {
-    const read: GraphHistoryChanges[] = [];
+    const read: GraphChanges[] = [];
     let cursor = '';
     for (let page = 0; page < pages; page += 1) {
       current = history.changes({ ...base, cursor });
@@ -334,7 +334,7 @@ function readChanges(history: HistoryPort, base: GraphHistoryChangesRequest, pag
   });
 }
 
-type CompareAsk = { readonly a: GraphHistoryNeighbourhoodRequest; readonly b: GraphHistoryNeighbourhoodRequest; readonly changes: GraphHistoryChangesRequest };
+type CompareAsk = { readonly a: GraphNeighbourhoodRequest; readonly b: GraphNeighbourhoodRequest; readonly changes: GraphChangesRequest };
 
 /** The neighbourhood at each of two times and the changes between them, read together: ending the read ends all three. */
 function readCompare(history: HistoryPort, asked: CompareAsk, pages: number): Cancellable<CompareRead> {
@@ -357,7 +357,7 @@ const namesOf = (types: ReadonlyMap<string, string>): ((type: string) => string)
 const moreOf = (next: string, listed: number): FinderMore => (next === '' ? { kind: 'end' } : listed >= FIND_MOST ? { kind: 'limit' } : { kind: 'available' });
 
 /** The matches of a page, as the finder lists them: the address a route holds, the host's key for it, how it stands now and, for one that did not exist at the time that was read, when it was removed. */
-const foundOf = (page: GraphHistoryMatches): Found[] =>
+const foundOf = (page: GraphMatches): Found[] =>
   page.matches.map((match) => ({ address: match.resource.reference.address, addressKey: match.resource.addressKey, state: match.state, removed: match.removed ? { at: match.removedAt, after: match.removedGap } : undefined }));
 
 /** What a lane that follows the host's signal has read as of: the signals that had come when its last read began (`seen`), and how many times it was asked to read again (`times`), which its key holds. */
@@ -434,7 +434,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let graph: GraphView = { kind: 'idle' };
   /** The connections, besides its own, that the links of the graph the page shows reach, and the answer they were taken from (`followLinks`). */
   let linked: readonly GraphHistoryFollowed[] = NO_LINKED;
-  let linkedFrom: GraphHistoryNeighbourhood | undefined;
+  let linkedFrom: GraphNeighbourhood | undefined;
   let coverage: CoverageHeld = IDLE_COVERAGE;
   let changes: ChangesHeld = IDLE_CHANGES;
   let details: Details | undefined;
@@ -496,7 +496,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let updatingWait: (() => void) | undefined;
   let updatingHold: (() => void) | undefined;
   /** The resource that was selected and that what was read last no longer holds: it stays where it was, as a resource that is gone, until the person selects another. */
-  let ghost: SceneGhost<GraphHistoryResource> | undefined;
+  let ghost: SceneGhost<GraphResource> | undefined;
   /** The statement in the editor: the page's own while the person types, and the tab's memory holds it when typing rests. */
   let statementText = remembered.statement;
   /** What the last run sent, what came of it, and how many runs there were: the key of the one in flight. */
@@ -600,21 +600,21 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   const infoLane = createLane((asked: { readonly pluginID: string; readonly connection: string }) => history.info({ pluginID: asked.pluginID, route: { connection: asked.connection } }));
   const kindsLane = createLane((asked: { readonly plugin: string; readonly connection: string }) => kinds(asked.plugin, asked.connection));
-  const graphLane = createLane(doubted((asked: GraphHistoryNeighbourhoodRequest) => history.neighbourhood(asked)));
+  const graphLane = createLane(doubted((asked: GraphNeighbourhoodRequest) => history.neighbourhood(asked)));
   const coverageLane = createLane(doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)));
   const changesLane = createLane(doubted((asked: ChangesAsk) => readChanges(history, asked.request, asked.pages)));
   const detailsLane = createLane(doubted((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest)));
-  const findLane = createLane(doubted((asked: GraphHistoryFindRequest) => history.find(asked)));
+  const findLane = createLane(doubted((asked: GraphFindRequest) => history.find(asked)));
   const goneLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
   const historyLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
   const gapsLane = createLane(doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)));
-  const actionsLane = createLane((asked: GraphHistoryActionRunsRequest) => history.actionRuns(asked));
+  const actionsLane = createLane((asked: GraphActionRunsRequest) => history.actionRuns(asked));
   const compareLane = createLane(doubted((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES)));
   const compareDetailLane = createLane(doubted((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest)));
-  const statementLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
-  const catalogLane = createLane(doubted((asked: GraphHistoryCatalogRequest) => history.catalog(asked)));
-  const joinsLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
-  const carriersLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
+  const statementLane = createLane((asked: GraphStatementRequest) => history.statement(asked));
+  const catalogLane = createLane(doubted((asked: GraphCatalogRequest) => history.catalog(asked)));
+  const joinsLane = createLane((asked: GraphStatementRequest) => history.statement(asked));
+  const carriersLane = createLane((asked: GraphStatementRequest) => history.statement(asked));
   /** Every lane, to end them all. */
   const lanes: ReadonlyArray<{ readonly stop: () => void }> = [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane, goneLane, historyLane, gapsLane, actionsLane, compareLane, compareDetailLane, statementLane, catalogLane, joinsLane, carriersLane];
   let findRest: (() => void) | undefined;
@@ -707,10 +707,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   // ---- Snapshots ----
   let cached: GraphSnapshot | undefined;
-  let scene: { readonly read: unknown; readonly marks: unknown; readonly ghost: SceneGhost<GraphHistoryResource> | undefined; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly value: Scene<GraphHistoryResource> } | undefined;
+  let scene: { readonly read: unknown; readonly marks: unknown; readonly ghost: SceneGhost<GraphResource> | undefined; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly value: Scene<GraphResource> } | undefined;
 
   /** The scene of what was read, with the resource that was selected and is no longer read drawn where it was, as one that is gone, until another is selected. */
-  const sceneNow = (): Scene<GraphHistoryResource> | undefined => {
+  const sceneNow = (): Scene<GraphResource> | undefined => {
     if (graph.kind !== 'ready') {
       return undefined;
     }
@@ -737,7 +737,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     return { types, type: chosen, text: finderText, results: finderResults };
   };
 
-  let listCache: { readonly versions: readonly GraphHistoryVersion[]; readonly complete: boolean; readonly gaps: GapsView; readonly start: string; readonly value: VersionRows } | undefined;
+  let listCache: { readonly versions: readonly GraphVersion[]; readonly complete: boolean; readonly gaps: GapsView; readonly start: string; readonly value: VersionRows } | undefined;
   let detailCache: { readonly entry: VersionRowEntry; readonly details: GraphHistoryDetails | undefined; readonly value: VersionDetail } | undefined;
 
   /** The rows of the list of versions: made again only when the versions, the gaps or the start of the history are not what they were made of. */
@@ -1018,7 +1018,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /** The resource that is selected and that the read just answered no longer holds stays where it was, as one that is gone, until another is selected. `before` is what was drawn before the answer. */
-  const keepSelected = (before: Scene<GraphHistoryResource> | undefined): void => {
+  const keepSelected = (before: Scene<GraphResource> | undefined): void => {
     ghost = undefined;
     if (before === undefined || selection?.kind !== 'node') {
       return;
@@ -1187,7 +1187,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     });
   };
 
-  const neighbourhoodRequest = (access: Access): GraphHistoryNeighbourhoodRequest | undefined =>
+  const neighbourhoodRequest = (access: Access): GraphNeighbourhoodRequest | undefined =>
     request.resource === undefined || access.kind !== 'ready' || request.view !== 'explore'
       ? undefined
       : { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: request.resource } }, at: request.at ?? '', up: depthOf(access), down: depthOf(access), relationships: [], maxNodes: MAX_NODES };
@@ -1285,7 +1285,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const absentOr = (problem: Problem, state: string | undefined): { readonly kind: 'absent'; readonly problem: Problem } | { readonly kind: 'failed'; readonly problem: Problem } => (problem.kind === 'not-found' && (state === undefined || state === 'recording') ? { kind: 'absent', problem } : { kind: 'failed', problem });
 
   /** The graph at two times and the changes between them, read as one: what is drawn is the union of the two neighbourhoods, marked. Until it is read the canvas says it is loading, and one that was read is drawn while it is read again. */
-  const syncCompare = (asked: GraphHistoryNeighbourhoodRequest, access: Access): void => {
+  const syncCompare = (asked: GraphNeighbourhoodRequest, access: Access): void => {
     const from = request.at ?? '';
     const to = request.compare ?? '';
     const base = JSON.stringify([request.plugin, request.connection, subjectKey(request), from, to, depthOf(access), retries.graph]);
@@ -1417,7 +1417,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       held = changes;
     }
 
-    const asked: GraphHistoryChangesRequest = { target: { ...target, reference: { address: request.resource } }, up: depth, down: depth, relationships: [], from: range.from, to: range.to, limit: CHANGES_PAGE, cursor: '' };
+    const asked: GraphChangesRequest = { target: { ...target, reference: { address: request.resource } }, up: depth, down: depth, relationships: [], from: range.from, to: range.to, limit: CHANGES_PAGE, cursor: '' };
     const turn = rereads.changes;
     // What came after the held changes is read once a read of the graph that began after their last read has answered, so that it is known whether a resource came or went; and the graph's reads that follow do not hold it back, however fast the signals come.
     const caughtUp = !(graph.kind === 'ready' && graphLane.busy()) || graphAnswered > turn.seen;

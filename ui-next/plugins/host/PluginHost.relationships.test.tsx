@@ -1,4 +1,4 @@
-import type { GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest } from '@omniviewdev/runtime/models';
+import type { GraphNeighbourhood, GraphNeighbourhoodRequest } from '@omniviewdev/runtime/models';
 import type { ContextV1, DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { openResource } from '@omniviewdev/runtime/api';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
@@ -71,7 +71,7 @@ const LONG = { timeout: 8000 };
 const deep = (connection: string): HostRoute => ({ plugin: 'acme', page: 'sprocket', connection, params: { name: 'alpha', bay: 'east' } });
 
 /** The window's history over a hub that answers a neighbourhood with `around`, and keeps what it was asked. The setting records no connection: the section reads all the same. */
-function sourceOf(around: (request: GraphHistoryNeighbourhoodRequest) => GraphHistoryNeighbourhood) {
+function sourceOf(around: (request: GraphNeighbourhoodRequest) => GraphNeighbourhood) {
   const { source: sources, asked, follower } = createSourceDouble(around);
   const source: HistorySource = { ...sources, recorded: { getSnapshot: () => RECORDED, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
   return { source, asked, follower };

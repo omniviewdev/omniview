@@ -1,5 +1,5 @@
 import type { CodeEditorMarker } from '@omniviewdev/kit';
-import type { GraphHistoryDiagnostic } from '@omniviewdev/runtime/models';
+import type { GraphDiagnostic } from '@omniviewdev/runtime/models';
 
 // Where a refused statement is wrong, in the editor's terms. The history counts a line from one and a column from one in Unicode code points; the editor counts a column in UTF-16 code units, so a character outside the basic plane (an emoji, a rare
 // ideograph) before the fault moves the fault one unit to the right of where the history counted it, and a mark that combines with the letter before it is a code point of its own and one unit.
@@ -27,7 +27,7 @@ export function utf16Column(line: string, column: number): number {
  * The markers a refusal makes in the text that was sent: one over the character the history points at, or over the whole line when it names a line and no column, and none when it names no line, or one the text does not have (the message
  * is then shown as text). A place past the end of the line is the line's last character.
  */
-export function markersOf(diagnostic: GraphHistoryDiagnostic, sent: string): readonly CodeEditorMarker[] {
+export function markersOf(diagnostic: GraphDiagnostic, sent: string): readonly CodeEditorMarker[] {
   const line = diagnostic.line < 1 ? undefined : normalised(sent).split('\n')[diagnostic.line - 1];
   if (line === undefined) {
     return [];

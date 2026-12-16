@@ -1,5 +1,5 @@
 import { GraphQueryClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
-import type { GraphHistoryCatalog, GraphHistoryInfo } from '@omniviewdev/runtime/models';
+import type { GraphCatalogResult, GraphHistoryInfo } from '@omniviewdev/runtime/models';
 import { useEffect, useState } from 'react';
 import type { ListedPlugin } from '../connectionsService';
 import { recordsConnection, type RecordedState } from '../model/recordedConnections';
@@ -12,7 +12,7 @@ import { cancelledWith, nothingRecorded, type AccessSource, type Nothing } from 
 // the page is open, and one that could not be read is asked for again then.
 
 /** What the host says of the live resources a connection reaches now: its catalog. Rejects when the host cannot answer, which is no count. Cancelled when `signal` aborts. */
-export type ResourcesSource = (plugin: string, connection: string, signal: AbortSignal) => Promise<GraphHistoryCatalog>;
+export type ResourcesSource = (plugin: string, connection: string, signal: AbortSignal) => Promise<GraphCatalogResult>;
 
 /** The host's own reading, cancelled with the signal. */
 export const hostResources: ResourcesSource = async (plugin, connection, signal) => cancelledWith(GraphQueryClient.Catalog({ target: { pluginID: plugin, route: { connection } } }), signal);
@@ -69,7 +69,7 @@ const sizeOf = (info: GraphHistoryInfo, at: number): ConnectionSize | undefined 
 const reachable = (info: GraphHistoryInfo): boolean => info.available && info.recording?.connected === true && info.recording.environment;
 
 /** The live resources a catalog counts, and whether the count is a lower bound: the host cut the list of kinds, or some population of what the connection reaches was not observed. */
-export function countedOf(catalog: GraphHistoryCatalog): Pick<ConnectionFigures, 'resources' | 'atLeast'> {
+export function countedOf(catalog: GraphCatalogResult): Pick<ConnectionFigures, 'resources' | 'atLeast'> {
   return { resources: catalog.types.reduce((total, { count }) => total + count, 0), atLeast: catalog.truncation.truncated || catalog.coverage.partial };
 }
 

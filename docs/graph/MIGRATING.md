@@ -909,6 +909,95 @@ The plugin names the kit's canvas types in 5 places, all in `ui/src/history/topo
 - line 79: `nodes.map((node): GraphNode => …)`.
 
 Nothing else of the plugin breaks. It names neither the runtime's `LogLevel` nor a `GraphSceneEdge`, and it builds no engine. The plugin's follow-up renames the 5 and re-vendors the host from the commit that merged this change. No other pull request of the plugin re-vendors the host before it.
+## The hub's model types are `Graph…` in the window (G9 PR 5b)
+
+The types that a window declares of the hub's answers and requests (`@omniviewdev/runtime/models`) were named `GraphHistory…`, as the types of the `ctx.history` contract are, and the Graph page, the Relationships section and the history views read them by those names. A type of the hub's model has now
+its own name with `Graph` before it, as the hub's generated model names it (`Node` is `GraphNode`), so that each thing the host reads has one name. The types stay written by hand, as plain data: a window imports no generated class, and `packages/omniviewdev-runtime/src/graph/model.test.ts`
+fails to compile when what the hub's classes hold is not what the types say. Nothing is kept under the old names for the host: no alias, no re-export. Every caller moved: the runtime's reads, the Graph page, the Relationships section, the history views and the host's test double.
+
+### Renamed
+
+| Before | Now |
+| --- | --- |
+| `GraphHistoryTarget` | `GraphTarget` |
+| `GraphHistoryActionRunsRequest` | `GraphActionRunsRequest` |
+| `GraphHistoryPopulationRunsRequest` | `GraphPopulationRunsRequest` |
+| `GraphHistoryNeighbourhoodRequest` | `GraphNeighbourhoodRequest` |
+| `GraphHistoryLinkMode` | `GraphLinkMode` |
+| `GraphHistoryStub` | `GraphStub` |
+| `GraphHistoryLinkCut` | `GraphLinkCut` |
+| `GraphHistoryIndexState` | `GraphIndexState` |
+| `GraphHistoryIndexing` | `GraphIndexing` |
+| `GraphHistoryKeysLeft` | `GraphKeysLeft` |
+| `GraphHistoryDangling` | `GraphDangling` |
+| `GraphHistoryLeftOut` | `GraphLeftOut` |
+| `GraphHistoryFindRequest` | `GraphFindRequest` |
+| `GraphHistoryFindKey` | `GraphFindKey` |
+| `GraphHistoryPathDirection` | `GraphPathDirection` |
+| `GraphHistoryPathRequest` | `GraphPathRequest` |
+| `GraphHistoryPath` | `GraphPath` |
+| `GraphHistoryExplainRequest` | `GraphExplainRequest` |
+| `GraphHistoryExplainReason` | `GraphExplainReason` |
+| `GraphHistoryExplanation` | `GraphExplanation` |
+| `GraphHistoryDiffRequest` | `GraphDiffRequest` |
+| `GraphHistoryChangesRequest` | `GraphChangesRequest` |
+| `GraphHistoryPopulationChangesRequest` | `GraphPopulationChangesRequest` |
+| `GraphHistoryChangesReadRequest` | `GraphChangesReadRequest` |
+| `GraphHistoryUnit` | `GraphUnit` |
+| `GraphHistoryCoverageRequest` | `GraphCoverageRequest` |
+| `GraphHistoryStatementRequest` | `GraphStatementRequest` |
+| `GraphHistoryCatalogRequest` | `GraphCatalogRequest` |
+| `GraphHistoryResource` | `GraphResource` |
+| `GraphHistoryPopulation` | `GraphPopulation` |
+| `GraphHistoryCause` | `GraphCause` |
+| `GraphHistoryTruncation` | `GraphTruncation` |
+| `GraphHistorySkipReason` | `GraphSkipReason` |
+| `GraphHistorySkipped` | `GraphSkipped` |
+| `GraphHistoryCoverage` | `GraphCoverage` |
+| `GraphHistoryUnreadReason` | `GraphUnreadReason` |
+| `GraphHistoryUnread` | `GraphUnread` |
+| `GraphHistoryNode` | `GraphNode` |
+| `GraphHistoryEdge` | `GraphEdge` |
+| `GraphHistoryNeighbourhood` | `GraphNeighbourhood` |
+| `GraphHistoryMatch` | `GraphMatch` |
+| `GraphHistoryMatches` | `GraphMatches` |
+| `GraphHistoryChangeKind` | `GraphChangeKind` |
+| `GraphHistoryNodeChange` | `GraphNodeChange` |
+| `GraphHistoryEdgeChange` | `GraphEdgeChange` |
+| `GraphHistoryChangeRun` | `GraphChangeRun` |
+| `GraphHistoryChanges` | `GraphChanges` |
+| `GraphHistorySense` | `GraphSense` |
+| `GraphHistoryOrigin` | `GraphOrigin` |
+| `GraphHistoryViaKey` | `GraphViaKey` |
+| `GraphHistoryVia` | `GraphVia` |
+| `GraphHistoryEndReason` | `GraphEndReason` |
+| `GraphHistoryVersion` | `GraphVersion` |
+| `GraphHistoryVersions` | `GraphHistoryResult` |
+| `GraphHistoryGap` | `GraphGap` |
+| `GraphHistoryPopulationCoverage` | `GraphPopulationCoverage` |
+| `GraphHistoryCoverageResult` | `GraphCoverageResult` |
+| `GraphHistoryDiagnostic` | `GraphDiagnostic` |
+| `GraphHistoryStatementResult` | `GraphStatementResult` |
+| `GraphHistoryCatalogEntry` | `GraphCatalogEntry` |
+| `GraphHistoryKeyKind` | `GraphKeyKind` |
+| `GraphHistoryCatalog` | `GraphCatalogResult` |
+
+### Kept
+
+- `GraphHistory…` stays the history's own: `GraphHistoryInfo`, `GraphHistoryInfoRequest`, `GraphHistoryReason`, `GraphHistoryUsage`, `GraphHistorySize`, `GraphHistorySetting`, `GraphHistoryPromptness`, `GraphHistoryRecording`, `GraphHistoryRecordedType`, `GraphHistoryTypeState`, `GraphHistoryDetails`, the older-details, clearing and compaction types, and `GraphHistoryRequest` (the hub's `HistoryRequest`).
+- `GraphWatch…` (the watch), `GraphActionRun` and `GraphActionRunsResult` keep their names.
+- `GraphHistoryNodeState` keeps its name because the kit's canvas has a `GraphNodeState` of its own, and a file that draws what it reads takes both. `GraphHistoryInstant` keeps its name because the types that the contract shares with the model name it too.
+
+### What a plugin sees
+
+Nothing changes in `@omniviewdev/runtime/ui/v2`: it exports the same names with the same shapes. The names that a plugin's pages have for the hub's answers (`GraphHistoryNeighbourhood`, `GraphHistoryNode`, `GraphHistoryChanges` and the rest of the contract's) are defined in `src/ui/history.ts` beside `HistoryHostV1`, a second time,
+and `model.test.ts` fails to compile when one differs from its `Graph…` counterpart. `ctx.graph` (G8) takes the model's names, and the contract's go with `ctx.history`. The one change in a plugin's declarations is that `GraphActionRunsResult.truncation` and `.skipped` are typed by the model's `GraphTruncation` and `GraphSkipped`,
+which have the shapes of `GraphHistoryTruncation` and `GraphHistorySkipped`.
+
+### For a branch that reads the hub's answers
+
+A branch that names a type of the first column of the table does not compile until it names the second. A search for the old name finds every place.
+
 ## Changes carry runs, and `ActionRuns` reads populations (G4 PR 8)
 
 A read of changes can opt in to the runs of actions that touched the resources it covers. `ActionRuns` has a second form. A request that is only a resource is answered as before, with one member more.

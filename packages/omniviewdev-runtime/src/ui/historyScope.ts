@@ -1,5 +1,5 @@
 import type { ResourceAddress, ScopeEntry } from '../resource/v2/domain';
-import type { GraphHistoryPopulation, GraphHistoryUnit } from '../resource/v2/graph-history';
+import type { GraphHistoryPopulation, GraphHistoryUnit } from './history';
 
 // The names a resource has in the history: its address in the host's terms, and its population, which is what the history observes (one type in one scope). The host writes a scope as a canonical key
 // (`graphhistory.ScopeKey`: the entries in order of dimension, `dimension=value` with both parts escaped as in a URL query, joined by `&`), and a read says which populations it could not observe by that key, so a view

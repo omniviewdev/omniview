@@ -1,5 +1,5 @@
 import { dateFromInstant, parseInstant, type Cell, type LinkedResource } from '@omniviewdev/kit';
-import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphHistorySkipReason } from '@omniviewdev/runtime/models';
+import type { GraphEdge, GraphNeighbourhood, GraphNode, GraphSkipReason } from '@omniviewdev/runtime/models';
 import { resourceVisualKey, typeVisualKey, unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { rankOf, relationshipName, type NotReadReason, type Reading, type RowState } from './words';
 
@@ -63,7 +63,7 @@ export type Group = {
 /** A kind of the connection that can hold a relationship into this resource and that was not read, and why. */
 export type NotRead = { readonly key: string; readonly name: string; readonly reason: NotReadReason };
 
-export type Skipped = { readonly reason: GraphHistorySkipReason; readonly connections: number };
+export type Skipped = { readonly reason: GraphSkipReason; readonly connections: number };
 
 export type Relationships = {
   readonly groups: readonly Group[];
@@ -103,7 +103,7 @@ const collator = new Intl.Collator('en', { numeric: true });
  * reads forward, and the target of one that reads inverse. When the other end holds it, they read the other way round (a row under "Owns" that says "owned by"), the group's name already says the relationship from this end, and they are left out. A relationship that
  * reads both ways reads the same from either end.
  */
-function sameSense(edge: GraphHistoryEdge, reading: Reading): boolean {
+function sameSense(edge: GraphEdge, reading: Reading): boolean {
   return reading === 'symmetric' || (reading === 'out') === (edge.sense !== 'inverse');
 }
 
@@ -119,7 +119,7 @@ type Far = {
 type Collected = { readonly type: string; readonly reading: Reading; readonly far: Map<number, Far> };
 
 /** How an edge touches the resource the answer is about, and the resource at its other end. An edge between two others, and one from the resource to itself, touch it at no end. */
-function endsOf(edge: GraphHistoryEdge): { readonly reading: Reading; readonly far: number } | undefined {
+function endsOf(edge: GraphEdge): { readonly reading: Reading; readonly far: number } | undefined {
   if (edge.source === edge.target) {
     return undefined;
   }
@@ -131,13 +131,13 @@ function endsOf(edge: GraphHistoryEdge): { readonly reading: Reading; readonly f
   return edge.source === 0 ? { reading: 'out', far: edge.target } : edge.target === 0 ? { reading: 'in', far: edge.source } : undefined;
 }
 
-const placeOf = ({ resource }: GraphHistoryNode): string => resource.reference.address.scope.map((entry) => entry.value).join(' / ');
+const placeOf = ({ resource }: GraphNode): string => resource.reference.address.scope.map((entry) => entry.value).join(' / ');
 
 /**
  * What stands of a resource, besides that it is there. `unchecked`: every relationship to it was read live. A walk of the connection as it is now cites the name of a resource it did not list and reads nothing of it, so that nothing of that name exists is not
  * something it checked: the name is only referenced, whatever the hub marked it with.
  */
-function statesOf(node: GraphHistoryNode, unobserved: boolean, unchecked: boolean): readonly RowState[] {
+function statesOf(node: GraphNode, unobserved: boolean, unchecked: boolean): readonly RowState[] {
   if (node.unresolved) {
     return [node.state === 'removed' && !unchecked ? 'not-found' : 'only-referenced'];
   }
@@ -157,7 +157,7 @@ function statesOf(node: GraphHistoryNode, unobserved: boolean, unchecked: boolea
 }
 
 /** The order a person looks for a resource in: by kind, then by where it is, then by name. */
-function rowOrder(nodes: readonly GraphHistoryNode[], names: KindNames): (a: number, b: number) => number {
+function rowOrder(nodes: readonly GraphNode[], names: KindNames): (a: number, b: number) => number {
   const keys = new Map<number, readonly [string, string, string]>();
   const keyOf = (index: number): readonly [string, string, string] => {
     let key = keys.get(index);
@@ -236,7 +236,7 @@ function arrange(far: ReadonlyMap<number, Far>, owners: ReadonlyMap<number, Read
 }
 
 /** What the edges of an answer say of the resources at their far ends, by relationship and by which way it reads, and who owns whom among the resources of the answer. */
-function collect(edges: readonly GraphHistoryEdge[], nodes: readonly GraphHistoryNode[]): { readonly groups: ReadonlyMap<string, Collected>; readonly owners: ReadonlyMap<number, ReadonlySet<number>> } {
+function collect(edges: readonly GraphEdge[], nodes: readonly GraphNode[]): { readonly groups: ReadonlyMap<string, Collected>; readonly owners: ReadonlyMap<number, ReadonlySet<number>> } {
   const groups = new Map<string, Collected>();
   const owners = new Map<number, Set<number>>();
   for (const edge of edges) {
@@ -283,9 +283,9 @@ function collect(edges: readonly GraphHistoryEdge[], nodes: readonly GraphHistor
 }
 
 /** What the hub's answer says of the neighbourhood of a resource, as the section draws it. A kind is said by the name its plugin gave it, and by its token when the plugin gave none. */
-export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNames): Relationships {
+export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames): Relationships {
   const { nodes, coverage, truncation } = answer;
-  const root: GraphHistoryNode | undefined = nodes[0];
+  const root: GraphNode | undefined = nodes[0];
   const gone: Gone | undefined = root?.state === 'removed' ? 'removed' : root?.state === 'historical' ? 'replaced' : undefined;
   const kindName = (type: string): string => names.get(type) ?? type;
   const missing = unobservedSet(coverage.unobserved);
@@ -331,7 +331,7 @@ export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNa
     ...[...new Set(coverage.unobserved.map(({ type }) => type))].filter((type) => !named.has(type)).map((type): NotRead => ({ key: `unobserved\u0000${type}`, name: kindName(type), reason: 'unobserved' })),
   ].sort((a, b) => NOT_READ_ORDER.indexOf(a.reason) - NOT_READ_ORDER.indexOf(b.reason) || collator.compare(a.name, b.name));
 
-  const reasons = new Map<GraphHistorySkipReason, number>();
+  const reasons = new Map<GraphSkipReason, number>();
   for (const { reason } of coverage.skipped) {
     reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
   }

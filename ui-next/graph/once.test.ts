@@ -31,6 +31,10 @@ const filesWith = (pattern: RegExp, among: readonly Source[] = sources): readonl
 const RUNTIME = 'packages/omniviewdev-runtime';
 const report = (file: string): string => readFileSync(path.join(root, file), 'utf8');
 
+/** The hub's model as the host reads it, and the contract of `ctx.history`, which says the same answers a second time under names of its own until `ctx.graph` replaces it. */
+const MODEL = `${RUNTIME}/src/resource/v2/graph-history.ts`;
+const CONTRACT = `${RUNTIME}/src/ui/history.ts`;
+
 /** The reports of what a plugin imports from the kit (`@omniviewdev/kit`) and from the runtime (`ui/v2`, the contract of its older pages and the entry of its tests). */
 const KIT_REPORT = 'packages/kit/api/kit.api.md';
 const RUNTIME_REPORTS = [`${RUNTIME}/api/ui-v2.api.md`, `${RUNTIME}/api/pages-v1.api.md`, `${RUNTIME}/api/testing.api.md`] as const;
@@ -68,6 +72,14 @@ const ROWS: readonly Row[] = [
   { piece: 'the reference to a resource', pattern: /\bexport function ResourceRef\b/, only: ['packages/kit/src/components/ResourceRef/ResourceRef.tsx'] },
   { piece: 'the target of a link', pattern: /\bexport type LinkTarget\b/, only: ['packages/kit/src/components/Link/Link.tsx'] },
   { piece: 'the resource variant of the target of a link', pattern: /\bexport type ResourceLinkTarget\b/, only: ['packages/kit/src/components/Link/Link.tsx'] },
+  // The hub's model: plain types in one file, under the hub's names. The host reads them and never the contract's.
+  { piece: 'the hub\'s resource', pattern: /\bexport type GraphResource\b/, only: [MODEL] },
+  { piece: 'the hub\'s node', pattern: /\bexport type GraphNode\b/, only: [MODEL] },
+  { piece: 'the hub\'s edge', pattern: /\bexport type GraphEdge\b/, only: [MODEL] },
+  { piece: 'the hub\'s neighbourhood', pattern: /\bexport type GraphNeighbourhood\b/, only: [MODEL] },
+  { piece: 'the hub\'s coverage', pattern: /\bexport type GraphCoverage\b/, only: [MODEL] },
+  { piece: 'the hub\'s changes', pattern: /\bexport type GraphChanges\b/, only: [MODEL] },
+  { piece: 'the hub\'s version of a resource', pattern: /\bexport type GraphVersion\b/, only: [MODEL] },
 ];
 
 /** The helpers the runtime exports for a window and a plugin to draw the graph with: the scene, the version rows and what a read made again does with what a page holds. */
@@ -149,6 +161,42 @@ describe('the graph\'s wiring in the new UI exists once', () => {
 
     expect(['CanvasNode', 'CanvasEdge'].filter((name) => !kit.has(name))).toEqual([]);
     expect(['Graph' + 'Node', 'Graph' + 'Edge'].filter((name) => kit.has(name))).toEqual([]);
+  });
+
+  const declaredTypes = (file: string): readonly string[] => [...(sources.find((source) => source.file === file)?.text ?? '').matchAll(/^export type (\w+)/gm)].map(([, name]) => name ?? '');
+
+  it('has each type of the hub\'s model declared once, and under no name of the contract of `ctx.history`', () => {
+    const model = declaredTypes(MODEL);
+    const contract = declaredTypes(CONTRACT).filter((name) => name.startsWith('GraphHistory'));
+
+    expect(model.length).toBeGreaterThan(80);
+    expect(contract.length).toBeGreaterThan(30);
+    expect(new Set(model).size).toBe(model.length);
+    expect(model.filter((name) => contract.includes(name))).toEqual([]);
+  });
+
+  // The Graph page, the Relationships section, the history views and the host's double read the model's names. The one file of the host that names the contract's is the test of the host's own handle for `ctx.history`.
+  it('has the host read the hub\'s model by its names, and by the contract\'s only where it tests the contract', () => {
+    const contract = declaredTypes(CONTRACT).filter((name) => name.startsWith('GraphHistory'));
+    const host = sources.filter(({ file }) => file.startsWith('ui-next/'));
+
+    expect(filesWith(new RegExp(`\\b(?:${contract.join('|')})\\b`), host)).toEqual(['ui-next/plugins/host/historyHost.test.ts']);
+  });
+
+  it('has no window import a class that the hub\'s model generates', () => {
+    expect(filesWith(/from '[^']*bindings[^']*graphquery[^']*'/, product)).toEqual([]);
+  });
+
+  // The kit and the runtime give one name to two kinds of thing: `Count`, a component in the kit and the type of the host's count of a source in the runtime. It stays until the old UI goes: that tree reads the runtime's from the root entry (`ui/features/connectionState`),
+  // and a rename moves its callers. Rename the runtime's then, and this test goes with the name.
+  it('shares the name `Count` between the kit and the runtime, as a component and as a type, until the old UI goes', () => {
+    const kit = report(KIT_REPORT);
+    const runtime = RUNTIME_REPORTS.map(report).join('\n');
+
+    expect(/^export function Count\b/m.test(kit)).toBe(true);
+    expect(/^export interface Count\b/m.test(runtime)).toBe(true);
+    expect(typesOf(kit).has('Count')).toBe(false);
+    expect(typesOf(runtime).has('Count')).toBe(true);
   });
 
   it('has the key of an address once in the runtime\'s API report, and no other key function in the kit\'s or the runtime\'s', () => {

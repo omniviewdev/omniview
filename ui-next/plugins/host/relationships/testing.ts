@@ -1,5 +1,5 @@
 import type { Cancellable } from '@omniviewdev/runtime/api';
-import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest } from '@omniviewdev/runtime/models';
+import type { GraphEdge, GraphNeighbourhood, GraphNeighbourhoodRequest } from '@omniviewdev/runtime/models';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { createGraphDouble, type FollowerDouble, type GraphDouble } from '../../../testing/graphDouble';
 import type { KindNames } from './model';
@@ -15,7 +15,7 @@ export const NAMES: KindNames = new Map([
 ]);
 
 /** An edge as the hub answers it: it reads from `source` to `target`, in the sense its relationship has. */
-export const link = (source: number, target: number, type: string, over: Partial<GraphHistoryEdge> = {}): GraphHistoryEdge => ({ source, target, type, label: '', from: '1700000000000000', to: '', sense: 'forward', origin: 'stored', ...over });
+export const link = (source: number, target: number, type: string, over: Partial<GraphEdge> = {}): GraphEdge => ({ source, target, type, label: '', from: '1700000000000000', to: '', sense: 'forward', origin: 'stored', ...over });
 
 export const REFERENCE: ResourceReference = { address: { provider: 'acme', authority: 'saved', type: 'widgets', scope: [], id: 'alpha' } };
 
@@ -34,7 +34,7 @@ export type PortDouble = {
 const answered = <T>(value: T): Cancellable<T> => Object.assign(Promise.resolve(value), { cancel: () => undefined });
 
 /** The window's sources over a hub that answers a neighbourhood with `around`, at once or when the promise it gives is settled, and keeps what it was asked. The plugin they are of is `acme`, whose catalog names one kind. */
-export function createSourceDouble(around: (request: GraphHistoryNeighbourhoodRequest) => GraphHistoryNeighbourhood | Promise<GraphHistoryNeighbourhood>) {
+export function createSourceDouble(around: (request: GraphNeighbourhoodRequest) => GraphNeighbourhood | Promise<GraphNeighbourhood>) {
   const graph = createGraphDouble({ neighbourhood: around });
   const source: RelationshipsSource = {
     reads: graph.reads,

@@ -28,7 +28,7 @@ import type {
   GraphHistoryOlderDetailsDecision,
   GraphHistoryOlderDetailsQuestion,
   GraphHistoryRecordLoss,
-  GraphHistoryTarget,
+  GraphTarget,
 } from './graph-history';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryAdminService';
@@ -97,7 +97,7 @@ describe('graph history admin client', () => {
   it('retries and stops a clearing of a connection by its own names, naming the connection and no history, and asks whether the host lost its record', () => {
     const pending = Object.assign(Promise.resolve({}), { cancel: vi.fn() });
     transport.call.mockReturnValue(pending);
-    const connection: GraphHistoryTarget = { pluginID: 'acme', route: { connection: 'east' } };
+    const connection: GraphTarget = { pluginID: 'acme', route: { connection: 'east' } };
 
     expect(client.RetryClearing(connection)).toBe(pending);
     expect(transport.call).toHaveBeenLastCalledWith(`${service}.RetryClearing`, connection);

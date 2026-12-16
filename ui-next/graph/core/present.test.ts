@@ -1,5 +1,5 @@
 import type { BadgeProps, StatusSummaryItem, TimeBand } from '@omniviewdev/kit';
-import type { GraphHistoryCoverage, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
+import type { GraphCoverage, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
 import { address, changePage, changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, nodeChange, opened, PLUGIN, recording, refuse, REQUEST, scanned, settle, version, versions } from '../testing';
@@ -527,7 +527,7 @@ describe('the presets the page says', () => {
 });
 
 describe('the marks of the finder', () => {
-  const ready = (coverage: Partial<GraphHistoryCoverage>, scanCut = false, pages = 1, more: FinderMore = { kind: 'available' }): FinderResults => ({ kind: 'ready', found: [], more, coverage: { ...COMPLETE, ...coverage }, scanCut, pages });
+  const ready = (coverage: Partial<GraphCoverage>, scanCut = false, pages = 1, more: FinderMore = { kind: 'available' }): FinderResults => ({ kind: 'ready', found: [], more, coverage: { ...COMPLETE, ...coverage }, scanCut, pages });
 
   it('are none for a list that was read completely, or while there is none', () => {
     expect(finderMarksOf(ready({}), say, undefined)).toEqual([]);

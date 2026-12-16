@@ -1,4 +1,4 @@
-import type { GraphHistoryStatementResult } from '@omniviewdev/runtime/models';
+import type { GraphStatementResult } from '@omniviewdev/runtime/models';
 import type { Envelope } from './envelope';
 import { answerOf, LIST_ROWS } from './statement';
 
@@ -32,10 +32,10 @@ export function carriersOf(envelope: Envelope): readonly Carrier[] | undefined {
 }
 
 /** The label keys the kinds carry, as the history answered, or `undefined` when it refused the statement, did not answer it, or answered in a form the page does not read: which keys the kinds carry is then not known, which is not the same as none. */
-export function readCarriers(result: GraphHistoryStatementResult): readonly Carrier[] | undefined {
+export function readCarriers(result: GraphStatementResult): readonly Carrier[] | undefined {
   const view = answerOf(result, { text: CARRIERS_STATEMENT, at: '', rows: LIST_ROWS }, 0);
   return view.kind === 'ready' ? carriersOf(view.envelope) : undefined;
 }
 
 /** The label keys the kinds carry, as the history answered, or none when it refused the statement, did not answer it, or answered in a form the page does not read. Never a failure: the examples are made without them. */
-export const carriersFrom = (result: GraphHistoryStatementResult): readonly Carrier[] => readCarriers(result) ?? [];
+export const carriersFrom = (result: GraphStatementResult): readonly Carrier[] => readCarriers(result) ?? [];

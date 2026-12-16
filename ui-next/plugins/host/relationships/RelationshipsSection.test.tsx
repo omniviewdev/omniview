@@ -1,5 +1,5 @@
 import { LinkProvider, type LinkHandler, type ResourceLinkHandler } from '@omniviewdev/kit';
-import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
+import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +35,7 @@ function open(double: PortDouble = createPortDouble(), host = hostOf()) {
 }
 
 /** Answers the read the test names, and lets what follows it be drawn. */
-async function answer(double: PortDouble, index: number, value: GraphHistoryNeighbourhood): Promise<void> {
+async function answer(double: PortDouble, index: number, value: GraphNeighbourhood): Promise<void> {
   await act(async () => {
     double.asked[index]?.resolve(value);
     await Promise.resolve();

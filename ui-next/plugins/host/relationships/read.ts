@@ -1,4 +1,4 @@
-import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
+import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
 import { sameNeighbourhood, type GraphHistoryFollowed, type GraphHistoryFollowing, type GraphHistorySignal } from '@omniviewdev/runtime/api';
 import { ErrorTypes, isCancelledError, parseAppError, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { cancellable, createLane, type Cancellable } from '../../../graph/core/lane';
@@ -57,7 +57,7 @@ export type RelationshipsRead = {
   readonly refresh: () => void;
 };
 
-type Read = { readonly answer: GraphHistoryNeighbourhood; readonly names: KindNames };
+type Read = { readonly answer: GraphNeighbourhood; readonly names: KindNames };
 
 const LOADING: RelationshipsState = { kind: 'loading' };
 

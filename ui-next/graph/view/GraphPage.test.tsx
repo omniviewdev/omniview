@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LinkProvider, MenuHost } from '@omniviewdev/kit';
-import type { GraphHistoryCatalog, GraphHistoryInfo, GraphHistoryStatementResult, GraphHistoryVersions } from '@omniviewdev/runtime/models';
+import type { GraphCatalogResult, GraphHistoryInfo, GraphStatementResult, GraphHistoryResult } from '@omniviewdev/runtime/models';
 import { createTabsStore, Shell, type Location, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { HostConnections } from '../../plugins/host/connections';
@@ -804,7 +804,7 @@ describe('the Graph page: the axis and what was left out', () => {
   const JOINED = joinsAnswer([['owns', 'widgets', 'sprockets', false, 9]]);
 
   /** A page on a connection with nothing centred, answered what it records, the names of its kinds, what the history holds and how the kinds are joined: as the test says, or as an ordinary connection's. */
-  async function firstOpen(answers: { readonly info?: GraphHistoryInfo; readonly catalog?: GraphHistoryCatalog; readonly joins?: GraphHistoryStatementResult | 'fail' } = {}): Promise<Mounted> {
+  async function firstOpen(answers: { readonly info?: GraphHistoryInfo; readonly catalog?: GraphCatalogResult; readonly joins?: GraphStatementResult | 'fail' } = {}): Promise<Mounted> {
     const made = mount({ params: { plugin: PLUGIN, connection: 'north' } });
     await act(async () => {
       made.history.calls.info[0]?.resolve(answers.info ?? info());
@@ -1079,7 +1079,7 @@ describe('the Graph page: the History view', () => {
   const OLDER = version('1699990000000000', '1699999000000000', { labels: { app: 'checkout' }, withheldLabels: [] });
 
   /** The page on the History view of the centre, with its versions and gaps answered. */
-  async function listed(read: GraphHistoryVersions = versions([NEWEST, OLDER])): Promise<Mounted> {
+  async function listed(read: GraphHistoryResult = versions([NEWEST, OLDER])): Promise<Mounted> {
     const made = mount({ params: { ...paramsOf(REQUEST), view: 'history' } });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
@@ -1292,7 +1292,7 @@ describe('the Graph page: no sentence in the History view', () => {
     expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]' });
   };
 
-  async function inHistory(read: GraphHistoryVersions, coverage = coverageResult([])): Promise<Mounted> {
+  async function inHistory(read: GraphHistoryResult, coverage = coverageResult([])): Promise<Mounted> {
     const made = mount({ params: { ...paramsOf(REQUEST), view: 'history' } });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());

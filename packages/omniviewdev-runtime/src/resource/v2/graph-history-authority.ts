@@ -3,20 +3,20 @@ import { ErrorTypes } from '../../errors/types';
 import type { ResourceReference } from './domain';
 import type {
   GraphActionRunsResult,
-  GraphHistoryChanges,
-  GraphHistoryChangesRequest,
-  GraphHistoryCoverageRequest,
-  GraphHistoryCoverageResult,
-  GraphHistoryFindRequest,
+  GraphChanges,
+  GraphChangesRequest,
+  GraphCoverageRequest,
+  GraphCoverageResult,
+  GraphFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
-  GraphHistoryMatches,
-  GraphHistoryNeighbourhood,
-  GraphHistoryNeighbourhoodRequest,
-  GraphHistoryActionRunsRequest,
+  GraphMatches,
+  GraphNeighbourhood,
+  GraphNeighbourhoodRequest,
+  GraphActionRunsRequest,
   GraphHistoryRequest,
-  GraphHistoryTarget,
-  GraphHistoryVersions,
+  GraphTarget,
+  GraphHistoryResult,
 } from './graph-history';
 import type { ResolveTargetRequest } from './host';
 
@@ -47,13 +47,13 @@ export type AuthorityClient = {
 /** The reads of the graph history that a window makes, as `GraphQueryClient` offers them: each answers a promise that can be cancelled. */
 export type GraphHistoryReads = {
   readonly info: (request: GraphHistoryInfoRequest) => Cancellable<GraphHistoryInfo>;
-  readonly neighbourhood: (request: GraphHistoryNeighbourhoodRequest) => Cancellable<GraphHistoryNeighbourhood>;
-  readonly changes: (request: GraphHistoryChangesRequest) => Cancellable<GraphHistoryChanges>;
-  readonly coverage: (request: GraphHistoryCoverageRequest) => Cancellable<GraphHistoryCoverageResult>;
-  readonly history: (request: GraphHistoryRequest) => Cancellable<GraphHistoryVersions>;
-  readonly actionRuns: (request: GraphHistoryActionRunsRequest) => Cancellable<GraphActionRunsResult>;
+  readonly neighbourhood: (request: GraphNeighbourhoodRequest) => Cancellable<GraphNeighbourhood>;
+  readonly changes: (request: GraphChangesRequest) => Cancellable<GraphChanges>;
+  readonly coverage: (request: GraphCoverageRequest) => Cancellable<GraphCoverageResult>;
+  readonly history: (request: GraphHistoryRequest) => Cancellable<GraphHistoryResult>;
+  readonly actionRuns: (request: GraphActionRunsRequest) => Cancellable<GraphActionRunsResult>;
   /** The resources of one kind whose names begin with a prefix, as of a time (now when none is given), a page at a time. */
-  readonly find: (request: GraphHistoryFindRequest) => Cancellable<GraphHistoryMatches>;
+  readonly find: (request: GraphFindRequest) => Cancellable<GraphMatches>;
 };
 
 /** Whether the host refused because what the request carries is no longer current: by the class of the refusal (`RESET_REQUIRED`) or by the type of the host's own answer. */
@@ -92,7 +92,7 @@ export function withCurrentAuthority<Port extends GraphHistoryReads>(history: Po
     return asking;
   };
 
-  function through<Request extends { readonly target: GraphHistoryTarget }, Answer>(read: (request: Request) => Cancellable<Answer>): (request: Request) => Cancellable<Answer> {
+  function through<Request extends { readonly target: GraphTarget }, Answer>(read: (request: Request) => Cancellable<Answer>): (request: Request) => Cancellable<Answer> {
     return (request) => {
       const { reference, pluginID, route } = request.target;
       if (reference === undefined) {

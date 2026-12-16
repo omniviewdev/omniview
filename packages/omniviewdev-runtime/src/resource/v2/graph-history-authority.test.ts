@@ -4,15 +4,15 @@ import { ErrorTypes } from '../../errors/types';
 import type { ResolveTargetRequest } from './host';
 import type {
   GraphActionRunsResult,
-  GraphHistoryFindRequest,
+  GraphFindRequest,
   GraphHistoryInfo,
-  GraphHistoryMatches,
-  GraphHistoryNeighbourhood,
-  GraphHistoryNeighbourhoodRequest,
-  GraphHistoryActionRunsRequest,
+  GraphMatches,
+  GraphNeighbourhood,
+  GraphNeighbourhoodRequest,
+  GraphActionRunsRequest,
   GraphHistoryRequest,
-  GraphHistoryTarget,
-  GraphHistoryVersions,
+  GraphTarget,
+  GraphHistoryResult,
 } from './graph-history';
 import { withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryReads, type ResolvedAuthority } from './graph-history-authority';
 
@@ -44,7 +44,7 @@ const resolved = (authority: string, provider?: string): ResolvedAuthority => ({
 
 const resetRequired = () => ({ code: 'RESET_REQUIRED', title: 'Reset required', message: 'Reference authority is not current for this route' });
 
-const named = (type: string, id: string, provider = PLUGIN): GraphHistoryTarget => ({
+const named = (type: string, id: string, provider = PLUGIN): GraphTarget => ({
   pluginID: PLUGIN,
   route: { connection: CONNECTION },
   reference: { address: { provider, authority: 'saved-authority', type, scope: [], id } },
@@ -68,22 +68,22 @@ function window() {
       return answer;
     },
   };
-  const neighbourhoods: Array<{ readonly request: GraphHistoryNeighbourhoodRequest; readonly answer: Deferred<GraphHistoryNeighbourhood> }> = [];
-  const versionReads: Array<{ readonly request: GraphHistoryRequest; readonly answer: Deferred<GraphHistoryVersions> }> = [];
-  const actionRunReads: Array<{ readonly request: GraphHistoryActionRunsRequest; readonly answer: Deferred<GraphActionRunsResult> }> = [];
-  const finds: GraphHistoryFindRequest[] = [];
+  const neighbourhoods: Array<{ readonly request: GraphNeighbourhoodRequest; readonly answer: Deferred<GraphNeighbourhood> }> = [];
+  const versionReads: Array<{ readonly request: GraphHistoryRequest; readonly answer: Deferred<GraphHistoryResult> }> = [];
+  const actionRunReads: Array<{ readonly request: GraphActionRunsRequest; readonly answer: Deferred<GraphActionRunsResult> }> = [];
+  const finds: GraphFindRequest[] = [];
   const info = vi.fn((): Deferred<GraphHistoryInfo> => deferred());
   const reads: GraphHistoryReads = {
     info,
     neighbourhood: (request) => {
-      const answer = deferred<GraphHistoryNeighbourhood>();
+      const answer = deferred<GraphNeighbourhood>();
       neighbourhoods.push({ request, answer });
       return answer;
     },
     changes: () => deferred(),
     coverage: () => deferred(),
     history: (request) => {
-      const answer = deferred<GraphHistoryVersions>();
+      const answer = deferred<GraphHistoryResult>();
       versionReads.push({ request, answer });
       return answer;
     },
@@ -94,20 +94,20 @@ function window() {
     },
     find: (request) => {
       finds.push(request);
-      return deferred<GraphHistoryMatches>();
+      return deferred<GraphMatches>();
     },
   };
   return { client, asked, answers, reads, neighbourhoods, versionReads, actionRunReads, finds, info };
 }
 
-const empty = (): GraphHistoryNeighbourhood => ({
+const empty = (): GraphNeighbourhood => ({
   nodes: [],
   edges: [],
   coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false, skipped: [] },
   truncation: { truncated: false, causes: [] },
 });
 
-const around = (target: GraphHistoryTarget): GraphHistoryNeighbourhoodRequest => ({ target, at: '', up: 1, down: 1, relationships: [], maxNodes: 250 });
+const around = (target: GraphTarget): GraphNeighbourhoodRequest => ({ target, at: '', up: 1, down: 1, relationships: [], maxNodes: 250 });
 
 describe('withCurrentAuthority', () => {
   it('reads with the authority the connection names, and with no other part of the address changed', async () => {
@@ -154,7 +154,7 @@ describe('withCurrentAuthority', () => {
     const port = withCurrentAuthority(host.reads, host.client);
     const whole = { pluginID: '' };
     void port.info(whole);
-    const find: GraphHistoryFindRequest = { target: { pluginID: PLUGIN, route: { connection: CONNECTION } }, type: 'widgets', prefix: 'che' };
+    const find: GraphFindRequest = { target: { pluginID: PLUGIN, route: { connection: CONNECTION } }, type: 'widgets', prefix: 'che' };
     void port.find(find);
     await flush();
     expect(host.info).toHaveBeenCalledWith(whole);

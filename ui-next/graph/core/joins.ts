@@ -1,4 +1,4 @@
-import type { GraphHistoryStatementResult } from '@omniviewdev/runtime/models';
+import type { GraphStatementResult } from '@omniviewdev/runtime/models';
 import type { Envelope } from './envelope';
 import { answerOf, LIST_ROWS } from './statement';
 
@@ -39,7 +39,7 @@ export function joinsOf(envelope: Envelope): readonly Join[] | undefined {
 export type JoinsRead = { readonly joins: readonly Join[]; readonly cut: boolean };
 
 /** What the history answered, or `undefined` when it refused the statement, did not answer it, or answered in a form the page does not read: how the kinds are joined is then not known, which is not the same as none. */
-export function readJoins(result: GraphHistoryStatementResult): JoinsRead | undefined {
+export function readJoins(result: GraphStatementResult): JoinsRead | undefined {
   const view = answerOf(result, { text: JOINS_STATEMENT, at: '', rows: LIST_ROWS }, 0);
   const joins = view.kind === 'ready' ? joinsOf(view.envelope) : undefined;
   return view.kind === 'ready' && joins !== undefined ? { joins, cut: view.envelope.meta.cut.includes('scan') } : undefined;

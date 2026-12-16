@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ResourceAddress } from '../resource/v2/domain';
-import type { GraphHistoryPopulation } from '../resource/v2/graph-history';
+import type { GraphHistoryPopulation } from './history';
 import { coverageUnitsOf, populationOf, scopeKeyOf, sortedScope, unobservedSet } from './historyScope';
 
 const address = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = []): ResourceAddress => ({

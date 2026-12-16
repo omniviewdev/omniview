@@ -1,5 +1,5 @@
 import type { IconName } from '@omniviewdev/kit';
-import type { GraphHistorySkipReason } from '@omniviewdev/runtime/models';
+import type { GraphSkipReason } from '@omniviewdev/runtime/models';
 import { causeName, causeWord, limitsName, stateWords } from '../../../graph/words';
 
 // The Relationships section's words (docs/ui-next/AGENTS.md: strings live in a words file per area). The section says what it knows by marks: a glyph or a count with a name, and the sentence behind a mark is its accessible description, which nothing
@@ -65,7 +65,7 @@ export function relationshipName(type: string, reading: Reading): string {
 export type MarkWords = { readonly icon: IconName; readonly label: string; readonly description: string };
 
 /** The connection was not read, by the reason the host gives. */
-const SKIPPED: Readonly<Record<GraphHistorySkipReason, MarkWords>> = {
+const SKIPPED: Readonly<Record<GraphSkipReason, MarkWords>> = {
   notConnected: { icon: 'unplug', label: 'Not connected', description: 'The connection is not open, so it was not read.' },
   notObserved: { icon: 'unplug', label: 'Not read just now', description: 'The connection is not being read just now. It will be read when it is.' },
   neverRecorded: { icon: 'unplug', label: 'Not recorded', description: 'Nothing was recorded of the connection.' },
