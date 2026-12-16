@@ -620,9 +620,12 @@ export type GraphStatementRequest = {
    * text says `AS OF` reads as of that instant instead, and one that reads a window has no instant to apply; the answer's meta says which instant it is as of.
    */
   readonly at?: GraphHistoryInstant;
-  /** Asks for the plan of the statement instead of its rows. */
+  /**
+   * Asks for the plan of the statement instead of its rows, with what the plan may cost and the budget of the caller to set it against. It reads nothing of the history, and is answered whatever the plan costs: a statement
+   * that is run is refused (`RESOURCE_LIMIT`) when its plan costs more than the budget allows.
+   */
   readonly explain?: boolean;
-  /** At most 10000. 1000 when zero. */
+  /** At most 10000. 1000 when zero. It is part of what the plan costs: a caller whose budget allows fewer rows asks for no more than that. */
   readonly maxRows?: number;
 };
 
@@ -1147,6 +1150,33 @@ export type GraphDiagnostic = {
 };
 
 /**
+ * What the plan of a statement may cost at the most, as the history says it from the text of the statement and the bounds of the request before it reads anything: the same for the answer that explains the statement and for the
+ * one that runs it, and a run never exceeds it. It says nothing of how long a statement takes. Zero in the answer to a statement that was refused, which has no plan.
+ */
+export type GraphStatementCost = {
+  /** The most rounds of reads the plan makes, one after another. */
+  readonly rounds: number;
+  /** The most reads of the history the plan asks for, over all its rounds. */
+  readonly operations: number;
+  /** The most resources the search for the start of the pattern may return. A statement that names the resource it starts from has one. */
+  readonly anchors: number;
+  /** The most rows the answer holds: the bound of the request, lowered to the limit of the statement when it says one. */
+  readonly rows: number;
+};
+
+/**
+ * The most the plan of a statement may cost the caller that runs it, in the four numbers of its cost: a statement whose plan costs more than the budget allows in any of them is refused before it runs. A number that is zero
+ * bounds nothing, and the person's own windows and the host have a budget of four zeros: the history's own ceilings are the only ones, and it refuses a plan over them with a diagnostic of its own. Every other caller (an agent, a
+ * window that is not the person's own) has the guest budget.
+ */
+export type GraphStatementBudget = {
+  readonly rounds: number;
+  readonly operations: number;
+  readonly anchors: number;
+  readonly rows: number;
+};
+
+/**
  * The result of a statement: the envelope, or the diagnostic of its refusal, never both. A statement refused without a
  * diagnostic is not a result but the host's error for an invalid request. A window rejects an envelope version it does not
  * know: the version is 2, and the host has checked the envelope against the rules of its seam (a label recorded by name only is
@@ -1155,8 +1185,27 @@ export type GraphDiagnostic = {
  * `valid_to_gap`), as a version's `fromGap` and `toGap` say it.
  */
 export type GraphStatementResult =
-  | { readonly envelopeVersion: number; readonly envelope: unknown; readonly diagnostic: null; readonly settled?: GraphHistoryInstant; readonly skipped: readonly GraphSkipped[] }
-  | { readonly envelopeVersion: 0; readonly envelope: null; readonly diagnostic: GraphDiagnostic; readonly settled?: GraphHistoryInstant; readonly skipped: readonly GraphSkipped[] };
+  | {
+      readonly envelopeVersion: number;
+      readonly envelope: unknown;
+      readonly diagnostic: null;
+      /** What the plan of the statement may cost, the same whether it was explained or run. */
+      readonly cost?: GraphStatementCost;
+      /** The budget of the caller, to set `cost` against: a statement is run only when its plan fits it. */
+      readonly budget?: GraphStatementBudget;
+      readonly settled?: GraphHistoryInstant;
+      readonly skipped: readonly GraphSkipped[];
+    }
+  | {
+      readonly envelopeVersion: 0;
+      readonly envelope: null;
+      readonly diagnostic: GraphDiagnostic;
+      /** Zero: a statement that was refused has no plan to cost. */
+      readonly cost?: GraphStatementCost;
+      readonly budget?: GraphStatementBudget;
+      readonly settled?: GraphHistoryInstant;
+      readonly skipped: readonly GraphSkipped[];
+    };
 
 export type GraphCatalogEntry = { readonly name: string; readonly count: number };
 

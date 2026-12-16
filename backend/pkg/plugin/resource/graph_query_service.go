@@ -239,7 +239,9 @@ func (s *GraphQueryService) Coverage(ctx context.Context, request graphquery.Cov
 	return result, err
 }
 
-// Statement runs one bounded, read-only statement over what the caller may read. See [graphquery.Hub.Statement]. It runs under the longer deadline of a statement.
+// Statement runs one bounded, read-only statement over what the caller may read. See [graphquery.Hub.Statement]. It runs under the longer deadline of a statement, and under the budget
+// of its caller, which the hub decides from the caller's kind and, for a window, from whether it is the person's own, the one the transport authenticated and the host created: the plan
+// of the statement is asked for first, and a statement whose plan costs more than the budget of a guest (any other window, an agent) allows is refused before it runs.
 func (s *GraphQueryService) Statement(ctx context.Context, request graphquery.StatementRequest) (graphquery.StatementResult, error) {
 	var result graphquery.StatementResult
 	err := s.read(ctx, graphquery.OperationStatement, request.Target, graphquery.TargetOptional, s.statementTimeout, func(ctx context.Context, principal invocation.Principal) error {

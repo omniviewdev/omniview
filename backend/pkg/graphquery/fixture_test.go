@@ -465,8 +465,14 @@ func (f *fixture) answers() map[string]string {
 	put("actionRunsPopulations", populationRuns, err)
 	coverage, err := f.hub.Coverage(ctx(OperationCoverage), p, CoverageRequest{Target: f.connection()})
 	put("coverage", coverage, err)
-	statement, err := f.hub.Statement(ctx(OperationStatement), p, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
-	put("statement", statement, err)
+	statement, err := f.hub.Statement(ctx(OperationStatement), p, StatementRequest{Target: f.connection(), Text: podStatement(), MaxRows: guestRows})
+	if refusesStatements(p) {
+		// These kinds of caller are refused a statement before their reach is read, in the same words whatever lies outside it.
+		require.Equal(f.t, "FORBIDDEN", codeOf(err), "statement")
+		put("statement", messageOf(f.t, err), nil)
+	} else {
+		put("statement", statement, err)
+	}
 	catalog, err := f.hub.Catalog(ctx(OperationCatalog), p, CatalogRequest{Target: f.connection()})
 	put("catalog", catalog, err)
 	return answers

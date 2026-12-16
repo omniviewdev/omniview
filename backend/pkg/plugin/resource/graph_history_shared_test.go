@@ -312,7 +312,8 @@ func (h *sharedHistory) Coverage(_ context.Context, query graphhistory.CoverageQ
 	return result, nil
 }
 
-// Statement answers a statement of any text with the resources the list holds, one row each, as the envelope of the seam has them.
+// Statement answers a statement of any text with the resources the list holds, one row each, as the envelope of the seam has them, and with the least cost that a plan has, which fits the
+// budget of every caller: what these tests hold a caller to is what it reads, and not what it may run.
 func (h *sharedHistory) Statement(_ context.Context, query graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
 	held := h.read("statement", query.Allow)
 	rows := make([][]map[string]string, 0)
@@ -326,7 +327,9 @@ func (h *sharedHistory) Statement(_ context.Context, query graphhistory.Statemen
 		"version": graphhistory.StatementEnvelopeVersion, "columns": []map[string]string{{"name": "n", "type": graphhistory.ColumnString}}, "rows": rows,
 		"graph": map[string]any{"nodes": nodes, "edges": []any{}}, "meta": map[string]any{"complete": true},
 	})
-	return graphhistory.StatementResult{EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Envelope: envelope}, err
+	return graphhistory.StatementResult{
+		EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Envelope: envelope, Cost: graphhistory.StatementCost{Rounds: 1, Operations: 1, Anchors: 1, Rows: 1},
+	}, err
 }
 
 func (h *sharedHistory) Catalog(_ context.Context, query graphhistory.CatalogQuery) (graphhistory.CatalogResult, error) {

@@ -97,13 +97,18 @@ func TestEveryReadComputesTheReachBeforeItAsksTheHistory(t *testing.T) {
 
 				err := calls(f)[name]()
 
-				if name == "info" {
+				reaches := 1
+				switch {
+				case name == "info":
 					require.NoError(t, err, "Info answers for a connection that reaches nothing")
-				} else {
+				case name == "statement" && refusesStatements(f.principal):
+					assert.Equal(t, "FORBIDDEN", codeOf(err), "a kind of caller that runs no statement is refused before its reach is read")
+					reaches = 0
+				default:
 					assert.Equal(t, "UNAVAILABLE", codeOf(err))
 				}
 				assert.Zero(t, f.reader.readCount(), "the history is asked nothing of a caller that reaches nothing")
-				assert.Equal(t, 1, f.reaches)
+				assert.Equal(t, reaches, f.reaches)
 			})
 		}
 	}

@@ -17,6 +17,11 @@ import (
 //
 // A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, with its code and its place, so that an editor can show what is wrong beside
 // the text, whether the statement was to run or to be explained. Any other failure is told by its class and nothing else.
+//
+// The plan of every statement is asked for first, and reads nothing of the history: what it may cost is known from its text and the bounds of the request. A statement that is to run is
+// refused when its plan costs more than the budget of its caller allows (see [StatementBudget]), before anything of the history is read for it, and a run that costs more than its plan
+// said is the history's fault, which the seam says a run never does. A request that asks to explain a statement is answered with the plan, whatever it costs, so that a caller sees what
+// each of the four numbers is against its budget before it runs. A kind of caller that runs no statement is refused before the reach is computed.
 func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, request StatementRequest, opts ...Option) (StatementResult, error) {
 	if err := ValidateTarget(request.Target, TargetOptional); err != nil {
 		return StatementResult{}, err
@@ -24,23 +29,17 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 	if err := validateStatement(request); err != nil {
 		return StatementResult{}, err
 	}
-	c, err := h.open(ctx, OperationStatement, principal, request.Target, opts)
+	c, budget, err := h.openStatement(ctx, principal, request.Target, opts)
 	if err != nil {
 		return StatementResult{}, err
 	}
 	c.maxRows = request.MaxRows
-	out, err := h.reader.Statement(ctx, graphhistory.StatementQuery{
-		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: false, Weak: false, Explain: request.Explain, MaxRows: request.MaxRows, Allow: c.reach.Allow(),
-	})
-	if diagnostic, refused := diagnosticOf(request.Text, err); refused {
-		return StatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: &diagnostic, Settled: "", Skipped: c.skipped()}, nil
-	}
+	out, diagnostic, err := c.explainedThenRun(ctx, &request, budget)
 	if err != nil {
-		return StatementResult{}, c.words(ctx, err)
-	}
-	if err = c.boundStatement(out); err != nil {
-		h.report.Broke(ctx, c.operation, err)
 		return StatementResult{}, err
+	}
+	if diagnostic != nil {
+		return StatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: diagnostic, Cost: StatementCost{Rounds: 0, Operations: 0, Anchors: 0, Rows: 0}, Budget: budget, Settled: "", Skipped: c.skipped()}, nil
 	}
 	if err = out.ValidateWithin(c.reach.Allow()); err != nil {
 		// The text of the error says which rule of the seam was broken in fixed words, and holds nothing of the answer.
@@ -55,7 +54,54 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 		}
 		return StatementResult{}, err
 	}
-	return StatementResult{EnvelopeVersion: StatementEnvelopeVersion, Envelope: envelope, Diagnostic: nil, Settled: settledOf(out.Settled), Skipped: c.skipped()}, nil
+	return StatementResult{
+		EnvelopeVersion: StatementEnvelopeVersion, Envelope: envelope, Diagnostic: nil, Cost: statementCostOf(out.Cost), Budget: budget, Settled: settledOf(out.Settled), Skipped: c.skipped(),
+	}, nil
+}
+
+// explainedThenRun answers a statement from the history: the plan of the statement alone for a request that asks to explain it, and for one that does not, the run of a statement whose plan
+// was asked for first and costs no more than the budget allows. It returns the answer, or the diagnostic of a refusal that may be shown, or the error that tells why there is none.
+func (c *call) explainedThenRun(ctx context.Context, request *StatementRequest, budget StatementBudget) (graphhistory.StatementResult, *Diagnostic, error) {
+	query := graphhistory.StatementQuery{
+		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: false, Weak: false, Explain: true, MaxRows: request.MaxRows, Allow: c.reach.Allow(),
+	}
+	out, diagnostic, err := c.askStatement(ctx, query, request.Text)
+	if err != nil || diagnostic != nil || request.Explain {
+		return out, diagnostic, err
+	}
+	planned := statementCostOf(out.Cost)
+	if budget.over(planned) {
+		return graphhistory.StatementResult{}, nil, overBudget()
+	}
+	query.Explain = false
+	out, diagnostic, err = c.askStatement(ctx, query, request.Text)
+	if err != nil || diagnostic != nil {
+		return out, diagnostic, err
+	}
+	if statementCostOf(out.Cost).beyond(planned) {
+		err = runBeyondPlan()
+		c.hub.report.Broke(ctx, c.operation, err)
+		return graphhistory.StatementResult{}, nil, err
+	}
+	return out, nil, nil
+}
+
+// askStatement puts one statement to the history and holds its answer to the bounds of the request: it returns the answer, or the diagnostic of a refusal that may be shown, or the
+// error that tells why there is none.
+func (c *call) askStatement(ctx context.Context, query graphhistory.StatementQuery, text string) (graphhistory.StatementResult, *Diagnostic, error) {
+	var none graphhistory.StatementResult
+	out, err := c.hub.reader.Statement(ctx, query)
+	if diagnostic, refused := diagnosticOf(text, err); refused {
+		return none, &diagnostic, nil
+	}
+	if err != nil {
+		return none, nil, c.words(ctx, err)
+	}
+	if err = c.boundStatement(out); err != nil {
+		c.hub.report.Broke(ctx, c.operation, err)
+		return none, nil, err
+	}
+	return out, nil, nil
 }
 
 // answerOverBounds is the answer to a history that returned more than the request allows, whatever it was asked: the history is not trusted to have kept to a bound.
@@ -72,8 +118,12 @@ func (c *call) rowBound() int {
 }
 
 // boundStatement refuses an answer that is larger than the request allowed, before any of it is read: the bytes of its envelope, which the host bounds, and the rows that its plan
-// says it may hold, which the request bounds. The rows that the envelope holds are counted as it is written for the window, which is the one place they are read.
+// says it may hold, which the request bounds. The rows that the envelope holds are counted as it is written for the window, which is the one place they are read. It refuses as well
+// an answer whose cost no plan has, which holds no budget to anything.
 func (c *call) boundStatement(out graphhistory.StatementResult) error {
+	if !isPlanCost(out.Cost) {
+		return planBroken()
+	}
 	if len(out.Envelope) > MaxStatementEnvelopeBytes || out.Cost.Rows > c.rowBound() {
 		return answerOverBounds()
 	}

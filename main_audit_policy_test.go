@@ -422,8 +422,9 @@ func TestGraphHistoryChoicesStayDeniedToARemoteWindow(t *testing.T) {
 // TestTheGraphReadsKeepTheirDecisionsForARemoteWindow pins the calls of the service that reads the graph. A remote inspection window reads what the
 // connections it may reach hold, as it read it before the reads moved to this service, and may read the runs of actions as the list without the session
 // labels and the parameter hashes: only an authenticated host window is shown those, which the service decides from the transport. The calls that watch
-// are allowed as the ones that subscribe are, and the service answers a caller that is not a window of the host with a refusal. A statement is still
-// denied: free text over the history is a person's, at a window of the host. Refreshing links also requires the host's own window because it starts plugin reads.
+// are allowed as the ones that subscribe are, and the service answers a caller that is not a window of the host with a refusal. A statement is allowed:
+// its plan cost is asked first and a caller that is not the person's own window runs under the guest budget, so that a remote window runs the statements whose
+// plan fits it and no other. Refreshing links also requires the host's own window because it starts plugin reads.
 func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
 	policy := auditPolicy(t)
 	const queries = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphQueryService."
@@ -436,7 +437,7 @@ func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
 		"Neighbourhood": auditgate.Allow, "Path": auditgate.Allow, "Explain": auditgate.Allow,
 		"Changes": auditgate.Allow, "Diff": auditgate.Allow, "Coverage": auditgate.Allow, "Catalog": auditgate.Allow, "RefreshLinks": auditgate.Deny,
 		"Watch": auditgate.Allow, "WatchNext": auditgate.Allow, "Unwatch": auditgate.Allow,
-		"Statement": auditgate.Deny,
+		"Statement": auditgate.Allow,
 	}
 	for name, decision := range reads {
 		fqn := queries + name
@@ -458,6 +459,8 @@ func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
 		runs, _ := policy.Method(queries + name)
 		require.Contains(t, runs.Reason, "without session labels and parameter hashes", name)
 	}
+	statement, _ := policy.Method(queries + "Statement")
+	require.Contains(t, statement.Reason, "a plan cost that is checked before it runs, by the caller's budget")
 }
 
 // TestRecordingChoicesStayDeniedToARemoteWindow pins that how the host records connections is a person's choice in a window of the

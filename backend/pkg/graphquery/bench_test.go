@@ -63,6 +63,11 @@ type estate struct {
 	target    graphhistory.Ref
 	weekAgo   graphhistory.Instant
 	windowEnd graphhistory.Instant
+	// windows is the transport that authenticates the person's own window, person is its principal and personCtx the context of its calls: the statements of the benchmarks are the
+	// person's, who runs them under no budget of the hub's, and the leaves that read as a guest read through principal and ctx, which no transport authenticates.
+	windows   *accesstest.Windows
+	person    invocation.Principal
+	personCtx context.Context
 }
 
 func benchScope(namespace string) string {
@@ -110,7 +115,14 @@ func newEstate(tb testing.TB) *estate {
 		Fingerprints: []graphhistory.Fingerprint{{Scheme: "bench.target", Value: "estate", Strong: true, Exclusive: false}}, DisplayName: "estate",
 	})
 	require.NoError(tb, err)
-	e := &estate{ref: ref, env: env, allow: nil, hub: nil, ctx: nil, principal: invocation.Principal{}, node: graphhistory.Ref{}, hot: graphhistory.Ref{}, target: graphhistory.Ref{}, weekAgo: "", windowEnd: ""}
+	e := &estate{
+		ref: ref, env: env, allow: nil, hub: nil, ctx: nil, principal: invocation.Principal{}, node: graphhistory.Ref{}, hot: graphhistory.Ref{}, target: graphhistory.Ref{}, weekAgo: "", windowEnd: "",
+		windows: nil, person: invocation.Principal{}, personCtx: nil,
+	}
+	var transport context.Context
+	var personScope *invocation.Scope
+	e.windows, personScope, transport = authenticatedWindow(tb)
+	e.person = personScope.Principal()
 	for _, typ := range []string{"nodes", "deployments", "replicasets", "pods", "configmaps"} {
 		e.allow = append(e.allow, graphhistory.Population{Environment: env, Type: typ, Scope: ""})
 	}
@@ -119,13 +131,21 @@ func newEstate(tb testing.TB) *estate {
 	require.NoError(tb, err)
 	f := &fixture{env: env, allow: e.allow, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
 	e.hub, _ = New(Config{
-		Reader: fixedInfo{Reader: ref, info: info}, Policy: access.New(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
+		Reader: fixedInfo{Reader: ref, info: info}, Policy: e.policyOf(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
 	})
 	scope := invocation.NewScope(invocation.KindWindow)
 	e.principal = scope.Principal()
 	e.ctx, err = invocation.NewBoundary(nil).Admit(scope.Context(ctx), OperationActionRuns, invocation.Target{Provider: "kubernetes", Connection: "c1"})
 	require.NoError(tb, err)
+	e.personCtx, err = invocation.NewBoundary(nil).Admit(personScope.Context(transport), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+	require.NoError(tb, err)
 	return e
+}
+
+// policyOf is the policy of a hub over the sources of the benchmarks: the window that the transport authenticates is the person's own, which the host created, and the window of principal
+// is neither.
+func (e *estate) policyOf(sources access.Sources) *access.Policy {
+	return access.New(sources, access.WithWindows(e.windows), access.WithHostWindows(stateHostWindow{native: e.person}))
 }
 
 func (e *estate) population(typ string) graphhistory.Population {
@@ -395,7 +415,7 @@ func (e *estate) widened(tb testing.TB, width int) *estate {
 	require.NoError(tb, err)
 	f := &fixture{env: e.env, allow: wide.allow, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
 	wide.hub, _ = New(Config{
-		Reader: fixedInfo{Reader: e.ref, info: info}, Policy: access.New(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
+		Reader: fixedInfo{Reader: e.ref, info: info}, Policy: e.policyOf(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
 	})
 	return &wide
 }
@@ -407,7 +427,7 @@ func (e *estate) benchWide(b *testing.B) {
 	b.Run("Neighbourhood", func(b *testing.B) { wide.hood(b, "now/depth=2", "", 2, 2) })
 	b.Run("Find", func(b *testing.B) { wide.find(b, "live", false) })
 	b.Run("Statement", func(b *testing.B) {
-		wide.statement(b, "relationships", "MATCH (s:replicasets)-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name")
+		wide.statement(b, "relationships", benchRelationships)
 	})
 }
 
@@ -506,23 +526,75 @@ func (e *estate) benchChanges(b *testing.B) {
 	b.Run("next-page", func(b *testing.B) { both(b, func() { seam(seamNext) }, func() { hub(hubNext) }) })
 }
 
+// The statements of the benchmarks: the names of the pods, which starts from every one of them and so searches for its start, and the relationships of the replica sets, which has one
+// more round.
+const (
+	benchNames         = "MATCH (p:pods) RETURN p.name ORDER BY p.name"
+	benchRelationships = "MATCH (s:replicasets)-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name"
+)
+
 func (e *estate) benchStatement(b *testing.B) {
-	e.statement(b, "names", "MATCH (p:pods) RETURN p.name ORDER BY p.name")
-	e.statement(b, "relationships", "MATCH (s:replicasets)-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name")
+	e.statement(b, "names", benchNames)
+	e.statement(b, "relationships", benchRelationships)
+	e.explainStatement(b, "explain/names", benchNames)
+	e.explainStatement(b, "explain/relationships", benchRelationships)
+	e.guestStatement(b)
 }
 
-// statement runs a statement of the dataset, from the seam and through the hub.
+// statement runs a statement of the dataset as the person does, from the seam and through the hub. The hub asks for the plan of a statement before it runs it, so the seam leaf makes both reads
+// of the history that the hub makes, and the difference of the two leaves is what the hub adds to them.
 func (e *estate) statement(b *testing.B, name, text string) {
 	b.Run(name, func(b *testing.B) {
 		both(b, func() {
-			result, err := e.ref.Statement(context.Background(), graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: false, MaxRows: 0, Allow: e.allow})
+			for _, explain := range []bool{true, false} {
+				result, err := e.ref.Statement(context.Background(), graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: explain, MaxRows: 0, Allow: e.allow})
+				if err != nil || len(result.Envelope) == 0 {
+					b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
+				}
+			}
+		}, func() {
+			result, err := e.hub.Statement(e.personCtx, e.person, StatementRequest{Target: e.connection(), Text: text, Params: nil, At: "", Explain: false, MaxRows: 0})
 			if err != nil || len(result.Envelope) == 0 {
 				b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
 			}
-		}, func() {
-			result, err := e.hub.Statement(e.ctx, e.principal, StatementRequest{Target: e.connection(), Text: text, Params: nil, At: "", Explain: false, MaxRows: 0})
+		})
+	})
+}
+
+// explainStatement asks for the plan of a statement of the dataset, from the seam and through the hub, which answers with the plan, its cost and the budget of its caller.
+func (e *estate) explainStatement(b *testing.B, name, text string) {
+	b.Run(name, func(b *testing.B) {
+		both(b, func() {
+			result, err := e.ref.Statement(context.Background(), graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: true, MaxRows: 0, Allow: e.allow})
 			if err != nil || len(result.Envelope) == 0 {
-				b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
+				b.Fatalf("the plan of a statement answered %d bytes: %v", len(result.Envelope), err)
+			}
+		}, func() {
+			result, err := e.hub.Statement(e.personCtx, e.person, StatementRequest{Target: e.connection(), Text: text, Params: nil, At: "", Explain: true, MaxRows: 0})
+			if err != nil || len(result.Envelope) == 0 || result.Cost.Rounds == 0 {
+				b.Fatalf("the plan of a statement answered %d bytes and a cost of %d rounds: %v", len(result.Envelope), result.Cost.Rounds, err)
+			}
+		})
+	})
+}
+
+// guestStatement runs a statement that fits the budget of a guest, as a caller that is not the person's own window runs it: it names the pod it starts from, so that its plan has one anchor,
+// and asks for no more rows than the budget allows.
+func (e *estate) guestStatement(b *testing.B) {
+	pod := e.ref0("pods", scopeOfNamespace(0), podName(0))
+	text := "MATCH (p:pods {scope: '" + pod.Scope + "', name: '" + pod.Name + "'})-[r]->(d) RETURN p.name, r, d.name ORDER BY d.name"
+	b.Run("guest", func(b *testing.B) {
+		both(b, func() {
+			for _, explain := range []bool{true, false} {
+				result, err := e.ref.Statement(context.Background(), graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: explain, MaxRows: GuestStatementRows, Allow: e.allow})
+				if err != nil || len(result.Envelope) == 0 {
+					b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
+				}
+			}
+		}, func() {
+			result, err := e.hub.Statement(e.ctx, e.principal, StatementRequest{Target: e.connection(), Text: text, Params: nil, At: "", Explain: false, MaxRows: GuestStatementRows})
+			if err != nil || len(result.Envelope) == 0 || result.Budget != GuestStatementBudget() {
+				b.Fatalf("a statement of a guest answered %d bytes under a budget of %+v: %v", len(result.Envelope), result.Budget, err)
 			}
 		})
 	})

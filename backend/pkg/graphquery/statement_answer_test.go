@@ -123,14 +123,15 @@ func (s answerSources) Observe(_ context.Context, plugin, connection string) (ac
 func newAnswerRig(t testing.TB, result graphhistory.StatementResult, environments ...graphhistory.Environment) *answerRig {
 	t.Helper()
 	rig := &answerRig{broken: &brokenRules{}, history: &scriptedAnswer{Reader: nil, result: result, environments: environments, capped: nil, refused: nil}}
-	rig.hub, _ = New(Config{
-		Reader: rig.history, Policy: access.New(answerSources{rig: rig}), Admit: func(context.Context, string, access.Location) error { return nil },
-		Gate: openGate{}, Depth: func() int { return 2 }, Report: rig.broken,
-	})
-	scope := invocation.NewScope(invocation.KindWindow)
+	// The window is the person's own, which no budget of the hub bounds: what these tests hold an answer to is the bounds of its request.
+	windows, scope, transport := authenticatedWindow(t)
 	rig.principal = scope.Principal()
+	rig.hub, _ = New(Config{
+		Reader: rig.history, Policy: access.New(answerSources{rig: rig}, access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: rig.principal})),
+		Admit: func(context.Context, string, access.Location) error { return nil }, Gate: openGate{}, Depth: func() int { return 2 }, Report: rig.broken,
+	})
 	var err error
-	rig.ctx, err = invocation.NewBoundary(nil).Admit(scope.Context(context.Background()), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+	rig.ctx, err = invocation.NewBoundary(nil).Admit(scope.Context(transport), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
 	require.NoError(t, err)
 	return rig
 }
@@ -148,7 +149,7 @@ func (r *answerRig) statement(maxRows int) (StatementResult, error) {
 // answerOf is an answer of rows of one column of any kind, and no graph.
 func scriptedStatementOf(rows string, cost int) graphhistory.StatementResult {
 	return graphhistory.StatementResult{
-		EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Cost: graphhistory.StatementCost{Rows: cost}, Settled: "1",
+		EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Cost: graphhistory.StatementCost{Rounds: 1, Operations: 1, Rows: cost}, Settled: "1",
 		Envelope: json.RawMessage(`{"version":1,"columns":[{"name":"n.name","type":"any"}],"rows":` + rows + `,"graph":{"nodes":[],"edges":[]},"meta":{"unobserved":[]}}`),
 	}
 }
@@ -552,24 +553,29 @@ func TestAStatementAllocatesALittleMoreThanTheReadOfTheHistory(t *testing.T) {
 	const text = "MATCH (s:replicasets)-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name"
 	info, err := reference.Info(ctx)
 	require.NoError(t, err)
+	windows, scope, transport := authenticatedWindow(t)
 	hub, _ := New(Config{
 		Reader: fixedInfo{Reader: reference, info: info},
-		Policy: access.New(&fixture{env: environment, allow: allow}),
+		Policy: access.New(&fixture{env: environment, allow: allow}, access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: scope.Principal()})),
 		Admit:  func(context.Context, string, access.Location) error { return nil }, Gate: openGate{}, Depth: func() int { return 2 }, Report: &brokenRules{},
 	})
-	scope := invocation.NewScope(invocation.KindWindow)
-	call, err := invocation.NewBoundary(nil).Admit(scope.Context(ctx), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+	call, err := invocation.NewBoundary(nil).Admit(scope.Context(transport), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
 	require.NoError(t, err)
 	request := StatementRequest{Target: Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: nil}, Text: text, Params: nil}
 	query := graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: false, MaxRows: 0, Allow: allow}
+	plan := query
+	plan.Explain = true
 	answered, err := hub.Statement(call, scope.Principal(), request)
 	require.NoError(t, err)
 	require.NotEmpty(t, answered.Envelope)
 	require.Contains(t, string(answered.Envelope), `"connection":"c1"`)
 
+	// The hub asks for the plan of a statement before it runs it, so the read of the history that it is held to is both.
 	seam := testing.AllocsPerRun(10, func() {
-		if _, readErr := reference.Statement(ctx, query); readErr != nil {
-			t.Fatal(readErr)
+		for _, asked := range []graphhistory.StatementQuery{plan, query} {
+			if _, readErr := reference.Statement(ctx, asked); readErr != nil {
+				t.Fatal(readErr)
+			}
 		}
 	})
 	read := testing.AllocsPerRun(10, func() {
@@ -578,5 +584,5 @@ func TestAStatementAllocatesALittleMoreThanTheReadOfTheHistory(t *testing.T) {
 		}
 	})
 
-	assert.Less(t, read, 2.5*seam, "a read through the hub makes %.0f allocations, and the read of the history on its own makes %.0f", read, seam)
+	assert.Less(t, read, 2.5*seam, "a read through the hub makes %.0f allocations, and the reads of the history on their own, of the plan and of the run, make %.0f", read, seam)
 }

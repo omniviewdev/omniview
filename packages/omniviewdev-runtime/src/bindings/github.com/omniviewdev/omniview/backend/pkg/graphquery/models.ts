@@ -3631,6 +3631,112 @@ export class StateFlags {
 }
 
 /**
+ * StatementBudget is the most the plan of a statement may cost the caller that runs it, in the four numbers of [StatementCost]. A statement whose plan costs more than the budget allows in
+ * any of them is refused before it runs. A number that is zero bounds nothing: the person's own windows and the host are held to the ceilings of the history alone, which refuses a plan over
+ * them with a diagnostic of its own, and the hub adds none.
+ */
+export class StatementBudget {
+    /**
+     * Rounds is the most rounds of reads a plan may make.
+     */
+    "rounds": number;
+
+    /**
+     * Operations is the most reads of the history a plan may ask for.
+     */
+    "operations": number;
+
+    /**
+     * Anchors is the most resources a plan may search for its start.
+     */
+    "anchors": number;
+
+    /**
+     * Rows is the most rows a plan may return.
+     */
+    "rows": number;
+
+    /** Creates a new StatementBudget instance. */
+    constructor($$source: Partial<StatementBudget> = {}) {
+        if (!("rounds" in $$source)) {
+            this["rounds"] = 0;
+        }
+        if (!("operations" in $$source)) {
+            this["operations"] = 0;
+        }
+        if (!("anchors" in $$source)) {
+            this["anchors"] = 0;
+        }
+        if (!("rows" in $$source)) {
+            this["rows"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StatementBudget instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StatementBudget {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StatementBudget($$parsedSource as Partial<StatementBudget>);
+    }
+}
+
+/**
+ * StatementCost is what the plan of a statement may cost at the most, as the history says it from the text of the statement and the bounds of the request before it reads anything
+ * (see [graphhistory.StatementCost]). It is the same for the answer that explains a statement as for the one that runs it, and the same however much the history holds. It says nothing
+ * of how long a statement takes: the numbers of a budget are set by measuring how long the plans that fit in them run.
+ */
+export class StatementCost {
+    /**
+     * Rounds is the most rounds of reads the plan makes, one after another.
+     */
+    "rounds": number;
+
+    /**
+     * Operations is the most reads of the history that the plan asks for, over all its rounds.
+     */
+    "operations": number;
+
+    /**
+     * Anchors is the most resources the search for the start of the pattern may return, from which the rest of the pattern is read. A statement that names the resource it starts from has one.
+     */
+    "anchors": number;
+
+    /**
+     * Rows is the most rows the answer holds: the bound of the request, lowered to the limit of the statement when it says one.
+     */
+    "rows": number;
+
+    /** Creates a new StatementCost instance. */
+    constructor($$source: Partial<StatementCost> = {}) {
+        if (!("rounds" in $$source)) {
+            this["rounds"] = 0;
+        }
+        if (!("operations" in $$source)) {
+            this["operations"] = 0;
+        }
+        if (!("anchors" in $$source)) {
+            this["anchors"] = 0;
+        }
+        if (!("rows" in $$source)) {
+            this["rows"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StatementCost instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StatementCost {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StatementCost($$parsedSource as Partial<StatementCost>);
+    }
+}
+
+/**
  * StatementRequest asks for one read-only statement to be run over what the caller may read.
  */
 export class StatementRequest {
@@ -3656,12 +3762,13 @@ export class StatementRequest {
     "at": Instant;
 
     /**
-     * Explain asks for the plan of the statement instead of its rows.
+     * Explain asks for the plan of the statement instead of its rows, with what the plan may cost and the budget of the caller to set it against. It reads nothing of the history, and is
+     * answered whatever the plan costs: a statement that is run is refused when its plan costs more than the budget allows.
      */
     "explain": boolean;
 
     /**
-     * MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows.
+     * MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows. It is part of what the plan costs: a caller whose budget allows fewer rows asks for no more than that.
      */
     "maxRows": number;
 
@@ -3723,6 +3830,18 @@ export class StatementResult {
     "diagnostic": Diagnostic | null;
 
     /**
+     * Cost is what the plan of the statement may cost at the most, as the history says it before the statement runs: the same for an answer that explains the statement and for one that
+     * runs it, and a run never exceeds it. It is zero when the statement was refused, which has no plan.
+     */
+    "cost": StatementCost;
+
+    /**
+     * Budget is the most the plan of a statement may cost the caller, to set Cost against: a statement that is run is refused when its plan costs more in any of the four numbers. A number
+     * that is zero bounds nothing: the person's own windows and the host have none of the hub's, and are held to the ceilings of the history alone.
+     */
+    "budget": StatementBudget;
+
+    /**
      * Settled is the instant up to which the answer is complete for what the caller may read.
      */
     "settled"?: Instant;
@@ -3744,6 +3863,12 @@ export class StatementResult {
         if (!("diagnostic" in $$source)) {
             this["diagnostic"] = null;
         }
+        if (!("cost" in $$source)) {
+            this["cost"] = (new StatementCost());
+        }
+        if (!("budget" in $$source)) {
+            this["budget"] = (new StatementBudget());
+        }
         if (!("skipped" in $$source)) {
             this["skipped"] = [];
         }
@@ -3756,13 +3881,21 @@ export class StatementResult {
      */
     static createFrom($$source: any = {}): StatementResult {
         const $$createField2_0 = $$createType78;
-        const $$createField4_0 = $$createType12;
+        const $$createField3_0 = $$createType79;
+        const $$createField4_0 = $$createType80;
+        const $$createField6_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diagnostic" in $$parsedSource) {
             $$parsedSource["diagnostic"] = $$createField2_0($$parsedSource["diagnostic"]);
         }
+        if ("cost" in $$parsedSource) {
+            $$parsedSource["cost"] = $$createField3_0($$parsedSource["cost"]);
+        }
+        if ("budget" in $$parsedSource) {
+            $$parsedSource["budget"] = $$createField4_0($$parsedSource["budget"]);
+        }
         if ("skipped" in $$parsedSource) {
-            $$parsedSource["skipped"] = $$createField4_0($$parsedSource["skipped"]);
+            $$parsedSource["skipped"] = $$createField6_0($$parsedSource["skipped"]);
         }
         return new StatementResult($$parsedSource as Partial<StatementResult>);
     }
@@ -3862,7 +3995,7 @@ export class Truncation {
      * Creates a new Truncation instance from a string or object.
      */
     static createFrom($$source: any = {}): Truncation {
-        const $$createField1_0 = $$createType79;
+        const $$createField1_0 = $$createType81;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("causes" in $$parsedSource) {
             $$parsedSource["causes"] = $$createField1_0($$parsedSource["causes"]);
@@ -4148,7 +4281,7 @@ export class Via {
      * Creates a new Via instance from a string or object.
      */
     static createFrom($$source: any = {}): Via {
-        const $$createField4_0 = $$createType81;
+        const $$createField4_0 = $$createType83;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("with" in $$parsedSource) {
             $$parsedSource["with"] = $$createField4_0($$parsedSource["with"]);
@@ -4256,7 +4389,7 @@ export class WatchChanges {
      */
     static createFrom($$source: any = {}): WatchChanges {
         const $$createField0_0 = $$createType26;
-        const $$createField1_0 = $$createType83;
+        const $$createField1_0 = $$createType85;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -4512,8 +4645,10 @@ const $$createType75 = resourcev2$0.Part.createFrom;
 const $$createType76 = $Create.Nullable($$createType75);
 const $$createType77 = Diagnostic.createFrom;
 const $$createType78 = $Create.Nullable($$createType77);
-const $$createType79 = $Create.Array($Create.Any);
-const $$createType80 = ViaKey.createFrom;
-const $$createType81 = $Create.Nullable($$createType80);
-const $$createType82 = WatchRoot.createFrom;
+const $$createType79 = StatementCost.createFrom;
+const $$createType80 = StatementBudget.createFrom;
+const $$createType81 = $Create.Array($Create.Any);
+const $$createType82 = ViaKey.createFrom;
 const $$createType83 = $Create.Nullable($$createType82);
+const $$createType84 = WatchRoot.createFrom;
+const $$createType85 = $Create.Nullable($$createType84);

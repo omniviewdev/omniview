@@ -68,6 +68,8 @@ export {
     SkipReason,
     Skipped,
     StateFlags,
+    StatementBudget,
+    StatementCost,
     StatementRequest,
     StatementResult,
     Stub,

@@ -31,6 +31,9 @@ import type {
   GraphPath,
   GraphPopulation,
   GraphResource,
+  GraphStatementBudget,
+  GraphStatementCost,
+  GraphStatementResult,
   GraphVersion,
   GraphHistoryResult,
   GraphVia,
@@ -255,6 +258,14 @@ describe('what a window is sent', () => {
         readsAs(match, keysOf<GraphMatch>('resource', 'state', 'removed', 'removedAt', 'removedGap'));
       }
     }
+  });
+
+  it('reads the statement, with its cost and the budget of its caller, as the hand-written types', () => {
+    const statement = golden('statement.json');
+    readsAs(statement, keysOf<GraphStatementResult>('envelopeVersion', 'envelope', 'diagnostic', 'skipped'), keysOf<GraphStatementResult>('settled', 'cost', 'budget'));
+    readsAs(statement.cost, keysOf<GraphStatementCost>('rounds', 'operations', 'anchors', 'rows'));
+    readsAs(statement.budget, keysOf<GraphStatementBudget>('rounds', 'operations', 'anchors', 'rows'));
+    expect(statement.budget, 'the golden is the answer to the own window of the person, which no budget of the hub bounds').toEqual({ rounds: 0, operations: 0, anchors: 0, rows: 0 });
   });
 
   it('reads the info and the action runs as the hand-written types', () => {

@@ -323,6 +323,28 @@ instant, with a page that ends among the changes), `TestAtOneInstantTheChangesOf
 `TestTheRunsOfAWindowThatFollowsLinksAreThoseOfTheResourcesItTellsOf`, `TestAHiddenResourceAndTheRunsThatTouchItChangeNothingOfAWindowThatFollowsLinks` (the same answer with and without a refused bridge and the runs that touch
 what is behind it), `TestACursorOfAWindowThatFollowsLinksGoesNowhereElse`, `TestADiffCarriesTheRunsOfItsWindowThatTouchedItsNeighbourhood`, `TestAWindowOfPopulationsThatNamesNoConnectionIsHeldToWhatItsWindowMayRead` and the lies of `windowLies`.
 
+## A statement is explained first and run within the budget of its caller: decided (G4)
+
+**One path.** Every statement a window, the host or an agent sends is explained before it is run: the hub asks the history for the plan of the text (`StatementQuery.Explain`), which reads nothing of the history and says what the
+plan may cost, and only a plan that fits the budget of the caller is run. A request that asks to explain is answered with that plan, whatever it costs, and makes no second call. The history's plan cache makes the compilation of the run a hit, and a person's window pays
+the same two calls as a guest does: there is no second path to keep right. The cost is the history's, from the text and the bounds of the request (`StatementCost`: rounds, operations, anchors, rows), the same for the plan and the run, never of the data. It says nothing of
+time: the numbers of a budget are set by measuring how long the most expensive plan that fits runs (`docs/graph/budgets.md`).
+
+**Budgets, by kind** (`limits.go`, `statement_budget.go`). The host and the person's own window (a window of the host that the transport authenticated for the call, which the hub knows from the policy as it knows it for the whole of an action run) have a budget of four
+zeros: a number that is zero bounds nothing, so the hub adds no refusal to the history's own ceilings, which it refuses a plan over with a diagnostic. An agent and every window that is not the person's own (a remote audit session, the page of a browser) have the
+guest budget, `GuestStatementBudget`. A plugin, the UI of a plugin and an automation run no statement: they are refused `FORBIDDEN` before the reach is computed and before the history is asked anything, in the same words whatever they name. The hub decides all of it from the principal and
+the call. The service passes nothing, and no option widens it: a caller cannot ask for a larger budget.
+
+**What is said.** A run over the budget in any one of the four numbers is `RESOURCE_LIMIT` in the hub's fixed words, which carry no number; the caller asks for the plan to see each number against its limit. `StatementResult` carries `cost` and `budget` on every answer, a refusal with a
+diagnostic included (cost zero: it has no plan), so that a window draws each dimension against its limit from an explain, and an agent compares the two before it runs. A request that names no rows asks for the default of a request, 1,000, which is more rows than the guest budget runs: a guest names the rows it wants,
+so that the cost of a request is a function of its text and its bounds, and never of who asks.
+
+**The history is not trusted to cost.** A cost that no plan has (no round, no operation, a number below zero) holds the hub to no budget, and is the history's fault (`INTERNAL`). A run that costs more than its plan said, in any number, is the history's fault too: the seam says a run never does. The rows of a
+plan are held to the bound of the request as the rows of a run are. A run over budget is never reached: the history is asked for the plan and for nothing else (`TestAStatementOverTheBudgetOfItsCallerIsRefusedBeforeItRuns`).
+
+Tested by `TestAStatementIsExplainedFirstAndRunsOnlyWhatItsPlanSaid`, `TestAStatementIsHeldToEachNumberOfTheBudgetOfItsCaller`, `TestAStatementRunsUnderTheGuestBudgetForACallerThatIsNotThePersonsOwnWindow`, `TestAStatementOfAKindOfCallerThatRunsNoneIsRefusedBeforeTheReachIsComputed`,
+`TestAStatementThatRunsForMoreThanItsPlanSaidIsTheFaultOfTheHistory`, `TestAStatementAnswerWhoseCostNoPlanHasIsTheFaultOfTheHistory`, the lies of `statementLies`, the agent in `TestAgentRevocationFencesPathsExplanationsDiffsAndFilteredFinds`, and the root's `TestTheGraphReadsKeepTheirDecisionsForARemoteWindow`.
+
 ## Shapes chosen where the plan names only the concept
 
 | Concept                    | Shape                                                                                                                                                  |

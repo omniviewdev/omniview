@@ -181,3 +181,16 @@ func WatchLimit(kind invocation.Kind) int {
 	}
 	return MaxWatchesGuest
 }
+
+// The guest budget of a statement: the most that the plan of a statement may cost an agent, and a window that is not the person's own (see [GuestStatementBudget]), in the four numbers
+// that the history says of a plan before it runs. They are the hub's own: the seam bounds none of them. The person's own windows and the host have no budget of the hub's.
+const (
+	// GuestStatementRounds is the most rounds of reads the plan of a guest's statement may make.
+	GuestStatementRounds = 2
+	// GuestStatementOperations is the most reads of the history the plan of a guest's statement may ask for.
+	GuestStatementOperations = 6
+	// GuestStatementAnchors is the most resources the plan of a guest's statement may search for its start.
+	GuestStatementAnchors = 50
+	// GuestStatementRows is the most rows the plan of a guest's statement may return.
+	GuestStatementRows = 500
+)

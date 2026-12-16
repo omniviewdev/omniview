@@ -123,6 +123,9 @@ type clusters struct {
 	ctx      context.Context
 	caller   invocation.Principal
 	callerIn invocation.ContextScope
+	// windows is the transport that authenticates the window of the caller, when the caller is the person's own (see asPerson), and transport is the context of its calls.
+	windows   *accesstest.Windows
+	transport context.Context
 }
 
 func clusterTarget(connection string) Target {
@@ -158,7 +161,7 @@ func clusterWorld(t *testing.T, west bool) *clusters {
 		require.NoError(t, err)
 		return env
 	}
-	c := &clusters{t: t, ref: ref, east: environment("east"), off: map[string]bool{}}
+	c := &clusters{t: t, ref: ref, east: environment("east"), off: map[string]bool{}, transport: ctx}
 	population := func(env graphhistory.Environment, typ string) graphhistory.Population {
 		return graphhistory.Population{Environment: env, Type: typ, Scope: ""}
 	}
@@ -193,6 +196,9 @@ func (c *clusters) open() *clusters {
 	if c.agents != nil {
 		options = append(options, access.WithAgents(c.agents))
 	}
+	if c.windows != nil {
+		options = append(options, access.WithWindows(c.windows), access.WithHostWindows(stateHostWindow{native: c.caller}))
+	}
 	c.seam = &seamAllows{Reader: c.ref, t: c.t}
 	c.gate = &scriptedGate{}
 	var upkeep *Upkeep
@@ -203,7 +209,7 @@ func (c *clusters) open() *clusters {
 	c.t.Cleanup(upkeep.Close)
 	var err error
 	admitAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
-	c.ctx, err = invocation.NewBoundary(admitAll).Admit(c.callerIn.Context(context.Background()), OperationFind, invocation.Target{Provider: "kubernetes", Connection: "e1"})
+	c.ctx, err = invocation.NewBoundary(admitAll).Admit(c.callerIn.Context(c.transport), OperationFind, invocation.Target{Provider: "kubernetes", Connection: "e1"})
 	require.NoError(c.t, err)
 	return c
 }
@@ -483,11 +489,11 @@ func (c *clusters) answersOf(named ...invocation.Target) map[string]string {
 	put("changes", page, err)
 	coverage, err := c.hub.Coverage(agentRead(c.ctx, c.t, OperationCoverage), c.caller, CoverageRequest{Target: east}, opts...)
 	put("coverage", coverage, err)
-	statement, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: east, Text: "MATCH (n) RETURN n"}, opts...)
+	statement, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: east, Text: podStatement(), MaxRows: guestRows}, opts...)
 	put("statement", statement, err)
 	catalog, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: east}, opts...)
 	put("catalog", catalog, err)
-	everyStatement, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
+	everyStatement, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: podStatement(), MaxRows: guestRows})
 	put("statement of every connection", everyStatement, err)
 	everyCatalog, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: Target{}})
 	put("catalog of every connection", everyCatalog, err)
@@ -569,12 +575,13 @@ func TestAgentRevocationFencesPathsExplanationsDiffsAndFilteredFinds(t *testing.
 	require.NotEmpty(t, page.Next)
 	request.Cursor = page.Next
 	reads := map[string]func(*fixture) error{
-		"path":    askPath(PathRequest{Direction: PathAny}),
-		"explain": askExplain(ExplainRequest{}),
-		"diff":    askDiff(DiffRequest{Up: 1, Down: 1}),
-		"labels":  askFindBy(request),
-		"name":    askFindBy(FindRequest{Name: "web-0"}),
-		"key":     askFindBy(FindRequest{Key: &FindKey{Kind: "dns.name", Value: "pod.example"}}),
+		"path":      askPath(PathRequest{Direction: PathAny}),
+		"explain":   askExplain(ExplainRequest{}),
+		"diff":      askDiff(DiffRequest{Up: 1, Down: 1}),
+		"labels":    askFindBy(request),
+		"name":      askFindBy(FindRequest{Name: "web-0"}),
+		"key":       askFindBy(FindRequest{Key: &FindKey{Kind: "dns.name", Value: "pod.example"}}),
+		"statement": askPodStatement,
 	}
 	for name, read := range reads {
 		require.NoError(t, read(f), name)
@@ -869,7 +876,7 @@ func TestACallerThatMayNotReadAConnectionIsRefusedBeforeItIsToldWhetherTheHistor
 
 // A connection that the person does not record is read by no call, whether the call names it or expands to it, and every answer says that it was left out.
 func TestAConnectionThatIsNotRecordedIsLeftOutOfEveryReadAndSaid(t *testing.T) {
-	c := newClusters(t).open()
+	c := newClusters(t).asPerson().open()
 	c.off["w1"] = true
 	left := []Skipped{{Plugin: "kubernetes", Connection: "w1", Reason: SkipNotObserved}}
 	named := WithTargets(alsoTarget("w1", ""))
@@ -912,7 +919,7 @@ func TestAStatementAndACatalogThatNameNoConnectionReadTheUnionAndRespectTheCaps(
 		for i := range access.MaxConnections + 3 {
 			c.sources = append(c.sources, accesstest.Observing("kubernetes", fmt.Sprintf("c%02d", i), c.east, "nodes"))
 		}
-		c.open()
+		c.asPerson().open()
 
 		catalog, err := c.hub.Catalog(agentRead(c.ctx, c.t, OperationCatalog), c.caller, CatalogRequest{Target: Target{}})
 
@@ -952,7 +959,7 @@ func TestAStatementAndACatalogThatNameNoConnectionReadTheUnionAndRespectTheCaps(
 	t.Run("no connection at all", func(t *testing.T) {
 		c := newClusters(t)
 		c.sources = nil
-		c.open()
+		c.asPerson().open()
 
 		_, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: "MATCH (n) RETURN n"})
 
@@ -965,7 +972,7 @@ func TestAStatementAndACatalogThatNameNoConnectionReadTheUnionAndRespectTheCaps(
 // type that neither connection observes, that the pods hold a relationship to, answer the same.
 func TestAnswersOfTwoConnectionsAreTheSameWithAndWithoutWhatTheyMayNotRead(t *testing.T) {
 	answers := func(withSecret bool) map[string]string {
-		c := newClusters(t)
+		c := newClusters(t).asPerson()
 		// Both worlds record a listing of a type that neither connection observes, and the same change of the pod, so that the history's clock is the same in both: in the one the
 		// pod holds a relationship to the resource of that type, and in the other it does not.
 		kind := "configmaps"
@@ -1030,7 +1037,7 @@ func TestAnswersOfTwoConnectionsAreTheSameWithAndWithoutWhatTheyMayNotRead(t *te
 func TestAStatementThatNamesAResourceTwoClustersHoldIsAmbiguousUntilTheCallNamesOneConnection(t *testing.T) {
 	c := newClusters(t)
 	require.NoError(t, c.ref.Update(graphhistory.Population{Environment: c.west, Type: "pods", Scope: ""}, []graphhistory.Upsert{upsertOf(namespaceDefault, "web-0", "1", "uid-west-web-0")}, nil))
-	c.open()
+	c.asPerson().open()
 	named := "MATCH (p:pods {scope: '" + namespaceDefault + "', name: 'web-0'}) RETURN p.name"
 
 	ambiguous, err := c.hub.Statement(agentRead(c.ctx, c.t, OperationStatement), c.caller, StatementRequest{Target: Target{}, Text: named})
