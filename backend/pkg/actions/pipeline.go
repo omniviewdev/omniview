@@ -89,15 +89,14 @@ func (h *Hub) ShutdownActions(ctx context.Context) error {
 	}()
 	select {
 	case <-done:
-		if recorder, ok := h.recorder.(*nativeRecorder); ok && recorder.history != nil {
-			if joined, queued := recorder.history.RunHistory.(*joinedRunHistory); queued {
-				return joined.drain(ctx)
-			}
-		}
-		return nil
 	case <-ctx.Done():
-		return ctx.Err()
 	}
+	if recorder, ok := h.recorder.(*nativeRecorder); ok && recorder.history != nil {
+		if joined, queued := recorder.history.RunHistory.(*joinedRunHistory); queued {
+			return joined.shutdown(ctx)
+		}
+	}
+	return ctx.Err()
 }
 
 // WaitForActionBatches drains durable parent and child outcomes after StopConsent

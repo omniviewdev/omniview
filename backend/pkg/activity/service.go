@@ -26,7 +26,7 @@ import (
 
 const (
 	historyLimit                   = 500
-	maxNonterminalActivities       = 2000
+	MaxNonterminalActivities       = 2000
 	maxActiveTasksPerProducer      = 128
 	maxUnresolvedAlertsPerProducer = 128
 	// automationTaskHeadroom is how many of a producer's active tasks, and of the host's non-terminal activities, an automation never takes: the next action a person
@@ -259,7 +259,7 @@ func (s *Service) persistFittedLocked(keep string) ([]string, error) {
 	}
 	// The SDK validator owns admission. Reuse it on the nesting boundary or
 	// near the aggregate node cap, without parsing every ordinary progress write.
-	if depth >= resourcev2.MaxValueDepth || nodes >= maxActivityJSONNodes-maxNonterminalActivities*taskTerminalNodes {
+	if depth >= resourcev2.MaxValueDepth || nodes >= maxActivityJSONNodes-MaxNonterminalActivities*taskTerminalNodes {
 		if err = resourcev2.ValidateJSON(data); err != nil {
 			return nil, fmt.Errorf("write activities: %w: %w", errStorageLimit, err)
 		}
@@ -982,7 +982,7 @@ func (s *Service) admitRecordsLocked(owner, kind string, count int) error {
 			unresolvedAlerts++
 		}
 	}
-	if nonterminal+count > maxNonterminalActivities {
+	if nonterminal+count > MaxNonterminalActivities {
 		return fmt.Errorf("%w: active activity limit reached", ErrLimit)
 	}
 	if kind == kindTask && activeTasks+count > maxActiveTasksPerProducer {

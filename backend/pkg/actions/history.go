@@ -7,11 +7,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -102,7 +105,8 @@ type runResultReferenceBinder interface {
 // JoinRunHistories keeps binding, borrowed frames, result evidence and outcome
 // reservations synchronous. Each joined history has its own FIFO for terminal
 // callbacks. A slow sink cannot delay completion or another sink's notifications.
-// Workers drain on shutdown and exit as soon as their queues are empty.
+// A full sink skips the entire run, before binding. Shutdown drains queued
+// terminals and abandons reservations for runs that still have no outcome.
 func JoinRunHistories(histories ...RunHistory) RunHistory {
 	var kept []RunHistory
 	for _, history := range histories {
@@ -118,25 +122,67 @@ func JoinRunHistories(histories ...RunHistory) RunHistory {
 	default:
 		j := &joinedRunHistory{histories: kept, queues: make([]runFinishQueue, len(kept))}
 		for i := range j.queues {
-			j.queues[i].slots = make(chan struct{}, maxRunNotifications)
+			j.queues[i].slots = make(chan struct{}, hostactivity.MaxNonterminalActivities)
 		}
 		return j
 	}
 }
 
-// Reserve space at bind, not at completion. The bound includes running attempts
-// and callbacks in flight, so accepted runs never lose their terminal outcome.
-const maxRunNotifications = 1024
-
+// Reserve space at bind, not at completion. Completed callbacks can still
+// occupy slots after Activity admits another run, so even a lane sized for
+// every active task can fill up.
 type runFinishQueue struct {
-	slots   chan struct{}
 	mu      sync.Mutex
+	slots   chan struct{} // running, queued and publishing; nil after shutdown
+	skipped uint64
+	warned  bool
 	pending []finishedRun
 	drained chan struct{}
 }
 
+func (q *runFinishQueue) reserve(ctx context.Context, lane int) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.slots == nil {
+		return false
+	}
+	select {
+	case q.slots <- struct{}{}:
+		return true
+	default:
+		q.skipped++
+		if !q.warned {
+			q.warned = true
+			go warnSkippedHistory(context.WithoutCancel(ctx), lane, q.skipped)
+		}
+		return false
+	}
+}
+
+func warnSkippedHistory(ctx context.Context, lane int, skipped uint64) {
+	const message = "Action history lane full; skipping run observation until capacity is available"
+	if diagnostic := actionDiagnosticFromContext(ctx); diagnostic != nil && diagnostic.host != nil {
+		diagnostic.host.Log(ctx, logging.LevelWarn, message, logging.Int("lane", lane), logging.Any("skipped", skipped))
+		return
+	}
+	slog.WarnContext(ctx, message, "lane", lane, "skipped", skipped)
+}
+
+func (q *runFinishQueue) releaseLocked() {
+	if q.slots != nil {
+		<-q.slots
+		if len(q.slots) == 0 {
+			q.warned = false
+		}
+	}
+}
+
 func (q *runFinishQueue) enqueue(finish finishedRun) {
 	q.mu.Lock()
+	if q.slots == nil {
+		q.mu.Unlock()
+		return
+	}
 	q.pending = append(q.pending, finish)
 	if q.drained == nil {
 		q.drained = make(chan struct{})
@@ -146,27 +192,41 @@ func (q *runFinishQueue) enqueue(finish finishedRun) {
 }
 
 func (q *runFinishQueue) publish() {
-	for {
-		q.mu.Lock()
-		if len(q.pending) == 0 {
-			q.pending = nil
-			close(q.drained)
-			q.drained = nil
-			q.mu.Unlock()
-			return
-		}
+	q.mu.Lock()
+	for len(q.pending) != 0 {
 		next := q.pending[0]
 		clear(q.pending[:1])
 		q.pending = q.pending[1:]
 		q.mu.Unlock()
 		next.publish()
-		<-q.slots
+		q.mu.Lock()
+		q.releaseLocked()
 	}
+	q.pending = nil
+	close(q.drained)
+	q.drained = nil
+	q.mu.Unlock()
 }
 
 type joinedRunHistory struct {
 	histories []RunHistory
 	queues    []runFinishQueue
+}
+
+// Cut off every lane before waiting for any of them, even if the caller's
+// deadline expired. Late bind and finish calls cannot reclaim an abandoned
+// reservation. Sinks own their own shutdown policy for unfinished runs.
+func (j *joinedRunHistory) shutdown(ctx context.Context) error {
+	for i := range j.queues {
+		q := &j.queues[i]
+		q.mu.Lock()
+		q.slots = nil
+		q.mu.Unlock()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return j.drain(ctx)
 }
 
 // drain waits for queued terminals, never for an unfinished run. If shutdown's
@@ -191,16 +251,22 @@ func (j *joinedRunHistory) drain(ctx context.Context) error {
 func (j *joinedRunHistory) BindActionRun(ctx context.Context, start RunStart) RunObserver {
 	var bound []queuedRunObserver
 	for i, history := range j.histories {
+		q := &j.queues[i]
+		if !q.reserve(ctx, i) {
+			continue
+		}
 		if observer := history.BindActionRun(ctx, start); observer != nil {
-			q := &j.queues[i]
-			q.slots <- struct{}{}
 			bound = append(bound, queuedRunObserver{RunObserver: observer, queue: q})
+		} else {
+			q.mu.Lock()
+			q.releaseLocked()
+			q.mu.Unlock()
 		}
 	}
 	if len(bound) == 0 {
 		return nil
 	}
-	return &joinedRunObserver{observers: bound}
+	return &joinedRunObserver{observers: bound, finish: sync.Once{}}
 }
 
 type queuedRunObserver struct {
@@ -208,7 +274,10 @@ type queuedRunObserver struct {
 	queue *runFinishQueue
 }
 
-type joinedRunObserver struct{ observers []queuedRunObserver }
+type joinedRunObserver struct {
+	observers []queuedRunObserver
+	finish    sync.Once
+}
 
 func (j *joinedRunObserver) Affected(frame *sdkaction.AffectedFrame) {
 	for _, observer := range j.observers {
@@ -217,9 +286,11 @@ func (j *joinedRunObserver) Affected(frame *sdkaction.AffectedFrame) {
 }
 
 func (j *joinedRunObserver) Finish(outcome sdkaction.Outcome) {
-	for _, observer := range j.observers {
-		observer.queue.enqueue(finishedRun{observer: observer.RunObserver, outcome: outcome})
-	}
+	j.finish.Do(func() {
+		for _, observer := range j.observers {
+			observer.queue.enqueue(finishedRun{observer: observer.RunObserver, outcome: outcome})
+		}
+	})
 }
 
 func (j *joinedRunObserver) ReserveFinish(outcome sdkaction.Outcome) {

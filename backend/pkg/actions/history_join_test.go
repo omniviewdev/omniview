@@ -9,8 +9,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -189,6 +193,164 @@ func TestRunDispatchEvidenceDistinguishesConsentFailureFromProviderCall(t *testi
 				require.Equal(t, tc.name == "called", start.Dispatched())
 				require.Equal(t, rig.provider.dispatches.Load() != 0, start.Dispatched())
 			})
+		})
+	}
+}
+
+type historyWarningHost struct {
+	Host
+	warnings int
+}
+
+func (h *historyWarningHost) Log(_ context.Context, level logging.Level, _ string, _ ...logging.Field) {
+	if level == logging.LevelWarn {
+		h.warnings++
+	}
+}
+
+func TestJoinedRunHistoryFullLaneNeverBlocksBegin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixture := newRegistryFixture(t, 1, 1)
+		fixture.list[0].Effect = sdkaction.EffectWrite
+		request := pipelineGuardRequest(fixture)
+		request.ExpectedDescriptor = &fixture.list[0]
+		host := new(historyWarningHost)
+		diagnostic := new(actionDiagnostic)
+		diagnostic.host = host
+		ctx := context.WithValue(batchRecorderTestContext(t, request), actionDiagnosticKey{}, diagnostic)
+		slow, other := &recordedRun{}, newTestRunHistory()
+		binds := 0
+		history, ok := JoinRunHistories(
+			testRunHistoryFunc(func(context.Context, RunStart) RunObserver {
+				binds++
+				return slow
+			}),
+			testRunHistoryFunc(func(ctx context.Context, start RunStart) RunObserver {
+				if start.PluginID == pipelineGuardPlugin {
+					return other.BindActionRun(ctx, start)
+				}
+				return nil
+			}),
+		).(*joinedRunHistory)
+		require.True(t, ok)
+		recorder := NewRecorder(newRecorderTestService(t), nil, history)
+		held := make([]RunObserver, hostactivity.MaxNonterminalActivities)
+		for cycle := 1; cycle <= 2; cycle++ {
+			for i := range held {
+				held[i] = history.BindActionRun(ctx, RunStart{})
+				require.NotNil(t, held[i], "the lane must hold every non-terminal activity")
+			}
+			for range 2 {
+				run := beginWithoutWaiting(ctx, t, recorder, request)
+				denyRecording(run, nil)
+				synctest.Wait()
+				require.Equal(t, run.ID(), (<-other.starts).RunID)
+				require.Equal(t, testFinishedRun{id: run.ID(), outcome: sdkaction.OutcomeDenied}, <-other.ends)
+			}
+			require.Equal(t, cycle*len(held), binds, "a skipped sink must not create an orphan record")
+			require.EqualValues(t, cycle*2, history.queues[0].skipped)
+			require.Zero(t, history.queues[1].skipped)
+			require.Equal(t, cycle, host.warnings, "one warning per saturation, rearmed after drain")
+			for _, run := range held {
+				run.Finish(sdkaction.OutcomeCancelled)
+			}
+			drainJoinedHistory(t, history)
+			require.Len(t, slow.outcomes, cycle*len(held))
+		}
+	})
+}
+
+func beginWithoutWaiting(ctx context.Context, t *testing.T, recorder Recorder, request resourcev2.ActionRequest) Recording {
+	t.Helper()
+	var run Recording
+	var err error
+	done := make(chan struct{})
+	go func() {
+		run, err = recorder.Begin(ctx, pipelineGuardPlugin, request, nil, "")
+		close(done)
+	}()
+	synctest.Wait()
+	select {
+	case <-done:
+		require.NoError(t, err)
+	default:
+		t.Fatal("Begin waited for a full run history lane")
+	}
+	return run
+}
+
+func TestJoinedRunHistoryReturnsReservationsOnEveryTerminalPath(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect, fixture.list[0].Scope = sdkaction.EffectWrite, sdkaction.ScopeInstance
+	var requests []resourcev2.ActionRequest
+	for _, id := range []string{"success", "failed", "unknown", "cancelled", "denied", "skipped"} {
+		request := recorderInstanceRequest(fixture, id, new(id))
+		request.ExpectedDescriptor = &fixture.list[0]
+		requests = append(requests, request)
+	}
+	observed := &recordedRun{}
+	history, ok := JoinRunHistories(
+		testRunHistoryFunc(func(context.Context, RunStart) RunObserver { return nil }),
+		testRunHistoryFunc(func(context.Context, RunStart) RunObserver { return observed }),
+	).(*joinedRunHistory)
+	require.True(t, ok)
+	service := newRecorderTestService(t)
+	recorder, ok := NewRecorder(service, nil, history).(*nativeRecorder)
+	require.True(t, ok)
+	parent, children, err := recorder.beginBatch(batchRecorderTestContext(t, requests[0]), pipelineGuardPlugin, "Change", requests, nil)
+	require.NoError(t, err)
+	require.Empty(t, history.queues[0].slots, "declining a bind releases the reservation immediately")
+	require.Len(t, history.queues[1].slots, len(children))
+	for i, event := range []sdkaction.EventType{sdkaction.EventComplete, sdkaction.EventError, sdkaction.EventUnknown} {
+		children[i].Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: ActionEventDTO{Type: event}})
+	}
+	children[3].Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: cancelledActionEvent()})
+	denyRecording(children[4], nil)
+	skipBatchRecording(children[5], sdkactivity.Presentation{})
+	denyRecording(parent, nil)
+	ctx, agent, err := NewAgentRecorder(service, history).Begin(t.Context(), access.Confirmation{
+		PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite),
+	})
+	require.NoError(t, err)
+	agent.BindEvidence(ctx, pipelineGuardPlugin, requests[0])
+	require.NoError(t, agent.Finish(sdkaction.OutcomeSucceeded))
+	require.NoError(t, agent.Finish(sdkaction.OutcomeFailed))
+	drainJoinedHistory(t, history)
+	require.Equal(t, []sdkaction.Outcome{
+		sdkaction.OutcomeSucceeded, sdkaction.OutcomeFailed, sdkaction.OutcomeUnknown,
+		sdkaction.OutcomeCancelled, sdkaction.OutcomeDenied, runOutcomeSkipped, sdkaction.OutcomeSucceeded,
+	}, observed.outcomes)
+	require.Empty(t, history.queues[1].slots)
+}
+
+func TestJoinedRunHistoryShutdownReleasesAbandonedReservations(t *testing.T) {
+	for _, expired := range []bool{false, true} {
+		t.Run(map[bool]string{false: "normal", true: "deadline"}[expired], func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			fixture.list[0].Effect = sdkaction.EffectWrite
+			request := pipelineGuardRequest(fixture)
+			request.ExpectedDescriptor = &fixture.list[0]
+			hub, _, _ := newPipelineGuardHub(t, fixture, nil)
+			first, second := newTestRunHistory(), newTestRunHistory()
+			history, ok := JoinRunHistories(first, second).(*joinedRunHistory)
+			require.True(t, ok)
+			hub.SetRecorder(NewRecorder(newRecorderTestService(t), nil, history))
+			run, err := hub.recorder.Begin(batchRecorderTestContext(t, request), pipelineGuardPlugin, request, nil, "")
+			require.NoError(t, err)
+			require.Len(t, history.queues[0].slots, 1)
+			require.Len(t, history.queues[1].slots, 1)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if expired {
+				cancel()
+			}
+			require.ErrorIs(t, hub.ShutdownActions(ctx), ctx.Err())
+			require.Empty(t, history.queues[0].slots)
+			require.Empty(t, history.queues[1].slots)
+			denyRecording(run, nil) // A late terminal cannot consume a second reservation.
+			drainJoinedHistory(t, history)
+			require.Empty(t, first.ends)
+			require.Empty(t, second.ends)
 		})
 	}
 }

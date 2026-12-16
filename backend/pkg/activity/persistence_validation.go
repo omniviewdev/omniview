@@ -104,7 +104,7 @@ func validatePersistedState(state diskState) error {
 				return fmt.Errorf("producer %q exceeds unresolved alert limit", owner)
 			}
 		}
-		if nonterminal > maxNonterminalActivities {
+		if nonterminal > MaxNonterminalActivities {
 			return fmt.Errorf("persisted activities exceed nonterminal limit")
 		}
 	}
