@@ -122,6 +122,9 @@ type ingestSource struct {
 	// listing says that a list of a polled type is under way or asked for, and not yet begun: the connect list is under way from the moment the source is made. A request to list again
 	// that comes while it is set joins that list and makes none (see [ingestSource.busy]).
 	listing atomic.Bool
+	// The source's lock guards the next time a read may ask for a failed poll again.
+	pollRetry time.Time
+	pollDelay time.Duration
 }
 
 func newIngestSource(conn *ingestConnection, t ingestType, environment graphhistory.Environment, revision string, retired []string) *ingestSource {
@@ -143,7 +146,7 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
 		refused: atomic.Bool{}, cut: 0, keys: nil, hasher: nil, keyReady: false, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
-		session: conn.sourceSession(), listing: atomic.Bool{},
+		session: conn.sourceSession(), listing: atomic.Bool{}, pollRetry: time.Time{}, pollDelay: 0,
 	}
 	// A polled type is listed as soon as its source runs, which is the list of its connecting.
 	source.listing.Store(t.polled)

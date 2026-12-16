@@ -596,7 +596,12 @@ export class Coverage {
     "indexingTotal"?: number;
 
     /**
-     * KeysLeft lists what the host left out of the keys of the connections the caller may read, with why. It is left out when nothing was.
+     * LinksUnwatched says links from the live index can open or close without a watch notification.
+     */
+    "linksUnwatched"?: boolean;
+
+    /**
+     * KeysLeft lists omissions attributable to resources the caller may read. Unverified connection totals are withheld.
      */
     "keysLeft"?: KeysLeft[];
 
@@ -642,9 +647,9 @@ export class Coverage {
         const $$createField5_0 = $$createType5;
         const $$createField6_0 = $$createType19;
         const $$createField7_0 = $$createType21;
-        const $$createField9_0 = $$createType23;
-        const $$createField10_0 = $$createType25;
-        const $$createField11_0 = $$createType27;
+        const $$createField10_0 = $$createType23;
+        const $$createField11_0 = $$createType25;
+        const $$createField12_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("unobserved" in $$parsedSource) {
             $$parsedSource["unobserved"] = $$createField1_0($$parsedSource["unobserved"]);
@@ -659,13 +664,13 @@ export class Coverage {
             $$parsedSource["indexing"] = $$createField7_0($$parsedSource["indexing"]);
         }
         if ("keysLeft" in $$parsedSource) {
-            $$parsedSource["keysLeft"] = $$createField9_0($$parsedSource["keysLeft"]);
+            $$parsedSource["keysLeft"] = $$createField10_0($$parsedSource["keysLeft"]);
         }
         if ("dangling" in $$parsedSource) {
-            $$parsedSource["dangling"] = $$createField10_0($$parsedSource["dangling"]);
+            $$parsedSource["dangling"] = $$createField11_0($$parsedSource["dangling"]);
         }
         if ("left" in $$parsedSource) {
-            $$parsedSource["left"] = $$createField11_0($$parsedSource["left"]);
+            $$parsedSource["left"] = $$createField12_0($$parsedSource["left"]);
         }
         return new Coverage($$parsedSource as Partial<Coverage>);
     }
@@ -1479,6 +1484,7 @@ export enum IndexState {
  * is told for the types and connections that the caller may read, and for no other.
  */
 export class Indexing {
+    "plugin": string;
     "connection": string;
     "type": string;
     "state": IndexState;
@@ -1489,7 +1495,7 @@ export class Indexing {
     "polled"?: boolean;
 
     /**
-     * Stale says that the type is polled and was last listed longer ago than the host lets a read trust it: a list was asked for, and the answer is from the index as it was.
+     * Stale says that the type is polled and was last listed longer ago than the host lets a read trust it.
      */
     "stale"?: boolean;
 
@@ -1499,12 +1505,15 @@ export class Indexing {
     "listedAt"?: Instant;
 
     /**
-     * Dropped is how many resources of the type were left out of the index for want of room: their links are not known.
+     * Dropped counts resources left out for want of room, when the caller's share can be verified.
      */
     "dropped"?: number;
 
     /** Creates a new Indexing instance. */
     constructor($$source: Partial<Indexing> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
         if (!("connection" in $$source)) {
             this["connection"] = "";
         }
@@ -1630,6 +1639,7 @@ export class KeyChange {
  * takes ("overCap"), the kind is sensitive and the host has no key to hash it with ("withheld"), or the body of the resource was not held whole ("unread").
  */
 export class KeysLeft {
+    "plugin": string;
     "connection": string;
     "kind": string;
     "reason": string;
@@ -1637,6 +1647,9 @@ export class KeysLeft {
 
     /** Creates a new KeysLeft instance. */
     constructor($$source: Partial<KeysLeft> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
         if (!("connection" in $$source)) {
             this["connection"] = "";
         }
@@ -1667,11 +1680,15 @@ export class KeysLeft {
  * left their links out. It names no resource.
  */
 export class LeftOut {
+    "plugin": string;
     "connection": string;
     "type": string;
 
     /** Creates a new LeftOut instance. */
     constructor($$source: Partial<LeftOut> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
         if (!("connection" in $$source)) {
             this["connection"] = "";
         }

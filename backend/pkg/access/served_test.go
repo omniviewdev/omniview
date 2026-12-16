@@ -3,6 +3,8 @@ package access_test
 import (
 	"context"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -22,7 +24,7 @@ func TestServedByNamesThePluginOfATypeFromEveryOpenConnection(t *testing.T) {
 	policy := access.New(sources,
 		access.WithRecording(func(plugin, _ string) bool { return plugin != "globex" }),
 		access.WithHost(accesstest.Hosted(hostEnv, "connections")),
-	)
+	).LinkWalk()
 	ctx := context.Background()
 
 	plugin, found := policy.ServedBy(ctx, globexEnv, "widgets")
@@ -42,9 +44,38 @@ func TestServedByNamesThePluginOfATypeFromEveryOpenConnection(t *testing.T) {
 
 	ended, cancel := context.WithCancel(ctx)
 	cancel()
-	failing := access.New(failingSources{Sources: sources})
+	failing := access.New(failingSources{Sources: sources}).LinkWalk()
 	_, found = failing.ServedBy(ended, acmeEnv, "gadgets")
 	assert.False(t, found, "a call that ended names nothing")
+}
+
+type stalledSources struct {
+	*accesstest.Sources
+	calls int
+}
+
+func (s *stalledSources) Observe(ctx context.Context, plugin, connection string) (access.Observation, error) {
+	if plugin == "slow" {
+		s.calls++
+		<-ctx.Done()
+		return access.Observation{}, ctx.Err()
+	}
+	return s.Sources.Observe(ctx, plugin, connection)
+}
+
+func TestServedBySkipsAStalledCatalogAndBacksOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sources := &stalledSources{Sources: accesstest.NewSources(accesstest.Observing("slow", "a", "one", "else"), accesstest.Observing("working", "b", "two", "widgets"))}
+		policy := access.New(sources)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		for range 2 {
+			plugin, found := policy.LinkWalk().ServedBy(ctx, "two", "widgets")
+			assert.True(t, found)
+			assert.Equal(t, "working", plugin)
+		}
+		assert.Equal(t, 1, sources.calls)
+	})
 }
 
 // failingSources says that every connection fails to be observed, as a plugin that does not answer does.

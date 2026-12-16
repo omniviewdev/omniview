@@ -190,7 +190,9 @@ type Coverage struct {
 	Indexing []Indexing `json:"indexing,omitempty"`
 	// IndexingTotal is how many there were, before the cap on Indexing, and is left out when they all are listed.
 	IndexingTotal int `json:"indexingTotal,omitempty"`
-	// KeysLeft lists what the host left out of the keys of the connections the caller may read, with why. It is left out when nothing was.
+	// LinksUnwatched says links from the live index can open or close without a watch notification.
+	LinksUnwatched bool `json:"linksUnwatched,omitempty"`
+	// KeysLeft lists omissions attributable to resources the caller may read. Unverified connection totals are withheld.
 	KeysLeft []KeysLeft `json:"keysLeft,omitempty"`
 	// Dangling counts, by rule, the references of the resources of a neighbourhood that match no holder the caller may read. It is left out when there is none.
 	Dangling []Dangling `json:"dangling,omitempty"`

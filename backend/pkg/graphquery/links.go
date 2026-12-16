@@ -37,6 +37,8 @@ type LinkSource interface {
 	// Binding says what the host names the resources of a type of a connection by: the provider and the authority their addresses carry. It reports false for a connection that is not open
 	// or a type that the host does not follow.
 	Binding(ctx context.Context, plugin, connection, typ string) (provider, authority string, ok bool)
+	// LiveScopes identifies a type followed for keys alone and the scopes of its current listing. An empty list admits no resource.
+	LiveScopes(plugin, connection, typ string) ([]string, bool)
 	// Indexing says what the index knows of the keys of one connection: each type that bears keys with how far it is listed, and what the host left out of the keys it read. When person is
 	// true, a person reads, and the host lists again, once and without waiting, the polled types of the connection that the index holds older than its bound; it never lists on a timer.
 	// It checks no reach of its own: the hub calls it for the connections the caller may read.
@@ -102,6 +104,11 @@ type linkCall struct {
 	stubs bool
 	// only holds the connections that the call added to its reach for the far ends of links: they are not ones the call named, and a read does not say they were skipped.
 	only map[access.Key]struct{}
+	walk *access.LinkWalk
+	// indexed is the snapshot of the types that the index follows. A live-only type needs its own positive listing.
+	indexed map[access.Key][]links.TypeState
+	live    map[access.Key]map[string][]string
+	used    map[access.Key]bool
 }
 
 // linkedOnly says whether a connection is one that the call added for the far ends of its links.
@@ -119,9 +126,8 @@ func (l *linkCall) weak() bool { return l != nil && l.mode == LinksAll }
 // stubsTold says whether the call asks the history for the links to what lies outside its reach.
 func (l *linkCall) stubsTold() bool { return l != nil && l.stubs }
 
-// stubsFor says whether a kind of caller may be told that something it may not read is linked: the person's own windows and the host, and no other. A plugin, an agent and an automation are
-// told nothing of what lies outside what they read, whatever the host asks.
-func stubsFor(kind invocation.Kind) bool {
+// linksFor gates the join itself, not the underlying neighbourhood read.
+func linksFor(kind invocation.Kind) bool {
 	switch kind {
 	case invocation.KindWindow, invocation.KindHost:
 		return true
@@ -135,7 +141,7 @@ func stubsFor(kind invocation.Kind) bool {
 // in force there is no link to make, which leaves the read as it always was.
 func (c *call) beginLinks(mode LinkMode, relationships []string) {
 	src := c.hub.links
-	if src == nil || mode == LinksOff {
+	if src == nil || mode == LinksOff || !linksFor(c.principal.Kind()) || !c.hub.gate.Active() {
 		return
 	}
 	if mode == "" {
@@ -145,52 +151,105 @@ func (c *call) beginLinks(mode LinkMode, relationships []string) {
 	if len(rules.byName) == 0 {
 		return
 	}
-	c.link = &linkCall{rules: rules, src: src, mode: mode, stubs: c.stubs && stubsFor(c.principal.Kind()), only: make(map[access.Key]struct{})}
+	c.link = &linkCall{
+		rules: rules, src: src, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(),
+		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key]map[string][]string), used: make(map[access.Key]bool),
+	}
 }
 
 // reachLinked widens the reach of a call that follows links to the connections the caller may read that bear keys, and to the host's own source when the caller reads it: a link ends in
 // a resource of another connection, which the call did not name, and that resource is read if the caller may read it. What the caller may read is the policy's, which is asked for every
 // connection and decides each: a connection it refuses is not added, and does not count toward the bound on how many are. The first connection of the reach stays the one the call named.
 func (c *call) reachLinked(ctx context.Context) error {
-	named := c.targets()
-	known := make(map[access.Key]struct{}, len(named))
-	for _, target := range named {
-		known[access.Key{Plugin: target.Provider, Connection: target.Connection}] = struct{}{}
-	}
+	l := c.link
 	var added []access.Key
-	for _, state := range c.link.src.States(nil) {
-		key := access.Key{Plugin: state.Plugin, Connection: state.Connection}
-		if _, seen := known[key]; seen {
-			continue
+	states := l.src.States(nil)
+	for i := 0; i < len(states); {
+		key := access.Key{Plugin: states[i].Plugin, Connection: states[i].Connection}
+		first := i
+		for i < len(states) && states[i].Plugin == key.Plugin && states[i].Connection == key.Connection {
+			i++
 		}
-		known[key] = struct{}{}
-		if c.hub.policy.Permits(c.principal, key) {
+		l.indexed[key] = states[first:i]
+		if !slices.ContainsFunc(c.reach.Connections(), func(one access.Connection) bool { return one.Key == key }) {
 			added = append(added, key)
+			l.only[key] = struct{}{}
 		}
 	}
-	if _, seen := known[access.HostKey()]; !seen && c.hub.policy.Permits(c.principal, access.HostKey()) {
-		added = append(added, access.HostKey())
-	}
-	if room := access.MaxConnections - len(named); len(added) > room {
-		added = added[:max(room, 0)]
-	}
-	if len(added) == 0 {
-		return nil
-	}
-	targets := slices.Clone(named)
-	for _, key := range added {
-		targets = append(targets, invocation.Target{Provider: key.Plugin, Connection: key.Connection, ResourceType: "", Object: "", Action: "", Scope: nil})
-		c.link.only[key] = struct{}{}
-	}
-	reach, err := c.hub.policy.Reach(ctx, c.principal, targets)
+	l.only[access.HostKey()] = struct{}{}
+	request, _ := invocation.FromContext(ctx)
+	reach, err := l.walk.Extend(ctx, request, c.reach, added, c.hub.gate.Enabled, l.hasLive)
 	if err != nil {
 		return c.words(ctx, err)
 	}
-	if err = graphhistory.ValidateAllow(reach.Allow()); err != nil {
-		return c.words(ctx, err)
+	if len(reach.Allow()) > 0 {
+		if err = graphhistory.ValidateAllow(reach.Allow()); err != nil {
+			return c.words(ctx, err)
+		}
 	}
 	c.reach, c.isLaid = reach, false
 	return nil
+}
+
+// hasLive asks the host once, after connection admission. Absence from recorded reach alone never admits a type.
+func (l *linkCall) hasLive(key access.Key) bool {
+	if types, known := l.live[key]; known {
+		return len(types) > 0
+	}
+	var types map[string][]string
+	for _, state := range l.indexed[key] {
+		if scopes, live := l.src.LiveScopes(key.Plugin, key.Connection, state.Type); live {
+			if types == nil {
+				types = make(map[string][]string)
+			}
+			types[state.Type] = scopes
+		}
+	}
+	l.live[key] = types
+	return len(types) > 0
+}
+
+func (l *linkCall) listed(key access.Key, typ, scope string) bool {
+	if !l.hasLive(key) {
+		return false
+	}
+	scopes := l.live[key][typ]
+	return slices.Contains(scopes, "") || slices.Contains(scopes, scope)
+}
+
+func (l *linkCall) current(key access.Key, typ string) bool {
+	return !l.walk.Stalled(key) && slices.ContainsFunc(l.indexed[key], func(state links.TypeState) bool {
+		return state.Type == typ && state.Phase == links.Indexed
+	})
+}
+
+func (c *call) admitEnd(ctx context.Context, ref graphhistory.Ref) (bool, error) {
+	if _, known := c.located[ref]; known || ref == c.root {
+		return true, nil
+	}
+	if !c.within(ref) {
+		return false, resourcev2.NewError("INTERNAL", "Graph history returned a resource the caller may not read.")
+	}
+	location, err := c.locate(ref)
+	if err != nil {
+		return false, err
+	}
+	key := access.Key{Plugin: location.PluginID, Connection: location.Route.Connection}
+	checked := c.link.walk.Check(ctx, key, func(part context.Context) {
+		err = c.hub.admit(part, c.operation, location)
+	})
+	if !checked || err != nil {
+		return false, ctx.Err()
+	}
+	resource, err := namedResource(location)
+	if err != nil {
+		return false, err
+	}
+	if c.located == nil {
+		c.located = make(map[graphhistory.Ref]Resource)
+	}
+	c.located[ref] = resource
+	return true, nil
 }
 
 // instantOf is a time as an instant of the hub: the microseconds since the epoch, in text. A zero time is no instant.

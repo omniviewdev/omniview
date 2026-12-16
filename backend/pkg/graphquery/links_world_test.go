@@ -45,9 +45,10 @@ type worldSource struct {
 	rules     []graphhistory.KeyLinkRule
 	sensitive map[string]bool
 
-	mu     sync.Mutex
-	left   map[access.Key][]KeyLeft
-	person []access.Key
+	mu       sync.Mutex
+	left     map[access.Key][]KeyLeft
+	person   []access.Key
+	recorded map[access.Key][]string
 }
 
 func (s *worldSource) Rules() []graphhistory.KeyLinkRule { return s.rules }
@@ -56,6 +57,10 @@ func (s *worldSource) Sensitive(kind string) bool { return s.sensitive[kind] }
 
 func (s *worldSource) Binding(_ context.Context, plugin, connection, _ string) (string, string, bool) {
 	return plugin, "authority:" + connection, true
+}
+
+func (s *worldSource) LiveScopes(plugin, connection, typ string) ([]string, bool) {
+	return []string{""}, !slices.Contains(s.recorded[access.Key{Plugin: plugin, Connection: connection}], typ)
 }
 
 func (s *worldSource) Indexing(plugin, connection string, person bool) LinkIndexing {
@@ -157,7 +162,7 @@ func newHubWorld(t testing.TB, rules []linktest.Rule, sensitive []string, resour
 	require.NoError(t, ref.SetKeyLinkRules(ctx, w.rules))
 	index := links.New(links.DefaultLimits())
 	t.Cleanup(index.Close)
-	w.src = &worldSource{Index: index, rules: w.rules, sensitive: w.sensitive, left: make(map[access.Key][]KeyLeft)}
+	w.src = &worldSource{Index: index, rules: w.rules, sensitive: w.sensitive, left: make(map[access.Key][]KeyLeft), recorded: make(map[access.Key][]string)}
 	connections := w.record()
 	if len(w.hostTypes) > 0 {
 		policy = append(policy, access.WithHost(accesstest.Hosted(w.hostEnv, w.hostTypes...)))
@@ -235,16 +240,20 @@ func (w *hubWorld) record() map[access.Key]accesstest.Connection {
 			upserts[population{r.Environment, r.Type}] = append(upserts[population{r.Environment, r.Type}], graphhistory.Upsert{Scope: scopeKeyOf(r.Scope), Name: r.Name, Keys: w.keysOf(r)})
 			continue
 		}
+		w.gate.recorded[key] = true
 		if !r.LiveAt(w.tick) {
-			w.gate.recorded[key] = true
 			if !slices.ContainsFunc(held.Observed, func(o access.Observed) bool { return o.Type == r.Type }) {
+				w.src.recorded[key] = append(w.src.recorded[key], r.Type)
 				held.Observed = append(held.Observed, access.Observed{Type: r.Type, Authority: "authority:" + key.Connection, Environment: w.envs[r.Environment], Scopes: []string{""}})
 			}
 			upserts[population{r.Environment, r.Type}] = append(upserts[population{r.Environment, r.Type}], graphhistory.Upsert{Scope: scopeKeyOf(r.Scope), Name: r.Name, Keys: w.keysOf(r)})
 		}
 		connections[key] = held
 	}
-	for key, members := range upserts {
+	for _, key := range slices.SortedFunc(maps.Keys(upserts), func(a, b population) int {
+		return cmp.Or(cmp.Compare(a.env, b.env), cmp.Compare(a.typ, b.typ))
+	}) {
+		members := upserts[key]
 		pop := graphhistory.Population{Environment: w.envs[key.env], Type: key.typ, Scope: ""}
 		require.NoError(w.t, w.ref.BeginSnapshot(pop))
 		require.NoError(w.t, w.ref.SnapshotPart(pop, members))

@@ -121,6 +121,7 @@ func (s *ingestSource) pollPass(ctx context.Context, snapshot *sourceReadSnapsho
 // listEnded settles a list: what it wrote is reset as stopped, so that the time until the next list is a gap, and the source waits to be asked again. It reports false when the source ends, which is when the
 // history is gone, the plugin refuses the host the type, or the catalog is not the one the source was planned from, and the decision of the connection starts it again.
 func (s *ingestSource) listEnded(err error) bool {
+	s.recordPoll(err)
 	if err == nil {
 		s.resetUnits(graphhistory.ResetStopped)
 		// What the source remembers of the members is for telling a change from a repeat, which a source that lists whole each time has no use for.

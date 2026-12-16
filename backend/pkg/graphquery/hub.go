@@ -215,6 +215,10 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 	for _, option := range opts {
 		option(&chosen)
 	}
+	// A grant or agent policy can authorize the original read, never a cross-connection key join.
+	if !linksFor(principal.Kind()) {
+		chosen.person, chosen.stubs = false, false
+	}
 	return &call{
 		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, size: chosen.size, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, located: nil, bound: binding{},
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
@@ -366,6 +370,8 @@ func (c *call) reachable(ctx context.Context) error {
 	if c.primaryNotPermitted(reach) {
 		return c.refusal(ctx, access.NotPermitted)
 	}
+	// A live fallback needs the same admitted base as a recorded read when it widens for links.
+	c.reach = reach
 	info, err := c.hub.available(ctx, c.target)
 	if err != nil {
 		if c.recordsNothing(err) {
@@ -389,7 +395,7 @@ func (c *call) reachable(ctx context.Context) error {
 	if err = graphhistory.ValidateAllow(reach.Allow()); err != nil {
 		return c.words(ctx, err)
 	}
-	c.horizons, c.usage, c.root, c.reach = info.Horizons, info.Environments, root, reach
+	c.horizons, c.usage, c.root = info.Horizons, info.Environments, root
 	return nil
 }
 
@@ -505,6 +511,10 @@ func (c *call) nameOf(ctx context.Context, ref graphhistory.Ref) (Resource, erro
 	if err = c.hub.admit(ctx, c.operation, location); err != nil {
 		return Resource{}, err
 	}
+	return namedResource(location)
+}
+
+func namedResource(location access.Location) (Resource, error) {
 	key, keyErr := resourcev2.AddressKey(location.Reference.Address)
 	if keyErr != nil {
 		return Resource{}, keyErr

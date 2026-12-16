@@ -58,16 +58,17 @@ const (
 // Indexing is a type of a connection whose keys the live index does not know as of now: it is cold, being listed, failed, listed in part, or it is polled and so current only as of ListedAt. It
 // is told for the types and connections that the caller may read, and for no other.
 type Indexing struct {
+	Plugin     string     `json:"plugin"`
 	Connection string     `json:"connection"`
 	Type       string     `json:"type"`
 	State      IndexState `json:"state"`
 	// Polled says that the type has no source of updates: it is current as of ListedAt and no later, until it is listed again.
 	Polled bool `json:"polled,omitempty"`
-	// Stale says that the type is polled and was last listed longer ago than the host lets a read trust it: a list was asked for, and the answer is from the index as it was.
+	// Stale says that the type is polled and was last listed longer ago than the host lets a read trust it.
 	Stale bool `json:"stale,omitempty"`
 	// ListedAt is when the last list that ended was made, and empty while none has.
 	ListedAt Instant `json:"listedAt,omitempty"`
-	// Dropped is how many resources of the type were left out of the index for want of room: their links are not known.
+	// Dropped counts resources left out for want of room, when the caller's share can be verified.
 	Dropped int `json:"dropped,omitempty"`
 }
 
@@ -75,6 +76,7 @@ type Indexing struct {
 // gives: the value did not normalize ("unresolved"), the path read something that is not text ("notText"), the value was too long ("tooLong"), the resource held more keys than the history
 // takes ("overCap"), the kind is sensitive and the host has no key to hash it with ("withheld"), or the body of the resource was not held whole ("unread").
 type KeysLeft struct {
+	Plugin     string `json:"plugin"`
 	Connection string `json:"connection"`
 	Kind       string `json:"kind"`
 	Reason     string `json:"reason"`
@@ -91,6 +93,7 @@ type Dangling struct {
 // LeftOut is a type of a connection that the caller may read and the history does not record: its resources exist only as the connection shows them now, so a read of another instant
 // left their links out. It names no resource.
 type LeftOut struct {
+	Plugin     string `json:"plugin"`
 	Connection string `json:"connection"`
 	Type       string `json:"type"`
 }

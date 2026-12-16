@@ -2,6 +2,7 @@
   "coverage": {
     "beforeHistoryStart": false,
     "historyStart": "1700000000000002",
+    "linksUnwatched": true,
     "partial": false,
     "skipped": [],
     "unobserved": [],

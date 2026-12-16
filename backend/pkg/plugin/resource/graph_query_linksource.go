@@ -65,6 +65,26 @@ func (s graphLinkSource) Sensitive(kind string) bool {
 	return policy != nil && policy.listed != nil && policy.listed(kind)
 }
 
+// LiveScopes never promotes a missing recording to a live population. Only a current keys-only source can supply one.
+func (s graphLinkSource) LiveScopes(plugin, connection, typ string) ([]string, bool) {
+	held := s.ingest.connection(plugin, connection)
+	if held == nil || held.planOutdated() {
+		return nil, false
+	}
+	held.mu.Lock()
+	source := held.sources[typ]
+	held.mu.Unlock()
+	if source == nil || !source.typ.keysOnly || !source.alive() || source.ctx.Err() != nil || source.refused.Load() {
+		return nil, false
+	}
+	source.watching.Lock()
+	defer source.watching.Unlock()
+	if !source.observed.following {
+		return nil, true
+	}
+	return source.observed.units, true
+}
+
 // Binding names what the resources of a type of a connection are addressed by: the provider of the route and the authority its binding gives the type. It asks the plugin for the binding
 // only when the host does not hold it already, as the host's own reads do.
 func (s graphLinkSource) Binding(ctx context.Context, plugin, connection, typ string) (string, string, bool) {
@@ -85,10 +105,5 @@ func (s graphLinkSource) Binding(ctx context.Context, plugin, connection, typ st
 // Indexing says what the index knows of the keys of one connection, and, when a person reads, asks for the polled types of it that are older than the bound to be listed again (see
 // [GraphIngest.LinkIndexing]). The ingest checks no reach of its own: the hub asks for the connections the caller may read.
 func (s graphLinkSource) Indexing(plugin, connection string, person bool) graphquery.LinkIndexing {
-	held := s.ingest.LinkIndexing(plugin, connection, person)
-	left := make([]graphquery.KeyLeft, len(held.Left.Left))
-	for i, one := range held.Left.Left {
-		left[i] = graphquery.KeyLeft{Kind: one.Kind, Reason: one.Reason, Count: one.Count}
-	}
-	return graphquery.LinkIndexing{Types: held.Types, Left: left}
+	return graphquery.LinkIndexing{Types: s.ingest.linkTypes(plugin, connection, person), Left: nil}
 }

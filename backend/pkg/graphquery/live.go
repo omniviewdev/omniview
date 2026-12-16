@@ -158,6 +158,9 @@ func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request Neighbourh
 	}
 	// The walk read the connection as it is now, which no history holds: every node of it is live only, so every link of it is a pair this hub joins.
 	if c.beginLinks(request.Links, request.Relationships); c.link != nil {
+		if err = c.reachLinked(ctx); err != nil {
+			return Neighbourhood{}, err
+		}
 		join := newJoiner(c, &request, false)
 		join.start(&answer)
 		join.live = keysOfLive(out.Keys)
@@ -271,7 +274,7 @@ func (c *call) liveOf(ctx context.Context, request NeighbourhoodRequest, maxNode
 	}
 	coverage := Coverage{
 		Partial: len(out.Unread) > 0, Unobserved: []Population{}, UnobservedTotal: 0, HistoryStart: "", BeforeHistoryStart: false, Skipped: []Skipped{}, Unread: slices.Clone(out.Unread),
-		Indexing: nil, IndexingTotal: 0, KeysLeft: nil, Dangling: nil, Left: nil,
+		Indexing: nil, IndexingTotal: 0, LinksUnwatched: false, KeysLeft: nil, Dangling: nil, Left: nil,
 	}
 	page := Page{Next: "", Coverage: coverage, Truncation: Truncation{Truncated: out.Truncation.Truncated, Causes: causes}, Settled: ""}
 	return Neighbourhood{Page: page, Nodes: out.Nodes, Edges: edges, LinkCuts: nil}, nil

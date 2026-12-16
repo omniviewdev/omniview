@@ -349,27 +349,28 @@ export type GraphHistoryIndexState = 'cold' | 'listing' | 'indexed' | 'failed';
 
 /** A type of a connection whose keys the live index does not know as of now: cold, being listed, failed, listed in part, or polled and so current only as of `listedAt`. Told for the types and connections the caller may read, and for no other. */
 export type GraphHistoryIndexing = {
+  readonly plugin: string;
   readonly connection: string;
   readonly type: string;
   readonly state: GraphHistoryIndexState;
   /** The type has no source of updates: it is current as of `listedAt` and no later, until it is listed again. */
   readonly polled?: boolean;
-  /** The type is polled and was last listed longer ago than the host lets a read trust it: a list was asked for, and the answer is from the index as it was. */
+  /** The type is polled and was last listed longer ago than the host lets a read trust it. */
   readonly stale?: boolean;
   /** When the last list that ended was made, left out while none has. */
   readonly listedAt?: GraphHistoryInstant;
-  /** How many resources of the type were left out of the index for want of room: their links are not known. */
+  /** How many resources were left out for want of room, when the caller's share can be verified. */
   readonly dropped?: number;
 };
 
 /** Values of a kind that the host left out of the keys of a connection's resources: `unresolved`, `notText`, `tooLong`, `overCap`, `withheld` (a sensitive kind and no key to hash it with) or `unread`. It carries no part of a value. */
-export type GraphHistoryKeysLeft = { readonly connection: string; readonly kind: string; readonly reason: string; readonly count: number };
+export type GraphHistoryKeysLeft = { readonly plugin: string; readonly connection: string; readonly kind: string; readonly reason: string; readonly count: number };
 
 /** References of a rule that match no holder the caller may read. A reference is counted, never named. */
 export type GraphHistoryDangling = { readonly kind: string; readonly rule: string; readonly count: number };
 
 /** A type the caller may read that the history does not record: a read of another instant than now left its live ends out. It names no resource. */
-export type GraphHistoryLeftOut = { readonly connection: string; readonly type: string };
+export type GraphHistoryLeftOut = { readonly plugin: string; readonly connection: string; readonly type: string };
 
 /**
  * The resources of one type whose names begin with a prefix, as of an instant.
@@ -529,7 +530,9 @@ export type GraphHistoryCoverage = {
   readonly indexing?: readonly GraphHistoryIndexing[];
   /** How many there were before the cap on `indexing`, left out when they all are listed. */
   readonly indexingTotal?: number;
-  /** What the host left out of the keys of the connections the caller may read, and why. Left out when nothing was. */
+  /** Links from the live index can open or close without a watch notification. */
+  readonly linksUnwatched?: boolean;
+  /** Omissions attributable to resources the caller may read. Unverified connection totals are withheld. */
   readonly keysLeft?: readonly GraphHistoryKeysLeft[];
   /** The references of the resources of a neighbourhood that match no holder the caller may read, by rule. Left out when there is none. */
   readonly dangling?: readonly GraphHistoryDangling[];
