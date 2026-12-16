@@ -269,9 +269,9 @@ export function QueryPanel({ model, state, say }: PanelProps) {
             return;
           }
 
-          // Only the editor text surface, never its Find field, toolbar or other controls.
+          // Find and Replace are also textareas. Only the statement has the accessible label we give the editor.
           const target = event.target;
-          if (!(target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.matches('[role="textbox"][aria-multiline="true"]')))) {
+          if (!(target instanceof HTMLElement) || target.getAttribute('aria-label') !== STATEMENT.editor) {
             return;
           }
 

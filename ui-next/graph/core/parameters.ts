@@ -6,7 +6,7 @@ import { tokensOf } from './names';
 export type Drafts = Readonly<Record<string, string>>;
 export type Parameter = { readonly name: string; readonly start: number };
 const NONE: readonly Parameter[] = [];
-export const PARAMETER_BYTES = 16 * 1024;
+const PARAMETER_BYTES = 16 * 1024;
 
 /** First use in the statement. A dollar in a string, a comment or a backtick name is not a parameter. */
 export function parametersOf(text: string): readonly Parameter[] {
@@ -58,6 +58,49 @@ function checkedValue(_key: string, value: unknown): unknown {
   return value;
 }
 
+function parseDraft(json: string): { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly message: (name: string) => string } {
+  try {
+    return { ok: true, value: JSON.parse(json, checkedValue) as unknown };
+  } catch (error) {
+    if (!(error instanceof SyntaxError || error instanceof RangeError)) {
+      throw error;
+    }
+
+    return { ok: false, message: error instanceof UnsafeInteger ? STATEMENT.parameters.unsafe : STATEMENT.parameters.invalid };
+  }
+}
+
+/** Bound the tab's overflow, not the text being edited. When escapes or whitespace alone exceed the allowance,
+ * keep each complete value independently. A missing or unfinished sibling must not discard another value. */
+export function keptDrafts(drafts: Drafts, entries: ReadonlyArray<readonly [string, string]>): Drafts {
+  if (entries.reduce((size, [, json]) => size + json.length, 0) <= PARAMETER_BYTES) {
+    return drafts;
+  }
+
+  const kept = Object.create(null) as Record<string, string>;
+  let remaining = PARAMETER_BYTES;
+  for (const [name, json] of entries) {
+    const parsed = parseDraft(json);
+    if (parsed.ok) {
+      const compact = JSON.stringify(parsed.value);
+      if (compact.length <= remaining) {
+        kept[name] = compact;
+        remaining -= compact.length;
+      }
+    }
+  }
+
+  // Incomplete drafts can use the space left by the complete ones.
+  for (const [name, json] of entries) {
+    if (!Object.hasOwn(kept, name) && json.length <= remaining) {
+      kept[name] = json;
+      remaining -= json.length;
+    }
+  }
+
+  return kept;
+}
+
 /** Bind only the names this text uses. Measure the object as it will be sent, including the keys and JSON punctuation. */
 export function bindingsOf(text: string, drafts: Drafts, parameters = parametersOf(text)): Bindings {
   if (parameters.length === 0) {
@@ -72,19 +115,12 @@ export function bindingsOf(text: string, drafts: Drafts, parameters = parameters
       return refused(text, parameter, STATEMENT.parameters.missing(name));
     }
 
-    try {
-      params[name] = JSON.parse(json, checkedValue) as unknown;
-    } catch (error) {
-      if (error instanceof UnsafeInteger) {
-        return refused(text, parameter, STATEMENT.parameters.unsafe(name));
-      }
-
-      if (!(error instanceof SyntaxError || error instanceof RangeError)) {
-        throw error;
-      }
-
-      return refused(text, parameter, STATEMENT.parameters.invalid(name));
+    const parsed = parseDraft(json);
+    if (!parsed.ok) {
+      return refused(text, parameter, parsed.message(name));
     }
+
+    params[name] = parsed.value;
   }
 
   if (new TextEncoder().encode(JSON.stringify(params)).length > PARAMETER_BYTES) {

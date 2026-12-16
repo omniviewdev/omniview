@@ -3,7 +3,7 @@ import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 import { ensurePageStateLineage, pageStateLineage, type PageStateLineage } from '../../shell/core/tabs/resolve';
 import { LIMITS } from '../../shell/core/tabs/types';
 import { normalised } from './diagnostic';
-import { bindingsOf, PARAMETER_BYTES, type Drafts, type Parameter } from './parameters';
+import { keptDrafts, type Drafts } from './parameters';
 import { isStrings } from './wire';
 
 export const STATEMENT_BYTES = 16 * 1024;
@@ -29,26 +29,7 @@ export function readQuery(state: Readonly<Record<string, unknown>>): Draft {
   };
 }
 
-/** Bound even an unfinished draft. Extra whitespace and escapes can make a valid draft longer than its wire value. */
-function bounded(statement: string, parameters: readonly Parameter[], params: Drafts): Draft {
-  if (!fitsUtf8(normalised(statement), STATEMENT_BYTES)) {
-    return { statement: '', params: {} };
-  }
-
-  let remaining = PARAMETER_BYTES;
-  for (const value of Object.values(params)) {
-    remaining -= value.length;
-    if (remaining < 0) {
-      const bindings = bindingsOf(statement, params, parameters);
-      const compact = bindings.ok && bindings.params !== undefined ? Object.entries(bindings.params).map(([name, json]) => [name, JSON.stringify(json)]) : [];
-      return { statement, params: Object.fromEntries(compact) as Drafts };
-    }
-  }
-
-  return { statement, params };
-}
-
-export function writeQuery(memory: PageMemory, state: Readonly<Record<string, unknown>>, statement: string, parameters: readonly Parameter[], params: Drafts): void {
+export function writeQuery(memory: PageMemory, state: Readonly<Record<string, unknown>>, statement: string, params: Drafts): void {
   // Names are values, not keys of page state: the tab reserves keys such as `constructor`.
   const inline = { ...state, statement, statementParams: Object.entries(params) };
   if (fitsUtf8(JSON.stringify(inline), LIMITS.pageStateBytes)) {
@@ -62,6 +43,9 @@ export function writeQuery(memory: PageMemory, state: Readonly<Record<string, un
   memory.write({ ...state, queryRevision: revision });
   const saved = memory.read();
   if (saved !== before && isPlainObject(saved)) {
-    overflow.set(ensurePageStateLineage(saved), bounded(statement, parameters, params));
+    const draft = fitsUtf8(normalised(statement), STATEMENT_BYTES)
+      ? { statement, params: keptDrafts(params, inline.statementParams) }
+      : { statement: '', params: {} };
+    overflow.set(ensurePageStateLineage(saved), draft);
   }
 }

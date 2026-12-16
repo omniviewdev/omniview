@@ -968,7 +968,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   const remember = (): void => {
-    writeQuery(memory, { ...ui, selection }, statementText, parameters, drafts);
+    writeQuery(memory, { ...ui, selection }, statementText, drafts);
   };
 
   /** Typing writes into the tab's memory when it rests, and what is typed last is written when the page goes. */
