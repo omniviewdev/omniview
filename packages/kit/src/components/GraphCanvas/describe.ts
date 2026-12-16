@@ -1,23 +1,23 @@
 import type { GraphLayout } from './layout';
 import { hiddenOf } from './layout';
 import type { GraphModel } from './model';
-import type { GraphEdge, GraphKind, GraphNode, GraphSlot } from './types';
+import type { CanvasEdge, GraphKind, CanvasNode, GraphSlot } from './types';
 import { lowerFirst, WORDS, type Words } from './words';
 
 // The graph as text: one row for each node, in reading order, with what it is connected to. The list view draws these rows as a table, and a screen reader hears them one at a time as the keyboard moves between nodes, so the three
 // say the same, because they are made here, once, from the same model and layout.
 
 export type GraphConnectionRow = {
-  readonly edge: GraphEdge;
+  readonly edge: CanvasEdge;
   /** `out` when the row's node is where the connection starts, `in` when it is where it ends. */
   readonly direction: 'out' | 'in';
-  readonly other: GraphNode;
+  readonly other: CanvasNode;
   /** The connection read from the row's node, with the kind and name at the other end: "Owns Service checkout". */
   readonly text: string;
 };
 
 export type GraphRow = {
-  readonly node: GraphNode;
+  readonly node: CanvasNode;
   readonly centre: boolean;
   /** The kind's name, or the kind's key when the caller named no such kind. */
   readonly kind: string;
@@ -34,12 +34,12 @@ export type GraphRow = {
 };
 
 /** The name of a node's kind in words. */
-export function kindLabel(kinds: Readonly<Record<string, GraphKind>>, node: GraphNode): string {
+export function kindLabel(kinds: Readonly<Record<string, GraphKind>>, node: CanvasNode): string {
   return kinds[node.kind]?.label ?? node.kind;
 }
 
 /** What follows a node's name in a sentence about its state, or nothing for a node that exists with no word of its own: ", removed Dec 4". */
-function stateSuffix(node: GraphNode, words: Words): string | undefined {
+function stateSuffix(node: CanvasNode, words: Words): string | undefined {
   if (node.stateLabel !== undefined && node.stateLabel !== '') {
     return lowerFirst(node.stateLabel);
   }
@@ -62,7 +62,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
       for (const edge of edges) {
         const other = model.byId.get(direction === 'out' ? edge.to : edge.from);
         if (other !== undefined) {
-          connections.push({ edge, direction, other, text: WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`, edge.directed !== false) });
+          connections.push({ edge, direction, other, text: WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`, edge.directed !== false, edge.strength === 'weak') });
         }
       }
     }

@@ -71,6 +71,8 @@ export type GraphSceneEdge = {
   readonly state: GraphEdgeState;
   readonly mark: GraphMark | undefined;
   readonly dimmed: boolean;
+  /** The connection is `weak` (`CanvasEdge.strength`): an engine draws its line dashed, in the colour it draws any connection of this state and mark in. */
+  readonly weak: boolean;
 };
 
 /** A dotted ellipse around the centre: one step. */

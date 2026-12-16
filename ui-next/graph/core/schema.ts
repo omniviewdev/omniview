@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphKind, GraphNode, GraphNodeState, StatusSummaryItem } from '@omniviewdev/kit';
+import type { CanvasEdge, GraphKind, CanvasNode, GraphNodeState, StatusSummaryItem } from '@omniviewdev/kit';
 import type { GraphHistoryCatalog, GraphHistoryRecording, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
 import { hueOf } from '@omniviewdev/runtime/api';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
@@ -58,8 +58,8 @@ export type SchemaMap = {
   /** Every way two kinds are joined, the most numerous first: also those the canvas cannot draw (a kind joined to itself). */
   readonly joins: readonly SchemaJoin[];
   /** What the canvas draws. */
-  readonly nodes: readonly GraphNode[];
-  readonly edges: readonly GraphEdge[];
+  readonly nodes: readonly CanvasNode[];
+  readonly edges: readonly CanvasEdge[];
   readonly kindStyles: Readonly<Record<string, GraphKind>>;
   readonly centreId: string;
   /** How many rings there are. */
@@ -198,7 +198,7 @@ export function schemaOf(input: SchemaInput): SchemaMap {
   const outer = unjoined ? Math.max(1, reached + 1) : 0;
   const steps = Math.max(1, reached, outer);
 
-  const nodes: GraphNode[] = drawn.map((kind) => {
+  const nodes: CanvasNode[] = drawn.map((kind) => {
     const starting = kind.state === 'starting';
     const state: GraphNodeState = kind.referred ? 'unknown' : starting ? 'unavailable' : 'present';
     return {
@@ -225,7 +225,7 @@ export function schemaOf(input: SchemaInput): SchemaMap {
   }
 
   // A relationship reads in its own sense, with the word of its type: the same line and word the neighbourhood draws for it. One whose sense is not known is a line with no head.
-  const edges = joined.map((join): GraphEdge => {
+  const edges = joined.map((join): CanvasEdge => {
     const [from, to] = join.sense === 'inverse' ? [join.to, join.from] : [join.from, join.to];
     return { id: join.id, from, to, label: SCHEMA.joined(relationshipWord(join.type), join.count, join.atLeast), state: 'present', ...(join.sense === 'unknown' ? { directed: false } : {}) };
   });

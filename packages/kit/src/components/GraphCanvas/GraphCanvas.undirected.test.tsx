@@ -6,7 +6,7 @@ import { GraphCanvas } from './GraphCanvas';
 import { GraphKey } from './GraphKey';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
-import type { GraphEdge, GraphNode } from './types';
+import type { CanvasEdge, CanvasNode } from './types';
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
@@ -32,12 +32,12 @@ beforeAll(() => {
 
 // A connection whose sense is not known is drawn as a line with no head, and read from either end, never as if it ran one way. One whose sense is known keeps its head, and `directed: true` is what no `directed` says.
 
-const NODES: readonly GraphNode[] = [
+const NODES: readonly CanvasNode[] = [
   { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present' },
   { id: 'rel', kind: 'release', label: '…-7f5b9c6d4', step: 1, state: 'present' },
   { id: 'cfg', kind: 'settings', label: 'checkout-api-config', step: 1, state: 'present' },
 ];
-const EDGES: readonly GraphEdge[] = [
+const EDGES: readonly CanvasEdge[] = [
   { id: 'known', from: 'app', to: 'rel', label: 'owns', state: 'present' },
   { id: 'unknown', from: 'app', to: 'cfg', label: 'uses', state: 'present', directed: false },
 ];

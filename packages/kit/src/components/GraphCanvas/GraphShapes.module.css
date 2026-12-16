@@ -75,6 +75,11 @@
     fill: var(--_ink);
   }
 
+  /* A weak connection is dashed in the ink of its own role. The rules below it win, so that a state or a mark that has a line style of its own keeps it. */
+  .edge[data-ov-strength='weak'] .line {
+    stroke-dasharray: 3 3;
+  }
+
   .edge[data-ov-state='removed'] .line {
     stroke-dasharray: 5 4;
   }

@@ -1,4 +1,4 @@
-import type { DataColor, GraphEdge, GraphEdgeState, GraphKind, GraphMark, GraphNode, GraphNodeState, VisualRef } from '@omniviewdev/kit';
+import type { DataColor, CanvasEdge, GraphEdgeState, GraphKind, GraphMark, CanvasNode, GraphNodeState, VisualRef } from '@omniviewdev/kit';
 import { unobservedSet } from '../ui/historyScope';
 import { resourceVisualKey, typeVisualKey } from '../visuals/keys';
 import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadReference, ReadResource } from './read';
@@ -56,8 +56,8 @@ export type SceneRelationshipFacet = { readonly id: string; readonly label: stri
 
 export type Scene<Resource extends ReadResource = ReadResource> = {
   /** The nodes and relationships to draw, after the filters. */
-  readonly nodes: readonly GraphNode[];
-  readonly edges: readonly GraphEdge[];
+  readonly nodes: readonly CanvasNode[];
+  readonly edges: readonly CanvasEdge[];
   readonly kinds: Readonly<Record<string, GraphKind>>;
   readonly centreId: string;
   /** How many rings have a node on them. */
@@ -187,7 +187,7 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
     kinds[type] ??= { label: options.kindName(type), hue: hueOf(type), glyph: 'box' };
   }
 
-  const canvasNodes = nodes.map((node): GraphNode => {
+  const canvasNodes = nodes.map((node): CanvasNode => {
     const state = stateOf(node);
     const place = placeOf(node.resource);
     const mark = options.marks?.nodes.get(node.id);
@@ -204,7 +204,7 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
       ...(mark === undefined ? {} : { mark }),
     };
   });
-  const canvasEdges = shownEdges.map((edge): GraphEdge => {
+  const canvasEdges = shownEdges.map((edge): CanvasEdge => {
     const mark = options.marks?.edges.get(edge.id);
     return { id: edge.id, from: edge.source, to: edge.target, label: options.words.relationship(edge.edge.type), state: edgeStateOf(edge, byId), ...(mark === undefined ? {} : { mark }) };
   });
@@ -226,7 +226,7 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
 }
 
 /** A resource that was drawn and is not in what was read now: the node as it was drawn, what the page held of it, and how it was drawn. */
-export type SceneGhost<Resource extends ReadResource = ReadResource> = { readonly id: string; readonly canvas: GraphNode; readonly node: SceneNode<Resource>; readonly kind: GraphKind | undefined };
+export type SceneGhost<Resource extends ReadResource = ReadResource> = { readonly id: string; readonly canvas: CanvasNode; readonly node: SceneNode<Resource>; readonly kind: GraphKind | undefined };
 
 /** The resource `id` of a scene that was drawn, to be kept when what is read next no longer holds it. Nothing for one the scene does not draw. */
 export function ghostOf<Resource extends ReadResource>(scene: Scene<Resource>, id: string): SceneGhost<Resource> | undefined {
@@ -244,7 +244,7 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
     return scene;
   }
 
-  const gone: GraphNode = { ...ghost.canvas, state: 'removed', stateLabel: words.stateLabel('removed', false, false), live: false, mark: undefined };
+  const gone: CanvasNode = { ...ghost.canvas, state: 'removed', stateLabel: words.stateLabel('removed', false, false), live: false, mark: undefined };
   const kinds = ghost.kind === undefined || scene.kinds[gone.kind] !== undefined ? scene.kinds : { ...scene.kinds, [gone.kind]: ghost.kind };
   return { ...scene, nodes: [...scene.nodes, gone], kinds, byId: new Map([...scene.byId, [ghost.id, { ...ghost.node, state: 'removed', unobserved: false, unresolved: false }]]) };
 }

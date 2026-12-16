@@ -1,11 +1,11 @@
 import { buildRows, type GraphRow } from './describe';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
-import type { GraphEdge, GraphKind, GraphLayoutKind, GraphNode, GraphSlot } from './types';
+import type { CanvasEdge, GraphKind, GraphLayoutKind, CanvasNode, GraphSlot } from './types';
 
 export type GraphRowsInput = {
-  readonly nodes: readonly GraphNode[];
-  readonly edges: readonly GraphEdge[];
+  readonly nodes: readonly CanvasNode[];
+  readonly edges: readonly CanvasEdge[];
   readonly kinds: Readonly<Record<string, GraphKind>>;
   readonly centreId: string;
   /** Default `rings`; the order of the rows follows the layout, so it has to be the canvas's. */

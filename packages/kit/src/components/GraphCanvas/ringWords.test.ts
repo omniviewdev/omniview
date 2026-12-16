@@ -5,7 +5,7 @@ import { CHAR_WIDTH, overlaps, unite } from './geometry';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
 import { buildScene } from './scene';
-import type { GraphEdge, GraphNode, GraphSlot } from './types';
+import type { CanvasEdge, CanvasNode, GraphSlot } from './types';
 import { WORDS } from './words';
 
 // The words of the rings ("1 step", "2 steps") are drawn on the dotted ellipses. The layout puts each in the widest gap between the nodes on its own ring, which keeps it off those nodes and not off the long name of a node on the ring inside it:
@@ -36,14 +36,14 @@ const drawn = ({ scene }: ReturnType<typeof sceneOf>) => scene.rings.filter((rin
 
 /** A removed application, the two releases it owned (their names long) and the instances of one of them: the graph of a comparison, 2 steps. The layout puts the word of the second ring on the name of the release on its left. */
 function comparison(): SampleGraph {
-  const nodes: GraphNode[] = [
+  const nodes: CanvasNode[] = [
     { id: 'app', kind: 'application', label: 'checkout-api', sublabel: 'removed since', step: 0, state: 'removed' },
     { id: 'a', kind: 'release', label: 'checkout-api-bf88945f4', sublabel: 'removed since', step: 1, state: 'removed' },
     { id: 'b', kind: 'release', label: 'checkout-api-5cc67f44f4', sublabel: 'removed since', step: 1, state: 'removed' },
     { id: 'p1', kind: 'instance', label: 'checkout-api-5cc6…f4-2h7g8', sublabel: 'removed since', step: 2, state: 'removed' },
     { id: 'p2', kind: 'instance', label: 'checkout-api-5cc6…f4-4xw5g', sublabel: 'removed since', step: 2, state: 'removed' },
   ];
-  const edges: GraphEdge[] = [
+  const edges: CanvasEdge[] = [
     { id: 'e1', from: 'app', to: 'a', label: 'owns', state: 'present' },
     { id: 'e2', from: 'app', to: 'b', label: 'owns', state: 'present' },
     { id: 'e3', from: 'b', to: 'p1', label: 'owns', state: 'present' },

@@ -7,12 +7,12 @@ import { GraphList } from './GraphList';
 import { layoutGraph, type GraphLayout } from './layout';
 import { buildModel } from './model';
 import { buildScene } from './scene';
-import type { GraphEdge, GraphFlowDirection, GraphGroup, GraphNode } from './types';
+import type { CanvasEdge, GraphFlowDirection, GraphGroup, CanvasNode } from './types';
 import { wordsFor } from './words';
 
-const node = (id: string, rest: Partial<GraphNode> = {}): GraphNode => ({ id, kind: 'host', label: id, step: 1, state: 'present', ...rest });
-const edge = (from: string, to: string): GraphEdge => ({ id: `${from}>${to}`, from, to, state: 'present' });
-const flow = (nodes: readonly GraphNode[], edges: readonly GraphEdge[], groups: readonly GraphGroup[] = [], direction: GraphFlowDirection = 'right'): GraphLayout =>
+const node = (id: string, rest: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind: 'host', label: id, step: 1, state: 'present', ...rest });
+const edge = (from: string, to: string): CanvasEdge => ({ id: `${from}>${to}`, from, to, state: 'present' });
+const flow = (nodes: readonly CanvasNode[], edges: readonly CanvasEdge[], groups: readonly GraphGroup[] = [], direction: GraphFlowDirection = 'right'): GraphLayout =>
   layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction, groups });
 const at = (layout: GraphLayout, id: string) => {
   const placed = layout.byId.get(id);

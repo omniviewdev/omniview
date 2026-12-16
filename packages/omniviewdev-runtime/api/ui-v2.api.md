@@ -5,15 +5,15 @@
 ```ts
 
 import type { AxisChange } from '@omniviewdev/kit';
+import type { CanvasEdge } from '@omniviewdev/kit';
+import type { CanvasNode } from '@omniviewdev/kit';
 import type { DataColor } from '@omniviewdev/kit';
 import type { DiffEnd } from '@omniviewdev/kit';
 import type { DiffGroup } from '@omniviewdev/kit';
 import type { diffRecords } from '@omniviewdev/kit';
 import { FetchStatus } from '@tanstack/react-query';
-import type { GraphEdge } from '@omniviewdev/kit';
 import type { GraphKind } from '@omniviewdev/kit';
 import type { GraphMark } from '@omniviewdev/kit';
-import type { GraphNode } from '@omniviewdev/kit';
 import type { HistoryRow } from '@omniviewdev/kit';
 import type { justBefore } from '@omniviewdev/kit';
 import type { LinkActivation } from '@omniviewdev/kit';
@@ -1234,11 +1234,8 @@ export interface LogFacetValuePage {
 }
 
 // @public
-export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
-
-// @public
 export interface LogLine {
-    readonly level: LogLevel | undefined;
+    readonly level: LogLineLevel | undefined;
     readonly origin: LogLineOrigin;
     readonly replay: boolean;
     readonly seq: number;
@@ -1246,6 +1243,9 @@ export interface LogLine {
     readonly text: string;
     readonly timestamp: string;
 }
+
+// @public
+export type LogLineLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
 // @public
 export type LogLineOrigin = 'current' | 'previous' | 'system';
@@ -2084,8 +2084,8 @@ export const sameNeighbourhood: (a: ReadNeighbourhood, b: ReadNeighbourhood) => 
 
 // @public (undocumented)
 export type Scene<Resource extends ReadResource = ReadResource> = {
-    readonly nodes: readonly GraphNode[];
-    readonly edges: readonly GraphEdge[];
+    readonly nodes: readonly CanvasNode[];
+    readonly edges: readonly CanvasEdge[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
     readonly centreId: string;
     readonly steps: number;
@@ -2115,7 +2115,7 @@ export type SceneEdge = {
 // @public
 export type SceneGhost<Resource extends ReadResource = ReadResource> = {
     readonly id: string;
-    readonly canvas: GraphNode;
+    readonly canvas: CanvasNode;
     readonly node: SceneNode<Resource>;
     readonly kind: GraphKind | undefined;
 };

@@ -5,7 +5,7 @@ import { CHAR_WIDTH, overlaps } from './geometry';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
 import { buildScene, placeEdgeWord } from './scene';
-import type { GraphEdge, GraphNode, GraphSlot } from './types';
+import type { CanvasEdge, CanvasNode, GraphSlot } from './types';
 import { WORDS } from './words';
 
 // The word on a connection ("owns", "uses") is drawn at the middle of its line. A name that lies there, the end of another line, a slot or another word would be cut or covered by it, so the scene keeps it clear of all of them, as it does the words of the rings:
@@ -36,14 +36,14 @@ const drawn = ({ scene }: ReturnType<typeof sceneOf>) => scene.edges.filter((edg
 
 /** An application with two releases whose names are as long as a hostname, and the instances of one of them: the words of the lines between long names are the ones that lie on a name. */
 function longNames(): SampleGraph {
-  const nodes: GraphNode[] = [
+  const nodes: CanvasNode[] = [
     { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present' },
     { id: 'a', kind: 'release', label: 'checkout-api-bf88945f4-long-release-name', step: 1, state: 'present' },
     { id: 'b', kind: 'release', label: 'checkout-api-5cc67f44f4-long-release-name', step: 1, state: 'present' },
     { id: 'p1', kind: 'instance', label: 'checkout-api-5cc6…f4-2h7g8-with-a-long-name', step: 2, state: 'present' },
     { id: 'p2', kind: 'instance', label: 'checkout-api-5cc6…f4-4xw5g-with-a-long-name', step: 2, state: 'present' },
   ];
-  const edges: GraphEdge[] = [
+  const edges: CanvasEdge[] = [
     { id: 'e1', from: 'app', to: 'a', label: 'owns', state: 'present' },
     { id: 'e2', from: 'app', to: 'b', label: 'owns', state: 'present' },
     { id: 'e3', from: 'b', to: 'p1', label: 'owns', state: 'present' },

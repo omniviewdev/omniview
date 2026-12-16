@@ -53,6 +53,7 @@ function edgeSample(entry: Extract<GraphLegendEntry, { readonly kind: 'edge' }>)
     state: entry.state,
     mark: entry.mark,
     dimmed: false,
+    weak: false,
   };
 }
 

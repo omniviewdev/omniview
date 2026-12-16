@@ -31,6 +31,17 @@ const filesWith = (pattern: RegExp, among: readonly Source[] = sources): readonl
 const RUNTIME = 'packages/omniviewdev-runtime';
 const report = (file: string): string => readFileSync(path.join(root, file), 'utf8');
 
+/** The reports of what a plugin imports from the kit (`@omniviewdev/kit`) and from the runtime (`ui/v2`, the contract of its older pages and the entry of its tests). */
+const KIT_REPORT = 'packages/kit/api/kit.api.md';
+const RUNTIME_REPORTS = [`${RUNTIME}/api/ui-v2.api.md`, `${RUNTIME}/api/pages-v1.api.md`, `${RUNTIME}/api/testing.api.md`] as const;
+
+/**
+ * The names a report declares as a type: a `type`, an `interface`, a `class` or an `enum`. A function or a constant is a value, and so is a component: a name that one entry gives to a component and the other to a type is two kinds of thing and no type
+ * name that both export (the kit's `Count` is a component, the runtime's is the host's count of a source).
+ */
+const typesOf = (text: string): ReadonlySet<string> =>
+  new Set(text.split('\n').flatMap((line) => /^export (?:declare )?(?:abstract )?(?:type|interface|class|enum) ([A-Za-z_$][\w$]*)/.exec(line)?.slice(1, 2) ?? []));
+
 type Row = {
   readonly piece: string;
   /** What defines or builds the piece. */
@@ -121,6 +132,23 @@ describe('the graph\'s wiring in the new UI exists once', () => {
     expect([declared(plugin, 'openResource'), declared(kit, 'openResource')]).toEqual([1, 0]);
     expect([declared(plugin, 'ResourceRef'), declared(kit, 'ResourceRef')]).toEqual([0, 1]);
     expect([declared(plugin, 'LinkTarget'), declared(kit, 'LinkTarget')]).toEqual([0, 1]);
+  });
+
+  // A plugin imports from both entries, and a host file imports the kit's drawing types beside the runtime's reads: a name that both give to a type is a name that one file cannot take from both.
+  it('has no type name that both the kit and the runtime export', () => {
+    const kit = typesOf(report(KIT_REPORT));
+    const runtime = RUNTIME_REPORTS.flatMap((file) => [...typesOf(report(file))]);
+
+    expect(kit.size).toBeGreaterThan(300);
+    expect(runtime.length).toBeGreaterThan(100);
+    expect(runtime.filter((name) => kit.has(name)).sort()).toEqual([]);
+  });
+
+  it('names the nodes and connections of the canvas as the kit\'s own, and not as the hub\'s model does', () => {
+    const kit = typesOf(report(KIT_REPORT));
+
+    expect(['CanvasNode', 'CanvasEdge'].filter((name) => !kit.has(name))).toEqual([]);
+    expect(['Graph' + 'Node', 'Graph' + 'Edge'].filter((name) => kit.has(name))).toEqual([]);
   });
 
   it('has the key of an address once in the runtime\'s API report, and no other key function in the kit\'s or the runtime\'s', () => {
