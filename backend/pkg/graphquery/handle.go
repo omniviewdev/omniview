@@ -164,13 +164,18 @@ func notFound() error {
 // found; and so is a caller that is told no handles. It rechecks admission and the window, but never reads history.
 func (h *Hub) OpenHandle(ctx context.Context, principal invocation.Principal, handle Handle) (Target, error) {
 	var none Target
-	if err := h.admits(ctx, principal); err != nil {
+	// Opening a handle is not an agent read operation. Only handle holders
+	// can resolve one, and the ensuing read checks its own operation.
+	if !handlesFor(principal.Kind()) {
+		return none, notFound()
+	}
+	if err := h.admits(ctx, principal, ""); err != nil {
 		return none, notFound()
 	}
 	if err := ctx.Err(); err != nil {
 		return none, h.Words(ctx, "", err)
 	}
-	if !handlesFor(principal.Kind()) || invocation.Recheck(ctx) != nil {
+	if invocation.Recheck(ctx) != nil {
 		return none, notFound()
 	}
 	bound := handleBinding(principal)

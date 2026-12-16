@@ -46,6 +46,7 @@ func (s *ServiceWrapper) ServiceShutdown() error {
 // asks CopyClientSetup to put it on the clipboard.
 type ConfigView struct {
 	Enabled                   bool     `json:"enabled"`
+	GraphReads                bool     `json:"graphReads"`
 	Port                      int      `json:"port"`
 	Endpoint                  string   `json:"endpoint"`
 	BlockConnectionsByDefault bool     `json:"blockConnectionsByDefault"`
@@ -120,6 +121,7 @@ func (s *ServiceWrapper) GetConfig() ConfigView {
 	sort.Strings(presets)
 	return ConfigView{
 		Enabled:                   r.cfg.Enabled,
+		GraphReads:                r.cfg.GraphReads,
 		Port:                      r.cfg.Port,
 		Endpoint:                  r.endpointLocked(),
 		BlockConnectionsByDefault: r.cfg.BlockConnectionsByDefault,
@@ -276,6 +278,25 @@ func (s *ServiceWrapper) RotateToken() error {
 	}
 	s.Relay.restartListener()
 	return nil
+}
+
+// SetGraphReads controls graph access independently of the relay's general read tools.
+func (s *ServiceWrapper) SetGraphReads(ctx context.Context, enabled bool) error {
+	return s.updateKey(ctx, keyChange{
+		operation: "graph-reads", plugin: "",
+		value: func(c *Config) string { return onOff(c.GraphReads) },
+		edit: func(before, next *Config) (access.Confirmation, error) {
+			next.GraphReads = enabled
+			if !enabled || before.GraphReads {
+				return settingsWithoutConfirmation(nil)
+			}
+			return settingsConfirmation("graph-reads", "Allow graph reads by agents",
+				"Clients with the relay credential may use the enabled graph tools.",
+				"Allow graph reads", globalPolicyScope(), map[string]string{
+					settingsScopeKey: "Graph reads", settingsBeforeKey: switchOff, settingsAfterKey: switchOn,
+				}), nil
+		},
+	})
 }
 
 func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block bool) error {
@@ -499,7 +520,7 @@ func (s *ServiceWrapper) ListPresets() []PresetView {
 	okTools := 0
 	readOnly := 0
 	for _, t := range r.catalog {
-		if t.Status != StatusOK {
+		if t.Status != StatusOK || t.graphTool() {
 			continue
 		}
 		okTools++
@@ -699,6 +720,8 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 	switch {
 	case !cfg.PluginOn(t.PluginID):
 		view.EnabledSource = "plugin-disabled"
+	case t.graphTool() && !cfg.GraphReads:
+		view.EnabledSource = "graph-reads-off"
 	case !scope.global() && !cfg.ConnectionAccess(scope.PluginID, scope.ConnectionID):
 		view.EnabledSource = "connection-blocked"
 	case view.OverrideEnabled != nil:

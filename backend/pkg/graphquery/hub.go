@@ -240,17 +240,21 @@ type call struct {
 
 // owned refuses a read that names a principal other than the caller that admitted the call. What the host decides of what a caller may read, it decides from the
 // call, and an answer, a cursor and the name of a run are made for the principal the read names: a read must not be made for one caller with the call of another.
-func owned(ctx context.Context, principal invocation.Principal) error {
-	if admitted, _ := invocation.FromContext(ctx); admitted.Principal() != principal {
+func owned(ctx context.Context, principal invocation.Principal, operation string) error {
+	admitted, _ := invocation.FromContext(ctx)
+	if admitted.Principal() != principal {
 		return resourcev2.NewError("FORBIDDEN", "The graph is read for the caller that made the call, and for no other.")
+	}
+	if principal.Kind() == invocation.KindAgent && admitted.Operation() != operation {
+		return historyForbidden()
 	}
 	return nil
 }
 
 // admits refuses a read that is not the caller's, and a read of a kind of caller that reads no graph, before the history is asked anything and before the host is. What a
 // caller may read of the connections is the reach's to say; whether its kind reads at all costs the host nothing and tells the caller nothing.
-func (h *Hub) admits(ctx context.Context, principal invocation.Principal) error {
-	if err := owned(ctx, principal); err != nil {
+func (h *Hub) admits(ctx context.Context, principal invocation.Principal, operation string) error {
+	if err := owned(ctx, principal, operation); err != nil {
 		return err
 	}
 	if err := h.policy.Admits(principal); err != nil {
@@ -364,7 +368,7 @@ func (h *Hub) open(ctx context.Context, operation string, principal invocation.P
 // openFor is open for a read that can be answered another way when the history holds nothing of its connection: it returns the call with the error that says so (see
 // [noRecordError]), and no call with any other.
 func (h *Hub) openFor(ctx context.Context, operation string, principal invocation.Principal, target Target, opts []Option) (*call, error) {
-	if err := h.admits(ctx, principal); err != nil {
+	if err := h.admits(ctx, principal, operation); err != nil {
 		return nil, err
 	}
 	c := h.begin(operation, principal, target, optionsOf(opts))
@@ -395,7 +399,7 @@ func (h *Hub) openPage(
 func (h *Hub) openPageAt(
 	ctx context.Context, operation string, principal invocation.Principal, target Target, sealed string, bind func(*fields) *fields, opts []Option, spans bool,
 ) (*call, string, string, error) {
-	if err := h.admits(ctx, principal); err != nil {
+	if err := h.admits(ctx, principal, operation); err != nil {
 		return nil, "", "", err
 	}
 	c := h.begin(operation, principal, target, optionsOf(opts))
@@ -427,16 +431,22 @@ func (c *call) resolve(ctx context.Context) (access.Reach, graphhistory.Ref, acc
 		return reach, root, why, err
 	}
 	if c.anchor != nil {
-		root, why = reach.Ref(c.anchor.PluginID, c.anchor.Route, *c.anchor.Reference)
-	} else if reference := c.target.Reference; reference != nil {
-		root, why = reach.Ref(c.target.PluginID, c.target.Route, *reference)
+		root, why, err = c.resolveRef(reach, c.anchor)
+	} else if c.target.Reference != nil {
+		root, why, err = c.resolveRef(reach, &c.target)
 	} else if len(reach.Allow()) == 0 {
 		why = firstReason(reach, c.target.Route.Connection != "" || len(c.extra) != 0)
 	}
-	if why == access.Unlisted && handlesFor(c.principal.Kind()) {
-		return reach, root, why, notFound()
+	return reach, root, why, err
+}
+
+// An unlisted binding must not resolve a stale handle or an agent's reference to a new namesake.
+func (c *call) resolveRef(reach access.Reach, target *Target) (graphhistory.Ref, access.Reason, error) {
+	ref, why := reach.Ref(target.PluginID, target.Route, *target.Reference)
+	if why == access.Unlisted && (handlesFor(c.principal.Kind()) || c.principal.Kind() == invocation.KindAgent) {
+		return ref, why, notFound()
 	}
-	return reach, root, why, nil
+	return ref, why, nil
 }
 
 // reachable says what the caller may read of the connections of the call and that the history can serve them, and keeps both in the call, with the environments the history
@@ -578,6 +588,9 @@ func historyForbidden() error {
 func (c *call) refusal(ctx context.Context, why access.Reason) error {
 	switch why {
 	case access.NotConnected:
+		if c.principal.Kind() == invocation.KindAgent && c.target.Route.Connection != "" {
+			return historyForbidden()
+		}
 		return resourcev2.NewError("UNAVAILABLE", "The connection is not connected.")
 	case access.NotObserved:
 		return resourcev2.NewError("UNAVAILABLE", "The history of this kind is not being read just now.")

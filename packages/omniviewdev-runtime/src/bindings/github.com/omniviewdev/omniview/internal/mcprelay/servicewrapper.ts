@@ -118,6 +118,13 @@ export function SetEnabled(enabled: boolean): $CancellablePromise<void> {
     return $Call.ByID(4286704285, enabled);
 }
 
+/**
+ * SetGraphReads controls graph access independently of the relay's general read tools.
+ */
+export function SetGraphReads(enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3498314469, enabled);
+}
+
 export function SetPluginEnabled(pluginID: string, enabled: boolean): $CancellablePromise<void> {
     return $Call.ByID(323373508, pluginID, enabled);
 }

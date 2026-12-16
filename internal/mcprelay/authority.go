@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"reflect"
+	"slices"
 	"sync"
 
 	"github.com/google/uuid"
@@ -19,6 +20,8 @@ var (
 	errAuthority     = errors.New("external invocation is no longer permitted")
 	errResultRetired = errors.New("external invocation result was retired")
 )
+
+const toolCallOperation = "tools.call"
 
 type authorityContextKey struct{}
 type authorityCall struct {
@@ -36,13 +39,14 @@ type authorityCall struct {
 	incarnation             string
 	bound, dispatched       bool
 	confirm, approved       bool
-	graphRootAdmitted       bool
 	config                  Config
 	delegation              *invocation.Delegation
 	sessionLifetime         context.Context
 	generationLifetime      context.Context
 	// read is set for a bound read of a provider's content (bound_read.go), which has no tool.
 	read *readBinding
+	// native holds only the distinct routes the native boundary admitted.
+	native []access.Key
 }
 
 // Authority owns the relay's credential epoch and immutable call observations.
@@ -201,19 +205,6 @@ func retiredLifetime(lifetime context.Context) bool {
 	return lifetime != nil && lifetime.Err() != nil
 }
 
-// relatedReach is what the related read of the call may name: the types of the lane the call was bound through, which a resolved call of a group has resolved to, and none for a call that
-// has no lane.
-func (c *authorityCall) relatedReach() relatedReach {
-	binding := c.tool.Resource
-	if c.resolved != nil {
-		binding = c.resolved.Resource
-	}
-	if binding == nil {
-		return relatedReach{types: nil}
-	}
-	return relatedReach{types: binding.Types}
-}
-
 func (c *authorityCall) watchGeneration(lifetime context.Context) {
 	if lifetime == nil {
 		return
@@ -235,7 +226,10 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 		return ctx, errAuthority
 	}
 	target := invocation.Target{Provider: tool.PluginID, Connection: connection, Action: tool.Name}
-	operation := "tools.call"
+	operation := toolCallOperation
+	if tool.nativeOperation != "" {
+		operation = tool.nativeOperation
+	}
 	if tool.BuiltIn {
 		operation = "resource.ListConnections"
 		target = invocation.Target{Provider: tool.PluginID}
@@ -244,17 +238,20 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	if tool.Resource != nil {
 		decoded, readTarget, err := tool.Resource.arguments(args)
 		if err != nil {
+			a.refuseTool(ctx, tool)
 			return ctx, err
 		}
 		target = tool.Resource.invocationTarget(decoded, readTarget)
 		incarnation = decoded.incarnation()
 		operation = tool.Resource.Operation
 		if connection != "" && connection != target.Connection {
+			a.refuseTool(ctx, tool)
 			return ctx, errAuthority
 		}
 		connection = target.Connection
 	}
 	if tool.Resource == nil && tool.Scope == ScopeConnection && connection == "" {
+		a.refuseTool(ctx, tool)
 		return ctx, errAuthority
 	}
 	a.mu.Lock()
@@ -406,7 +403,7 @@ func (a *Authority) RegisterDelegation(ctx context.Context, grant invocation.Del
 	}
 	request, ok := invocation.FromContext(ctx)
 	if !ok || !request.OwnedBy(ctx) || request.Principal() != c.principal ||
-		request.Operation() != "tools.call" || !reflect.DeepEqual(request.Target(), c.target) {
+		request.Operation() != toolCallOperation || !reflect.DeepEqual(request.Target(), c.target) {
 		return nil, errAuthority
 	}
 	a.mu.Lock()
@@ -505,25 +502,24 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 	if c.dispatched && actions.DelegatedResourceAllowed(c.delegation, operation, target) {
 		return nil
 	}
+	if c.tool.nativeOperation != "" {
+		if !c.dispatched || operation != c.tool.nativeOperation {
+			return errAuthority
+		}
+		if target.Provider == "" && target.Connection == "" {
+			return nil // The service expands this through the session's reach.
+		}
+		if target.Provider == "" || target.Connection == "" || !a.connectionReadableLocked(target.Provider, target.Connection) {
+			return errAuthority
+		}
+		key := access.Key{Plugin: target.Provider, Connection: target.Connection}
+		if !slices.Contains(c.native, key) {
+			c.native = append(c.native, key)
+		}
+		return nil
+	}
 	// Health reads the bound object before assessing it; the Get stays exact.
 	if !c.dispatched || (operation != c.operation && (c.operation != opGetHealth || operation != opGet)) {
-		return errAuthority
-	}
-	// Graph output admission re-admits each cited node under the bound operation.
-	// Policy is per tool and connection, so a citation or a population is admitted
-	// only for what the lane's get tool of its type would read: see relatedReach.
-	if c.operation == opGraphRelated && operation == opGraphRelated {
-		// The first admission is the bound root reference; only later citations relax.
-		if !c.graphRootAdmitted {
-			if !reflect.DeepEqual(target, c.target) {
-				return errAuthority
-			}
-			c.graphRootAdmitted = true
-			return nil
-		}
-		if target.Provider == c.target.Provider && target.Connection == c.target.Connection && target.Action == "" && c.relatedReach().admits(target) {
-			return nil
-		}
 		return errAuthority
 	}
 	// The native boundary alone derives query-scope after validating an exact

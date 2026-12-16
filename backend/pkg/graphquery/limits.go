@@ -82,8 +82,6 @@ const (
 const (
 	// MaxRelated is the most resources a read of what is related to one resource returns: the cap of the live graph.
 	MaxRelated = 10_000
-	// DefaultRelated is how many an agent is given when it names no limit.
-	DefaultRelated = 1_000
 )
 
 // The limits of the watches. They are the hub's own: the seam bounds none of them.

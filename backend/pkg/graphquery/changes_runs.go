@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -50,7 +51,7 @@ func (s *changeScope) admittedRun(ctx context.Context, run *graphhistory.ActionR
 			visible++
 		}
 	}
-	if visible == 0 {
+	if visible == 0 || (s.c.principal.Kind() == invocation.KindAgent && !targetsAdmitted(run, s.members)) {
 		var none graphhistory.ActionRun
 		return none, nil
 	}
@@ -69,7 +70,7 @@ func (s *changeScope) admittedRun(ctx context.Context, run *graphhistory.ActionR
 func (c *call) readRuns(ctx context.Context, query graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
 	page, err := c.hub.reader.PopulationActionRuns(ctx, query)
 	if err != nil {
-		return graphhistory.PopulationActionRunsResult{}, c.words(ctx, err)
+		return graphhistory.PopulationActionRunsResult{}, c.changeError(ctx, err)
 	}
 	if err = page.Validate(query); err != nil {
 		return graphhistory.PopulationActionRunsResult{}, invalidRunPage()
@@ -96,7 +97,7 @@ func (s *changeScope) runPage(ctx context.Context, query graphhistory.Population
 	feed.read = true
 	var previous *graphhistory.ActionRun
 	start := query.Cursor
-	for read := range maxFeedReads {
+	for read := 0; read < maxFeedReads || s.c.operation == OperationWatch; read++ {
 		page, err := s.c.readRuns(ctx, query)
 		if err != nil {
 			return runFeed{}, err

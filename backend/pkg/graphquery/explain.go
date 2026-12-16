@@ -97,20 +97,7 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 		c.restrictCoverage(&out.Coverage, visible, request.At)
 		out.Truncation = graphhistory.Cut()
 	}
-	if out.Found && len(out.Nodes) > 0 {
-		if staleIncarnation(request.From.Reference, out.Nodes[0].Incarnation) || staleIncarnation(request.To.Reference, out.Nodes[len(out.Nodes)-1].Incarnation) {
-			return Explanation{}, notFound()
-		}
-	} else if !out.Found {
-		// An unsuccessful search returns neither endpoint. Check named incarnations at that same
-		// snapshot: a replacement may have lost the relationship altogether.
-		for i, target := range [...]*Target{&request.From, &request.To} {
-			if err = h.checkRoot(ctx, ends[i].ref, target.Reference, query.Allow, query.At, out.Settled); err != nil {
-				return Explanation{}, c.words(ctx, err)
-			}
-		}
-	}
-	path, err := c.pathOf(ctx, &query, out)
+	path, err := c.pathOf(ctx, &query, out, &request.From, &request.To)
 	if err != nil {
 		return Explanation{}, err
 	}

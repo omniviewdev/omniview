@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   setConnectionAccess: vi.fn(),
   applyPreset: vi.fn(),
   setEnabled: vi.fn(),
+  setGraphReads: vi.fn(),
   confirmShow: vi.fn(),
   setPort: vi.fn(),
   saveUserPreset: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock('@/hooks/mcp/hostRelayClient', () => ({
     SetConnectionAccess: mocks.setConnectionAccess,
     ApplyPreset: mocks.applyPreset,
     SetEnabled: mocks.setEnabled,
+    SetGraphReads: mocks.setGraphReads,
     SetPort: mocks.setPort,
     RotateToken: vi.fn(),
     SetBlockConnectionsByDefault: vi.fn(),
@@ -121,6 +123,7 @@ describe('AiToolsSettingsPage', () => {
       port: 9590,
       endpoint: 'http://127.0.0.1:9590/mcp',
       blockConnectionsByDefault: false,
+      graphReads: false,
       globalPreset: 'read-only',
       userPresets: [],
     });
@@ -139,6 +142,7 @@ describe('AiToolsSettingsPage', () => {
     mocks.setConnectionAccess.mockReset().mockResolvedValue(undefined);
     mocks.applyPreset.mockReset().mockResolvedValue(undefined);
     mocks.setEnabled.mockReset().mockResolvedValue(undefined);
+    mocks.setGraphReads.mockReset().mockResolvedValue(undefined);
     mocks.setPort.mockReset().mockResolvedValue(undefined);
     mocks.saveUserPreset.mockReset().mockResolvedValue(undefined);
     mocks.copyClientSetup.mockReset().mockResolvedValue(undefined);
@@ -284,6 +288,21 @@ describe('AiToolsSettingsPage', () => {
     );
   });
 
+  it('keeps graph reads separate from preset and tool switches', async () => {
+    renderPage();
+    await screen.findByRole('group', { name: 'Kubernetes' });
+    const graph = screen.getByRole('switch', { name: 'Graph reads' });
+    expect(graph).not.toBeChecked();
+    expect(screen.getByText(/resources, relationships, changes and trimmed action runs/)).toBeInTheDocument();
+    expect(screen.getByText(/Built-in presets turn off graph reads/)).toBeInTheDocument();
+    fireEvent.click(graph);
+    await waitFor(() => {
+      expect(mocks.setGraphReads).toHaveBeenCalledExactlyOnceWith(true);
+    });
+    expect(mocks.setToolOverride).not.toHaveBeenCalled();
+    expect(mocks.applyPreset).not.toHaveBeenCalled();
+  });
+
   it('switches to a connection scope and exposes the access select', async () => {
     mocks.listTools.mockImplementation(async (scope: { connectionID: string }) => scope.connectionID
       ? [tool({ mcpName: 'production_only', connectionID: 'prod', ready: false, listed: false })]
@@ -300,6 +319,8 @@ describe('AiToolsSettingsPage', () => {
     });
 
     expect(await screen.findByRole('combobox', { name: 'Connection access' })).toBeInTheDocument();
+    expect(screen.getByText(/Graph reads: follows access/)).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Graph reads' })).not.toBeInTheDocument();
     expect(mocks.listTools).toHaveBeenCalledWith({ pluginID: 'kubernetes', connectionID: 'prod' });
     expect(await screen.findByText('production_only')).toBeInTheDocument();
     expect(screen.queryByText('global_only')).not.toBeInTheDocument();

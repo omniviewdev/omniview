@@ -41,7 +41,7 @@ func TestResourceGroupToolsAreTheSameForEveryPlugin(t *testing.T) {
 func TestResourceGroupOperations(t *testing.T) {
 	groups := map[string][]string{
 		"discover":  {"catalog", "scope_values"},
-		"read":      {"get", "enumerate", "native_query", "related"},
+		"read":      {"get", "enumerate", "native_query"},
 		"write":     {"create", "update", "delete"},
 		"action":    {"action"},
 		"telemetry": {"events", "health", "metrics", "logs"},

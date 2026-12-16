@@ -1,0 +1,26 @@
+// Package graphtools is the family of host tools through which an agent reads the recorded graph.
+//
+// Each tool is a host tool of the MCP relay: its id is omniview/graph.<verb>.v1 and its name in MCP is omniview_graph_<verb> (see ident.HostActionID). The family
+// reads through the graph hub, as a window does, and through nothing else: what a session may read is the access policy's to say for each call (the relay's authority
+// says which connections the session may read), the hub computes it before it reads anything, and every resource of an answer is admitted again. A call is one of
+// the session of an agent. A cursor that one call was given continues in the next call of the same session, and in no other.
+//
+// # What an agent reads
+//
+// An answer is the hub's, copied field by field into shapes of the family's own, so that a field the hub gains reaches an agent only when this package says so. Every
+// resource has the reference that the resource tools of the relay take, so that an agent passes it straight to a get or an action. Instants are RFC 3339 times, in
+// arguments and in answers. Every string of an answer is redacted ([agentout.Redact]) and defused ([agentout.Plain]). The text that makes a resource known is never
+// altered: a resource whose plugin, connection, type, address or incarnation would be changed by either is left out, since an altered one names another resource.
+//
+// An answer is at most agentout.DefaultResponseBytes, the envelope of its text included. It is cut by whole entries and says what it left out. The text is wrapped
+// in the envelope of [agentout.Quote], since the names in it come from clusters and from people. The structured content is the same JSON, which the relay hands to the
+// client as it is.
+//
+// An agent gets the answers of a window to the same questions, less what no agent is told: the runs of actions come without who ran them or with what parameters, and
+// no link that keys make is followed. Agents get no output schema: the validator of the SDK refuses a value of more than a few hundred members for any schema, and an
+// answer of 32 KiB holds thousands.
+//
+// # What it does not do
+//
+// It imports nothing of Wails and nothing of the relay. It adds no read to the hub, and it keeps nothing for a session beyond what the hub keeps.
+package graphtools

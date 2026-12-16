@@ -70,7 +70,7 @@ approval. Use the `catalog` operation of `<plugin>_resource_discover` to find li
 types, operations and their argument schemas. The catalog includes action descriptors for
 resource types that support actions.
 Each tool uses an `operation` argument to select an operation: `catalog` and `scope_values`
-(discover); `get`, `enumerate`, `native_query` and `related` (read); `create`, `update` and
+(discover); `get`, `enumerate` and `native_query` (read); `create`, `update` and
 `delete` (write); `action` (action); `events`, `health`, `metrics` and `logs` (telemetry).
 Unsupported operations return an error.
 
@@ -105,12 +105,28 @@ Known reads do not add an Activity entry, even when they require approval. Admit
 changes can appear there as denied without running, labeled with the trusted agent
 session. The relay keeps separate redacted security audit records, including for reads.
 
-The `health` operation can return `null` when the provider has no assessment. The `related`
-operation returns references, not resource bodies; the relay returns at most 1000 edges and
-sets `truncated` when more edges exist.
+The `health` operation can return `null` when the provider has no assessment.
 
 Omniview's own tools are listed as `omniview_<area>_<verb>`. Plugin IDs cannot be `omniview`
 or start with `omniview_`. These names stay reserved even when no host tools are available.
+
+The recorded graph of your resources is read with nine tools: `omniview_graph_neighbourhood`,
+`omniview_graph_path`, `omniview_graph_explain`, `omniview_graph_diff`, `omniview_graph_history`,
+`omniview_graph_find`, `omniview_graph_catalog`, `omniview_graph_coverage` and
+`omniview_graph_action_runs`. Turn on **Graph reads** in AI Tools to allow these tools. The switch
+is off by default, including for existing relays and every built-in preset. A connection must
+also allow agent access, have a preset other than `none` and allow its resource read group.
+A call that names a connection it may not read is refused as if the
+connection did not exist, and a later connection it may not read is left out and named as such,
+with nothing of what it holds. Answers are trimmed for agents: no relationship that is made by a
+key, and only action runs with proven readable targets, without who ran them or with what.
+An answer fits one reply of 32 KiB and says when entries were withheld. The audit records the
+session, tool and admitted connections, never arguments or answers. A resource whose
+name looks like a credential is left out of an answer with its relationships. The tools declare no
+output schema, because the schema check of the relay cannot hold a graph answer to one: the text
+and the structured content of an answer are the same JSON. The relay no longer has a `related`
+operation; `omniview_graph_neighbourhood` takes its place.
+
 While at least one plugin is linked for development from a checkout, the relay offers `omniview_dev_plugins`,
 `omniview_dev_load`, `omniview_dev_unload`, `omniview_dev_reload`, `omniview_dev_rebuild`,
 `omniview_dev_logs` and `omniview_dev_problems`: they list the linked plugins with their state

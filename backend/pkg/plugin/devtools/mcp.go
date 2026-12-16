@@ -154,7 +154,8 @@ func (t *Tools) tool(id, label, description string, effect sdkaction.Effect, par
 			Bulk:            false,
 			ConnectionOwner: "",
 		},
-		Handler: run,
+		Handler:         run,
+		NativeOperation: "",
 	}
 }
 

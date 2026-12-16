@@ -180,7 +180,7 @@ func (w *liveWalk) cutAt(typ, reason string, err error) {
 func (l *GraphLive) ownership(proof, read context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, limit int) (*liveWalk, error) {
 	walk, err := l.prepareWalk(read, graphquery.LiveRequest{
 		Operation: "resource.Get", Target: graphquery.Target{PluginID: pluginID, Route: route, Reference: &reference}, Up: 0, Down: graphquery.MaxNeighbourhoodDepth,
-		Relationships: []string{string(resourcev2.RelOwns)}, MaxNodes: limit + 1, Admit: nil, Reads: nil, ReadScopes: nil,
+		Relationships: []string{string(resourcev2.RelOwns)}, MaxNodes: limit + 1, Admit: nil,
 	}, true)
 	if err != nil {
 		return nil, err

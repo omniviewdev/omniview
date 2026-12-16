@@ -1,0 +1,3 @@
+<omniview-data source="omniview" kind="graph.action_runs">
+{"runs":[{"run_id":"MASKED","action_id":"restart","actor_kind":"agent","started":"2023-11-14T22:13:24.00001Z","finished":"2023-11-14T22:13:24.00001Z","outcome":"succeeded","role":"target"}]}
+</omniview-data>

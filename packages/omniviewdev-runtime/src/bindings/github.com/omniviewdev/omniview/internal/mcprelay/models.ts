@@ -12,6 +12,7 @@ import { Create as $Create } from "@wailsio/runtime";
  */
 export class ConfigView {
     "enabled": boolean;
+    "graphReads": boolean;
     "port": number;
     "endpoint": string;
     "blockConnectionsByDefault": boolean;
@@ -34,6 +35,9 @@ export class ConfigView {
     constructor($$source: Partial<ConfigView> = {}) {
         if (!("enabled" in $$source)) {
             this["enabled"] = false;
+        }
+        if (!("graphReads" in $$source)) {
+            this["graphReads"] = false;
         }
         if (!("port" in $$source)) {
             this["port"] = 0;
@@ -67,14 +71,14 @@ export class ConfigView {
      * Creates a new ConfigView instance from a string or object.
      */
     static createFrom($$source: any = {}): ConfigView {
-        const $$createField5_0 = $$createType0;
-        const $$createField8_0 = $$createType0;
+        const $$createField6_0 = $$createType0;
+        const $$createField9_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
-            $$parsedSource["userPresets"] = $$createField5_0($$parsedSource["userPresets"]);
+            $$parsedSource["userPresets"] = $$createField6_0($$parsedSource["userPresets"]);
         }
         if ("agentContentOff" in $$parsedSource) {
-            $$parsedSource["agentContentOff"] = $$createField8_0($$parsedSource["agentContentOff"]);
+            $$parsedSource["agentContentOff"] = $$createField9_0($$parsedSource["agentContentOff"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }

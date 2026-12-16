@@ -314,14 +314,31 @@ func TestADiffSaysWhenItLeavesRunsOut(t *testing.T) {
 	assert.Contains(t, answer.RunTruncation.Causes, CauseRows)
 }
 
+// Detect forbidden extra reads without coupling the test to the number of incarnation checks.
+func noRunReads(t *testing.T, reader Reader) Reader {
+	t.Helper()
+	return &liar{
+		Reader: reader,
+		populationRuns: func(graphhistory.PopulationActionRunsQuery) (graphhistory.PopulationActionRunsResult, error) {
+			t.Fatal("unexpected run feed")
+			return graphhistory.PopulationActionRunsResult{}, nil
+		},
+		neighbourhood: func(graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
+			t.Fatal("unexpected membership walk")
+			return graphhistory.NeighbourhoodResult{}, nil
+		},
+	}
+}
+
 func TestChangeRunsRequireOptInAndAllowLessDetail(t *testing.T) {
 	f := newFixture(t, false)
+	f.hub.reader = noRunReads(t, f.reader)
 	target := f.pod("web-0")
 	changes, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: target, Links: LinksOff, Down: 2}, WithDetail(DetailFull))
 	require.NoError(t, err)
 	diff, err := f.hub.Diff(f.ctx, f.principal, DiffRequest{Target: target, From: Instant(f.began), Down: 2}, WithDetail(DetailFull))
 	require.NoError(t, err)
-	require.Equal(t, 3, f.reader.readCount(), "changes, the root incarnation and the diff, but no run or neighbourhood reads")
+	f.hub.reader = f.reader
 	for _, answer := range []Changes{changes, diff} {
 		require.NotEmpty(t, answer.Nodes)
 		assert.NotContains(t, jsonOf(t, answer), `"runs"`)

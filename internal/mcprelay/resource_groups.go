@@ -45,6 +45,7 @@ const (
 )
 
 const groupOperationArg = "operation"
+const resourceReadGroup = "read"
 
 // resourceGroupOperation identifies a catalog operation without trusting a
 // caller to supply provider bindings, target authority, or capability metadata.
@@ -61,9 +62,9 @@ type resourceGroupOperation struct {
 func resourceGroupOperations() []resourceGroupOperation {
 	return []resourceGroupOperation{
 		{name: "catalog", group: "discover", operation: "resource.Catalog", readOnly: true, routeLane: true},
-		{name: "get", group: "read", operation: "resource.Get", readOnly: true},
-		{name: "enumerate", group: "read", operation: "resource.Enumerate", readOnly: true},
-		{name: "native_query", group: "read", operation: "resource.NativeQuery", readOnly: true, selector: "language"},
+		{name: "get", group: resourceReadGroup, operation: "resource.Get", readOnly: true},
+		{name: "enumerate", group: resourceReadGroup, operation: "resource.Enumerate", readOnly: true},
+		{name: "native_query", group: resourceReadGroup, operation: "resource.NativeQuery", readOnly: true, selector: "language"},
 		{name: "create", group: "write", operation: opResourceMutate, verb: "create"},
 		{name: "update", group: "write", operation: opResourceMutate, verb: "update"},
 		{name: "delete", group: "write", operation: opResourceMutate, verb: "delete"},
@@ -71,7 +72,6 @@ func resourceGroupOperations() []resourceGroupOperation {
 		{name: "scope_values", group: "discover", operation: "resource.ScopeValues", readOnly: true, routeLane: true},
 		{name: "events", group: "telemetry", operation: opGetResourceEvents, readOnly: true, routeLane: true},
 		{name: "health", group: "telemetry", operation: opGetHealth, readOnly: true, routeLane: true},
-		{name: "related", group: "read", operation: opGraphRelated, readOnly: true, routeLane: true},
 		{name: "metrics", group: "telemetry", operation: opMetricQuery, readOnly: true},
 		{name: "logs", group: "telemetry", operation: "logs.CreateSession", readOnly: true},
 	}
@@ -79,7 +79,7 @@ func resourceGroupOperations() []resourceGroupOperation {
 
 // resourceGroups are the groups, in the order their tools are listed.
 func resourceGroups() []string {
-	return []string{"discover", "read", "write", resourceActionGroup, "telemetry"}
+	return []string{"discover", resourceReadGroup, "write", resourceActionGroup, "telemetry"}
 }
 
 // resourceGroupTools are the grouped resource tools of one plugin.
@@ -354,7 +354,7 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	}
 	route := ResourceRoute{PluginID: t.PluginID, PluginName: t.PluginName, Route: resourcev2.AccessRoute{Connection: connection.ID}}
 	catalog, err := buildResourceCatalog(ctx, r.connections, []ResourceRoute{route},
-		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph, Facts: r.facts}, selection)
+		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Facts: r.facts}, selection)
 	if err != nil {
 		return nil, err
 	}

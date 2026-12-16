@@ -25,6 +25,7 @@ func reachFixture(t *testing.T) (*Authority, Config) {
 	authority := NewAuthority()
 	config := DefaultConfig("shared-secret")
 	config.Enabled = true
+	config.GraphReads = true
 	authority.UpdatePolicy(config)
 	t.Cleanup(authority.Retire)
 	return authority, config
@@ -59,6 +60,39 @@ func openSession(t *testing.T, authority *Authority) openedSession {
 }
 
 func agentOfSession(id string) invocation.Principal { return invocation.ForAgent(id).Principal() }
+
+func TestGraphReachFollowsTheEffectiveResourceReadGroup(t *testing.T) {
+	authority, config := reachFixture(t)
+	session := openSession(t, authority)
+	scope := Scope{PluginID: "kubernetes", ConnectionID: "prod"}
+	const read = "kubernetes_resource_read"
+	check := func(want bool) {
+		t.Helper()
+		authority.UpdatePolicy(config)
+		require.Equal(t, want, authority.Reads(session.id, scope.PluginID, scope.ConnectionID))
+	}
+	config.GraphReads = false
+	check(false)
+	config.GraphReads = true
+	check(true)
+	require.NoError(t, config.SetToolOverride(Scope{}, read, ToolOverride{Enabled: new(false)}))
+	check(false)
+	require.NoError(t, config.ApplyPreset(scope, PresetReadOnly))
+	check(true)
+	require.NoError(t, config.SetToolOverride(scope, read, ToolOverride{Enabled: new(false)}))
+	check(false)
+	require.NoError(t, config.ApplyPreset(scope, PresetNone))
+	require.NoError(t, config.SetToolOverride(scope, read, ToolOverride{Enabled: new(true)}))
+	check(false)
+	config.UserPresets["limited"] = UserPreset{Tools: []string{"kubernetes_resource_discover"}}
+	require.NoError(t, config.ApplyPreset(scope, "limited"))
+	check(false)
+	require.NoError(t, config.ApplyPreset(scope, ""))
+	require.NoError(t, config.ApplyPreset(Scope{}, PresetNone))
+	config.GraphReads = true
+	require.NoError(t, config.SetToolOverride(Scope{}, read, ToolOverride{Enabled: new(true)}))
+	check(false)
+}
 
 // An agent's session may read a connection when the plugin is switched on and the connection is allowed, as the relay says it of the connections it names to an agent, and the answer is
 // read from the settings as they stand at the time of the call. A session that the authority does not know reads nothing: not the empty one, not one that was made up, and not the receipt of a
@@ -307,10 +341,14 @@ func checkRefusedGraph(t *testing.T, authority *Authority, scope *invocation.Sco
 	allow := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
 	ctx, admitErr := invocation.NewBoundary(allow).Admit(scope.Context(t.Context()), graphquery.OperationWatch, invocation.Target{})
 	require.NoError(t, admitErr)
+	infoCtx, admitErr := invocation.NewBoundary(allow).Admit(scope.Context(t.Context()), graphquery.OperationInfo, invocation.Target{})
+	require.NoError(t, admitErr)
+	runsCtx, admitErr := invocation.NewBoundary(allow).Admit(scope.Context(t.Context()), graphquery.OperationActionRuns, invocation.Target{})
+	require.NoError(t, admitErr)
 	refusal := resourcev2.NewError("FORBIDDEN", "The caller may not read the history of this connection.").Error()
 	route := resourcev2.AccessRoute{Connection: "a"}
 	for _, request := range []graphquery.InfoRequest{{}, {PluginID: "p1", Route: route}} {
-		info, err := hub.Info(ctx, scope.Principal(), request, graphquery.WithSize())
+		info, err := hub.Info(infoCtx, scope.Principal(), request, graphquery.WithSize())
 		require.EqualError(t, err, refusal)
 		require.Empty(t, info)
 	}
@@ -323,7 +361,7 @@ func checkRefusedGraph(t *testing.T, authority *Authority, scope *invocation.Sco
 	reference := resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: "p1", Authority: "authority-of-a", Type: "pods", ID: "web-0"}, Incarnation: &uid,
 	}
-	runs, readErr := hub.ActionRuns(ctx, scope.Principal(), graphquery.ActionRunsRequest{
+	runs, readErr := hub.ActionRuns(runsCtx, scope.Principal(), graphquery.ActionRunsRequest{
 		Target: graphquery.Target{PluginID: "p1", Route: route, Reference: &reference},
 	}, graphquery.DetailFull)
 	require.EqualError(t, readErr, refusal)
@@ -343,6 +381,8 @@ func TestAgentReachChangesRevokeGraphWatchesBeforeAnotherRead(t *testing.T) {
 			scope := invocation.ForAgent(session.id)
 			allow := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
 			ctx, err := invocation.NewBoundary(allow).Admit(scope.Context(t.Context()), graphquery.OperationWatch, invocation.Target{})
+			require.NoError(t, err)
+			infoCtx, err := invocation.NewBoundary(allow).Admit(scope.Context(t.Context()), graphquery.OperationInfo, invocation.Target{})
 			require.NoError(t, err)
 			var held []graphquery.Watch
 			for _, request := range []graphquery.WatchRequest{
@@ -384,10 +424,10 @@ func TestAgentReachChangesRevokeGraphWatchesBeforeAnotherRead(t *testing.T) {
 				require.EqualError(t, readErr, unknown.Error())
 				require.Zero(t, delta)
 			}
-			info, err := hub.Info(ctx, scope.Principal(), graphquery.InfoRequest{})
+			info, err := hub.Info(infoCtx, scope.Principal(), graphquery.InfoRequest{})
 			require.NoError(t, err)
 			require.Equal(t, graphquery.ReasonOff, info.Reason)
-			_, err = hub.Info(ctx, scope.Principal(), graphquery.InfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: "a"}})
+			_, err = hub.Info(infoCtx, scope.Principal(), graphquery.InfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: "a"}})
 			require.ErrorContains(t, err, "may not read the history")
 		}
 		t.Run(cause, func(t *testing.T) { synctest.Test(t, check) })

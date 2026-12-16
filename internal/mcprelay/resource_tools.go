@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
-	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -52,7 +51,6 @@ type ResourceBinding struct {
 	ActionDescriptor  *sdkaction.Descriptor
 	actionObservation actions.ActionObservation
 	Metrics           ResourceMetricsReader
-	Graph             ResourceGraphReader
 	Facts             ResourceFactsReader
 	MetricDescriptors []sdkmetric.MetricDescriptor
 	// Types binds route-level lanes to every advertised readable type.
@@ -71,7 +69,6 @@ const (
 	opResourceAction    = "resource.Action"
 	opGetResourceEvents = "resource.GetResourceEvents"
 	opGetHealth         = "resource.GetHealth"
-	opGraphRelated      = "graph.GetRelated"
 	opMetricQuery       = "metric.Query"
 	opLogsCreateSession = "logs.CreateSession"
 
@@ -99,7 +96,7 @@ const resourceIncarnationMaxLength = 1 << 10
 
 func isReadLane(operation string) bool {
 	switch operation {
-	case opGetResourceEvents, opGetHealth, opGraphRelated, opMetricQuery:
+	case opGetResourceEvents, opGetHealth, opMetricQuery:
 		return true
 	}
 	return false
@@ -123,8 +120,6 @@ type resourceArguments struct {
 	StartTime        string                        `json:"startTime"`
 	EndTime          string                        `json:"endTime"`
 	StepSeconds      uint32                        `json:"stepSeconds"`
-	Direction        string                        `json:"direction"`
-	RelationshipType *string                       `json:"relationshipType"`
 }
 
 func (args resourceArguments) incarnation() string {
@@ -283,7 +278,7 @@ func buildResourceCatalog(
 			info.Description = "Provider scope-value discovery lane for declared route dimensions. A query dimension does not promise suggestions: unsupported dimensions return UNSUPPORTED. Empty success means an empty discovery result, not complete resource membership."
 			out = append(out, info)
 		}
-		out = append(out, routeLaneTools(route, observation, features, routeTypes, readers.Graph)...)
+		out = append(out, routeLaneTools(route, observation, features, routeTypes)...)
 		if err := observation.ValidateDiscovery(ctx); err != nil {
 			// Never publish a partial route assembled across catalog changes.
 			out = out[:start]
@@ -309,13 +304,12 @@ func routeType(descriptor resourcev2.ResourceType, target resourcev2.ReadTarget)
 	return none, false
 }
 
-// routeLaneTools emits at most one events, health and related tool per route.
+// routeLaneTools emits at most one events and one health tool per route.
 func routeLaneTools(
 	route ResourceRoute,
 	observation resource.Observation,
 	features resourcev2.FeatureSet,
 	types map[string]RouteType,
-	graphReader ResourceGraphReader,
 ) []ToolInfo {
 	if len(types) == 0 {
 		return nil
@@ -330,9 +324,6 @@ func routeLaneTools(
 	add := func(operation, label, description string) {
 		next := lane
 		next.Operation = operation
-		if operation == opGraphRelated {
-			next.Graph = graphReader
-		}
 		info := resourceToolInfo(route, next, label)
 		info.Title = pluginTitle + " " + label
 		info.Description = description
@@ -343,10 +334,6 @@ func routeLaneTools(
 			"Returns UNSUPPORTED for types without native event retrieval.")
 		add(opGetHealth, "health", "Provider health assessment for one resource. "+
 			"Returns UNSUPPORTED for types without a health assessor; null means not assessed.")
-	}
-	if features.Has(resourcev2.FeatureRelationships) && graphReader != nil {
-		add(opGraphRelated, "related", "Related resources from the host relationship graph (references only). "+
-			"Read cited resources with their get tools.")
 	}
 	return out
 }
@@ -584,10 +571,6 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	switch binding.Operation {
 	case opGetResourceEvents:
 		properties["limit"] = map[string]any{schemaType: schemaIntegerType, schemaMinimum: 1, schemaMaximum: eventLimitMax}
-	case opGraphRelated:
-		properties["direction"] = map[string]any{schemaType: schemaStringType, schemaEnum: []string{relatedOutgoing, relatedIncoming, relatedBoth}}
-		properties["relationshipType"] = map[string]any{schemaType: schemaStringType}
-		required = append(required, "direction")
 	case opMetricQuery:
 		metricProperties, metricRequired, _ := metricSchema(binding)
 		maps.Copy(properties, metricProperties)
@@ -878,7 +861,7 @@ func dispatchBoundResource(ctx context.Context, service resource.Service, tool T
 			return nil, err
 		}
 		return ResourceLogsResult{Route: binding.Route, Reference: *args.Reference, Logs: logs}, nil
-	case opGetResourceEvents, opGetHealth, opGraphRelated:
+	case opGetResourceEvents, opGetHealth:
 		return dispatchRouteLane(ctx, service, tool, args, target)
 	case opMetricQuery:
 		return dispatchMetrics(ctx, binding, args)
@@ -929,7 +912,7 @@ func dispatchResourceAction(ctx context.Context, service resource.Service, bindi
 	}, nil
 }
 
-// dispatchRouteLane answers events, health and related reads for one reference.
+// dispatchRouteLane answers events and health reads for one reference.
 func dispatchRouteLane(
 	ctx context.Context,
 	service resource.Service,
@@ -965,20 +948,6 @@ func dispatchRouteLane(
 			return nil, err
 		}
 		return ResourceHealthResult{Route: binding.Route, Reference: *args.Reference, Health: health}, nil
-	case opGraphRelated:
-		if binding.Graph == nil {
-			return nil, errors.New("resource graph unavailable")
-		}
-		result, err := binding.Graph.GetRelated(ctx, RelatedRequest{
-			PluginID: binding.PluginID, Reference: *args.Reference, Route: binding.Route,
-			Direction: args.Direction, RelationshipType: args.RelationshipType, Limit: graphquery.DefaultRelated, Types: binding.Types,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return ResourceRelatedResult{
-			Route: binding.Route, Reference: *args.Reference, Edges: result.Edges, Truncated: result.Truncated,
-		}, nil
 	}
 	return nil, errors.New("unsupported resource tool lane")
 }

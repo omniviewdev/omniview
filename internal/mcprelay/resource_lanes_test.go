@@ -74,23 +74,6 @@ func (s *laneService) GetResourceEvents(
 	return []resourcev2.ResourceEvent{}, nil
 }
 
-type fakeGraphReader struct {
-	calls   int
-	edges   []RelatedEdge
-	request RelatedRequest
-}
-
-func (g *fakeGraphReader) GetRelated(_ context.Context, request RelatedRequest) (RelatedResult, error) {
-	g.calls++
-	g.request = request
-	edges := g.edges
-	truncated := request.Limit > 0 && len(edges) > request.Limit
-	if truncated {
-		edges = edges[:request.Limit]
-	}
-	return RelatedResult{Edges: edges, Truncated: truncated}, nil
-}
-
 type fakeMetricReader struct {
 	aggregateOnly bool
 	response      *sdkmetric.QueryResponse
@@ -165,9 +148,8 @@ func TestRouteLanesAreOnePerRouteAndBindAdvertisedTypes(t *testing.T) {
 	ctrl, source := generatedController(t)
 	source.gets = true
 	service := newLaneService(t, ctrl)
-	graphReader := &fakeGraphReader{}
-	tools := laneTools(t, service, ResourceReaders{Logs: nil, Metrics: nil, Graph: graphReader})
-	for _, operation := range []string{opGetResourceEvents, opGetHealth, opGraphRelated} {
+	tools := laneTools(t, service, ResourceReaders{Logs: nil, Metrics: nil})
+	for _, operation := range []string{opGetResourceEvents, opGetHealth} {
 		count := 0
 		for _, tool := range tools {
 			if tool.Resource.Route.Connection == "route-a" && tool.Resource.Operation == operation {
@@ -211,41 +193,24 @@ func TestRouteLanesAreOnePerRouteAndBindAdvertisedTypes(t *testing.T) {
 	require.Equal(t, 1, service.gets)
 	require.Equal(t, "18446744073709551615", service.healthBody.Map["uint"].Uint)
 	require.Contains(t, string(mustJSON(t, result)), `"health":null`)
-
-	related := findGenerated(t, tools, "route-a", opGraphRelated)
-	args := map[string]any{"reference": laneReference(related, "opaque/items"), "direction": "both"}
-	_, err = laneCall(t, service, related, args)
-	require.NoError(t, err)
-	require.Equal(t, 1, graphReader.calls)
-	require.Equal(t, 1000, graphReader.request.Limit)
-	require.Equal(t, "both", graphReader.request.Direction)
-	for _, count := range []int{1000, 1001} {
-		graphReader.edges = make([]RelatedEdge, count)
-		result, err = laneCall(t, service, related, args)
-		require.NoError(t, err)
-		relatedResult, ok := result.(ResourceRelatedResult)
-		require.True(t, ok)
-		require.Len(t, relatedResult.Edges, 1000)
-		require.Equal(t, count > 1000, relatedResult.Truncated)
-	}
 }
 
-func TestRouteLanesNeedGraphReaderAndGetCapability(t *testing.T) {
+func TestRouteLanesNeedGetCapabilityAndAdvertiseNoRelatedLane(t *testing.T) {
 	ctrl, source := generatedController(t)
 	service := newLaneService(t, ctrl)
-	for _, tool := range laneTools(t, service, ResourceReaders{Logs: nil, Metrics: nil, Graph: &fakeGraphReader{}}) {
+	for _, tool := range laneTools(t, service, ResourceReaders{}) {
 		require.Nil(t, tool.Resource.Types, "no type declares Get")
 	}
 	source.gets = true
 	for _, tool := range laneTools(t, service, ResourceReaders{}) {
-		require.NotEqual(t, opGraphRelated, tool.Resource.Operation)
+		require.NotEqual(t, "related", tool.Name, "the graph is read through the graph family's tools, not through a lane of a route")
 	}
 }
 
 func TestMetricToolsOnlyForHandledTypesAndHideProviderErrors(t *testing.T) {
 	ctrl, _ := generatedController(t)
 	metrics := &fakeMetricReader{response: &sdkmetric.QueryResponse{Success: false, Error: "secret plugin text"}}
-	tools := laneTools(t, ctrl, ResourceReaders{Logs: nil, Metrics: metrics, Graph: nil})
+	tools := laneTools(t, ctrl, ResourceReaders{Logs: nil, Metrics: metrics})
 	tool := findGenerated(t, tools, "route-a", opMetricQuery)
 	require.True(t, tool.ReadOnly)
 	require.Equal(t, "Metrics for one Items. Available: cpu (CPU, cores).", tool.Description)

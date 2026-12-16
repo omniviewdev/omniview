@@ -80,7 +80,6 @@ type Options struct {
 	Logs        ResourceLogsReader
 	LogsV2      ResourceLogsV2Reader
 	Metrics     ResourceMetricsReader
-	Graph       ResourceGraphReader
 	// Facts describes returned records from the derived store (nil: records only).
 	Facts               ResourceFactsReader
 	BorrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -115,7 +114,6 @@ type Relay struct {
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
 	metrics              ResourceMetricsReader
-	graph                ResourceGraphReader
 	facts                ResourceFactsReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	hostTools            []HostTools
@@ -186,7 +184,6 @@ func New(o Options) *Relay {
 	r.logs = o.Logs
 	r.logsV2 = o.LogsV2
 	r.metrics = o.Metrics
-	r.graph = o.Graph
 	r.facts = o.Facts
 	r.borrowedConnections = o.BorrowedConnections
 	r.hostTools = o.HostTools
@@ -965,14 +962,17 @@ func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 		}
 		args, err := parseToolArguments(tool, req.Params.Arguments)
 		if err != nil {
+			r.authority.refuseTool(ctx, tool)
 			return nil, err
 		}
 		id, connection, refusal := r.selectToolConnection(ctx, tool, args)
 		if refusal != "" {
+			r.authority.refuseTool(ctx, tool)
 			return errorResult(refusal), nil
 		}
 		argsJSON, err := json.Marshal(args)
 		if err != nil {
+			r.authority.refuseTool(ctx, tool)
 			return nil, err
 		}
 		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)

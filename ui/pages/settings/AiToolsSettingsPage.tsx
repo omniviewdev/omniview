@@ -170,7 +170,10 @@ const AiToolsSettingsPage: React.FC = () => {
   const applyPreset = (name: string) => {
     confirm({
       title: 'Apply preset',
-      body: 'Applying a preset clears per-tool enable overrides for this scope. Confirm overrides stay.',
+      body: 'Applying a preset clears per-tool enable overrides for this scope. Confirm overrides stay.' +
+        (isGlobal && presets.some(p => p.builtIn && p.name === name)
+          ? ' This turns off graph reads.'
+          : config?.graphReads ? ' Graph reads follow resource read access.' : ''),
       confirmLabel: 'Apply',
       onConfirm: async () => relay.applyPreset.mutateAsync({ scope, name }),
     });
@@ -375,11 +378,33 @@ const AiToolsSettingsPage: React.FC = () => {
                 />
               )}
             </div>
+            {isGlobal ? (
+              <>
+                <Switch
+                  checked={config?.graphReads ?? false}
+                  disabled={!config || relay.setGraphReads.isPending}
+                  onCheckedChange={(checked) => {
+                    relay.setGraphReads.mutate(checked);
+                  }}
+                >
+                  Graph reads
+                </Switch>
+                <Text size='sm'>Agents can read resources, relationships, changes and trimmed action runs on connections they may read.</Text>
+              </>
+            ) : (
+              <Text size='sm'>
+                Graph reads: follows access. Requires the global Graph reads switch, an allowed connection, a preset other than none and resource read access.
+              </Text>
+            )}
           </Card>
 
           {isGlobal && (
             <Card className={styles.Card}>
               <Text size='md' weight='semibold'>Presets</Text>
+              <Text size='sm'>
+                All enables all standard tools. Read-only enables host-classified reads. None disables all tools.
+                {' '}Built-in presets turn off graph reads when applied globally.
+              </Text>
               <div className={styles.Row}>
                 <PolicySelect
                   ariaLabel='Global preset'
@@ -611,7 +636,7 @@ const ToolRow: React.FC<ToolRowProps> = ({ tool, onOverride }) => {
           <Switch
             size='sm'
             checked={tool.enabled}
-            disabled={controlsDisabled || tool.enabledSource === 'plugin-disabled' || tool.enabledSource === 'connection-blocked'}
+            disabled={controlsDisabled || tool.enabledSource === 'plugin-disabled' || tool.enabledSource === 'connection-blocked' || tool.enabledSource === 'graph-reads-off'}
             aria-label={`Enable ${tool.mcpName}`}
             onCheckedChange={(checked) => {
               onOverride(tool.mcpName, { enabled: checked, confirm: tool.overrideConfirm ?? null });

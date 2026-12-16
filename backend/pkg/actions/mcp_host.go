@@ -13,6 +13,9 @@ import (
 type MCPHostTool struct {
 	sdkaction.Descriptor
 	Handler MCPHostHandler
+	// NativeOperation is the one host service operation the dispatched tool
+	// may ask the invocation boundary to admit. Empty grants no native read.
+	NativeOperation string
 }
 
 // MCPHostHandler receives an admitted native context and finite arguments.

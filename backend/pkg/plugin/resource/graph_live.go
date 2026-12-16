@@ -172,20 +172,12 @@ type liveWalk struct {
 	indexed   map[string]liveIndexed
 	admitted  map[graphhistory.Ref]bool
 	cut       bool
-	// permitted says, for each type in a scope, whether the caller may read it, asked once of each; followed holds what reads the members of a type for the relationships the walk was
-	// asked for; noted says which sweeps have recorded what the declarations of a type are read by, and providerOnly and computed what they found.
-	permitted    map[livePermit]bool
-	scopes       map[string][][]resourcev2.ScopeEntry
+	// followed holds what reads the members of a type for the relationships the walk was asked for;
+	// noted says which sweeps examined the declarations, and providerOnly and computed what they found.
 	followed     map[string]graphextract.Reader
 	noted        map[string]uint8
 	providerOnly bool
 	computed     bool
-}
-
-// livePermit is a type in a scope, as the walk asks whether the caller may read it.
-type livePermit struct {
-	typ   string
-	scope string
 }
 
 func (l *GraphLive) newWalk(ctx context.Context, request graphquery.LiveRequest) (*liveWalk, error) {
@@ -554,10 +546,6 @@ func (w *liveWalk) addTarget(ctx context.Context, typ string, scope []resourcev2
 	if err != nil {
 		return err
 	}
-	// A type the caller may not read is never listed from the plugin for it, and is not reported unread: nothing of it is asked.
-	if w.request.Reads != nil && !w.request.Reads(typ, target.Scope) {
-		return nil
-	}
 	admitted, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, target))
 	if err != nil {
 		return err
@@ -623,85 +611,14 @@ func (w *liveWalk) expand(ctx context.Context, nodes []liveNode, sign int) error
 	return nil
 }
 
-// addHolders has the walk read every member of a type that can hold an edge to a resource, to find the edges they hold: in every scope of the type, or, for a caller that may read it in some scopes
-// only, in each of those and in no other. What the walk finds is then the edges of the members the caller may read, and the members of any other scope are not listed.
+// addHolders lists the whole holder type to find incoming edges. addTarget
+// admits that population under the operation that opened the walk.
 func (w *liveWalk) addHolders(ctx context.Context, typ string) error {
-	for _, scope := range w.readScopes(typ) {
-		if err := w.addTarget(ctx, typ, scope, true); err != nil {
-			return err
-		}
+	if err := w.addTarget(ctx, typ, nil, true); err != nil {
+		return err
 	}
 	w.whole[typ] = true
 	return nil
-}
-
-// readScopes lists the scopes that the walk lists the members of a type in to find the edges that point at a resource, asked once of each type: the one scope that names no entry when the caller
-// may read the type in every scope, each scope that it may read it in otherwise, and none for a type it may not read. A request that says no scopes reads every type in every scope.
-func (w *liveWalk) readScopes(typ string) [][]resourcev2.ScopeEntry {
-	if w.request.ReadScopes == nil {
-		return [][]resourcev2.ScopeEntry{nil}
-	}
-	if scopes, asked := w.scopes[typ]; asked {
-		return scopes
-	}
-	scopes := w.listScopes(typ)
-	if w.scopes == nil {
-		w.scopes = make(map[string][][]resourcev2.ScopeEntry)
-	}
-	w.scopes[typ] = scopes
-	return scopes
-}
-
-// listScopes lists once each the scopes that the caller may read a type in, which are all of its scopes as soon as one capability of the type allows them.
-func (w *liveWalk) listScopes(typ string) [][]resourcev2.ScopeEntry {
-	var scopes [][]resourcev2.ScopeEntry
-	seen := make(map[string]bool)
-	for _, allowed := range w.request.ReadScopes(typ) {
-		for _, entries := range scopeEntries(allowed) {
-			if len(entries) == 0 {
-				return [][]resourcev2.ScopeEntry{nil}
-			}
-			if key := access.ScopeKey(entries); !seen[key] {
-				seen[key] = true
-				scopes = append(scopes, entries)
-			}
-		}
-	}
-	return scopes
-}
-
-// scopeEntries lists the scopes that a scope of a type is read in: a population is read in one scope, the entries that name its dimensions, so that a scope that allows several values of a
-// dimension is read in each of them, and one that allows every value of every dimension is the one scope that names no entry, which reads the type whole. A scope that allows no value of a
-// dimension, or is not a scope, lists none. It lists at most one more than the populations a walk reads, which the walk refuses.
-func scopeEntries(scope resourcev2.QueryScope) [][]resourcev2.ScopeEntry {
-	scopes := [][]resourcev2.ScopeEntry{nil}
-	for _, constraint := range scope {
-		if constraint.Match == resourcev2.ScopeAny {
-			continue
-		}
-		if constraint.Match != resourcev2.ScopeOneOf || constraint.Values == nil {
-			return nil
-		}
-		var next [][]resourcev2.ScopeEntry
-		for _, entries := range scopes {
-			for _, value := range *constraint.Values {
-				if len(next) > maxGraphPopulations {
-					break
-				}
-				next = append(next, append(slices.Clone(entries), resourcev2.ScopeEntry{Dimension: constraint.Dimension, Value: value}))
-			}
-		}
-		scopes = next
-	}
-	return scopes
-}
-
-// readsSome says whether the caller may read the members of a type in some scope.
-func (w *liveWalk) readsSome(typ string) bool {
-	if w.request.ReadScopes != nil {
-		return len(w.readScopes(typ)) > 0
-	}
-	return w.reads(typ, nil)
 }
 
 func (w *liveWalk) acquire(ctx context.Context) error {
@@ -782,44 +699,7 @@ func (w *liveWalk) following(typ string) (graphextract.Reader, bool) {
 	return reader, true
 }
 
-// reads says whether the caller may read the members of a type in a scope, asked once of each. A request with no rule of reading reads every type, as the hub's does.
-func (w *liveWalk) reads(typ string, scope []resourcev2.ScopeEntry) bool {
-	if w.request.Reads == nil {
-		return true
-	}
-	key := livePermit{typ: typ, scope: access.ScopeKey(scope)}
-	if allowed, asked := w.permitted[key]; asked {
-		return allowed
-	}
-	target, err := w.typeTarget(typ, scope)
-	allowed := err == nil && w.request.Reads(typ, target.Scope)
-	if w.permitted == nil {
-		w.permitted = make(map[livePermit]bool)
-	}
-	w.permitted[key] = allowed
-	return allowed
-}
-
-// keeper is what the extraction asks whether the edges to a type, in the scope that a key names, are made: the ones to a resource the caller may not read are not, before any limit
-// counts them. It is nil when the caller reads every type.
-func (w *liveWalk) keeper() func(typ, scope string) bool {
-	if w.request.Reads == nil {
-		return nil
-	}
-	return func(typ, key string) bool {
-		entries, err := graphhistory.ParseScopeKey(key)
-		if err != nil {
-			return false
-		}
-		scope := make([]resourcev2.ScopeEntry, len(entries))
-		for i, entry := range entries {
-			scope[i] = resourcev2.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value}
-		}
-		return w.reads(typ, scope)
-	}
-}
-
-// noteDeclared records what the declarations that a sweep from a type meets are read by: one that says a relationship the walk follows, between types that the caller may read, is read by
+// noteDeclared records what the declarations that a sweep from a type meets are read by: one that says a relationship the walk follows is read by
 // the host when it has an extractor, and by the plugin alone when it has none and the type it points to does not say the same relationship back with one.
 func (w *liveWalk) noteDeclared(typ string, sign int) {
 	if w.noted[typ]&sweepBit(sign) != 0 {
@@ -832,7 +712,7 @@ func (w *liveWalk) noteDeclared(typ string, sign int) {
 	for sourceType, declarations := range w.declarations {
 		for i := range declarations {
 			declaration := &declarations[i]
-			if !declaredAt(sourceType, declaration, typ, sign) || !w.wants(declaration.Type) || !w.readsSome(sourceType) || !w.readsSome(declaration.TargetType) {
+			if !declaredAt(sourceType, declaration, typ, sign) || !w.wants(declaration.Type) {
 				continue
 			}
 			switch {
@@ -1179,7 +1059,7 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 	if ref.Validate() != nil {
 		return nil //nolint:nilerr // a member the history cannot name is left out, as the ingest leaves it out
 	}
-	read := graphextract.Member{Holder: holder, Provider: header.reference.Address.Provider, Body: nil, Links: nil, Keep: w.keeper()}
+	read := graphextract.Member{Holder: holder, Provider: header.reference.Address.Provider, Body: nil, Links: nil, Keep: nil}
 	if linked {
 		read.Links = member.facts.Links()
 	}

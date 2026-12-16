@@ -88,7 +88,7 @@ func BenchmarkTelemetryTool(b *testing.B) {
 	}
 	metrics := &fakeMetricReader{response: telemetryMetrics(1000)}
 	logsV2 := &fakeLogsV2{plugins: fixtureItemsV2(), result: telemetryLogs(200)}
-	readers := ResourceReaders{Logs: nil, LogsV2: logsV2, Metrics: metrics, Graph: nil}
+	readers := ResourceReaders{Logs: nil, LogsV2: logsV2, Metrics: metrics}
 	tools := laneTools(b, service, readers)
 	events, health := findGenerated(b, tools, "route-a", opGetResourceEvents), findGenerated(b, tools, "route-a", opGetHealth)
 	metricTool := findGenerated(b, tools, "route-a", opMetricQuery)

@@ -36,6 +36,7 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 		edit func() error
 	}{
 		{"enable relay", func() error { return s.SetEnabled(ctx, true) }},
+		{"enable graph reads", func() error { return s.SetGraphReads(ctx, true) }},
 		{"open connection default", func() error { return s.SetBlockConnectionsByDefault(ctx, false) }},
 		{"enable plugin", func() error { return s.SetPluginEnabled(ctx, scope.PluginID, true) }},
 		{"allow connection", func() error { return s.SetConnectionAccess(ctx, scope.PluginID, scope.ConnectionID, AccessAllowed) }},
@@ -63,6 +64,40 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 			require.False(t, s.GetStatus().Running)
 			require.False(t, copied)
 		})
+	}
+}
+
+func TestGraphReadConsentAndPersistence(t *testing.T) {
+	const saved = `{"enabled":true,"port":9590,"token":"old","global":{"preset":"read-only","toolOverrides":{"omniview_graph_find":{"enabled":true}}}}`
+	store := &memoryStore{data: []byte(saved)}
+	r, service, ctx := keysRelayWith(t, store, nil)
+	require.False(t, service.GetConfig().GraphReads)
+	person := &askedBroker{answer: true}
+	r.broker = person.broker()
+	require.NoError(t, service.SetGraphReads(ctx, true))
+	var stored Config
+	require.NoError(t, json.Unmarshal(store.data, &stored))
+	require.True(t, stored.GraphReads)
+	scope := Scope{PluginID: "kubernetes", ConnectionID: "prod"}
+	require.NoError(t, service.SetConnectionAccess(ctx, scope.PluginID, scope.ConnectionID, AccessBlocked))
+	require.NoError(t, service.SetConnectionAccess(ctx, scope.PluginID, scope.ConnectionID, AccessAllowed))
+	require.NoError(t, service.SetBlockConnectionsByDefault(ctx, true))
+	require.NoError(t, service.SetBlockConnectionsByDefault(ctx, false))
+	require.NoError(t, service.SetPluginEnabled(ctx, scope.PluginID, false))
+	require.NoError(t, service.SetPluginEnabled(ctx, scope.PluginID, true))
+	require.NoError(t, service.ApplyPreset(ctx, scope, PresetNone))
+	require.NoError(t, service.ApplyPreset(ctx, scope, PresetReadOnly))
+	require.NoError(t, service.SetToolOverride(ctx, scope, "kubernetes_resource_read", ToolOverride{Enabled: new(false)}))
+	require.NoError(t, service.SetToolOverride(ctx, scope, "kubernetes_resource_read", ToolOverride{}))
+	require.NoError(t, service.SetEnabled(ctx, false))
+	require.NoError(t, service.SetEnabled(ctx, true))
+	require.NoError(t, service.SetGraphReads(ctx, false))
+	require.False(t, service.GetConfig().GraphReads)
+	questions := person.questions()
+	require.Len(t, questions, 7)
+	for _, request := range questions {
+		require.Contains(t, request.Message, "Graph reads", request.MCPName)
+		require.Contains(t, request.Message, "resources, relationships, changes and trimmed action runs", request.MCPName)
 	}
 }
 

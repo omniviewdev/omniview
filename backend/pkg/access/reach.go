@@ -58,7 +58,7 @@ type Reach struct {
 	// anchor is the one resource of another plugin that the call named and the rules admitted as its root, with what the host observes of it. It is nil for a call that named none, and for
 	// one whose caller may not name one. It is never part of the populations that the call reads: see [Reach.Anchor].
 	anchor *anchored
-	// bound holds callers that receive sealed references to the provider and authority of the current observation.
+	// bound holds plugin handles and agent-supplied references to the provider and authority of the current observation.
 	bound bool
 }
 
@@ -117,10 +117,10 @@ func (r Reach) Ref(
 		if observed == nil {
 			continue
 		}
-		scope := ScopeKey(address.Scope)
 		if r.bound && (reader.provider != address.Provider || observed.Authority != address.Authority) {
 			return none, Unlisted
 		}
+		scope := ScopeKey(address.Scope)
 		if !observed.covers(scope) {
 			return none, Unlisted
 		}

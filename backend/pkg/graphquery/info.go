@@ -16,7 +16,7 @@ import (
 // callers learn the start only for the environments they read.
 // An unavailable history is an answer, not an error. A history that is off is never opened.
 func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request InfoRequest, opts ...Option) (Info, error) {
-	if err := h.admits(ctx, principal); err != nil {
+	if err := h.admits(ctx, principal, OperationInfo); err != nil {
 		return Info{}, err
 	}
 	target := Target{PluginID: request.PluginID, Route: request.Route, Reference: nil, page: nil}

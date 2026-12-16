@@ -107,6 +107,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"Generation":           func(t *ToolInfo) { t.Generation++ },
 		"Group":                func(t *ToolInfo) { t.Group += "x" },
 		"Host":                 func(t *ToolInfo) { t.Host = !t.Host },
+		"nativeOperation":      func(t *ToolInfo) { t.nativeOperation = "graphquery.Neighbourhood" },
 		"Resource":             func(t *ToolInfo) { t.Resource = nil },
 		"descriptorDigest":     func(t *ToolInfo) { t.descriptorDigest = "different" },
 		"explicitConfirmation": func(t *ToolInfo) { t.explicitConfirmation = !t.explicitConfirmation },
@@ -140,7 +141,6 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 			b.ActionDescriptor = &sdkaction.Descriptor{ID: "read", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}
 		},
 		"Metrics":           func(b *ResourceBinding) { b.Metrics = &fakeMetricReader{} },
-		"Graph":             func(b *ResourceBinding) { b.Graph = &fakeGraphReader{} },
 		"Facts":             func(b *ResourceBinding) { b.Facts = derived.NewEngine(derived.Options{}) },
 		"MetricDescriptors": func(b *ResourceBinding) { b.MetricDescriptors = []sdkmetric.MetricDescriptor{{ID: "cpu"}} },
 		"Types":             func(b *ResourceBinding) { b.Types = map[string]RouteType{"pods": {}} },

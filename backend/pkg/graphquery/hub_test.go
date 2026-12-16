@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -499,6 +500,113 @@ func (r viaReader) Neighbourhood(ctx context.Context, query graphhistory.Neighbo
 		result.Links[i].Via = &graphhistory.LinkVia{Kind: "aws.arn", Value: "arn", Rule: "rule", Strength: graphhistory.KeyStrong}
 	}
 	return result, err
+}
+
+func TestAnchorCapableReadsEnforceTheAgentOperation(t *testing.T) {
+	f := newAgentFixture(t, false)
+	ctx, caller := f.callAs(invocation.ForAgent("session-1"))
+	pod := f.pod("web-0")
+	_, err := f.hub.Neighbourhood(ctx, caller, NeighbourhoodRequest{Target: pod})
+	require.EqualError(t, err, historyForbidden().Error())
+	_, err = f.hub.Explain(ctx, caller, ExplainRequest{From: pod, To: f.pod("web-1")})
+	require.EqualError(t, err, historyForbidden().Error())
+	require.Zero(t, f.reader.callCount())
+	require.Zero(t, f.reaches)
+
+	hood, err := f.hub.Neighbourhood(agentRead(ctx, t, OperationNeighbourhood), caller, NeighbourhoodRequest{Target: pod})
+	require.NoError(t, err)
+	require.NotEmpty(t, hood.Nodes)
+	require.Empty(t, hood.Nodes[0].Resource.Handle)
+	require.Equal(t, pod.Reference.Address, hood.Nodes[0].Resource.Reference.Address)
+}
+
+func TestAgentHubRejectsAnotherAdmittedOperationBeforeReading(t *testing.T) {
+	f := newAgentFixture(t, false)
+	ctx, caller := f.callAs(invocation.ForAgent("session-1"))
+	_, err := f.hub.ActionRuns(ctx, caller, ActionRunsRequest{Target: f.pod("web-0")}, DetailTrimmed)
+	require.Error(t, err)
+	require.Equal(t, "FORBIDDEN", codeOf(err))
+	_, err = f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: f.pod("web-0"), Runs: true})
+	require.Error(t, err)
+	require.Equal(t, "FORBIDDEN", codeOf(err))
+	require.Zero(t, f.reader.callCount())
+	require.Zero(t, f.reaches)
+}
+
+func TestAgentActionRunsPageOnlyProvenTargets(t *testing.T) {
+	f := newAgentFixture(t, true)
+	request := ActionRunsRequest{Target: f.pod("web-0"), Limit: 1}
+	stamp := f.ref.Clock()
+	digest := strings.Repeat("b", 64)
+	hidden := graphhistory.ActionRun{
+		Environment: f.env, RunID: "private", PluginID: "kubernetes", ActionID: "private-operation", DescriptorDigest: digest, ParamsHash: digest,
+		ActorKind: "person", Started: stamp, Finished: stamp, Outcome: "succeeded",
+		Links: []graphhistory.ActionLink{
+			{Node: graphhistory.Ref{Environment: f.env, Type: "secrets", Scope: namespaceDefault, Name: "token"}, Incarnation: "uid-token", Role: graphhistory.ActionRoleTarget},
+			{Node: podRef(f.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted},
+		},
+	}
+	require.NoError(t, f.ref.RecordActionRun(f.ctx, hidden))
+	first, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailFull)
+	require.NoError(t, err)
+	require.Len(t, first.Runs, 1)
+	require.Equal(t, "restart", first.Runs[0].ActionID)
+	require.Empty(t, first.Next, "an affected-only receipt must not consume a slot or leave a cursor")
+
+	f.recordSecondRun()
+	page, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailTrimmed)
+	require.NoError(t, err)
+	require.NotEmpty(t, page.Next)
+	request.Cursor = page.Next
+	last, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailTrimmed)
+	require.NoError(t, err)
+	require.Equal(t, first, last)
+	request.Cursor, request.Limit = "", 2
+	page, err = f.hub.ActionRuns(f.ctx, f.principal, request, DetailTrimmed)
+	require.NoError(t, err)
+	require.Len(t, page.Runs, 2)
+	require.Equal(t, first.Runs[0], page.Runs[1])
+	require.Empty(t, page.Next)
+	request.Target = f.pod("web-1")
+	hidden.RunID = "another"
+	hidden.Links[1].Node, hidden.Links[1].Incarnation = podRef(f.env, "web-1"), "uid-web-1"
+	require.NoError(t, f.ref.RecordActionRun(f.ctx, hidden))
+	page, err = f.hub.ActionRuns(f.ctx, f.principal, request, DetailTrimmed)
+	require.NoError(t, err)
+	require.Empty(t, page.Runs)
+	require.Empty(t, page.Next)
+}
+
+func TestAgentRollbackCannotNameAnAffectedOnlyOriginal(t *testing.T) {
+	f := newAgentFixture(t, true)
+	digest := strings.Repeat("a", 64)
+	pod := graphhistory.ActionLink{Node: podRef(f.env, "web-1"), Incarnation: "uid-web-1", Role: graphhistory.ActionRoleTarget}
+	receipt := pod
+	receipt.Role, receipt.Disposition = graphhistory.ActionRoleAffected, graphhistory.ActionDispositionAccepted
+	secret := graphhistory.ActionLink{
+		Node: graphhistory.Ref{Environment: f.env, Type: "secrets", Scope: namespaceDefault, Name: "token"}, Incarnation: "uid-token", Role: graphhistory.ActionRoleTarget,
+	}
+	stamp := f.ref.Clock()
+	run := graphhistory.ActionRun{
+		Environment: f.env, RunID: "hidden", PluginID: "kubernetes", ActionID: "original", DescriptorDigest: digest, ParamsHash: digest,
+		ActorKind: "person", Outcome: "succeeded", Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{secret, receipt},
+	}
+	require.NoError(t, f.ref.RecordActionRun(f.ctx, run))
+	f.ref.Advance(time.Second)
+	run.Origin = &graphhistory.ActionOrigin{Kind: "rollback", CheckID: "check", CheckVersion: "1", FindingID: "finding", FixID: "repair", EvidenceHash: digest, OfRun: run.RunID}
+	run.Started, run.Finished = f.ref.Clock(), f.ref.Clock()
+	run.RunID, run.ActionID, run.Links = "undo", "rollback", []graphhistory.ActionLink{pod}
+	require.NoError(t, f.ref.RecordActionRun(f.ctx, run))
+	for _, target := range []Target{f.pod("web-1"), f.connection()} {
+		page, err := f.hub.ActionRuns(f.ctx, f.principal, ActionRunsRequest{Target: target}, DetailFull)
+		require.NoError(t, err)
+		require.NotEmpty(t, page.Runs)
+		rollback := page.Runs[len(page.Runs)-1]
+		require.Equal(t, "rollback", rollback.ActionID)
+		require.NotNil(t, rollback.Origin)
+		require.Empty(t, rollback.Origin.OfRun, "the hidden run must not become joinable via its rollback")
+		require.Empty(t, rollback.Origin.EvidenceHash)
+	}
 }
 
 func TestActionRunsShowTheSessionOnlyToACallerThatIsShownThem(t *testing.T) {

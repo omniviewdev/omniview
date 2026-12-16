@@ -77,13 +77,6 @@ type ResourceHealthResult struct {
 	Health    *resourcev2.ResourceHealth   `json:"health"`
 }
 
-type ResourceRelatedResult struct {
-	Route     resourcev2.AccessRoute       `json:"route"`
-	Reference resourcev2.ResourceReference `json:"reference"`
-	Edges     []RelatedEdge                `json:"edges"`
-	Truncated bool                         `json:"truncated"`
-}
-
 type ResourceMetricsResult struct {
 	Route     resourcev2.AccessRoute       `json:"route"`
 	Reference resourcev2.ResourceReference `json:"reference"`

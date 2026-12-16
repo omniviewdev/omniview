@@ -13,7 +13,7 @@ import (
 func askPath(request PathRequest) func(*fixture) error {
 	return func(f *fixture) error {
 		request.From, request.To = f.pod("web-0"), f.pod("web-1")
-		_, err := f.hub.Path(f.ctx, f.principal, request)
+		_, err := f.hub.Path(agentRead(f.ctx, f.t, OperationPath), f.principal, request)
 		return err
 	}
 }
@@ -21,7 +21,7 @@ func askPath(request PathRequest) func(*fixture) error {
 func askExplain(request ExplainRequest) func(*fixture) error {
 	return func(f *fixture) error {
 		request.From, request.To = f.pod("web-0"), f.pod("web-1")
-		_, err := f.hub.Explain(f.ctx, f.principal, request)
+		_, err := f.hub.Explain(agentRead(f.ctx, f.t, OperationExplain), f.principal, request)
 		return err
 	}
 }
@@ -29,7 +29,7 @@ func askExplain(request ExplainRequest) func(*fixture) error {
 func askDiff(request DiffRequest) func(*fixture) error {
 	return func(f *fixture) error {
 		request.Target, request.From = f.pod("web-0"), Instant(f.began)
-		_, err := f.hub.Diff(f.ctx, f.principal, request)
+		_, err := f.hub.Diff(agentRead(f.ctx, f.t, OperationDiff), f.principal, request)
 		return err
 	}
 }

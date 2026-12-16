@@ -407,6 +407,19 @@ func (f *fixture) connection() Target {
 	return Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: nil}
 }
 
+// Reuse the caller in multi-read fixtures, not a grant for another operation.
+func agentRead(ctx context.Context, t *testing.T, operation string) context.Context {
+	t.Helper()
+	request, _ := invocation.FromContext(ctx)
+	if request.Principal().Kind() != invocation.KindAgent || request.Operation() == operation {
+		return ctx
+	}
+	allow := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+	admitted, err := invocation.NewBoundary(allow).Admit(ctx, operation, request.Target())
+	require.NoError(t, err)
+	return admitted
+}
+
 // answers reads everything the hub answers for the connection and the first pod, as the JSON a window would be sent, so that two worlds can be compared and a
 // test can look for what must never be there.
 func (f *fixture) answers() map[string]string {
@@ -419,41 +432,42 @@ func (f *fixture) answers() map[string]string {
 		require.NoError(f.t, marshalErr, name)
 		answers[name] = string(encoded)
 	}
-	p, ctx := f.principal, f.ctx
-	info, err := f.hub.Info(ctx, p, InfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}})
+	p := f.principal
+	ctx := func(op string) context.Context { return agentRead(f.ctx, f.t, op) }
+	info, err := f.hub.Info(ctx(OperationInfo), p, InfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}})
 	put("info", info, err)
-	history, err := f.hub.History(ctx, p, HistoryRequest{Target: f.pod("web-0")})
+	history, err := f.hub.History(ctx(OperationHistory), p, HistoryRequest{Target: f.pod("web-0")})
 	put("history", history, err)
-	runs, err := f.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: f.pod("web-0")}, DetailFull)
+	runs, err := f.hub.ActionRuns(ctx(OperationActionRuns), p, ActionRunsRequest{Target: f.pod("web-0")}, DetailFull)
 	put("actionRuns", runs, err)
-	hood, err := f.hub.Neighbourhood(ctx, p, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
+	hood, err := f.hub.Neighbourhood(ctx(OperationNeighbourhood), p, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
 	put("neighbourhood", hood, err)
-	found, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Type: "pods", IncludeRemoved: true})
+	found, err := f.hub.Find(ctx(OperationFind), p, FindRequest{Target: f.connection(), Type: "pods", IncludeRemoved: true})
 	put("find", found, err)
 	// The runs are told whole to the person's own window, so that the answer is the same on every run: the name a trimmed run gets is a digest with a key that is random for the hub.
-	changes, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1, Runs: true}, WithDetail(DetailFull))
+	changes, err := f.hub.Changes(ctx(OperationChanges), p, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1, Runs: true}, WithDetail(DetailFull))
 	put("changes", changes, err)
-	path, err := f.hub.Path(ctx, p, PathRequest{From: f.pod("web-0"), To: f.pod("web-1"), Direction: PathAny, Hops: 2})
+	path, err := f.hub.Path(ctx(OperationPath), p, PathRequest{From: f.pod("web-0"), To: f.pod("web-1"), Direction: PathAny, Hops: 2})
 	put("path", path, err)
-	explanation, err := f.hub.Explain(ctx, p, ExplainRequest{From: f.pod("web-0"), To: f.pod("web-1"), Hops: 2})
+	explanation, err := f.hub.Explain(ctx(OperationExplain), p, ExplainRequest{From: f.pod("web-0"), To: f.pod("web-1"), Hops: 2})
 	put("explain", explanation, err)
-	unexplained, err := f.hub.Explain(ctx, p, ExplainRequest{From: f.pod("web-0"), To: f.secret("token")})
+	unexplained, err := f.hub.Explain(ctx(OperationExplain), p, ExplainRequest{From: f.pod("web-0"), To: f.secret("token")})
 	put("explainOutOfReach", unexplained, err)
-	diff, err := f.hub.Diff(ctx, p, DiffRequest{Target: f.pod("web-0"), Up: 1, Down: 1, From: Instant(f.began), Runs: true}, WithDetail(DetailFull))
+	diff, err := f.hub.Diff(ctx(OperationDiff), p, DiffRequest{Target: f.pod("web-0"), Up: 1, Down: 1, From: Instant(f.began), Runs: true}, WithDetail(DetailFull))
 	put("diff", diff, err)
-	filtered, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}})
+	filtered, err := f.hub.Find(ctx(OperationFind), p, FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}})
 	put("findFiltered", filtered, err)
-	named, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Name: "web-1"})
+	named, err := f.hub.Find(ctx(OperationFind), p, FindRequest{Target: f.connection(), Name: "web-1"})
 	put("findNamed", named, err)
-	populationChanges, err := f.hub.Changes(ctx, p, ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}, Runs: true}, WithDetail(DetailFull))
+	populationChanges, err := f.hub.Changes(ctx(OperationChanges), p, ChangesRequest{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "c1", Types: nil}}, Runs: true}, WithDetail(DetailFull))
 	put("changesPopulations", populationChanges, err)
-	populationRuns, err := f.hub.ActionRuns(ctx, p, ActionRunsRequest{Target: f.connection()}, DetailFull)
+	populationRuns, err := f.hub.ActionRuns(ctx(OperationActionRuns), p, ActionRunsRequest{Target: f.connection()}, DetailFull)
 	put("actionRunsPopulations", populationRuns, err)
-	coverage, err := f.hub.Coverage(ctx, p, CoverageRequest{Target: f.connection()})
+	coverage, err := f.hub.Coverage(ctx(OperationCoverage), p, CoverageRequest{Target: f.connection()})
 	put("coverage", coverage, err)
-	statement, err := f.hub.Statement(ctx, p, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
+	statement, err := f.hub.Statement(ctx(OperationStatement), p, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
 	put("statement", statement, err)
-	catalog, err := f.hub.Catalog(ctx, p, CatalogRequest{Target: f.connection()})
+	catalog, err := f.hub.Catalog(ctx(OperationCatalog), p, CatalogRequest{Target: f.connection()})
 	put("catalog", catalog, err)
 	return answers
 }

@@ -1638,7 +1638,7 @@ func watchLimit() error { return resourcev2.NewError("RESOURCE_LIMIT", "Graph wa
 
 // Unwatch lets go of a watch. A token that names none, or that another holder has, is no error and has no effect: a call of the session that took the watch lets go of it, as it reads it.
 func (h *Hub) Unwatch(ctx context.Context, principal invocation.Principal, token string) error {
-	if err := owned(ctx, principal); err != nil {
+	if err := owned(ctx, principal, OperationWatch); err != nil {
 		return err
 	}
 	r := h.watches

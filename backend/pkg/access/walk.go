@@ -51,7 +51,7 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 		}
 		reach, err = w.reach(ctx, targets)
 	}
-	reach.bound = permit.extent == readsOwnPlugin
+	reach.bound = permit.extent == readsOwnPlugin || permit.extent == readsAllowed
 	if err != nil || anchor == nil {
 		return reach, err
 	}
