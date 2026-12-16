@@ -6,7 +6,7 @@ import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
-import { LinkProvider, type LinkTarget } from '../Link';
+import { LinkProvider, type PageLinkTarget } from '../Link';
 import { BarList, type BarListProps, type BarListRow } from './BarList';
 import * as examples from './BarList.examples';
 
@@ -129,7 +129,7 @@ describe('BarList', () => {
 
   it('makes a row with a destination one link: its label, bar and figure, one Tab stop that opens the destination', () => {
     const onOpen = vi.fn();
-    const handler = { hrefOf: (target: LinkTarget) => `#/${target.page}/${target.params?.id ?? ''}`, onOpen };
+    const handler = { hrefOf: (target: PageLinkTarget) => `#/${target.page}/${target.params?.id ?? ''}`, onOpen };
     render(
       <LinkProvider handler={handler}>
         <BarList label="Address pressure" max={100} rows={[{ ...FULLEST, to: { page: 'segment', params: { id: 'app-private-1b' } } }, NEXT]} />

@@ -148,13 +148,23 @@ export function tipOf(cell: Cell): string | undefined {
   return cell.tag === 'node' ? CELL.kindToken(cell.node.kind) : undefined;
 }
 
-/** Where a link to a resource of an answer goes: the Explore view of the page, centred on it, at the instant the answer is as of (now for an answer that was read now). */
+/** Where a link to a resource of an answer goes. `asOf` is the instant the answer is as of: none for an answer that was read now. */
 export type LinkContext = { readonly plugin: string; readonly connection: string; readonly provider: string; readonly asOf: string | undefined };
 
+/**
+ * Where a link to a resource of an answer goes. An answer that was read now names resources that exist now, and the page of the plugin that serves one shows it: the link names the resource, by its provider, its kind, its scope and its name, and the window finds the page
+ * (`openResource`). It carries no authority: the history records none, and nothing a link opens reads with one. An answer as of an earlier instant names what existed then, which a page that shows what is there now may not show, so its link goes to the Explore view of the page,
+ * centred on the resource at that instant. That route holds the resource as a key, which needs an authority, and `RECORDED_AUTHORITY` stands in its place: the reads of the page ask the plugin for the current one.
+ */
 export function linkOf(node: EnvelopeNode, context: LinkContext): LinkTarget | undefined {
   const resource = addressOf(node, context.provider);
   if (resource === undefined) {
     return undefined;
+  }
+
+  if (context.asOf === undefined) {
+    const { provider, type, scope, id } = resource;
+    return { resource: { plugin: context.plugin, connection: context.connection, reference: { address: { provider, type, scope, id } } } };
   }
 
   return { page: 'graph', params: paramsOf({ plugin: context.plugin, connection: context.connection, resource, at: context.asOf, depth: undefined, compare: undefined, view: 'explore' }) };

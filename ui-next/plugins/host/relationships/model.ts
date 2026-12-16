@@ -1,5 +1,5 @@
-import { dateFromInstant, parseInstant, type Cell } from '@omniviewdev/kit';
-import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphHistoryResource, GraphHistorySkipReason } from '@omniviewdev/runtime/models';
+import { dateFromInstant, parseInstant, type Cell, type LinkedResource } from '@omniviewdev/kit';
+import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphHistorySkipReason } from '@omniviewdev/runtime/models';
 import { resourceVisualKey, typeVisualKey, unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { rankOf, relationshipName, type NotReadReason, type Reading, type RowState } from './words';
 
@@ -19,13 +19,6 @@ const READINGS: readonly Reading[] = ['in', 'out', 'symmetric'];
 /** The order the kinds that were not read stand in: the ones that will not be read, then the ones that will be, then the ones that were not observed. */
 const NOT_READ_ORDER: readonly NotReadReason[] = ['refused', 'pending', 'unobserved'];
 
-/** A resource of a row as the window opens one: the plugin that owns it, the connection it is in, and its address. */
-export type Listed = {
-  readonly plugin: string;
-  readonly connection: string;
-  readonly address: GraphHistoryResource['reference']['address'];
-};
-
 /** One resource at the far end of a relationship of the group. */
 export type Row = {
   /** Names the row in its group. */
@@ -35,13 +28,15 @@ export type Row = {
   /** The keys of the visual the window's store holds for this resource, and for its kind when it holds none of the resource's own. */
   readonly visual: { readonly visual: string; readonly type: string };
   /** Its name, as the history names it. */
-  readonly name: Cell;
+  readonly name: string;
+  /** Its kind, by the name its plugin gave it, and by its token when the plugin gave none. */
+  readonly kind: string;
   /**
-   * The resource the row opens, for the window to find the page that shows it. Absent for one that is gone, which no page can show: one that was removed, and one whose name holds another object now (opening that name would open the other object). Whether the window has
-   * a page for the rest is the window's to say: it is the plugin's, and the section knows no plugin.
+   * The resource the row opens, as a link names it: the window finds the page that shows it. Absent for one that is gone, which no page can show: one that was removed, and one whose name holds another object now (opening that name would open the other object).
+   * Whether the window has a page for the rest is the window's to say: it is the plugin's, and the section knows no plugin.
    */
-  readonly resource: Listed | undefined;
-  /** Its kind, where it is, and how it is related, in the words its plugin gave the relationship, when they say it as the group does (`sameSense`). */
+  readonly resource: LinkedResource | undefined;
+  /** Where it is, and how it is related, in the words its plugin gave the relationship, when they say it as the group does (`sameSense`). */
   readonly detail: Cell | undefined;
   /** Since when the history has recorded the relationship (the earliest of them, when there are several). A relationship read live has none. */
   readonly since: Cell | undefined;
@@ -313,7 +308,7 @@ export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNa
         const held = far.get(index)!;
         const node = nodes[index];
         const { address, incarnation } = node.resource.reference;
-        const detail = [kindName(address.type), placeOf(node), ...[...held.labels].sort(collator.compare)].filter((part) => part !== '').join(' · ');
+        const detail = [placeOf(node), ...[...held.labels].sort(collator.compare)].filter((part) => part !== '').join(' · ');
         related.add(node.resource.addressKey);
         const unchecked = node.unresolved && !held.recorded;
         const removed = node.state === 'removed' && !unchecked;
@@ -321,8 +316,12 @@ export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNa
           key: `${id}\u0000${node.resource.addressKey}\u0000${incarnation ?? ''}`,
           depth: Math.min(depth, MOST_DEPTH),
           visual: { visual: resourceVisualKey(node.resource.addressKey), type: typeVisualKey(address.provider, address.type) },
-          name: { kind: 'ref', text: address.id },
-          resource: removed || node.state === 'historical' ? undefined : { plugin: node.resource.pluginID, connection: node.resource.route.connection, address },
+          name: address.id,
+          kind: kindName(address.type),
+          // A link names a resource by what tells it apart and by no authority: the host issues a new one at each start, and nothing a link opens reads with one.
+          resource: removed || node.state === 'historical'
+            ? undefined
+            : { plugin: node.resource.pluginID, connection: node.resource.route.connection, reference: { address: { provider: address.provider, type: address.type, scope: address.scope, id: address.id }, ...(incarnation === undefined ? {} : { incarnation }) } },
           detail: detail === '' ? undefined : { kind: 'text', text: detail },
           since: held.since === undefined ? undefined : { kind: 'age', at: dateFromInstant(held.since.toString()).getTime() },
           live: held.live && !everyLive,

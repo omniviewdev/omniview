@@ -1,6 +1,6 @@
 import { ErrorBody, LinkProvider, ViewFrame, type PageOperation } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
-import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
+import { provideResourceOpener, SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { DetailPage, headingOf, ListPage, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
@@ -107,6 +107,7 @@ import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView,
 import { homePage } from './homePage';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railPages, registerHostPage } from './hostPages';
 import { createLinkHandler } from './links';
+import { createResourceLinks } from './resources';
 import { NoTabs } from './NoTabs';
 import { contributorName, createHostNotices, type HostNotices } from './notices';
 import { useChromeBindings } from './placements/useChromeBindings';
@@ -116,11 +117,10 @@ import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1,
 import { panelHostsOf } from './panelHost';
 import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } from './historyHost';
 import { createRefreshes } from './relationships/refreshes';
-import type { PageOf } from './relationships/RelationshipsSection';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
-import { activeResourceTypeOf, createObservedKindHints, detailRoute, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
+import { activeResourceTypeOf, createObservedKindHints, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
 import { detailAbout, listAbout } from './pageAbout';
 import { contextResolver, type PageAbout } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listDeleteTarget, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
@@ -1426,21 +1426,11 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     refreshes.ask();
     await source.refresh();
   } };
-  // Where a row of the Relationships section opens: a page of this plugin that shows the resource, as a link of the page does (a link names a page of the plugin it is in), so a resource of another plugin has none here. Which page is the plugin's own mapping of the
-  // resource's address, found as the palette finds the page of a resource it lists (`detailRoute`).
-  const pageOf = useCallback<PageOf>(({ plugin, connection: shownIn, address }) => {
-    if (plugin !== entry.id) {
-      return undefined;
-    }
-
-    const found = detailRoute(plugins, entry, { connection: shownIn, address: { provider: address.provider, type: address.type, id: address.id, scope: address.scope } });
-    return found === undefined ? undefined : { page: found.contribution, params: { ...textParamsOf(found), connection: shownIn } };
-  }, [plugins, entry]);
   // The host's own Relationships section, for the object the page displays: every detail page has it, whether or not its plugin contributes to the strip, where the window has a hub to read. It reads the connection the page is read in.
   const graph = historyHosts?.relationships;
   const relationships = graph === undefined || readIn === undefined || resourceReference === undefined
     ? undefined
-    : <RelationshipsSlot source={graph} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} pageOf={pageOf} />;
+    : <RelationshipsSlot source={graph} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} />;
   const list = definition.list;
   const listKind = list === undefined ? undefined : entry.contribution.pages[list.page]?.kind;
   const returnToList = gone && list !== undefined && (listKind === 'list' || listKind === 'filter-list')
@@ -1924,9 +1914,10 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
   const connection = connectionOf(route);
-  const handler = useMemo(() => createLinkHandler({ tabs, platform, plugin: route.plugin, connection, intent: (key, to, source, phase) => {
+  // The page's links to a RESOURCE find the page that shows it from the plugins the page was drawn with, so the handler is another one when they change, and the links below it are drawn again.
+  const handler = useMemo(() => createLinkHandler({ tabs, platform, plugin: route.plugin, connection, resources: createResourceLinks({ tabs, plugins: { getSnapshot: () => entries, subscribe: source.subscribe }, platform }), intent: (key, to, source, phase) => {
     intent(key, phase === 'on' ? to : undefined, source);
-  } }), [tabs, platform, route.plugin, connection, intent]);
+  } }), [tabs, platform, route.plugin, connection, intent, source, entries]);
   // What a page keeps is the `pageState` of the tab's entry it is drawn for (`usePageMemory`): the same object for as long as the page is, so the page's own hooks may depend on it. A page the tab left, held on screen while the next one loads, reads its own and writes nothing.
   const memory = usePageMemory(tabs, tabId);
   const connectionSettings = useMemo(() => connectionSettingsOf(connectionsHosts), [connectionsHosts]);
@@ -2279,6 +2270,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, routes, opened } = host;
   const { open: openView, selection, dialog: navigationDialog, userTabs } = useViewNavigation(tabs, host.notices.store, host.navigation);
+  // The window says how it opens a resource, for the code of a plugin that asks the runtime to (`openResource`): the same opening as a link to the resource has.
+  const resourceLinks = useMemo(() => createResourceLinks({ tabs: userTabs, plugins, platform }), [userTabs, plugins, platform]);
+  useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);
   useLayoutEffect(() => authority ? watchViewFaces(tabs, authority, [host.connections?.store, nodes, host.pluginScopeNodes]) : undefined, [tabs, authority, host, nodes]);

@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { DataTableLayout, IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StackBarPart, StatItem, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
+import type { DataTableLayout, IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, PageLinkTarget, StackBarPart, StatItem, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from './definition.js';
 import type { DetailPageDefinition, DetailSource, DetailTab } from './detailDefinition.js';
@@ -1643,7 +1643,7 @@ export type PaletteV1 = {
    * The host calls this synchronously after verifying the exact resource and binds the result to the verified plugin and connection.
    * Return undefined when no page exists. The target has the same shape as an in-page link; it cannot name a connection.
    */
-  readonly resourceTarget?: ((address: PaletteResourceAddressV1) => LinkTarget | undefined) | undefined;
+  readonly resourceTarget?: ((address: PaletteResourceAddressV1) => PageLinkTarget | undefined) | undefined;
 };
 
 export type ContributionV1 = {

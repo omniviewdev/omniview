@@ -28,6 +28,7 @@ const VALUES = [
   'membersOf',
   'notedGroups',
   'openLogSession',
+  'openResource',
   'parseAppError',
   'pluginData',
   'populationOf',
@@ -66,7 +67,7 @@ const VALUES = [
 const ONLY_HERE: readonly string[] = [
   'addressKey', 'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf',
   'versionsCompare', 'visualOf', 'withGhost',
-  'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'openLogSession', 'pluginData', 'populationOf', 'resolveResourceSchema',
+  'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'openLogSession', 'openResource', 'pluginData', 'populationOf', 'resolveResourceSchema',
   'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 

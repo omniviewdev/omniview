@@ -2489,11 +2489,37 @@ export type LinkActivation = {
     readonly altKey: boolean;
 };
 
+// @public
+export type LinkedAddress = {
+    readonly provider: string;
+    readonly type: string;
+    readonly scope: ReadonlyArray<{
+        readonly dimension: string;
+        readonly value: string;
+    }>;
+    readonly id: string;
+};
+
+// @public
+export type LinkedResource = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly reference: {
+        readonly address: LinkedAddress;
+        readonly incarnation?: string | undefined;
+    };
+    readonly part?: {
+        readonly kind: string;
+        readonly name: string;
+    } | undefined;
+};
+
 // @public (undocumented)
 export type LinkHandler = {
-    readonly hrefOf: (target: LinkTarget) => string;
-    readonly onOpen: (target: LinkTarget, activation: LinkActivation) => void;
-    readonly onIntent?: ((target: LinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
+    readonly hrefOf: (target: PageLinkTarget) => string;
+    readonly onOpen: (target: PageLinkTarget, activation: LinkActivation) => void;
+    readonly resources?: ResourceLinkHandler | undefined;
+    readonly onIntent?: ((target: PageLinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
 };
 
 // @public (undocumented)
@@ -2514,10 +2540,7 @@ export type LinkProviderProps = {
 };
 
 // @public
-export type LinkTarget = {
-    readonly page: string;
-    readonly params?: Readonly<Record<string, string>> | undefined;
-};
+export type LinkTarget = PageLinkTarget | ResourceLinkTarget;
 
 // @public
 export function ListFilterBar(props: ListFilterBarProps): JSX.Element;
@@ -3379,6 +3402,12 @@ export type PageHeaderState = {
 } & (PageHeaderProgressState | PageHeaderStaticState);
 
 // @public
+export type PageLinkTarget = {
+    readonly page: string;
+    readonly params?: Readonly<Record<string, string>> | undefined;
+};
+
+// @public
 export type PageOperation = {
     readonly title: string;
     readonly state: PageOperationState;
@@ -3789,6 +3818,45 @@ export type ResourceGlyphProps = {
     readonly label?: string | undefined;
     readonly badge?: ResourceGlyphBadge | undefined;
 } & DataAttributes;
+
+// @public
+export type ResourceLinkHandler = {
+    readonly hrefOf: (resource: LinkedResource) => string | undefined;
+    readonly onOpen: (resource: LinkedResource, activation: LinkActivation) => void;
+};
+
+// @public
+export type ResourceLinkTarget = {
+    readonly resource: LinkedResource;
+};
+
+// @public
+export function ResourceRef(props: ResourceRefProps): JSX.Element;
+
+// @public (undocumented)
+export type ResourceRefProps = {
+    readonly kind: string;
+    readonly visual?: string | undefined;
+    readonly type?: string | undefined;
+    readonly fallback?: IconName | undefined;
+} & DataAttributes & ({
+    readonly state?: 'removed' | 'unavailable' | undefined;
+    readonly name: string;
+    readonly target?: LinkTarget | undefined;
+    readonly mono?: boolean | undefined;
+    readonly tail?: number | undefined;
+    readonly unavailable?: string | undefined;
+} | {
+    readonly state: 'stub';
+    readonly name?: undefined;
+    readonly target?: undefined;
+    readonly mono?: undefined;
+    readonly tail?: undefined;
+    readonly unavailable?: undefined;
+});
+
+// @public
+export type ResourceRefState = 'stub' | 'removed' | 'unavailable';
 
 // @public
 export function RichSelect(input: RichSelectProps): JSX.Element;

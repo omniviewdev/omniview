@@ -10,7 +10,11 @@ import type { HostConnections } from '../../plugins/host/connections';
 import { createContributions, type PluginSource } from '../../plugins/host/contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { createLinkHandler } from '../../plugins/host/links';
+import type { PluginEntry } from '../../plugins/host/pluginStore';
 import { Published } from '../../plugins/host/published';
+import { createResourceLinks } from '../../plugins/host/resources';
+import { acme } from '../../plugins/testing';
+import type { DetailPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { GRAPH_PAGE, RECORDED_AUTHORITY, requestOf, subjectKey } from '../route';
 import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
@@ -129,6 +133,19 @@ const INTERNAL = { type: 'omniview:internal', title: 'Internal error', status: 5
 const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'No history was found for this request.' };
 const NAMES: ReadonlyMap<string, string> = new Map([['widgets', 'Widget'], ['sprockets', 'Sprocket']]);
 
+/** The plugin of the connection, with a page that shows a widget: its own mapping of an address to a page gives one for a widget and none for any other kind. */
+const WIDGET_PAGE: DetailPageV1 = {
+  kind: 'detail',
+  definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  usePage: () => ({ scope: [], source: { state: { kind: 'ready' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
+};
+const ENTRIES: readonly PluginEntry[] = [{
+  id: PLUGIN,
+  name: 'Acme',
+  phase: 'ready',
+  contribution: acme({ pages: { ...acme().pages, widget: WIDGET_PAGE }, palette: { resourceTarget: ({ type, id }) => (type === 'widgets' ? { page: 'widget', params: { name: id } } : undefined) } }),
+}];
+
 /** A window with one Graph tab on `params`, over fakes, with the links of the window a page of the host is given. */
 function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'north', view: 'query' }) {
   const history = fakeHistory();
@@ -148,11 +165,11 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
   };
   const page: HostPageDefinition = createGraphPage(deps);
   registerHostPage(page);
-  const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
+  const plugins: PluginSource = { getSnapshot: () => ENTRIES, subscribe: () => () => undefined };
   const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
-  const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined });
+  const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined, resources: createResourceLinks({ tabs, plugins, platform: 'other' }) });
   render(
     <LinkProvider handler={handler}>
       {createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}
@@ -705,31 +722,46 @@ describe('a name of a kind that the page says and the history does not', () => {
 describe('the cells of an answer', () => {
   const cells = (columns: ReadonlyArray<readonly [string, string]>, row: readonly unknown[], graph?: Parameters<typeof answerRows>[2]) => answerRows(columns, [row], graph);
 
-  it('make a resource a link to the Explore view at the time of the answer, with its kind, and opening it opens the Graph page on it', async () => {
+  it('make a resource a reference to it, its kind and its name, and a link to the page that shows it when the answer was read now, and opening it opens that page', async () => {
     const made = await inQuery();
     await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1')], edges: [] } }));
-    const link = result().getByRole('link', { name: 'Widget w1 (checkout)' });
-    const { request, ignored } = requestOf(Object.fromEntries(new URLSearchParams(link.getAttribute('href')?.split('?')[1] ?? '')));
+    const link = result().getByRole('link', { name: 'Widget w1' });
 
-    expect(ignored).toEqual([]);
-    expect(request).toMatchObject({ plugin: PLUGIN, connection: 'north', at: undefined, view: 'explore' });
-    expect(subjectKey(request)).toBe(keyOf({ provider: PLUGIN, authority: RECORDED_AUTHORITY, type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'w1' }));
-    expect(within(link.closest('td') ?? document.body).getByText('Widget (checkout)')).toBeDefined();
+    expect(link.getAttribute('href')).toBe(`#/${PLUGIN}/widget?name=w1&connection=north`);
+    expect(within(link.closest('td') ?? document.body).getByText('(checkout)')).toBeDefined();
 
     await act(async () => {
       await userEvent.setup().click(link);
     });
-    expect(made.route()).toMatchObject({ plugin: PLUGIN, connection: 'north' });
-    expect(made.route()).not.toHaveProperty('view');
-    expect(made.history.calls.neighbourhood[0]?.request.target.reference?.address).toMatchObject({ provider: PLUGIN, type: 'widgets', id: 'w1' });
+    const now = made.tabs.getSnapshot();
+    expect(now.active === null ? undefined : now.tabs[now.active]?.location.route).toMatchObject({ plugin: PLUGIN, contribution: 'widget', params: { name: 'w1', connection: 'north' } });
   });
 
-  it('open the Explore view at the instant of an answer that was read as of one', async () => {
+  it('say that no page shows a resource of a kind the plugin maps to none, and make it no link', async () => {
+    const made = await inQuery();
+    await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('sprockets', 's1')], edges: [] } }));
+    const cell = result().getByText('s1').closest('td');
+
+    expect(cell?.querySelector('a')).toBeNull();
+    expect(within(cell ?? document.body).getByRole('img', { name: 'No page' })).toBeDefined();
+  });
+
+  it('open the Explore view of the Graph page on a resource, at the instant of an answer that was read as of one', async () => {
     const made = await inQuery();
     await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1')], edges: [] }, meta: { live: false, as_of: '2026-11-16T00:00:00.000000Z' } }));
-    const link = result().getByRole('link', { name: 'Widget w1 (checkout)' });
+    const link = result().getByRole('link', { name: 'Widget w1' });
+    const { request, ignored } = requestOf(Object.fromEntries(new URLSearchParams(link.getAttribute('href')?.split('?')[1] ?? '')));
 
-    expect(requestOf(Object.fromEntries(new URLSearchParams(link.getAttribute('href')?.split('?')[1] ?? ''))).request.at).toBe('1794787200000000');
+    expect(ignored).toEqual([]);
+    expect(request).toMatchObject({ plugin: PLUGIN, connection: 'north', at: '1794787200000000', view: 'explore' });
+    expect(subjectKey(request)).toBe(keyOf({ provider: PLUGIN, authority: RECORDED_AUTHORITY, type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'w1' }));
+
+    await act(async () => {
+      await userEvent.setup().click(link);
+    });
+    expect(made.route()).toMatchObject({ plugin: PLUGIN, connection: 'north', at: '1794787200000000' });
+    expect(made.route()).not.toHaveProperty('view');
+    expect(made.history.calls.neighbourhood[0]?.request.target.reference?.address).toMatchObject({ provider: PLUGIN, type: 'widgets', id: 'w1' });
   });
 
   it('say a label recorded by name only in its own words, whether it stands alone or is in a list, and a missing value by what is missing', async () => {
@@ -767,13 +799,13 @@ describe('the cells of an answer', () => {
   it('say where a resource is after its name, muted, so that two resources of one kind and one name are told apart, and say its kind by its token in the tip of its cell', async () => {
     const made = await inQuery();
     await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1', 'region=north')], edges: [] } }));
-    const north = result().getByRole('link', { name: 'Widget w1 (north)' }).closest('td')?.textContent;
+    const north = result().getByRole('link', { name: 'Widget w1' }).closest('td')?.textContent;
 
     await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1', 'region=south')], edges: [] } }));
-    const south = result().getByRole('link', { name: 'Widget w1 (south)' }).closest('td');
+    const south = result().getByRole('link', { name: 'Widget w1' }).closest('td');
 
-    expect(north).toBe('w1 Widget (north)');
-    expect(south?.textContent).toBe('w1 Widget (south)');
+    expect(north).toBe('Widgetw1 (north)');
+    expect(south?.textContent).toBe('Widgetw1 (south)');
     expect(south?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('Kind: widgets');
   });
 
@@ -782,7 +814,7 @@ describe('the cells of an answer', () => {
     await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1', '')], edges: [] } }));
     const cell = result().getByRole('link', { name: 'Widget w1' }).closest('td');
 
-    expect(cell?.textContent).toBe('w1 Widget');
+    expect(cell?.textContent).toBe('Widgetw1');
     expect(cell?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('Kind: widgets');
   });
 

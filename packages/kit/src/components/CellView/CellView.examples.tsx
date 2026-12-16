@@ -1,7 +1,7 @@
-import { CellView, LinkProvider, Stack, type Cell, type LinkHandler, type LinkTarget } from '@omniviewdev/kit';
+import { CellView, LinkProvider, Stack, type Cell, type LinkHandler, type PageLinkTarget } from '@omniviewdev/kit';
 import styles from './CellView.examples.module.css';
 
-const hrefOf = (target: LinkTarget) => {
+const hrefOf = (target: PageLinkTarget) => {
   const params = Object.entries<string>(target.params ?? {}).map(([key, value]) => `${key}=${value}`);
   return `#/${target.page}${params.length === 0 ? '' : `?${params.join('&')}`}`;
 };

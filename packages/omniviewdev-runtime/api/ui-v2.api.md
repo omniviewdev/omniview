@@ -16,6 +16,8 @@ import type { GraphMark } from '@omniviewdev/kit';
 import type { GraphNode } from '@omniviewdev/kit';
 import type { HistoryRow } from '@omniviewdev/kit';
 import type { justBefore } from '@omniviewdev/kit';
+import type { LinkActivation } from '@omniviewdev/kit';
+import type { LinkedResource } from '@omniviewdev/kit';
 import type { parseInstant } from '@omniviewdev/kit';
 import { QueryObserverResult } from '@tanstack/react-query';
 import { RefetchOptions } from '@tanstack/react-query';
@@ -1515,7 +1517,13 @@ export interface NativeQueryDescriptor {
 export const notedGroups: (groups: readonly DiffGroup[], note: string) => readonly DiffGroup[];
 
 // @public
+export type OpenedResource = 'opened' | 'unavailable';
+
+// @public
 export function openLogSession(request: LogSessionOpenRequest, options?: LogSessionOpenOptions): LogSession;
+
+// @public
+export function openResource(resource: LinkedResource, activation?: LinkActivation): OpenedResource;
 
 // @public (undocumented)
 export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 'create' | 'mutationUpdate' | 'delete' | 'action';

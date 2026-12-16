@@ -1,8 +1,8 @@
-import { Badge, Button, EmptyState, InspectorPanel, Notice, Pending, ResourceChip, Status, Text, type InspectorPanelRow } from '@omniviewdev/kit';
+import { Badge, Button, EmptyState, InspectorPanel, Notice, Pending, ResourceRef, Status, Text, type InspectorPanelRow } from '@omniviewdev/kit';
 import type { Details, EdgeInspector, NodeInspector } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { inspectorMark, typeDetailsOf, whenText, type Say } from '../core/present';
-import { dimensionLabel, INSPECTOR, LANDMARK, relationshipSense, relationshipTitle, relationshipWord } from '../words';
+import { dimensionLabel, INSPECTOR, LANDMARK, NO_PAGE, relationshipSense, relationshipTitle, relationshipWord } from '../words';
 import { Marks } from './Marks';
 import { RecordedFacts } from './RecordedFacts';
 import styles from './Page.module.css';
@@ -60,9 +60,15 @@ function Relationships({ state, inspector }: { readonly state: GraphSnapshot; re
           {inspector.relations.map((relation) => (
             <li key={relation.id} className={styles.relation}>
               <span className={styles.relationWord}>{relationshipSense(relation.type, relation.direction)}</span>
-              <ResourceChip kind={state.kindName(relation.other.type)} type={relation.other.visual.type} icon="box">
-                {relation.other.name}
-              </ResourceChip>
+              <ResourceRef
+                kind={state.kindName(relation.other.type)}
+                name={relation.other.name}
+                visual={relation.other.visual.visual}
+                type={relation.other.visual.type}
+                state={relation.other.state === 'live' ? undefined : 'removed'}
+                target={relation.other.resource === undefined ? undefined : { resource: relation.other.resource }}
+                unavailable={NO_PAGE}
+              />
             </li>
           ))}
         </ul>

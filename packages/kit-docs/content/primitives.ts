@@ -112,6 +112,14 @@ export const entries = {
       'Set mono for an identifier or a path and tail for how many trailing characters stay whole when it is cut; set cut="end" for a phrase, whose end is not what tells it apart. Pass tip for more than the kind and the name: the tip always starts with the whole name.',
     ],
   },
+  ResourceRef: {
+    summary: 'A reference to a resource of a plugin: the mark of its kind, the kind in words and its name, a link when the host has a page that shows it.',
+    guidance: [
+      'Pass the kind in words as kind and the name as text. type and visual are the keys of the window’s visual store, so the mark is the one a person or a plugin chose for that kind of thing.',
+      'target is a LinkTarget: a page of the plugin the reference is in, or a resource of any plugin ({ resource }), which the host’s LinkProvider turns into the page that shows it. A resource the host has no page for is not a link; give unavailable the words of its mark and the reference says so. With no target the reference is text.',
+      'A stub, which is what a window is told of a resource it may not read, draws the mark and the kind and nothing else: it takes no name and no target. A removed resource keeps its name, struck, and goes nowhere.',
+    ],
+  },
   Stack: {
     summary: 'A flex container for arranging children in a column or row using Kit spacing.',
     guidance: [

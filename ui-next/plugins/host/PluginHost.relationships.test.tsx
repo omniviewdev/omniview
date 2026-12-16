@@ -1,5 +1,6 @@
 import type { GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest } from '@omniviewdev/runtime/models';
 import type { ContextV1, DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
+import { openResource } from '@omniviewdev/runtime/api';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -51,13 +52,15 @@ const gadgetPage: DetailPageV1 = {
   }),
 };
 
-/** The plugin with the page of a gadget, and the page of the sprocket that reports `reference`. */
+/** The plugin with the page of a gadget, and the page of the sprocket that reports `reference`; and another plugin that has a page of a gadget of its own. */
 const pluginsWithGadgets = (reference: ResourceReference) => {
-  const contribution = acme({
-    pages: { ...acme().pages, sprocket: pageOf(reference), gadget: gadgetPage },
-    palette: { resourceTarget: ({ type, id }) => (type === 'gadgets' ? { page: 'gadget', params: { name: id } } : undefined) },
-  });
-  const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution }];
+  const resourceTarget: NonNullable<NonNullable<PluginEntry & { phase: 'ready' }>['contribution']['palette']>['resourceTarget'] = ({ type, id }) => (type === 'gadgets' ? { page: 'gadget', params: { name: id } } : undefined);
+  const contribution = acme({ pages: { ...acme().pages, sprocket: pageOf(reference), gadget: gadgetPage }, palette: { resourceTarget } });
+  const elsewhere = acme({ pages: { ...acme().pages, gadget: gadgetPage }, palette: { resourceTarget } });
+  const entries: readonly PluginEntry[] = [
+    { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution },
+    { id: 'other', name: 'Other plugin', phase: 'ready', contribution: elsewhere },
+  ];
   return { getSnapshot: () => entries, subscribe: () => () => undefined };
 };
 
@@ -131,7 +134,7 @@ describe('the Relationships section of a detail page', () => {
     }, LONG);
   });
 
-  it('opens the page of a related resource, as a link does, when the plugin has a page that shows it, and leaves the other rows plain', async () => {
+  it('opens the page of a related resource, as a link does, when the plugin that serves it has a page that shows it, whichever plugin that is, and says by a mark that no page shows the others', async () => {
     const abroad = node('gadgets', 'z', 1);
     const answerOf = neighbourhood(
       [ALPHA, node('gadgets', 'g', 1), node('gizmos', 'x', 1), { ...abroad, resource: { ...abroad.resource, pluginID: 'other' } }],
@@ -141,14 +144,28 @@ describe('the Relationships section of a detail page', () => {
     const { user } = mount(pluginsWithGadgets(REFERENCE), source);
 
     const list = await screen.findByRole('list', { name: 'Uses' }, LONG);
-    // A gadget has a page of the plugin; a gizmo has none, and a gadget of another plugin is not a page of this one.
+    // A gadget has a page of the plugin and one of another plugin has the page of that plugin; a gizmo has no page, and says so.
     expect(within(list).getAllByRole('listitem')).toHaveLength(3);
-    const [opens] = within(list).getAllByRole('link');
-    expect(within(list).getAllByRole('link')).toHaveLength(1);
-    expect(opens).toHaveAttribute('href', '#/acme/gadget?connection=north&name=g');
-    await user.click(opens);
+    const links = within(list).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['#/acme/gadget?name=g&connection=north', '#/other/gadget?name=z&connection=north']);
+    expect(within(list).getAllByRole('img', { name: 'No page' })).toHaveLength(1);
+    await user.click(links[1]);
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'g' }, LONG)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'z' }, LONG)).toBeInTheDocument();
+  });
+
+  it('says the runtime how the window opens a resource while it is drawn, so that `openResource` opens the page that shows it, and says it can not once the window is gone', async () => {
+    const { source } = sourceOf(() => TWO);
+    const view = mount(pluginsWithGadgets(REFERENCE), source);
+    await screen.findByRole('list', { name: 'Uses' }, LONG);
+    const at = (plugin: string, type: string) => ({ plugin, connection: 'north', reference: { address: { provider: 'acme', type, scope: [], id: 'z' } } });
+
+    expect(openResource(at('other', 'gizmos'))).toBe('unavailable');
+    expect(openResource(at('other', 'gadgets'))).toBe('opened');
+    expect(await screen.findByRole('heading', { level: 1, name: 'z' }, LONG)).toBeInTheDocument();
+
+    view.unmount();
+    expect(openResource(at('other', 'gadgets'))).toBe('unavailable');
   });
 
   it('is not drawn when the object has nothing related to it, and nothing is said of a page that reports no object', async () => {

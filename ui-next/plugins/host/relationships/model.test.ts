@@ -23,7 +23,7 @@ const alpha = node('widgets', 'alpha', 0);
 const textOf = (cell: { readonly kind: string; readonly text?: string } | undefined): string | undefined => (cell?.kind === 'ref' || cell?.kind === 'text' ? cell.text : undefined);
 
 /** A group as a person reads it: its rows by name, each indented by how far under an owner it stands. */
-const rowsOf = (group: Group | undefined): string[] => (group?.rows ?? []).map((row) => `${'  '.repeat(row.depth)}${textOf(row.name) ?? ''}`);
+const rowsOf = (group: Group | undefined): string[] => (group?.rows ?? []).map((row) => `${'  '.repeat(row.depth)}${row.name}`);
 
 const groupOf = (groups: readonly Group[], label: string): Group | undefined => groups.find((group) => group.label === label);
 
@@ -97,25 +97,25 @@ describe('the words that say how a resource is related', () => {
   it('are said when the resource the section is about holds the relationship, whichever way it reads: the words and the name of the group say it from the same end', () => {
     // alpha uses g and holds the relationship, which reads forward: "mounts", under "Uses".
     const uses = relationshipsOf(neighbourhood([alpha, node('gadgets', 'g', 1)], [link(0, 1, 'uses', { label: 'mounts' })]), NAMES);
-    expect(detailOf(groupOf(uses.groups, 'Uses'))).toBe('Gadget · mounts');
+    expect(detailOf(groupOf(uses.groups, 'Uses'))).toBe('mounts');
     // alpha is owned by `owner` and holds the relationship, which reads inverse (the edge comes back from the owner to alpha): "owned by", under "Owned by".
     const owned = relationshipsOf(neighbourhood([alpha, node('widgets', 'owner', -1)], [link(1, 0, 'owns', { sense: 'inverse', label: 'owned by' })]), NAMES);
-    expect(detailOf(groupOf(owned.groups, 'Owned by'))).toBe('Widget · owned by');
+    expect(detailOf(groupOf(owned.groups, 'Owned by'))).toBe('owned by');
   });
 
   it('are left out when the other end holds the relationship, since they would say it the other way round from the name of the group: "Owns" is not over "owned by"', () => {
     // `child` is owned by alpha and holds the relationship, which reads inverse: its "owned by" is not for alpha's "Owns".
     const owns = relationshipsOf(neighbourhood([alpha, node('gadgets', 'child', 1)], [link(0, 1, 'owns', { sense: 'inverse', label: 'owned by' })]), NAMES);
-    expect(detailOf(groupOf(owns.groups, 'Owns'))).toBe('Gadget');
+    expect(detailOf(groupOf(owns.groups, 'Owns'))).toBeUndefined();
     // `user` uses alpha and holds the relationship, which reads forward: its "mounts" is not for alpha's "Used by".
     const used = relationshipsOf(neighbourhood([alpha, node('gadgets', 'user', -1)], [link(1, 0, 'uses', { label: 'mounts' })]), NAMES);
-    expect(detailOf(groupOf(used.groups, 'Used by'))).toBe('Gadget');
+    expect(detailOf(groupOf(used.groups, 'Used by'))).toBeUndefined();
   });
 
   it('are said for a relationship that reads both ways, which has no end that holds it', () => {
     const read = relationshipsOf(neighbourhood([alpha, node('gadgets', 'twin', 1)], [link(0, 1, 'same_resource', { sense: 'symmetric', label: 'is the same thing as' })]), NAMES);
 
-    expect(detailOf(groupOf(read.groups, 'Same as'))).toBe('Gadget · is the same thing as');
+    expect(detailOf(groupOf(read.groups, 'Same as'))).toBe('is the same thing as');
   });
 
   it('are those of the edges that hold it from the right end, when a resource is related both ways', () => {
@@ -125,8 +125,8 @@ describe('the words that say how a resource is related', () => {
       NAMES,
     );
 
-    expect(detailOf(groupOf(read.groups, 'Used by'))).toBe('Gadget');
-    expect(detailOf(groupOf(read.groups, 'Uses'))).toBe('Gadget · reads variables from');
+    expect(detailOf(groupOf(read.groups, 'Used by'))).toBeUndefined();
+    expect(detailOf(groupOf(read.groups, 'Uses'))).toBe('reads variables from');
   });
 
   it('are the owner\'s own, when the owner recorded the relationship too: the owned resource\'s words for it are left out of the row, which stands once', () => {
@@ -134,7 +134,7 @@ describe('the words that say how a resource is related', () => {
     const read = relationshipsOf(neighbourhood([alpha, node('gadgets', 'child', 1)], [link(0, 1, 'owns', { sense: 'inverse', label: 'owned by' }), link(0, 1, 'owns', { label: 'owns' })]), NAMES);
 
     expect(read.groups.map((group) => [group.label, group.count])).toEqual([['Owns', 1]]);
-    expect(detailOf(groupOf(read.groups, 'Owns'))).toBe('Gadget · owns');
+    expect(detailOf(groupOf(read.groups, 'Owns'))).toBe('owns');
   });
 });
 
@@ -151,7 +151,7 @@ describe('the rows of a group', () => {
     expect(rowsOf(groupOf(read.groups, 'Uses'))).toEqual(['g', 's', 'w2', 'w10', 'w1']);
   });
 
-  it('say the kind, where it is and how it is related, in the words the plugin gave the relationship, once each', () => {
+  it('say the kind, and where it is and how it is related, in the words the plugin gave the relationship, once each', () => {
     const read = relationshipsOf(
       neighbourhood(
         [alpha, node('gadgets', 'g', 1, 'live', [['bay', 'east'], ['row', '3']])],
@@ -162,15 +162,16 @@ describe('the rows of a group', () => {
 
     const [row, ...rest] = groupOf(read.groups, 'Uses')?.rows ?? [];
     expect(rest).toEqual([]);
-    expect(row?.name).toEqual({ kind: 'ref', text: 'g' });
-    expect(row?.detail).toEqual({ kind: 'text', text: 'Gadget · east / 3 · mounts · reads variables from' });
+    expect(row?.name).toBe('g');
+    expect(row?.kind).toBe('Gadget');
+    expect(row?.detail).toEqual({ kind: 'text', text: 'east / 3 · mounts · reads variables from' });
     expect(groupOf(read.groups, 'Uses')?.count).toBe(1);
   });
 
   it('say a kind by its token when its plugin gave it no name', () => {
     const read = relationshipsOf(neighbourhood([alpha, node('cogs', 'c', 1)], [link(0, 1, 'uses')]), NAMES);
 
-    expect(textOf(read.groups[0]?.rows[0]?.detail)).toBe('cogs');
+    expect(read.groups[0]?.rows[0]?.kind).toBe('cogs');
   });
 
   it('say since when the history has recorded the relationship, the earliest of them as an age, and nothing for one read live', () => {
@@ -184,7 +185,7 @@ describe('the rows of a group', () => {
 
     // The rows stand by name: "live" before "recorded".
     const [live, recorded] = groupOf(read.groups, 'Uses')?.rows ?? [];
-    expect(textOf(live?.name)).toBe('live');
+    expect(live?.name).toBe('live');
     expect(live?.since).toBeUndefined();
     expect(recorded?.since).toEqual({ kind: 'age', at: 1_700_000_002_500 });
   });
@@ -234,7 +235,7 @@ describe('a resource that is owned by another of the group', () => {
       ],
     );
 
-    expect(groupOf(read.groups, 'Used by')?.rows.map((row) => [textOf(row.name), row.depth])).toEqual([
+    expect(groupOf(read.groups, 'Used by')?.rows.map((row) => [row.name, row.depth])).toEqual([
       ['n0', 0],
       ['n1', 1],
       ['n2', 2],
@@ -293,10 +294,11 @@ describe('what stands of a resource', () => {
 describe('the resource a row opens', () => {
   const rowOf = (target: GraphHistoryNode, edge: Partial<GraphHistoryEdge> = {}) => relationshipsOf(neighbourhood([alpha, target], [link(0, 1, 'uses', edge)]), NAMES).groups[0]?.rows[0];
 
-  it('is the plugin that owns it, the connection it is in and its address', () => {
+  it('is the plugin that owns it, the connection it is in and its address as a link names it: what tells it apart, and no authority, which the host issues anew at each start', () => {
     const row = rowOf(node('gadgets', 'g', 1, 'live', [['bay', 'east']]));
 
-    expect(row?.resource).toEqual({ plugin: 'acme', connection: 'north', address: { provider: 'acme', authority: 'north-authority', type: 'gadgets', scope: [{ dimension: 'bay', value: 'east' }], id: 'g' } });
+    expect(row?.resource).toEqual({ plugin: 'acme', connection: 'north', reference: { address: { provider: 'acme', type: 'gadgets', scope: [{ dimension: 'bay', value: 'east' }], id: 'g' } } });
+    expect(row?.resource?.reference.address).not.toHaveProperty('authority');
   });
 
   it('is there for a resource that exists, and one that only a relationship names and something of that name exists now', () => {

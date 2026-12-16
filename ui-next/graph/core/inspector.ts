@@ -1,4 +1,4 @@
-import type { VisualRef } from '@omniviewdev/kit';
+import type { LinkedResource, VisualRef } from '@omniviewdev/kit';
 import { recordedOfVersion, versionAt, visualOf, type RecordedVersion, type RecordedWhen, type Scene, type SceneEdge, type SceneNode } from '@omniviewdev/runtime/api';
 import type { GraphHistoryEndReason, GraphHistoryNodeState, GraphHistoryResource, GraphHistoryVersion } from '@omniviewdev/runtime/models';
 import { GRAPH_KIT } from '../kit';
@@ -6,8 +6,10 @@ import { GRAPH_KIT } from '../kit';
 // What the inspector says of the node or the relationship that is selected, as data: the facts of its identity, its labels, the details the history recorded with the version that was current at the instant shown, and the relationships it
 // has in what is drawn. The views draw it with the kit's parts; the words are in `words.ts`. What the history recorded of a version is the runtime's (`recordedOfVersion`). Pure.
 
-/** The resource at the other end of a relationship. */
-export type Other = { readonly id: string; readonly name: string; readonly type: string; readonly state: GraphHistoryNodeState; readonly visual: VisualRef };
+/**
+ * The resource at the other end of a relationship. `resource` is how a link names it, for the window to find the page that shows it (by no authority: a link outlives it): absent for one that is gone, or whose name holds another object now, which no page can show.
+ */
+export type Other = { readonly id: string; readonly name: string; readonly type: string; readonly state: GraphHistoryNodeState; readonly visual: VisualRef; readonly resource: LinkedResource | undefined };
 
 /** A relationship of the selected node: which way it reads from the node (`out`: the node is its source; `up`: its target), and the other end. */
 export type Relation = { readonly id: string; readonly direction: 'out' | 'up'; readonly type: string; readonly other: Other };
@@ -40,7 +42,14 @@ export type EdgeInspector = {
   readonly target: Other;
 };
 
-const otherOf = (node: SceneNode<GraphHistoryResource>): Other => ({ id: node.id, name: node.resource.reference.address.id, type: node.resource.reference.address.type, state: node.state, visual: visualOf(node.resource) });
+function otherOf(node: SceneNode<GraphHistoryResource>): Other {
+  const { pluginID, route, reference } = node.resource;
+  const { address, incarnation } = reference;
+  const resource: LinkedResource | undefined = node.state === 'live'
+    ? { plugin: pluginID, connection: route.connection, reference: { address: { provider: address.provider, type: address.type, scope: address.scope, id: address.id }, ...(incarnation === undefined ? {} : { incarnation }) } }
+    : undefined;
+  return { id: node.id, name: address.id, type: address.type, state: node.state, visual: visualOf(node.resource), resource };
+}
 
 /** The node the canvas has selected, with the relationships it has in the scene. A node the scene does not hold is no selection. */
 export function inspectNode(scene: Scene<GraphHistoryResource>, id: string): NodeInspector | undefined {

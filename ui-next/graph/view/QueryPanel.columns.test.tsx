@@ -17,9 +17,9 @@ import { createGraphPage, type GraphPageDeps } from './GraphPage';
 import { createFollowerDouble } from '../../testing/followerDouble';
 
 // The columns of the answer table: the person sizes, moves and hides them, in memory only. The ids of the columns of an answer are `c0, c1, ...` of each statement, so what was chosen is a choice about that statement's table and goes with it. The table
-// here is the kit's own (the editor is the one stand-in), because what is counted is what the table draws: a row that is drawn is a `Link` made.
+// here is the kit's own (the editor is the one stand-in), because what is counted is what the table draws: a row that is drawn is a `ResourceRef` made.
 
-/** The resources drawn as links since the test began: one for each row that is rendered, as a cell of the resource column is made only when its row renders. */
+/** The resources drawn as references since the test began: one for each row that is rendered, as a cell of the resource column is made only when its row renders. */
 const drawn = vi.hoisted(() => ({ links: 0 }));
 vi.mock('@omniviewdev/kit', async (importOriginal) => {
   const kit = await importOriginal<typeof Kit>();
@@ -34,9 +34,9 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
         }}
       />
     ),
-    Link: (props: Parameters<typeof kit.Link>[0]) => {
+    ResourceRef: (props: Parameters<typeof kit.ResourceRef>[0]) => {
       drawn.links += 1;
-      return kit.Link(props);
+      return kit.ResourceRef(props);
     },
   };
 });

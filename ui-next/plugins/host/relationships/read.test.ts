@@ -68,7 +68,7 @@ describe('the first read', () => {
     await settled();
 
     const state = read.getSnapshot();
-    expect(state.kind === 'ready' ? state.relationships.groups.map((group) => [group.label, group.rows.map((row) => row.detail)]) : state).toEqual([['Uses', [{ kind: 'text', text: 'Gadget' }]]]);
+    expect(state.kind === 'ready' ? state.relationships.groups.map((group) => [group.label, group.rows.map((row) => row.kind)]) : state).toEqual([['Uses', ['Gadget']]]);
   });
 
   it('says the types by their tokens when the plugin cannot give its catalog, and is not failed for it', async () => {
@@ -79,7 +79,7 @@ describe('the first read', () => {
     await settled();
 
     const state = read.getSnapshot();
-    expect(state.kind === 'ready' ? state.relationships.groups[0]?.rows[0]?.detail : state).toEqual({ kind: 'text', text: 'gadgets' });
+    expect(state.kind === 'ready' ? state.relationships.groups[0]?.rows[0]?.kind : state).toBe('gadgets');
   });
 });
 

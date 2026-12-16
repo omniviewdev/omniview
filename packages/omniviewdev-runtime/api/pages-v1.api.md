@@ -21,7 +21,6 @@ import type { KindTileTone } from '@omniviewdev/kit';
 import type { LineChartHeight } from '@omniviewdev/kit';
 import type { LineChartSeries } from '@omniviewdev/kit';
 import type { LineChartThreshold } from '@omniviewdev/kit';
-import type { LinkTarget } from '@omniviewdev/kit';
 import type { ListRow } from '@omniviewdev/kit';
 import type { LogFeed } from '@omniviewdev/kit';
 import type { LogFeedSnapshot } from '@omniviewdev/kit';
@@ -35,6 +34,7 @@ import type { PageHeaderCommand } from '@omniviewdev/kit';
 import type { PageHeaderCommands } from '@omniviewdev/kit';
 import type { PageHeaderFact } from '@omniviewdev/kit';
 import type { PageHeaderState } from '@omniviewdev/kit';
+import type { PageLinkTarget } from '@omniviewdev/kit';
 import type { PageOperation } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
@@ -856,7 +856,7 @@ export type PaletteV1 = {
     readonly providers?: Readonly<Record<string, PaletteProviderV1>> | undefined;
     readonly commands?: Readonly<Record<string, PaletteCommandV1>> | undefined;
     readonly resourcePriorities?: Readonly<Record<VisualKey, 'low' | 'normal' | 'high'>> | undefined;
-    readonly resourceTarget?: ((address: PaletteResourceAddressV1) => LinkTarget | undefined) | undefined;
+    readonly resourceTarget?: ((address: PaletteResourceAddressV1) => PageLinkTarget | undefined) | undefined;
 };
 
 // @public

@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Icon, type IconName } from '../Icon';
-import { LinkProvider, type LinkActivation, type LinkHandler, type LinkTarget } from '../Link';
+import { LinkProvider, type LinkActivation, type LinkHandler, type PageLinkTarget } from '../Link';
 import { VisualSourceProvider } from '../ResourceGlyph';
 import { ResourceChip } from './ResourceChip';
 import * as examples from './ResourceChip.examples';
@@ -18,10 +18,10 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
   return isRegion(this) ? 1117 : 0;
 } });
 
-const TARGET: LinkTarget = { page: 'documents', params: { name: 'quarterly-report' } };
+const TARGET: PageLinkTarget = { page: 'documents', params: { name: 'quarterly-report' } };
 
 function handlerOf() {
-  const onOpen = vi.fn<(target: LinkTarget, activation: LinkActivation) => void>();
+  const onOpen = vi.fn<(target: PageLinkTarget, activation: LinkActivation) => void>();
   const handler: LinkHandler = { hrefOf: (target) => `#/${target.page}/${target.params?.name ?? ''}`, onOpen };
   return { handler, onOpen };
 }

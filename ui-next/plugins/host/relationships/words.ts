@@ -110,6 +110,9 @@ export const ROW_MARKS: Readonly<Record<RowState, MarkWords>> = {
   'last-known': { icon: 'clock', label: 'Last known', description: 'What is shown of it is what was last observed.' },
 };
 
+/** What the mark of a row says when the window has no page that shows its resource: the row names it and opens nothing. */
+export const NO_PAGE = 'No page';
+
 export const MORE = {
   show: (count: number): string => `Show all ${String(count)}`,
   fewer: 'Show fewer',

@@ -5,14 +5,14 @@ import { Activity, Profiler, type ComponentType, type ReactElement } from 'react
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
-import { Link, LinkProvider, type LinkActivation, type LinkHandler, type LinkProps, type LinkTarget } from './Link';
+import { Link, LinkProvider, type LinkActivation, type LinkedResource, type LinkHandler, type LinkProps, type PageLinkTarget, type ResourceLinkHandler } from './Link';
 import * as examples from './Link.examples';
 
-const TARGET: LinkTarget = { page: 'items', params: { name: 'orders-api' } };
+const TARGET: PageLinkTarget = { page: 'items', params: { name: 'orders-api' } };
 
 function handlerOf() {
-  const onOpen = vi.fn<(target: LinkTarget, activation: LinkActivation) => void>();
-  const hrefOf = vi.fn((target: LinkTarget) => `#/${target.page}/${target.params?.name ?? ''}`);
+  const onOpen = vi.fn<(target: PageLinkTarget, activation: LinkActivation) => void>();
+  const hrefOf = vi.fn((target: PageLinkTarget) => `#/${target.page}/${target.params?.name ?? ''}`);
   const handler: LinkHandler = { hrefOf, onOpen };
   return { handler, onOpen, hrefOf };
 }
@@ -265,18 +265,98 @@ const MATRIX: Readonly<Record<string, Row>> = {
   ReportsItsActivation: { links: ['orders-api'], text: 'orders-apiNothing opened yet.' },
 };
 
+describe('a link to a resource', () => {
+  const GADGET: LinkedResource = {
+    plugin: 'acme',
+    connection: 'north',
+    reference: { address: { provider: 'acme', type: 'gadgets', scope: [{ dimension: 'bay', value: 'east' }], id: 'bolt' } },
+  };
+
+  function resourceHost(hrefOf: ResourceLinkHandler['hrefOf'] = ({ plugin, reference }) => `#/${plugin}/gadget?name=${reference.address.id}`) {
+    const onOpen = vi.fn<ResourceLinkHandler['onOpen']>();
+    const onPage = vi.fn<LinkHandler['onOpen']>();
+    const onIntent = vi.fn<NonNullable<LinkHandler['onIntent']>>();
+    const handler: LinkHandler = { hrefOf: (target) => `#/${target.page}`, onOpen: onPage, onIntent, resources: { hrefOf, onOpen } };
+    return { handler, onOpen, onPage, onIntent };
+  }
+
+  it('is an anchor at the address the host gives the resource, and its click goes to the host\'s resource handler as facts, never to its page handler', () => {
+    const { handler, onOpen, onPage } = resourceHost();
+    render(
+      <LinkProvider handler={handler}>
+        <Link to={{ resource: GADGET }}>bolt</Link>
+      </LinkProvider>,
+    );
+    const link = screen.getByRole('link', { name: 'bolt' });
+
+    expect(link.getAttribute('href')).toBe('#/acme/gadget?name=bolt');
+    expect(fireEvent.click(link, { metaKey: true })).toBe(false);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith(GADGET, { ...FACTS, metaKey: true });
+    expect(onPage).not.toHaveBeenCalled();
+  });
+
+  it('opens on a middle click as a link to a page does', () => {
+    const { handler, onOpen } = resourceHost();
+    render(
+      <LinkProvider handler={handler}>
+        <Link to={{ resource: GADGET }}>bolt</Link>
+      </LinkProvider>,
+    );
+
+    fireEvent(screen.getByRole('link'), new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
+    expect(onOpen).toHaveBeenCalledWith(GADGET, { ...FACTS, type: 'auxclick', button: 1 });
+  });
+
+  it('is its text and no anchor when the host has no page that shows the resource, and when it has no way to open a resource at all', () => {
+    const none = resourceHost(() => undefined);
+    const { container, rerender } = render(
+      <LinkProvider handler={none.handler}>
+        <Link to={{ resource: GADGET }}>bolt</Link>
+      </LinkProvider>,
+    );
+    expect(container.querySelector('a')).toBeNull();
+    expect(container.textContent).toBe('bolt');
+
+    const bare: LinkHandler = { hrefOf: () => '#', onOpen: () => undefined };
+    rerender(
+      <LinkProvider handler={bare}>
+        <Link to={{ resource: GADGET }}>bolt</Link>
+      </LinkProvider>,
+    );
+    expect(container.querySelector('a')).toBeNull();
+    expect(container.textContent).toBe('bolt');
+    expect(none.onOpen).not.toHaveBeenCalled();
+  });
+
+  it('sends no intent to the host: the page that shows a resource is the host\'s to find when it is chosen', () => {
+    const { handler, onIntent } = resourceHost();
+    render(
+      <LinkProvider handler={handler}>
+        <Link to={{ resource: GADGET }}>bolt</Link>
+      </LinkProvider>,
+    );
+
+    const link = screen.getByRole('link');
+    fireEvent.pointerEnter(link, { pointerId: 1, pointerType: 'mouse', clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(link, { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: 11, clientY: 10, movementX: 1 });
+    fireEvent.focus(link);
+    expect(onIntent).not.toHaveBeenCalled();
+  });
+});
+
 describe('Link intent', () => {
   type Phase = 'on' | 'off';
   type How = 'pointer' | 'focus';
   const mouseMove = { pointerType: 'mouse', buttons: 0, clientX: 11, clientY: 10, movementX: 1 };
   const intentOf = () => {
-    const onIntent = vi.fn<(target: LinkTarget, phase: Phase, how: How) => void>();
+    const onIntent = vi.fn<(target: PageLinkTarget, phase: Phase, how: How) => void>();
     const parts = handlerOf();
     const handler: LinkHandler = { ...parts.handler, onIntent };
     return { handler, onIntent };
   };
 
-  function renderIntent(handler: LinkHandler, to: LinkTarget = TARGET) {
+  function renderIntent(handler: LinkHandler, to: PageLinkTarget = TARGET) {
     const view = render(
       <LinkProvider handler={handler}>
         <Link to={to}>orders-api</Link>
@@ -465,7 +545,7 @@ describe('Link intent', () => {
 
     it('says off for the target it said on for when its target changed while the pointer rested on it, as a row of a list does when its content moves', () => {
       const { handler, onIntent } = intentOf();
-      const other: LinkTarget = { page: 'items', params: { name: 'billing-api' } };
+      const other: PageLinkTarget = { page: 'items', params: { name: 'billing-api' } };
       const view = render(
         <LinkProvider handler={handler}>
           <Link to={TARGET}>orders-api</Link>

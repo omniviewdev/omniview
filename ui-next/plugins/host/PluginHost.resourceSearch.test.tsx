@@ -1,4 +1,4 @@
-import type { LinkTarget } from '@omniviewdev/kit';
+import type { PageLinkTarget } from '@omniviewdev/kit';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -814,7 +814,7 @@ describe('observed resources through the host palette', () => {
       ...nativeEntry,
       contribution: acme({
         pages: nativeEntry.contribution.pages,
-        palette: { resourceTarget: () => target as LinkTarget },
+        palette: { resourceTarget: () => target as PageLinkTarget },
       }),
     };
     const other = { ...nativeEntry, id: 'other' };

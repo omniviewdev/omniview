@@ -177,18 +177,21 @@ describe('a link to a resource of an answer', () => {
   const alpha = { kind: 'widgets', scope: 'region=checkout', name: 'alpha', recorded: true, bounds: [] };
   const context = { plugin: 'acme', connection: 'north', provider: 'acme', asOf: undefined };
 
-  it('opens the Explore view of the Graph page on the resource, for the connection, now for an answer that was read now', () => {
-    const target = linkOf(alpha, context);
-
-    expect(target?.page).toBe('graph');
-    const { request, ignored } = requestOf(target?.params ?? {});
-    expect(ignored).toEqual([]);
-    expect(request).toMatchObject({ plugin: 'acme', connection: 'north', at: undefined, view: 'explore', compare: undefined });
-    expect(subjectKey(request)).toBe(keyOf({ provider: 'acme', authority: RECORDED_AUTHORITY, type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'alpha' }));
+  it('names the resource for the window to open, for an answer that was read now: the plugin, the connection, and the provider, kind, scope and name, with no authority', () => {
+    expect(linkOf(alpha, context)).toEqual({
+      resource: { plugin: 'acme', connection: 'north', reference: { address: { provider: 'acme', type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'alpha' } } },
+    });
   });
 
-  it('opens at the instant an answer is as of when it was read as of one', () => {
-    expect(requestOf(linkOf(alpha, { ...context, asOf: '1794881640000000' })?.params ?? {}).request.at).toBe('1794881640000000');
+  it('opens the Explore view of the Graph page on the resource at the instant an answer is as of, when it was read as of one', () => {
+    const target = linkOf(alpha, { ...context, asOf: '1794881640000000' });
+    const params = target !== undefined && 'page' in target ? target.params : undefined;
+
+    expect(target).toMatchObject({ page: 'graph' });
+    const { request, ignored } = requestOf(params ?? {});
+    expect(ignored).toEqual([]);
+    expect(request).toMatchObject({ plugin: 'acme', connection: 'north', at: '1794881640000000', view: 'explore', compare: undefined });
+    expect(subjectKey(request)).toBe(keyOf({ provider: 'acme', authority: RECORDED_AUTHORITY, type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'alpha' }));
   });
 
   it('is none without a provider', () => {
