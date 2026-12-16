@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -101,6 +102,14 @@ func (t *translation) row() error {
 	if err == nil && column != len(t.kinds) {
 		return envelopeBroken()
 	}
+	if t.rows == 1 && err == nil && t.at() == ',' {
+		// Size the temporary row buffer from a real row, not the plan alone.
+		// A large first row or a loose limit must not multiply into a large allocation.
+		const maxHint = 16 << 10
+		width := len(t.out)
+		more := min(t.call.rowBound()-1, min(maxHint, len(t.src)-t.pos)/width)
+		t.out = slices.Grow(t.out, more*width)
+	}
 	return err
 }
 
@@ -185,7 +194,7 @@ func (t *translation) cellText(tag CellTag) (cellKinds, error) {
 		return 0, err
 	}
 	text, err := t.decoded(q)
-	if err != nil || t.emit && t.handles.rejects(string(text)) {
+	if err != nil || t.emit && rejectsHandle(t.handles, text) {
 		return 0, envelopeBroken()
 	}
 	if t.emit {
@@ -356,7 +365,7 @@ func (t *translation) path() error {
 	if t.emit {
 		t.out = append(t.out, '{')
 	}
-	err := t.object(0, func(name []byte) error {
+	err := t.object(func(name []byte) error {
 		if t.emit {
 			if hasNodes || hasEdges {
 				t.out = append(t.out, ',')
