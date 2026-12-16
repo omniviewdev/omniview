@@ -51,7 +51,10 @@ func TestSourceViewStateIsSampledWhenCollectedFromEverySourceAndLeavesNothingBeh
 	reader := measurementReader(t)
 	unregisterFirst := RegisterSourceViewState(func() SourceViewState {
 		return SourceViewState{
-			Upstreams: map[string]int64{"person": 2, "agent": 1}, Lingering: map[string]int64{"person": 1}, Readers: 5, MostReaders: 3, Windows: 2, Degraded: 1,
+			// Only classes, never audience identities, may reach even the raw OTel exporter.
+			Upstreams: map[string]int64{"person": 2, "agent": 1, "plugin:private-id": 1},
+			Lingering: map[string]int64{"person": 1, "agent:private-session": 1},
+			Readers:   5, MostReaders: 3, Windows: 2, Degraded: 1,
 			HeldBytes: 10, MostHeldBytes: 7, UsedBytes: 100, MostUsedBytes: 60, Coalesced: 4, Dropped: 0, Resyncs: 2,
 		}
 	})

@@ -104,6 +104,13 @@ func TestRemoteCopyOwnsSDKBuffers(t *testing.T) {
 	}
 }
 
+func TestSourceDimensionsRejectIdentifiers(t *testing.T) {
+	got := safeAttributes(attribute.NewSet(attribute.String("audience", "plugin:private-id"), attribute.String("stat", "window-id")))
+	if len(got) != 0 {
+		t.Fatalf("unrecognized source dimensions exposed: %v", got)
+	}
+}
+
 // Plugin-reported metrics rely on this: every key a plugin may attach, with the
 // host-stamped plugin label and the maximum four attributes, must survive
 // attribute filtering; anything else must not.

@@ -6,6 +6,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+
+	"github.com/omniviewdev/omniview/internal/diagnostics"
 )
 
 // SourceViewState is the state of the host's source sessions and of the delivery of their events to windows. It is sampled when metrics are collected, as PipelineState is, from the state
@@ -130,10 +132,17 @@ func registerSourceViewMeasurements(meter metric.Meter, registry *sourceViewRegi
 	_, err = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
 		state := registry.sample()
 		var reading int64
-		for _, class := range sourceViewClasses(state) {
-			o.ObserveInt64(upstreams, state.Upstreams[class], metric.WithAttributes(attribute.String("audience", class), attribute.String("state", "reading")))
-			o.ObserveInt64(upstreams, state.Lingering[class], metric.WithAttributes(attribute.String("audience", class), attribute.String("state", "lingering")))
-			reading += state.Upstreams[class]
+		// Remote exporters receive raw observations before local diagnostics
+		// filter labels. Emit only known classes, never arbitrary map keys.
+		for _, class := range diagnostics.SourceAudienceClasses() {
+			active, hasActive := state.Upstreams[class]
+			lingering, hasLingering := state.Lingering[class]
+			if !hasActive && !hasLingering {
+				continue
+			}
+			o.ObserveInt64(upstreams, active, metric.WithAttributes(attribute.String("audience", class), attribute.String("state", "reading")))
+			o.ObserveInt64(upstreams, lingering, metric.WithAttributes(attribute.String("audience", class), attribute.String("state", "lingering")))
+			reading += active
 		}
 		o.ObserveInt64(readers, state.Readers, metric.WithAttributes(attribute.String("stat", "total")))
 		o.ObserveInt64(readers, state.MostReaders, metric.WithAttributes(attribute.String("stat", "most")))
@@ -158,19 +167,4 @@ func registerSourceViewMeasurements(meter metric.Meter, registry *sourceViewRegi
 		return nil
 	}, upstreams, readers, share, windows, bytes, deliveries)
 	return err
-}
-
-// sourceViewClasses are the audience classes that the sampled state has anything for, each once.
-func sourceViewClasses(state SourceViewState) []string {
-	classes := make([]string, 0, len(state.Upstreams)+len(state.Lingering))
-	seen := make(map[string]bool, len(state.Upstreams)+len(state.Lingering))
-	for _, counts := range []map[string]int64{state.Upstreams, state.Lingering} {
-		for class := range counts {
-			if !seen[class] {
-				seen[class] = true
-				classes = append(classes, class)
-			}
-		}
-	}
-	return classes
 }
