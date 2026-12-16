@@ -501,7 +501,8 @@ export class OpenRequest {
     "targetId"?: string;
 
     /**
-     * ExpectedProvider and ExpectedAuthority pin a previously resolved target. A mismatch requires the page to resolve it again.
+     * ExpectedProvider and ExpectedAuthority pin a previously resolved target. A mismatch requires the page to resolve it again. A reader that gives a TargetID holds a resolved target,
+     * and gives both: the host refuses the label of a target that does not say which provider and authority it was resolved for. A reader that holds no target may give neither.
      */
     "expectedProvider"?: string | null;
     "expectedAuthority"?: string | null;
