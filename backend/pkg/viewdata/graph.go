@@ -38,8 +38,6 @@ type GraphObservation struct {
 	Degraded bool
 	// Unavailable says that the hub answered that the history cannot be served (the answer of an info read that says it is not available).
 	Unavailable bool
-	// Paused says that every panel that reads the binding in the window is hidden: the arm reads nothing for it until one is shown, so what it holds is the last it read.
-	Paused bool
 	// Coverage, Truncation and Settled are what the answer says of how far to trust it, and for a feed what its deltas have said since. An info read says its skipped connections in the coverage
 	// and nothing else.
 	Coverage   graphquery.Coverage
@@ -60,7 +58,7 @@ const graphNotFound = codeNotFound
 //	no answer, no error                 loading      stale  coverage unknown
 //	an error, by its code               denied, unavailable or failed as the table of the sessions says; NOT_FOUND is not-found with no error; stale; coverage unknown
 //	an answer                           ready        live when the arm follows it, the history can be served, no population it reads is unrecorded and the window is within its budget,
-//	                                                 paused when that holds and every panel that reads it is hidden, and stale otherwise
+//	                                                 and stale otherwise
 //
 // For an answer the table reads the coverage and the truncation that the hub gives with it, and the instant it settled at:
 //
@@ -95,9 +93,6 @@ func StateOfGraph(key Key, o GraphObservation) DataState {
 		s.Freshness = FreshnessStale
 		if o.Followed && !o.Degraded && !o.Unavailable && !graphUnrecorded(o.Coverage) {
 			s.Freshness = FreshnessLive
-			if o.Paused {
-				s.Freshness = FreshnessPaused
-			}
 		}
 	}
 	return s

@@ -159,7 +159,7 @@ func TestAReaderTheHostRefusesDoesNotJoinTheUpstreamAnotherWindowReads(t *testin
 	waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 }
 
-func TestAViewOfABindingIsTheOwnersAndTheHostOnlyRecordsWhetherItsPanelIsShown(t *testing.T) {
+func TestAViewOfABindingIsTheOwnersAndOnlyItsOwnerStartsAndEndsThePauseOfItsPanel(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	arm := ctrl.ViewArm()
 	_, owner := windowScope(t, ctrl)
@@ -180,12 +180,12 @@ func TestAViewOfABindingIsTheOwnersAndTheHostOnlyRecordsWhetherItsPanelIsShown(t
 	}
 	require.NoError(t, arm.Close(other, opened.ViewID), "closing another window's view is no error and no effect")
 	require.NotNil(t, viewOf(ctrl, opened.ViewID))
-	require.True(t, view.isVisible(), "a panel is shown until it says it is hidden")
+	require.False(t, view.hidden.Armed(), "a panel is shown until it says it is hidden, and a panel that is shown holds no timer")
 
 	require.NoError(t, arm.Visible(owner, opened.ViewID, false))
-	require.False(t, view.isVisible())
+	require.True(t, view.hidden.Armed(), "a panel that is hidden starts the pause")
 	require.NoError(t, arm.Visible(owner, opened.ViewID, true))
-	require.True(t, view.isVisible())
+	require.False(t, view.hidden.Armed(), "and one that is shown again ends it")
 
 	require.NoError(t, arm.Close(owner, opened.ViewID))
 	require.Nil(t, viewOf(ctrl, opened.ViewID))

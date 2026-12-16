@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostRecord, ViewDataBatch, ViewDataEvent, HostSourceViewRequest } from '../resource/v2/host';
 
 const mocks = vi.hoisted(() => ({
-  on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), call: vi.fn(), pull: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
+  on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), call: vi.fn(), pull: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
   onReconnect: vi.fn(), offReconnect: vi.fn(),
 }));
 vi.mock('@wailsio/runtime', async importOriginal => ({ ...(await importOriginal<object>()), Events: { On: mocks.on }, Call: { ByName: mocks.call } }));
 // The pull is the real call, through the mocked `Call.ByName`: only the calls that the host answers are substituted.
 vi.mock('./client', async importOriginal => ({ ...(await importOriginal<object>()),
-  Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Close: mocks.close,
+  Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Visible: mocks.visible, Close: mocks.close,
 }));
 vi.mock('../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
@@ -46,6 +46,7 @@ beforeEach(() => {
   mocks.pull.mockReset();
   mocks.pull.mockResolvedValue({});
   mocks.refresh.mockResolvedValue(undefined);
+  mocks.visible.mockResolvedValue(undefined);
   mocks.close.mockResolvedValue(undefined);
   mocks.on.mockImplementation((_topic, callback) => { emit = callback; return mocks.off; });
   mocks.onReconnect.mockImplementation((listener) => { reconnect = listener; return mocks.offReconnect; });
@@ -89,6 +90,60 @@ describe('source view spans', () => {
     await expect(openSourceView('plugin', request)).rejects.toBeDefined();
     expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', outcome: 'failure', error_class: 'UNAVAILABLE' });
     expect(JSON.stringify(records)).not.toContain('abc123');
+  });
+});
+
+describe('the panel that reads a view', () => {
+  const notFound = { code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' };
+
+  it('tells the host that the panel is hidden or shown, and asks nothing of it for a panel that never says', async () => {
+    const view = await openSourceView('plugin', request);
+    expect(mocks.visible).not.toHaveBeenCalled();
+    await view.visible(false);
+    await view.visible(true);
+    expect(mocks.visible.mock.calls).toEqual([['view', false], ['view', true]]);
+    view.close();
+  });
+
+  it('opens another view, and keeps the rows it holds as stale until its snapshot arrives, when the host closed the view of a panel that stayed hidden', async () => {
+    const view = await openSourceView('plugin', request);
+    event('one', '1', 'snapshot', { records: [record('a')] });
+    event('one', '2', 'snapshotEnd', { status });
+    await view.visible(false);
+    mocks.visible.mockRejectedValueOnce(notFound);
+    mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor', target: request.target });
+
+    await view.visible(true);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    expect(mocks.sync.mock.calls).toEqual([['view'], ['new-view']]);
+    expect([...view.getSnapshot().records.keys()], 'the rows that the panel held are shown at once').toEqual(['a']);
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'loading', freshness: 'stale' });
+
+    event('two', '1', 'snapshot', { viewId: 'new-view', records: [record('b')] });
+    event('two', '2', 'snapshotEnd', { viewId: 'new-view', status });
+    expect([...view.getSnapshot().records.keys()], 'and the host\'s current snapshot replaces them').toEqual(['b']);
+    view.close();
+  });
+
+  it('tells the view that it opens again that its panel is hidden, as the host opens every view shown', async () => {
+    const view = await openSourceView('plugin', request);
+    await view.visible(false);
+    mocks.visible.mockClear();
+    mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor', target: request.target });
+
+    reconnect();
+    await vi.waitFor(() => { expect(mocks.visible.mock.calls).toEqual([['new-view', false]]); });
+    view.close();
+  });
+
+  it('leaves the view as it is when the host cannot say, and when the panel that is hidden finds its view gone', async () => {
+    const view = await openSourceView('plugin', request);
+    mocks.visible.mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The host is busy.' });
+    await expect(view.visible(true)).resolves.toBeUndefined();
+    mocks.visible.mockRejectedValueOnce(notFound);
+    await expect(view.visible(false)).resolves.toBeUndefined();
+    expect(mocks.open, 'only a panel that is shown asks for another view').toHaveBeenCalledTimes(1);
+    view.close();
   });
 });
 

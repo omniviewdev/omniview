@@ -31,8 +31,8 @@ import (
 // WHAT WAKES IT. The hub's nudge, which carries no data (graphquery.Nudge), and nothing else: no timer is armed by an upstream, whatever it reads. A population that the history does
 // not record wakes no watch until the host ticks it from its source session; its answer says so in its own coverage, and its state is stale (viewdata.StateOfGraph). A read that the
 // hub refuses a watch for, that a watch was let go of for room, or that names the instant it reads as of (nothing recorded later can change it), is read once and followed by nothing: its
-// state says it is not live, and a reader that asks again is given the chance of a watch. While every panel that reads it is hidden an upstream reads nothing, and reads once for all the
-// nudges when one is shown.
+// state says it is not live, and a reader that asks again is given the chance of a watch. A panel that stays hidden for viewdata.HiddenPause has its view closed (Visible), and an
+// upstream closes, and lets go of its watch, with its last view.
 //
 // THE READERS. Each is admitted with its own principal when it opens its view (the boundary, and the catalog and authority of its routes), when it asks for a sync or a refresh, whenever
 // its window is to be told and at hand-off in the delivery (the roots and the connections disclosed by the picture, without asking a plugin). A reader whose access lapses is
@@ -50,6 +50,8 @@ type GraphViewArm struct {
 	// taps routes the hub's nudges of an owner that has no window to the upstream that holds its watch. It is nil for a host that records no graph history.
 	taps graphNudgeTaps
 	now  func() time.Time
+	// after arms the pause of a panel that is hidden (viewdata.Hidden).
+	after func(time.Duration, func()) func() bool
 
 	mu        sync.Mutex
 	upstreams map[graphUpstreamKey]*graphUpstream
@@ -97,14 +99,14 @@ func (c *controller) GraphViewArm(queries *GraphQueryService) *GraphViewArm {
 	if feed := queries.ingest.watchFeed(); feed != nil {
 		taps = feed.windows
 	}
-	arm := newGraphViewArm(queries, c.sources.delivery, taps, time.Now)
+	arm := newGraphViewArm(queries, c.sources.delivery, taps, time.Now, viewdata.AfterFunc)
 	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, resync: arm.ResyncOwner, announce: arm.AnnounceOwner})
 	return arm
 }
 
-func newGraphViewArm(queries *GraphQueryService, delivery *viewdata.Delivery, taps graphNudgeTaps, now func() time.Time) *GraphViewArm {
+func newGraphViewArm(queries *GraphQueryService, delivery *viewdata.Delivery, taps graphNudgeTaps, now func() time.Time, after func(time.Duration, func()) func() bool) *GraphViewArm {
 	return &GraphViewArm{
-		queries: queries, delivery: delivery, taps: taps, now: now,
+		queries: queries, delivery: delivery, taps: taps, now: now, after: after,
 		mu: sync.Mutex{}, upstreams: make(map[graphUpstreamKey]*graphUpstream), views: make(map[string]*graphView),
 	}
 }
@@ -288,13 +290,20 @@ func (a *GraphViewArm) Close(ctx context.Context, id string) error {
 	return nil
 }
 
-// Visible records that the view's panel is shown or hidden. An upstream whose panels are all hidden reads nothing until one is shown.
+// Visible tells the host that the view's panel is shown or hidden. A panel that stays hidden for viewdata.HiddenPause has its view closed, as the reader's own close does and with nothing told:
+// the upstream, and the watch of the hub that it holds, go with its last view. A reader that is shown again after that asks for a view again: the view that it held is not found.
 func (a *GraphViewArm) Visible(ctx context.Context, id string, visible bool) error {
 	v := a.viewOf(ctx, id)
 	if v == nil {
 		return graphViewNotFound()
 	}
-	v.up.setVisible(v, visible)
+	if visible {
+		if !v.hidden.Show() {
+			return graphViewNotFound()
+		}
+		return nil
+	}
+	v.hidden.Hide(a.after, func() { a.detach(v, true) })
 	return nil
 }
 

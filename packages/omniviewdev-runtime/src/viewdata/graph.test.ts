@@ -259,10 +259,39 @@ describe('the panel\'s visibility', () => {
     expect(host.visible).toHaveBeenCalledTimes(2);
   });
 
-  it('is told at once when the panel is hidden as the view opens, so that the host reads nothing for it', async () => {
+  it('is told at once when the panel is hidden as the view opens, so that the host closes the view if the panel stays hidden', async () => {
     hidden = true;
     await open('neighbourhood');
 
     expect(host.visible).toHaveBeenCalledWith('v1', false);
+  });
+
+  it('opens the view again when the host closed it for a window that stayed hidden, and keeps what it held until the host answers', async () => {
+    const view = await open('neighbourhood');
+    told('answer', 'one', { graph: { read: 'neighbourhood', answer: { nodes: ['a'] } }, state: READY });
+    hide(true);
+    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    host.open.mockResolvedValueOnce({ viewId: 'v2', pullCursor: 'c1' });
+
+    hide(false);
+    await vi.waitFor(() => { expect(host.open).toHaveBeenCalledTimes(2); });
+    expect(host.sync).toHaveBeenLastCalledWith('v2');
+    expect(view.getSnapshot().data, 'what the view held is shown while the host answers').toEqual({ nodes: ['a'] });
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'loading', freshness: 'stale' });
+  });
+
+  it('does not open the view again for a failed answer that is not the loss of the view, or for a window that is hidden', async () => {
+    await open('neighbourhood');
+    host.visible.mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The host is busy.' });
+    hide(true);
+    await Promise.resolve();
+    host.visible.mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The host is busy.' });
+    hide(false);
+    await Promise.resolve();
+    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    hide(true);
+    await Promise.resolve();
+
+    expect(host.open, 'only a window that is shown asks for the view again, and only when the host does not know it').toHaveBeenCalledTimes(1);
   });
 });

@@ -19,7 +19,7 @@ Added: `viewdata.Service`, the one Wails service through which a window opens da
 | `RefreshSourceView(pluginID, viewId)` | `viewdata.Service.Refresh(viewId)`. A read of the upstream that began within the last 5 s, and has not failed, serves the reader; a failed upstream is read again whenever a reader asks. |
 | `CloseSourceView(pluginID, viewId)` | `viewdata.Service.Close(viewId)` |
 | `PullSourceViewEvents(viewIds, since)` | `viewdata.Service.Pull(viewIds, since)`. Only an authenticated window may pull. |
-| (new) | `viewdata.Service.Visible(viewId, visible)`. The host records whether the panel of a view is shown; it does nothing with it until the hidden pause lands. |
+| (new) | `viewdata.Service.Visible(viewId, visible)`. The host closes the view of a panel that stays hidden for 5 s (see "A panel that stays hidden has its view closed" below). |
 
 The id of a view names it to the window that opened it and to no other: `Sync`, `Refresh` and `Visible` of another window's view find none, and `Close` of it is no error and no effect. The plugin is no longer named by these calls: the view says whose session it reads.
 
@@ -46,6 +46,17 @@ The hooks. The runtime's store of the views of a window moves with the methods: 
 A view that `useBinding` opens holds no resolved target, so the host gives its records the label it makes itself, and `extensionRootOf` gives no root for them: a root proves that a record is of the target that its reader holds, and a reader of a binding holds none. A binding's roots come with the view-level label of the record's new shape.
 
 Why: a binding is a value that any arm answers, and one service opens it. Open, sync, refresh, close and pull were five methods of the resource service that only a source session answered, and the arms that follow (a graph read, a read action, a schema) would each have added five of their own.
+
+## A panel that stays hidden has its view closed
+
+`viewdata.Service.Visible(viewId, visible)` has its effect. A panel is shown until its reader says it is hidden. A panel that stays hidden for `viewdata.HiddenPause` (5 s) has its view closed by the host, in every arm, as the reader's own close does, and the reader is told nothing: no delta, no status, and no word of the close. The view's place in its window goes back, and its upstream goes with its last view. A source session that loses its last reader lingers for 30 s, so a list whose page left is held for about 35 s, and holds no watch of its plugin after that.
+
+| Before | Now |
+| --- | --- |
+| `Visible` records the flag and does nothing with it | A panel hidden for 5 s has its view closed. A panel shown again within 5 s loses nothing. A reader that is shown after the pause asks for a view again: every call on the view that was closed (`Visible(true)`, `Sync`, `Refresh`) answers `NOT_FOUND`, as for any view that is gone, and the runtime opens another. `Close` of it is no error. |
+| The graph arm read nothing for an upstream whose panels were all hidden, at once, and told `freshness: 'paused'` | The graph arm reads for a hidden panel until its view is closed, as every arm does. `viewdata.GraphObservation.Paused` is gone. No arm tells `freshness: 'paused'` of an open reader: the word is the plan's and stays in the surface, because a word that is removed is a new major. |
+| A view that its page released lingered in the runtime for 300 s and kept following its source | The runtime's linger and caps are the same. A released view counts as hidden: it is told to the host, which closes it 5 s later. When the page returns within 300 s its last rows are shown at once. The client finds that the host closed the view when it tells the host that the panel is shown (`NOT_FOUND`), opens another, and shows the rows as stale (`phase: 'loading'`, `freshness: 'stale'`) until the host's current snapshot replaces them. |
+| `SourceViewClient` had no `visible` | `SourceViewClient.visible(shown)` (internal to the runtime). `PanelVisibility` and `usePanelVisible` are exported through `@omniviewdev/runtime/api` for the host's own surfaces (the tab shell's page host provides it for each tab); `ui/v2` exports neither, so the signal never comes from a plugin's own code. |
 
 ## Read bindings: the output of a read action, kept current by what the action follows
 

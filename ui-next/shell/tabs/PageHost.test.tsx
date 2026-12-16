@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { usePanelVisible } from '@omniviewdev/runtime/api';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import postcss from 'postcss';
@@ -92,6 +93,28 @@ afterEach(() => {
   for (const key of Object.keys(ticks)) {
     Reflect.deleteProperty(ticks, key);
   }
+});
+
+/** What a page is told of its tab: whether the page is on screen, which is what the bindings it reads tell the host (`PanelVisibility`). */
+function Probe({ name }: { readonly name: string }) {
+  return <span data-probe={name}>{usePanelVisible() ? 'shown' : 'hidden'}</span>;
+}
+
+describe('what the bindings of a page are told', () => {
+  it('says that the page of the tab on screen is shown and that the pages of the tabs in the background are hidden, and follows the tab', () => {
+    const h = boot({ home: false });
+    const ids = h.openAll(['alpha', 'beta']);
+    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <Probe name={pageName(location.route)} />} empty={null} />);
+    const told = (name: string) => document.querySelector(`[data-probe="${name}"]`)?.textContent;
+
+    expect(told('beta')).toBe('shown');
+    expect(told('alpha')).toBe('hidden');
+    act(() => {
+      h.store.activate(ids[0]);
+    });
+    expect(told('alpha')).toBe('shown');
+    expect(told('beta')).toBe('hidden');
+  });
 });
 
 describe('which pages are drawn', () => {

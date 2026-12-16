@@ -125,6 +125,8 @@ type SchemaArm struct {
 	owner    SchemaOwner
 	delivery *Delivery
 	now      func() time.Time
+	// after arms the pause of a panel that is hidden ([Hidden]).
+	after func(time.Duration, func()) func() bool
 	// limit is the most JSON bytes that one answer holds.
 	limit int
 
@@ -138,7 +140,7 @@ var _ Arm = (*SchemaArm)(nil)
 // NewSchemaArm makes the arm over an owner of schemas. Every view tells its window on the delivery that it is given, which is the one delivery of every arm.
 func NewSchemaArm(owner SchemaOwner, delivery *Delivery, options ...SchemaOption) *SchemaArm {
 	a := &SchemaArm{
-		owner: owner, delivery: delivery, now: time.Now, limit: MaxSchemaBytes,
+		owner: owner, delivery: delivery, now: time.Now, after: AfterFunc, limit: MaxSchemaBytes,
 		mu: sync.Mutex{}, upstreams: make(map[Key]*schemaUpstream), views: make(map[string]*schemaView),
 	}
 	for _, option := range options {
@@ -245,7 +247,7 @@ func (a *SchemaArm) addViewLocked(opened context.Context, upstream *schemaUpstre
 	v := &schemaView{
 		id: uuid.NewString(), owner: owner, arm: a, upstream: upstream, binding: binding, held: context.WithoutCancel(opened),
 		cursors: Cursors{Current: rand.Text(), Next: ""}, detached: atomic.Bool{},
-		mu: sync.Mutex{}, closed: false, unsubscribed: false, synced: false, visible: true, revision: 0, generation: "", sequence: 0,
+		mu: sync.Mutex{}, closed: false, unsubscribed: false, synced: false, hidden: new(Hidden), revision: 0, generation: "", sequence: 0,
 		opening: false, resetPending: false, invalidated: false, again: false, draining: false, refused: false, denied: false,
 		toldPayload: 0, toldFinding: 0, toldDegraded: false,
 	}
@@ -319,15 +321,20 @@ func (a *SchemaArm) Refresh(ctx context.Context, id string) error {
 	return nil
 }
 
-// Visible records that the view's panel is shown or hidden.
+// Visible tells the host that the view's panel is shown or hidden. A panel that stays hidden for [HiddenPause] has its view closed as the reader's own close does, with nothing told: the
+// upstream, and its follow of the catalog, go with its last view. A reader that is shown again after that asks for a view again: the view that it held is not found.
 func (a *SchemaArm) Visible(ctx context.Context, id string, visible bool) error {
 	v, err := a.viewOf(ctx, id)
 	if err != nil {
 		return err
 	}
-	v.mu.Lock()
-	v.visible = visible
-	v.mu.Unlock()
+	if visible {
+		if !v.hidden.Show() {
+			return schemaNotFound()
+		}
+		return nil
+	}
+	v.hidden.Hide(a.after, func() { a.end(v, false) })
 	return nil
 }
 
@@ -701,7 +708,7 @@ type schemaView struct {
 	closed       bool
 	unsubscribed bool
 	synced       bool
-	visible      bool
+	hidden       *Hidden
 	revision     uint64
 	generation   string
 	sequence     uint64
@@ -771,6 +778,8 @@ func (v *schemaView) reset(retired bool) bool {
 
 // finish closes the view, and says whether this call did. A view that a refusal retired is detached, and outlives its retirement in one control only: the refusal.
 func (v *schemaView) finish(refused bool) bool {
+	// The pause of the reader's panel ends with its view, on every path that closes it.
+	v.hidden.Stop()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.closed {

@@ -2,6 +2,7 @@ import React from 'react';
 import { CancelledError, hashKey, useQueryClient } from '@tanstack/react-query';
 import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
 import { PluginContext } from '../context/plugins/PluginContext';
+import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import { parseAppError } from '../errors/parseAppError';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useInResourcePrefetchScope } from '../hooks/resource/prefetchScope';
@@ -12,7 +13,7 @@ import type { SchemaAnswer } from '../resource/v2/schema';
 import type { Binding, BindingProjection, ObjectBinding, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { openSourceDenial } from './failure';
 import { bindingOpenOf } from './open';
-import { acquireView, refreshView, registryFor, releaseView, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
+import { acquireView, refreshView, registryFor, releaseView, setObserverHidden, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
 import { openSchemaView } from './schemaView';
 import { failedState, idleState, loadingState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
@@ -69,6 +70,8 @@ const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown
  *
  * Views of `resources`, `object` and `schema` bindings linger with those of `useResources` (one whose source failed or was denied does not), so a quick remount can show what it already holds. A `read` view closes when its
  * last reader leaves.
+ * The host is told whether the panel is shown: a view that nobody holds, and one whose every panel is hidden (`PanelVisibility`), is hidden. The host closes the view of a panel that stays hidden for 5 s and its upstream
+ * with its last view (30 s later, for a source of resources), so a forgotten tab holds no watch of a plugin. A panel that is shown after that keeps the rows it held, as stale, until the host's current snapshot arrives.
  * An equal delivery changes nothing: the data and the state are the same objects, and nothing renders.
  */
 export function useBinding<B extends Binding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
@@ -99,10 +102,21 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
   const registry = open && phase === 'connected' ? registryFor(queryClient) : undefined;
   const viewKey = open && generation !== undefined ? hashKey([key, generation]) : '';
   const [published, setPublished] = React.useState<Published>();
+  // Whether the panel is shown, as the host surface around it says (`PanelVisibility`), and the function that tells the registry when it changes: the one of the view that this reader holds now.
+  const panelVisible = usePanelVisible();
+  const panelShown = React.useRef(panelVisible);
+  const tellPanel = React.useRef<(shown: boolean) => void>(undefined);
 
   React.useEffect(() => {
     if (!registry || !open || !source || generation === undefined) return;
     const entry = acquireView(registry, viewKey, specOf(open, source), generation, speculative);
+    let hidden = !panelShown.current;
+    if (hidden) setObserverHidden(entry, true);
+    tellPanel.current = (shown) => {
+      if (hidden === !shown) return;
+      hidden = !shown;
+      setObserverHidden(entry, hidden);
+    };
     let active = true;
     let unsubscribe = () => {};
     const publish = (shown: Shown) => { setPublished({ key: viewKey, entry, ...shown }); };
@@ -129,8 +143,14 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
     };
     entry.listeners.add(observe);
     observe(entry.attempt);
-    return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, entry, source); };
+    return () => { active = false; tellPanel.current = undefined; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, entry, source, hidden); };
   }, [registry, open, source, generation, viewKey, pluginID, connectionID, speculative]);
+
+  // After the effect that holds the view, so that a reader that leaves releases the view before this effect has anything to say of its panel.
+  React.useEffect(() => {
+    panelShown.current = panelVisible;
+    tellPanel.current?.(panelVisible);
+  }, [panelVisible]);
 
   const entry = registry?.views.get(viewKey);
   const told = published?.key === viewKey && published.entry === entry ? published : undefined;

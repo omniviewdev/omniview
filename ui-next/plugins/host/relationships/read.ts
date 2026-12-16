@@ -14,8 +14,8 @@ import { FAILED } from './words';
 // connection (`info`), which the section reads for what the host records of it. Nothing else is read.
 //
 // WHAT FOLLOWS IT. The host: it keeps one watch of the hub for every reader of a binding in this window, reads the answer again when the hub says that what it depends on changed (the connection of the object, the connections that its links reach, and
-// what the host records of the connection), and tells this window only an answer that differs from the last. The section holds no follower, no timer and no read of its own, and a window that is hidden is read for by nobody (the host reads nothing for a
-// panel that is not shown, and once when it is). It says that it is not live when the binding says that nothing keeps it current (`state.freshness`).
+// what the host records of the connection), and tells this window only an answer that differs from the last. The section holds no follower, no timer and no read of its own, and a window that stays hidden for 5 s is read for by nobody (the host closes its
+// view, and the hook opens one again when the window is shown). It says that it is not live when the binding says that nothing keeps it current (`state.freshness`).
 //
 // WHEN IT ASKS AGAIN. When the page's Refresh is asked, and when the person asks again after a failure: the host reads again, and the section makes the binding again with the authority that is current. A watch that the hub could not give does not make
 // the read fail: the host says by the state that the answer is not live, and the person's Refresh asks the hub for a watch again.

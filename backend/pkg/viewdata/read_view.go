@@ -51,7 +51,8 @@ type readView struct {
 	// toldVersion and toldState are the answer and the state that the reader holds.
 	toldVersion uint64
 	toldState   DataState
-	visible     bool
+	// hidden is the clock of the reader's panel ([Hidden]): a panel that stays hidden for [HiddenPause] has its view closed.
+	hidden *Hidden
 }
 
 var _ View = (*readView)(nil)

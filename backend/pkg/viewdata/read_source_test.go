@@ -1269,18 +1269,58 @@ func TestReadDuplicateViewsStillCountAgainstTheWindowViewLimit(t *testing.T) {
 	})
 }
 
-func TestReadVisibleRecordsWhetherThePanelIsShown(t *testing.T) {
+func TestReadAPanelThatStaysHiddenHasItsViewClosedAndTheUpstreamGoesWithItsLastView(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadRig(t)
 		r.host.setDescriptors(inspectDescriptor(nil, 0))
 		reader := r.window()
 		opened := r.open(reader, inspectBinding(instanceTarget()))
-		require.NoError(t, r.arm.Visible(reader.ctx, opened.ViewID, true))
-		r.arm.mu.Lock()
-		view := r.arm.views[opened.ViewID]
-		r.arm.mu.Unlock()
-		view.up.mu.Lock()
-		assert.True(t, view.visible)
-		view.up.mu.Unlock()
+		require.Equal(t, 1, r.slotsHeld(reader))
+		require.Equal(t, 1, r.upstreamCount())
+
+		require.NoError(t, r.arm.Visible(reader.ctx, opened.ViewID, false))
+		time.Sleep(HiddenPause - time.Nanosecond)
+		synctest.Wait()
+		assert.Equal(t, 1, r.viewCount(reader), "a panel that has been hidden for less than the pause keeps its view")
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assert.Zero(t, r.viewCount(reader), "the pause ended: the view is closed")
+		assert.Zero(t, r.upstreamCount(), "and its upstream with it, which was its last view")
+		assert.Zero(t, r.slotsHeld(reader), "and the window gets back its place")
+
+		told := len(r.events(reader, opened.ViewID))
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		assert.Len(t, r.events(reader, opened.ViewID), told, "a view that was closed for its hidden panel is told nothing, and is told no word of its close")
+		assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(r.arm.Visible(reader.ctx, opened.ViewID, true)), "and a reader that is shown again asks for a view again")
+		assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(r.arm.Sync(reader.ctx, opened.ViewID)))
+		require.NoError(t, r.arm.Close(reader.ctx, opened.ViewID), "and its own close closes nothing twice")
+		assert.Zero(t, r.slotsHeld(reader))
+	})
+}
+
+func TestReadAPanelThatIsShownAgainWithinThePauseKeepsItsViewAndAHiddenOneLeavesTheUpstreamToTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newReadRig(t)
+		r.host.setDescriptors(inspectDescriptor(nil, 0))
+		reader := r.window()
+		binding := inspectBinding(instanceTarget())
+		hidden := r.open(reader, binding)
+		shown := r.open(reader, binding)
+		require.Equal(t, 1, r.upstreamCount(), "two views of one binding share an upstream")
+
+		require.NoError(t, r.arm.Visible(reader.ctx, hidden.ViewID, false))
+		time.Sleep(HiddenPause - time.Nanosecond)
+		require.NoError(t, r.arm.Visible(reader.ctx, hidden.ViewID, true))
+		time.Sleep(10 * HiddenPause)
+		synctest.Wait()
+		assert.Equal(t, 2, r.viewCount(reader), "the pause that was ended by showing the panel closes nothing")
+
+		require.NoError(t, r.arm.Visible(reader.ctx, hidden.ViewID, false))
+		time.Sleep(HiddenPause)
+		synctest.Wait()
+		assert.Equal(t, 1, r.viewCount(reader), "the panel that stayed hidden has its view closed")
+		assert.Equal(t, 1, r.upstreamCount(), "and the upstream stays for the reader that is shown")
+		require.NoError(t, r.arm.Visible(reader.ctx, shown.ViewID, true))
 	})
 }

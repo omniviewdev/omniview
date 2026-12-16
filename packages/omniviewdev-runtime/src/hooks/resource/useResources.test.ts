@@ -144,6 +144,7 @@ function source() {
       };
     },
     refresh: vi.fn().mockResolvedValue(undefined),
+    visible: vi.fn(),
     close: vi.fn(),
     publish(nextSnapshot: typeof snapshot) {
       snapshot = nextSnapshot;

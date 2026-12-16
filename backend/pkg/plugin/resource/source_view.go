@@ -87,8 +87,10 @@ type sourceView struct {
 	// projection is the reader's own choice and does not change after publication.
 	projection viewdata.Projection
 	fields     sourceFieldMask
-	// visible says that the reader's panel is shown, as the reader last told the host (visibleView). The mu guards it.
-	visible bool
+	// hidden is the clock of the reader's panel (visibleView): a panel that stays hidden for viewdata.HiddenPause has its view closed.
+	hidden *viewdata.Hidden
+	// quiet says that the host closes the view for a reader whose panel is hidden (hiddenView): the reader is told nothing, not even that the view closed. The mu guards it.
+	quiet bool
 }
 
 // A window shares its slice of the session's scratch among all of its views.
@@ -188,23 +190,9 @@ func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
 	v := new(sourceView)
 	v.session, v.ctrl, v.transientLedger = s, s.coordinator.ctrl, s.attachScratch(owner)
 	v.id, v.owner, v.targetID = id, owner, targetID
-	v.visible = true
+	v.hidden = new(viewdata.Hidden)
 	v.wake = make(chan struct{}, 1)
 	return v
-}
-
-// setVisible records that the reader's panel is shown or hidden.
-func (v *sourceView) setVisible(visible bool) {
-	v.mu.Lock()
-	v.visible = visible
-	v.mu.Unlock()
-}
-
-// isVisible says what the reader last told the host of its panel: shown, until it says it is hidden.
-func (v *sourceView) isVisible() bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.visible
 }
 
 // Capture the object's disposition with the rows, under the session lock. A
@@ -1201,6 +1189,8 @@ func (v *sourceView) close() {
 // A page that explicitly closed its view will never pull its final controls.
 // A host-initiated close, in contrast, must tell a still-mounted consumer.
 func (v *sourceView) stop(unsubscribe bool) {
+	// The pause of the reader's panel ends with its view, on every path that closes it.
+	v.hidden.Stop()
 	v.mu.Lock()
 	v.unsubscribed = v.unsubscribed || unsubscribe
 	if !v.closed {
@@ -1227,7 +1217,9 @@ func (v *sourceView) finishCloseLocked() {
 	v.snapshotBinding = resourcev2.Representation{}
 	v.snapshotTarget = resourcev2.ReadTarget{}
 	v.snapshotStatus = nil
-	v.control = &event
+	if !v.quiet {
+		v.control = &event
+	}
 	v.signal()
 }
 
