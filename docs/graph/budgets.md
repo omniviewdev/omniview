@@ -204,7 +204,7 @@ The time is the walk over sources that already hold their populations. The first
 
 ### Current reads of an unrecorded connection (G4 PR 14)
 
-**Local approximation, 2-CPU container on Apple arm64**, `c1ab3586ee013284cf103e5f0cbfa51ca4510b78`.
+**Local approximation, 2-CPU container on Apple arm64**, `bba895d0944b4d94a7dc040c8227741946cd62bd`.
 These are medians of five runs, five reads per run, on `ci2-linux-arm64:latest`, Linux arm64, `GOMAXPROCS=2`.
 The backend is the hub's live port over the host source coordinator. Recording is off. The reads include
 the host's reference admission, route validation and invocation boundary. The scripted plugin runs locally;
@@ -212,28 +212,30 @@ there is no remote service latency. Listing the fixture into the open views is o
 
 `BenchmarkGraphLiveReads10k` uses 100 owners and 9,900 children. Each child declares two relationships.
 The depth-two walk returns 201 nodes. The second read asks also for the projected phase and counts,
-including a tally of 198 first neighbours. Both medians fit the 100 ms row; the projected read was 0.76
+including a tally of 198 first neighbours. Both medians fit the 100 ms row; the projected read was 0.93
 times the plain read on this fixture. This comparison is not a claim that adding projections is faster.
 
 | Read | ms/read | B/read | allocations/read |
 | --- | ---: | ---: | ---: |
-| Neighbourhood | 88.829 | 89,649,136 | 831,764 |
-| AttributesCounts | 67.193 | 67,769,097 | 542,649 |
-| Find | 3.264 | 957,508 | 9,659 |
-| Linked50 | 69.172 | 76,057,300 | 618,323 |
-| Path | 59.418 | 60,944,451 | 503,928 |
-| Dependents | 51.555 | 57,086,913 | 505,085 |
+| Neighbourhood | 90.590 | 90,980,588 | 831,798 |
+| AttributesCounts | 83.823 | 69,102,614 | 542,685 |
+| Find | 3.491 | 958,688 | 9,673 |
+| Linked50 | 70.535 | 76,728,934 | 618,350 |
+| Path | 60.644 | 61,610,840 | 503,944 |
+| Dependents | 54.418 | 57,752,860 | 505,100 |
 
 `BenchmarkGraphLiveSidebar10k` asks for 20 type counts in one call. Each type has 500 members, 250 in
-each of two scopes. The owning window counts the complete open listings. A different window has none
+each of two scopes. The owning window counts complete point-in-time listings with gap-free updates.
+The scoped read checks all 10,000 addresses against a shared 100,000-row limit; the all-scopes read
+uses each listing's length. Both recheck the listings before delivery. A different window has none
 of those listings and makes one metadata request per type, without following a continuation.
 
 | Read | ms/read | metadata lists/read | B/read | allocations/read |
 | --- | ---: | ---: | ---: | ---: |
-| Open/Scope | 1.630 | 0 | 1,395,454 | 23,784 |
-| Open/All | 1.274 | 0 | 1,378,846 | 23,096 |
-| Metadata/Scope | 2.805 | 20 | 2,767,294 | 43,262 |
-| Metadata/All | 3.033 | 20 | 2,750,849 | 42,575 |
+| Open/Scope | 1.900 | 0 | 1,406,558 | 23,764 |
+| Open/All | 1.260 | 0 | 1,388,801 | 23,073 |
+| Metadata/Scope | 3.042 | 20 | 2,779,534 | 43,284 |
+| Metadata/All | 2.732 | 20 | 2,762,843 | 42,596 |
 
 To repeat, use the `backend/pkg/plugin/resource` test binary with
 `-test.run='^$' -test.bench='^BenchmarkGraphLive(Sidebar|Reads)10k$' -test.benchtime=5x -test.count=5 -test.benchmem`.
