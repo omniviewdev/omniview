@@ -1,6 +1,6 @@
 # Desktop update publishing
 
-The release workflows publish signed feeds and payloads to the self-hosted update service. GitHub Releases and Homebrew remain separate distribution channels. Nightly and promoted feature releases activate automatically after validation; stable releases require approval in the update portal. Feature releases do not create GitHub Releases or Homebrew casks.
+The release workflows publish signed feeds and payloads to the self-hosted update service. Nightly and promoted feature releases activate automatically after validation; stable releases require approval in the update portal. Stable and nightly Homebrew casks use GitHub Releases. Feature casks use the signed desktop feed directly and do not require a GitHub Release.
 Release builds require `UPDATER_PUBLIC_KEYS` to be a non-empty JSON array of lowercase 64-hex Ed25519 public keys. Invalid trust configuration fails the build.
 
 The signed manifest records the IDE revision, compatibility baseline and dependency inputs. Stable and Nightly use the SDK pin from `go.mod` and the root Base UI pin from `pnpm-lock.yaml`. Feature builds can replace either pin with a reviewed branch and commit through the Update Portal. UI Next comes from the IDE workspace and cannot take a Base UI override. The manifest does not list dynamically installed Marketplace plugins.
@@ -23,6 +23,17 @@ node build/updater/publish-to-update-service.mjs \
 Use `nightly` and a version of the form `0.0.0-nightly.YYYYMMDD.run_number.run_attempt` for nightly releases. The directory must contain exactly the four expected filenames for the version: `Omniview_<version>_darwin_universal.zip`, `Omniview_<version>_darwin_universal.dmg`, `Omniview_<version>_linux_amd64`, and `Omniview_<version>_windows_amd64.exe`. Other files in the directory are ignored.
 
 For a promoted feature branch, use channel `feature-<slug>` and version `X.Y.Z-feature-<slug>.<run>.<attempt>`. The slug has 2–32 lowercase letters, digits, or hyphens. It starts with a letter and ends with a letter or digit. Each channel has its own data directory. A user can copy data from the current channel when the target directory does not exist.
+
+On macOS, install the separate app with `brew install --cask omniviewdev/tap/omniview-feature-<slug>`, replacing `<slug>` with the promoted branch's slug. For example:
+
+```sh
+brew install --cask omniviewdev/tap/omniview-feature-ui-next
+open -n '/Applications/Omniview (feature-ui-next).app'
+```
+
+Use `open -n` with the full path when another channel is running: the signed bundles share a macOS identifier. To upgrade, run `brew update` and `brew upgrade --cask omniviewdev/tap/omniview-feature-ui-next`. The feature cask never links `omniview-dev` into your PATH. Uninstalling with `--zap` removes only that channel's data directory.
+
+**Publish feature Homebrew casks** checks active channels after a successful feature build and hourly. Run it manually from the default branch to retry without rebuilding. It requires the same `UPDATER_PUBLIC_KEYS` variable as the host and `HOMEBREW_TAP_TOKEN` with Contents write access to `omniviewdev/homebrew-tap`. It verifies the signed release and the universal DMG before advancing a cask. A changed checksum for an existing version, an older release or manual cask edits require review. Archiving a channel stops updates; it does not uninstall the app or delete the cask.
 
 On a feature host channel, plugins follow the same channel when a compatible release exists. A user's explicit plugin channel selection takes precedence. Stable plugin releases remain available when no matching feature release exists.
 
