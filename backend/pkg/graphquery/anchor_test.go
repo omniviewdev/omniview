@@ -102,6 +102,7 @@ func (s *flakySources) Observe(ctx context.Context, plugin, connection string) (
 
 // recordingLive is a live port that says that it was asked and has nothing to answer.
 type recordingLive struct {
+	Live
 	mu    sync.Mutex
 	calls int
 }

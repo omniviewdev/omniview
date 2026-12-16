@@ -135,6 +135,9 @@ func refusedCursor() error { return Invalid("The cursor is not one this call gav
 // sealed cursor alone.
 func (c *call) continuesAt(sealed string, bind func(*fields) *fields, spans bool) (string, string, error) {
 	tag, text, written := tagOfCursor(sealed, spans)
+	if c.operation == OperationFind && len(sealed) > 0 && sealed[:1] == liveTag {
+		tag, text, written = liveTag, sealed[1:], true
+	}
 	c.bound = bind(c.request()).digest()
 	if !written {
 		return "", "", refusedCursor()

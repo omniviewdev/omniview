@@ -151,7 +151,7 @@ type Config struct {
 	Nudge func(owner string, nudge Nudge)
 	// State reads the host's in-memory state. It is called during admission and by the host's state feed, never under the registry lock.
 	State StateReader
-	// Live walks a connection that the history holds nothing of (see [Live]). A hub with none answers a neighbourhood of such a connection as it answers every other read.
+	// Live answers current reads of a connection the history holds nothing of (see [Live]).
 	Live Live
 	// Holders says which types of a connection can hold the relationships into a type (see [Holders]). A hub with none says nothing of the types that a neighbourhood lacks.
 	Holders Holders
@@ -445,6 +445,9 @@ func (h *Hub) openPageAt(
 	if err = c.reachable(ctx); err != nil {
 		var none noRecordError
 		if errors.As(err, &none) {
+			if operation == OperationFind {
+				return c, tag, cursor, err
+			}
 			return nil, "", "", none.words
 		}
 		return nil, "", "", err
@@ -533,7 +536,7 @@ func (c *call) serveReach(ctx context.Context, why access.Reason) error {
 		return c.words(ctx, err)
 	}
 	// A batch has a slot for each unknown root. It does not issue a scan when none is readable.
-	if c.operation == OperationLinked && c.target.Reference == nil && (why == access.Capped || why == access.NeverRecorded) {
+	if c.operation == OperationLinked && c.target.Reference == nil && (why == access.Capped || why == access.NeverRecorded && c.hub.live == nil) {
 		return nil
 	}
 	if why != access.Reads {

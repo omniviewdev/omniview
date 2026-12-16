@@ -31,12 +31,28 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	if err != nil {
 		return Matches{}, err
 	}
-	if request.filtered() {
-		return h.findBy(ctx, principal, request, unit, opts)
+	filtered := request.filtered()
+	bind := request.bindFind
+	if filtered {
+		bind = request.bindBy
 	}
-	c, tag, cursor, err := h.openPageAt(ctx, OperationFind, principal, request.Target, request.Cursor, request.bindFind, opts, true)
+	c, tag, cursor, err := h.openPageAt(ctx, OperationFind, principal, request.Target, request.Cursor, bind, opts, !filtered)
+	live, err := c.useLive(request.At, err)
 	if err != nil {
 		return Matches{}, err
+	}
+	if request.Cursor != "" && live != (tag == liveTag) {
+		return Matches{}, connectionChanged()
+	}
+	if live {
+		if request.IncludeRemoved || request.Key != nil {
+			return Matches{}, notRecorded(request.Target.Route.Connection)
+		}
+		request.Cursor = cursor
+		return c.liveFind(ctx, request, unit)
+	}
+	if filtered {
+		return c.findBy(ctx, request, unit, cursor)
 	}
 	environments := c.environmentsOf(unit)
 	if len(environments) == 0 {
@@ -147,7 +163,7 @@ func validateFind(request FindRequest) (graphhistory.Unit, error) {
 		return graphhistory.Unit{}, err
 	}
 	// The cursor of a find that reads the environments one after another names the one it goes on in; the cursor of a find that names a filter does not.
-	_, sealed, written := tagOfCursor(request.Cursor, !filtered)
+	_, sealed, written := tagOfCursor(request.Cursor, !filtered && !strings.HasPrefix(request.Cursor, liveTag))
 	if !written {
 		return graphhistory.Unit{}, refusedCursor()
 	}

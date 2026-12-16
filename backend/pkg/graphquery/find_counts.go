@@ -154,9 +154,13 @@ func (h *Hub) findCounts(ctx context.Context, principal invocation.Principal, re
 	if err != nil {
 		return Matches{}, err
 	}
-	c, err := h.open(ctx, OperationFind, principal, request.Target, opts)
+	c, err := h.openFor(ctx, OperationFind, principal, request.Target, opts)
+	live, err := c.useLive(request.At, err)
 	if err != nil {
 		return Matches{}, err
+	}
+	if live {
+		return c.liveCount(ctx, request, types)
 	}
 	counted, totals := c.countedPopulations(ctx, types, scope)
 	asked := graphhistory.CountQuery{Allow: countable(counted, totals), At: graphhistory.Instant(request.At)}

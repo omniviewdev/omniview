@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"bytes"
 	"cmp"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ type liveEdge struct {
 	relationship   string
 	sense          graphhistory.Sense
 	label          string
+	attributes     []byte
 }
 
 // liveGraph is the edges that the members of a walk hold, by the member that holds each and by the resource it points at.
@@ -43,7 +45,7 @@ func (g *liveGraph) replace(holder graphhistory.Ref, edges []graphhistory.Edge) 
 	}
 	held := make([]*liveEdge, 0, len(edges))
 	for i := range edges {
-		edge := &liveEdge{holder: holder, target: edges[i].Target, relationship: edges[i].Relationship, sense: edges[i].Sense, label: edges[i].Label}
+		edge := &liveEdge{holder: holder, target: edges[i].Target, relationship: edges[i].Relationship, sense: edges[i].Sense, label: edges[i].Label, attributes: edges[i].Attributes}
 		held = append(held, edge)
 		g.into[edge.target] = append(g.into[edge.target], edge)
 	}
@@ -112,7 +114,8 @@ func (g *liveGraph) steps(here graphhistory.Ref, sign int, relationships []strin
 		}
 	}
 	slices.SortFunc(steps, func(a, b liveStep) int {
-		return cmp.Or(compareLiveRefs(a.far, b.far), strings.Compare(a.edge.relationship, b.edge.relationship), strings.Compare(a.edge.label, b.edge.label))
+		return cmp.Or(compareLiveRefs(a.far, b.far), strings.Compare(a.edge.relationship, b.edge.relationship), strings.Compare(a.edge.label, b.edge.label),
+			cmp.Compare(a.edge.sense, b.edge.sense), compareLiveRefs(a.edge.holder, b.edge.holder), bytes.Compare(a.edge.attributes, b.edge.attributes))
 	})
 	return steps
 }
@@ -129,6 +132,7 @@ const (
 	liveCutNodes
 	liveCutEdges
 	liveCutFanOut
+	liveCutScan
 )
 
 // truncation returns the truncation of the hub for the causes in the set, in the order the hub lists them.
@@ -137,7 +141,7 @@ func (c liveCauses) truncation() graphquery.Truncation {
 	for _, pair := range [...]struct {
 		bit   liveCauses
 		cause graphquery.Cause
-	}{{liveCutDepth, graphquery.CauseDepth}, {liveCutNodes, graphquery.CauseNodes}, {liveCutEdges, graphquery.CauseEdges}, {liveCutFanOut, graphquery.CauseFanOut}} {
+	}{{liveCutDepth, graphquery.CauseDepth}, {liveCutNodes, graphquery.CauseNodes}, {liveCutEdges, graphquery.CauseEdges}, {liveCutFanOut, graphquery.CauseFanOut}, {liveCutScan, graphquery.CauseScan}} {
 		if c&pair.bit != 0 {
 			causes = append(causes, pair.cause)
 		}
@@ -305,7 +309,7 @@ func (h *liveHood) finish(root graphhistory.Ref, capNodes int) liveWalked {
 	slices.SortFunc(edges, func(a, b *liveEdge) int {
 		return cmp.Or(
 			cmp.Compare(min(kept[a.holder], kept[a.target]), min(kept[b.holder], kept[b.target])), compareLiveRefs(a.holder, b.holder), compareLiveRefs(a.target, b.target),
-			strings.Compare(a.relationship, b.relationship), strings.Compare(a.label, b.label),
+			strings.Compare(a.relationship, b.relationship), strings.Compare(a.label, b.label), cmp.Compare(a.sense, b.sense), bytes.Compare(a.attributes, b.attributes),
 		)
 	})
 	if len(edges) > maxLiveEdges {
