@@ -429,7 +429,6 @@ try {
     const home = path.join(work, `${name}-home`);
     const state = path.join(home, `.omniview-${channel}`);
     await mkdir(state, { recursive: true });
-    await writeFile(path.join(state, 'plugin-channel-sync.json'), JSON.stringify({ hostChannel: channel }));
     const browser = await engine.launch();
     try {
       if (exported) await recipient(browser, name, home, exported);

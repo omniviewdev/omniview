@@ -8,7 +8,7 @@ How the `feature-ui-next` channel is built from `main`, how it is installed, how
 
 - **Name.** `stable`, `nightly` or `feature-<slug>`; the slug is `[a-z][a-z0-9-]{0,30}[a-z0-9]`, so `feature-ui-next` is valid [internal/releasechannel/channel.go:16,21–22]. A development workspace requires the channel `local` [internal/instance/profile.go:102–105], and `local` never updates [internal/updater/provider.go:94].
 - **Identity is stamped at link time** with `-X …/internal/instance.buildChannel=<channel>` [.github/workflows/desktop-build.yml:122; internal/instance/profile.go:19–21]. An unstamped binary can be told with `OMNIVIEW_CHANNEL`; a value that disagrees with a stamped channel is fatal [internal/instance/profile.go:53–58]. [ran: an unstamped `task build:server` binary with `OMNIVIEW_CHANNEL=feature-ui-next` reported instance `feature-ui-next`, display name `Omniview (feature-ui-next)`.]
-- **State root.** `~/.omniview` for stable, `~/.omniview-<channel>` otherwise: `~/.omniview-feature-ui-next` [internal/releasechannel/channel.go:43–48; ran: created under the temporary `HOME`, with `plugin-channel-sync.json`, `plugin_state.json`, `settings.db`, `logs/`]. A feature root may not overlap the stable, nightly or `.omniview-dev/profiles` roots [internal/instance/profile.go:137–171,206–231].
+- **State root.** `~/.omniview` for stable, `~/.omniview-<channel>` otherwise: `~/.omniview-feature-ui-next` [internal/releasechannel/channel.go:43–48]. A feature root may not overlap the stable, nightly or `.omniview-dev/profiles` roots [internal/instance/profile.go:137–171,206–231].
 - **Two channels can run at once**: the single-instance id is `com.omniview.<channel>` [main.go:319–322]. **UNVERIFIED** natively: no channel app has been launched beside stable.
 - **Version.** `X.Y.Z-feature-<slug>.<N>.<M>` [internal/releasechannel/channel.go:34–39; US api/internal/channels.go:16–18]. The update client treats a higher semver as newer [internal/updater/provider.go:243].
 - **Feature builds** pass `development: 'true'` and inject the registry key [.github/workflows/feature-channel.yaml:46–47]. `development: true` makes `CompatibilityVersion()` the source baseline `0.35.2`, not the build's version [internal/version/version.go:10,31–40]; this matters for plugins (§4).
@@ -41,30 +41,18 @@ push to main ─► mirror-ui-next.yaml ─► feature/ui-next == main ─► di
 
 ## 4. How plugins follow the host channel
 
-### Mechanism
+### First install
 
-1. `syncHostChannelPlugins` starts as a goroutine at the end of plugin initialization, only if the built-in load had no error [backend/pkg/plugin/manager.go:588–590], and only on a feature host [backend/pkg/plugin/release_channel.go:76–83].
-2. It returns at once if `plugin-channel-sync.json` in the state root already names this host channel [backend/pkg/plugin/release_channel.go:84–90]. [ran: the file `{"hostChannel":"feature-ui-next"}` appeared within a second of the first start of an empty profile.]
-3. Candidates: installed plugins that are not built-in, not in dev mode, and have no explicit channel [backend/pkg/plugin/release_channel.go:91–99].
-4. For each: `GET /v1/plugins/<id>/channels` must list the host channel with status `active`, else the plugin stays as it is, without an error [backend/pkg/plugin/release_channel.go:106–117; MKT api/internal/controllers/plugin_channel.go:37–52, `PublicList`]. Then it takes the first version that has `channel == host` and `compatible` and installs it with no explicit channel, so the plugin keeps following the host [backend/pkg/plugin/release_channel.go:118–138; backend/pkg/plugin/archive_transaction.go:671–675]. The list is sorted by descending semver, so that is the highest compatible build [backend/pkg/plugin/registry/registry.go:436–438].
-5. If any listing or install failed, or the context was cancelled, the marker is not written and the whole pass repeats at the next start; otherwise the marker is written atomically [backend/pkg/plugin/release_channel.go:141–160].
+A feature host does **not** install missing plugins. Open **Plugins** from the command palette, select **Registry**, then choose the plugin. Review the version, channel, publisher and capabilities before confirming **Install**. The host's channel is already selected; you do not need to enable other feature channels in Developer settings.
 
-### Guaranteed (by code and test)
+A promoted stream can be empty. For the new interface, look for a version containing `-feature-ui-next.`. Stable releases are not evidence that the stream has published. If the build arrives while the app is open, use **Refresh the registry**. Check **Versions** if the recommendation does not show a matching build. A recommended stable fallback follows the host; choosing a different channel explicitly pins it instead.
 
-- Stable, nightly and local hosts never sync [backend/pkg/plugin/release_channel.go:80–83].
-- An explicit per-plugin channel wins, and such a plugin is not even queried; built-in and dev-mode plugins are untouched [backend/pkg/plugin/release_channel.go:95; backend/pkg/plugin/release_channel_test.go:94–172].
-- A failed pass is retried at the next start; a finished one is not repeated [backend/pkg/plugin/release_channel_test.go:56–92].
-- Sync and a manual install of the same plugin serialize [backend/pkg/plugin/release_channel.go:124–131; backend/pkg/plugin/release_channel_test.go:174].
-- Archives are checked against a SHA-256 and an ed25519 signature before install [REG downloads.go:105–134; backend/pkg/plugin/release_channel_test.go:94–172].
+### Installed plugins
 
-### Best effort (do not rely on it)
-
-- **One attempt per plugin per start**, 30 s per request, no retry or backoff [backend/pkg/plugin/registry/registry.go:158; REG client.go:14,53]. One failure repeats the whole pass at the next start; plugins already moved stay moved.
-- **After the marker exists the sync never runs again for this host channel.** A plugin installed later, or a build published later, is not moved automatically. No code path that re-runs it or auto-updates plugins was found (`backend/` searched). The manual path is the old shell's plugin page [ui/pages/plugins/PluginUpdateButton.tsx:14–20; ui/hooks/plugin/usePluginManager.ts:388–396], which the `ui-next` build does not contain [ran: its output holds no "Release channel", `SwitchChannel` or `UpdateService`; the new shell has no plugin pages]. Today the one-time sync is the only way a plugin reaches a `ui-next` host. To repeat it, delete `plugin-channel-sync.json` and restart [backend/pkg/plugin/release_channel.go:84–90].
-- **Silent skips.** No active channel entry, no compatible version, or an incompatible one: the plugin stays where it is, with no log line and no UI [backend/pkg/plugin/release_channel.go:106–138].
-- **Compatibility is judged against `0.35.2`**, not the host's version: a feature host sends `ide_version=0.35.2` and compares `min_ide_version` against it [backend/pkg/plugin/registry/registry.go:237,447–461; internal/version/version.go:10,31–40]. K8S publishes its feature builds with `min-ide-version: "0.35.0"` and its stable builds with `"0.36.0"` [K8S .github/workflows/feature-channel.yaml:136; K8S .github/workflows/release.yml:175], so keep the `ui-next` stream at or below `0.35.2` until the baseline changes.
-- **Timing and network.** It runs in the background after startup, so the UI can be up before it ends; it needs the marketplace at start. It stops silently without a marker if the context is cancelled [backend/pkg/plugin/release_channel.go:103–104,146–148]. **UNVERIFIED** when Wails cancels that context (`ServiceStartup`, [internal/bootstrap/bootstrap.go:61]); only the empty-profile path was run.
-- **Server side.** The channel list returns active channels only; the version list for a channel also returns the stable versions, which is why the host re-checks `version.Channel == host` [MKT api/internal/routes/plugin_channel.go:27; MKT api/internal/services/release_channel.go:38–43; backend/pkg/plugin/release_channel.go:122].
+- After plugin initialization, feature hosts check installed, enabled, unpinned plugins in the background on each launch. They skip built-ins, development links and local archives. Stable, nightly and local hosts do not run this check. A legacy `plugin-channel-sync.json` does not prevent a check; leave it alone.
+- The check uses the plugin's own registry. An active channel and a newer, compatible release on that exact channel are required. A stable fallback, equal or older version, or an unrecognized installed version leaves the plugin alone. The host keeps the user's channel choice and verifies the signed archive and the selected package checksum before replacement.
+- Discovery runs once per launch, sequentially, with a shared 30-second budget. A download already started uses the normal installation limits. An offline registry, a busy installation or a release published after the check can be picked up at the next launch. There is no background polling. Use **Plugins** to check manually without restarting.
+- A feature host currently checks compatibility against `0.35.2`, not the version in its title [internal/version/version.go]. Publish with compatible IDE bounds.
 
 ### What a plugin repo must publish for the host channel `feature-ui-next`
 
@@ -74,7 +62,7 @@ push to main ─► mirror-ui-next.yaml ─► feature/ui-next == main ─► di
 4. `min-ide-version` at or below the baseline (above).
 5. `archive-smoke` must pass: `publish` needs it [K8S .github/workflows/feature-channel.yaml:83–91]. The reusable workflow checks out the host at `host-ref: main`. The harness selects the next production shell only when the caller's ref is `refs/heads/feature/ui-next` and the archive version is `X.Y.Z-feature-ui-next.N.M`. A mismatch fails the release. See [Production plugin archive acceptance](../../bench/app/README.md#production-plugin-archive-acceptance) to reproduce it locally.
 
-Where the plugins stand today (2026-11-16): K8S, Proxmox and Flux have a `feature-channel.yaml`; K8S's has never run; Proxmox has one active channel, `feature-incremental-typecheck`; AWS and Containers have no such workflow, so they cannot publish a stream and stay on stable builds on a feature host [gh api; ran: `curl https://mkt.omniview.dev/v1/plugins/<id>/channels` gave `[]` for kubernetes and flux, one entry for proxmox, 404 for aws and containers]. Their release workflows also differ in the publish action: Containers pins v1.1.0 (`da971a73`), AWS uses the floating tag `v1` (today v1.2.0) [gh api: `release.yml` lines 101 and 182 respectively].
+For Kubernetes, check both [active streams](https://mkt.omniview.dev/v1/plugins/kubernetes/channels) and the [compatible release](https://mkt.omniview.dev/v1/plugins/kubernetes/latest-version?channel=feature-ui-next&ide_version=0.35.2). A response with an empty `channel` is a stable fallback, not a `feature-ui-next` release.
 
 ## 5. Install and switch
 
@@ -121,11 +109,11 @@ Plugin stream (per plugin):
 - [ ] The marketplace lists it as active: `curl -s https://mkt.omniview.dev/v1/plugins/<id>/channels`.
 - [ ] The plugin's channel workflow published `X.Y.(Z+1)-feature-ui-next.N.M` with `min-ide-version` at or below `0.35.2`, and `archive-smoke` passed.
 - [ ] The version is `compatible` for a feature host: `curl -s 'https://mkt.omniview.dev/v1/plugins/<id>/versions?channel=feature-ui-next&ide_version=0.35.2&include_incompatible=true'`.
-- [ ] Start a feature host whose profile has the plugin and no `plugin-channel-sync.json`. Afterwards `plugin_state.json` shows the new version and the marker exists. If not, look in `<state root>/logs/omniview.log` for `failed to sync plugin release channel` [backend/pkg/plugin/release_channel.go:143], fix the cause, delete the marker, restart.
+- [ ] Confirm a matching release in **Plugins → Registry** on a fresh feature host. On a profile with an older, enabled, unpinned registry installation, restart and check **Installed** for the newer build. If it does not arrive, check `<state root>/logs/omniview.log` for `failed to sync plugin release channel`.
 
 ## 8. Not verified
 
 - The mirror workflow on omniview itself (§6).
 - Any native launch of a channel build, side by side with stable; a Windows or Linux channel build; a `ui-next` channel build of any kind (the registered channel does not exist yet; the only build ever published is the archived `feature-channel-smoke`).
-- The plugin sync with a real `ui-next` stream: no plugin has one, so only the unit tests and an empty profile ran.
+- Automatic installation of a published Kubernetes `feature-ui-next` update from the public registry.
 - The update service's deployed configuration, the npm trusted-publisher setting, the cancellation behaviour of the sync context, per-channel WebKit storage, and the line numbers here after `origin/main` moves.

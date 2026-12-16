@@ -91,7 +91,6 @@ async function checkEngine(name, engine, registry) {
   const home = path.join(work, `${name}-home`);
   const state = path.join(home, `.omniview-${channel}`);
   await mkdir(state, { recursive: true });
-  await writeFile(path.join(state, 'plugin-channel-sync.json'), JSON.stringify({ hostChannel: channel }));
   const host = await startThemeHost(home);
   let browser;
   let page;

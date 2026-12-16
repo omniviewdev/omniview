@@ -253,8 +253,10 @@ try {
   const state = path.join(home, '.omniview-feature-ui-next');
   await installGraph(state);
   await writePlugin(path.join(state, 'plugins'), rolePlugin);
-  // This is an isolated local fixture, not an installed registry package.
-  await writeFile(path.join(state, 'plugin-channel-sync.json'), JSON.stringify({ hostChannel: channel }));
+  // Neither directory came from a registry. Keep startup discovery offline.
+  await writeFile(path.join(state, 'plugin_state.json'), JSON.stringify([graphPlugin, rolePlugin].map(id => ({
+    id, enabled: true, archiveProvenance: { kind: 'local' },
+  }))));
   host = await startThemeHost(home);
   const { base, generation } = host;
   const linked = await bound(base, pluginService, 'InstallDevPluginFromPath', source);

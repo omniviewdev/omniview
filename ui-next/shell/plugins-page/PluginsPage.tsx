@@ -71,6 +71,7 @@ type ReleaseChange = {
   readonly fromChannel: string | undefined;
   readonly fromRevision: string | undefined;
   readonly explicitChannel: boolean;
+  readonly followChannel: string | undefined;
 };
 
 const RELEASE_WORK: Readonly<Record<ReleaseVerb, string>> = {
@@ -252,6 +253,8 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
 
     const listing = entry?.name;
     const packageName = listing === undefined || listing === '' ? pluginID : listing;
+    const pinned = Boolean(row?.plugin.releaseChannel);
+    const explicitChannel = !keepChannel && (pinned || channelOf(release) !== effectiveChannel);
     setRequested({
       id: pluginID,
       name: row?.plugin.name ?? packageName,
@@ -262,7 +265,8 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       from: row?.plugin.versionIdentity,
       fromChannel: row?.plugin.releaseChannel,
       fromRevision: row?.plugin.revision,
-      explicitChannel: !keepChannel && (Boolean(row?.plugin.releaseChannel) || channelOf(release) !== effectiveChannel),
+      explicitChannel,
+      followChannel: !pinned && !explicitChannel && effectiveChannel.startsWith('feature-') ? effectiveChannel : undefined,
     });
   };
 
@@ -394,6 +398,8 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
             <Text tone="muted">{`Registry package: ${requested.listing}`}</Text>
             {requested.registry === undefined ? null : <Text tone="muted">{`Registry: ${requested.registry.name} · ${requested.registry.url}`}</Text>}
             <Text tone="muted">{`${requested.from === undefined ? '' : `Current version: ${requested.from} · `}Release channel: ${channelOf(requested.release)}`}</Text>
+            {requested.followChannel === undefined ? null : <Text>{`At startup, Omniview will automatically install newer compatible releases from ${requested.followChannel}.`}</Text>}
+            {requested.explicitChannel ? <Text>{`This plugin will be pinned to ${channelOf(requested.release)} instead of following the host channel.`}</Text> : null}
             <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null ? 'Not recorded' : declarations.length === 0 ? 'None declared' : declarations.map(capabilityWord).join(', ')}. The registry reports these across all platform packages. They are not permission grants.`}</Text>
             <Text>{isPortableTheme(declarations)
               ? 'Data-only theme. Omniview will not install this release if it contains plugin code.'
