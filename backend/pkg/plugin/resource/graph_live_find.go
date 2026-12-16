@@ -25,7 +25,7 @@ func (l *GraphLive) Find(ctx context.Context, request graphquery.LiveRequest, qu
 		return graphquery.Matches{}, err
 	}
 	if query.Count != nil {
-		return w.countTypes(ctx, query.Count.Types, query.Scope)
+		return w.countTypes(ctx, query.Count.Types, query.Scope, graphhistory.MaxCountScan)
 	}
 	return w.find(ctx, &query)
 }
@@ -132,12 +132,18 @@ func (w *liveWalk) find(ctx context.Context, query *graphquery.FindRequest) (gra
 	if err = w.acquire(ctx); err != nil {
 		return graphquery.Matches{}, err
 	}
+	// Find asks for one population per type. Read them in page order so candidates
+	// from this population can only replace each other, never a prior type's rows.
+	slices.SortFunc(w.order, func(a, b string) int {
+		return strings.Compare(w.targets[a].Type, w.targets[b].Type)
+	})
 	selection := livePageSelection{query: query, after: after, scope: access.ScopeKey(query.Scope), matches: make([]liveMatch, 0, query.Limit+1)}
 	for _, key := range w.order {
 		interest := w.interests[key]
 		if interest == nil {
 			continue
 		}
+		before, charge := len(selection.matches), w.metadataUsed
 		var policy ingestType
 		policy.history = w.descriptor(w.targets[key].Type).History
 		population, readErr := w.live.ctrl.sources.graphPopulation(ctx, interest, func(member sourceMember) error {
@@ -145,6 +151,9 @@ func (w *liveWalk) find(ctx context.Context, query *graphquery.FindRequest) (gra
 		})
 		if readErr != nil {
 			if w.refusing(ctx, key, interest, readErr) {
+				clear(selection.matches[before:])
+				selection.matches = selection.matches[:before]
+				w.releaseMetadata(w.metadataUsed - charge)
 				w.notRead(key, w.targets[key], graphquery.UnreadRefused)
 				continue
 			}
@@ -232,13 +241,22 @@ func (s *livePageSelection) answer(ctx context.Context, w *liveWalk) (graphquery
 	return liveDelivery(out, w.finish(ctx))
 }
 
-func (w *liveWalk) countTypes(ctx context.Context, types []string, scope []resourcev2.ScopeEntry) (graphquery.Matches, error) {
+// A metadata response has only a target to re-admit. An open listing also has
+// a particular session, owner and revision to check after the other requests.
+type liveCountRead struct {
+	cover     sourceCover
+	session   *sourceSession
+	watermark sourceReadWatermark
+}
+
+func (w *liveWalk) countTypes(ctx context.Context, types []string, scope []resourcev2.ScopeEntry, remaining int) (graphquery.Matches, error) {
 	var out graphquery.Matches
 	if len(types) > maxGraphPopulations {
 		return out, resourcev2.NewError("RESOURCE_LIMIT", "Graph population limit reached.")
 	}
 	out.Counts = make([]graphquery.CountRow, len(types))
-	read := make([]resourcev2.ReadTarget, 0, len(types))
+	read := make([]liveCountRead, len(types))
+	n := 0
 	for i, typ := range types {
 		if err := ctx.Err(); err != nil {
 			return graphquery.Matches{}, err
@@ -258,10 +276,10 @@ func (w *liveWalk) countTypes(ctx context.Context, types []string, scope []resou
 		if err != nil {
 			return graphquery.Matches{}, err
 		}
-		read = append(read, target)
-		if err = w.countType(ctx, descriptor, target, scope, row); err != nil {
+		if err = w.countType(ctx, descriptor, target, scope, row, &read[n], &remaining); err != nil {
 			return graphquery.Matches{}, err
 		}
+		n++
 		if row.Count != nil && row.Count.AtLeast {
 			out.Truncation = liveCutScan.truncation()
 		}
@@ -269,17 +287,40 @@ func (w *liveWalk) countTypes(ctx context.Context, types []string, scope []resou
 	if err := w.current(ctx); err != nil {
 		return graphquery.Matches{}, err
 	}
-	// Counts do not retain source interests. Re-admit every target at the delivery boundary,
-	// including the first one when a later metadata request took time.
-	for i := range read {
-		if _, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, read[i])); err != nil {
-			return graphquery.Matches{}, err
-		}
-	}
-	return liveDelivery(out, ctx.Err())
+	return liveDelivery(out, w.checkCounts(ctx, read[:n]))
 }
 
-func (w *liveWalk) countType(ctx context.Context, descriptor *resourcev2.ResourceType, target resourcev2.ReadTarget, scope []resourcev2.ScopeEntry, row *graphquery.CountRow) error {
+func (w *liveWalk) checkCounts(ctx context.Context, read []liveCountRead) error {
+	for i := range read {
+		if _, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, read[i].cover.target)); err != nil {
+			return err
+		}
+	}
+	for i := range read {
+		if !read[i].current(w.live.ctrl.sources) {
+			return resourcev2.NewError("UNAVAILABLE", "The graph count listing is no longer current.")
+		}
+	}
+	return ctx.Err()
+}
+
+func (r *liveCountRead) current(sc *sourceCoordinator) bool {
+	s := r.session
+	if s == nil {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.readWatermarkLocked() == r.watermark && r.usableLocked(sc, s)
+}
+
+func (r *liveCountRead) usableLocked(sc *sourceCoordinator, s *sourceSession) bool {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	return sc.sessions[s.key] == s && r.cover.fits(s.target) && sc.coverCurrentLocked(s, r.cover)
+}
+
+func (w *liveWalk) countType(ctx context.Context, descriptor *resourcev2.ResourceType, target resourcev2.ReadTarget, scope []resourcev2.ScopeEntry, row *graphquery.CountRow, read *liveCountRead, remaining *int) error {
 	admitted, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, target))
 	if err != nil {
 		return err
@@ -295,19 +336,24 @@ func (w *liveWalk) countType(ctx context.Context, descriptor *resourcev2.Resourc
 			break
 		}
 	}
-	want := sourceCover{
+	read.cover = sourceCover{
 		pluginID: w.pluginID, window: request.Principal().Owner(), audience: audience, generation: w.admission.generation,
 		binding: sourceBinding{Descriptor: *descriptor, Representation: representation, CatalogRevision: w.revision, Epoch: w.admission.epoch},
-		target:  target, live: false, exact: false,
+		target:  target, live: false, exact: true,
 	}
 	native := liveNativeScope(descriptor, scope)
 	if native {
 		scope = nil
 	}
-	count, ok := w.live.ctrl.sources.liveGraphCount(want, scope)
-	if !ok && native {
-		count, ok, err = w.metadataCount(admitted, target)
+	if count, ok := read.openCount(ctx, w.live.ctrl.sources, scope, remaining); ok {
+		row.Count = &count
+		return ctx.Err()
 	}
+	if !native {
+		row.Reason = graphquery.CountPending
+		return ctx.Err()
+	}
+	count, ok, err := w.metadataCount(admitted, target)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -323,33 +369,47 @@ func (w *liveWalk) countType(ctx context.Context, descriptor *resourcev2.Resourc
 	return nil
 }
 
-// Only a current, complete cover of this audience and window can stand in for a list. Count under
-// the same lock that protects the snapshot. No member, body, interest or callback escapes it.
-func (sc *sourceCoordinator) liveGraphCount(want sourceCover, locally []resourcev2.ScopeEntry) (uint64, bool) {
-	scope := access.ScopeKey(locally)
-	for _, s := range sc.coverCandidates(want, nil) {
+// No interest or row escapes the session lock. A token is useful only for
+// validating this count; it cannot keep a retired view alive or readable.
+func (r *liveCountRead) openCount(ctx context.Context, sc *sourceCoordinator, locally []resourcev2.ScopeEntry, remaining *int) (graphquery.Count, bool) {
+	for _, s := range sc.coverCandidates(r.cover, nil) {
 		s.mu.Lock()
-		sc.mu.Lock()
-		usable := sc.sessions[s.key] == s && sc.coverUsableLocked(s, want) && s.provenance != nil && s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted
-		sc.mu.Unlock()
-		if !usable {
+		if !r.usableLocked(sc, s) {
 			s.mu.Unlock()
 			continue
 		}
-		count := len(s.members)
-		if scope != "" || !scopeSame(s.target.Scope, want.target.Scope) {
-			count = 0
-			for _, member := range s.members {
-				address := &member.header.reference.Address
-				if scope != "" && access.ScopeKey(address.Scope) == scope || scope == "" && addressWithinScope(*address, want.target.Scope) {
-					count++
-				}
-			}
-		}
+		r.session, r.watermark = s, s.readWatermarkLocked()
+		count := r.countLocked(ctx, access.ScopeKey(locally), remaining)
 		s.mu.Unlock()
-		return uint64(count), true
+		return count, true
 	}
-	return 0, false
+	var none graphquery.Count
+	return none, false
+}
+
+func (r *liveCountRead) countLocked(ctx context.Context, localScope string, remaining *int) graphquery.Count {
+	s := r.session
+	if localScope == "" && scopeSame(s.target.Scope, r.cover.target.Scope) {
+		return graphquery.Count{N: min(len(s.members), graphquery.MaxCount), AtLeast: len(s.members) > graphquery.MaxCount}
+	}
+	var count graphquery.Count
+	for _, member := range s.members {
+		if ctx.Err() != nil || *remaining == 0 {
+			count.AtLeast = true
+			break
+		}
+		*remaining--
+		address := &member.header.reference.Address
+		if localScope != "" && access.ScopeKey(address.Scope) != localScope || localScope == "" && !addressWithinScope(*address, r.cover.target.Scope) {
+			continue
+		}
+		if count.N == graphquery.MaxCount {
+			count.AtLeast = true
+			break
+		}
+		count.N++
+	}
+	return count
 }
 
 // A cold sidebar asks for cardinality, not enumeration. Request the smallest native page once;

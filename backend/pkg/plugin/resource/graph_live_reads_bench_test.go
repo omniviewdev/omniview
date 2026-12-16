@@ -27,11 +27,12 @@ const (
 
 type currentDataset struct {
 	liveReadPair
-	ctrl      *controller
-	events    *recordingEmitter
-	provider  *demandOwnershipRelationshipProvider
-	types     []string
-	coldReads atomic.Int32
+	ctrl       *controller
+	events     *recordingEmitter
+	provider   *demandOwnershipRelationshipProvider
+	types      []string
+	coldReads  atomic.Int32
+	bestEffort bool
 }
 
 func liveTestSources(t testing.TB, sidebar bool) *currentDataset {
@@ -96,7 +97,11 @@ func (s *currentDataset) catalog(context.Context, resourcev2.CatalogRequest) (re
 	for _, typ := range s.types {
 		d := canonicalTestCatalog("p1", typ).Types[0]
 		d.DefaultRepresentation, d.Environment, d.Facts = "native", ingestTestEnvironment("world"), liveReadFacts()
-		d.Capabilities = append(d.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Guarantee: resourcev2.ContinuityBestEffort})
+		continuity := resourcev2.ContinuityGapFree
+		if s.bestEffort {
+			continuity = resourcev2.ContinuityBestEffort
+		}
+		d.Capabilities = append(d.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Guarantee: continuity})
 		var scope resourcev2.QueryScope
 		if len(s.types) == liveSidebarTypes {
 			d.IdentityDimensions, d.QueryDimensions = ingestDimensions([]string{"space"}), ingestDimensions([]string{"space"})
@@ -154,7 +159,12 @@ func (s *currentDataset) listRows(t testing.TB, typ string, n int, row func(scri
 		}
 		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: batch}})
 	}
-	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	end := sourceBoundary(resourcev2.EnumerationExhausted)
+	end.SnapshotEnd.Coverage.Consistency = resourcev2.ConsistencyPointInTime
+	if !s.bestEffort {
+		end.SnapshotEnd.Continuity = resourcev2.ContinuityGapFree
+	}
+	sourceSend(open.stream, end)
 	s.waitForView(t, view.ViewID)
 	return open
 }

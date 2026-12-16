@@ -873,21 +873,35 @@ func (w *liveWalk) project(ctx context.Context) error {
 	}()
 	seen := make(map[string]sourceMember)
 	metadataBytes := 0
-	for _, key := range slices.Clone(w.order) {
+	// The journal borrows just the keys of new members. A failed population
+	// may overlap another one, so deleting by type or scope is not sufficient.
+	var added []string
+	for _, key := range w.order {
 		interest := w.interests[key]
 		if interest == nil {
 			continue
 		}
-		var retained int
+		retained, before := 0, metadataBytes
+		added = added[:0]
+		partial := w.holders[key]
 		population, err := w.live.ctrl.sources.graphPopulation(ctx, interest, func(member sourceMember) error {
 			if member.header != nil && !w.admitHeader(ctx, member.header) {
 				return ctx.Err()
 			}
-			return w.take(seen, member, &retained, &metadataBytes)
+			n := len(seen)
+			takeErr := w.take(seen, member, &retained, &metadataBytes)
+			if partial && len(seen) != n {
+				added = append(added, member.header.key)
+			}
+			return takeErr
 		})
 		population.retained, population.ledger, population.aggregate = retained, &w.retained, &w.live.ctrl.graphRetained
 		if err != nil && w.refusing(ctx, key, interest, err) {
-			// The population ended with its session: it is not one the walk reads, and it is not one that the walk's currency is held to.
+			for _, address := range added {
+				delete(seen, address)
+			}
+			clear(added)
+			metadataBytes = before
 			population.release()
 			w.notRead(key, w.targets[key], graphquery.UnreadRefused)
 			continue
