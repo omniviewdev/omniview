@@ -62,8 +62,8 @@ function readsAs(value: unknown, required: readonly string[], optional: readonly
 const resourceKeys = keysOf<GraphHistoryResource>('pluginID', 'route', 'reference', 'addressKey');
 const populationKeys = keysOf<GraphHistoryPopulation>('type', 'scope');
 const coverageKeys = keysOf<GraphHistoryCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart', 'skipped');
-// A neighbourhood says which types it did not read; every other answer, and a neighbourhood with none, leaves the key out.
-const coverageOptional = keysOf<GraphHistoryCoverage>('unread', 'indexing', 'indexingTotal', 'keysLeft', 'dangling', 'left');
+// A neighbourhood can also report unread types and the coverage of its links.
+const coverageOptional = keysOf<GraphHistoryCoverage>('unread', 'indexing', 'indexingTotal', 'linksUnwatched', 'keysLeft', 'dangling', 'left');
 
 function readsAsCoverage(coverage: unknown): void {
   readsAs(coverage, coverageKeys, coverageOptional);
@@ -90,6 +90,7 @@ describe('what a window is sent', () => {
     const answer = golden('neighbourhoodLinks.json');
     readsAs(answer, keysOf<GraphHistoryNeighbourhood>('nodes', 'edges', 'coverage', 'truncation'), keysOf<GraphHistoryNeighbourhood>('linkCuts', 'settled'), ['next']);
     readsAsCoverage(answer.coverage);
+    expect(answer.coverage).toMatchObject({ linksUnwatched: true });
     const nodes = answer.nodes as Array<{ resource: unknown; stub?: unknown }>;
     for (const node of nodes) {
       readsAs(node, keysOf<GraphHistoryNode>('resource', 'depth', 'state', 'unresolved'), keysOf<GraphHistoryNode>('stub'));
