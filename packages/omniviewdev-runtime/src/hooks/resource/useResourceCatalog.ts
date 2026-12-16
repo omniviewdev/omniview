@@ -5,6 +5,7 @@ import { useResolvedPluginId } from '../useResolvedPluginId';
 import { useConnectionReadiness } from '../connection/useConnectionReadiness';
 import { useConnectionGeneration } from './useConnectionGeneration';
 import { useConnectionQueryGuard } from './useConnectionQueryGuard';
+import { useInResourcePrefetchScope } from './prefetchScope';
 
 /**
  * Who may start a refresh of a catalog that every observer of a route shares.
@@ -110,6 +111,7 @@ export function useResourceCatalog<TData>({
   const queryEnabled = enabled && !!pluginID && !!route.connection && readiness.phase === 'connected' && generation !== undefined;
   // A cell never starts a refresh by mounting, regaining focus or reconnecting, and never retries a failed catalog.
   const startsRefresh = refresh === 'whenStale';
+  const speculative = useInResourcePrefetchScope();
   return useQuery({
     queryKey: catalogQueryKey(pluginID, route, generation),
     queryFn: queryEnabled ? ({ signal, queryKey }) => guardQuery(queryKey, signal, () => Catalog(pluginID, { route })) : skipToken,
@@ -120,6 +122,7 @@ export function useResourceCatalog<TData>({
     refetchOnMount: startsRefresh,
     refetchOnWindowFocus: startsRefresh,
     refetchOnReconnect: startsRefresh,
-    retryOnMount: startsRefresh,
+    // Retrying a failed initial load clears the visible screen's error while the shared query is pending.
+    retryOnMount: startsRefresh && !speculative,
   });
 }
