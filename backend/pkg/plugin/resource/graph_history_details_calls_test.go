@@ -125,14 +125,14 @@ func TestAChoiceThatIsNotValidOrNotAboutOlderDetailsIsRefusedAndChangesNothing(t
 		request GraphHistoryOlderDetailsDecision
 		code    string
 	}{
-		"no type":                      {request: decisionOf("acme", "east"), code: "INVALID_REQUEST"},
-		"more types than recorded":     {request: decisionOf("acme", "east", tooMany...), code: "INVALID_REQUEST"},
-		"a type that is empty":         {request: decisionOf("acme", "east", ""), code: "INVALID_REQUEST"},
-		"no connection":                {request: decisionOf("acme", "", "secrets"), code: "INVALID_REQUEST"},
-		"no plugin":                    {request: decisionOf("", "east", "secrets"), code: "INVALID_REQUEST"},
-		"a resource":                   {request: withResource, code: "INVALID_REQUEST"},
-		"a type with no older details": {request: decisionOf("acme", "east", "pods"), code: "NOT_FOUND"},
-		"a connection with none":       {request: decisionOf("acme", "west", "secrets"), code: "NOT_FOUND"},
+		"no type":                                  {request: decisionOf("acme", "east"), code: "INVALID_REQUEST"},
+		"more types than recorded":                 {request: decisionOf("acme", "east", tooMany...), code: "INVALID_REQUEST"},
+		"a type that is empty":                     {request: decisionOf("acme", "east", ""), code: "INVALID_REQUEST"},
+		"no connection":                            {request: decisionOf("acme", "", "secrets"), code: "INVALID_REQUEST"},
+		"no plugin":                                {request: decisionOf("", "east", "secrets"), code: "INVALID_REQUEST"},
+		"a resource":                               {request: withResource, code: "INVALID_REQUEST"},
+		"a type with no older details":             {request: decisionOf("acme", "east", "pods"), code: "NOT_FOUND"},
+		"a connection with none":                   {request: decisionOf("acme", "west", "secrets"), code: "NOT_FOUND"},
 		"one type that has none, and one that has": {request: decisionOf("acme", "east", "secrets", "pods"), code: "NOT_FOUND"},
 	} {
 		_, removeErr := rig.service.RemoveOlderDetails(context.Background(), test.request)
