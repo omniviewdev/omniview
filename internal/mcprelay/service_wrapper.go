@@ -590,7 +590,7 @@ func (s *ServiceWrapper) ListTools(scope Scope) ([]ToolView, error) {
 	if needsLocalInventory && r.connections != nil {
 		ctx, cancel := context.WithTimeout(invocation.HostContext(context.Background()), 10*time.Second)
 		defer cancel()
-		states, err := r.connections.GetAllConnectionStates(ctx)
+		states, err := r.connectionStates(ctx, scope.PluginID)
 		if err != nil && len(unavailableOwners) == 0 {
 			return nil, err
 		}

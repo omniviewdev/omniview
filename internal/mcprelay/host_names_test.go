@@ -265,8 +265,10 @@ func TestHostToolNamespaceSurvivesWithdrawal(t *testing.T) {
 			require.NotContains(t, toolNames(t, session), fakeWipeName)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			_, err := session.CallTool(ctx, &mcp.CallToolParams{Name: fakeWipeName})
-			require.Error(t, err, "the name must be unknown, not routed to a plugin")
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: fakeWipeName})
+			text, failed := toolText(t, result, err)
+			require.True(t, failed)
+			require.Equal(t, "tool omniview_fixture_wipe is disabled in Omniview AI Tools settings", text)
 			require.Zero(t, provider.calls.Load())
 
 			require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, "My tools"))

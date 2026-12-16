@@ -299,8 +299,17 @@ func (c *controller) healthObserveCheck(pluginID, connectionID string, asked *he
 
 // healthObserve takes one finding. token is the timer's, which a later schedule makes stale; 0 is a sample from a window's check.
 //
+// A finding that announces a loss, or the end of one, changes what the host lists as connected (withHealth), so it tells the subscribers of the inventory (OnInventoryChange), as a start and a stop do. They
+// are told after the order of the events is let go, as the contract of the subscribers says: the deferred call below runs after the unlock.
+//
 //nolint:gocognit // one switch over the verdicts, with the in-flight rule; splitting it would scatter the lock.
 func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEntry, finding healthFinding) {
+	inventoryChanged := false
+	defer func() {
+		if inventoryChanged {
+			c.notifyInventory()
+		}
+	}()
 	m := &c.health
 	// Changes and their events are published in the order they were made: the next sample waits until this one's event is out.
 	m.pub.Lock()
@@ -328,6 +337,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		// A loss, or failures a window's check saw that never became one, ends here: every window is told, because one may be
 		// showing the failure its own check found.
 		if entry.failures > 0 || entry.lost != nil {
+			inventoryChanged = entry.lost != nil
 			entry.failures, entry.lost, entry.since = 0, nil, time.Time{}
 			announce = &ConnectionStatusPayload{PluginID: key.plugin, ConnectionID: key.connection, Status: string(types.ConnectionStatusConnected), Name: "", Error: nil, Since: nil}
 		}
@@ -342,6 +352,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 					entry.since = m.clock()
 				}
 				entry.lost = failure
+				inventoryChanged = true
 				since := entry.since
 				announce = &ConnectionStatusPayload{
 					PluginID: key.plugin, ConnectionID: key.connection, Status: string(types.ConnectionStatusFailed), Name: "", Error: failure, Since: &since,

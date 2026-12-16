@@ -376,6 +376,36 @@ func TestConnectionStateAggregateKeepsUnsupportedReadinessUnknown(t *testing.T) 
 	}
 }
 
+func TestInventoryDiscoveryIsolatesUnavailablePlugins(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &readinessTestProvider{
+		mockProvider: &mockProvider{CatalogFunc: lifecycleTestCatalog("cloud::v1::Machine")},
+		status:       types.ConnectionStatus{Status: types.ConnectionStatusConnected},
+	}
+	registerMockPlugin(ctrl, "healthy", provider)
+	ctrl.connections["healthy"] = []types.Connection{{ID: "live"}}
+	// A fatal transport retirement leaves the profiles behind without a provider.
+	ctrl.connections["retired"] = []types.Connection{{ID: "stale"}}
+	registerMockPlugin(ctrl, "refused", &readinessTestProvider{
+		mockProvider: &mockProvider{},
+		statusFunc: func(_ context.Context, id string) (types.ConnectionStatus, error) {
+			if id == "private" {
+				return types.ConnectionStatus{}, resource.NewError("FORBIDDEN", "")
+			}
+			return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
+		},
+	})
+	ctrl.connections["refused"] = []types.Connection{{ID: "first"}, {ID: "private"}}
+
+	for _, want := range []types.ConnectionStatusCode{types.ConnectionStatusConnected, types.ConnectionStatusDisconnected} {
+		provider.status.Status = want
+		states, err := ctrl.DiscoverConnectionStates(testInvocationContext(), "")
+		if err != nil || len(states) != 1 || len(states["healthy"]) != 1 || states["healthy"][0].Readiness != want {
+			t.Fatalf("discovery must follow the healthy plugin alone: got %v, %v; want %s", states, err, want)
+		}
+	}
+}
+
 func TestConnectionStateAggregateFailsClosedThroughTransport(t *testing.T) {
 	for _, code := range []string{"FORBIDDEN", "UNAUTHORIZED", "CANCELLED", "PARTIAL_RESULT", "PROVIDER_ERROR", "INTERNAL"} {
 		t.Run(code, func(t *testing.T) {

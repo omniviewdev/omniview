@@ -12,6 +12,7 @@ import (
 
 const (
 	codeOwnerUnavailable = "OWNER_UNAVAILABLE"
+	codeTimeout          = "TIMEOUT"
 	codeUnsupported      = "UNSUPPORTED"
 	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."
 	grantDenied          = "GRANT_DENIED: Cross-plugin connection access is not permitted."
@@ -105,7 +106,7 @@ func delegatedToolFailure(code string) string {
 	switch code {
 	case "CONFLICT":
 		return "CONFLICT: The object changed during the update."
-	case "TIMEOUT":
+	case codeTimeout:
 		return "TIMEOUT: The operation timed out."
 	case codeUnsupported:
 		return "UNSUPPORTED: The operation is not supported."

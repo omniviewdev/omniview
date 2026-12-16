@@ -46,6 +46,11 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 		err = authErr
 	}
 	var result *mcp.CallToolResult
+	if err == nil && confirm && attempt.connection != nil {
+		if refusal := r.recheckToolConnection(ctx, tool, attempt); refusal != "" {
+			result, err = errorResult(refusal), toolResultError{code: "FORBIDDEN"}
+		}
+	}
 	if err == nil {
 		result, err = r.dispatchTool(ctx, tool, attempt, args)
 	}
@@ -169,7 +174,7 @@ func agentReplyOutcome(code string, dispatched bool) sdkaction.Outcome {
 		if !dispatched {
 			return sdkaction.OutcomeDenied
 		}
-	case "INTERNAL", "TIMEOUT", "UNAVAILABLE":
+	case "INTERNAL", codeTimeout, "UNAVAILABLE":
 		if dispatched {
 			return sdkaction.OutcomeUnknown
 		}

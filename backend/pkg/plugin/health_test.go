@@ -650,8 +650,9 @@ func TestHealthChecker_ConcurrentWithRecordWrites(t *testing.T) {
 	for range 200 {
 		hc.checkAll()
 		hc.mu.Lock()
-		hc.markFailedLocked("plugin-0", "boom", "test")
+		notice := hc.markFailedLocked("plugin-0", "boom", "test")
 		hc.mu.Unlock()
+		notice.Notify()
 	}
 	<-done
 }
