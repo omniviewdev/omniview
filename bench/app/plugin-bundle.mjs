@@ -29,6 +29,17 @@ export function pluginMetadataFile(root, override = process.env.OV_K8S_PLUGIN_ME
   return override === undefined ? path.join(kubernetesSource(root), 'plugin.json') : path.resolve(root, override);
 }
 
+// A reusable workflow gets the caller's GITHUB_REF, not the host revision checked out for the smoke.
+// A manifest cannot opt into a different shell, and the channel must never silently run the stable gate.
+const nextVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-feature-ui-next\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+export function archiveUI(ref, version) {
+  const next = ref === 'refs/heads/feature/ui-next';
+  if (next !== nextVersion.test(version)) {
+    throw new Error(`Expected refs/heads/feature/ui-next and X.Y.Z-feature-ui-next.N.M together; got ${ref ?? 'no ref'} and ${version}`);
+  }
+  return next ? 'next' : 'current';
+}
+
 export function requirePluginBundle(assets) {
   const entry = path.join(assets, 'entry.js');
   const stat = fs.statSync(entry, { throwIfNoEntry: false });

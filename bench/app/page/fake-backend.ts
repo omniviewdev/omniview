@@ -124,9 +124,19 @@ handleAll({
   'devserver/servicewrapper.ListDevServerStates': () => [],
   'exec/servicewrapper.ListSessions': () => [],
   'networker/servicewrapper.ListAllPortForwardSessions': () => [],
-  'plugin/servicewrapper.ListPlugins': () => plugins,
-  'plugin/servicewrapper.GetPlugin': (id: string) => plugins.find((p) => p.id === id) ?? null,
-  'plugin/servicewrapper.GetPluginMeta': (id: string) => pluginMeta[id] ?? { id, name: id, version: '0.0.0-bench' },
+  // Generated Wails decoders mutate nested fields in place. Each IPC read must get fresh wire
+  // data: decoding the previous ListPlugins result again in GetPlugin breaks optional arrays.
+  'plugin/servicewrapper.ListPlugins': () => structuredClone(plugins),
+  'plugin/servicewrapper.GetPlugin': (id: string) => structuredClone(plugins.find((p) => p.id === id) ?? null),
+  'plugin/servicewrapper.GetPluginMeta': (id: string) => structuredClone(pluginMeta[id]) ?? { id, name: id, version: '0.0.0-bench' },
+  'plugin/servicewrapper.GetRailLayout': () => ({ entries: plugins.map(({ id }) => ({ id, hidden: false })) }),
+  'plugin/devtools/servicewrapper.List': () => ({ plugins: [] }),
+  'settings/binding.GetSnapshot': (scope: unknown) => ({
+    scope,
+    categories: {
+      layout: { settings: { document: { value: '{"version":1,"revision":0,"lists":{},"details":{},"chrome":{}}' } } },
+    },
+  }),
   'plugin/servicewrapper.ListAvailablePlugins': () => [],
   'resource/servicewrapper.ListConnections': () => config.emptyConnections ? [] : [{ id: BENCH_CONNECTION_ID, name: 'bench', labels: {} }],
   'resource/servicewrapper.ListAllConnections': () =>

@@ -29,7 +29,7 @@ runner records the actual GPU renderer and driver rather than inferring them
 from the host CPU. This does not change CI or require any external service.
 
 Also `task perf:app -- <args>`. First run locally: `pnpm install --frozen-lockfile`,
-`task packages` (providers → runtime → Vite plugin) and
+`task packages` (providers → kit → runtime → Vite plugin) and
 `pnpm exec playwright install chromium`. Set `KUBERNETES_SOURCE` to an external
 Kubernetes checkout at the revision being measured. Its UI manifest and lockfile
 record standalone dependencies. Canonical candidate runs instead use the
@@ -66,19 +66,30 @@ rebuilding or linking the plugin:
 
 ```bash
 node bench/app/archive-smoke.mjs --directory /absolute/path/extracted-plugin
+
+# Reproduce a feature/ui-next channel run locally, optionally saving the interaction:
+GITHUB_REF=refs/heads/feature/ui-next node bench/app/archive-smoke.mjs --directory /absolute/path/extracted-channel-plugin --screenshot /tmp/connections.png
 ```
+
+The reusable workflow inherits the plugin caller's `GITHUB_REF`, not the host
+checkout ref. Only `refs/heads/feature/ui-next` paired with an archive version
+`X.Y.Z-feature-ui-next.N.M` selects the next shell. A mismatch fails before the
+build. Stable releases, other streams and local builds of the stable plugin
+use the current shell.
 
 The directory must contain `plugin.yaml` and `assets/` from the same archive.
 Verify the archive's SHA-256 before extraction. Install the frozen host
-dependencies, build providers → runtime → Vite plugin, and install the pinned
+dependencies, build providers → kit → runtime → Vite plugin, and install the pinned
 Playwright Chromium first, as above. The harness removes its temporary build and
 closes its browser and HTTP server on success or failure.
 
 This gate uses the production React renderer, host shared-module registry,
 SystemJS loader, and packaged Kubernetes frontend bytes. It checks the homepage,
-the empty-kubeconfig plugin route, and cluster-search interaction. Every shipped
+the empty-kubeconfig plugin route, and cluster search. On next it opens Kubernetes
+from Home, visits All connections, and applies and removes a region filter. Every shipped
 System.register module, including lazy routes, has its named external imports
-checked against the actual host namespaces. A missing export, route failure,
+checked against the actual host namespaces, including the plugin's own page
+registry on next. A missing export, route failure,
 uncaught exception, or console error fails acceptance.
 
 The Wails backend is a deterministic in-page fixture. This is not proof of native
@@ -97,7 +108,7 @@ same-run output. No published-plugin download or maintained archive digest is a
 fallback.
 
 The workflow checks out host `main` by default and records its resolved commit.
-It builds providers → runtime → Vite plugin without stamping a separate package
+It builds providers → kit → runtime → Vite plugin without stamping a separate package
 cohort, then runs the archive export/browser checks and installed-plugin chunk
 retirement test. Merge this reusable workflow into host `main` before merging a
 plugin release caller.
