@@ -272,7 +272,7 @@ func TestAListThatLosesItsLastReaderHandsItsDetailToAStreamOfItsOwnAndTheDetailS
 	})
 }
 
-func TestTapHandoverKeepsChangesLiveUntilReplacementCommits(t *testing.T) {
+func TestTapHandoverKeepsChangesLiveUntilReplacementBegins(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
 		_, ctx := rig.window(t)
@@ -281,13 +281,12 @@ func TestTapHandoverKeepsChangesLiveUntilReplacementCommits(t *testing.T) {
 		require.NoError(t, rig.ctrl.closeView(ctx, "p1", list.ViewID))
 		own := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
 		update := coverageObservation(own.request.Target, "a", "", "2")
-		sourceSend(own.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{update}}})
-		synctest.Wait()
 		upserted(upstream, update)
 		synctest.Wait()
 		require.Equal(t, []string{"a", "a"}, rig.delivered(t, detail))
 		require.Equal(t, viewdata.FreshnessLive, lastBindingEvent(t, rig, detail).State.Freshness)
 		told := len(rig.events.EventsWithKey(detail.ViewID))
+		sourceSend(own.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{update}}})
 		sourceSend(own.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		synctest.Wait()
 		require.Empty(t, cover.taps)
@@ -298,6 +297,68 @@ func TestTapHandoverKeepsChangesLiveUntilReplacementCommits(t *testing.T) {
 	})
 }
 
+func TestTapHandoverNeverRewindsOrRepeatsAChangeAfterBegin(t *testing.T) {
+	for _, late := range []string{"list change after Begin", "admission completes after Begin"} {
+		t.Run(late, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				checkTapHandoverOrder(t, late == "admission completes after Begin")
+			})
+		})
+	}
+}
+
+func checkTapHandoverOrder(t *testing.T, inFlight bool) {
+	t.Helper()
+	rig := newAudienceRig(t, nil)
+	_, ctx := rig.window(t)
+	list := rig.open(ctx, t)
+	upstream := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+	first := coverageObservation(upstream.request.Target, "a", "", "1")
+	second := coverageObservation(upstream.request.Target, "a", "", "2")
+	page := resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{first}}}
+	sourceSend(upstream.stream, page)
+	sourceSend(upstream.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	synctest.Wait()
+	arm := rig.ctrl.ViewArm()
+	detail, err := arm.Open(ctx, objectBindingOf(rig.target, "a", ""), viewdata.Reader{})
+	require.NoError(t, err)
+	require.NoError(t, arm.Sync(ctx, detail.ViewID))
+	synctest.Wait()
+	require.NoError(t, arm.Close(ctx, list.ViewID))
+	own := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+	synctest.Wait()
+
+	var park *gateParking
+	if inFlight {
+		park = parkTapPublication(rig)
+		upserted(upstream, second)
+		<-park.reached
+	}
+	sourceSend(own.stream, resourcev2.SourceFrame{Begin: &resourcev2.SourceBegin{Mode: own.request.Mode}})
+	synctest.Wait()
+	if inFlight {
+		close(park.release)
+	} else {
+		upserted(upstream, second)
+	}
+	synctest.Wait()
+	require.Equal(t, []string{"a"}, rig.delivered(t, detail), "the list cannot get ahead of the replacement's snapshot")
+	sourceSend(own.stream, page)
+	sourceSend(own.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	synctest.Wait()
+	upserted(own, second)
+	synctest.Wait()
+
+	var revisions []string
+	for _, emitted := range rig.events.EventsWithKey(detail.ViewID) {
+		event := requireSourceViewEvent(t, emitted)
+		for _, row := range append(event.Records, event.Upserts...) {
+			revisions = append(revisions, *row.Record.SourceRevision)
+		}
+	}
+	require.Equal(t, []string{"1", "2"}, revisions)
+}
+
 func TestTapHandoverLosingTheListBeforeCommitReconnects(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
@@ -305,6 +366,8 @@ func TestTapHandoverLosingTheListBeforeCommitReconnects(t *testing.T) {
 		list, upstream, detail := openedBeside(ctx, t, rig, "a", "", "a")
 		require.NoError(t, rig.ctrl.closeView(ctx, "p1", list.ViewID))
 		own := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		sourceSend(own.stream, resourcev2.SourceFrame{Begin: &resourcev2.SourceBegin{Mode: own.request.Mode}})
+		synctest.Wait()
 		// A terminal list failure leaves just the detail to reconnect.
 		sourceSend(upstream.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "RESOURCE_LIMIT"}})
 		synctest.Wait()

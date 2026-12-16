@@ -455,7 +455,7 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 		return err
 	}
 	binding, _ := opctx.Value(sourceBindingKey{}).(sourceBinding)
-	if interest.joinPolicy == joinExactCover && sc.attachCover(opctx, interest, sourceCover{pluginID: pluginID, audience: audience, generation: generation, binding: binding, target: target, live: false, exact: true}) {
+	if interest.joinPolicy == joinExactCover && sc.attachCover(opctx, interest, sourceCover{pluginID: pluginID, window: interest.owner, audience: audience, generation: generation, binding: binding, target: target, live: false, exact: true}) {
 		cancel()
 		return nil
 	}
@@ -478,8 +478,8 @@ retry:
 	}
 	if existing := sc.sessions[key]; existing != nil {
 		// A snapshot-only list may have the same native key. Do not
-		// rejoin a cover rejected for an outstanding action refresh.
-		if interest.joinPolicy == joinExactCover && existing.owesRunRefreshLocked() {
+		// rejoin another window's list or one awaiting an action refresh.
+		if interest.joinPolicy == joinExactCover && !existing.canCoverWindowLocked(interest.owner) {
 			key = interest.id
 			sc.mu.Unlock()
 			goto retry
@@ -563,8 +563,8 @@ func (sc *sourceCoordinator) checkOpeningLocked(opctx context.Context, interest 
 func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession, key string, interest *sourceInterest, binding sourceBinding) (bool, error) {
 	s.mu.Lock()
 	sc.mu.Lock()
-	// An action may have completed between the lookup and taking both locks.
-	if sc.sessions[key] != s || interest.joinPolicy == joinExactCover && s.owesRunRefreshLocked() {
+	// A view may have closed or an action completed after the lookup.
+	if sc.sessions[key] != s || interest.joinPolicy == joinExactCover && !s.canCoverWindowLocked(interest.owner) {
 		sc.mu.Unlock()
 		s.mu.Unlock()
 		return false, nil

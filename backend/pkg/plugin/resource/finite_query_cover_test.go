@@ -208,7 +208,7 @@ func TestAFiniteQueryOfOneTeamIsAnsweredFromTheListOfEveryTeamWithTheRowsOfItsTe
 
 // expectNewRead answers only a new plugin enumeration. A cached answer
 // would return the previous row, without opening a stream.
-func (r *coverQueryRig) expectNewRead(ctx context.Context, t *testing.T) {
+func (r *coverQueryRig) expectNewRead(ctx context.Context, t *testing.T) FiniteQuerySource {
 	t.Helper()
 	var result FiniteQueryResult
 	var err error
@@ -225,7 +225,39 @@ func (r *coverQueryRig) expectNewRead(ctx context.Context, t *testing.T) {
 	<-done
 	require.NoError(t, err)
 	require.Equal(t, []string{"new"}, r.ids(t, result))
+	require.Equal(t, opens[0].request.Generation, result.Source.Attempt)
 	synctest.Wait()
+	return result.Source
+}
+
+func TestQueryOnceNeverUsesAnotherWindowsCover(t *testing.T) {
+	for _, mode := range []string{"following", "snapshot"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var rig *coverQueryRig
+				if mode == "following" {
+					rig = newCoverQueryRig(t)
+				} else {
+					rig = newScopedQueryRig(t, listOfPodsWithoutUpdates, nil)
+				}
+				_, a := rig.window(t)
+				_, b := rig.window(t)
+				list, open := rig.serve(a, t, podRow(rig.target.Target, "old", "7", true, "1"))
+				first, err := rig.ctrl.QueryOnce(a, "p1", rig.encoded)
+				require.NoError(t, err)
+				require.Equal(t, open.request.Generation, first.Source.Attempt)
+				time.Sleep(time.Second)
+
+				own := rig.expectNewRead(b, t)
+				require.NotEmpty(t, own.Epoch)
+				require.NotEqual(t, first.Source.Epoch, own.Epoch)
+				require.NotEqual(t, first.Source.Attempt, own.Attempt)
+				require.NotEmpty(t, own.ObservedAt)
+				require.NotEqual(t, first.Source.ObservedAt, own.ObservedAt)
+				require.Equal(t, []string{"old"}, rig.rows(t, list))
+			})
+		})
+	}
 }
 
 func TestQueryOnceRefusesCoverOwedRunRefresh(t *testing.T) {
@@ -344,8 +376,10 @@ func TestAFiniteQueryWhoseGrantIsRevokedIsRefusedAndTheLiveListOfAnotherWindowSt
 		caller, callerCtx := rig.window(t)
 		target := rig.target.Target
 		list, open := rig.serve(holderCtx, t, podRow(target, "a", "7", true, "1"))
-
+		shared := rig.open(callerCtx, t)
+		synctest.Wait()
 		session := rig.sessionOf(list)
+		require.Same(t, session, rig.sessionOf(shared))
 		rig.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, _ invocation.Target) error {
 			if operation == "resource.Enumerate" && p.Owner() == caller.Principal().Owner() {
 				session.mu.Lock()

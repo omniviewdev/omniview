@@ -106,7 +106,7 @@ type sourceSession struct {
 	sessionID             string
 	generationCancel      context.CancelFunc
 	stream                resourcev2.SourceStream
-	handover              *sourceTapStream // Still live while the detail stages its first plugin snapshot.
+	handover              *sourceTapStream // Supplies rows until Begin; monitors continuity until snapshot commit.
 	done                  chan struct{}
 	attempts              []time.Time
 	autoReopening         bool
@@ -480,6 +480,11 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		if !s.receivingLocked(request.Generation, tap) {
 			s.unlockAdmitted()
 			return
+		}
+		if tap != nil && tap.tap.fenced {
+			// This row was already being decoded or admitted at Begin.
+			s.unlockAdmitted()
+			continue
 		}
 		// Reserve frame and tracker scratch before constructing the wire tree.
 		frameBytes, err := sourceFrameTransientEstimate(frame, maxSourceTransientBytes)
@@ -1263,6 +1268,9 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 	case frame.Begin != nil:
 		if s.handover == nil {
 			s.statusLocked("snapshotting", nil)
+		} else {
+			s.handover.tap.fenceRowsLocked()
+			s.staging = make(map[string]sourceMember)
 		}
 	case frame.Snapshot != nil:
 		// Reserve every new member before constructing any key or wire tree.
@@ -1344,11 +1352,8 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 	case frameContext.omitted != "":
 		// An omission is an empty replacement snapshot, not a deletion.
 		// This also moves unconfirmed evidence to stale membership.
-		// A plugin snapshot can already be in progress during hand-over.
-		staging, staged := s.staging, s.stagingBytes
-		s.staging, s.stagingBytes = make(map[string]sourceMember), 0
+		s.staging = make(map[string]sourceMember)
 		err := s.commitSnapshotLocked(frameContext, &resourcev2.SourceSnapshotEnd{Coverage: *frame.Changes.Coverage, Continuity: s.status.Continuity})
-		s.staging, s.stagingBytes = staging, staged
 		return err != nil, err
 	case frame.Changes != nil:
 		// Reserve the full batch before any address key or packed member is

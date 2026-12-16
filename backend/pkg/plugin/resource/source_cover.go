@@ -9,7 +9,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// A session that already reads what another reader asks for serves that reader. A finite query reads the rows of a list that a window holds open, and the detail page of a Pod
+// Only the requesting window's own list can serve a reader. A finite query reads the rows of a list that the caller holds open, and the detail page of a Pod
 // reads the one Pod that the list beside it holds: the plugin is asked once, for the wider read, and not again for the narrower one.
 //
 // A session covers a reader when it is of the same plugin, audience and plugin generation, reads the same representation under the same binding epoch, and reads a target that
@@ -21,6 +21,7 @@ import (
 // sourceCover is what a session must read to serve a reader.
 type sourceCover struct {
 	pluginID   string
+	window     string
 	audience   access.Audience
 	generation *pluginState
 	// binding is the binding that the host admitted for the reader's own target.
@@ -48,7 +49,8 @@ func (sc *sourceCoordinator) coverCandidates(want sourceCover, exclude *sourceSe
 	defer sc.mu.Unlock()
 	var found []*sourceSession
 	for _, s := range sc.sessions {
-		if s == exclude || s.object != nil || s.pluginID != want.pluginID || s.audience.String() != want.audience.String() || s.pluginGeneration != want.generation || !want.fits(s.target) {
+		if s == exclude || s.object != nil || s.pluginID != want.pluginID || s.audience.String() != want.audience.String() ||
+			s.pluginGeneration != want.generation || !s.canCoverWindowLocked(want.window) || !want.fits(s.target) {
 			continue
 		}
 		found = append(found, s)
@@ -73,15 +75,18 @@ func exactSourceState(state, continuity string) bool {
 	return state == sourceStateFinished || state == sourceStateFollowing && continuity == resourcev2.ContinuityGapFree
 }
 
-// The coordinator lock protects queued work, the worker and its timer.
-func (s *sourceSession) owesRunRefreshLocked() bool {
-	return s.runQueued || s.runTimer != nil || len(s.runKeys) != 0
+// An interest alone (including a query) does not authorize disclosure of
+// another window's snapshot or provenance. The coordinator lock guards
+// both the view count and the action refresh claim.
+func (s *sourceSession) canCoverWindowLocked(window string) bool {
+	held := s.ownerSet()[window]
+	return held.window && held.views > 0 && !s.runQueued && s.runTimer == nil && len(s.runKeys) == 0
 }
 
 // coverUsableLocked says that the session can serve the reader now: it holds a snapshot, has not failed, reads under the reader's binding, and follows its source or has read it
 // once, as the reader asks. The caller holds the session's lock and the coordinator's.
 func (sc *sourceCoordinator) coverUsableLocked(s *sourceSession, want sourceCover) bool {
-	if s.lingering != nil || len(s.ownerSet()) == 0 || s.owesRunRefreshLocked() {
+	if s.lingering != nil || !s.canCoverWindowLocked(want.window) {
 		return false
 	}
 	if s.closed || s.object != nil || !s.hasSnapshot || s.readFailureCode != "" || s.readBindingRetired || s.pluginGeneration != want.generation {

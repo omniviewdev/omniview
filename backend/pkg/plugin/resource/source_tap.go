@@ -21,8 +21,8 @@ import (
 // applies them as it applies any: only the facts that a row carries travel beside the frame, because a member that is read back from the cover does not hold the facts that the
 // plugin derived.
 //
-// When the window closes its last list view, the tap keeps following during the list's linger while the detail opens its own stream. The new snapshot replaces the tap at
-// commit. Only a real change of the object reaches the views. If the tap fails first, the detail reconnects just as it would after losing its own stream.
+// During hand-over the tap supplies rows until the detail's own stream begins. From Begin to snapshot commit the tap monitors continuity only. The new snapshot and
+// subsequent changes cover this interval. If the tap fails before commit, the detail reconnects just as it would after losing its own stream.
 //
 // LOCKS. Lock the list before the coordinator, then the tap registry (tapsMu). A closing detail can unlink under the registry alone.
 // The tap's own lock is a leaf. Never lock the detail while holding the list or registry, including during hand-over.
@@ -78,6 +78,8 @@ type sourceTap struct {
 	owner    *sourceSession
 	key      string
 	transfer atomic.Bool
+	// Written with both owner.mu and cover.tapsMu held; read under either.
+	fenced bool
 	// The cover's lock guards the last membership and sanitized coverage sent.
 	held         tapHeld
 	lastCoverage resourcev2.SourceCoverage
@@ -369,7 +371,7 @@ func (sc *sourceCoordinator) tapCover(ctx context.Context, object *sourceSession
 	object.mu.Lock()
 	generation := object.pluginGeneration
 	object.mu.Unlock()
-	want := sourceCover{pluginID: object.pluginID, audience: object.audience, generation: generation, binding: binding, target: request.Target, live: true, exact: false}
+	want := sourceCover{pluginID: object.pluginID, window: object.object.window, audience: object.audience, generation: generation, binding: binding, target: request.Target, live: true, exact: false}
 	for _, cover := range sc.coverCandidates(want, object) {
 		if stream := cover.tapFor(ctx, sc, want, object, request); stream != nil {
 			return stream
@@ -385,7 +387,7 @@ func (s *sourceSession) tapFor(ctx context.Context, sc *sourceCoordinator, want 
 	defer s.mu.Unlock()
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
-	if sc.sessions[s.key] != s || ctx.Err() != nil || s.ownerSet()[object.object.window].views == 0 || !sc.coverUsableLocked(s, want) {
+	if sc.sessions[s.key] != s || ctx.Err() != nil || !sc.coverUsableLocked(s, want) {
 		return nil
 	}
 	if s.status.Continuity != resourcev2.SourceGuaranteeForTarget(want.binding.Descriptor, request.Target) {
@@ -438,6 +440,9 @@ func (s *sourceSession) tapChangesLocked(touched map[string]*sourceMember, cover
 	s.tapsMu.Lock()
 	defer s.tapsMu.Unlock()
 	for tap := range s.taps {
+		if tap.fenced {
+			continue
+		}
 		var item tapItem
 		if member, changed := touched[tap.key]; changed {
 			if member == nil {
@@ -460,6 +465,9 @@ func (s *sourceSession) tapSnapshotLocked() {
 	s.tapsMu.Lock()
 	defer s.tapsMu.Unlock()
 	for tap := range s.taps {
+		if tap.fenced {
+			continue
+		}
 		var item tapItem
 		coverage := &s.provenance.coverage
 		exhausted := coverage.Enumeration == resourcev2.EnumerationExhausted
@@ -487,7 +495,7 @@ func (s *sourceSession) endTapsLocked() {
 
 // The coordinator calls this when a window drops its last view of the list.
 // Other windows can still read the list. Only wake the affected tap readers:
-// they keep receiving the list's changes until their own snapshots commit.
+// they keep receiving the list's changes until their own streams begin.
 func (s *sourceSession) settleTaps(window string) {
 	s.tapsMu.Lock()
 	defer s.tapsMu.Unlock()
@@ -525,9 +533,20 @@ func (st *sourceTapStream) handOver() {
 		return
 	}
 	s.handover = st
-	s.staging = make(map[string]sourceMember)
 	s.done = make(chan struct{})
 	go s.receive(st.attempt, st.request, s.done, st.inner, s.pluginGeneration)
+}
+
+// Begin is the ordering boundary: provider revisions are opaque, not
+// counters. Drop queued changes and stop the list from adding more, but
+// keep its failure signal until the detail commits. The owner holds its lock.
+func (t *sourceTap) fenceRowsLocked() {
+	t.cover.tapsMu.Lock()
+	t.fenced = true
+	t.mu.Lock()
+	t.releaseLocked()
+	t.mu.Unlock()
+	t.cover.tapsMu.Unlock()
 }
 
 // Detach the old receiver under the session fence. A concurrent loss of
