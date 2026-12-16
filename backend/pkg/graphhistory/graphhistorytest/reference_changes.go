@@ -446,7 +446,7 @@ func emptyLinkChange() graphhistory.LinkChange {
 	return graphhistory.LinkChange{
 		Kind: "", At: "", AtGap: "", Link: graphhistory.Link{
 			Source: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, Target: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
-			Relationship: "", Sense: "", Label: "", From: "", To: "", Via: nil,
+			Relationship: "", Sense: "", Label: "", Attributes: nil, From: "", To: "", Via: nil,
 		},
 		Depth: 0,
 	}
@@ -473,7 +473,10 @@ func (r *Reference) linkChangesLocked(entries []changeEntry, set *edgeSet, reque
 }
 
 func (r *Reference) linkEntryLocked(e *edge, at int64, kind graphhistory.ChangeKind, request *changesRequest) changeEntry {
-	link := linkOf(e)
+	link := slimLink(e)
+	if r.is(mutEdgeAttributesInChanges) {
+		link.Attributes = slices.Clone(e.attributes)
+	}
 	if r.is(mutChangesDropSense) {
 		link.Sense = graphhistory.SenseForward
 	}
@@ -486,6 +489,11 @@ func (r *Reference) linkEntryLocked(e *edge, at int64, kind graphhistory.ChangeK
 	}
 	if e.sense != graphhistory.SenseForward {
 		parts = append(parts, string(e.sense))
+	}
+	if e.serial != 0 && !r.is(mutEdgeAttributesTieIgnored) {
+		// A private interval number keeps both changes pageable, even across
+		// redaction, without retaining the facts or including them in a cursor.
+		parts = append(parts, strconv.FormatUint(e.serial, 10))
 	}
 	if link.Source.Environment != link.Target.Environment {
 		parts = append(parts, string(link.Source.Environment), string(link.Target.Environment))

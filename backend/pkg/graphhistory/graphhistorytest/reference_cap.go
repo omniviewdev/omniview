@@ -33,7 +33,7 @@ func versionBytes(v *version) int64 {
 }
 
 func edgeBytes(e *edge) int64 {
-	return edgeOverhead + int64(len(e.relationship)+len(e.label)+len(e.origin)) + identityBytes(e.target)
+	return edgeOverhead + int64(len(e.relationship)+len(e.label)+len(e.origin)+len(e.attributes)) + identityBytes(e.target)
 }
 
 func keyBytes(k *keyInterval) int64 {
@@ -57,6 +57,10 @@ func (g *graph) usedBytes(environment graphhistory.Environment) int64 {
 		if holder.Environment == environment {
 			for _, held := range set.all {
 				used += edgeBytes(held)
+				if g.is(mutEdgeAttributesNotCounted) {
+					// A reference that is broken to count the attributes of an edge against no cap holds them for nothing.
+					used -= int64(len(held.attributes))
+				}
 			}
 		}
 	}

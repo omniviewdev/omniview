@@ -72,6 +72,24 @@
 // have then, and the history opens a version for each resource whose only difference from its live version is one of
 // them. An implementation opens a version when the content it is given differs from the live version's.
 //
+// # What an edge holds
+//
+// An edge holds its relationship, its label, its sense and its target, and the attributes that the host chose to record of it ([Edge.Attributes]): the facts of the derived link that the
+// relationship came from, at most [MaxEdgeAttributeFacts] of them and [MaxEdgeAttributesBytes] bytes. They are part of what makes the edge that edge, as its sense is, so that a change of them ends
+// the edge and begins another, and two edges of one resource that differ in nothing else are two. They are compared as they were sent, byte for byte. A neighbourhood, a linked read and a path return
+// them with each [Link], and the changes, diffs and feeds that tell an edge tell none of them: those are slim, and tell a change of attributes as an edge that ended and one that began. A link that keys
+// made has none. The host sends none for a resource whose plugin declares it sensitive, none for an edge to a resource of a sensitive type, and none of a fact that looks like a credential; the history decides nothing
+// of what an attribute says, and a name needs no catalog.
+//
+// An edge holds from one to [MaxEdgeAttributeFacts] facts, and a fact is a string, a number, a boolean, a list of strings or a map of strings to strings: null and every other shape are not valid, nor is a list or a map
+// of more than [MaxEdgeFactItems], a text of more than [MaxEdgeFactTextBytes] bytes, a text that holds a control character or a character that sets the direction of text, or a name repeated at any level
+// ([ValidateEdgeAttributes] is the one statement of it). Edges that differ in their attributes alone are listed in the order of the bytes of their attributes after the order of the read for the rest of the edge, a read
+// that lists one link for a neighbour (a linked read, a path) lists the first of them, and a count counts each. The bytes of the attributes count against the cap of the environment, and the graph of a statement
+// tells none of them. The attributes of an edge are details of its holder: [Maintenance.Redact] clears them, the edge and its interval stay, and two edges that differed in them alone are not merged by it.
+//
+// A history says that it holds attributes in [Info.EdgeAttributes]. A history that does not say so is sent none, and the host tells none of what it returns, so that a history built before the attributes of an edge
+// neither takes two edges that differ in them for one nor returns an edge with fewer facts than it was recorded with.
+//
 // # Projecting facts and counting without listing
 //
 // A neighbourhood, a find and a [LinkedQuery] return only the facts their Attributes name. History returns the whole

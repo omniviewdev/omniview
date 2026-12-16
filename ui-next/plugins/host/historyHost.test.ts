@@ -365,6 +365,20 @@ describe('a read of a resource', () => {
     expect(window.asked[0]?.answer.cancelled()).toBe(true);
   });
 
+  it('never follows cross-connection links or passes edge facts to a plugin page', async () => {
+    const window = made();
+    const read = must(window.handle()).neighbourhood({ reference: reference(), ...{ links: 'all' } });
+    await flush();
+
+    const call = window.asked[0];
+    expect(call?.request).toHaveProperty('links', 'off');
+    const page = { nodes: [], coverage: NOTHING, truncation: COMPLETE, settled: '2' };
+    const edge = { source: 0, target: 0, type: 'uses', label: 'attached', from: '1', to: '', sense: 'inverse', origin: 'stored' };
+    call?.answer.resolve({ ...page, edges: [{ ...edge, attributes: { private: 'classified' } }] } as never);
+
+    await expect(read).resolves.toStrictEqual({ ...page, edges: [edge] });
+  });
+
   it('never requests or forwards action runs through the changes handle', async () => {
     const window = made();
     const read = must(window.handle()).changes({ reference: reference(), from: '1', ...{ runs: true, trimRuns: false } });
@@ -372,6 +386,7 @@ describe('a read of a resource', () => {
 
     const call = window.asked[0];
     expect(call?.operation).toBe('changes');
+    expect(call?.request).toHaveProperty('links', 'off');
     expect(call?.request).not.toHaveProperty('runs');
     expect(call?.request).not.toHaveProperty('trimRuns');
     const changes = { nodes: [], edges: [], coverage: NOTHING, truncation: COMPLETE, next: 'next', settled: '2' };

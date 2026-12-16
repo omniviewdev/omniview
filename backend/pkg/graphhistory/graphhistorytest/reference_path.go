@@ -103,7 +103,7 @@ func (r *Reference) pathLocked(search *pathSearch, query *graphhistory.PathQuery
 	}
 	links := make([]graphhistory.Link, len(chain.links))
 	for i, e := range chain.links {
-		links[i] = linkOf(e)
+		links[i] = r.linkOf(e)
 	}
 	return graphhistory.PathResult{
 		Found: true, Nodes: nodes, Links: links, Coverage: r.coverageLocked(spec.allow, depends, judging, start, reached),

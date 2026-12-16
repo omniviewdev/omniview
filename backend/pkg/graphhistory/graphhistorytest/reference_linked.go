@@ -245,9 +245,9 @@ func (r *Reference) linkedRootLocked(ctx context.Context, q *graphhistory.Linked
 		if first && len(answer.Nodes) < q.PerRoot {
 			node := r.nodeLocked(&walk.spec, taken.far, depth, nil, q.Attributes)
 			answer.Nodes = append(answer.Nodes, node)
-			answer.Links = append(answer.Links, linkOf(taken.edge))
+			answer.Links = append(answer.Links, r.linkOf(taken.edge))
 		} else if !first && r.is(mutLinkedExtraLink) {
-			answer.Links = append(answer.Links, linkOf(taken.edge))
+			answer.Links = append(answer.Links, r.linkOf(taken.edge))
 		}
 	}
 	count, err := r.walkCountedLocked(ctx, &walk)

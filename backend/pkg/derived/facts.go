@@ -59,6 +59,29 @@ func absent() (Value, bool) {
 	return unset, false
 }
 
+// AllText checks every string in a fact without exposing its backing collections.
+// For a map, accept receives each key and its value; for a scalar or list item the key is empty.
+func (v Value) AllText(accept func(key, text string) bool) bool {
+	switch v.kind {
+	case valueString:
+		return accept("", v.text)
+	case valueStrings:
+		for _, item := range v.list {
+			if !accept("", item) {
+				return false
+			}
+		}
+	case valueStringMap:
+		for key, item := range v.dict {
+			if !accept(key, item) {
+				return false
+			}
+		}
+	case valueBool, valueNumber:
+	}
+	return true
+}
+
 // MarshalJSON encodes the plain JSON value, as the SDK's FactValue does.
 func (v Value) MarshalJSON() ([]byte, error) {
 	switch v.kind {

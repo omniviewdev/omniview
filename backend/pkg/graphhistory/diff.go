@@ -14,6 +14,8 @@ import "fmt"
 // and its incarnation, labels, withheld label keys or attributes differ. A relationship or a key is added or removed by the same measure, and has no
 // other form: one that was current at both instants is no difference, though it may have ended and begun again between them. On a link
 // made by keys, the evidence (including With) and Conflict are part of its identity: different endpoint values remove one link and add another.
+// If [Maintenance.Redact] left several intervals with the same visible identity, compare their multiplicities. Match intervals
+// present at both instants first, then pair the remaining intervals oldest first. Only the unpaired additions or removals differ.
 //
 // An entry says when the difference came about, as an entry of changes does: for an addition or a modification the instant the state at To began, for a
 // removal the instant the state at From ended, and the gap that qualifies it. A From that lies before the history starts is read as the start of the history,

@@ -286,6 +286,38 @@ The store refused some reads of the two families of replica sets as an invalid r
 - **Anchors and rounds were not what cost.** A plan that searches for its start with 100 anchors and 500 rows runs in 8 to 13 ms (p95), and one with four rounds in 2.5 ms. They stay outside the guest budget on its numbers (a guest names its start or asks for 50 rows; a chain of four relationships is the person's), not for a time that was measured.
 - **The plan is cheap.** It takes 0.04 to 0.14 ms (p50) and at most 0.41 ms (p95) on the store for plans of one to four rounds, so that asking for it before every run adds that to each statement. A request that names no rows asks for the 1,000 of the default, which is over the 500 of the budget: a guest names the rows it wants.
 
+## Edge attributes (G4 PRs 12 and 13)
+
+Local approximation, 2-CPU container on Apple arm64 (`ci2-linux-arm64`, `GOMAXPROCS=2`), one measurement at a time under the shared bench lock. The host is the PR 12 working tree at `97135b0f9` with review changes. The ingest timings below are medians of five samples on the same 3,200-member estate as [the links baseline](../links/BASELINE.md#ingest-cpu-without-keys), with no storage calls.
+
+| `BenchmarkGraphIngest` in `backend/pkg/plugin/resource` | Base `a84515a5a` (ns/member) | With edge attributes (ns/member) | Change |
+| --- | ---: | ---: | ---: |
+| `upsertOf` | 984.5 | 993.5 | +0.9% |
+| `edges` | 1,992 | 1,996 | +0.2% |
+| `project` | 2,306 | 2,318 | +0.5% |
+
+The base and candidate alternated over five pairs of 50 passes. The isolated `edges` leaf includes validation of the incoming JSON and UTF-8 (`Scan`). The projection uses `ScanValid` on JSON already encoded by the host. The standalone edge time exceeds the historical 825.9 ns on **both** revisions; the paired comparison isolates this change. Allocations per pass did not change (53,500 / 25,400 / 108,800 respectively). The larger edge records add about 237 KB per pass to `edges` and `project`.
+
+The ingest-with-keys target is less than 5% extra time. The extra fixture gives 100 members one derived link apiece with two tracked facts. Both sides of each comparison project the same links. The separate leaves used 50 passes per sample. The in-process comparison alternated passes in the same process for 200 rounds per sample, so its ratio is less sensitive to changes in machine load.
+
+| Projection and keys leaves | Separate leaves (ns/member) | Extra time | Paired `estate/project` | Paired target |
+| --- | ---: | ---: | ---: | --- |
+| `BenchmarkGraphIngest/project` and `BenchmarkIngestWithKeys/estate` | 2,216 / 2,374 | +7.1% | 1.030 (`BenchmarkIngestWithKeysInTurns`) | Met |
+| `BenchmarkGraphIngest/projectLinkFacts` and `BenchmarkIngestWithKeys/estateLinkFacts` | 2,381 / 2,409 | +1.2% | 1.027 (`BenchmarkIngestWithLinkFactsInTurns`) | Met |
+
+The separate leaves without link facts exceed 5%; neither paired measurement does. The new fixture meets the target in both comparisons.
+
+**Sidebar counts.** Local approximation, 2-CPU container on Apple arm64, SQLite layout 13 through the history provider, host `a38b50122`. `BenchmarkCountedReads` records 20 types of 2,000 resources each in a single namespace. Each number is the median of five sample p95s, five reads per sample. This compares selectors on the same synthetic data, not the Large dataset or a cluster under churn.
+
+| Selector | Before (`e51646e0`) | After (`3c662165`) | Budget |
+| --- | ---: | ---: | ---: |
+| One scope | 10.47 ms | 16.47 ms | 100 ms |
+| Every scope | 211.69 ms | 16.55 ms | 100 ms |
+
+The all-scope read counts live rows directly only when the caller can read the whole kind, all identities fit the scan bound and all were already live at the requested instant. It still reads the scopes for coverage. Otherwise it uses the ordinary walk. The one-scope path did not change; its spread between runs illustrates the noise of this local comparison.
+
+On `e51646e0` the same fixture measured 19.38 ms for 50 linked roots, 1.47 ms for a projection of 1,000 versions, 0.25/2.69 ms for tally at depth 1/3 and 0.54/0.52 ms for a neighbourhood without/with facts.
+
 ## Run them
 
 ```sh
