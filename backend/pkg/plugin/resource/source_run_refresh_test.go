@@ -24,10 +24,8 @@ func listOfPodsWithoutUpdates(context.Context, resourcev2.CatalogRequest) (resou
 	return canonicalTestCatalog("p1", "native::Pod"), nil
 }
 
-// runEnds is the end of an action run on a row, as the history that the resource service keeps of runs is told of it. The run is bound before it ends, as a recorder binds it before the
-// run is dispatched.
-func (r *audienceRig) runEnds(t *testing.T, plugin, connection, id string, outcome sdkaction.Outcome) {
-	t.Helper()
+// runStart is the start of an action run on a row, as a recorder hands it to the history of runs.
+func (r *audienceRig) runStart(plugin, connection, id string) actions.RunStart {
 	target := r.target.Target
 	request := resourcev2.ActionRequest{
 		Route: resourcev2.AccessRoute{Connection: connection},
@@ -36,7 +34,14 @@ func (r *audienceRig) runEnds(t *testing.T, plugin, connection, id string, outco
 		}},
 		Action: "scale",
 	}
-	observer := r.ctrl.RefreshAfterRuns().BindActionRun(t.Context(), actions.RunStart{PluginID: plugin, Request: request})
+	return actions.RunStart{PluginID: plugin, Request: request}
+}
+
+// runEnds is the end of an action run on a row, as the history that the resource service keeps of runs is told of it. The run is bound before it ends, as a recorder binds it before the
+// run is dispatched.
+func (r *audienceRig) runEnds(t *testing.T, plugin, connection, id string, outcome sdkaction.Outcome) {
+	t.Helper()
+	observer := r.ctrl.RefreshAfterRuns().BindActionRun(t.Context(), r.runStart(plugin, connection, id))
 	require.NotNil(t, observer, "a run on one resource is observed")
 	observer.Finish(outcome)
 }
