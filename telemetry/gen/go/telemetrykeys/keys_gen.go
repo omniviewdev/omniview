@@ -222,6 +222,8 @@ const (
 	AttrResourceKindClass = attribute.Key("omniview.resource.kind_class")
 	// AttrResourceType is string, class local. Note: legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class.
 	AttrResourceType = attribute.Key("omniview.resource.type")
+	// AttrSpanOperation is string, class technical. Note: a declared span name, on the hub's per-minute span aggregates.
+	AttrSpanOperation = attribute.Key("omniview.span.operation")
 	// AttrOmniviewClientID is string, class pseudonymous.
 	AttrOmniviewClientID = attribute.Key("omniview_client_id")
 	// AttrOperation is string, class technical.
@@ -523,6 +525,8 @@ const (
 	MetricSourceWindowBytesUnit              = "By"
 	MetricSourceWindows                      = "omniview.source.windows"
 	MetricSourceWindowsUnit                  = "{item}"
+	MetricSpanDuration                       = "omniview.span.duration"
+	MetricSpanDurationUnit                   = "ms"
 	MetricWailsCallDuration                  = "omniview.wails.call_duration"
 	MetricWailsCallDurationUnit              = "ms"
 )
@@ -583,6 +587,7 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricSourceUpstreams:                {},
 	MetricSourceWindowBytes:              {},
 	MetricSourceWindows:                  {},
+	MetricSpanDuration:                   {AttrSpanOperation, AttrOutcome, AttrErrorType},
 	MetricWailsCallDuration:              {},
 }
 
@@ -679,6 +684,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrOutcome:                true,
 	AttrPluginID:               true,
 	AttrResourceKindClass:      true,
+	AttrSpanOperation:          true,
 	AttrOmniviewClientID:       true,
 	AttrOperation:              true,
 	AttrOSType:                 true,

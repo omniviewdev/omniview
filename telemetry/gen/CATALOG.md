@@ -67,6 +67,7 @@ Metrics never carry install or session IDs.
 | `omniview.source.upstreams` | gauge | `{item}` | - | - | core | never |
 | `omniview.source.window.bytes` | gauge | `By` | - | - | core | never |
 | `omniview.source.windows` | gauge | `{item}` | - | - | core | never |
+| `omniview.span.duration` | histogram | `ms` | - | `omniview.span.operation`, `omniview.outcome`, `error.type` | core | never |
 | `omniview.wails.call_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 
 ## Events
@@ -185,6 +186,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.resource.id` | string | - | local | no (local only) | core | legacy, object name |
 | `omniview.resource.kind_class` | enum | core, apps, batch, k8s, crd, other | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.resource.type` | string | - | local | no (local only) | core | legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class |
+| `omniview.span.operation` | string | - | technical | yes, at the consented level | core | a declared span name, on the hub's per-minute span aggregates |
 | `omniview_client_id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `operation` | string | - | technical | yes, at the consented level | core |  |
 | `os.type` | string | - | public | yes, at the consented level | core |  |

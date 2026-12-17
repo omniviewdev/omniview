@@ -110,6 +110,7 @@ export const Attr = {
   ResourceID: "omniview.resource.id",
   ResourceKindClass: "omniview.resource.kind_class",
   ResourceType: "omniview.resource.type",
+  SpanOperation: "omniview.span.operation",
   OmniviewClientID: "omniview_client_id",
   Operation: "operation",
   OSType: "os.type",
@@ -299,6 +300,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.resource.id": "local",
   "omniview.resource.kind_class": "technical",
   "omniview.resource.type": "local",
+  "omniview.span.operation": "technical",
   "omniview_client_id": "pseudonymous",
   "operation": "technical",
   "os.type": "public",
@@ -436,6 +438,7 @@ export const Metric = {
   SourceUpstreams: "omniview.source.upstreams",
   SourceWindowBytes: "omniview.source.window.bytes",
   SourceWindows: "omniview.source.windows",
+  SpanDuration: "omniview.span.duration",
   WailsCallDuration: "omniview.wails.call_duration",
 } as const;
 export type MetricName = (typeof Metric)[keyof typeof Metric];
@@ -480,6 +483,7 @@ export const Metrics: Record<MetricName, MetricInfo> = {
   "omniview.source.upstreams": { instrument: "gauge", unit: "{item}", attributes: [] },
   "omniview.source.window.bytes": { instrument: "gauge", unit: "By", attributes: [] },
   "omniview.source.windows": { instrument: "gauge", unit: "{item}", attributes: [] },
+  "omniview.span.duration": { instrument: "histogram", unit: "ms", attributes: ["omniview.span.operation", "omniview.outcome", "error.type"] },
   "omniview.wails.call_duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000], attributes: [] },
 };
 
