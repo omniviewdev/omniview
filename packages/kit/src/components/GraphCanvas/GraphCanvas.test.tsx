@@ -57,12 +57,12 @@ const graph = neighbourhoodGraph();
 const ready = () => ({ state: 'ready' as const, label: 'Graph, around checkout-api', nodes: graph.nodes, edges: graph.edges, kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, centreId: 'app', onSelect: vi.fn() });
 
 /** An application with one connection to its settings, and three connections left out of the application. */
-const small = (): { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] } => ({
+const small = (role: CanvasEdge['role'] = 'reference'): { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] } => ({
   nodes: [
     { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present', live: true, hiddenConnections: 3 },
     { id: 'cfg', kind: 'settings', label: 'checkout-api-config', step: 1, state: 'present', live: true },
   ],
-  edges: [{ id: 'e1', from: 'app', to: 'cfg', label: 'uses', state: 'present' }],
+  edges: [{ id: 'e1', from: 'app', to: 'cfg', label: 'uses', role, state: 'present' }],
 });
 
 const canvasOf = (container: HTMLElement): HTMLElement => container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
@@ -161,7 +161,7 @@ describe('GraphCanvas', () => {
   });
 
   it('starts the keyboard on the node read first in a flow that names no centre, and goes back to it on Home', () => {
-    const { nodes, edges } = small();
+    const { nodes, edges } = small('flow');
     const props = ready();
     const { container } = render(<GraphCanvas {...props} nodes={nodes} edges={edges} layout="flow" centreId={undefined} />);
     const first = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2).nodes[0]?.id;
@@ -1114,9 +1114,9 @@ describe('GraphCanvas: fitting the graph to its box', () => {
   it('keeps the last stage in frame when a flow grows wider without adding nodes, until the user zooms', () => {
     fakeViewportTime();
     const ids = ['A', 'B', 'C', 'D', 'E', 'F'];
-    const edges = ids.slice(1).map((id, i): CanvasEdge => ({ id, from: ids.at(i)!, to: id, state: 'present' }));
+    const edges = ids.slice(1).map((id, i): CanvasEdge => ({ id, from: ids.at(i)!, to: id, role: 'flow', state: 'present' }));
     const show = (sublabel: string) => {
-      const nodes = ids.map((id, rank): CanvasNode => ({ id, label: id, rank, step: rank, kind: 'application', state: 'present', sublabel }));
+      const nodes = ids.map((id, tier): CanvasNode => ({ id, label: id, tier, step: tier, kind: 'application', state: 'present', sublabel }));
       return <GraphCanvas {...ready()} layout="flow" centreId={undefined} nodes={nodes} edges={edges} selectedId="F" />;
     };
 
@@ -1181,7 +1181,7 @@ describe('GraphCanvas: fitting the graph to its box', () => {
 describe('GraphCanvas: activity', () => {
   const app: CanvasNode = { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present', activity: 'progress', live: false, mark: 'changed', hiddenConnections: 3 };
   const cfg: CanvasNode = { id: 'cfg', kind: 'settings', label: 'settings', step: 1, state: 'present', live: true };
-  const props = () => ({ ...ready(), edges: small().edges, nodes: [app, cfg] });
+  const props = () => ({ ...ready(), edges: small('flow').edges, nodes: [app, cfg] });
   const arc = (root: HTMLElement) => root.querySelector('[data-ov-part="activity-arc"]');
   const pulse = (root: HTMLElement) => root.querySelector('[data-ov-part="activity-change"]');
 

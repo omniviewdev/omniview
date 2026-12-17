@@ -83,7 +83,7 @@ const PADS: Readonly<Record<GraphFlowDirection, Pads>> = {
 
 const round = (value: number): number => Math.round(value * 100) / 100;
 
-/** The ranks: a node's own `rank`, else one more than the highest rank of the nodes it is connected from (0 for none). A connection that a depth-first walk in the model's order finds back to a node on its path is read backwards, so that a cycle ends. */
+/** The ranks: a node's own `tier`, else one more than the highest rank of its predecessors (0 for none). A connection that a depth-first walk in the model's order finds back to a node on its path is read backwards, so that a cycle ends. */
 function rankMembers(model: GraphModel, byId: ReadonlyMap<string, Member>): void {
   const path: Member[] = [];
   const finished: Member[] = [];
@@ -117,7 +117,7 @@ function rankMembers(model: GraphModel, byId: ReadonlyMap<string, Member>): void
   let overridden = false;
   for (let i = finished.length - 1; i >= 0; i -= 1) {
     const member = finished.at(i)!;
-    const given = member.node.rank;
+    const given = member.node.tier;
     if (given !== undefined && Number.isFinite(given) && given >= 0) {
       member.rank = Math.round(given);
       overridden = true;
@@ -130,7 +130,7 @@ function rankMembers(model: GraphModel, byId: ReadonlyMap<string, Member>): void
     }
   }
 
-  // Longest-path ranks already run from 0 without gaps unless a node supplied its own rank.
+  // Longest-path ranks already run from 0 without gaps unless a node supplied its own tier.
   if (overridden) {
     const used = new Set<number>();
     for (const member of finished) {

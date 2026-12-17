@@ -1,0 +1,365 @@
+import { describe, expect, it } from 'vitest';
+import { FLOW_KINDS, graphScenarios } from './exampleGraphs';
+import { graphRows } from './rows';
+import { shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
+import type { CanvasEdge, CanvasNode, GraphGroup } from './types';
+
+const node = (id: string, props: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind: 'host', label: id, step: 1, state: 'present', ...props });
+const edge = (id: string, from: string, to: string, props: Partial<CanvasEdge> = {}): CanvasEdge => ({ id, from, to, state: 'present', ...props });
+const owns = (from: string, to: string): CanvasEdge => edge(`${from}:${to}`, from, to, { role: 'hierarchy', label: 'owns' });
+const ids = (items: ReadonlyArray<{ readonly id: string }>) => items.map(({ id }) => id).sort();
+const shuffle = <T>(items: readonly T[]): T[] => [...items.filter((_, index) => index % 2 === 1).reverse(), ...items.filter((_, index) => index % 2 === 0)];
+
+function onlyForm(shaped: ShapedGraph, form: 'stack' | 'summary'): CanvasNode {
+  const matches = shaped.nodes.filter((node) => node.form === form);
+  const [match] = matches;
+  if (match === undefined || matches.length !== 1) {
+    throw new Error(`Expected one ${form}, drew ${matches.length}`);
+  }
+
+  return match;
+}
+
+function expectAccounting(input: ShapeInput, shaped: ShapedGraph) {
+  const drawn = new Set(shaped.nodes.map(({ id }) => id));
+  expect(drawn.size).toBe(shaped.nodes.length);
+  expect(shaped.edges.filter(({ from, to }) => !drawn.has(from) || !drawn.has(to))).toEqual([]);
+
+  const hidden = input.nodes.filter(({ id }) => !drawn.has(id));
+  expect([...shaped.holder.keys(), ...shaped.overflow].sort()).toEqual(ids(hidden));
+  expect([...shaped.holder.values()].filter((id) => !drawn.has(id))).toEqual([]);
+  const held = [...shaped.members].flatMap(([id, members]) => members.map((member) => [member, id] as const));
+  expect(held).toHaveLength(shaped.holder.size);
+  expect(new Map(held)).toEqual(shaped.holder);
+
+  const { docked, stacked, collapsed, overBudget } = shaped.reductions;
+  expect(docked + stacked + collapsed + overBudget).toBe(input.nodes.length - shaped.nodes.length);
+  expect(overBudget).toBe(shaped.overflow.length);
+}
+
+function expectListParity(input: Pick<ShapeInput, 'nodes' | 'edges' | 'groups' | 'centreId' | 'selectedId' | 'selectedEdgeId'>) {
+  const rows = graphRows({ ...input, kinds: FLOW_KINDS, layout: 'flow', direction: 'down' });
+  expect(rows.map(({ node }) => node.id).sort()).toEqual(ids(input.nodes));
+
+  const expected = input.edges.flatMap(({ id, from, to }) => [JSON.stringify([id, 'out', from, to]), JSON.stringify([id, 'in', to, from])]);
+  const listed = rows.flatMap(({ node, connections }) => connections.map(({ edge, direction, other }) => JSON.stringify([edge.id, direction, node.id, other.id])));
+  expect(listed.sort()).toEqual(expected.sort());
+}
+
+describe('flow shaping', () => {
+  it('docks private references with or without an explicit role, regardless of their labels', () => {
+    const input = {
+      nodes: [node('owner'), node('settings'), node('token'), node('child'), node('fixed', { form: 'dot' })],
+      edges: [
+        edge('default-reference', 'owner', 'settings', { label: 'owns' }),
+        edge('explicit-reference', 'owner', 'token', { label: 'reads', role: 'reference' }),
+        edge('repeated-reference', 'owner', 'token', { label: 'reads again', role: 'reference' }),
+        edge('spine', 'owner', 'child', { role: 'hierarchy', label: 'uses' }),
+        edge('fixed-reference', 'owner', 'fixed'),
+      ],
+    };
+    const shaped = shapeGraph(input);
+    expect(ids(shaped.nodes)).toEqual(['child', 'fixed', 'owner']);
+    expect(shaped.docked.get('owner')).toEqual(['settings', 'token']);
+    expect(shaped.holder.get('settings')).toBe('owner');
+    expect(shaped.nodes.find(({ id }) => id === 'fixed')?.form).toBe('dot');
+    expect(shaped.reductions.docked).toBe(2);
+    expectAccounting(input, shaped);
+  });
+
+  it('keeps a leaf with two distinct reference owners', () => {
+    const input = {
+      nodes: [node('reader'), node('writer'), node('shared')],
+      edges: [edge('read', 'reader', 'shared'), edge('write', 'writer', 'shared', { role: 'reference' })],
+    };
+    const shaped = shapeGraph(input);
+    expect(ids(shaped.nodes)).toEqual(['reader', 'shared', 'writer']);
+    expect(shaped.edges.map(({ id }) => id).sort()).toEqual(['read', 'write']);
+    expect(shaped.reductions.docked).toBe(0);
+  });
+
+  it('stacks like-connected siblings and retains the stack identity as another sibling joins', () => {
+    const siblings = ['a', 'b', 'c', 'd'].map((id) => node(id, { live: true }));
+    const input = {
+      nodes: [node('owner'), node('other-owner'), node('different'), node('fixed', { form: 'card' }), ...siblings],
+      edges: [...siblings.map(({ id }) => owns('owner', id)), owns('owner', 'different'), owns('other-owner', 'different'), owns('owner', 'fixed')],
+    };
+    const shaped = shapeGraph(input);
+    const stack = onlyForm(shaped, 'stack');
+    expect(stack).toMatchObject({ kind: 'host', state: 'group' });
+    expect(stack.live).not.toBe(true);
+    expect(ids(shaped.nodes)).toContain('different');
+    expect(shaped.nodes.find(({ id }) => id === 'fixed')?.form).toBe('card');
+    expect(shaped.members.get(stack.id)).toEqual(ids(siblings));
+    expect(shaped.reductions.stacked).toBe(3);
+    expectAccounting(input, shaped);
+
+    const fewer = { nodes: input.nodes.filter(({ id }) => id !== 'd'), edges: input.edges.filter(({ to }) => to !== 'd') };
+    expect(ids(shapeGraph(fewer).nodes)).toEqual(ids(fewer.nodes));
+
+    const grown = { nodes: [...input.nodes, node('e')], edges: [...input.edges, owns('owner', 'e')] };
+    const grownShape = shapeGraph(grown);
+    expect(onlyForm(grownShape, 'stack').id).toBe(stack.id);
+    expect(grownShape.members.get(stack.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(ids(shapeGraph({ ...grown, expanded: new Set([stack.id]) }).nodes)).toEqual(ids(grown.nodes));
+  });
+
+  it('does not dock selection, trouble or a node explicitly marked for protection', () => {
+    const leaves = [node('ordinary'), node('selection'), node('alarm', { activity: 'error' }), node('warning', { activity: 'attention' }), node('protected')];
+    const input = {
+      nodes: [node('owner'), ...leaves],
+      edges: leaves.map(({ id }) => edge(`ref:${id}`, 'owner', id)),
+      centreId: 'owner',
+      selectedId: 'selection',
+      protectedIds: new Set(['protected']),
+    };
+    const shaped = shapeGraph(input);
+    expect(ids(shaped.nodes)).toEqual(['alarm', 'owner', 'protected', 'selection', 'warning']);
+    expect(shaped.docked.get('owner')).toEqual(['ordinary']);
+    expectAccounting(input, shaped);
+  });
+
+  it('keeps all troubled siblings visible even when enough healthy siblings stack', () => {
+    const healthy = ['a', 'b', 'c', 'd'].map((id) => node(id, { activity: 'healthy' }));
+    const troubled = ['alarm-a', 'alarm-b', 'alarm-c', 'alarm-d', 'warning'].map((id) => node(id, { activity: id === 'warning' ? 'attention' : 'error' }));
+    const siblings = [...healthy, ...troubled];
+    const input = { nodes: [node('owner'), ...siblings], edges: siblings.map(({ id }) => owns('owner', id)) };
+    const shaped = shapeGraph(input);
+    expect(shaped.members.get(onlyForm(shaped, 'stack').id)).toEqual(ids(healthy));
+    expect(ids(shaped.nodes)).toEqual(expect.arrayContaining(ids(troubled)));
+    expectAccounting(input, shaped);
+  });
+
+  it.each([{ selectedId: 'selection' }, { selectedEdgeId: 'owner:selection' }])('keeps the centre path visible through a closed group for %j', (selection) => {
+    const input = {
+      nodes: [node('centre'), ...['owner', 'selection', 'other-a', 'other-b'].map((id) => node(id, { groupId: 'frame' })), node('alarm', { groupId: 'frame', activity: 'error' })],
+      edges: [owns('centre', 'owner'), owns('owner', 'selection')],
+      groups: [{ id: 'frame', label: 'Frame', collapsed: true }],
+      centreId: 'centre',
+    };
+    const closed = shapeGraph(input);
+    expect(closed.holder.has('owner')).toBe(true);
+
+    const shaped = shapeGraph({ ...input, ...selection });
+    expect(ids(shaped.nodes)).toEqual(expect.arrayContaining(['centre', 'owner', 'selection', 'alarm']));
+    expect(shaped.members.get(onlyForm(shaped, 'summary').id)).toEqual(['other-a', 'other-b']);
+    expect(shaped.edges.map(({ from, to }) => [from, to])).toEqual(expect.arrayContaining([['centre', 'owner'], ['owner', 'selection']]));
+    expectAccounting(input, shaped);
+  });
+
+  it('reconnects both directions through a closed group and restores the original endpoints when reopened', () => {
+    const group = { id: 'frame', label: 'Frame', collapsed: true } satisfies GraphGroup;
+    const input = {
+      nodes: [node('before'), node('after'), node('first', { groupId: group.id, live: true }), node('second', { groupId: group.id, live: true })],
+      edges: [edge('entry', 'before', 'first', { role: 'flow' }), edge('exit', 'second', 'after', { role: 'flow' })],
+      groups: [group],
+    };
+    const shaped = shapeGraph(input);
+    const summary = onlyForm(shaped, 'summary');
+    expect(summary).toMatchObject({ kind: 'host', state: 'group' });
+    expect(summary.label).toContain('Frame');
+    expect(summary.live).not.toBe(true);
+    expect(shaped.groupForSummary.get(summary.id)).toBe(group.id);
+    expect(shaped.members.get(summary.id)).toEqual(['first', 'second']);
+    expect(shaped.edges.map(({ from, to }) => [from, to])).toEqual(expect.arrayContaining([['before', summary.id], [summary.id, 'after']]));
+    expect(shaped.reductions.collapsed).toBe(1);
+    expectAccounting(input, shaped);
+
+    const open = shapeGraph({ ...input, groups: [{ ...group, collapsed: false }] });
+    expect(ids(open.nodes)).toEqual(ids(input.nodes));
+    expect(open.edges.map(({ from, to }) => [from, to])).toEqual(expect.arrayContaining([['before', 'first'], ['second', 'after']]));
+  });
+
+  it('flattens nested closed groups without losing a docked member or double-counting any fold', () => {
+    const input = {
+      nodes: [node('outside'), node('direct', { groupId: 'outer' }), node('deep', { groupId: 'inner' }), node('settings', { groupId: 'outer' })],
+      edges: [owns('outside', 'direct'), owns('outside', 'deep'), edge('reads', 'direct', 'settings')],
+      groups: [
+        { id: 'inner', label: 'Inner', parentId: 'middle', collapsed: true },
+        { id: 'middle', label: 'Middle', parentId: 'outer' },
+        { id: 'outer', label: 'Outer', collapsed: true },
+      ],
+    };
+    const shaped = shapeGraph(input);
+    const summary = onlyForm(shaped, 'summary');
+    expect(shaped.groupForSummary.get(summary.id)).toBe('outer');
+    expect(shaped.members.get(summary.id)).toEqual(['deep', 'direct', 'settings']);
+    expect(shaped.reductions).toEqual({ docked: 1, stacked: 0, collapsed: 1, merged: 1, overBudget: 0 });
+    expectAccounting(input, shaped);
+    expectListParity(input);
+  });
+
+  it('merges parallel links but keeps the return link and every original adjacency in the list', () => {
+    const input = {
+      nodes: [node('client'), node('server')],
+      edges: [
+        edge('create', 'client', 'server', { role: 'flow', label: 'creates', strength: 'weak' }),
+        edge('read', 'client', 'server', { role: 'flow', label: 'reads', strength: 'weak' }),
+        edge('reply', 'server', 'client', { role: 'flow', label: 'replies', strength: 'weak' }),
+      ],
+    };
+    const shaped = shapeGraph(input);
+    expect(shaped.edges).toHaveLength(2);
+    const forward = shaped.edges.find(({ from, to }) => from === 'client' && to === 'server');
+    expect(shaped.bundles.get(forward?.id ?? '')).toEqual(['create', 'read']);
+    expect(shaped.edges).toEqual(expect.arrayContaining([expect.objectContaining({ from: 'server', to: 'client' })]));
+    expect(shaped.reductions.merged).toBe(1);
+    expectAccounting(input, shaped);
+    expectListParity(input);
+  });
+
+  it('merges directed self-loops in flow, lists each from both ends, and still omits them in rings', () => {
+    const input = {
+      nodes: [node('worker')],
+      edges: [
+        edge('retry', 'worker', 'worker', { role: 'flow', label: 'retries' }),
+        edge('resume', 'worker', 'worker', { role: 'flow', label: 'resumes' }),
+      ],
+      centreId: 'worker',
+      kinds: FLOW_KINDS,
+    };
+    const shaped = shapeGraph(input);
+    expect(shaped.edges).toEqual([expect.objectContaining({ from: 'worker', to: 'worker' })]);
+    expect(shaped.bundles.get(shaped.edges.at(0)!.id)).toEqual(['resume', 'retry']);
+    expect(shaped.reductions.merged).toBe(1);
+    expectListParity(input);
+    const flow = graphRows({ ...input, layout: 'flow' }).at(0)!;
+    for (const connection of flow.connections) {
+      expect(connection.text).toMatch(/one of 2 merged/i);
+    }
+
+    const [ring] = graphRows({ ...input, layout: 'rings' });
+    expect(ring?.connections).toEqual([]);
+  });
+
+  it('collapses the largest healthy group first to meet a budget', () => {
+    const members = (groupId: string, count: number) => Array.from({ length: count }, (_, index) => node(`${groupId}-${index}`, { kind: `kind-${index}`, groupId }));
+    const input = {
+      nodes: [...members('a-small', 2), ...members('z-large', 4), ...members('m-troubled', 4), node('alarm', { groupId: 'm-troubled', activity: 'error' })],
+      edges: [],
+      groups: [{ id: 'a-small', label: 'Small' }, { id: 'z-large', label: 'Large' }, { id: 'm-troubled', label: 'Troubled' }],
+      budget: 9,
+    };
+    const shaped = shapeGraph(input);
+    expect(shaped.groupForSummary.get(onlyForm(shaped, 'summary').id)).toBe('z-large');
+    expect(shaped.reductions).toMatchObject({ collapsed: 3, overBudget: 0 });
+    expectAccounting(input, shaped);
+  });
+
+  it('prices an outer frame with its descendants even when closing its child alone would meet the budget', () => {
+    const input = {
+      nodes: [node('direct', { groupId: 'outer' }), node('first', { groupId: 'inner' }), node('second', { groupId: 'inner' })],
+      edges: [],
+      groups: [{ id: 'inner', label: 'Inner', parentId: 'outer' }, { id: 'outer', label: 'Outer' }],
+      budget: 2,
+    };
+    const shaped = shapeGraph(input);
+    const summary = onlyForm(shaped, 'summary');
+    expect(shaped.groupForSummary.get(summary.id)).toBe('outer');
+    expect(shaped.members.get(summary.id)).toEqual(['direct', 'first', 'second']);
+    expect(shaped.reductions.collapsed).toBe(2);
+    expectAccounting(input, shaped);
+  });
+
+  it('counts only surviving parallel links after the budget closes a frame and drops a neighbour', () => {
+    const input = {
+      nodes: [node('centre'), node('first', { groupId: 'frame' }), node('second', { groupId: 'frame' }), node('spare')],
+      edges: [
+        owns('centre', 'first'), owns('centre', 'second'), owns('first', 'second'),
+        edge('reply', 'second', 'centre', { role: 'flow' }),
+        edge('one', 'first', 'spare', { role: 'flow' }), edge('two', 'second', 'spare', { role: 'flow' }),
+      ],
+      centreId: 'centre',
+      groups: [{ id: 'frame', label: 'Frame' }],
+      budget: 2,
+    };
+    const shaped = shapeGraph(input);
+    const summary = onlyForm(shaped, 'summary');
+    expect(shaped.overflow).toEqual(['spare']);
+    expect(shaped.edges.map(({ from, to, id }) => [from, to, shaped.bundles.get(id)])).toEqual([
+      ['centre', summary.id, ['centre:first', 'centre:second']],
+      [summary.id, 'centre', ['reply']],
+    ]);
+    expect(shaped.bundles.size).toBe(2);
+    expect(shaped.reductions.merged).toBe(1);
+    expectAccounting(input, shaped);
+    expectListParity(input);
+  });
+
+  it('counts only unplaced originals as over budget after earlier reductions', () => {
+    const input = {
+      nodes: [node('centre'), node('selected'), node('alarm', { activity: 'error' }), node('settings'), node('spare-a'), node('spare-b')],
+      edges: [owns('centre', 'selected'), edge('uses', 'centre', 'settings')],
+      centreId: 'centre',
+      selectedId: 'selected',
+      budget: 3,
+    };
+    const shaped = shapeGraph(input);
+    expect(ids(shaped.nodes)).toEqual(['alarm', 'centre', 'selected']);
+    expect(shaped.overflow).toEqual(['spare-a', 'spare-b']);
+    expect(shaped.reductions).toEqual({ docked: 1, stacked: 0, collapsed: 0, merged: 0, overBudget: 2 });
+    expectAccounting(input, shaped);
+  });
+
+  it('keeps over-budget nodes and their connections in the public list', () => {
+    const peers = Array.from({ length: 251 }, (_, index) => node(`peer-${index}`, { kind: `kind-${index}` }));
+    const input = { nodes: [node('centre'), ...peers], edges: peers.map(({ id }) => owns('centre', id)), centreId: 'centre' };
+    const shaped = shapeGraph(input);
+    expect(shaped.reductions.overBudget).toBe(2);
+    expectAccounting(input, shaped);
+    expectListParity(input);
+  });
+
+  it('does not give a synthetic holder the id of an original node', () => {
+    const siblings = ['a', 'b', 'c', 'd'].map((id) => node(id));
+    const input = {
+      nodes: [node('owner'), ...siblings, node('inner-a', { groupId: 'frame' }), node('inner-b', { groupId: 'frame' })],
+      edges: siblings.map(({ id }) => owns('owner', id)),
+      groups: [{ id: 'frame', label: 'Frame', collapsed: true }],
+    };
+    const baseline = shapeGraph(input);
+    const originals = [onlyForm(baseline, 'stack'), onlyForm(baseline, 'summary')].map(({ id }) => node(id, { label: `Original ${id}` }));
+    const colliding = { ...input, nodes: [...input.nodes, ...originals] };
+    const shaped = shapeGraph(colliding);
+    for (const original of originals) {
+      expect(shaped.nodes.filter(({ id }) => id === original.id)).toEqual([expect.objectContaining({ label: original.label })]);
+    }
+
+    expect(shaped.members.get(onlyForm(shaped, 'stack').id)).toEqual(ids(siblings));
+    expect(shaped.members.get(onlyForm(shaped, 'summary').id)).toEqual(['inner-a', 'inner-b']);
+    expectAccounting(colliding, shaped);
+  });
+
+  it('accounts for cycles in both connection and group ids regardless of input order', () => {
+    const input = {
+      nodes: [node('a', { groupId: 'one' }), node('b', { groupId: 'two' }), node('c', { groupId: 'self' })],
+      edges: [owns('a', 'b'), owns('b', 'c'), owns('c', 'a')],
+      groups: [
+        { id: 'one', label: 'One', parentId: 'two', collapsed: true },
+        { id: 'two', label: 'Two', parentId: 'one' },
+        { id: 'self', label: 'Self', parentId: 'self', collapsed: true },
+      ],
+      centreId: 'a',
+      selectedId: 'c',
+    };
+    const shaped = shapeGraph(input);
+    expect(ids(shaped.nodes)).toEqual(expect.arrayContaining(['a', 'c']));
+    expectAccounting(input, shaped);
+    expect(shapeGraph({ ...input, nodes: shuffle(input.nodes), edges: shuffle(input.edges), groups: shuffle(input.groups) })).toEqual(shaped);
+    expectListParity(input);
+  });
+
+  for (const [name, makeGraph] of Object.entries(graphScenarios)) {
+    it(`${name} stays within the draw budget and keeps original list membership and adjacency`, () => {
+      const { nodes, edges, groups } = makeGraph();
+      const input = { nodes, edges, groups, centreId: nodes[0]?.id, selectedId: nodes.at(-1)?.id };
+      const shaped = shapeGraph(input);
+      expect(shaped.nodes.length).toBeLessThanOrEqual(250);
+      const protectedIds = nodes.filter(({ id, activity }) => id === input.centreId || id === input.selectedId || activity === 'error' || activity === 'attention');
+      expect(ids(shaped.nodes)).toEqual(expect.arrayContaining(ids(protectedIds)));
+      expectAccounting(input, shaped);
+      expect(shapeGraph({ ...input, nodes: shuffle(nodes), edges: shuffle(edges), groups: shuffle(groups) })).toEqual(shaped);
+      expectListParity(input);
+    });
+  }
+});

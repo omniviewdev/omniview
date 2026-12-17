@@ -282,6 +282,12 @@ export type FlowGraph = SampleGraph & { readonly groups: readonly GraphGroup[] }
 
 const member = (id: string, kind: string, label: string, sublabel: string | undefined, rest: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind, label, sublabel, step: 1, state: 'present', live: true, ...rest });
 
+const hierarchy = { role: 'hierarchy' } as const;
+const flow = { role: 'flow' } as const;
+const weakFlow = { role: 'flow', strength: 'weak' } as const;
+const placement = { role: 'placement' } as const;
+const reference = { role: 'reference' } as const;
+
 const zones = ['1a', '1b'] as const;
 
 function networkGroups(): GraphGroup[] {
@@ -298,35 +304,35 @@ function networkGroups(): GraphGroup[] {
 
 /**
  * A network as its topology page draws it, from the internet down: the internet and a transit hub over the network's gateway and the hub's attachment, then the network's two zones as columns, each with a public, a private and a data
- * subnet, and what runs in them. The ranks are given (the tiers of subnets); the frames nest network, zone, subnet.
+ * subnet, and what runs in them. The subnet tiers are given; the frames nest network, zone, subnet.
  */
 export function networkGraph(): FlowGraph {
   const groups = networkGroups();
   const nodes: CanvasNode[] = [
-    member('internet', 'internet', 'Internet', undefined, { rank: 0 }),
-    member('transit', 'gateway', 'core-transit', 'Transit hub', { rank: 0 }),
-    member('igw', 'gateway', 'Internet gateway', 'igw-0c41ae79d3', { rank: 1 }),
-    member('attach', 'gateway', 'transit-attach', 'subnets 1a · 1b', { rank: 1 }),
+    member('internet', 'internet', 'Internet', undefined, { tier: 0 }),
+    member('transit', 'gateway', 'core-transit', 'Transit hub', { tier: 0 }),
+    member('igw', 'gateway', 'Internet gateway', 'igw-0c41ae79d3', { tier: 1 }),
+    member('attach', 'gateway', 'transit-attach', 'subnets 1a · 1b', { tier: 1 }),
     ...zones.flatMap((zone): CanvasNode[] => [
-      member(`nat-${zone}`, 'translator', `nat-gw-${zone}`, zone === '1a' ? '54.211.38.9' : '3.231.104.62', { rank: 2, groupId: `public-${zone}` }),
-      member(`alb-${zone}`, 'balancer', 'public-alb', zone === '1a' ? '10.0.0.41' : '10.0.1.57', { rank: 2, groupId: `public-${zone}` }),
-      member(`nodes-${zone}`, 'pool', 'nodes ×6', 'm6i.2xlarge', { rank: 3, groupId: `private-${zone}` }),
-      member(`tasks-${zone}`, 'pool', 'tasks ×8', 'checkout', { rank: 3, groupId: `private-${zone}` }),
-      member(`db-${zone}`, 'store', 'orders-db', zone === '1a' ? 'writer' : 'reader', { rank: 4, groupId: `data-${zone}` }),
-      member(`cache-${zone}`, 'store', 'orders-sessions', zone === '1a' ? 'primary' : 'replica', { rank: 4, groupId: `data-${zone}` }),
+      member(`nat-${zone}`, 'translator', `nat-gw-${zone}`, zone === '1a' ? '54.211.38.9' : '3.231.104.62', { tier: 2, groupId: `public-${zone}` }),
+      member(`alb-${zone}`, 'balancer', 'public-alb', zone === '1a' ? '10.0.0.41' : '10.0.1.57', { tier: 2, groupId: `public-${zone}` }),
+      member(`nodes-${zone}`, 'pool', 'nodes ×6', 'm6i.2xlarge', { tier: 3, groupId: `private-${zone}` }),
+      member(`tasks-${zone}`, 'pool', 'tasks ×8', 'checkout', { tier: 3, groupId: `private-${zone}` }),
+      member(`db-${zone}`, 'store', 'orders-db', zone === '1a' ? 'writer' : 'reader', { tier: 4, groupId: `data-${zone}` }),
+      member(`cache-${zone}`, 'store', 'orders-sessions', zone === '1a' ? 'primary' : 'replica', { tier: 4, groupId: `data-${zone}` }),
     ]),
-    member('bastion', 'host', 'bastion', 't3.small', { rank: 2, groupId: 'public-1a' }),
+    member('bastion', 'host', 'bastion', 't3.small', { tier: 2, groupId: 'public-1a' }),
   ];
   const edges: CanvasEdge[] = [
-    edge('in', 'internet', 'igw', '1.84 Gb/s in'),
-    edge('hub', 'transit', 'attach', undefined, { directed: false }),
+    edge('in', 'internet', 'igw', '1.84 Gb/s in', flow),
+    edge('hub', 'transit', 'attach', undefined, { role: 'placement', directed: false }),
     ...zones.flatMap((zone): CanvasEdge[] => [
-      edge(`out-${zone}`, `nat-${zone}`, 'igw', zone === '1a' ? '236 Mb/s out' : '214 Mb/s out'),
-      edge(`lb-${zone}`, 'igw', `alb-${zone}`, undefined),
-      edge(`serve-${zone}`, `alb-${zone}`, `tasks-${zone}`, undefined),
-      edge(`egress-${zone}`, `nodes-${zone}`, `nat-${zone}`, undefined),
-      edge(`read-${zone}`, `tasks-${zone}`, `db-${zone}`, undefined),
-      edge(`session-${zone}`, `tasks-${zone}`, `cache-${zone}`, undefined),
+      edge(`out-${zone}`, `nat-${zone}`, 'igw', zone === '1a' ? '236 Mb/s out' : '214 Mb/s out', flow),
+      edge(`lb-${zone}`, 'igw', `alb-${zone}`, undefined, flow),
+      edge(`serve-${zone}`, `alb-${zone}`, `tasks-${zone}`, undefined, flow),
+      edge(`egress-${zone}`, `nodes-${zone}`, `nat-${zone}`, undefined, flow),
+      edge(`read-${zone}`, `tasks-${zone}`, `db-${zone}`, undefined, flow),
+      edge(`session-${zone}`, `tasks-${zone}`, `cache-${zone}`, undefined, flow),
     ]),
   ];
   return { nodes, edges, groups };
@@ -361,7 +367,10 @@ export function trustGraph(): SampleGraph {
       ...identities.flatMap(([name, space]): CanvasNode[] => [member(`id-${name}`, 'identity', name, space), member(`role-${name}`, 'role', `${name}-role`, undefined)]),
       ...services.map(([id, label, sublabel]) => member(`svc-${id}`, 'service', label, sublabel)),
     ],
-    edges: identities.flatMap(([name, , service]): CanvasEdge[] => [edge(`assume-${name}`, `id-${name}`, `role-${name}`, 'assumes'), edge(`reach-${name}`, `role-${name}`, `svc-${service}`, 'reaches')]),
+    edges: identities.flatMap(([name, , service]): CanvasEdge[] => [
+      edge(`assume-${name}`, `id-${name}`, `role-${name}`, 'assumes', flow),
+      edge(`reach-${name}`, `role-${name}`, `svc-${service}`, 'reaches', flow),
+    ]),
   };
 }
 
@@ -377,25 +386,25 @@ function checkoutRelease(): FlowGraph {
     { id: 'host-b', label: 'node-b', parentId: 'east-b' },
   ];
   const nodes = [
-    member('shop', 'route', 'shop', 'shop.example.com', { groupId: 'checkout', rank: 0 }),
-    member('service', 'service', 'api', 'Port 8080', { groupId: 'checkout', rank: 1 }),
-    member('api', 'application', 'api', '5 of 6 ready', { groupId: 'checkout', rank: 0 }),
-    member('worker', 'application', 'worker', '3 of 3 ready', { groupId: 'checkout', rank: 0 }),
+    member('shop', 'route', 'shop', 'shop.example.com', { groupId: 'checkout', tier: 0 }),
+    member('service', 'service', 'api', 'Port 8080', { groupId: 'checkout', tier: 1 }),
+    member('api', 'application', 'api', '5 of 6 ready', { groupId: 'checkout', tier: 0 }),
+    member('worker', 'application', 'worker', '3 of 3 ready', { groupId: 'checkout', tier: 0 }),
     member('config', 'settings', 'api-config', undefined, { groupId: 'checkout' }),
     member('identity', 'identity', 'api', 'Runtime identity', { groupId: 'checkout' }),
     member('tls', 'credential', 'api-tls', undefined, { groupId: 'checkout' }),
     member('scaling', 'settings', 'api-scaling', '3 to 10 instances', { groupId: 'checkout' }),
-    member('api-7d9f', 'pool', 'api-7d9f', '5 of 6 ready', { groupId: 'checkout', rank: 1 }),
-    member('worker-5c8b', 'pool', 'worker-5c8b', '3 of 3 ready', { groupId: 'checkout', rank: 1 }),
-    member('migrate', 'task', 'db-migrate', '1 of 1 succeeded', { groupId: 'upgrade', rank: 0 }),
-    member('migrate-x8k2p', 'instance', 'db-migrate-x8k2p', 'Completed', { groupId: 'upgrade', rank: 1 }),
+    member('api-7d9f', 'pool', 'api-7d9f', '5 of 6 ready', { groupId: 'checkout', tier: 1 }),
+    member('worker-5c8b', 'pool', 'worker-5c8b', '3 of 3 ready', { groupId: 'checkout', tier: 1 }),
+    member('migrate', 'task', 'db-migrate', '1 of 1 succeeded', { groupId: 'upgrade', tier: 0 }),
+    member('migrate-x8k2p', 'instance', 'db-migrate-x8k2p', 'Completed', { groupId: 'upgrade', tier: 1 }),
   ];
   const edges = [
-    edge('route', 'shop', 'service', '443'),
-    edge('api-pool', 'api', 'api-7d9f', 'owns'),
-    edge('worker-pool', 'worker', 'worker-5c8b', 'owns'),
-    edge('migration', 'migrate', 'migrate-x8k2p', 'owns'),
-    ...['config', 'identity', 'tls', 'scaling'].map((id) => edge(`uses-${id}`, 'api', id, 'uses')),
+    edge('route', 'shop', 'service', '443', flow),
+    edge('api-pool', 'api', 'api-7d9f', 'owns', hierarchy),
+    edge('worker-pool', 'worker', 'worker-5c8b', 'owns', hierarchy),
+    edge('migration', 'migrate', 'migrate-x8k2p', 'owns', hierarchy),
+    ...['config', 'identity', 'tls', 'scaling'].map((id) => edge(`uses-${id}`, 'api', id, 'uses', reference)),
   ];
   const hosts = ['host-a', 'host-c', 'host-b'];
   const instances = (pool: string, suffixes: readonly string[], serves: boolean, ready: number) => {
@@ -403,10 +412,10 @@ function checkoutRelease(): FlowGraph {
       const id = `${pool}-${suffix}`;
       const groupId = hosts[index % hosts.length];
       const isReady = index < ready;
-      nodes.push(member(id, 'instance', id, isReady ? 'Running' : 'Restarting · 14 restarts', { groupId, rank: 2, activity: isReady ? 'healthy' : 'error' }));
-      edges.push(edge(`owns-${id}`, pool, id, 'owns'));
+      nodes.push(member(id, 'instance', id, isReady ? 'Running' : 'Restarting · 14 restarts', { groupId, tier: 2, activity: isReady ? 'healthy' : 'error' }));
+      edges.push(edge(`owns-${id}`, pool, id, 'owns', hierarchy));
       if (serves) {
-        edges.push(edge(`selects-${id}`, 'service', id, isReady ? '8080' : 'Not ready', { strength: 'weak' }));
+        edges.push(edge(`selects-${id}`, 'service', id, isReady ? '8080' : 'Not ready', weakFlow));
       }
     }
   };
@@ -453,10 +462,10 @@ function fleet(frame: GraphGroup, areas: number, workloads: number, count: numbe
         member(host, 'host', host, undefined, { groupId }),
       );
       edges.push(
-        edge(`owns-${pool}`, name, pool, 'owns'),
-        edge(`uses-${config}`, name, config, 'uses'),
-        edge(`uses-${credential}`, name, credential, 'uses'),
-        edge(`calls-${name}`, name, `service-${(family + 1) % families}`, 'calls'),
+        edge(`owns-${pool}`, name, pool, 'owns', hierarchy),
+        edge(`uses-${config}`, name, config, 'uses', reference),
+        edge(`uses-${credential}`, name, credential, 'uses', reference),
+        edge(`calls-${name}`, name, `service-${(family + 1) % families}`, 'calls', flow),
       );
       for (let replica = 0; replica < size; replica += 1) {
         const id = `${pool}-${replica}`;
@@ -464,10 +473,10 @@ function fleet(frame: GraphGroup, areas: number, workloads: number, count: numbe
         const activity = !troubled ? 'healthy' : area === 0 ? 'error' : 'attention';
         nodes.push(member(id, 'instance', id, !troubled ? 'Running' : area === 0 ? 'Memory limit exceeded' : 'Waiting for capacity', { groupId, activity }));
         edges.push(
-          edge(`owns-${id}`, pool, id, 'owns'),
-          edge(`selects-${id}`, service, id, 'selects', { strength: 'weak' }),
-          edge(`runs-${id}`, id, `host-${(family + replica) % families}`, 'runs on'),
-          edge(`auth-${id}`, id, credential, 'uses'),
+          edge(`owns-${id}`, pool, id, 'owns', hierarchy),
+          edge(`selects-${id}`, service, id, 'selects', weakFlow),
+          edge(`runs-${id}`, id, `host-${(family + replica) % families}`, 'runs on', placement),
+          edge(`auth-${id}`, id, credential, 'uses', reference),
         );
       }
     }
@@ -498,18 +507,18 @@ function dependencies(): FlowGraph {
       member('index', 'store', 'search-index', 'Search index'),
     ],
     edges: [
-      edge('entry', 'web', 'gateway', 'calls'),
-      ...['create', 'read', 'cancel'].map((action) => edge(action, 'gateway', 'orders', action)),
-      ...['payments', 'catalog', 'search'].map((id) => edge(`calls-${id}`, 'gateway', id, 'calls')),
-      edge('reserve', 'orders', 'inventory', 'reserve'),
-      edge('confirm', 'inventory', 'orders', 'confirm'),
-      edge('persist', 'orders', 'orders-db', 'writes'),
-      edge('publish', 'orders', 'events', 'publishes'),
-      edge('settle', 'payments', 'payments-db', 'writes'),
-      edge('pay', 'payments', 'processor', 'charges'),
-      edge('load', 'catalog', 'catalog-db', 'reads'),
-      edge('cache', 'catalog', 'cache', 'uses'),
-      edge('find', 'search', 'index', 'queries'),
+      edge('entry', 'web', 'gateway', 'calls', flow),
+      ...['create', 'read', 'cancel'].map((action) => edge(action, 'gateway', 'orders', action, flow)),
+      ...['payments', 'catalog', 'search'].map((id) => edge(`calls-${id}`, 'gateway', id, 'calls', flow)),
+      edge('reserve', 'orders', 'inventory', 'reserve', flow),
+      edge('confirm', 'inventory', 'orders', 'confirm', flow),
+      edge('persist', 'orders', 'orders-db', 'writes', flow),
+      edge('publish', 'orders', 'events', 'publishes', flow),
+      edge('settle', 'payments', 'payments-db', 'writes', flow),
+      edge('pay', 'payments', 'processor', 'charges', flow),
+      edge('load', 'catalog', 'catalog-db', 'reads', flow),
+      edge('cache', 'catalog', 'cache', 'uses', flow),
+      edge('find', 'search', 'index', 'queries', flow),
     ],
   };
 }
@@ -517,27 +526,31 @@ function dependencies(): FlowGraph {
 /** A request split between two zones, with five individual hosts, an egress path and a blocked read from the replica. */
 function networkPath(): FlowGraph {
   const nodes = [
-    member('internet', 'internet', 'Internet', '0.0.0.0/0', { rank: 0 }),
-    member('dns', 'route', 'shop.example.com', 'Alias', { rank: 0 }),
-    member('igw', 'gateway', 'Internet gateway', undefined, { rank: 1, groupId: 'net' }),
-    member('lb', 'balancer', 'shop-public', undefined, { rank: 2, groupId: 'public-1a' }),
-    member('nat', 'translator', 'shop-egress', undefined, { rank: 2, groupId: 'public-1b' }),
-    member('db-1a', 'store', 'orders-db', 'Primary', { rank: 4, groupId: 'data-1a' }),
-    member('db-1b', 'store', 'orders-db-replica', 'Read replica', { rank: 4, groupId: 'data-1b' }),
+    member('internet', 'internet', 'Internet', '0.0.0.0/0', { tier: 0 }),
+    member('dns', 'route', 'shop.example.com', 'Alias', { tier: 0 }),
+    member('igw', 'gateway', 'Internet gateway', undefined, { tier: 1, groupId: 'net' }),
+    member('lb', 'balancer', 'shop-public', undefined, { tier: 2, groupId: 'public-1a' }),
+    member('nat', 'translator', 'shop-egress', undefined, { tier: 2, groupId: 'public-1b' }),
+    member('db-1a', 'store', 'orders-db', 'Primary', { tier: 4, groupId: 'data-1a' }),
+    member('db-1b', 'store', 'orders-db-replica', 'Read replica', { tier: 4, groupId: 'data-1b' }),
   ];
   const edges = [
-    edge('in', 'internet', 'igw', '443'),
-    edge('lookup', 'internet', 'dns', 'DNS'),
-    edge('balance', 'igw', 'lb', '443'),
-    edge('egress', 'nat', 'igw', 'egress'),
-    edge('replicate', 'db-1a', 'db-1b', 'replicates'),
+    edge('in', 'internet', 'igw', '443', flow),
+    edge('lookup', 'internet', 'dns', 'DNS', flow),
+    edge('balance', 'igw', 'lb', '443', flow),
+    edge('egress', 'nat', 'igw', 'egress', flow),
+    edge('replicate', 'db-1a', 'db-1b', 'replicates', flow),
   ];
   for (const zone of zones) {
     const blocked = zone === '1b';
     for (let i = 0; i < (blocked ? 2 : 3); i += 1) {
       const id = `shop-${zone}-${i}`;
-      nodes.push(member(id, 'host', id, blocked ? 'Cannot reach replica' : 'Ready', { rank: 3, groupId: `private-${zone}`, activity: blocked ? 'attention' : 'healthy' }));
-      edges.push(edge(`serve-${id}`, 'lb', id, '8080'), edge(`read-${id}`, id, `db-${zone}`, blocked ? '5432 blocked' : '5432'), edge(`out-${id}`, 'nat', id, 'provides egress'));
+      nodes.push(member(id, 'host', id, blocked ? 'Cannot reach replica' : 'Ready', { tier: 3, groupId: `private-${zone}`, activity: blocked ? 'attention' : 'healthy' }));
+      edges.push(
+        edge(`serve-${id}`, 'lb', id, '8080', flow),
+        edge(`read-${id}`, id, `db-${zone}`, blocked ? '5432 blocked' : '5432', flow),
+        edge(`out-${id}`, 'nat', id, 'provides egress', flow),
+      );
     }
   }
 

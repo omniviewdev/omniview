@@ -51,8 +51,8 @@ const small = (): { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] }
     { id: 'key', kind: 'credential', label: 'checkout-api-db', step: 1, state: 'present', live: true },
   ],
   edges: [
-    { id: 'e1', from: 'app', to: 'cfg', label: 'uses', state: 'present' },
-    { id: 'e2', from: 'app', to: 'key', label: 'uses', state: 'present' },
+    { id: 'e1', from: 'app', to: 'cfg', label: 'uses', role: 'reference', state: 'present' },
+    { id: 'e2', from: 'app', to: 'key', label: 'uses', role: 'reference', state: 'present' },
   ],
 });
 
@@ -93,9 +93,9 @@ describe('GraphCanvas connections', () => {
 
   it('picks the drawn word away from its blocked midpoint, but not when zoom hides it', () => {
     const props = ready();
-    // The vertical connection from the first rank to the last must move its word past the middle node.
-    const nodes = props.nodes.map((node, rank) => ({ ...node, label: node.id, rank }));
-    const edges = [{ ...props.edges.at(1)!, label: 'depends on' }];
+    // The vertical connection from the first tier to the last must move its word past the middle node.
+    const nodes = props.nodes.map((node, tier): CanvasNode => ({ ...node, label: node.id, tier }));
+    const edges: CanvasEdge[] = [{ ...props.edges.at(1)!, label: 'depends on', role: 'flow' }];
     const input = { ...props, nodes, edges, centreId: undefined, layout: 'flow' as const, direction: 'down' as const, onSelectEdge: vi.fn() };
     const middle = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction: 'down', groups: [] }).edges.at(0)!.route.labelAt;
     const { container, rerender } = render(<GraphCanvas {...input} viewport={{ x: 100, y: 50, k: 1 }} />);
@@ -118,7 +118,7 @@ describe('GraphCanvas connections', () => {
   it('picks a crowded word only while its connection is picked, hovered or touches the selected node', () => {
     const props = ready();
     const nodes = props.nodes.slice(0, 2);
-    const edges = [{ ...props.edges.at(0)!, label: 'uses configuration' }];
+    const edges: CanvasEdge[] = [{ ...props.edges.at(0)!, label: 'uses configuration', role: 'flow' }];
     const input = { ...props, nodes, edges, layout: 'flow' as const, viewport: { x: 100, y: 50, k: 1 }, onSelectEdge: vi.fn() };
     const middle = layoutGraph(buildModel(nodes, edges, 'app'), 'flow', 2).edges.at(0)!.route.labelAt;
     const { container, rerender } = render(<GraphCanvas {...input} />);

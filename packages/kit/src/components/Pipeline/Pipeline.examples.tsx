@@ -171,10 +171,10 @@ function RunGraph({ run, columns, live, selectedId, onSelect }: {
   readonly onSelect: (id: string | undefined) => void;
 }) {
   const edges = useMemo(() => run.columns.flatMap(column => column.flatMap(stage =>
-    stage.from.map((from): CanvasEdge => ({ id: `${from}>${stage.id}`, from, to: stage.id, state: 'present' })),
+    stage.from.map((from): CanvasEdge => ({ id: `${from}>${stage.id}`, from, to: stage.id, role: 'flow', state: 'present' })),
   )), [run]);
-  const nodes = useMemo(() => columns.flatMap((column, rank) => column.map((stage): CanvasNode => ({
-    id: stage.id, label: stage.label, kind: 'stage', rank, step: rank, state: 'present',
+  const nodes = useMemo(() => columns.flatMap((column, tier) => column.map((stage): CanvasNode => ({
+    id: stage.id, label: stage.label, kind: 'stage', tier, step: tier, state: 'present',
     sublabel: stage.elapsed ? `${stage.status} · ${stage.elapsed}` : stage.status,
     stateLabel: stage.status,
     activity: stage.queued === true || stage.role === 'stopped' ? undefined : stage.role,

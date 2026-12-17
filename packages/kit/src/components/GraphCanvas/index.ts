@@ -8,6 +8,7 @@ export { GraphNodeShape, type GraphNodeShapeProps } from './GraphNodeShape';
 export { GraphSlotShape, type GraphSlotShapeProps } from './GraphSlotShape';
 export { GraphViewToggle, type GraphViewToggleProps } from './GraphViewToggle';
 export { graphRows, type GraphRowsInput } from './rows';
+export { shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
 export type { GraphConnectionRow, GraphRow } from './describe';
 export type {
   GraphEngine,
@@ -31,20 +32,26 @@ export type {
 export type {
   CanvasEdge,
   CanvasNode,
+  GraphBoundary,
+  GraphBoundaryKind,
   GraphCanvasProps,
   GraphCanvasReady,
+  GraphEdgeRole,
   GraphEdgeState,
   GraphFlowDirection,
   GraphGroup,
   GraphKind,
+  GraphLane,
   GraphLayoutKind,
   GraphLegend,
   GraphLegendEntry,
   GraphMark,
+  GraphNodeForm,
   GraphNodeState,
   GraphNoun,
   GraphNouns,
   GraphOverlayAt,
+  GraphReductions,
   GraphSlot,
   GraphSlotSide,
   GraphTime,

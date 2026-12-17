@@ -1,9 +1,12 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
+import { Chip } from '../Chip';
+import { countText } from '../Count/Count';
 import { EmptyState } from '../EmptyState';
 import { Notice } from '../Notice';
 import { ProgressBar } from '../ProgressBar';
+import { RovingGroup } from '../RovingGroup';
 import { buildRows, describeConnection, describeRow, type GraphRow } from './describe';
 import type { GraphEngineFrame, GraphPoint, GraphRect, GraphScene, GraphSceneIcon, GraphSize } from './engine';
 import { EngineSurface } from './EngineSurface';
@@ -17,8 +20,10 @@ import { buildHitIndex, type GraphTarget } from './hit';
 import { layoutGraph, type FlowOptions, type GraphLayout, type PlacedNode } from './layout';
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
+import { flowRows } from './rows';
 import { buildScene, repaintNodes } from './scene';
-import type { GraphCanvasProps, GraphLegendEntry, GraphViewport } from './types';
+import { shapeGraph, type ShapedGraph } from './shape';
+import type { CanvasEdge, GraphCanvasProps, GraphGroup, GraphLegendEntry, GraphReductions, GraphView, GraphViewport } from './types';
 import { useNodeIcons } from './useNodeIcons';
 import { fitContent, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
 import { WORDS, wordsFor } from './words';
@@ -155,6 +160,7 @@ function LoadingBody({ label }: { readonly label: string }) {
 
 type Drawing = {
   readonly graph: GraphObservation;
+  readonly sourceEdges: readonly CanvasEdge[];
   readonly key: string;
   readonly layout: GraphLayout;
   readonly flow: FlowOptions;
@@ -174,8 +180,159 @@ function keyboardRows(model: GraphModel, layout: GraphLayout, kinds: ReadyProps[
   };
 }
 
+// Shaping can make fresh arrays and reattach lines to a stack on every observation. A change of selection
+// that exposes no new members must not invalidate the layout just because those lines are fresh objects.
+function retainSequence<T>(before: readonly T[] | undefined, next: readonly T[], equal: (a: T, b: T) => boolean): readonly T[] {
+  if (before === undefined || before === next || before.length !== next.length) {
+    return next;
+  }
+
+  return next.every((item, index) => item === before[index] || equal(item, before.at(index)!)) ? before : next;
+}
+
+function sameLine(a: CanvasEdge, b: CanvasEdge): boolean {
+  return a.id === b.id && a.from === b.from && a.to === b.to && a.role === b.role && a.label === b.label && a.state === b.state && a.directed === b.directed && a.strength === b.strength && a.mark === b.mark && a.dimmed === b.dimmed;
+}
+
+function sameFrame(a: GraphGroup, b: GraphGroup): boolean {
+  return a.id === b.id && a.parentId === b.parentId && a.label === b.label && a.sublabel === b.sublabel && a.hue === b.hue && a.kind === b.kind && a.arrange === b.arrange && a.collapsed === b.collapsed;
+}
+
+/** A connection chosen in the list can be one of several behind the same line. */
+function drawnLine(shaped: ShapedGraph | undefined, id: string | undefined): string | undefined {
+  if (shaped !== undefined && id !== undefined && shaped.reductions.merged > 0 && !shaped.bundles.has(id)) {
+    for (const [line, originals] of shaped.bundles) {
+      if (originals.includes(id)) {
+        return line;
+      }
+    }
+  }
+
+  return id;
+}
+
+// An owner with docked leaves is still a real, selectable node. Only a stack or summary opens in place.
+function foldMembers(shaped: ShapedGraph | undefined, id: string): readonly string[] | undefined {
+  return shaped === undefined || shaped.docked.has(id) ? undefined : shaped.members.get(id);
+}
+
+// Focus remembers the original, even under a fold. Its old line may have ended on a card
+// or disappeared inside one, so consult the old input only when the original leaves.
+function survivingParent(id: string, edges: readonly CanvasEdge[], shaped: ShapedGraph, model: GraphModel): string | undefined {
+  let parent: CanvasEdge | undefined;
+  for (const edge of edges) {
+    if (edge.to !== id || edge.directed === false || (edge.role !== 'hierarchy' && edge.role !== 'flow')) {
+      continue;
+    }
+
+    if (!model.byId.has(shaped.holder.get(edge.from) ?? edge.from)) {
+      continue;
+    }
+
+    // Keep the hierarchy preference and the model's deterministic edge-id order.
+    if (parent === undefined || (edge.role === 'hierarchy' && parent.role === 'flow') || (edge.role === parent.role && edge.id < parent.id)) {
+      parent = edge;
+    }
+  }
+
+  return parent?.from;
+}
+
+const REDUCTIONS = ['docked', 'stacked', 'collapsed', 'merged', 'overBudget'] as const;
+
+/** Take the person to the relevant part of the full list, without filtering out other members or connections. */
+function listTarget(rows: readonly GraphRow[], shaped: ShapedGraph, reduction: keyof GraphReductions | 'list'): { row: number; connection?: number } | undefined {
+  if (reduction === 'list') {
+    return { row: 0 };
+  }
+
+  if (reduction === 'merged') {
+    for (const [line, originals] of shaped.bundles) {
+      if (originals.length > 1) {
+        const hidden = originals.find((id) => id !== line);
+        for (const [row, { connections }] of rows.entries()) {
+          const connection = connections.findIndex(({ edge }) => edge.id === hidden);
+          if (connection !== -1) {
+            return { row, connection };
+          }
+        }
+      }
+    }
+
+    return undefined;
+  }
+
+  if (reduction === 'overBudget') {
+    return { row: rows.findIndex((row) => row.node.id === shaped.overflow[0]) };
+  }
+
+  if (reduction === 'docked') {
+    for (const pills of shaped.docked.values()) {
+      const first = pills[0];
+      // An owner outside the budget and its pills count towards overflow, not docking.
+      if (first !== undefined && shaped.holder.has(first)) {
+        return { row: rows.findIndex((row) => row.node.id === first) };
+      }
+    }
+
+    return undefined;
+  }
+
+  // Subsumed stacks contribute to the summary's count, not to the drawn stacks.
+  const row = rows.findIndex(({ node }) => {
+    const holder = shaped.holder.get(node.id);
+    return holder !== undefined && foldMembers(shaped, holder) !== undefined && shaped.groupForSummary.has(holder) === (reduction === 'collapsed');
+  });
+  return { row };
+}
+
+function FlowTools({ reductions, nouns, group, onCollapse, openList, at }: {
+  readonly reductions: GraphReductions;
+  readonly nouns: ReadyProps['nouns'];
+  readonly group: GraphGroup | undefined;
+  readonly onCollapse: NonNullable<ReadyProps['onCollapse']>;
+  readonly openList: (reduction: keyof GraphReductions) => void;
+  readonly at: 'top' | 'bottom';
+}) {
+  if (group === undefined && !REDUCTIONS.some((key) => reductions[key] > 0)) {
+    return null;
+  }
+
+  return (
+    <div className={styles.overlay} data-ov-at={at}>
+      <RovingGroup label="Graph reductions" gap={4} wrap data-ov-part="reductions">
+        {REDUCTIONS.map((key) => {
+          const count = reductions[key];
+          if (count === 0) {
+            return null;
+          }
+
+          const noun = key === 'merged' ? nouns.edge : nouns.node;
+          return (
+            <Chip key={key} tip="Show in list" onClick={() => {
+              openList(key);
+            }}>
+              {`${countText(count)} ${count === 1 ? noun.noun : noun.plural} ${key === 'overBudget' ? 'over budget' : key}`}
+            </Chip>
+          );
+        })}
+        {group === undefined ? null : (
+          <Button size="compact" onClick={() => {
+            onCollapse(group.id, !group.collapsed);
+          }}>
+            {`${group.collapsed ? 'Expand' : 'Collapse'} ${group.label}`}
+          </Button>
+        )}
+      </RovingGroup>
+    </div>
+  );
+}
+
 function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly label: string }) {
-  const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, steps = 2, fit: fitCause, ringLabels, legend, view = 'graph', animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onViewChange, onViewportChange, onEngineFailure } = canvas;
+  const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, boundaries, steps = 2, fit: fitCause, ringLabels, legend, animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onCollapse, onViewChange, onViewportChange, onEngineFailure } = canvas;
+  const [inspecting, setInspecting] = useState(false);
+  const localList = layout === 'flow' && onViewChange === undefined && inspecting;
+  const view = localList ? 'list' : canvas.view ?? 'graph';
   const time = canvas.time ?? 'live';
   const viewportProp = canvas.viewport;
   // The words that name the things are made from the caller's nouns, and again only when one of the four changes, not whenever the caller makes a new object of the same ones.
@@ -185,9 +342,42 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const edgePlural = nouns.edge.plural;
   const words = useMemo(() => wordsFor({ node: { noun: nodeNoun, plural: nodePlural }, edge: { noun: edgeNoun, plural: edgePlural } }), [nodeNoun, nodePlural, edgeNoun, edgePlural]);
   const [laid, setLaid] = useState<Drawing>();
-  const graph = observeGraph(laid?.graph, nodes, edges, centreId, layout !== 'flow');
+  // An explicit closed frame stays closed until its owner accepts the request. Remember opened stacks
+  // and automatic budget folds locally so they don't immediately fold again.
+  const [opened, setOpened] = useState<ReadonlyMap<string, string | readonly string[]>>();
+  const controlledGroups = onCollapse !== undefined;
+  const expanded = useMemo(() => {
+    if (opened === undefined) {
+      return undefined;
+    }
+
+    const ids = new Set<string>();
+    for (const [id, entry] of opened) {
+      if (typeof entry === 'string') {
+        if (controlledGroups && groups?.find((frame) => frame.id === entry)?.collapsed) {
+          continue;
+        }
+      } else {
+        // A budget stack may have absorbed siblings outside the cohort named by its id.
+        for (const member of entry) {
+          ids.add(member);
+        }
+      }
+
+      ids.add(id);
+    }
+
+    return ids;
+  }, [opened, groups, controlledGroups]);
+  const shaped = useMemo(() => layout === 'flow' ? shapeGraph({ nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded }) : undefined,
+    [layout, nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded]);
+  const priorLines = laid?.graph.edges;
+  const priorFrames = laid?.flow.groups;
+  const lines = useMemo(() => shaped === undefined ? edges : retainSequence(priorLines, shaped.edges, sameLine), [shaped, edges, priorLines]);
+  const frames = useMemo(() => shaped === undefined ? groups : retainSequence(priorFrames, shaped.groups, sameFrame), [shaped, groups, priorFrames]);
+  const graph = observeGraph(laid?.graph, shaped?.nodes ?? nodes, lines, centreId, layout !== 'flow');
   const { model, basis } = graph;
-  const flow = useMemo((): FlowOptions => ({ direction: direction ?? 'right', groups: groups ?? [] }), [direction, groups]);
+  const flow = useMemo((): FlowOptions => ({ direction: direction ?? 'right', groups: frames ?? [] }), [direction, frames]);
   // The layout is made whole when the graph is first drawn, when its centre, layout, steps or `fit` key change, and when the person asks for it with the fit tool. Otherwise it is made from the layout before it (see `layoutGraph`): the nodes that stay keep their places, new ones
   // go beside what they hang from, and the ones that left leave a gap, so that a graph that changes a little changes only a little.
   const fitKey = `${model.centre?.id ?? ''}|${layout}|${direction ?? ''}|${fitCause ?? ''}`;
@@ -197,15 +387,15 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const { icons, onImageError } = useNodeIcons(basis, kinds);
   const draw = (next: GraphLayout): Drawing => {
     if (laid?.layout === next && laid.kinds === kinds && laid.icons === icons && laid.ringLabels === ringLabels && laid.slots === slots) {
-      if (laid.graph === graph) {
+      if (laid.graph === graph && laid.sourceEdges === edges) {
         return laid;
       }
 
-      return { ...laid, graph, scene: laid.graph.model === model ? laid.scene : repaintNodes(laid.scene, model) };
+      return { ...laid, graph, sourceEdges: edges, scene: laid.graph.model === model ? laid.scene : repaintNodes(laid.scene, model) };
     }
 
     const scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots);
-    return { graph, key: layoutKey, layout: next, flow, kinds, icons, ringLabels, slots, scene };
+    return { graph, sourceEdges: edges, key: layoutKey, layout: next, flow, kinds, icons, ringLabels, slots, scene };
   };
 
   const drawing = draw(placed);
@@ -214,12 +404,49 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   }
 
   const { scene } = drawing;
-  const rows = useMemo(() => view === 'list' ? buildRows(model, placed, kinds, slots) : [], [view, model, placed, kinds, slots]);
+  const rows = useMemo(() => {
+    if (view !== 'list') {
+      return [];
+    }
+
+    return shaped === undefined ? buildRows(model, placed, kinds, slots) : flowRows({ nodes, edges, kinds, slots, centreId, layout, direction, groups, lanes, boundaries }, shaped, placed);
+  }, [view, model, placed, kinds, slots, shaped, nodes, edges, centreId, layout, direction, groups, lanes, boundaries]);
   const rowAt = useMemo(() => keyboardRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
   const edgesSelectable = onSelectEdge !== undefined;
 
   // The box, its size, and the viewport: fitted when the box first has a size and when the centre or the layout changes, then what the person made of it (or the caller's).
   const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const requested = useRef<GraphView | keyof GraphReductions | undefined>(undefined);
+  const changeView = (next: GraphView, reduction?: keyof GraphReductions) => {
+    if (layout === 'flow') {
+      requested.current = reduction ?? next;
+      if (onViewChange === undefined) {
+        setInspecting(next === 'list');
+      }
+    }
+
+    onViewChange?.(next);
+  };
+
+  useLayoutEffect(() => {
+    const target = requested.current;
+    if (target === undefined || shaped === undefined || (target === 'graph') !== (view === 'graph')) {
+      return;
+    }
+
+    requested.current = undefined;
+    if (target === 'graph') {
+      box.current?.focus();
+    } else {
+      const at = listTarget(rows, shaped, target);
+      if (at !== undefined) {
+        const row = list.current?.querySelector('tbody')?.rows[at.row];
+        const connection = at.connection === undefined ? undefined : row?.querySelectorAll<HTMLButtonElement>('li[data-ov-edge] button')[at.connection];
+        (connection ?? row?.querySelector('button'))?.focus();
+      }
+    }
+  }, [view, rows, shaped]);
   const [size, setSize] = useState<GraphSize>({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const element = box.current;
@@ -276,13 +503,24 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const [focusState, setFocusState] = useState<string | undefined>(undefined);
   // Where the keyboard starts and Home goes: the centre, else (a flow that names none) the node read first.
   const home = model.centre?.id ?? placed.nodes[0]?.id;
-  const nodeFocus = focusState !== undefined && model.byId.has(focusState) ? focusState : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : home;
+  const anchor = focusState === undefined ? undefined : shaped?.holder.get(focusState) ?? focusState;
+  if (shaped !== undefined && laid !== undefined && laid.graph !== graph && anchor !== undefined && !model.byId.has(anchor) && !shaped.overflow.includes(anchor)) {
+    setFocusState(survivingParent(anchor, laid.sourceEdges, shaped, model));
+  }
+
+  const nodeFocus = anchor !== undefined && model.byId.has(anchor) ? anchor : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : home;
   const [focusEdge, setFocusEdge] = useState<string | undefined>(undefined);
-  const connectionFocus = useMemo(() => edgesSelectable && focusEdge !== undefined ? model.edges.find((edge) => edge.id === focusEdge) : undefined, [edgesSelectable, focusEdge, model.edges]);
+  const selectedLine = useMemo(() => drawnLine(shaped, selectedEdgeId), [shaped, selectedEdgeId]);
+  const connectionFocus = useMemo(() => {
+    const line = edgesSelectable ? drawnLine(shaped, focusEdge) : undefined;
+    return line === undefined ? undefined : model.edges.find((edge) => edge.id === line);
+  }, [edgesSelectable, focusEdge, shaped, model.edges]);
   const focusedEdge = connectionFocus?.id;
   // A line picked from the list need not touch the previous keyboard focus. Start
   // connection travel at its source unless we already have one of its ends.
   const focusId = connectionFocus && connectionFocus.to !== nodeFocus ? connectionFocus.from : nodeFocus;
+  const groupId = shaped !== undefined && controlledGroups && focusId !== undefined && !shaped.groupForSummary.has(focusId) ? model.byId.get(focusId)?.groupId : undefined;
+  const focusedGroup = useMemo(() => groupId === undefined ? undefined : groups?.find((group) => group.id === groupId), [groups, groupId]);
   const [ring, setRing] = useState(false);
   const [hover, setHover] = useState<GraphTarget | undefined>(undefined);
   const hoveredId = hover?.kind === 'edge' ? undefined : hover?.id;
@@ -294,14 +532,36 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const partInput = !engineOn || engine.input !== 'engine';
   const pickableEdges = edgesSelectable && partInput && view === 'graph' ? scene.edges : undefined;
   const hit = useMemo(() => buildHitIndex(placed.nodes, pickableEdges), [placed.nodes, pickableEdges]);
-  const hitWords = pickableEdges !== undefined && edgeLabels ? { selectedId, selectedEdgeId, hoveredEdgeId } : undefined;
+  const hitWords = pickableEdges !== undefined && edgeLabels ? { selectedId, selectedEdgeId: selectedLine, hoveredEdgeId } : undefined;
 
   // The key opens by itself only where it would cover no node of the graph as it is fitted.
   const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured ? keyCovers(placed.nodes, fitContent(scene.content, size, !crowded), keyRect(legend.entries, size)) : false), [legend, measured, placed, scene.content, size, crowded]);
   const keyOpen = keyChoice ?? (legend?.defaultOpen === true && !keyCovered);
 
+  const openFold = (id: string): boolean => {
+    const members = foldMembers(shaped, id);
+    if (members === undefined) {
+      return false;
+    }
+
+    const group = shaped?.groupForSummary.get(id);
+    setFocusState((before) => before !== undefined && shaped?.holder.get(before) === id ? before : members[0]);
+    setFocusEdge(undefined);
+    setOpened((before) => new Map(before).set(id, group ?? members));
+    if (group !== undefined) {
+      onCollapse?.(group, false);
+    }
+
+    return true;
+  };
+
   const select = (id: string | undefined) => {
     if (id !== undefined) {
+      // A press may straddle an observation that has already unfolded its target.
+      if (shaped !== undefined && view === 'graph' && (!model.byId.has(id) || openFold(id))) {
+        return;
+      }
+
       setFocusState(id);
       setFocusEdge(undefined);
     }
@@ -328,6 +588,10 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   };
 
   const activate = (id: string): boolean => {
+    if (openFold(id)) {
+      return true;
+    }
+
     if (onActivate === undefined || model.byId.get(id)?.live !== true) {
       return false;
     }
@@ -337,7 +601,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   };
 
   const expand = (id: string) => {
-    if ((placed.byId.get(id)?.hidden ?? 0) > 0) {
+    if (!openFold(id) && (placed.byId.get(id)?.hidden ?? 0) > 0) {
       onExpand?.(id);
     }
   };
@@ -346,7 +610,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     const row = id === undefined ? undefined : rowAt(id);
     if (row !== undefined) {
       const connection = edgeId === undefined ? undefined : row.connections.find((candidate) => candidate.edge.id === edgeId);
-      setAnnouncement(connection === undefined ? describeRow(row, words, row.node.id === selectedId) : describeConnection(connection, words, edgeId === selectedEdgeId));
+      const message = connection === undefined ? describeRow(row, words, row.node.id === selectedId) : describeConnection(connection, words, edgeId === selectedLine);
+      setAnnouncement(connection === undefined && foldMembers(shaped, row.node.id) !== undefined ? `${message} Press Enter to expand.` : message);
     }
   };
 
@@ -612,7 +877,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
-    setFocusState(id);
+    setFocusState(foldMembers(shaped, id)?.[0] ?? id);
     setFocusEdge(undefined);
     setRing(true);
     announce(id);
@@ -781,7 +1046,11 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     if (current.target?.kind === 'pill') {
       expand(current.target.id);
     } else if (current.target?.kind === 'edge') {
-      selectEdge(current.target.id);
+      const { id } = current.target;
+      // A live update may have removed the pressed line or put its original under a new representative.
+      if (shaped === undefined || shaped.bundles.has(id) || edges.some((edge) => edge.id === id)) {
+        selectEdge(id);
+      }
     } else {
       select(current.target?.id);
     }
@@ -863,7 +1132,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
         expand(focusId);
       }
     } else if (key === 'l' || key === 'L') {
-      onViewChange?.('list');
+      changeView('list');
     } else {
       return;
     }
@@ -882,14 +1151,14 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       focusedId: focusId,
       focused: ring,
       hoveredId,
-      selectedEdgeId,
+      selectedEdgeId: selectedLine,
       focusedEdgeId: focusedEdge,
       hoveredEdgeId,
       labels,
       edgeLabels,
       time,
     }),
-    [scene, viewport, size, selectedId, focusId, ring, hoveredId, selectedEdgeId, focusedEdge, hoveredEdgeId, labels, edgeLabels, time],
+    [scene, viewport, size, selectedId, focusId, ring, hoveredId, selectedLine, focusedEdge, hoveredEdgeId, labels, edgeLabels, time],
   );
   const handlers = {
     select,
@@ -908,11 +1177,12 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     return (
       <>
         <div
+          ref={list}
           className={styles.listBox}
           onKeyDown={(event) => {
             if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && (event.key === 'l' || event.key === 'L')) {
               event.preventDefault();
-              onViewChange?.('graph');
+              changeView('graph');
             }
           }}
         >
@@ -926,9 +1196,16 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             selectedEdgeId={selectedEdgeId}
             onSelect={select}
             onSelectEdge={edgesSelectable ? selectEdge : undefined}
-            onActivate={onActivate === undefined ? undefined : activate}
-            onExpand={onExpand === undefined ? undefined : expand}
+            onActivate={shaped === undefined && onActivate !== undefined ? activate : onActivate}
+            onExpand={shaped === undefined && onExpand !== undefined ? expand : onExpand}
           />
+          {localList ? (
+            <div className={styles.tools}>
+              <Button size="row" onClick={() => {
+                changeView('graph');
+              }}>{WORDS.viewGraph}</Button>
+            </div>
+          ) : null}
         </div>
         <div className={styles.live} role="status" aria-live="polite">
           {status}
@@ -1005,7 +1282,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
               scene={scene}
               viewport={viewport}
               selectedId={selectedId}
-              selectedEdgeId={selectedEdgeId}
+              selectedEdgeId={selectedLine}
               focusedId={ring ? focusId : undefined}
               focusedEdgeId={ring ? focusedEdge : undefined}
               hoveredId={hoveredId}
@@ -1052,6 +1329,25 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
           </Button>
         </div>
       )}
+      {shaped === undefined ? null : (
+        <FlowTools
+          reductions={shaped.reductions}
+          nouns={nouns}
+          group={focusedGroup}
+          onCollapse={(id, collapsed) => {
+            box.current?.focus();
+            if (focusId !== undefined) {
+              setFocusState(foldMembers(shaped, focusId)?.[0] ?? focusId);
+            }
+
+            onCollapse?.(id, collapsed);
+          }}
+          openList={(key) => {
+            changeView('list', key);
+          }}
+          at={canvas.overlayAt === 'bottom' || (legend !== undefined && !canvas.overlay) ? 'top' : 'bottom'}
+        />
+      )}
       <div className={styles.live} role="status" aria-live="polite">
         {announcement}
       </div>
@@ -1066,6 +1362,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
  * A graph canvas: a node and a ring for each thing and its neighbours, a line for each connection, laid out the same way for the same input and kept where it is while it changes (see `layout` and `fit`), with pan and zoom, a keyboard model, a text alternative
  * (`view="list"`), a key, and room for the banners a host draws over it. It owns the picture and what the person does to it (viewport, focus, hover), and nothing else: the data, the selection (a node or a connection), the view
  * and what the things are called (`nouns`) are the caller's, and every change goes out as a callback. Time is not its business, but a canvas that shows the past looks like it (`time`).
+ *
+ * A flow draws a reduced graph. Choose a count to reach the original members and connections in the list, even without a host view switch. Click a stack or summary, or press Enter, to open it. With `onCollapse`, the caller
+ * controls which frames are closed through `groups`; selecting a member in the list keeps it in the drawing.
  *
  * The part is in one of four states (`state`): `loading`, `empty`, `failed` or `ready`. A host may supply another drawing engine (`engine`) for very large graphs; it draws the scene the part makes, and when it cannot, the
  * part draws the graph itself. Props are closed: no `className`, no `style`; `data-*` passes through.

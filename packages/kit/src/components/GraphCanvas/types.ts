@@ -12,8 +12,14 @@ import type { GraphEngine } from './engine';
  */
 export type GraphNodeState = 'present' | 'removed' | 'last-seen' | 'unknown' | 'unavailable' | 'group';
 
+/** The form of a node, independent of the state of the thing it represents. */
+export type GraphNodeForm = 'card' | 'dot' | 'stack' | 'summary' | 'pill';
+
 /** What a connection says: `present`, `removed` (dashed), `last-seen` (dotted), `unavailable` (dotted, no arrow: it exists but is not shown yet). */
 export type GraphEdgeState = 'present' | 'removed' | 'last-seen' | 'unavailable';
+
+/** What a connection means: parent to child, movement of requests or data, a dependency, or membership in a place. */
+export type GraphEdgeRole = 'hierarchy' | 'flow' | 'reference' | 'placement';
 
 /** A mark of a comparison, on a node or a connection: `added` (solid, "+"), `removed` (dashed, "−"), `changed` (dotted, "≠"). A mark is a sign and a line style; colour only repeats it. */
 export type GraphMark = 'added' | 'removed' | 'changed';
@@ -27,6 +33,24 @@ export type GraphLayoutKind = 'rings';
 /** The way the ranks of a `flow` graph advance: to the `right` (the default), or `down`. */
 export type GraphFlowDirection = 'right' | 'down';
 
+/** A name for a tier of a `flow` graph. */
+export type GraphLane = {
+  readonly tier: number;
+  readonly label: string;
+};
+
+/** What a frame or boundary groups its members by. */
+export type GraphBoundaryKind = 'scope' | 'placement' | 'network' | 'ownership' | 'custom';
+
+/** A named set of nodes, independent of the frames they sit in. A node may belong to several boundaries. */
+export type GraphBoundary = {
+  readonly id: string;
+  readonly label: string;
+  readonly kind: GraphBoundaryKind;
+  readonly memberIds: readonly string[];
+  readonly hue?: DataColor | undefined;
+};
+
 /** A frame drawn behind its members in a `flow` graph: a network, a zone, an account. Groups nest by `parentId`; a node is in the group its `groupId` names, and so in every group round that one. */
 export type GraphGroup = {
   /** Unique among the groups. A group whose id was already used is ignored. */
@@ -37,8 +61,28 @@ export type GraphGroup = {
   readonly sublabel?: string | undefined;
   /** The group this one is inside. One that is not a group, or that would make a circle, makes it a group in none. */
   readonly parentId?: string | undefined;
+  /** What the frame groups its members by. Default `custom`. */
+  readonly kind?: GraphBoundaryKind | undefined;
+  /** Show a summary instead of the members. The caller owns this choice; see `onCollapse`. */
+  readonly collapsed?: boolean | undefined;
+  /** The preferred arrangement: shared ranks across frames, or frames packed as separate units. */
+  readonly arrange?: 'aligned' | 'packed' | undefined;
   /** The hue of the frame and its label, when the group is drawn in one elsewhere on the page. Default: the colour of a border. */
   readonly hue?: DataColor | undefined;
+};
+
+/** What shaping a flow saved. The node counts are net reductions: a stack or summary still takes one place. */
+export type GraphReductions = {
+  /** Nodes docked on the node that references them. */
+  readonly docked: number;
+  /** Places saved by stacking siblings. */
+  readonly stacked: number;
+  /** Places saved by closing groups. */
+  readonly collapsed: number;
+  /** Parallel connections combined beyond the one drawn for each bundle. Not a node count. */
+  readonly merged: number;
+  /** Nodes outside the drawing budget, not represented by another node. */
+  readonly overBudget: number;
 };
 
 /** The graph drawn (`graph`) or the same data as a table (`list`), which is the text alternative. */
@@ -90,8 +134,10 @@ export type CanvasNode = {
   readonly visual?: VisualRef | undefined;
   /** `flow` only: the group the node is drawn in, the innermost. One the graph does not have leaves the node in none. */
   readonly groupId?: string | undefined;
-  /** `flow` only: the rank the node is drawn in, from 0. Absent: one more than the highest rank of the nodes it is connected from, 0 for a node connected from none. */
-  readonly rank?: number | undefined;
+  /** `flow` only: the node's tier, starting at 0. Absent: one more than the highest tier of its predecessors, or 0 if it has none. */
+  readonly tier?: number | undefined;
+  /** The caller's choice of form instead of the one chosen when shaping a flow. */
+  readonly form?: GraphNodeForm | undefined;
 };
 
 /** One connection, drawn from `from` to `to` with an arrow at `to` unless `directed` is `false`. An edge that names a node the graph does not hold, or the same node twice, is ignored. */
@@ -102,6 +148,8 @@ export type CanvasEdge = {
   readonly to: string;
   /** The word on the line ("owns", "uses"). It is the caller's. The list reads it with the nodes it joins. */
   readonly label?: string | undefined;
+  /** How the connection participates in shaping a flow. Default `reference`; never inferred from the label. */
+  readonly role?: GraphEdgeRole | undefined;
   readonly state: GraphEdgeState;
   readonly mark?: GraphMark | undefined;
   readonly dimmed?: boolean | undefined;
@@ -215,8 +263,12 @@ export type GraphCanvasReady = {
   readonly layout?: GraphLayoutKind | 'flow' | undefined;
   /** `flow` only: the way the ranks advance. Default `right`. */
   readonly direction?: GraphFlowDirection | undefined;
-  /** `flow` only: the frames, in the order sibling groups take across the ranks. */
+  /** `flow` only: the frames that hold nodes and other frames. */
   readonly groups?: readonly GraphGroup[] | undefined;
+  /** `flow` only: names for the tiers. */
+  readonly lanes?: readonly GraphLane[] | undefined;
+  /** `flow` only: sets of nodes that can overlap or cross frames without changing placement. */
+  readonly boundaries?: readonly GraphBoundary[] | undefined;
   /** How many steps around the centre the graph shows: that many dotted rings are drawn (0 draws none). Default 2. */
   readonly steps?: number | undefined;
   /**
@@ -250,6 +302,8 @@ export type GraphCanvasReady = {
   readonly onActivate?: ((id: string) => void) | undefined;
   /** The "+N" pill of a node was pressed (or `+` on the focused node, or its button in the list): show what was left out. */
   readonly onExpand?: ((id: string) => void) | undefined;
+  /** `flow` only: the person asked to close or open a frame. Set the group's `collapsed` to the requested value. */
+  readonly onCollapse?: ((groupId: string, collapsed: boolean) => void) | undefined;
   /** The person asked for the other view (`L`). */
   readonly onViewChange?: ((view: GraphView) => void) | undefined;
   /** The pan or zoom changed, once a gesture or a key is done. */

@@ -3,9 +3,22 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Flow nodes and connections (F1)
+
+Rename `CanvasNode.rank` to `CanvasNode.tier`. The number still starts at 0. Leave it out to let the flow place the node from its incoming connections.
+Rings still use `step`.
+
+Pass the original nodes and connections to `GraphCanvas` and `graphRows`. Both now accept `layout="flow"` and keep every original node in the list,
+including members of stacks and closed groups. Use `shapeGraph` separately to inspect the drawing's `reductions` and membership.
+
+- Set `CanvasEdge.role` to `hierarchy`, `flow`, `reference` or `placement`. An omitted role means `reference`, regardless of the label.
+  A leaf referenced by just one node can now dock on it. All roles still participate in flow ordering.
+- Set `CanvasNode.form` to override the form chosen for a flow. Name tiers with `lanes` and overlapping sets of nodes with `boundaries`.
+- A frame can specify `kind` and `arrange`. To control whether it is closed, pass `GraphGroup.collapsed` and update it in `onCollapse(groupId, collapsed)`.
+
 ## Graph canvas (F0)
 
-The `layers` layout was removed. For a hierarchy, pass `layout="flow"` and `direction="down"` to `GraphCanvas`. Use `groups` and `groupId` for frames. For a neighbourhood around a centre, omit `layout` to keep rings. The `graphRows` helper describes centred rings; use `view="list"` on the canvas for a flow's reading order.
+The `layers` layout was removed. For a hierarchy, pass `layout="flow"` and `direction="down"` to `GraphCanvas`. Use `groups` and `groupId` for frames. For a neighbourhood around a centre, omit `layout` to keep rings.
 
 ## Redactor
 

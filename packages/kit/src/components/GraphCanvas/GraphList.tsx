@@ -39,13 +39,21 @@ export type GraphListProps = {
 
 /**
  * The text alternative of a graph: every node as a row of a table (its name, its kind, its state in words, and every connection it has, read from it, with the notes of its slots), made from the same rows as the screen
- * reader's sentences, so it holds exactly the nodes and connections the picture draws. A node's name selects it, a connection is a button that selects it, a node that is live has an Open command, and a node with
+ * reader's sentences. It keeps the originals even when the picture folds nodes or merges lines. A node's name selects it, a connection is a button that selects it, a node that is live has an Open command, and a node with
  * connections left out has a command that asks for them: what the picture does by pointer is here by button. The buttons are one Tab stop (the arrows move between them). Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  */
 export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
   const words = wordsFor(nouns);
-  const connections = rows.reduce((sum, row) => sum + row.connections.filter((connection) => connection.direction === 'out').length, 0);
+  let connections = 0;
+  for (const row of rows) {
+    for (const connection of row.connections) {
+      if (connection.direction === 'out') {
+        connections += 1;
+      }
+    }
+  }
+
   const grouped = rows.some((row) => row.group !== undefined);
   const limit = progressLimit(rows, (row) => row.node);
   return (
@@ -69,7 +77,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId
               const fallback = node.visual?.fallback !== undefined && isIconName(node.visual.fallback) ? node.visual.fallback : kind.glyph;
               return (
                 <tr key={node.id} data-ov-id={node.id} data-ov-centre={row.centre ? 'true' : undefined}>
-                  <th scope="row" className={styles.name}>
+                  <th scope="row" className={styles.name} data-ov-reduced={row.reduction === undefined ? undefined : 'true'}>
                     <button
                       type="button"
                       className={styles.select}
@@ -82,6 +90,8 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId
                       <span>{node.label}</span>
                     </button>
                     {row.centre ? <span className={styles.note}>{words.centre}</span> : null}
+                    {row.reduction === undefined ? null : <span className={styles.detail}>{row.reduction}</span>}
+                    {row.context === undefined ? null : <span className={styles.detail}>{row.context}</span>}
                   </th>
                   <td>{row.kind}</td>
                   {grouped ? <td>{row.group ?? ''}</td> : null}

@@ -8,11 +8,12 @@ import { GraphList } from './GraphList';
 import { layoutGraph, type GraphLayout } from './layout';
 import { buildModel } from './model';
 import { buildScene } from './scene';
+import { shapeGraph } from './shape';
 import type { CanvasEdge, GraphFlowDirection, GraphGroup, CanvasNode } from './types';
 import { wordsFor } from './words';
 
 const node = (id: string, rest: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind: 'host', label: id, step: 1, state: 'present', ...rest });
-const edge = (from: string, to: string): CanvasEdge => ({ id: `${from}>${to}`, from, to, state: 'present' });
+const edge = (from: string, to: string): CanvasEdge => ({ id: `${from}>${to}`, from, to, role: 'flow', state: 'present' });
 const flow = (nodes: readonly CanvasNode[], edges: readonly CanvasEdge[], groups: readonly GraphGroup[] = [], direction: GraphFlowDirection = 'right'): GraphLayout =>
   layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction, groups });
 const at = (layout: GraphLayout, id: string) => {
@@ -52,17 +53,17 @@ describe.each(['right', 'down'] as const)('flow list, direction %s', (direction)
     });
   }
 
-  it.each(['release', 'dependencies', 'networkPath'] as const)('%s keeps the drawn nodes and both ends of each line when switching to the list', (name) => {
+  it.each(['release', 'dependencies', 'networkPath'] as const)('%s draws the shaped graph and lists every original node and both ends of each original line', (name) => {
     const graph = graphScenarios[name]();
+    const shaped = shapeGraph(graph);
     const props = { ...graph, state: 'ready', label: name, kinds: FLOW_KINDS, nouns: SAMPLE_NOUNS, layout: 'flow', direction, onSelect: () => undefined, onSelectEdge: () => undefined } as const;
     const { container, rerender } = render(<GraphCanvas {...props} />);
     const idsOf = (selector: string) => Array.from(container.querySelectorAll(selector), (element) => element.getAttribute('data-ov-id')).sort();
-    const ids = graph.nodes.map(({ id }) => id).sort();
-    expect(idsOf('svg g[data-ov-id][data-ov-hue]')).toEqual(ids);
-    expect(idsOf('svg g[data-ov-id]:not([data-ov-hue])')).toEqual(graph.edges.map(({ id }) => id).sort());
+    expect(idsOf('svg g[data-ov-id][data-ov-hue]')).toEqual(shaped.nodes.map(({ id }) => id).sort());
+    expect(idsOf('svg g[data-ov-id]:not([data-ov-hue])')).toEqual(shaped.edges.map(({ id }) => id).sort());
 
     rerender(<GraphCanvas {...props} view="list" />);
-    expect(idsOf('tbody tr')).toEqual(ids);
+    expect(idsOf('tbody tr')).toEqual(graph.nodes.map(({ id }) => id).sort());
     const listed = Array.from(container.querySelectorAll('tbody tr li button'), (button) => {
       const link = button.closest('li')!;
       const row = button.closest('tr')!;
@@ -131,8 +132,8 @@ describe('a flow', () => {
     expect(at(down, 'b').y).toBeLessThan(at(down, 'c').y);
   });
 
-  it('holds the rank a node gives, and ends a cycle with every node placed', () => {
-    const given = flow([node('a'), node('b', { rank: 0 })], [edge('a', 'b')]);
+  it('holds the tier a node gives, and ends a cycle with every node placed', () => {
+    const given = flow([node('a'), node('b', { tier: 0 })], [edge('a', 'b')]);
     expect(at(given, 'b').x).toBe(at(given, 'a').x);
     const cycle = flow([node('a'), node('b'), node('c')], [edge('a', 'b'), edge('b', 'c'), edge('c', 'a')]);
     expect(new Set(['a', 'b', 'c'].map((id) => at(cycle, id).x)).size).toBe(3);
@@ -156,7 +157,7 @@ describe('a flow', () => {
 
   it('keeps sibling groups in their order in every rank they share, even where a later one would fit before an earlier one', () => {
     const groups: GraphGroup[] = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }];
-    const nodes = [node('a0', { groupId: 'a', rank: 0 }), node('b0', { groupId: 'b', rank: 0 }), node('b1', { groupId: 'b', rank: 1 }), node('c1', { groupId: 'c', rank: 1 })];
+    const nodes = [node('a0', { groupId: 'a', tier: 0 }), node('b0', { groupId: 'b', tier: 0 }), node('b1', { groupId: 'b', tier: 1 }), node('c1', { groupId: 'c', tier: 1 })];
     const layout = flow(nodes, [edge('b0', 'b1')], groups, 'down');
     expect(frame(layout, 'a').x1).toBeLessThanOrEqual(frame(layout, 'b').x0);
     expect(frame(layout, 'b').x1).toBeLessThanOrEqual(frame(layout, 'c').x0);

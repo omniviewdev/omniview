@@ -43,7 +43,7 @@ describe('layout', () => {
   const edge = (from: string, to: string) => ({ id: `${from}>${to}`, from, to, state: 'present' as const });
 
   it('ranks a cycle by reversing the back edge rather than dropping it', () => {
-    const nodes = [{ id: 'a', rank: 5 }, { id: 'b', rank: 0 }, { id: 'c' }].map((node) => ({ ...node, kind: 'host', label: node.id, step: 1, state: 'present' as const }));
+    const nodes = [{ id: 'a', tier: 5 }, { id: 'b', tier: 0 }, { id: 'c' }].map((node) => ({ ...node, kind: 'host', label: node.id, step: 1, state: 'present' as const }));
     const edges = [edge('a', 'b'), edge('b', 'c'), edge('c', 'a')];
     const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2);
     // With only b feeding c, c would precede a. Reversing c → a also makes a feed c.

@@ -168,17 +168,29 @@ const DIRECTIONS: ReadonlyArray<SegmentedOption<GraphFlowDirection>> = [
 
 function ScenarioFlow({ scenario, direction }: { readonly scenario: typeof SCENARIOS[number]; readonly direction: GraphFlowDirection }) {
   const [graph] = useState(graphScenarios[scenario.value]);
+  const [groups, setGroups] = useState(graph.groups);
   const summary = `${graph.nodes.length.toLocaleString('en-US')} resources · ${graph.edges.length.toLocaleString('en-US')} connections`;
   return (
     <>
-      <Flow graph={graph} groups={graph.groups} direction={direction} label={`${scenario.label}: ${summary}`} />
-      <div className={styles.summary} role="status">{summary}</div>
+      <Flow
+        graph={graph}
+        groups={groups}
+        direction={direction}
+        label={`${scenario.label}: ${summary}`}
+        onCollapse={(id, collapsed) => {
+          setGroups((before) => before.map((group) => group.id === id ? { ...group, collapsed } : group));
+        }}
+      />
+      <div className={styles.summary}>
+        <span role="status">{summary}</span>
+        {groups.length > 0 ? <span>Focus a member, then choose Collapse. Press Enter on a summary to reopen the group.</span> : null}
+      </div>
     </>
   );
 }
 
 /**
- * Trace a cycle, follow a network path or inspect a release. Change direction without changing the data. Switch to List to read every connection. Large inputs load only when selected.
+ * Trace a cycle, follow a network path or inspect a release. Change direction without changing the data. Open a stack or summary with Enter, or choose a count to see the original members and connections in the list. Large inputs load only when selected.
  * @layout fill
  * @height 620
  */
@@ -320,7 +332,13 @@ export const Topology = () => (
 );
 
 /** A flow on a stage, with the selection and the view held in state: no centre, ranks in a direction, and the frames of its groups. */
-function Flow({ graph, label, direction, groups }: { readonly graph: SampleGraph; readonly label: string; readonly direction: GraphFlowDirection; readonly groups?: readonly GraphGroup[] | undefined }) {
+function Flow({ graph, label, direction, groups, onCollapse }: {
+  readonly graph: SampleGraph;
+  readonly label: string;
+  readonly direction: GraphFlowDirection;
+  readonly groups?: readonly GraphGroup[] | undefined;
+  readonly onCollapse?: ((groupId: string, collapsed: boolean) => void) | undefined;
+}) {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [selectedEdge, setSelectedEdge] = useState<string | undefined>(undefined);
   const [view, setView] = useState<GraphView>('graph');
@@ -338,6 +356,7 @@ function Flow({ graph, label, direction, groups }: { readonly graph: SampleGraph
           layout="flow"
           direction={direction}
           groups={groups}
+          onCollapse={onCollapse}
           selectedId={selectedId}
           selectedEdgeId={selectedEdge}
           view={view}
