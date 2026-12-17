@@ -11,6 +11,7 @@ import { type RootState } from '@/store/store';
 import HeaderTabsArea from './areas/HeaderTabsArea';
 import { WindowContext } from '@/contexts/WindowContext';
 import { toggleMaximiseOnDoubleClick } from './toggleMaximise';
+import { WindowControls } from '@/layouts/core/windowControls/WindowControls';
 import styles from './Header.module.css';
 import { GlobalCommandSearch } from '@/features/command-search/GlobalCommandSearch';
 import { useGlobalCommandSearch } from '@/features/command-search/useGlobalCommandSearch';
@@ -72,6 +73,7 @@ const CoreLayoutHeader: React.FC = () => {
         {areas?.center.visible && <HeaderItemAreaComponent area={areas.center} onOpenSearch={search.open} />}
         {areas?.right.visible && <HeaderItemAreaComponent area={areas.right} onOpenSearch={search.open} />}
         <UpdateIndicator />
+        {!isFullscreen && <WindowControls />}
       </AppShell.Header>
       <GlobalCommandSearch {...search.paletteProps} />
     </>

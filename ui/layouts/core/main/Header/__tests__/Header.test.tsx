@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Provider } from 'react-redux';
@@ -52,6 +52,7 @@ const native = vi.hoisted(() => ({
   isMaximised: vi.fn(async () => false),
   maximise: vi.fn(async () => undefined),
   unMaximise: vi.fn(async () => undefined),
+  toggleMaximise: vi.fn(async () => undefined),
 }));
 
 function resourceTypeScope(pluginId = 'opaque', connectionId = 'project'): Extract<RuntimeCore.SearchScopeV1, { kind: 'resource-type' }> {
@@ -175,6 +176,7 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => {
       IsMaximised: native.isMaximised,
       Maximise: native.maximise,
       UnMaximise: native.unMaximise,
+      ToggleMaximise: native.toggleMaximise,
     },
   };
 });
@@ -203,6 +205,8 @@ afterEach(() => {
   native.isMaximised.mockClear();
   native.maximise.mockClear();
   native.unMaximise.mockClear();
+  native.toggleMaximise.mockClear();
+  Reflect.deleteProperty(window, 'chrome');
 });
 
 function HeaderProviders({ children, service: suppliedService, client: suppliedClient }: {
@@ -437,6 +441,29 @@ it('keeps palette double-clicks outside native title-bar maximize behavior', asy
   fireEvent.keyDown(input, { key: 'Escape' });
   await act(async () => {
     fireEvent.click(screen.getByTestId('app-header'), { detail: 2 });
+  });
+  expect(native.maximise).toHaveBeenCalledOnce();
+});
+
+it('ends the header with the Windows caption buttons in the app window on Windows, whose double clicks stay theirs', async () => {
+  // The bridge WebView2 gives the app's window on Windows, which is frameless.
+  Object.assign(window, { chrome: { webview: { postMessage: () => undefined } } });
+  renderSearchHeader();
+  const header = screen.getByTestId('app-header');
+  const controls = await within(header).findByRole('group', { name: 'Window controls' });
+  expect(header.lastElementChild).toBe(controls);
+
+  const maximise = within(controls).getByRole('button', { name: 'Maximize' });
+  await act(async () => {
+    fireEvent.click(maximise, { detail: 1 });
+    fireEvent.click(maximise, { detail: 2 });
+  });
+  expect(native.toggleMaximise).toHaveBeenCalledTimes(2);
+  expect(native.maximise).not.toHaveBeenCalled();
+  expect(native.unMaximise).not.toHaveBeenCalled();
+
+  await act(async () => {
+    fireEvent.click(header, { detail: 2 });
   });
   expect(native.maximise).toHaveBeenCalledOnce();
 });

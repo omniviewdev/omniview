@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Window } from '@omniviewdev/runtime/runtime';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { ChromeSeat } from './chrome/types';
-import { isFullscreenWindow, isNativeWindow } from './core/native';
+import { isFramelessWindow, isFullscreenWindow, isNativeWindow } from './core/native';
 import type { TabId } from './core/tabs';
 import { useMaybePalette } from './palette/context';
 import { Search } from './palette/Search';
@@ -9,6 +10,7 @@ import { Gear } from './settings/Gear';
 import { NavButtons } from './tabs/NavButtons';
 import { TabStrip } from './tabs/TabStrip';
 import styles from './TopRow.module.css';
+import { WindowControls } from './WindowControls';
 
 type TopRowProps = {
   readonly prefix: string;
@@ -17,6 +19,13 @@ type TopRowProps = {
   readonly scope: ReactNode;
   /** The items the host adds, once it has them: seated after the scope and before the window actions, taking their width from the drag lane (`chrome/`). Absent, and while the host has nothing to give: the row is as it was. */
   readonly chrome?: ChromeSeat | undefined;
+};
+
+/** A double click on the row where it drags the window, not on a control, the strip or the scope: the app's window on Windows has no title bar of its own to do it. */
+const toggleMaximise = (event: MouseEvent<HTMLElement>) => {
+  if (event.target instanceof Element && event.target.closest('button, [data-shell-part="tabStrip"], [data-shell-part="lane"]') === null) {
+    void Window.ToggleMaximise();
+  }
 };
 
 /**
@@ -29,8 +38,10 @@ export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps
   const row = useRef<HTMLElement>(null);
   const lane = useRef<HTMLDivElement>(null);
   // The native window draws the real window controls in the safe area, and the 84 px stay theirs. A browser has no window controls, and a fullscreen window hides them:
-  // in both the area goes, and the row's content starts at the left edge.
+  // in both the area goes, and the row's content starts at the left edge. The app's window on Windows is frameless: the row draws its caption buttons at the end instead, and keeps
+  // them whatever `isFullscreenWindow` says. Its size test takes a maximised window whose taskbar hides itself for a fullscreen one, and nothing makes that window fullscreen.
   const [native] = useState(isNativeWindow);
+  const [frameless] = useState(isFramelessWindow);
   const [fullscreen, setFullscreen] = useState(isFullscreenWindow);
   useEffect(() => {
     const update = () => {
@@ -43,8 +54,8 @@ export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps
     };
   }, []);
   return (
-    <header ref={row} className={styles.topRow} data-shell-region="topRow" aria-label="Window">
-      {native && !fullscreen ? <div className={styles.safeArea} data-shell-part="safeArea" aria-hidden="true" /> : null}
+    <header ref={row} className={styles.topRow} data-shell-region="topRow" aria-label="Window" onDoubleClick={frameless ? toggleMaximise : undefined}>
+      {native && !frameless && !fullscreen ? <div className={styles.safeArea} data-shell-part="safeArea" aria-hidden="true" /> : null}
       <NavButtons />
       <div className={styles.gap} aria-hidden="true" />
       <div className={styles.tracks}>
@@ -61,6 +72,7 @@ export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps
           {settings === null ? null : <Gear />}
         </div>
       )}
+      {frameless ? <WindowControls /> : null}
     </header>
   );
 }

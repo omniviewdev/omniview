@@ -14,12 +14,19 @@
  * window controls (set inline from the platform).
  */
 .TitleBar {
+  display: flex;
   flex: none;
   padding-left: var(--PanelWindow-controls-inset, 0px);
   --wails-draggable: drag;
   user-select: none;
   -webkit-user-select: none;
   background: var(--ov-color-bg-base);
+}
+
+/* The drawer strip takes the bar's width; the Windows caption buttons, if any, follow it. */
+.Tabs {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .TitleBar [role='tab'],

@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,16 @@ import { createTabsStore, type TabsStore } from './core/tabs';
 import type { ShellRegistration } from './registration';
 import { Shell } from './Shell';
 import { staticTabs, STATIC_RAIL } from './testing';
+
+// The window's own calls, which a test has no app for: what the caption buttons and the row's double click ask of it.
+const appWindow = vi.hoisted(() => ({
+  IsMaximised: vi.fn(async () => false),
+  Minimise: vi.fn(async () => undefined),
+  ToggleMaximise: vi.fn(async () => undefined),
+  Close: vi.fn(async () => undefined),
+}));
+
+vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), Window: appWindow }));
 
 // The shell is plugin-agnostic, so the tests are too: an invented plugin, an invented tree, none of a real screen's words.
 const registration: ShellRegistration = {
@@ -254,43 +264,97 @@ describe('the tabs and the top row', () => {
 
 describe('the window controls', () => {
   // The native window's web view carries the bridge the Wails runtime talks to the app through, and a browser does not (core/native.ts).
-  const bridges = {
-    'WKWebView and WebKitGTK': { webkit: { messageHandlers: { external: { postMessage: () => undefined } } } },
-    WebView2: { chrome: { webview: { postMessage: () => undefined } } },
+  const webKit = { webkit: { messageHandlers: { external: { postMessage: () => undefined } } } };
+  const webView2 = { chrome: { webview: { postMessage: () => undefined } } };
+  // A window as large as its screen: fullscreen, or on Windows a maximised window whose taskbar hides itself.
+  const screenSized = () => {
+    const size = { width: window.innerWidth, height: window.innerHeight };
+    vi.spyOn(window, 'screen', 'get').mockReturnValue(size as Screen);
   };
 
   afterEach(() => {
     for (const key of ['webkit', 'chrome']) {
       Reflect.deleteProperty(window, key);
     }
+
+    vi.restoreAllMocks();
+    for (const call of Object.values(appWindow)) {
+      call.mockClear();
+    }
   });
 
-  it('leaves no safe area in a browser, which has no window controls of its own', () => {
+  it('leaves no safe area and no caption buttons in a browser, which has no window controls of its own', () => {
     const { container } = renderShell();
 
     expect(container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Window controls' })).not.toBeInTheDocument();
   });
 
-  for (const [name, bridge] of Object.entries(bridges)) {
-    it(`keeps the safe area the real controls draw in the native window (${name}), and drops it in fullscreen`, () => {
-      Object.assign(window, bridge);
-      const { container } = renderShell();
-      const safeArea = container.querySelector('[data-shell-part="safeArea"]');
+  it('keeps the safe area the real controls draw in the macOS and Linux window, and drops it in fullscreen', () => {
+    Object.assign(window, webKit);
+    const { container, unmount } = renderShell();
 
-      expect(safeArea).toBeEmptyDOMElement();
-      expect(screen.getByRole('tab', { name: 'Widgets' })).toBeInTheDocument();
-    });
+    expect(container.querySelector('[data-shell-part="safeArea"]')).toBeEmptyDOMElement();
+    expect(screen.getByRole('tab', { name: 'Widgets' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Window controls' })).not.toBeInTheDocument();
+    unmount();
 
-    it(`drops the safe area when the native window (${name}) is fullscreen`, () => {
-      Object.assign(window, bridge);
-      const size = { width: window.innerWidth, height: window.innerHeight };
-      vi.spyOn(window, 'screen', 'get').mockReturnValue(size as Screen);
-      const { container } = renderShell();
+    screenSized();
+    expect(renderShell().container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
+  });
 
-      expect(container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
-      vi.restoreAllMocks();
-    });
-  }
+  it('ends the row with the caption buttons in the frameless window on Windows, which has no safe area, and keeps them in a window as large as its screen', async () => {
+    Object.assign(window, webView2);
+    const { container, unmount } = renderShell();
+    expect(container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
+    unmount();
+
+    screenSized();
+    renderShell();
+    const row = screen.getByRole('banner', { name: 'Window' });
+    const controls = within(row).getByRole('group', { name: 'Window controls' });
+    await act(async () => undefined);
+
+    expect(row.lastElementChild).toBe(controls);
+    expect(within(controls).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Minimize', 'Maximize', 'Close']);
+    fireEvent.click(within(controls).getByRole('button', { name: 'Minimize' }));
+    fireEvent.click(within(controls).getByRole('button', { name: 'Maximize' }));
+    fireEvent.click(within(controls).getByRole('button', { name: 'Close' }));
+    expect(appWindow.Minimise).toHaveBeenCalledOnce();
+    expect(appWindow.ToggleMaximise).toHaveBeenCalledOnce();
+    expect(appWindow.Close).toHaveBeenCalledOnce();
+  });
+
+  it('offers Restore while the window on Windows is maximised', async () => {
+    Object.assign(window, webView2);
+    appWindow.IsMaximised.mockResolvedValueOnce(true);
+    renderShell();
+
+    expect(await screen.findByRole('button', { name: 'Restore' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Maximize' })).not.toBeInTheDocument();
+  });
+
+  it('maximises the window on Windows on a double click where the row drags it, and not on a tab or a control', async () => {
+    Object.assign(window, webView2);
+    const { container } = renderShell();
+    await act(async () => undefined);
+
+    fireEvent.doubleClick(screen.getByRole('tab', { name: 'Widgets' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Minimize' }));
+    expect(appWindow.ToggleMaximise).not.toHaveBeenCalled();
+
+    fireEvent.doubleClick(container.querySelector('[data-shell-part="dragLane"]')!);
+    expect(appWindow.ToggleMaximise).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the double click to the OS in the macOS and Linux window', () => {
+    Object.assign(window, webKit);
+    const { container } = renderShell();
+
+    fireEvent.doubleClick(container.querySelector('[data-shell-part="dragLane"]')!);
+    expect(appWindow.ToggleMaximise).not.toHaveBeenCalled();
+  });
 });
 
 describe('the sidebar tree', () => {

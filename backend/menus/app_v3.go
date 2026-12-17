@@ -39,6 +39,17 @@ type AppMenuOptions struct {
 	// so every open tab, which is why it is kept for development instances and
 	// dropped from packaged builds (decision A18). Force Reload stays in both.
 	Reload bool
+	// WindowsHaveNoMenuBar is true when no window draws the menu: on Windows every window is frameless (framelessWindows,
+	// window_options.go), and Wails gives a frameless window no menu bar. Wails binds an item's accelerator while it builds a
+	// window's bar, so the menu then binds each accelerator an item shows as an application key binding that does what a click
+	// on the item does, and binds the new one when the keymap changes it (follower).
+	WindowsHaveNoMenuBar bool
+}
+
+// keyBinder is the part of the application's key bindings the menu needs when no window draws it.
+type keyBinder interface {
+	Add(accelerator string, callback func(window application.Window))
+	Remove(accelerator string)
 }
 
 // The GOOS of the systems whose menus differ from the others'.
@@ -186,6 +197,7 @@ type shown struct {
 // followed is an item whose accelerator and label are what the keymap says for its command.
 type followed struct {
 	item    *application.MenuItem
+	click   func(*application.Context)
 	command string
 	label   string // the label before any chord
 	goos    string
@@ -239,17 +251,45 @@ type follower struct {
 	// keys is what the items are made to show while the menu is built.
 	keys  keymap.Keymap
 	items []*followed
+	// bindings holds the accelerators the items show as application key bindings when no window draws the menu bar
+	// (AppMenuOptions.WindowsHaveNoMenuBar). It is nil while the windows' bars bind them.
+	bindings keyBinder
 }
 
 func newFollower(keys keymap.Keymap) *follower {
-	return &follower{keys: keys, items: nil}
+	return &follower{keys: keys, items: nil, bindings: nil}
 }
 
-// follow makes the item show what the keymap gives its command on goos, now and after every update.
-func (f *follower) follow(item *application.MenuItem, command, goos string) {
-	entry := &followed{item: item, command: command, label: item.Label(), goos: goos, now: shown{accelerator: "", text: ""}}
+// followerFor makes the follower of a menu built with options: when no window draws the menu bar, it binds the accelerators
+// the items show in bindings.
+func followerFor(keys keymap.Keymap, options AppMenuOptions, bindings keyBinder) *follower {
+	follow := newFollower(keys)
+	if options.WindowsHaveNoMenuBar {
+		follow.bindings = bindings
+	}
+	return follow
+}
+
+// add adds an item that runs click and shows what the keymap gives command on goos, now and after every update.
+func (f *follower) add(menu *application.Menu, label, command, goos string, click func(*application.Context)) {
+	entry := &followed{
+		item: menu.Add(label).OnClick(click), click: click, command: command, label: label, goos: goos,
+		now: shown{accelerator: "", text: ""},
+	}
 	f.items = append(f.items, entry)
 	entry.show(entry.wanted(f.keys))
+	if f.bindings != nil {
+		f.bind(entry)
+	}
+}
+
+// bind makes the accelerator the item shows, if any, an application key binding that does what a click on the item does.
+// Wails looks a pressed key up by the accelerator as it writes it, and runs a click on a goroutine of its own
+// (MenuItem.handleClick): the binding does both the same way.
+func (f *follower) bind(entry *followed) {
+	if accelerator := entry.item.GetAccelerator(); accelerator != "" {
+		f.bindings.Add(accelerator, func(application.Window) { go entry.click(nil) })
+	}
 }
 
 // updateResult is what giving the items the bindings of a keymap came to.
@@ -283,6 +323,15 @@ func (f *follower) update(keys keymap.Keymap) updateResult {
 			result.dropped = append(result.dropped, gone)
 		}
 	}
+	if f.bindings != nil && result.changed {
+		// Every accelerator taken off an item is let go before any is bound: an item may take the one another gave up.
+		for _, accelerator := range result.dropped {
+			f.bindings.Remove(accelerator)
+		}
+		for _, item := range f.items {
+			f.bind(item)
+		}
+	}
 	return result
 }
 
@@ -290,15 +339,15 @@ func (f *follower) update(keys keymap.Keymap) updateResult {
 // where the menu cannot bind it (Windows shows what follows a tab without binding it, which macOS and GTK cannot), or nothing.
 func addCommands(menu *application.Menu, rows []commandRow, events emitter, goos string, follow *follower) {
 	for _, row := range rows {
-		follow.follow(menu.Add(row.label).OnClick(commandClick(row, events)), row.id, goos)
+		follow.add(menu, row.label, row.id, goos, commandClick(row, events))
 	}
 }
 
 // addSettings adds the Settings… item, which opens the Settings window.
 func addSettings(menu *application.Menu, follow *follower, goos string, openSettings func()) {
-	follow.follow(menu.Add("Settings…").OnClick(func(_ *application.Context) {
+	follow.add(menu, "Settings…", "host.settings.open", goos, func(_ *application.Context) {
 		go openSettings()
-	}), "host.settings.open", goos)
+	})
 }
 
 // SetupAppMenu creates and sets the application menu for Wails v3.
@@ -307,7 +356,8 @@ func addSettings(menu *application.Menu, follow *follower, goos string, openSett
 // act on the focused window and fall back to mainWindow. Its accelerators are the keymap's: the defaults and
 // what a person bound. The function it returns shows the bindings a person has now on the items the menu has, on the
 // main thread: Wails sets a menu as the window's only on macOS, so a menu made again would leave the old accelerators,
-// and the old items, in force on Windows and Linux. A commit that changes no item touches nothing.
+// and the old items, in force on Windows and Linux. A commit that changes no item touches nothing. When no window draws
+// the menu bar (AppMenuOptions.WindowsHaveNoMenuBar), the follower binds what the items show and there is no bar to draw again.
 func SetupAppMenu(
 	app *application.App,
 	mainWindow *application.WebviewWindow,
@@ -316,7 +366,7 @@ func SetupAppMenu(
 	bound keymap.Bound,
 ) func(keymap.Bound) {
 	build := func(keys keymap.Keymap) (*application.Menu, *follower) {
-		follow := newFollower(keys)
+		follow := followerFor(keys, options, app.KeyBinding)
 		return buildAppMenu(app, mainWindow, openSettings, options, follow), follow
 	}
 	menu, follow := build(keymap.New(bound))
@@ -329,7 +379,7 @@ func SetupAppMenu(
 			case result.rebuild:
 				menu, follow = build(keys)
 				app.Menu.Set(menu)
-			case result.changed:
+			case result.changed && !options.WindowsHaveNoMenuBar:
 				refreshWindows(app, menu, result.dropped)
 			}
 		})
@@ -394,7 +444,7 @@ func buildAppMenu(
 		addCommands(fileMenu, fileCommands(), app.Event, runtime.GOOS, follow)
 	}
 
-	addViewMenu(menu, app, focusedWindow, options.Reload, follow)
+	addViewMenu(menu, app.Event, focusedWindow, options.Reload, follow)
 	return menu
 }
 
@@ -405,7 +455,7 @@ func addFileMenu(menu *application.Menu, events emitter, focused func() windowCl
 	fileMenu := menu.AddSubmenu("File")
 	addCommands(fileMenu, fileCommands(), events, darwin, follow)
 	fileMenu.AddSeparator()
-	follow.follow(fileMenu.Add("Close Window").OnClick(closeFocused(focused)), "host.window.close", darwin)
+	follow.add(fileMenu, "Close Window", "host.window.close", darwin, closeFocused(focused))
 }
 
 // closeFocused returns the Close Window click handler. It calls Close on the
@@ -422,35 +472,35 @@ func closeFocused(focused func() windowCloser) func(*application.Context) {
 // Force Reload, and the old shell's zoom. Reload is added only when reload is true.
 func addViewMenu(
 	menu *application.Menu,
-	app *application.App,
+	events emitter,
 	focusedWindow func() application.Window,
 	reload bool,
 	follow *follower,
 ) {
 	viewMenu := menu.AddSubmenu("View")
 
-	addCommands(viewMenu, viewCommands(), app.Event, runtime.GOOS, follow)
+	addCommands(viewMenu, viewCommands(), events, runtime.GOOS, follow)
 	viewMenu.AddSeparator()
 
 	if reload {
-		follow.follow(viewMenu.Add("Reload").OnClick(func(_ *application.Context) {
+		follow.add(viewMenu, "Reload", "host.window.reload", runtime.GOOS, func(_ *application.Context) {
 			focusedWindow().Reload()
-		}), "host.window.reload", runtime.GOOS)
+		})
 	}
 
-	follow.follow(viewMenu.Add("Force Reload").OnClick(func(_ *application.Context) {
+	follow.add(viewMenu, "Force Reload", "host.window.forceReload", runtime.GOOS, func(_ *application.Context) {
 		focusedWindow().ForceReload()
-	}), "host.window.forceReload", runtime.GOOS)
+	})
 
 	// The new shell reads no text size yet, so these three do nothing in it.
 	viewMenu.AddSeparator()
-	follow.follow(viewMenu.Add("Zoom In").OnClick(func(_ *application.Context) {
+	follow.add(viewMenu, "Zoom In", "host.view.zoomIn", runtime.GOOS, func(_ *application.Context) {
 		focusedWindow().EmitEvent(EventZoomIn)
-	}), "host.view.zoomIn", runtime.GOOS)
-	follow.follow(viewMenu.Add("Zoom Out").OnClick(func(_ *application.Context) {
+	})
+	follow.add(viewMenu, "Zoom Out", "host.view.zoomOut", runtime.GOOS, func(_ *application.Context) {
 		focusedWindow().EmitEvent(EventZoomOut)
-	}), "host.view.zoomOut", runtime.GOOS)
-	follow.follow(viewMenu.Add("Reset Zoom").OnClick(func(_ *application.Context) {
+	})
+	follow.add(viewMenu, "Reset Zoom", "host.view.zoomReset", runtime.GOOS, func(_ *application.Context) {
 		focusedWindow().EmitEvent(EventZoomReset)
-	}), "host.view.zoomReset", runtime.GOOS)
+	})
 }

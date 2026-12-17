@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -1205,7 +1206,8 @@ func main() {
 	// Every window shares the main window's title and appearance; the window
 	// service overrides name, URL, size and position for secondary windows.
 	windowTemplate := application.WebviewWindowOptions{
-		Title: windowTitle,
+		Title:     windowTitle,
+		Frameless: framelessWindows(runtime.GOOS),
 		BackgroundColour: application.NewRGBA(
 			backgroundRed,
 			backgroundGreen,
@@ -1293,7 +1295,10 @@ func main() {
 		if _, err := windowService.OpenSettings(""); err != nil {
 			log.Errorw(context.Background(), "failed to open settings", "error", err)
 		}
-	}, menus.AppMenuOptions{Reload: profile.Descriptor.Kind == "development"}, keymap.ParseBound(keyboardBindings))
+	}, menus.AppMenuOptions{
+		Reload:               profile.Descriptor.Kind == "development",
+		WindowsHaveNoMenuBar: windowTemplate.Frameless,
+	}, keymap.ParseBound(keyboardBindings))
 	rebuildMenu.Store(&rebuild)
 
 	// Run the application

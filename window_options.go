@@ -26,6 +26,15 @@ func macTitleBar() application.MacTitleBar {
 	return titleBar
 }
 
+// framelessWindows reports whether the windows of goos are frameless. On Windows the native title bar and the File and
+// View menu bar sat above the app's own header; frameless, the header is the top of the window, as in VS Code, and the
+// page draws Minimize, Maximize and Close (ui/layouts/core/windowControls, ui-next/shell/WindowControls.tsx). A
+// frameless window has no menu bar, so the menu binds its keys itself (menus.AppMenuOptions.WindowsHaveNoMenuBar).
+// macOS keeps its title bar for the traffic lights (macTitleBar), and Linux keeps its window manager's.
+func framelessWindows(goos string) bool {
+	return goos == goosWindows
+}
+
 // macApplicationOptions is the application-level macOS configuration.
 //
 // ApplicationShouldTerminateAfterLastWindowClosed is false: the main window hides instead of closing (backend/window/wails.go, attachMainWindow),
