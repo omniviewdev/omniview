@@ -1,6 +1,6 @@
 import { createPushLogFeed, LogView, type LogFeedDimension, type LogFeedLine, type LogFeedSource } from '@omniviewdev/kit';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { ExampleStage } from './ExampleStage';
+import { ExampleStage } from '../../shared/ExampleStage';
 import styles from './LogView.examples.module.css';
 import { SyntheticFeed, type SyntheticFeedOptions } from './syntheticFeed';
 
