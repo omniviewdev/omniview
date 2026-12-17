@@ -110,41 +110,56 @@ func takePackedSourceField(wire []byte) (packedSourceField, []byte, error) {
 	return field, wire[n:], nil
 }
 
-func (d *packedSourceDecoder) value(wire []byte, depth int) (resourcev2.Value, error) {
+// Both retained readers require exactly one selection and the same scalar checks.
+func packedSelection(wire []byte) (packedSourceField, error) {
 	f, rest, err := takePackedSourceField(wire)
 	if err != nil {
-		return resourcev2.Value{}, err
+		return packedSourceField{}, err
 	}
 	if len(rest) != 0 {
-		return resourcev2.Value{}, invalidPackedSource()
+		return packedSourceField{}, invalidPackedSource()
+	}
+	switch f.tag {
+	case packedNullTag:
+		if len(f.data) != 0 {
+			return packedSourceField{}, unsupportedPackedSource()
+		}
+	case packedBoolTag:
+		if f.bits > 1 {
+			return packedSourceField{}, invalidPackedSource()
+		}
+	case packedStringTag:
+		if !utf8.Valid(f.data) {
+			return packedSourceField{}, invalidPackedSource()
+		}
+	case packedDoubleTag:
+		x := math.Float64frombits(f.bits)
+		if math.IsInf(x, 0) || math.IsNaN(x) {
+			return packedSourceField{}, invalidPackedSource()
+		}
+	}
+	return f, nil
+}
+
+func (d *packedSourceDecoder) value(wire []byte, depth int) (resourcev2.Value, error) {
+	f, err := packedSelection(wire)
+	if err != nil {
+		return resourcev2.Value{}, err
 	}
 	var v resourcev2.Value
 	switch f.tag {
 	case packedNullTag:
-		if len(f.data) != 0 {
-			return resourcev2.Value{}, unsupportedPackedSource()
-		}
 		v.Kind = packedSourceNullKind
 	case packedBoolTag:
-		if f.bits > 1 {
-			return resourcev2.Value{}, invalidPackedSource()
-		}
 		v.Kind, v.Bool = "bool", f.bits == 1
 	case packedStringTag:
-		if !utf8.Valid(f.data) {
-			return resourcev2.Value{}, invalidPackedSource()
-		}
 		v.Kind, v.String = packedSourceStringKind, string(f.data)
 	case packedIntTag:
 		v.Kind, v.Int = "int64", strconv.FormatInt(protowire.DecodeZigZag(f.bits), 10)
 	case packedUintTag:
 		v.Kind, v.Uint = "uint64", strconv.FormatUint(f.bits, 10)
 	case packedDoubleTag:
-		x := math.Float64frombits(f.bits)
-		if math.IsInf(x, 0) || math.IsNaN(x) {
-			return resourcev2.Value{}, invalidPackedSource()
-		}
-		v.Kind, v.Double = "double", x
+		v.Kind, v.Double = "double", math.Float64frombits(f.bits)
 	case packedTimestampTag:
 		return d.timestamp(f.data)
 	case packedListTag:
