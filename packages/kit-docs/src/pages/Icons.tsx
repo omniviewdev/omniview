@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Icon, RovingGroup, SearchField, SegmentedControl, isIconName, type IconSize } from '@omniviewdev/kit';
+import { Icon, IconButton, RovingGroup, SearchField, SegmentedControl, isIconName, type IconSize } from '@omniviewdev/kit';
 import type { Glyph, IconSource, IconsFile } from '../../scripts/foundations';
 import { useAnchor, useArrival } from '../arrival';
 import { CopyButton } from '../CopyButton';
@@ -25,7 +25,7 @@ type PaintId = (typeof PAINTS)[number]['value'];
 
 const words = (glyph: Glyph) => `${glyph.name.replaceAll('-', ' ')} ${glyph.name} ${glyph.tags?.join(' ') ?? ''} ${glyph.source}`.toLowerCase();
 
-function Dock({ glyph, size, file }: { glyph: Glyph; size: IconSize; file: IconsFile }) {
+function Dock({ glyph, size, file, onClose }: { glyph: Glyph; size: IconSize; file: IconsFile; onClose: () => void }) {
   const snippet = `<Icon name="${glyph.name}" size={${size}} />`;
   const source = file.sources.find(({ id }) => id === glyph.source);
   return (
@@ -43,6 +43,7 @@ function Dock({ glyph, size, file }: { glyph: Glyph; size: IconSize; file: Icons
         </p>
         {glyph.tags && <p className="muted">Also: {glyph.tags.join(', ')}</p>}
       </div>
+      <IconButton icon="close" variant="ghost" label="Close icon details" onClick={onClose} />
     </aside>
   );
 }
@@ -78,7 +79,7 @@ function Browser({ file }: { file: IconsFile }) {
   return (
     <>
       <div className="icon-controls">
-        <SearchField label="Filter icons" placeholder="Search by name or tag: arrow, delete, copy…" value={query} onValueChange={setQuery} />
+        <SearchField label="Filter icons" placeholder="Search by name or tag" value={query} onValueChange={setQuery} />
         <SegmentedControl label="Size in pixels" options={sizeOptions} value={String(size)} onValueChange={(value) => setSize(SIZES.find((candidate) => String(candidate) === value) ?? 16)} />
         <SegmentedControl label="Paint" options={PAINTS.map(({ value, label }) => ({ value, label }))} value={paint} onValueChange={setPaint} />
         <SegmentedControl label="Source" options={sourceOptions} value={source} onValueChange={(value) => setSource(value === 'all' ? 'all' : file.sources.find(({ id }) => id === value)?.id ?? 'all')} />
@@ -104,7 +105,12 @@ function Browser({ file }: { file: IconsFile }) {
           ))}
         </RovingGroup>
       )}
-      {glyph && <Dock glyph={glyph} size={size} file={file} />}
+      {glyph && (
+        <Dock glyph={glyph} size={size} file={file} onClose={() => {
+          setSelected(undefined);
+          document.getElementById(anchors.icon(glyph.name))?.focus({ preventScroll: true });
+        }} />
+      )}
     </>
   );
 }

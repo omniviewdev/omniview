@@ -3,7 +3,7 @@ import { Count, Icon, IconButton, SearchField } from '@omniviewdev/kit';
 import type { NavFile, NavFilePage } from '../scripts/nav';
 import { Glyph } from './Glyph';
 import { componentPath } from './links';
-import { PageLink } from './PageLink';
+import { isPlainClick, PageLink } from './PageLink';
 
 export const noNav: NavFile = { revision: '', version: '', sections: [] };
 
@@ -215,10 +215,11 @@ export function openNavDrawer(drawer: HTMLDialogElement | null) {
   if (!drawer || drawer.open) return;
   drawer.showModal();
   revealCurrent(drawer.querySelector('.library-finder-results'));
-  drawer.querySelector('input')?.focus();
+  // Opening navigation to browse should not bring up a phone keyboard over the list.
+  if (!window.matchMedia('(pointer: coarse)').matches) drawer.querySelector('input')?.focus();
 }
 
-/** Below 900 px there is no rail: the same list slides in from the header's navigation button. */
+/** The same list opens from the header's navigation button when the rail is hidden. */
 export function NavDrawer({ drawer, footer, onSelect, ...props }: FinderProps & { drawer: RefObject<HTMLDialogElement | null>; footer?: ReactNode }) {
   const dialogId = useId();
 
@@ -235,6 +236,10 @@ export function NavDrawer({ drawer, footer, onSelect, ...props }: FinderProps & 
       className="library-finder-dialog"
       ref={drawer}
       aria-labelledby={dialogId}
+      onClickCapture={(event) => {
+        // The current page's own link does not change the address or dispatch popstate.
+        if (isPlainClick(event) && event.target instanceof Element && event.target.closest('.library-finder a')) drawer.current?.close();
+      }}
       onClick={(event) => {
         // A press on the backdrop is a press on the dialog itself.
         if (event.target === event.currentTarget) drawer.current?.close();

@@ -42,6 +42,7 @@ function ResizeHandle({ height, onChange, onReset }: { height: number; onChange:
         const step = event.shiftKey ? 96 : 24;
         if (event.key === 'ArrowDown') set(height + step);
         else if (event.key === 'ArrowUp') set(height - step);
+        else if (event.key === 'Home') onReset();
         else return;
         event.preventDefault();
       }}
@@ -60,14 +61,13 @@ type Props = {
   onReadTokens?: ((values: TokenValues) => void) | undefined;
   /** A frame is never taller than this: a peek at the example, with no handle to drag. */
   maxHeight?: number;
-  /** Narrow the frame to this many pixels, to see the example at another width. */
+  /** A fixed viewport, even if the reader has to pan to see it all. */
   width?: number | undefined;
 };
 
 /**
- * One example, running in a frame of its own. The frame is as tall as the example (`FRAME_MIN` to `FRAME_MAX`), or has the height the
- * example asks for (`@height`) or the one a layout that fills has, and then the person may drag it. The height is kept here, not in the
- * frame, so that a frame that is dropped leaves its place the size it was.
+ * One example, running in a frame of its own. Dragging overrides the measured height, `@height`, or the default for a fill layout.
+ * Keep the height here so an offscreen frame leaves a placeholder of the same size.
  */
 export function LivePreview({ part, example, built, appearance, overrides, tokenNames, onReadTokens, maxHeight, width }: Props) {
   const [content, setContent] = useState<number>();
@@ -77,11 +77,15 @@ export function LivePreview({ part, example, built, appearance, overrides, token
   const height = maxHeight === undefined ? natural : Math.min(natural, maxHeight);
 
   return (
-    <div className="live-preview" data-layout={example.layout} data-narrow={width === undefined ? undefined : ''} style={width === undefined ? undefined : { maxWidth: width }}>
-      {built
-        ? <Preview part={part} name={example.name} layout={example.layout} appearance={appearance} overrides={overrides} tokenNames={tokenNames} onReadTokens={onReadTokens} height={height} onContentHeight={setContent} />
-        : <div className="preview-placeholder" style={{ height }} aria-hidden="true" />}
-      {fixed !== undefined && maxHeight === undefined && <ResizeHandle height={height} onChange={setDragged} onReset={() => setDragged(undefined)} />}
+    <div className="live-preview" data-layout={example.layout}>
+      <div className="preview-scroll">
+        <div className="preview-viewport" style={{ width }}>
+          {built
+            ? <Preview part={part} name={example.name} layout={example.layout} appearance={appearance} overrides={overrides} tokenNames={tokenNames} onReadTokens={onReadTokens} height={height} onContentHeight={setContent} />
+            : <div className="preview-placeholder" style={{ height }} aria-hidden="true" />}
+        </div>
+      </div>
+      {maxHeight === undefined && <ResizeHandle height={height} onChange={setDragged} onReset={() => setDragged(undefined)} />}
     </div>
   );
 }

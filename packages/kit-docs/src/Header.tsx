@@ -57,10 +57,14 @@ function VersionChip({ revision, version, links }: { revision: string; version: 
       <Popover
         label="Version"
         description={`${version}, revision ${short}`}
-        face={<>{copied ? <><Icon name="check" size={12} /> Copied revision</> : <>v{version} · {short}</>}<Icon name="chevron-down" size={12} /></>}
+        face={<>
+          <span className="version-compact"><Icon name={copied ? 'check' : 'tag'} /></span>
+          <span className="version-label">{copied ? <><Icon name="check" size={12} /> Copied revision</> : <>v{version} · {short}</>}<Icon name="chevron-down" size={12} /></span>
+        </>}
         width="narrow"
       >
         <div className="version-panel">
+          <span className="version-compact version-panel-note">v{version} · {short}</span>
           <button type="button" onClick={() => navigator.clipboard.writeText(revision).then(() => setCopied(true), () => undefined)}>
             <Icon name="copy" /><span>Copy revision</span><code>{short}</code>
           </button>

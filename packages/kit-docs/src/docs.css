@@ -29,6 +29,13 @@ a:focus-visible, #main:focus-visible, #page-title:focus-visible, .highlighted-co
   .main-shell { grid-template-columns: 248px minmax(0, 880px) 200px; }
 }
 
+/* Wide view trades both rails for the existing navigation drawer. Keep the article in place: moving a frame reloads it. */
+@media (min-width: 901px) {
+  .main-shell:has(> .component-page[data-wide]) { display: block; max-width: none; }
+  .main-shell:has(> .component-page[data-wide]) > :is(.library-rail, .page-toc) { display: none; }
+  .site-header:has(+ .main-shell > .component-page[data-wide]) .header-nav-toggle { display: inline-flex; }
+}
+
 .eyebrow { color: var(--ov-fg-secondary); font: 600 .72rem/1.35 var(--ov-font-code); letter-spacing: .095em; text-transform: uppercase; }
 .doc { min-width: 0; }
 .summary { max-width: 58ch; margin-top: 21px; color: var(--ov-fg-muted); font-size: clamp(1.02rem, 1.5vw, 1.22rem); line-height: 1.55; }
@@ -49,6 +56,7 @@ pre { max-width: 100%; overflow: auto; padding: 12px; border: 1px solid var(--ov
 
 @media (max-width: 900px) {
   .main-shell { display: block; }
+  .component-page [data-wide-view] { display: none; }
 }
 
 @media (max-width: 560px) {

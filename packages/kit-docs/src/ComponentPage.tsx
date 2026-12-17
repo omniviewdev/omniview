@@ -63,6 +63,7 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
   const { hash } = useLocation();
   const target = readAnchor(hash);
   const opensProp = target?.kind === 'prop';
+  const [wide, setWide] = useState(false);
   const [overrides, setOverrides] = useState<TokenValues>({});
   const [resolved, setResolved] = useState<TokenValues>({});
 
@@ -106,7 +107,7 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
 
   return (
     <>
-      <article className="doc component-page">
+      <article className="doc component-page" data-wide={wide ? '' : undefined}>
         <header className="page-head">
           <div className="page-crumbs">
             <nav aria-label="Breadcrumb" className="crumbs">
@@ -118,6 +119,7 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
               </PageLink>
             </nav>
             <nav aria-label={`${part} resources`} className="page-links">
+              <Button size="compact" icon="columns" pressed={wide} data-wide-view="" onClick={() => setWide(!wide)}>Wide view</Button>
               <a href={`${repository}/tree/${revision}/packages/kit/src/components/${part}`} target="_blank" rel="noreferrer noopener">Source</a>
               <span className="page-link-pair">
                 <a href={siteHref(markdown)}>Markdown</a>
