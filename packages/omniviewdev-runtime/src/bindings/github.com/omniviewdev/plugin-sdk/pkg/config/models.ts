@@ -10,6 +10,34 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as theme$0 from "../theme/models.js";
 
 /**
+ * ChecksSpec lists check pack files relative to the plugin bundle root.
+ */
+export class ChecksSpec {
+    "packs": string[];
+
+    /** Creates a new ChecksSpec instance. */
+    constructor($$source: Partial<ChecksSpec> = {}) {
+        if (!("packs" in $$source)) {
+            this["packs"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ChecksSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ChecksSpec {
+        const $$createField0_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("packs" in $$parsedSource) {
+            $$parsedSource["packs"] = $$createField0_0($$parsedSource["packs"]);
+        }
+        return new ChecksSpec($$parsedSource as Partial<ChecksSpec>);
+    }
+}
+
+/**
  * ConnectionExport limits exported operations to explicit resource patterns.
  */
 export class ConnectionExport {
@@ -251,6 +279,11 @@ export class PluginMeta {
     "visuals"?: VisualsSpec | null;
 
     /**
+     * Checks lists declarative check packs evaluated by the host.
+     */
+    "checks"?: ChecksSpec | null;
+
+    /**
      * Themes lists declarative appearance theme families, separate from Accent branding.
      */
     "themes"?: ThemesSpec | null;
@@ -343,6 +376,7 @@ export class PluginMeta {
         const $$createField22_0 = $$createType18;
         const $$createField23_0 = $$createType20;
         const $$createField24_0 = $$createType22;
+        const $$createField25_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("author" in $$parsedSource) {
             $$parsedSource["author"] = $$createField10_0($$parsedSource["author"]);
@@ -374,14 +408,17 @@ export class PluginMeta {
         if ("visuals" in $$parsedSource) {
             $$parsedSource["visuals"] = $$createField21_0($$parsedSource["visuals"]);
         }
+        if ("checks" in $$parsedSource) {
+            $$parsedSource["checks"] = $$createField22_0($$parsedSource["checks"]);
+        }
         if ("themes" in $$parsedSource) {
-            $$parsedSource["themes"] = $$createField22_0($$parsedSource["themes"]);
+            $$parsedSource["themes"] = $$createField23_0($$parsedSource["themes"]);
         }
         if ("roles" in $$parsedSource) {
-            $$parsedSource["roles"] = $$createField23_0($$parsedSource["roles"]);
+            $$parsedSource["roles"] = $$createField24_0($$parsedSource["roles"]);
         }
         if ("state_isolation" in $$parsedSource) {
-            $$parsedSource["state_isolation"] = $$createField24_0($$parsedSource["state_isolation"]);
+            $$parsedSource["state_isolation"] = $$createField25_0($$parsedSource["state_isolation"]);
         }
         return new PluginMeta($$parsedSource as Partial<PluginMeta>);
     }
@@ -460,7 +497,7 @@ export class PluginTheme {
      * Creates a new PluginTheme instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginTheme {
-        const $$createField0_0 = $$createType23;
+        const $$createField0_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("colors" in $$parsedSource) {
             $$parsedSource["colors"] = $$createField0_0($$parsedSource["colors"]);
@@ -520,7 +557,7 @@ export class RequiresSpec {
      * Creates a new RequiresSpec instance from a string or object.
      */
     static createFrom($$source: any = {}): RequiresSpec {
-        const $$createField0_0 = $$createType25;
+        const $$createField0_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -638,12 +675,14 @@ const $$createType13 = RequiresSpec.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
 const $$createType15 = VisualsSpec.createFrom;
 const $$createType16 = $Create.Nullable($$createType15);
-const $$createType17 = theme$0.ThemesSpec.createFrom;
+const $$createType17 = ChecksSpec.createFrom;
 const $$createType18 = $Create.Nullable($$createType17);
-const $$createType19 = theme$0.PluginRole.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = StateIsolationProvenance.createFrom;
-const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = PluginThemeColors.createFrom;
-const $$createType24 = ConnectionRequirement.createFrom;
-const $$createType25 = $Create.Array($$createType24);
+const $$createType19 = theme$0.ThemesSpec.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);
+const $$createType21 = theme$0.PluginRole.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = StateIsolationProvenance.createFrom;
+const $$createType24 = $Create.Nullable($$createType23);
+const $$createType25 = PluginThemeColors.createFrom;
+const $$createType26 = ConnectionRequirement.createFrom;
+const $$createType27 = $Create.Array($$createType26);

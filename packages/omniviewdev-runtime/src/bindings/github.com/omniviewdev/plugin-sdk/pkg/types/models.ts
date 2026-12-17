@@ -85,6 +85,12 @@ export enum Capability {
      * It requires neither a backend process nor frontend components.
      */
     CapabilityThemes = "themes",
+
+    /**
+     * CapabilityChecks ships declarative check packs (plugin.yaml checks.packs).
+     * It requires neither a backend process nor frontend components.
+     */
+    CapabilityChecks = "checks",
 };
 
 /**

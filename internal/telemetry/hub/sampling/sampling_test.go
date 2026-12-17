@@ -468,6 +468,19 @@ func TestSelectorWaitsForRoot(t *testing.T) {
 	}
 }
 
+func TestSelectorLateChildAfterDowngrade(t *testing.T) {
+	sel, rec, tr, c := selectorRig(t, SelectorOptions{})
+	sel.SetMode(UploadAll)
+	ctx, root := span(context.Background(), tr, c, "ok", time.Millisecond, false)
+	_, late := span(ctx, tr, c, "late-child", time.Millisecond, false)
+	root.End() // kept under UploadAll
+	sel.SetMode(UploadErrors)
+	late.End()
+	if got := names(rec.Ended()); got["ok"] != 1 || got["late-child"] != 0 {
+		t.Fatalf("an ordinary trace's late child is not uploaded after a downgrade to UploadErrors: %v", got)
+	}
+}
+
 // TestPipelineConcurrent runs the whole tree under the race detector.
 func TestPipelineConcurrent(t *testing.T) {
 	up := tracetest.NewSpanRecorder()

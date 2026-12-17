@@ -312,3 +312,27 @@ func TestFreeSpaceLookup(t *testing.T) {
 	require.NoError(t, err)
 	assert.Positive(t, free)
 }
+
+func TestCeilingNeverRemovesOpenStoreSegments(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	var storeDir janitor.Dir
+	for _, d := range janitor.DefaultConfig(root, "").Dirs {
+		if d.Name == "store" {
+			storeDir = d
+		}
+	}
+	require.Equal(t, "store", storeDir.Name)
+	put(t, root, "logs/omniview.log", 100, time.Minute)
+	put(t, root, "store/traces/2026-12-16.001.jsonl.gz", 20, 30*time.Hour)
+	put(t, root, "store/traces/2026-12-17.001.jsonl", 20, time.Minute)
+	// The protected log alone is over the ceiling: every closed store segment goes, the open one stays.
+
+	j := newJanitor(t, root, freeSpace(plenty), 50,
+		janitor.Dir{Name: "logs", Path: "logs", Protect: []string{"omniview.log"}},
+		storeDir,
+	)
+	_, err := j.Sweep(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"logs/omniview.log", "store/traces/2026-12-17.001.jsonl"}, names(t, root))
+}
