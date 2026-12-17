@@ -104,6 +104,45 @@ describe('flow shaping', () => {
     expect(ids(shapeGraph({ ...grown, expanded: new Set([stack.id]) }).nodes)).toEqual(ids(grown.nodes));
   });
 
+  it('keeps a compact, reorder-stable stack and every original connection across many parallel relationships', () => {
+    const siblings = ['a', 'b', 'c', 'd'].map((id) => node(id));
+    const nodes = [node('owner'), ...siblings];
+    const edges = siblings.flatMap(({ id }) => Array.from({ length: 256 }, (_, index) =>
+      edge(`${id}:${index}`, 'owner', id, { role: 'hierarchy' })));
+    const shaped = shapeGraph({ nodes, edges });
+    const stack = onlyForm(shaped, 'stack');
+    // A stack id travels with every projected endpoint. It must not encode the full list of relationships.
+    expect(stack.id.length).toBeLessThan(256);
+    expect(shaped.members.get(stack.id)).toEqual(ids(siblings));
+    expect(shaped.edges).toEqual([expect.objectContaining({ from: 'owner', to: stack.id })]);
+    expect(shaped.bundles.get(shaped.edges.at(0)!.id)).toEqual(ids(edges));
+    expectListParity({ nodes, edges });
+
+    const reordered = { nodes: shuffle(nodes), edges: shuffle(edges) };
+    expect(shapeGraph(reordered)).toEqual(shaped);
+
+    const open = shapeGraph({ ...reordered, expanded: new Set([stack.id]) });
+    expect(ids(open.nodes)).toEqual(ids(nodes));
+    expect(open.edges.map(({ from, to, id }) => [from, to, open.bundles.get(id)])).toEqual(
+      siblings.map(({ id }) => ['owner', id, ids(edges.filter(({ to }) => to === id))]),
+    );
+    expectAccounting(reordered, open);
+  });
+
+  it('does not stack siblings with the same degree and roles but unequal multiplicities per role', () => {
+    const siblings = ['a', 'b', 'c', 'd'].map((id) => node(id));
+    const nodes = [node('owner'), ...siblings];
+    const edges = siblings.flatMap(({ id }) => [
+      owns('owner', id),
+      edge(`read:${id}`, 'owner', id, { role: 'reference' }),
+      edge(`repeat:${id}`, 'owner', id, { role: id === 'd' ? 'reference' : 'hierarchy' }),
+    ]);
+    const shaped = shapeGraph({ nodes, edges });
+    expect(ids(shaped.nodes)).toEqual(ids(nodes));
+    expect(shaped.edges.map(({ to }) => to).sort()).toEqual(ids(siblings));
+    expectAccounting({ nodes, edges }, shaped);
+  });
+
   it('does not dock selection, trouble or a node explicitly marked for protection', () => {
     const leaves = [node('ordinary'), node('selection'), node('alarm', { activity: 'error' }), node('warning', { activity: 'attention' }), node('protected')];
     const input = {
