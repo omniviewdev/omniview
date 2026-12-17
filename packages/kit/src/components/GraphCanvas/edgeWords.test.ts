@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { GraphRect } from './engine';
+import type { GraphRect, GraphScenePath } from './engine';
 import { SAMPLE_KINDS, basicGraph, compareGraph, generatedGraph, neighbourhoodGraph, reachGraph, statesGraph, type SampleGraph } from './exampleGraphs';
 import { CHAR_WIDTH, overlaps } from './geometry';
+import { buildHitIndex } from './hit';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
 import { buildScene, placeEdgeWord } from './scene';
@@ -110,7 +111,7 @@ describe('the words of the connections', () => {
 });
 
 describe('the place of a word along its line', () => {
-  const line = { x1: 0, y1: 0, x2: 200, y2: 0, cx: undefined, cy: undefined } as const;
+  const line: GraphScenePath = { kind: 'straight', points: [{ x: 0, y: 0 }, { x: 200, y: 0 }] };
   const middle = { x: 100, y: 0 };
 
   it('is the middle when nothing is there', () => {
@@ -128,14 +129,37 @@ describe('the place of a word along its line', () => {
     expect(Math.abs((at?.x ?? 0) - 100)).toBeLessThan(40);
   });
 
-  it('follows a curved line, and stays on it', () => {
-    const curved = { x1: 0, y1: 0, x2: 200, y2: 0, cx: 100, cy: 80 } as const;
-    // The middle of the curve is at (100, 40).
-    const name: GraphRect = { x0: 80, y0: 28, x1: 120, y1: 52 };
-    const at = placeEdgeWord(curved, { x: 100, y: 40 }, 'owns', [name]);
-    expect(at).toBeDefined();
-    const share = (at?.x ?? 0) / 200;
-    expect(at?.y).toBeCloseTo(2 * share * (1 - share) * 80, 1);
+  it('follows a cubic line instead of the chord between its ends', () => {
+    const curved: GraphScenePath = { kind: 'curve', points: [{ x: 0, y: 0 }, { x: 80, y: 120 }, { x: 160, y: 40 }, { x: 240, y: 0 }] };
+    const name: GraphRect = { x0: 100, y0: 48, x1: 140, y1: 72 };
+    const at = placeEdgeWord(curved, { x: 120, y: 60 }, 'owns', [name])!;
+    expect(overlaps(wordBox('owns', at), name, 2)).toBe(false);
+    // The control points are evenly spaced on x, so x / 240 is the cubic's parameter.
+    const t = at.x / 240;
+    const y = 3 * t * (1 - t) * ((1 - t) * 120 + t * 40);
+    expect(Math.abs(at.y - y)).toBeLessThan(0.5);
+  });
+
+  it('moves a blocked word along the rail of an elbow', () => {
+    const path: GraphScenePath = { kind: 'elbow', points: [{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 160, y: 100 }, { x: 160, y: 200 }] };
+    const name: GraphRect = { x0: 65, y0: 90, x1: 95, y1: 110 };
+    const at = placeEdgeWord(path, { x: 80, y: 100 }, 'owns', [name])!;
+    expect(overlaps(wordBox('owns', at), name, 2)).toBe(false);
+    expect(at.y).toBe(100);
+    expect(at.x).toBeGreaterThan(0);
+    expect(at.x).toBeLessThan(160);
+  });
+
+  it('picks a bundle count at rest but not the hidden part of its word', () => {
+    const edge = { ...sceneOf(basicGraph(), 1).scene.edges.at(0)!, path: { ...line, count: 3 }, labelAt: middle, label: 'relates to ×3', labelled: false };
+    const index = buildHitIndex([], [edge]);
+    const target = { kind: 'edge', id: edge.id };
+    const words = { selectedId: undefined, selectedEdgeId: undefined, hoveredEdgeId: undefined };
+    // Above the line's hit region but still inside the text.
+    expect(index.at(105, 8, 2)).toEqual(target);
+    expect(index.at(130, 8, 2, words)).toBeUndefined();
+    expect(index.at(130, 8, 2, { ...words, hoveredEdgeId: edge.id })).toEqual(target);
+    expect(index.at(130, 8, 2, { ...words, selectedEdgeId: edge.id })).toEqual(target);
   });
 
   it('is none when the whole line is covered, and the word is then not drawn at rest', () => {

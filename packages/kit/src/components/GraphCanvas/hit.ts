@@ -1,6 +1,8 @@
-import type { GraphEngineFrame, GraphSceneEdge } from './engine';
+import type { GraphEngineFrame, GraphPoint, GraphRect, GraphSceneEdge } from './engine';
 import { CHAR_WIDTH, distanceToSegmentSquared, lineRadius, pillOffset, pillWidth } from './geometry';
 import type { GraphLayout } from './layout';
+import { pathPolyline } from './path';
+import { bundleLabel } from './scene';
 
 // What is under a point of the drawing: a "+N" pill, a node, the word on a connection, a connection's line, or nothing. The part tests by geometry, from the placed nodes and the scene's connections, so the baseline and an engine
 // answer alike, and the cost is a handful of candidates from a grid for the nodes (and a pass over the lines only where no node is under the point). The size of what counts as under the pointer is set in screen pixels, not in
@@ -15,20 +17,18 @@ export const MIN_HIT_RADIUS = 9;
 /** How far from a connection's line a press still counts, in screen pixels. */
 export const EDGE_SLOP = 6;
 const CELL = 96;
-/** Points on a curved connection that the distance to it is measured against. */
-const CURVE_STEPS = 12;
 
 type Entry = { readonly id: string; readonly x: number; readonly y: number; readonly radius: number; readonly pill: { readonly x: number; readonly y: number; readonly halfWidth: number } | undefined };
 
 type LineEntry = {
   readonly edge: GraphSceneEdge;
-  readonly box: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
-  /** The line as a run of points, `x0, y0, x1, y1, …`. */
-  readonly points: readonly number[];
+  readonly box: GraphRect;
+  readonly points: readonly GraphPoint[];
   readonly wordHalfWidth: number;
+  readonly countHalfWidth: number;
 };
 
-/** Only supplied when the viewport draws words. Hover and selection never change their places. */
+/** Only supplied when the viewport draws words. Only rings reveal words for a selected endpoint. Counts remain visible without words. */
 type WordState = Pick<GraphEngineFrame, 'selectedId' | 'selectedEdgeId' | 'hoveredEdgeId'>;
 
 export function edgeWordVisible(edge: GraphSceneEdge, selected: boolean, picked: boolean, hovered: boolean): boolean {
@@ -42,21 +42,7 @@ export type HitIndex = {
 
 const cellOf = (value: number): number => Math.floor(value / CELL);
 
-/** A connection's line as points: the two ends, or a run along the curve through its control point. */
-function pointsOf(route: GraphSceneEdge): number[] {
-  if (route.cx === undefined || route.cy === undefined) {
-    return [route.x1, route.y1, route.x2, route.y2];
-  }
-
-  const points: number[] = [];
-  for (let step = 0; step <= CURVE_STEPS; step += 1) {
-    const t = step / CURVE_STEPS;
-    const u = 1 - t;
-    points.push(u * u * route.x1 + 2 * u * t * route.cx + t * t * route.x2, u * u * route.y1 + 2 * u * t * route.cy + t * t * route.y2);
-  }
-
-  return points;
-}
+const halfWidth = (word: string | undefined): number => word === undefined ? 0 : (word.length * CHAR_WIDTH) / 2 + 4;
 
 /** Only index pickable connections. The scene may have moved or hidden their words after layout. */
 export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly GraphSceneEdge[]): HitIndex {
@@ -120,14 +106,19 @@ export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly Grap
   }
 
   const lines: LineEntry[] = edges.map((edge) => {
-    // A quadratic stays inside the box of its ends and control point.
-    const { x1, y1, x2, y2, cx = x1, cy = y1 } = edge;
-    return {
-      edge,
-      box: { x0: Math.min(x1, x2, cx), y0: Math.min(y1, y2, cy), x1: Math.max(x1, x2, cx), y1: Math.max(y1, y2, cy) },
-      points: pointsOf(edge),
-      wordHalfWidth: edge.label === undefined ? 0 : (edge.label.length * CHAR_WIDTH) / 2 + 4,
-    };
+    const points = pathPolyline(edge.path);
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const point of points) {
+      x0 = Math.min(x0, point.x);
+      y0 = Math.min(y0, point.y);
+      x1 = Math.max(x1, point.x);
+      y1 = Math.max(y1, point.y);
+    }
+
+    return { edge, box: { x0, y0, x1, y1 }, points, wordHalfWidth: halfWidth(edge.label), countHalfWidth: halfWidth(bundleLabel(edge.path)) };
   });
 
   function lineAt(x: number, y: number, k: number, words?: WordState): GraphTarget | undefined {
@@ -135,18 +126,23 @@ export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly Grap
     let nearest: string | undefined;
     let nearestDistance = reachOfLine * reachOfLine;
     for (const line of lines) {
-      const { box, edge, wordHalfWidth } = line;
-      if (words !== undefined && Math.abs(x - edge.labelAt.x) <= wordHalfWidth && Math.abs(y - edge.labelAt.y) <= 9 &&
-          edgeWordVisible(edge, edge.from === words.selectedId || edge.to === words.selectedId, edge.id === words.selectedEdgeId, edge.id === words.hoveredEdgeId)) {
-        return { kind: 'edge', id: edge.id };
+      const { box, edge, points } = line;
+      if (Math.abs(y - edge.labelAt.y) <= 9) {
+        const showWord = words !== undefined && edgeWordVisible(edge, edge.from === words.selectedId || edge.to === words.selectedId, edge.id === words.selectedEdgeId, edge.id === words.hoveredEdgeId);
+        const width = showWord ? line.wordHalfWidth : line.countHalfWidth;
+        if (width > 0 && Math.abs(x - edge.labelAt.x) <= width) {
+          return { kind: 'edge', id: edge.id };
+        }
       }
 
       if (x < box.x0 - reachOfLine || x > box.x1 + reachOfLine || y < box.y0 - reachOfLine || y > box.y1 + reachOfLine) {
         continue;
       }
 
-      for (let at = 0; at + 3 < line.points.length; at += 2) {
-        const distance = distanceToSegmentSquared(x, y, line.points[at] ?? 0, line.points[at + 1] ?? 0, line.points[at + 2] ?? 0, line.points[at + 3] ?? 0);
+      for (let at = 1; at < points.length; at += 1) {
+        const from = points.at(at - 1)!;
+        const to = points.at(at)!;
+        const distance = distanceToSegmentSquared(x, y, from.x, from.y, to.x, to.y);
         if (distance <= nearestDistance) {
           nearestDistance = distance;
           nearest = edge.id;

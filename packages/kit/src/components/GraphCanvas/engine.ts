@@ -52,23 +52,34 @@ export type GraphSceneNode = {
   readonly icon: GraphSceneIcon;
 };
 
+/** A segment between two ends, a run of rounded turns, or one cubic Bézier. */
+export type GraphPathKind = 'straight' | 'elbow' | 'curve';
+
+/** The complete route in graph units, ready for drawing. `graphPathData` gives the SVG path used by the baseline renderer. */
+export type GraphScenePath = {
+  readonly kind: GraphPathKind;
+  /** In order from source to target: both ends for `straight`; both ends and the corners between them for `elbow`; start, two control points and end for `curve`. */
+  readonly points: readonly GraphPoint[];
+  /** `elbow` only. Trim each side of a turn by this distance (default 8), at most half of either leg. Join the cuts with a quadratic Bézier controlled by the corner. Zero keeps turns sharp. */
+  readonly radius?: number | undefined;
+  /** Routes sharing a trunk carry the same id. Each still describes its whole line. */
+  readonly trunk?: string | undefined;
+  /** Number of connections drawn together on this route; absent for a single connection. */
+  readonly count?: number | undefined;
+};
+
 export type GraphSceneEdge = {
   readonly id: string;
   readonly from: string;
   readonly to: string;
-  /** The line runs from `(x1, y1)` to `(x2, y2)`, bent through `(cx, cy)` as a quadratic curve when that is given. Both ends are on the nodes' rings, not at their centres. */
-  readonly x1: number;
-  readonly y1: number;
-  readonly x2: number;
-  readonly y2: number;
-  readonly cx: number | undefined;
-  readonly cy: number | undefined;
-  /** The three corners of the arrowhead at `(x2, y2)`, or none for a connection that is not shown yet. */
+  /** Draw this path as given: its ends already account for the node shapes. */
+  readonly path: GraphScenePath;
+  /** The tip at the end of the path and the two base corners, or none for a line without an arrow. */
   readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
   readonly label: string | undefined;
   /** Where the word is centred: the middle of the line, or the nearest place along it that is clear of every name, slot and other word. */
   readonly labelAt: GraphPoint;
-  /** Whether the word has room at rest. Otherwise it appears on hover, selection or selection of either endpoint, when edge labels are enabled. */
+  /** Whether the word has room at rest. With edge labels enabled, `flow` shows it only on hover or selection of the line; `rings` also shows it for a selected endpoint. */
   readonly labelled: boolean;
   readonly state: GraphEdgeState;
   readonly mark: GraphMark | undefined;
@@ -163,6 +174,7 @@ export type GraphEngineFrame = {
   readonly hoveredEdgeId: string | undefined;
   /** `all` draws every label; `emphasised` only those of the centre, the selection, the focus and the hover (a large graph, or far out). */
   readonly labels: 'all' | 'emphasised';
+  /** Show connection words. A bundle count greater than one is always drawn as ×N, even with words off. */
   readonly edgeLabels: boolean;
   /** The time the canvas shows. In a `gap` the part draws a hatched band round the frame, under the engine, and an engine draws a node `last-seen` without its clock (the frame says it). */
   readonly time: GraphTime;

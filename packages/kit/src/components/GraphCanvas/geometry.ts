@@ -1,4 +1,5 @@
-import type { GraphLabelSide, GraphPoint, GraphRect } from './engine';
+import type { GraphLabelSide, GraphPoint, GraphRect, GraphScenePath } from './engine';
+import { ARROW_LENGTH, pathArrow, pathPoint } from './path';
 import type { CanvasNode } from './types';
 
 // The measures of the drawing, in the graph's own units (one unit is one pixel at zoom 1): a node's body, the double ring of the centre, the halo of the selection, the badge and the "+N" pill, and
@@ -20,8 +21,6 @@ export const SUBLABEL_LEVELS = 2;
 export const EDGE_LABEL_MAX_CHARS = 18;
 /** A graph of more nodes than this draws no label but those of the centre, the selection, the focus and the hover, and its layout leaves no room for them. */
 export const LABELLED_NODE_LIMIT = 150;
-export const ARROW_LENGTH = 9;
-export const ARROW_HALF_WIDTH = 4.2;
 
 /** The radius of a node's body: the centre is the larger. */
 export function bodyRadius(centre: boolean): number {
@@ -195,60 +194,34 @@ export function unite(a: GraphRect | undefined, b: GraphRect): GraphRect {
   return a === undefined ? b : { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
 }
 
-/** The line between two nodes, as the scene draws it: the ends are on the nodes' rings, a bend turns it into a quadratic curve through `(cx, cy)`, and the arrow is the head at the end. */
+/** Geometry shared by the renderer, hit testing and label placement. */
 export type Route = {
-  readonly x1: number;
-  readonly y1: number;
-  readonly x2: number;
-  readonly y2: number;
-  readonly cx: number | undefined;
-  readonly cy: number | undefined;
+  readonly path: GraphScenePath;
   readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint];
   readonly labelAt: GraphPoint;
 };
 
-/**
- * The route of one connection from the centre of one node to the centre of another. `bend` is how far a curve leaves the straight line (0 is straight; connections that join the same pair take different bends so that
- * they do not lie on each other). Two nodes too close for the line and its head to fit get a zero-length route in the middle.
- */
-export function routeBetween(from: GraphPoint, fromCentre: boolean, to: GraphPoint, toCentre: boolean, bend: number): Route {
+/** A straight ring connection, clipped to the two halos. Collapse to the middle when even the head would not fit. */
+export function routeBetween(from: GraphPoint, fromCentre: boolean, to: GraphPoint, toCentre: boolean): Route {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const distance = Math.hypot(dx, dy);
   const startGap = lineRadius(fromCentre);
   const endGap = lineRadius(toCentre) + 3;
-  if (distance <= startGap + endGap + ARROW_LENGTH) {
-    const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-    return { x1: middle.x, y1: middle.y, x2: middle.x, y2: middle.y, cx: undefined, cy: undefined, arrow: [middle, middle, middle], labelAt: middle };
-  }
-
-  const ux = dx / distance;
-  const uy = dy / distance;
-  let control: GraphPoint | undefined;
   let start: GraphPoint;
   let end: GraphPoint;
-  let tangent: GraphPoint;
-  if (bend === 0) {
+  if (distance <= startGap + endGap + ARROW_LENGTH) {
+    start = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    end = start;
+  } else {
+    const ux = dx / distance;
+    const uy = dy / distance;
     start = { x: from.x + ux * startGap, y: from.y + uy * startGap };
     end = { x: to.x - ux * endGap, y: to.y - uy * endGap };
-    tangent = { x: ux, y: uy };
-  } else {
-    control = { x: (from.x + to.x) / 2 - uy * bend, y: (from.y + to.y) / 2 + ux * bend };
-    const startLength = Math.hypot(control.x - from.x, control.y - from.y);
-    const endLength = Math.hypot(to.x - control.x, to.y - control.y);
-    start = { x: from.x + ((control.x - from.x) / startLength) * startGap, y: from.y + ((control.y - from.y) / startLength) * startGap };
-    end = { x: to.x - ((to.x - control.x) / endLength) * endGap, y: to.y - ((to.y - control.y) / endLength) * endGap };
-    tangent = { x: (to.x - control.x) / endLength, y: (to.y - control.y) / endLength };
   }
 
-  const base = { x: end.x - tangent.x * ARROW_LENGTH, y: end.y - tangent.y * ARROW_LENGTH };
-  const arrow: readonly [GraphPoint, GraphPoint, GraphPoint] = [
-    end,
-    { x: base.x - tangent.y * ARROW_HALF_WIDTH, y: base.y + tangent.x * ARROW_HALF_WIDTH },
-    { x: base.x + tangent.y * ARROW_HALF_WIDTH, y: base.y - tangent.x * ARROW_HALF_WIDTH },
-  ];
-  const labelAt = control === undefined ? { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 } : { x: (start.x + 2 * control.x + end.x) / 4, y: (start.y + 2 * control.y + end.y) / 4 };
-  return { x1: start.x, y1: start.y, x2: end.x, y2: end.y, cx: control?.x, cy: control?.y, arrow, labelAt };
+  const path: GraphScenePath = { kind: 'straight', points: [start, end] };
+  return { path, arrow: pathArrow(path), labelAt: pathPoint(path, 0.5) };
 }
 
 /** The point of an ellipse at the angle `angle` (radians, clockwise from the right, as the screen counts). */

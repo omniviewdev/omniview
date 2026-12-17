@@ -7,7 +7,7 @@ import { EmptyState } from '../EmptyState';
 import { Notice } from '../Notice';
 import { ProgressBar } from '../ProgressBar';
 import { RovingGroup } from '../RovingGroup';
-import { buildRows, describeConnection, describeRow, type GraphRow } from './describe';
+import { buildRows, describeConnection, describeRow, kindLabel, type GraphRow } from './describe';
 import type { GraphEngineFrame, GraphPoint, GraphRect, GraphScene, GraphSceneIcon, GraphSize } from './engine';
 import { EngineSurface } from './EngineSurface';
 import { LABELLED_NODE_LIMIT, overlaps } from './geometry';
@@ -66,8 +66,11 @@ const CORNER = 8;
 const ARROWS: Readonly<Record<string, GraphDirection>> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
 type Gesture =
-  | { readonly kind: 'pan'; readonly pointerId: number; readonly from: GraphPoint; readonly start: GraphViewport; moved: boolean; readonly target: GraphTarget | undefined }
+  | { readonly kind: 'pan'; readonly pointerId: number; readonly from: GraphPoint; readonly start: GraphViewport; moved: boolean; readonly target: GraphTarget | undefined; readonly bundle: readonly string[] | undefined }
   | { readonly kind: 'pinch'; readonly start: GraphViewport; readonly distance: number; readonly middle: GraphPoint };
+
+/** The list focuses an exact original. The drawing can focus a line shared by several originals. */
+type EdgeFocus = { readonly id: string; readonly target: 'original' | 'line' };
 
 /** The WebKit touchpad pinch, which no standard event reports. */
 type PinchEvent = Event & { readonly scale: number; readonly clientX: number; readonly clientY: number };
@@ -176,7 +179,20 @@ type Drawing = {
 function keyboardRows(model: GraphModel, layout: GraphLayout, kinds: ReadyProps['kinds'], slots: ReadyProps['slots']) {
   let index: ReadonlyMap<string, GraphRow> | undefined;
   return (id: string) => {
-    index ??= new Map(buildRows(model, layout, kinds, slots).map((row) => [row.node.id, row] as const));
+    if (index === undefined) {
+      // Loops are not neighbours, but C must visit their lines exactly once.
+      let outgoing: Map<string, readonly CanvasEdge[]> | undefined;
+      for (const edge of model.edges) {
+        if (edge.from === edge.to) {
+          outgoing ??= new Map(model.outgoing);
+          outgoing.set(edge.from, [...(outgoing.get(edge.from) ?? []), edge]);
+        }
+      }
+
+      const spoken = outgoing === undefined ? model : { ...model, outgoing };
+      index = new Map(buildRows(spoken, layout, kinds, slots).map((row) => [row.node.id, row] as const));
+    }
+
     return index.get(id);
   };
 }
@@ -215,6 +231,89 @@ function bundleLines(shaped: ShapedGraph | undefined): ReadonlyMap<string, strin
   }
 
   return index;
+}
+
+// The router reads counts, not member identities. Always read actual choices from the latest shape.
+function routeBundles(before: FlowOptions['bundles'], shaped: ShapedGraph | undefined): FlowOptions['bundles'] {
+  if (shaped === undefined || shaped.reductions.merged === 0) {
+    return undefined;
+  }
+
+  const { bundles } = shaped;
+  if (before === undefined || before === bundles || before.size !== bundles.size) {
+    return bundles;
+  }
+
+  for (const [line, ids] of bundles) {
+    if (before.get(line)?.length !== ids.length) {
+      return bundles;
+    }
+  }
+
+  return before;
+}
+
+// A named centre can be in the middle of a spine, not just at its root. Walk both ways,
+// once per topology, to trace a shortest path through cycles and multiple parents.
+function pathsToCentre(model: GraphModel, spine: FlowOptions['spine']) {
+  const centre = model.centre?.id;
+  if (centre === undefined) {
+    return undefined;
+  }
+
+  const queue = [centre];
+  const toward = new Map<string, CanvasEdge>();
+  for (const id of queue) {
+    for (const adjacent of [model.outgoing.get(id), model.incoming.get(id)]) {
+      if (adjacent === undefined) {
+        continue;
+      }
+
+      for (const edge of adjacent) {
+        const next = edge.from === id ? edge.to : edge.from;
+        const role = edge.role ?? 'reference';
+        if (next !== centre && !toward.has(next) && (spine?.includes(role) ?? (role === 'flow' || role === 'hierarchy'))) {
+          toward.set(next, edge);
+          queue.push(next);
+        }
+      }
+    }
+  }
+
+  return toward;
+}
+
+function flowHighlight(model: GraphModel, toward: ReadonlyMap<string, CanvasEdge> | undefined, active: string | undefined, picked: string | undefined) {
+  if (active === undefined && picked === undefined) {
+    return undefined;
+  }
+
+  const nodes = new Set<string>();
+  const lines = new Set<string>();
+  let ends: CanvasEdge | undefined;
+  if (active !== undefined && model.byId.has(active)) {
+    nodes.add(active);
+    let at = active;
+    for (let edge = toward?.get(at); edge !== undefined; edge = toward?.get(at)) {
+      lines.add(edge.id);
+      at = edge.from === at ? edge.to : edge.from;
+      nodes.add(at);
+    }
+  }
+
+  for (const edge of model.edges) {
+    if (edge.id === picked) {
+      ends = edge;
+    } else if (edge.from !== active && edge.to !== active) {
+      continue;
+    }
+
+    lines.add(edge.id);
+    nodes.add(edge.from);
+    nodes.add(edge.to);
+  }
+
+  return nodes.size === 0 ? undefined : { nodes, lines, ends };
 }
 
 function listReason({ nodes, edges, nouns }: ReadyProps, shaped: ShapedGraph | undefined): string {
@@ -257,6 +356,19 @@ function focusListItem(list: HTMLDivElement | null, nodeId: string | undefined, 
   }
 
   (target ?? body.querySelector('button'))?.focus();
+}
+
+// A bundle's representative can change without changing its choices. A different set of
+// originals, however, is not the line the person pressed or the chooser they opened.
+function matchingBundle(shaped: ShapedGraph | undefined, aliases: ReadonlyMap<string, string> | undefined, members: readonly string[] | undefined): string | undefined {
+  if (shaped === undefined || members === undefined) {
+    return undefined;
+  }
+
+  const first = members.at(0)!;
+  const line = aliases?.get(first) ?? first;
+  const current = shaped.bundles.get(line);
+  return current !== undefined && retainSequence(members, current, Object.is) === members ? line : undefined;
 }
 
 // An owner with docked leaves is still a real, selectable node. Only a stack or summary opens in place.
@@ -424,6 +536,21 @@ function FlowTools({ reductions, nouns, groups, onCollapse, openList, at }: {
   );
 }
 
+/** Use the same words as the list, once per original even for loops and for lines between folded cards. */
+function memberLabels(rows: readonly GraphRow[], ids: readonly string[]) {
+  const wanted = new Set(ids);
+  const labels = new Map<string, string>();
+  for (const row of rows) {
+    for (const connection of row.connections) {
+      if (connection.direction === 'out' && wanted.has(connection.edge.id)) {
+        labels.set(connection.edge.id, `${row.node.label}: ${connection.text}`);
+      }
+    }
+  }
+
+  return labels;
+}
+
 function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly label: string }) {
   const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, spine, boundaries, steps = 2, fit: fitCause, ringLabels, legend, animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onCollapse, onViewChange, onViewportChange, onEngineFailure } = canvas;
   const [inspecting, setInspecting] = useState(false);
@@ -488,7 +615,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const aspect = shaped === undefined ? undefined : initialAspect ?? (measured ? size.width / size.height : undefined);
   const flowLanes = shaped === undefined || lanes === undefined ? undefined : retainSequence(laid?.flow.lanes, lanes, (a, b) => a.tier === b.tier && a.label === b.label);
   const flowSpine = shaped === undefined || spine === undefined ? undefined : retainSequence(laid?.flow.spine, spine, Object.is);
-  const flow = useMemo((): FlowOptions => ({ direction: direction ?? 'right', groups: frames ?? [], lanes: flowLanes, spine: flowSpine, aspect }), [direction, frames, flowLanes, flowSpine, aspect]);
+  const priorBundles = laid?.flow.bundles;
+  const bundles = useMemo(() => routeBundles(priorBundles, shaped), [priorBundles, shaped]);
+  const flow = useMemo((): FlowOptions => ({ direction: direction ?? 'right', groups: frames ?? [], lanes: flowLanes, spine: flowSpine, bundles, aspect }), [direction, frames, flowLanes, flowSpine, bundles, aspect]);
   const seed = laid?.key === layoutKey ? laid.layout : undefined;
   const placed = overloaded ? undefined : seed !== undefined && laid?.graph.basis === basis && laid.flow === flow ? seed : layoutGraph(model, layout, steps, seed, flow);
   const { icons, onImageError } = useNodeIcons(basis, kinds);
@@ -512,8 +641,19 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   }
 
   const scene = drawing?.scene;
+  const edgesSelectable = onSelectEdge !== undefined;
+  const needLines = view === 'graph' && (edgesSelectable || selectedEdgeId !== undefined);
+  const aliases = useMemo(() => needLines ? bundleLines(shaped) : undefined, [needLines, shaped]);
+  const [openLine, setOpenLine] = useState<readonly string[]>();
+  const inspected = useMemo(() => matchingBundle(shaped, aliases, openLine), [shaped, aliases, openLine]);
+  const choices = view === 'graph' && edgesSelectable && inspected !== undefined ? openLine : undefined;
+  if (openLine !== undefined && choices === undefined) {
+    setOpenLine(undefined);
+  }
+
+  const choosing = choices !== undefined;
   const rows = useMemo(() => {
-    if (view !== 'list') {
+    if (view !== 'list' && !choosing) {
       return [];
     }
 
@@ -523,15 +663,29 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     return placed === undefined ? graphRows(input) : buildRows(model, placed, kinds, slots);
-  }, [view, model, placed, kinds, slots, shaped, nodes, edges, centreId, layout, direction, groups, lanes, spine, boundaries]);
+  }, [view, choosing, model, placed, kinds, slots, shaped, nodes, edges, centreId, layout, direction, groups, lanes, spine, boundaries]);
+  const choiceLabels = useMemo(() => choices === undefined ? undefined : memberLabels(rows, choices), [rows, choices]);
   const rowAt = useMemo(() => placed === undefined ? undefined : keyboardRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
-  const edgesSelectable = onSelectEdge !== undefined;
   const [focusState, setFocusState] = useState<string | undefined>(undefined);
-  const [focusEdge, setFocusEdge] = useState<string | undefined>(undefined);
+  const [focusEdge, setFocusEdge] = useState<EdgeFocus>();
 
   // The box, its size, and the viewport: fitted when the box first has a size and when the centre or the layout changes, then what the person made of it (or the caller's).
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const chooser = useRef<HTMLDivElement>(null);
+  const returnToGraph = useRef(false);
+  useLayoutEffect(() => {
+    const panel = chooser.current;
+    if (panel !== null) {
+      returnToGraph.current = true;
+      if (!panel.contains(panel.ownerDocument.activeElement)) {
+        panel.querySelector<HTMLButtonElement>('button[tabindex="0"]')?.focus();
+      }
+    } else if (returnToGraph.current) {
+      returnToGraph.current = false;
+      box.current?.focus();
+    }
+  }, [choices]);
   const requested = useRef<GraphView | keyof GraphReductions | undefined>(undefined);
   const wasOverloaded = useRef(overloaded);
   const focusWithin = useRef(false);
@@ -553,7 +707,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       if (view === 'graph') {
         box.current?.focus();
       } else {
-        focusListItem(list.current, focusState, focusEdge);
+        focusListItem(list.current, focusState, focusEdge?.id);
       }
     }
 
@@ -638,11 +792,10 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   }
 
   const nodeFocus = anchor !== undefined && model.byId.has(anchor) ? anchor : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : home;
-  // A focused or selected original is projected only for paint, travel and speech. It is the
-  // original, not the representative, that goes back to the caller on Enter or Space.
-  const needLines = view === 'graph' && (edgesSelectable || selectedEdgeId !== undefined);
-  const aliases = useMemo(() => needLines ? bundleLines(shaped) : undefined, [needLines, shaped]);
-  const selectedLine = selectedEdgeId === undefined ? undefined : aliases?.get(selectedEdgeId) ?? selectedEdgeId;
+  // Project originals only for paint, travel and speech. Inspecting a line temporarily
+  // highlights it without changing which original the caller has selected.
+  const selectedLine = selectedEdgeId === undefined || shaped === undefined || shaped.bundles.has(selectedEdgeId) ? selectedEdgeId : aliases?.get(selectedEdgeId);
+  const pickedLine = choosing ? inspected : selectedLine;
   const focusableLines = useMemo(() => {
     if (!edgesSelectable || placed === undefined || view !== 'graph') {
       return undefined;
@@ -655,8 +808,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
     return index;
   }, [edgesSelectable, placed, view]);
-  const connectionFocus = focusEdge === undefined ? undefined : focusableLines?.get(aliases?.get(focusEdge) ?? focusEdge);
+  const connectionFocus = focusEdge === undefined ? undefined : focusableLines?.get(aliases?.get(focusEdge.id) ?? focusEdge.id);
   const focusedEdge = connectionFocus?.id;
+  const focusedOriginal = focusEdge?.target === 'original' && focusedEdge !== undefined ? (focusedEdge === selectedLine ? selectedEdgeId : focusEdge.id) : undefined;
   // A line picked from the list need not touch the previous keyboard focus. Start
   // connection travel at its source unless we already have one of its ends.
   const focusId = connectionFocus && connectionFocus.to !== nodeFocus ? connectionFocus.from : nodeFocus;
@@ -695,9 +849,15 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const [failed, setFailed] = useState<typeof engine>(undefined);
   const engineOn = engine !== undefined && engine !== failed;
   const partInput = !engineOn || engine.input !== 'engine';
-  const pickableEdges = edgesSelectable && partInput && view === 'graph' ? scene?.edges : undefined;
-  const hit = useMemo(() => placed === undefined ? undefined : buildHitIndex(placed.nodes, pickableEdges), [placed, pickableEdges]);
-  const hitWords = pickableEdges !== undefined && edgeLabels ? { selectedId, selectedEdgeId: selectedLine, hoveredEdgeId } : undefined;
+  // Even a read-only flow needs hover to reveal a line's word. Presses still pass through.
+  const pickableEdges = (edgesSelectable || !stays) && partInput && view === 'graph' ? scene?.edges : undefined;
+  const hit = useMemo(() => placed === undefined || !partInput || view !== 'graph' ? undefined : buildHitIndex(placed.nodes, pickableEdges), [placed, partInput, view, pickableEdges]);
+  const hitWords = pickableEdges !== undefined && edgeLabels ? { selectedId: stays ? selectedId : undefined, selectedEdgeId: pickedLine, hoveredEdgeId } : undefined;
+  const activeNode = choosing ? undefined : hoveredId !== undefined && basis.byId.has(hoveredId) ? hoveredId : selectedId;
+  const trace = !stays && view === 'graph' && !engineOn && activeNode !== undefined;
+  const toward = useMemo(() => trace ? pathsToCentre(basis, flowSpine) : undefined, [trace, basis, flowSpine]);
+  const highlight = useMemo(() => stays || engineOn || view === 'list' ? undefined : flowHighlight(basis, toward, activeNode, pickedLine),
+    [stays, engineOn, view, basis, toward, activeNode, pickedLine]);
 
   // The key opens by itself only where it would cover no node of the graph as it is fitted.
   const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured && placed !== undefined && content !== undefined ? keyCovers(placed.nodes, fitContent(content, size, readable), keyRect(legend.entries, size)) : false), [legend, measured, placed, content, size, readable]);
@@ -759,19 +919,46 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
   };
 
-  const selectEdge = (id: string | undefined) => {
+  const selectEdge = (id: string | undefined, target: EdgeFocus['target'] = 'original') => {
     if (onSelectEdge === undefined) {
       return;
     }
 
     if (id !== undefined) {
-      setFocusEdge(id);
+      setFocusEdge({ id, target });
     }
 
     onSelectEdge(id);
     if (id !== undefined && selectedId !== undefined) {
       onSelect(undefined);
     }
+  };
+
+  const focusLine = (line: string) => {
+    setFocusEdge({ id: selectedLine === line ? selectedEdgeId ?? line : line, target: 'line' });
+  };
+
+  // Picking a drawn line is not permission to select an arbitrary original behind it.
+  const pickLine = (id: string | undefined) => {
+    if (id === undefined) {
+      selectEdge(undefined);
+      return;
+    }
+
+    const line = aliases?.get(id) ?? id;
+    if (!focusableLines?.has(line)) {
+      return;
+    }
+
+    const members = shaped?.bundles.get(line);
+    if (members !== undefined && members.length > 1) {
+      focusLine(line);
+      setOpenLine(members);
+      setHover(undefined);
+      return;
+    }
+
+    selectEdge(id);
   };
 
   const activate = (id: string): boolean => {
@@ -793,12 +980,30 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
   };
 
-  const announce = (id: string | undefined, edgeId?: string) => {
+  const announce = (id: string | undefined, edgeId?: string, originalId?: string) => {
     const row = id === undefined ? undefined : rowAt?.(id);
     if (row !== undefined) {
       const connection = edgeId === undefined ? undefined : row.connections.find((candidate) => candidate.edge.id === edgeId);
-      const message = connection === undefined ? describeRow(row, words, row.node.id === selectedId) : describeConnection(connection, words, edgeId === selectedLine);
-      setAnnouncement(connection === undefined && foldMembers(shaped, row.node.id) !== undefined ? `${message} Press Enter to expand.` : message);
+      if (connection === undefined) {
+        const message = describeRow(row, words, row.node.id === selectedId);
+        setAnnouncement(foldMembers(shaped, row.node.id) === undefined ? message : `${message} Press Enter to expand.`);
+        return;
+      }
+
+      const count = shaped?.bundles.get(connection.edge.id)?.length ?? 0;
+      if (count <= 1) {
+        setAnnouncement(describeConnection(connection, words, edgeId === selectedLine));
+        return;
+      }
+
+      // The representative's relationship can differ from the one chosen in the list.
+      const other = `${kindLabel(kinds, connection.other)} ${connection.other.label}`;
+      const memberId = originalId ?? (edgeId === selectedLine ? selectedEdgeId : undefined);
+      const member = memberId === undefined ? undefined : edges.find((edge) => edge.id === memberId && model.byId.has(shaped?.holder.get(edge.from) ?? edge.from) && model.byId.has(shaped?.holder.get(edge.to) ?? edge.to));
+      const name = member === undefined ? other : words.connection(member.label, connection.direction, other, member.directed !== false, member.strength === 'weak');
+      const selected = edgeId === selectedLine ? `. ${words.selected}` : '';
+      const action = originalId === undefined ? 'Press Enter to choose.' : 'Press Enter to select.';
+      setAnnouncement(`${name}${selected}. ${countText(count)} merged ${edgePlural}. ${action}`);
     }
   };
 
@@ -1080,7 +1285,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     rememberFocus(focusId);
-    setFocusEdge(id === selectedLine ? selectedEdgeId : id);
+    focusLine(id);
     setRing(true);
     announce(focusId, id);
 
@@ -1159,7 +1364,13 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
-    gesture.current = { kind: 'pan', pointerId: event.pointerId, from: point, start, moved: false, target: targetAt(point) };
+    const target = targetAt(point);
+    const members = edgesSelectable && target?.kind === 'edge' ? shaped?.bundles.get(target.id) : undefined;
+    gesture.current = {
+      kind: 'pan', pointerId: event.pointerId, from: point, start, moved: false,
+      target: !edgesSelectable && target?.kind === 'edge' ? undefined : target,
+      bundle: members !== undefined && members.length > 1 ? members : undefined,
+    };
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1234,8 +1445,13 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       expand(current.target.id);
     } else if (current.target?.kind === 'edge') {
       const { id } = current.target;
-      // A live update may have removed the pressed line or put its original under a new representative.
-      if (shaped === undefined || shaped.bundles.has(id) || edges.some((edge) => edge.id === id)) {
+      if (current.bundle !== undefined) {
+        const line = matchingBundle(shaped, aliases, current.bundle);
+        if (line !== undefined) {
+          pickLine(line);
+        }
+      } else if (focusableLines?.has(aliases?.get(id) ?? id)) {
+        // A single press identified one exact original, even if another line now represents it.
         selectEdge(id);
       }
     } else {
@@ -1295,7 +1511,11 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       moveFocus(home);
     } else if (key === 'Enter' || key === ' ') {
       if (focusedEdge !== undefined) {
-        selectEdge(focusedEdge === selectedLine ? selectedEdgeId : focusEdge);
+        if (focusedOriginal !== undefined) {
+          selectEdge(focusedOriginal);
+        } else {
+          pickLine(focusedEdge);
+        }
       } else if (focusId !== undefined) {
         const opened = key === 'Enter' && focusId === selectedId && activate(focusId);
         if (!opened) {
@@ -1338,18 +1558,18 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       focusedId: focusId,
       focused: ring,
       hoveredId,
-      selectedEdgeId: selectedLine,
+      selectedEdgeId: pickedLine,
       focusedEdgeId: focusedEdge,
       hoveredEdgeId,
       labels,
       edgeLabels,
       time,
     }),
-    [scene, viewport, size, selectedId, focusId, ring, hoveredId, selectedLine, focusedEdge, hoveredEdgeId, labels, edgeLabels, time],
+    [scene, viewport, size, selectedId, focusId, ring, hoveredId, pickedLine, focusedEdge, hoveredEdgeId, labels, edgeLabels, time],
   );
   const handlers = {
     select,
-    selectEdge,
+    selectEdge: pickLine,
     activate,
     expand,
     hover: (id: string | undefined) => {
@@ -1387,7 +1607,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             nouns={nouns}
             pagedReason={overloaded ? listReason(canvas, shaped) : undefined}
             focusedId={overloaded ? focusState : undefined}
-            focusedEdgeId={overloaded ? focusEdge : undefined}
+            focusedEdgeId={overloaded ? focusEdge?.id : undefined}
             selectedId={selectedId}
             selectedEdgeId={selectedEdgeId}
             onSelect={select}
@@ -1419,7 +1639,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
         aria-roledescription="graph"
         aria-label={label}
         tabIndex={0}
-        data-ov-over={hover?.kind}
+        data-ov-over={!edgesSelectable && hover?.kind === 'edge' ? undefined : hover?.kind}
         data-ov-compact={compact ? 'true' : undefined}
         onKeyDown={onKeyDown}
         onFocus={(event) => {
@@ -1428,7 +1648,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             const visible = focusVisible(event.currentTarget);
             setRing(visible);
             if (visible) {
-              announce(focusId, focusedEdge);
+              announce(focusId, focusedEdge, focusedOriginal);
             }
           }
         }}
@@ -1478,9 +1698,10 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
           <div ref={camera} className={styles.camera}>
             <GraphSceneView
               scene={frame.scene}
+              highlight={highlight}
               viewport={viewport}
               selectedId={selectedId}
-              selectedEdgeId={selectedLine}
+              selectedEdgeId={frame.selectedEdgeId}
               focusedId={ring ? focusId : undefined}
               focusedEdgeId={ring ? focusedEdge : undefined}
               hoveredId={hoveredId}
@@ -1546,6 +1767,50 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
           at={canvas.overlayAt === 'bottom' || (legend !== undefined && !canvas.overlay) ? 'top' : 'bottom'}
         />
       )}
+      {choices === undefined ? null : (
+        <div
+          ref={chooser}
+          className={styles.bundle}
+          onFocusCapture={() => {
+            focusWithin.current = true;
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              setOpenLine(undefined);
+            }
+          }}
+          onBlur={(event) => {
+            if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)) {
+              focusWithin.current = false;
+              returnToGraph.current = false;
+              setOpenLine(undefined);
+            }
+          }}
+        >
+          <RovingGroup label={`${countText(choices.length)} merged ${edgePlural}`} kind="column" gap={4}>
+            {choices.map((id, index) => (
+              <button
+                key={id}
+                type="button"
+                className={styles.member}
+                data-ov-edge={id}
+                aria-pressed={selectedEdgeId === id}
+                onClick={() => {
+                  setOpenLine(undefined);
+                  selectEdge(id, 'line');
+                }}
+              >
+                {`${String(index + 1)}. ${choiceLabels!.get(id)!}`}
+              </button>
+            ))}
+          </RovingGroup>
+          <Button size="row" onClick={() => {
+            setOpenLine(undefined);
+          }}>Cancel</Button>
+        </div>
+      )}
       <div className={styles.live} role="status" aria-live="polite">
         {announcement}
       </div>
@@ -1562,8 +1827,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
  * and what the things are called (`nouns`) are the caller's, and every change goes out as a callback. Time is not its business, but a canvas that shows the past looks like it (`time`).
  *
  * A flow draws a reduced graph. Choose a count to reach the original members and connections in the list, even without a host view switch. Click a stack or summary, or press Enter, to open it. With `onCollapse`, the caller
- * controls which frames are closed through `groups`; selecting a member in the list keeps it in the drawing. If the input exceeds the drawing limits, or a flow cannot fold enough nodes safely, the canvas shows the
- * full list in pages instead and explains why. The requested view resumes when the graph fits again.
+ * controls which frames are closed through `groups`; selecting a member in the list keeps it in the drawing. Picking a merged line opens its original connections. Choose one with the arrows and Enter, or Escape to return without changing the selection.
+ * After selecting a connection in the list, Enter or Space on the graph selects that same original. If the input exceeds the drawing limits, or a flow cannot fold enough nodes safely, the canvas shows the full list in pages
+ * instead and explains why. The requested view resumes when the graph fits again.
  *
  * The part is in one of four states (`state`): `loading`, `empty`, `failed` or `ready`. A host may supply another drawing engine (`engine`) for very large graphs; it draws the scene the part makes, and when it cannot, the
  * part draws the graph itself. Props are closed: no `className`, no `style`; `data-*` passes through.

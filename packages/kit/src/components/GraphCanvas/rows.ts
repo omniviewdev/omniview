@@ -197,6 +197,7 @@ export function graphRows(input: GraphRowsInput): GraphRow[] {
     const layout = layoutGraph(model, 'flow', steps, undefined, {
       direction: input.direction ?? 'right',
       groups: shaped.groups,
+      bundles: shaped.bundles,
       spine: input.spine,
       lanes: input.lanes,
     });

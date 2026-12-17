@@ -3,6 +3,9 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
+import { layoutGraph } from './layout';
+import { buildModel } from './model';
+import { pathData, pathPoint } from './path';
 import type { CanvasEdge, CanvasNode, GraphCanvasReady, GraphView } from './types';
 
 const LABEL = 'Routing graph';
@@ -20,6 +23,15 @@ const EDGES: readonly CanvasEdge[] = [
 
 const FLOW = { state: 'ready', label: LABEL, layout: 'flow', centreId: 'router', kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS } as const;
 const ROUTER = NODES.at(0)!;
+
+const lineProps = () => ({
+  ...FLOW,
+  nodes: [ROUTER, NODES.at(2)!],
+  viewport: { x: 0, y: 0, k: 1 },
+  selectedId: ROUTER.id,
+  onSelect: vi.fn(),
+  onSelectEdge: vi.fn(),
+});
 
 function endpoints(prefix: string, groupId?: string): CanvasNode[] {
   return Array.from({ length: 4 }, (_, index): CanvasNode => ({
@@ -150,22 +162,52 @@ describe('GraphCanvas flow reductions', () => {
   it.each([false, true])('revalidates a pressed line when another link takes its place (original survives: %s)', (survives) => {
     const original = EDGES.at(1)!;
     const other = { ...original, id: 'alternate', label: 'routes' };
-    const onSelectEdge = vi.fn();
-    const props = { ...FLOW, nodes: [ROUTER, NODES.at(2)!], selectedId: ROUTER.id, onSelect: vi.fn(), onSelectEdge };
-    const { rerender } = render(<GraphCanvas {...props} edges={[original]} />);
+    const props = lineProps();
+    const edges = [original];
+    const { rerender } = render(<GraphCanvas {...props} edges={edges} />);
     const graph = screen.getByRole('group', { name: LABEL });
-    const word = within(graph).getByText('serves');
-    const pointer = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: Number(word.getAttribute('x')), clientY: Number(word.getAttribute('y')) };
+    const model = buildModel(props.nodes, edges, props.centreId, false);
+    const { path } = layoutGraph(model, props.layout, 2).edges.at(0)!.route;
+    expect(graph.querySelector(`g[data-ov-id="${original.id}"] path`)?.getAttribute('d')).toBe(pathData(path));
+    expect(within(graph).queryByText('serves')).toBeNull();
+    const { x, y } = pathPoint(path, 0.5);
+    const pointer = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: y };
     fireEvent.pointerDown(graph, pointer);
     rerender(<GraphCanvas {...props} edges={survives ? [other, original] : [other]} />);
     fireEvent.pointerUp(graph, pointer);
 
+    expect(screen.queryByRole('group', { name: /2 merged/ })).toBeNull();
     if (survives) {
-      expect(onSelectEdge).toHaveBeenCalledExactlyOnceWith(original.id);
+      expect(props.onSelectEdge).toHaveBeenCalledExactlyOnceWith(original.id);
+      expect(props.onSelect).toHaveBeenCalledExactlyOnceWith(undefined);
     } else {
-      expect(onSelectEdge).not.toHaveBeenCalled();
+      expect(props.onSelectEdge).not.toHaveBeenCalled();
       expect(props.onSelect).not.toHaveBeenCalled();
     }
+  });
+
+  it('cancels a press when a bundle keeps its representative and count but changes a member', () => {
+    const original = EDGES.at(1)!;
+    const representative = { ...original, id: 'alternate', label: 'routes' };
+    const replacement = { ...original, id: 'forward', label: 'forwards' };
+    const props = lineProps();
+    const { rerender } = render(<GraphCanvas {...props} edges={[representative, original]} />);
+    const graph = screen.getByRole('group', { name: LABEL });
+    const count = within(graph).getByText('×2');
+    const pointer = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: Number(count.getAttribute('x')), clientY: Number(count.getAttribute('y')) };
+    fireEvent.pointerDown(graph, pointer);
+    rerender(<GraphCanvas {...props} edges={[representative, replacement]} />);
+    fireEvent.pointerUp(graph, pointer);
+
+    expect(screen.queryByRole('group', { name: /2 merged/ })).toBeNull();
+    expect(props.onSelectEdge).not.toHaveBeenCalled();
+    expect(props.onSelect).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(graph, pointer);
+    fireEvent.pointerUp(graph, pointer);
+    const choices = screen.getByRole('group', { name: /2 merged/ });
+    expect(within(choices).getByRole('button', { name: /forwards/i })).toBeTruthy();
+    expect(within(choices).queryByRole('button', { name: /serves/i })).toBeNull();
   });
 
   it.each([false, true])('returns focus to the surviving flow parent when a child and its hierarchy parent disappear (folded: %s)', (folded) => {

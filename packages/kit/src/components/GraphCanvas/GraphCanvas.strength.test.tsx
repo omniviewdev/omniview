@@ -40,18 +40,18 @@ const NODES: readonly CanvasNode[] = [
   { id: 'gone', kind: 'instance', label: 'checkout-api-old', step: 1, state: 'removed' },
 ];
 const EDGES: readonly CanvasEdge[] = [
-  { id: 'declared', from: 'app', to: 'rel', label: 'owns', state: 'present' },
-  { id: 'said-strong', from: 'app', to: 'cfg', label: 'uses', state: 'present', strength: 'strong' },
-  { id: 'inferred', from: 'app', to: 'db', label: 'uses', state: 'present', strength: 'weak' },
-  { id: 'inferred-gone', from: 'app', to: 'gone', label: 'owned', state: 'removed', strength: 'weak', directed: false },
-  { id: 'unknown-value', from: 'rel', to: 'cfg', label: 'reads', state: 'present', strength: 'maybe' as unknown as CanvasEdge['strength'] },
+  { id: 'declared', from: 'app', to: 'rel', role: 'hierarchy', label: 'owns', state: 'present' },
+  { id: 'said-strong', from: 'app', to: 'cfg', role: 'reference', label: 'uses', state: 'present', strength: 'strong' },
+  { id: 'inferred', from: 'app', to: 'db', role: 'flow', label: 'uses', state: 'present', strength: 'weak' },
+  { id: 'inferred-gone', from: 'app', to: 'gone', role: 'reference', label: 'owned', state: 'removed', strength: 'weak', directed: false },
+  { id: 'unknown-value', from: 'rel', to: 'cfg', role: 'reference', label: 'reads', state: 'present', strength: 'maybe' as unknown as CanvasEdge['strength'] },
 ];
 
-const strengthOf = (container: HTMLElement, id: string): string | null | undefined => container.querySelector(`svg g[data-ov-id="${id}"]`)?.getAttribute('data-ov-strength');
+const strengthOf = (container: HTMLElement, id: string): string | null | undefined => container.querySelector(`svg g[data-ov-id="${id}"] > path[d]`)?.parentElement?.getAttribute('data-ov-strength');
 
 describe('a weak connection', () => {
-  it('is marked on its line, and no other connection is', () => {
-    const { container } = render(<GraphCanvas state="ready" label="Graph" nodes={NODES} edges={EDGES} kinds={SAMPLE_KINDS} nouns={SAMPLE_NOUNS} centreId="app" onSelect={vi.fn()} />);
+  it.each(['rings', 'flow'] as const)('marks only weak paths for dashes in %s', (layout) => {
+    const { container } = render(<GraphCanvas state="ready" layout={layout} label="Graph" nodes={NODES} edges={EDGES} kinds={SAMPLE_KINDS} nouns={SAMPLE_NOUNS} centreId="app" onSelect={vi.fn()} />);
 
     expect(strengthOf(container, 'inferred')).toBe('weak');
     expect(strengthOf(container, 'inferred-gone')).toBe('weak');
@@ -65,11 +65,19 @@ describe('a weak connection', () => {
     expect(container.querySelector('svg g[data-ov-id="inferred"]')?.getAttribute('data-ov-state')).toBe('present');
   });
 
-  it('is in the scene an engine draws, as a flag of its own', () => {
+  it.each(['rings', 'flow'] as const)('gives an engine the dash flag independently of path, arrow and state in %s', (layout) => {
     const model = buildModel(NODES, EDGES, 'app');
-    const scene = buildScene(model, layoutGraph(model, 'rings', 1), SAMPLE_KINDS, new Map(), (step) => String(step));
+    const scene = buildScene(model, layoutGraph(model, layout, 1), SAMPLE_KINDS, new Map(), String);
+    const weak = scene.edges.filter((edge) => edge.weak);
+    expect(weak.map((edge) => edge.id).sort()).toEqual(['inferred', 'inferred-gone']);
 
-    expect(scene.edges.filter((edge) => edge.weak).map((edge) => edge.id).sort()).toEqual(['inferred', 'inferred-gone']);
+    const present = weak.find((edge) => edge.id === 'inferred')!;
+    expect(present.path.kind).toBe(layout === 'rings' ? 'straight' : 'elbow');
+    expect(present.arrow?.at(0)).toEqual(present.path.points.at(-1));
+    const removed = weak.find((edge) => edge.id === 'inferred-gone')!;
+    expect(removed.path.kind).toBe(layout === 'rings' ? 'straight' : 'curve');
+    expect(removed.state).toBe('removed');
+    expect(removed.arrow).toBeUndefined();
   });
 
   it('is said to be weak where the connection is read, from either end, and no other is', () => {

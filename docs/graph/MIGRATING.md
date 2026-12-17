@@ -3,6 +3,10 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Connection paths in a custom engine (F3)
+
+Read `edge.path` instead of the old endpoint and bend fields. Use `graphPathData(edge.path)` for an SVG path, or draw the straight, rounded orthogonal or cubic segments in your renderer. Use the scene’s arrow and label placement. Do not estimate picking geometry from the endpoints. Flow routes can share a trunk and keep a count of the original connections. Open a bundle and choose its original before inspecting the relationship. See the Kit site’s host engine example.
+
 ## Structural connections and lanes (F2)
 
 `flow` follows `hierarchy` and `flow` connections by default. Give each structural connection a `role`. An edge without one is a reference: its label cannot make it structural. To follow a different set, give `GraphCanvas` and `graphRows` the same `spine`.

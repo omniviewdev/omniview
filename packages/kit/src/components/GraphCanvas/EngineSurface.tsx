@@ -48,10 +48,10 @@ function release(instance: GraphEngineInstance | undefined): void {
   }
 }
 
-/** Draws a frame: nothing when it was drawn, else why it could not be. */
-function draw(instance: GraphEngineInstance, frame: GraphEngineFrame): string | undefined {
+/** Add only the palette. Pass the scene and its routed paths through by identity so engines can reuse unchanged geometry. */
+function draw(instance: GraphEngineInstance, frame: EngineSurfaceProps['frame'], palette: GraphPalette): string | undefined {
   try {
-    instance.render(frame);
+    instance.render({ ...frame, palette });
     return undefined;
   } catch (error) {
     return reasonOf(error);
@@ -124,7 +124,7 @@ export function EngineSurface({ engine, frame, handlers, onFail }: EngineSurface
       }
 
       previousFrame = frame;
-      const failure = draw(instance, { ...frame, palette });
+      const failure = draw(instance, frame, palette);
       if (failure !== undefined) {
         onFail(failure);
       }

@@ -1798,6 +1798,12 @@ export type GraphPalette = {
 };
 
 // @public
+export function graphPathData(path: GraphScenePath): string;
+
+// @public
+export type GraphPathKind = 'straight' | 'elbow' | 'curve';
+
+// @public
 export type GraphPoint = {
     readonly x: number;
     readonly y: number;
@@ -1878,12 +1884,7 @@ export type GraphSceneEdge = {
     readonly id: string;
     readonly from: string;
     readonly to: string;
-    readonly x1: number;
-    readonly y1: number;
-    readonly x2: number;
-    readonly y2: number;
-    readonly cx: number | undefined;
-    readonly cy: number | undefined;
+    readonly path: GraphScenePath;
     readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
     readonly label: string | undefined;
     readonly labelAt: GraphPoint;
@@ -1931,6 +1932,15 @@ export type GraphSceneNode = {
     readonly dimmed: boolean;
     readonly hiddenConnections: number;
     readonly icon: GraphSceneIcon;
+};
+
+// @public
+export type GraphScenePath = {
+    readonly kind: GraphPathKind;
+    readonly points: readonly GraphPoint[];
+    readonly radius?: number | undefined;
+    readonly trunk?: string | undefined;
+    readonly count?: number | undefined;
 };
 
 // @public

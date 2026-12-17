@@ -10,6 +10,12 @@ import { progressLimit } from './scene';
 /** What the baseline draws from the frame an engine would be given, less what only an engine needs. */
 export type GraphSceneViewProps = {
   readonly scene: GraphScene;
+  /** Flow only. Highlight is paint state, never part of a scene or a route. */
+  readonly highlight: {
+    readonly nodes: ReadonlySet<string>;
+    readonly lines: ReadonlySet<string>;
+    readonly ends: { readonly from: string; readonly to: string } | undefined;
+  } | undefined;
   readonly viewport: GraphEngineFrame['viewport'];
   readonly selectedId: string | undefined;
   readonly selectedEdgeId: string | undefined;
@@ -48,36 +54,63 @@ function GraphGroupShape({ group }: { readonly group: GraphSceneGroup }) {
   );
 }
 
-type EdgeLayersProps = Pick<ContentProps, 'selectedId' | 'selectedEdgeId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeLabels' | 'detail'> & { readonly edges: GraphScene['edges'] };
+type EdgeLayersProps = Pick<ContentProps, 'highlight' | 'selectedId' | 'selectedEdgeId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeLabels' | 'detail'> & { readonly edges: GraphScene['edges'] };
 
 /** The lines and their words need no reconciliation when only a node's paint changes. */
-const EdgeLayers = memo(function EdgeLayers({ edges, selectedId, selectedEdgeId, focusedEdgeId, hoveredEdgeId, edgeLabels, detail }: EdgeLayersProps) {
-  const touches = (from: string, to: string): boolean => selectedId !== undefined && (from === selectedId || to === selectedId);
+const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, selectedEdgeId, focusedEdgeId, hoveredEdgeId, edgeLabels, detail }: EdgeLayersProps) {
+  const lines: ReactElement[] = [];
+  const words: ReactElement[] = [];
+  for (const edge of edges) {
+    const picked = edge.id === selectedEdgeId;
+    const hovered = edge.id === hoveredEdgeId;
+    const focused = edge.id === focusedEdgeId;
+    const touches = highlight === undefined && (edge.from === selectedId || edge.to === selectedId);
+    const raised = highlight?.lines.has(edge.id);
+    const muted = raised === false && !hovered && !focused ? 'true' : undefined;
+    lines.push(
+      <GraphEdgeShape
+        key={edge.id}
+        edge={edge}
+        selected={touches || (raised === true && !picked)}
+        picked={picked}
+        hovered={hovered}
+        focused={focused}
+        data-ov-muted={muted}
+        showArrow={detail}
+      />,
+    );
+
+    // A bundle count is part of its line even when zoom hides the word.
+    if ((edgeLabels && edge.label !== undefined) || (edge.path.count ?? 1) > 1) {
+      words.push(
+        <GraphEdgeLabel
+          key={edge.id}
+          edge={edge}
+          selected={edgeLabels && touches}
+          picked={edgeLabels && picked}
+          hovered={edgeLabels && hovered}
+          data-ov-muted={muted}
+        />,
+      );
+    }
+  }
+
   return (
     <>
-      <g>
-        {edges.map((edge) => (
-          <GraphEdgeShape key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} focused={edge.id === focusedEdgeId} showArrow={detail} />
-        ))}
-      </g>
-      {edgeLabels ? (
-        <g>
-          {edges.map((edge) => edge.label === undefined ? null : (
-            <GraphEdgeLabel key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} />
-          ))}
-        </g>
-      ) : null}
+      <g>{lines}</g>
+      {words.length > 0 && <g>{words}</g>}
     </>
   );
 });
 
 /** The shapes of the scene: rings, lines, the words on them, and the nodes. It does not depend on the viewport, so a pan or a zoom does not render it again. */
-function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError, hatchId, masks }: ContentProps) {
+function SceneContent({ scene, highlight, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError, hatchId, masks }: ContentProps) {
   const raised: ReactElement[] = [];
   const limit = useMemo(() => progressLimit(scene.nodes, (node) => node), [scene.nodes]);
   // Moving a body between SVG groups remounts it, restarting the arc and dropping a concurrent verdict change.
   const bodies = scene.nodes.map((node, index) => {
-    const up = node.centre || node.id === selectedId || node.id === focusedId || node.id === hoveredId;
+    const muted = highlight !== undefined && !highlight.nodes.has(node.id) && node.id !== focusedId;
+    const up = (node.centre && !muted) || node.id === selectedId || node.id === focusedId || node.id === hoveredId || node.id === highlight?.ends?.from || node.id === highlight?.ends?.to;
     if (up) {
       raised.push(<ForegroundLabel key={node.id} node={node} />);
     }
@@ -86,6 +119,7 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
       <GraphNodeShape
         key={node.id}
         node={node}
+        data-ov-muted={muted ? 'true' : undefined}
         selected={node.id === selectedId}
         focused={node.id === focusedId}
         hovered={node.id === hoveredId}
@@ -111,7 +145,7 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
         </g>
       )}
       {scene.rings.length > 0 && <g>{scene.rings.map((ring) => <GraphRingShape key={ring.step} ring={ring} />)}</g>}
-      <EdgeLayers edges={scene.edges} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeLabels={edgeLabels} detail={detail} />
+      <EdgeLayers edges={scene.edges} highlight={highlight} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeLabels={edgeLabels} detail={detail} />
       {scene.slots.length > 0 && <g>{scene.slots.map((slot) => <GraphSlotShape key={slot.id} slot={slot} />)}</g>}
       <g>{bodies}</g>
       {raised.length > 0 && <g>{raised}</g>}
@@ -121,7 +155,7 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
 
 const Content = memo(SceneContent);
 
-function View({ scene, viewport, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError }: GraphSceneViewProps) {
+function View({ scene, highlight, viewport, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError }: GraphSceneViewProps) {
   const base = useId().replaceAll(':', '');
   // One mask for each monochrome picture the scene draws, by its source.
   const masks = useMemo(() => {
@@ -143,6 +177,7 @@ function View({ scene, viewport, selectedId, selectedEdgeId, focusedId, focusedE
       <g transform={`translate(${String(viewport.x)} ${String(viewport.y)}) scale(${String(viewport.k)})`}>
         <Content
           scene={scene}
+          highlight={highlight}
           selectedId={selectedId}
           selectedEdgeId={selectedEdgeId}
           focusedId={focusedId}

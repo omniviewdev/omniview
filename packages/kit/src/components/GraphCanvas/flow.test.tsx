@@ -105,14 +105,19 @@ describe('a flow', () => {
       ['volume-driver', 'volumes'],
     ] as const;
 
-    // Pin all 28 places relative to the first card, independent of the drawing's origin.
-    const origin = at(layout, 'id-balancer-controller');
-    const column = 184 + 72;
-    const row = 44 + 20;
-    expect(layout.nodes.map(({ id, x, y }) => [id, x - origin.x, y - origin.y])).toEqual([
-      ...rows.map(([name], i) => [`id-${name}`, 0, i * row]),
-      ...rows.map(([name], i) => [`role-${name}`, column, i * row]),
-      ...rows.flatMap(([, service], i) => service === undefined ? [] : [[`svc-${service}`, 2 * column, i * row]]),
+    // Keep all 28 alignments and the reading order without fixing the widths of the routing gaps.
+    const identity = at(layout, 'id-balancer-controller');
+    const role = at(layout, 'role-balancer-controller');
+    const service = at(layout, 'svc-balancer');
+    expect(identity.box.x1).toBeLessThan(role.box.x0);
+    expect(role.box.x1).toBeLessThan(service.box.x0);
+    const next = at(layout, 'id-cart-service');
+    expect(identity.box.y1).toBeLessThan(next.box.y0);
+    const row = next.y - identity.y;
+    expect(layout.nodes.map(({ id, x, y }) => [id, x, y - identity.y])).toEqual([
+      ...rows.map(([name], i) => [`id-${name}`, identity.x, i * row]),
+      ...rows.map(([name], i) => [`role-${name}`, role.x, i * row]),
+      ...rows.flatMap(([, target], i) => target === undefined ? [] : [[`svc-${target}`, service.x, i * row]]),
     ]);
     expect(flow([...nodes].reverse(), [...edges].reverse()).nodes).toEqual(layout.nodes);
   });
@@ -141,7 +146,9 @@ describe('a flow', () => {
     const impossible = flow([node('a'), node('b', { tier: 0 })], [edge('a', 'b')], options);
     expect(impossible.flow?.conflicts).toEqual(['b']);
     expect(impossible.flow?.rank.get('b')).toBe(1);
-    expect(at(impossible, 'b').box.x0 - at(impossible, 'a').box.x1).toBe(72);
+    expect(at(impossible, 'b').box.x0).toBeGreaterThan(at(impossible, 'a').box.x1);
+    const unpinned = flow([node('a'), node('b')], [edge('a', 'b')], options);
+    expect(at(impossible, 'b').box).toEqual(at(unpinned, 'b').box);
     const cycle = flow([node('a'), node('b'), node('c')], [edge('a', 'b'), edge('b', 'c'), edge('c', 'a')]);
     expect(new Set(['a', 'b', 'c'].map((id) => at(cycle, id).x)).size).toBe(3);
   });
@@ -199,11 +206,27 @@ describe('a flow', () => {
     const { nodes, edges, groups } = networkGraph();
     const model = buildModel(nodes, edges, undefined, false);
     const scene = buildScene(model, layoutGraph(model, 'flow', 2, undefined, networkOptions(groups)), FLOW_KINDS, new Map(), () => '');
-    expect(scene.groups?.[0]).toMatchObject({ id: 'net', label: 'prod-main', sublabel: '10.0.0.0/16', depth: 0 });
+    expect(scene.groups?.at(0)).toMatchObject({ id: 'net', label: 'prod-main', sublabel: '10.0.0.0/16', depth: 0 });
     expect(scene.groups?.find((group) => group.id === 'public-1a')).toMatchObject({ depth: 2, hue: 'green' });
     expect(scene.centreId).toBeUndefined();
+    const incoming = scene.edges.find((line) => line.id === 'in')!;
+    expect(incoming.path.kind).toBe('elbow');
+    expect(incoming.arrow?.at(0)).toEqual(incoming.path.points.at(-1));
+    expect(incoming.label).toBe('1.84 Gb/s in');
+    expect(incoming.labelled).toBe(false);
+    const hub = scene.edges.find((line) => line.id === 'hub')!;
+    expect(hub.path.kind).toBe('curve');
+    expect(hub.path.points).toHaveLength(4);
+    expect(hub.arrow).toBeUndefined();
+
     const centred = buildModel(nodes, edges, 'internet');
-    expect(buildScene(centred, layoutGraph(centred, 'rings', 2), FLOW_KINDS, new Map(), () => '').groups).toBeUndefined();
+    const rings = buildScene(centred, layoutGraph(centred, 'rings', 2), FLOW_KINDS, new Map(), () => '');
+    expect(rings.groups).toBeUndefined();
+    expect(rings.edges).toHaveLength(edges.length);
+    for (const line of rings.edges) {
+      expect(line.path.kind).toBe('straight');
+      expect(line.path.points).toHaveLength(2);
+    }
   });
 
   it('says each node\'s groups in its row, its description and a Group column of the list, which a graph without groups does not have', () => {

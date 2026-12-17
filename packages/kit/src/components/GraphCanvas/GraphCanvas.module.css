@@ -57,6 +57,7 @@
     outline-offset: -2px;
   }
 
+  .viewport[data-ov-over='edge'],
   .viewport[data-ov-over='node'],
   .viewport[data-ov-over='pill'] {
     cursor: pointer;
@@ -71,6 +72,47 @@
     inset: 0;
     transform-origin: 0 0;
     pointer-events: none;
+  }
+
+  .viewport .camera [data-ov-muted='true'] {
+    opacity: 0.35;
+  }
+
+  .bundle {
+    position: absolute;
+    inset-inline-start: calc(var(--ov-spacing-8) + var(--_band));
+    top: calc(var(--ov-spacing-8) + var(--_band));
+    box-sizing: border-box;
+    max-width: min(75%, 420px);
+    max-height: 70%;
+    overflow: auto;
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-bg-popup);
+    box-shadow: var(--ov-shadow-tooltip);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .member {
+    padding: var(--ov-spacing-4);
+    border: 0;
+    background: none;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .member[aria-pressed='true'],
+  .member:hover {
+    color: var(--ov-graph-selected);
+  }
+
+  .member:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
   }
 
   .engine {

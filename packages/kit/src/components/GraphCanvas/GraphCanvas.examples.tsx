@@ -9,7 +9,9 @@ import {
   SegmentedControl,
   Select,
   VisualSourceProvider,
+  graphPathData,
   type GraphEngine,
+  type GraphEngineFrame,
   type GraphFlowDirection,
   type GraphGroup,
   type GraphKind,
@@ -93,12 +95,13 @@ type ExploreProps = {
   readonly view?: GraphView | undefined;
   readonly size?: 'stage' | 'tall' | 'narrow' | undefined;
   readonly engine?: GraphEngine | undefined;
+  readonly layout?: 'rings' | 'flow' | undefined;
   readonly slots?: readonly GraphSlot[] | undefined;
   readonly onEngineFailure?: ((reason: string) => void) | undefined;
 };
 
 /** One canvas with the selection and the view held where a host holds them: here, in state. Selecting, activating and expanding report what they did beside the canvas, so an example shows the callbacks. */
-function Explore({ graph, label, kinds = SAMPLE_KINDS, steps, time, legend, overlay, selected, picked, view: initialView = 'graph', size = 'stage', engine, slots, onEngineFailure }: ExploreProps) {
+function Explore({ graph, label, kinds = SAMPLE_KINDS, steps, time, legend, overlay, selected, picked, view: initialView = 'graph', size = 'stage', engine, layout, slots, onEngineFailure }: ExploreProps) {
   const [selectedId, setSelectedId] = useState<string | undefined>(selected);
   const [selectedEdge, setSelectedEdge] = useState<string | undefined>(picked);
   const [view, setView] = useState<GraphView>(initialView);
@@ -125,6 +128,7 @@ function Explore({ graph, label, kinds = SAMPLE_KINDS, steps, time, legend, over
           overlay={overlay}
           view={view}
           engine={engine}
+          layout={layout}
           status={said}
           openElsewhere={{
             label: 'Open in the graph page',
@@ -601,6 +605,195 @@ export const ThreeHundred = () => <Large count={300} />;
 
 /** A thousand nodes, drawn when asked for: the size where a host that needs more supplies an engine. */
 export const Thousand = () => <Large count={1000} />;
+
+const HOST_GRAPH: SampleGraph = {
+  nodes: [
+    { id: 'app', kind: 'application', label: 'checkout', step: 0, state: 'present' },
+    { id: 'east', kind: 'instance', label: 'east', step: 1, state: 'present' },
+    { id: 'west', kind: 'instance', label: 'west', step: 1, state: 'present' },
+    { id: 'worker', kind: 'instance', label: 'monitor', step: 1, state: 'present' },
+  ],
+  edges: [
+    { id: 'runs', from: 'app', to: 'worker', role: 'hierarchy', label: 'runs', state: 'present' },
+    { id: 'sends', from: 'app', to: 'east', role: 'flow', label: 'sends', state: 'present' },
+    { id: 'mirrors', from: 'app', to: 'west', role: 'flow', label: 'mirrors', state: 'present' },
+    { id: 'checks', from: 'worker', to: 'west', role: 'reference', label: 'checks', strength: 'weak', state: 'present' },
+  ],
+};
+
+function appendSvg<K extends keyof SVGElementTagNameMap>(parent: Element, tag: K, attributes: Readonly<Record<string, string | number | undefined>>) {
+  const child = parent.ownerDocument.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (value !== undefined) {
+      child.setAttribute(name, String(value));
+    }
+  }
+
+  parent.append(child);
+  return child;
+}
+
+function flag(group: SVGGElement, name: string, active: boolean) {
+  if (group.hasAttribute(name) === active) {
+    return;
+  }
+
+  if (active) {
+    group.setAttribute(name, 'true');
+  } else {
+    group.removeAttribute(name);
+  }
+}
+
+// The host paints its own shapes, but never chooses a route, a port or the direction of an arrow.
+function drawHostScene(camera: SVGGElement, { scene, palette }: GraphEngineFrame) {
+  camera.replaceChildren();
+  for (const ring of scene.rings) {
+    const group = appendSvg(camera, 'g', { 'data-ov-step': ring.step });
+    appendSvg(group, 'ellipse', { cx: ring.cx, cy: ring.cy, rx: ring.rx, ry: ring.ry });
+    if (ring.label !== '') {
+      appendSvg(group, 'text', { x: ring.labelAt.x, y: ring.labelAt.y + 4 }).textContent = ring.label;
+    }
+  }
+
+  const focusLine = appendSvg(camera, 'path', { class: styles.hostFocus });
+  const lines = appendSvg(camera, 'g', {});
+  const words = appendSvg(camera, 'g', {});
+  const edges = scene.edges.map((edge) => {
+    const group = appendSvg(lines, 'g', {
+      class: styles.hostLine,
+      'data-ov-id': edge.id,
+      'data-ov-strength': edge.weak ? 'weak' : undefined,
+    });
+
+    const path = graphPathData(edge.path);
+    appendSvg(group, 'path', { d: path, 'data-ov-path': edge.path.kind });
+    if (edge.arrow !== undefined) {
+      appendSvg(group, 'polygon', { points: edge.arrow.map(({ x, y }) => `${String(x)},${String(y)}`).join(' ') });
+    }
+
+    const label = appendSvg(words, 'text', { x: edge.labelAt.x, y: edge.labelAt.y + 4, 'data-ov-id': edge.id });
+    const count = edge.path.count !== undefined && edge.path.count > 1 ? `×${String(edge.path.count)}` : '';
+    return { edge, group, path, label, count };
+  });
+  const nodes = scene.nodes.map((node) => {
+    const group = appendSvg(camera, 'g', {
+      class: styles.hostNode,
+      'data-ov-id': node.id,
+      'data-ov-hue': node.hue,
+      transform: `translate(${String(node.x)} ${String(node.y)})`,
+    });
+    const { ink, tint } = palette.hues[node.hue];
+    if (node.centre) {
+      appendSvg(group, 'circle', { r: node.radius + 4, stroke: ink, fill: 'none' });
+    }
+
+    appendSvg(group, 'circle', { r: node.radius + 8, class: styles.hostFocus });
+    appendSvg(group, 'circle', { r: node.radius, stroke: ink, fill: tint, 'data-ov-body': 'true' });
+    const side = node.labelSide;
+    const x = side === 'left' ? -23 : side === 'right' ? 23 : 0;
+    const y = side === 'above' ? -node.radius - 8 : side === 'below' ? node.radius + 15 : 4;
+    const lift = node.sublabel === undefined || side === 'below' ? 0 : side === 'above' ? 14 : 7;
+    const label = appendSvg(group, 'text', { x, y: y - lift, 'text-anchor': x < 0 ? 'end' : x > 0 ? 'start' : 'middle' });
+    label.textContent = node.label;
+    if (node.sublabel !== undefined) {
+      appendSvg(label, 'tspan', { x, dy: 14 }).textContent = node.sublabel;
+    }
+
+    return { node, group };
+  });
+
+  return (frame: GraphEngineFrame) => {
+    const { focused, selectedId, selectedEdgeId, focusedEdgeId } = frame;
+    let outline = '';
+    for (const { edge, group, path, label, count } of edges) {
+      const focus = focused && edge.id === focusedEdgeId;
+      const picked = edge.id === selectedEdgeId;
+      const hovered = edge.id === frame.hoveredEdgeId;
+      const selected = edge.from === selectedId || edge.to === selectedId;
+      flag(group, 'data-ov-focused', focus);
+      flag(group, 'data-ov-picked', picked);
+      flag(group, 'data-ov-selected', selected);
+      flag(group, 'data-ov-hovered', hovered);
+      if (focus) {
+        outline = path;
+      }
+
+      let word = count;
+      if (frame.edgeLabels && (edge.labelled || picked || hovered || focus || (selected && edge.path.kind === 'straight'))) {
+        word = edge.label ?? count;
+      }
+
+      if (label.textContent !== word) {
+        label.textContent = word;
+      }
+    }
+
+    if (focusLine.getAttribute('d') !== outline) {
+      focusLine.setAttribute('d', outline);
+    }
+
+    for (const { node, group } of nodes) {
+      const selected = node.id === selectedId;
+      const focus = focused && focusedEdgeId === undefined && node.id === frame.focusedId;
+      const hovered = node.id === frame.hoveredId;
+      flag(group, 'data-ov-selected', selected);
+      flag(group, 'data-ov-focused', focus);
+      flag(group, 'data-ov-hovered', hovered);
+      let labelled = frame.labels === 'all' && node.labelled;
+      if (node.centre || selected || focus || hovered) {
+        labelled = true;
+      }
+
+      flag(group, 'data-ov-labelled', labelled);
+    }
+  };
+}
+
+const HOST_ENGINE: GraphEngine = {
+  name: 'host-svg',
+  mount({ element }) {
+    const svg = appendSvg(element, 'svg', { class: styles.hostDrawing, 'aria-hidden': 'true', focusable: 'false' });
+    const camera = appendSvg(svg, 'g', { 'text-anchor': 'middle' });
+    let previous: GraphEngineFrame | undefined;
+    let paint: ((frame: GraphEngineFrame) => void) | undefined;
+    return {
+      render(frame) {
+        const { viewport } = frame;
+        if (previous?.viewport !== viewport) {
+          camera.setAttribute('transform', `translate(${String(viewport.x)} ${String(viewport.y)}) scale(${String(viewport.k)})`);
+        }
+
+        // Keep the shapes through camera moves and interaction.
+        if (paint === undefined || previous?.scene !== frame.scene || previous.palette !== frame.palette) {
+          paint = drawHostScene(camera, frame);
+        }
+
+        paint(frame);
+        previous = frame;
+      },
+      destroy() {
+        previous = undefined;
+        paint = undefined;
+        svg.remove();
+      },
+    };
+  },
+};
+
+/** A host draws the same connections as rounded branches and a dashed reference curve in Flow, or straight lines in Rings. The canvas still handles the pointer, keyboard and list. */
+export const HostEngine = () => {
+  const [layout, setLayout] = useState<'flow' | 'rings'>('flow');
+  return (
+    <OnRequest what="the host engine">
+      <div className={styles.column}>
+        <SegmentedControl label="Layout" value={layout} onValueChange={setLayout} options={[{ value: 'flow', label: 'Flow' }, { value: 'rings', label: 'Rings' }]} />
+        <Explore graph={HOST_GRAPH} label="Checkout connections" layout={layout} engine={HOST_ENGINE} picked="checks" steps={1} />
+        <span className={styles.summary}>Press C to focus a connection, Enter to select it and L to read the list.</span>
+      </div>
+    </OnRequest>
+  );
+};
 
 // An engine that cannot start: the canvas draws the graph itself and tells the host why.
 const BROKEN: GraphEngine = {

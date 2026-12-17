@@ -7,6 +7,7 @@ export { GraphList, type GraphListProps } from './GraphList';
 export { GraphNodeShape, type GraphNodeShapeProps } from './GraphNodeShape';
 export { GraphSlotShape, type GraphSlotShapeProps } from './GraphSlotShape';
 export { GraphViewToggle, type GraphViewToggleProps } from './GraphViewToggle';
+export { pathData as graphPathData } from './path';
 export { graphRows, type GraphRowsInput } from './rows';
 export { shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
 export type { GraphConnectionRow, GraphRow } from './describe';
@@ -18,6 +19,7 @@ export type {
   GraphEngineReport,
   GraphLabelSide,
   GraphPalette,
+  GraphPathKind,
   GraphPoint,
   GraphRect,
   GraphScene,
@@ -25,6 +27,7 @@ export type {
   GraphSceneGroup,
   GraphSceneIcon,
   GraphSceneNode,
+  GraphScenePath,
   GraphSceneRing,
   GraphSceneSlot,
   GraphSize,

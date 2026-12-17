@@ -1,11 +1,12 @@
 import { useId } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import type { GraphSceneEdge, GraphSceneNode } from './engine';
+import type { GraphSceneEdge, GraphSceneNode, GraphScenePath } from './engine';
 import { GraphDefs } from './GraphDefs';
 import { GraphEdgeShape } from './GraphEdgeShape';
 import { GraphNodeShape } from './GraphNodeShape';
 import shapes from './GraphShapes.module.css';
 import styles from './GraphKey.module.css';
+import { pathArrow } from './path';
 import type { GraphLegend, GraphLegendEntry, GraphTime } from './types';
 
 export type GraphKeyProps = GraphLegend & {
@@ -35,19 +36,17 @@ function nodeSample(entry: Extract<GraphLegendEntry, { readonly kind: 'node' }>)
   };
 }
 
+const SAMPLE_PATH: GraphScenePath = { kind: 'straight', points: [{ x: -13, y: 0 }, { x: 13, y: 0 }] };
+const SAMPLE_ARROW = pathArrow(SAMPLE_PATH);
+
 /** A connection as a sample in the key draws it: a short line and its head, in the state and the mark it stands for. */
 function edgeSample(entry: Extract<GraphLegendEntry, { readonly kind: 'edge' }>): GraphSceneEdge {
   return {
     id: 'sample',
     from: 'a',
     to: 'b',
-    x1: -13,
-    y1: 0,
-    x2: entry.state === 'unavailable' || entry.directed === false ? 13 : 7,
-    y2: 0,
-    cx: undefined,
-    cy: undefined,
-    arrow: entry.state === 'unavailable' || entry.directed === false ? undefined : [{ x: 13, y: 0 }, { x: 6.5, y: -3.2 }, { x: 6.5, y: 3.2 }],
+    path: SAMPLE_PATH,
+    arrow: entry.state === 'unavailable' || entry.directed === false ? undefined : SAMPLE_ARROW,
     label: undefined,
     labelAt: { x: 0, y: 0 },
     labelled: false,

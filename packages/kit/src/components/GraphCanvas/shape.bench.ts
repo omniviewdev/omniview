@@ -27,8 +27,7 @@ if (parentPort && run?.benchmark === 'shape') {
     const start = performance.now();
     const shaped = shapeGraph(input);
     const model = buildModel(shaped.nodes, shaped.edges, undefined, false);
-    // Flow layout currently computes the route geometry as well.
-    const layout = layoutGraph(model, 'flow', 2, undefined, { direction: run.direction, groups: shaped.groups });
+    const layout = layoutGraph(model, 'flow', 2, undefined, { direction: run.direction, groups: shaped.groups, bundles: shaped.bundles });
     const elapsed = performance.now() - start;
 
     const { docked, stacked, collapsed, overBudget, merged } = shaped.reductions;
@@ -50,7 +49,9 @@ if (parentPort && run?.benchmark === 'shape') {
     let bundled = 0;
     for (const { id, route } of layout.edges) {
       const ids = shaped.bundles.get(id);
-      if (!ids?.length || !Number.isFinite(route.x1 + route.y1 + route.x2 + route.y2)) {
+      const { path } = route;
+      if (!ids?.length || (path.count ?? 1) !== ids.length || path.points.length < 2
+        || !path.points.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) {
         throw new Error(`Missing bundle or invalid route: ${id}`);
       }
 

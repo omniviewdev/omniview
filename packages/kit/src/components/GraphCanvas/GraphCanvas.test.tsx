@@ -8,9 +8,10 @@ import { GraphCanvas } from './GraphCanvas';
 import { layoutGraph } from './layout';
 import * as layouts from './layout';
 import { buildModel } from './model';
+import { pathData, pathPoint } from './path';
 import { graphRows } from './rows';
 import { buildScene } from './scene';
-import { fitContent, fitViewport } from './viewport';
+import { fitContent, fitViewport, toScreen } from './viewport';
 import type { CanvasEdge, CanvasNode, GraphViewport } from './types';
 
 beforeAll(() => {
@@ -193,7 +194,7 @@ describe('GraphCanvas', () => {
     const props = {
       ...ready(),
       nodes: [...nodes, { id: 'defaults', kind: 'settings', label: 'defaults', step: 2, state: 'present' } satisfies CanvasNode],
-      edges: [...edges, { id: 'e2', from: 'cfg', to: 'defaults', label: 'extends', state: 'present' } satisfies CanvasEdge],
+      edges: [...edges, { id: 'e2', from: 'cfg', to: 'defaults', role: 'reference', label: 'extends', state: 'present' } satisfies CanvasEdge],
       onSelectEdge: vi.fn(),
     };
     const { container, rerender } = render(<GraphCanvas {...props} />);
@@ -745,10 +746,65 @@ describe('GraphCanvas with a drawing engine', () => {
     frames.length = 0;
     const { container, unmount } = render(<GraphCanvas {...ready()} engine={engine()} />);
     expect(frames.at(-1)?.scene.nodes.length).toBe(graph.nodes.length);
+    const lines = frames.at(-1)!.scene.edges;
+    expect(lines).toHaveLength(graph.edges.length);
+    for (const { path } of lines) {
+      expect(path.kind).toBe('straight');
+      expect(path.points).toHaveLength(2);
+    }
+
     expect(frames.at(-1)?.palette).toBeDefined();
     expect(container.querySelectorAll('svg g[data-ov-hue]').length).toBe(0);
     unmount();
     expect(destroyed).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws and picks the engine’s flow path in SVG, revealing its label on hover or selection', () => {
+    const props = { ...ready(), ...small('flow'), layout: 'flow' as const, onSelectEdge: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} engine={engine()} />);
+    const line = frames.at(-1)!.scene.edges.at(0)!;
+    expect(line.path.kind).toBe('elbow');
+    expect(line.labelled).toBe(false);
+
+    rerender(<GraphCanvas {...props} />);
+    const group = canvasOf(container);
+    const label = () => group.querySelector('svg text[data-ov-id="e1"]');
+    expect(group.querySelector('svg g[data-ov-id="e1"] path')?.getAttribute('d')).toBe(pathData(line.path));
+    expect(label()).toBeNull();
+    const { x, y } = toScreen(cameraOf(container), pathPoint(line.path, 0.5));
+    const point = { clientX: x, clientY: y };
+    fireEvent.pointerMove(group, { ...point, pointerId: 1, pointerType: 'mouse' });
+    expect(label()?.textContent).toBe('uses');
+    press(group, point);
+    expect(props.onSelectEdge).toHaveBeenCalledExactlyOnceWith('e1');
+    fireEvent.pointerLeave(group, { pointerType: 'mouse' });
+    expect(label()).toBeNull();
+    rerender(<GraphCanvas {...props} selectedId="app" />);
+    expect(group.querySelector('svg g[data-ov-id="e1"]')?.getAttribute('data-ov-selected')).toBe('true');
+    expect(label()).toBeNull();
+    rerender(<GraphCanvas {...props} selectedEdgeId="e1" />);
+    expect(label()?.textContent).toBe('uses');
+  });
+
+  it('updates the count on the engine path as parallel flow connections join and leave', () => {
+    const props = { ...ready(), ...small('flow'), layout: 'flow' as const, engine: engine() };
+    const { rerender } = render(<GraphCanvas {...props} />);
+    const before = frames.at(-1)!.scene.edges.at(0)!;
+    const parallel = { ...props.edges.at(0)!, id: 'e2' };
+    rerender(<GraphCanvas {...props} edges={[...props.edges, parallel]} />);
+    const merged = frames.at(-1)!.scene.edges;
+    expect(merged).toHaveLength(1);
+    expect(merged.at(0)!.path.count).toBe(2);
+    expect(before.path.count ?? 1).toBe(1);
+
+    // The count stays legible even when zoom suppresses connection labels.
+    rerender(<GraphCanvas {...props} engine={undefined} edges={[...props.edges, parallel]} viewport={{ x: 0, y: 0, k: 0.5 }} />);
+    expect(screen.getByText('×2').closest('svg')).not.toBeNull();
+    expect(screen.queryByText(/^uses/)).toBeNull();
+
+    rerender(<GraphCanvas {...props} />);
+    expect(frames.at(-1)!.scene.edges.at(0)!.path.count ?? 1).toBe(1);
+    expect(merged.at(0)!.path.count).toBe(2);
   });
 
   it('still renders intermediate drag frames for a host engine using canvas input', () => {
@@ -1258,13 +1314,15 @@ describe('GraphCanvas: activity', () => {
     const input = { ...props(), nodes: [dot, cfg], layout: 'flow' as const, viewport: { x: 0, y: 0, k: 1 } };
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const before = screenOf(container, 'cfg');
+    const initialGap = before.clientX + flowBox(cfg).x0 - (screenOf(container, 'app').clientX + flowBox(dot).x1);
     const wider: CanvasNode = { ...dot, sublabel: 'Checking the incoming delivery' };
     rerender(<GraphCanvas {...input} nodes={[wider, cfg]} />);
     expect(canvasOf(container).querySelector('svg')!.contains(screen.getByText(wider.sublabel!))).toBe(true);
     const after = screenOf(container, 'cfg');
     expect(after.clientX).toBeGreaterThan(before.clientX);
     const gap = after.clientX + flowBox(cfg).x0 - (screenOf(container, 'app').clientX + flowBox(wider).x1);
-    expect(gap).toBeCloseTo(72, 2);
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeCloseTo(initialGap, 8);
     press(canvasOf(container), after);
     expect(input.onSelect).toHaveBeenCalledExactlyOnceWith('cfg');
 
@@ -1384,9 +1442,9 @@ describe('GraphCanvas: what a fit shows', () => {
       { id: 'i2', kind: 'instance', label: 'checkout-api-bf88…f4-rxd97', sublabel: 'checkout', step: 2, state: 'present' },
     ];
     const edges: CanvasEdge[] = [
-      { id: 'e1', from: 'app', to: 'rel', label: 'owns', state: 'present' },
-      { id: 'e2', from: 'rel', to: 'i1', label: 'owns', state: 'present' },
-      { id: 'e3', from: 'rel', to: 'i2', label: 'owns', state: 'present' },
+      { id: 'e1', from: 'app', to: 'rel', role: 'hierarchy', label: 'owns', state: 'present' },
+      { id: 'e2', from: 'rel', to: 'i1', role: 'hierarchy', label: 'owns', state: 'present' },
+      { id: 'e3', from: 'rel', to: 'i2', role: 'hierarchy', label: 'owns', state: 'present' },
     ];
     const model = buildModel(nodes, edges, 'app');
     const layout = layoutGraph(model, 'rings', 2);

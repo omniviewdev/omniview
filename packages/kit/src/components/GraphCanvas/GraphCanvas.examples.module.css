@@ -84,6 +84,87 @@
     }
   }
 
+  .hostDrawing {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .hostDrawing ellipse {
+    fill: none;
+    stroke: var(--ov-graph-ring);
+    stroke-dasharray: 2 5;
+  }
+
+  .hostDrawing text {
+    fill: var(--ov-fg-muted);
+    stroke: var(--ov-graph-canvas);
+    stroke-width: 4;
+    stroke-linejoin: round;
+    paint-order: stroke;
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+  }
+
+  .hostLine {
+    --_ink: var(--ov-graph-edge);
+
+    fill: var(--_ink);
+  }
+
+  .hostLine[data-ov-selected],
+  .hostLine[data-ov-picked],
+  .hostLine[data-ov-hovered] {
+    --_ink: var(--ov-graph-selected);
+  }
+
+  .hostLine path {
+    fill: none;
+    stroke: var(--_ink);
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+
+  .hostLine[data-ov-strength='weak'] [data-ov-path] {
+    stroke-dasharray: 4 4;
+  }
+
+  .hostLine[data-ov-picked] [data-ov-path] {
+    stroke-width: 3;
+  }
+
+  .hostFocus {
+    fill: none;
+    stroke: var(--ov-focus-ring);
+    stroke-width: 7;
+    stroke-dasharray: 2 4;
+  }
+
+  .hostNode .hostFocus {
+    stroke-width: 2;
+  }
+
+  .hostNode:not([data-ov-focused]) .hostFocus,
+  .hostNode:not([data-ov-labelled]) text {
+    display: none;
+  }
+
+  .hostNode text {
+    fill: var(--ov-fg);
+  }
+
+  .hostNode[data-ov-selected] [data-ov-body],
+  .hostNode[data-ov-hovered] [data-ov-body] {
+    stroke: var(--ov-graph-selected);
+    stroke-width: 3;
+  }
+
+  .hostNode[data-ov-selected] text {
+    font-weight: 600;
+  }
+
   .sample {
     padding: var(--ov-spacing-12);
     border: 1px solid var(--ov-border-subtle);

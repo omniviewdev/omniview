@@ -34,6 +34,52 @@ type Frame = Span & {
 type Member = Branch & { readonly frame: Frame };
 
 type Band = { rank: number; start: number; end: number };
+
+/** Open only undersized gaps between occupied ranks. A cut translates everything beyond it along
+ * the main axis, so wrapping, shelf assignments and cross-axis order do not change. Packed islands
+ * can have overlapping rank envelopes (no common gap) or gaps out of physical order. */
+export function gapOffsets(bands: ReadonlyArray<Readonly<Band>>, required: ReadonlyMap<number, number>): ((main: number) => number) | undefined {
+  if (required.size === 0) {
+    return undefined;
+  }
+
+  const cuts: Array<{ at: number; shift: number }> = [];
+  for (let i = 1; i < bands.length; i += 1) {
+    const before = bands.at(i - 1)!;
+    const width = bands.at(i)!.start - before.end;
+    const need = required.get(before.rank);
+    if (need !== undefined && width > 0 && width < need) {
+      cuts.push({ at: before.end + width / 2, shift: need - width });
+    }
+  }
+
+  if (cuts.length === 0) {
+    return undefined;
+  }
+
+  cuts.sort((a, b) => a.at - b.at);
+  let total = 0;
+  for (const cut of cuts) {
+    total += cut.shift;
+    cut.shift = total;
+  }
+
+  return (main) => {
+    let lo = 0;
+    let hi = cuts.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (cuts.at(mid)!.at <= main) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+
+    return lo === 0 ? 0 : cuts.at(lo - 1)!.shift;
+  };
+}
+
 type LocalBand = Band & {
   before: number;
   after: number;
@@ -73,9 +119,10 @@ function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphM
     const node = model.byId.get(id)!;
     const frame = node.groupId === undefined ? root : (frames.get(node.groupId) ?? root);
     const rank = ranks.rank.get(id)!;
+    // Use the same fractional footprint as the ports so a label change cannot add padding to the rank gap.
     const box = flowBox(node);
-    const width = Math.ceil(box.x1 - box.x0);
-    const height = Math.ceil(box.y1 - box.y0);
+    const width = box.x1 - box.x0;
+    const height = box.y1 - box.y0;
     const member: Member = { node, frame, rank, width: down ? width : height, length: down ? height : width, children: [], cross: 0, row: 0, main: 0 };
     members.set(id, member);
     frame.members.push(member);

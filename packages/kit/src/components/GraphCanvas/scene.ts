@@ -1,7 +1,8 @@
-import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneIcon, GraphSceneNode, GraphSceneRing, GraphSceneSlot } from './engine';
+import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneIcon, GraphSceneNode, GraphScenePath, GraphSceneRing, GraphSceneSlot } from './engine';
 import { CHAR_WIDTH, SUBLABEL_MAX_CHARS, onEllipse, overlaps, truncateMiddle, unite } from './geometry';
 import type { GraphLayout, PlacedRing } from './layout';
 import type { GraphModel } from './model';
+import { pathPoint } from './path';
 import type { CanvasNode, GraphKind, GraphSlot } from './types';
 
 // The scene: the laid-out graph with every decision about how a node and a connection look already made, as plain data. The baseline draws it and an engine is given it, so both draw the same thing. It does not hold what
@@ -58,8 +59,7 @@ function clearPlace(ring: PlacedRing, label: string, taken: readonly GraphRect[]
  * the word keeps that place only when it is clear of the room of every node (body, label and pill), of every slot and of the words of the rings inside it, and otherwise takes the nearest place round its ellipse that is. A ring with no such place is drawn
  * without its word: the rings are decoration, and a word over a name is worse than none.
  */
-function ringsOf(layout: GraphLayout, ringLabel: (step: number) => string, avoid: readonly GraphRect[]): GraphSceneRing[] {
-  const taken: GraphRect[] = [...layout.nodes.map((node) => node.box), ...avoid];
+function ringsOf(layout: GraphLayout, ringLabel: (step: number) => string, taken: GraphRect[]): GraphSceneRing[] {
   return layout.rings.map((ring) => {
     const shape = { step: ring.step, cx: ring.cx, cy: ring.cy, rx: ring.rx, ry: ring.ry };
     const label = ringLabel(ring.step);
@@ -80,23 +80,13 @@ function ringsOf(layout: GraphLayout, ringLabel: (step: number) => string, avoid
 /** The stops along a connection tried for its word, as shares of the way from its start: each side of the middle, nearest first, and never near an end, where the head and the node are. */
 const EDGE_WORD_STOPS = [0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74] as const;
 
-type Line = Pick<GraphSceneEdge, 'x1' | 'y1' | 'x2' | 'y2' | 'cx' | 'cy'>;
-
-/** The point a share of the way along a connection: along the straight line, or along the quadratic curve through its control point. */
-function pointAlong(line: Line, share: number): GraphPoint {
-  if (line.cx === undefined || line.cy === undefined) {
-    return { x: line.x1 + (line.x2 - line.x1) * share, y: line.y1 + (line.y2 - line.y1) * share };
-  }
-
-  const rest = 1 - share;
-  return { x: rest * rest * line.x1 + 2 * rest * share * line.cx + share * share * line.x2, y: rest * rest * line.y1 + 2 * rest * share * line.cy + share * share * line.y2 };
+/** At rest a bundle shows just its count. The full label supplied by shaping already includes it. */
+export function bundleLabel(path: GraphScenePath): string | undefined {
+  return path.count !== undefined && path.count > 1 ? `×${String(path.count)}` : undefined;
 }
 
-/**
- * The place on a connection for its word: the middle (`middle`) when nothing is there, else the nearest stop along the line where nothing is, clear of the room of every node (body, name and pill), every slot and every word already placed; or none. A connection with no
- * place is named on hover, selection or selection of either endpoint. Its name stays in the list and in what a screen reader hears.
- */
-export function placeEdgeWord(line: Line, middle: GraphPoint, label: string, taken: readonly GraphRect[]): GraphPoint | undefined {
+/** Try the middle, then the nearest stops along the routed line, clear of names, slots and visible words. */
+export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: string, taken: readonly GraphRect[]): GraphPoint | undefined {
   const clear = (at: GraphPoint): boolean => {
     const box = wordBox(label, at);
     return taken.every((other) => !overlaps(box, other, RING_WORD_GAP));
@@ -107,7 +97,7 @@ export function placeEdgeWord(line: Line, middle: GraphPoint, label: string, tak
   }
 
   for (const share of EDGE_WORD_STOPS) {
-    const at = pointAlong(line, share);
+    const at = pathPoint(path, share);
     // Rounded to a hundredth, as the layout rounds its positions.
     const rounded = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
     if (clear(rounded)) {
@@ -191,38 +181,8 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
     });
   }
 
-  const edges: GraphSceneEdge[] = [];
-  const edgeOf = new Map(model.edges.map((edge) => [edge.id, edge] as const));
-  for (const placed of layout.edges) {
-    const edge = edgeOf.get(placed.id);
-    if (edge === undefined) {
-      continue;
-    }
-
-    const { route } = placed;
-    edges.push({
-      id: edge.id,
-      from: edge.from,
-      to: edge.to,
-      x1: route.x1,
-      y1: route.y1,
-      x2: route.x2,
-      y2: route.y2,
-      cx: route.cx,
-      cy: route.cy,
-      arrow: edge.state === 'unavailable' || edge.directed === false ? undefined : route.arrow,
-      label: placed.label,
-      labelAt: route.labelAt,
-      labelled: true,
-      state: edge.state,
-      mark: edge.mark,
-      dimmed: edge.dimmed === true,
-      weak: edge.strength === 'weak',
-    });
-  }
-
   const placedSlots: GraphSceneSlot[] = [];
-  const slotBoxes: GraphRect[] = [];
+  const taken = layout.nodes.map((node) => node.box);
   let bounds = layout.bounds;
   let content = layout.content;
   for (const slot of slots) {
@@ -236,31 +196,50 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
     const y = slot.side === 'above' ? at.y - SLOT_DISTANCE : slot.side === 'below' ? at.y + SLOT_DISTANCE : at.y;
     placedSlots.push({ id: slot.id, nodeId: slot.nodeId, x, y, width, label: slot.label });
     const slotBox = { x0: x - width / 2, y0: y - SLOT_HEIGHT / 2, x1: x + width / 2, y1: y + SLOT_HEIGHT / 2 };
-    slotBoxes.push(slotBox);
+    taken.push(slotBox);
     bounds = unite(bounds, slotBox);
     content = unite(content, slotBox);
   }
 
-  // The words of the connections: each keeps to the middle of its line unless a name, a slot or another word is there, and then moves along the line, or is left out at rest.
-  const taken: GraphRect[] = [...layout.nodes.map((node) => node.box), ...slotBoxes];
-  const wordBoxes: GraphRect[] = [];
-  const placedEdges = edges.map((edge): GraphSceneEdge => {
-    if (edge.label === undefined || edge.label === '') {
-      return edge;
+  // Flow words appear on interaction only. Reserve space for what stays visible: bundle counts and the clear words on rings.
+  const edges: GraphSceneEdge[] = [];
+  const edgeOf = new Map(model.edges.map((edge) => [edge.id, edge] as const));
+  for (const placed of layout.edges) {
+    const edge = edgeOf.get(placed.id);
+    if (edge === undefined) {
+      continue;
     }
 
-    const at = placeEdgeWord(edge, edge.labelAt, edge.label, taken);
-    if (at === undefined) {
-      return { ...edge, labelled: false };
+    const { route, label } = placed;
+    const role = edge.role ?? 'reference';
+    const directed = edge.directed !== false && edge.state !== 'unavailable' && (role === 'flow' || role === 'reference');
+    const count = bundleLabel(route.path);
+    const word = label ?? count;
+    const at = word === undefined ? undefined : placeEdgeWord(route.path, route.labelAt, word, taken);
+    const labelled = layout.flow === undefined && (label === undefined || at !== undefined);
+    const labelAt = at ?? route.labelAt;
+    const visible = labelled ? label : count;
+    if (visible !== undefined) {
+      taken.push(wordBox(visible, labelAt));
     }
 
-    const box = wordBox(edge.label, at);
-    taken.push(box);
-    wordBoxes.push(box);
-    return at === edge.labelAt ? edge : { ...edge, labelAt: at };
-  });
+    edges.push({
+      id: edge.id,
+      from: edge.from,
+      to: edge.to,
+      path: route.path,
+      arrow: directed ? route.arrow : undefined,
+      label,
+      labelAt,
+      labelled,
+      state: edge.state,
+      mark: edge.mark,
+      dimmed: edge.dimmed === true,
+      weak: edge.strength === 'weak',
+    });
+  }
 
-  const rings = ringsOf(layout, ringLabel, [...slotBoxes, ...wordBoxes]);
+  const rings = ringsOf(layout, ringLabel, taken);
   for (const [index, ring] of rings.entries()) {
     if (ring.label !== '' && layout.rings[index]?.populated) {
       // The word of a ring that has nodes on it is drawn on its ellipse, centred on `labelAt`: it is part of what a fit shows, though the ellipse is not. The word of an empty ring is not: it would pull the picture of the nodes off the middle.
@@ -268,6 +247,6 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
     }
   }
 
-  const scene: GraphScene = { nodes, edges: placedEdges, rings, slots: placedSlots, centreId: model.centre?.id, bounds, content };
+  const scene: GraphScene = { nodes, edges, rings, slots: placedSlots, centreId: model.centre?.id, bounds, content };
   return layout.groups === undefined ? scene : { ...scene, groups: layout.groups };
 }

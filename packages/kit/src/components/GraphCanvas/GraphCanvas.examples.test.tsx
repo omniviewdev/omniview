@@ -33,6 +33,63 @@ describe('the examples of the graph canvas', () => {
     expect(Object.values(sizes).reduce((sum, size) => sum + size, 0)).toBeLessThan(2500);
   });
 
+  it('the host engine draws rounded branches, a curve and straight lines from the same connections', () => {
+    const { container } = render(<examples.HostEngine />);
+    fireEvent.click(screen.getByRole('button', { name: 'Draw the host engine' }));
+    const surface = container.querySelector('[data-ov-engine="host-svg"]')!;
+    expect(surface.querySelector('[data-ov-path="elbow"][d*="Q"]')).not.toBeNull();
+    expect(surface.querySelector('[data-ov-path="curve"]')?.getAttribute('d')).toMatch(/^M.*C/);
+    expect(surface.querySelector('[data-ov-id="runs"] polygon')).toBeNull();
+    expect(surface.querySelector('[data-ov-id="sends"] polygon')?.getAttribute('points')?.split(' ')).toHaveLength(3);
+    expect(surface.querySelector('[data-ov-id="checks"][data-ov-strength="weak"] polygon')).not.toBeNull();
+    expect(surface.querySelector('text[data-ov-id="checks"]')?.textContent).toBe('checks');
+    expect(surface.textContent).not.toContain('sends');
+    expect(surface.textContent).toContain('checkout');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Rings' }));
+    expect(container.querySelector('[data-ov-engine="host-svg"] ellipse')).not.toBeNull();
+    const lines = container.querySelectorAll('[data-ov-engine="host-svg"] [data-ov-path]');
+    expect(lines).toHaveLength(4);
+    for (const line of lines) {
+      expect(line.getAttribute('data-ov-path')).toBe('straight');
+      expect(line.getAttribute('d')).toMatch(/^M[^CQ]+L[^CQ]+$/);
+    }
+  });
+
+  it('the host drawing follows the camera, keyboard focus and selection across a round trip through the list', () => {
+    const { container, unmount } = render(<examples.HostEngine />);
+    fireEvent.click(screen.getByRole('button', { name: 'Draw the host engine' }));
+    const graph = screen.getByRole('group', { name: 'Checkout connections' });
+    const svg = graph.querySelector('[data-ov-engine="host-svg"] svg')!;
+    const camera = svg.querySelector('g')!;
+    const before = camera.getAttribute('transform');
+    fireEvent.keyDown(graph, { key: '+', ctrlKey: true });
+    expect(camera.getAttribute('transform')).not.toBe(before);
+
+    fireEvent.keyDown(graph, { key: 'Home' });
+    expect(graph.querySelector('[data-ov-id="app"][data-ov-focused]')).not.toBeNull();
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    expect(graph.querySelector('[data-ov-id="app"][data-ov-selected]')).not.toBeNull();
+    fireEvent.keyDown(graph, { key: 'c' });
+    const focused = graph.querySelector('[data-ov-focused] [data-ov-path]')?.parentElement;
+    expect(focused).toBeDefined();
+    expect(svg.querySelector('path:not([data-ov-path])')?.getAttribute('d')).toBe(focused?.querySelector('[data-ov-path]')?.getAttribute('d'));
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    expect(focused?.getAttribute('data-ov-picked')).toBe('true');
+
+    fireEvent.keyDown(graph, { key: 'l' });
+    const table = screen.getByRole('table');
+    expect(table.textContent).toContain('checks');
+    expect(table.querySelectorAll('li button[aria-pressed="true"]')).toHaveLength(2);
+    expect(container.querySelector('[data-ov-engine]')).toBeNull();
+    expect(svg.parentNode).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
+    expect(container.querySelector('[data-ov-engine] g[data-ov-picked]')?.getAttribute('data-ov-id')).toBe(focused?.getAttribute('data-ov-id'));
+    const restored = container.querySelector('[data-ov-engine="host-svg"] svg')!;
+    unmount();
+    expect(restored.parentNode).toBeNull();
+  });
+
   it('Activity keeps the key still and shows the recorded state when looking back after an update', () => {
     const { container } = render(<examples.Activity />);
     fireEvent.click(screen.getByRole('button', { name: 'Draw node activity' }));
