@@ -462,6 +462,20 @@ function judgeLoader({ timeline, timers }) {
   return undefined;
 }
 
+// The gallery mounts after the load event. Wait for the actual transition in both motion modes, not a
+// sample at an arbitrary offset from navigation. This timeout bounds a missing fixture; judgeLoader's
+// timer-to-commit window above is the independent timing assertion, even on a slow first mount.
+const busyIcon = '[data-example="Button/Busy"] svg';
+async function waitForLoader(page, url) {
+  await page.goto(url, { waitUntil: 'load' });
+  try {
+    await page.locator(`${busyIcon}[data-ov-glyph="loader"]`).waitFor({ state: 'attached', timeout: 5000 });
+  } catch (error) {
+    if (error.name !== 'TimeoutError') throw error;
+    // Keep the partial trace below so a missing transition reports the actual glyph and timers.
+  }
+}
+
 async function busy(browser, url, viewport, where) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
@@ -472,7 +486,9 @@ async function busy(browser, url, viewport, where) {
     const note = () => {
       const glyph = icon()?.getAttribute('data-ov-glyph');
       if (glyph === undefined) return;
-      if (window.__busy.timeline.at(-1)?.glyph !== glyph) window.__busy.timeline.push({ glyph, at: performance.now() - start });
+      if (window.__busy.timeline.at(-1)?.glyph !== glyph) {
+        window.__busy.timeline.push({ glyph, at: performance.now() - start, busy: icon().closest('button').getAttribute('aria-busy') });
+      }
     };
     new MutationObserver(note).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-ov-glyph'] });
     const nativeSetTimeout = window.setTimeout;
@@ -491,27 +507,44 @@ async function busy(browser, url, viewport, where) {
       );
     };
   });
-  await page.goto(url, { waitUntil: 'load' });
-  await page.waitForTimeout(1800);
+  await waitForLoader(page, url);
   const { timeline, timers } = await page.evaluate(() => window.__busy);
   const wrong = judgeLoader({ timeline, timers });
-  if (wrong !== undefined) fail(where, wrong);
-  // The artwork turns inside a fixed box: a rotated outer SVG would report a different size at every angle.
-  const spinning = await page.evaluate(() => getComputedStyle(document.querySelector('[data-example="Button/Busy"] svg > :first-child')).animationName);
-  if (spinning === 'none') fail(where, 'the loader does not turn');
+  if (wrong !== undefined) fail(where, `${wrong}; timers ${JSON.stringify(timers)}`);
+  if (timeline[0]?.busy !== 'true') fail(where, 'aria-busy was not set with the initial icon');
+  // Sample the actual animation at two angles. Rotating the viewport instead of its artwork changes the
+  // client rectangle even if the layout width is unchanged. A static keyframe must not pass by name alone.
+  const { spinning, turns, fixed } = await page.locator(busyIcon).evaluate((svg) => {
+    const artwork = svg.firstElementChild;
+    const spinning = getComputedStyle(artwork).animationName;
+    const animation = artwork.getAnimations().find((item) => item.effect.getTiming().iterations === Infinity);
+    if (!animation || animation.playState !== 'running') return { spinning, turns: false };
+    animation.pause();
+    animation.currentTime = 0;
+    const before = svg.getBoundingClientRect();
+    const first = getComputedStyle(artwork).transform;
+    animation.currentTime = animation.effect.getTiming().duration / 8;
+    const after = svg.getBoundingClientRect();
+    return {
+      spinning, turns: first !== getComputedStyle(artwork).transform,
+      fixed: before.width === 16 && before.height === 16 && before.x === after.x && before.y === after.y && before.width === after.width && before.height === after.height,
+    };
+  });
+  if (timeline.at(-1)?.glyph === 'loader') {
+    if (!turns || spinning === 'none') fail(where, 'the loader does not turn');
+    if (fixed === false) fail(where, 'the loader moves or resizes its 16 px viewport');
+  }
   const ariaBusy = await page.evaluate(() => document.querySelector('[data-example="Button/Busy"] button').getAttribute('aria-busy'));
   if (ariaBusy !== 'true') fail(where, 'aria-busy is not true');
   await context.close();
 
   const still = await browser.newContext({ viewport, reducedMotion: 'reduce' });
   const quiet = await still.newPage();
-  await quiet.goto(url, { waitUntil: 'load' });
-  // Wait for the loader's state and not for a fixed time: its second starts when the whole page has committed, which a heavier page does later (polled, at most 3 s; the check below still fails when it never comes).
-  await quiet.waitForFunction(() => document.querySelector('[data-example="Button/Busy"] svg')?.getAttribute('data-ov-glyph') === 'loader', null, { timeout: 3000, polling: 50 }).catch(() => undefined);
-  const reduced = await quiet.evaluate(() => ({ glyph: document.querySelector('[data-example="Button/Busy"] svg').getAttribute('data-ov-glyph'), animation: getComputedStyle(document.querySelector('[data-example="Button/Busy"] svg > :first-child')).animationName }));
+  await waitForLoader(quiet, url);
+  const reduced = await quiet.locator(busyIcon).evaluate((svg) => ({ glyph: svg.getAttribute('data-ov-glyph'), animation: getComputedStyle(svg.firstElementChild).animationName }));
   if (reduced.glyph !== 'loader' || reduced.animation !== 'none') fail(where, `reduced motion: ${JSON.stringify(reduced)}, expected a still loader`);
   // This parts page has no settings service. Exercise the kit's document contract on its real loader; the settings seam drives the same attribute from the control in a running host.
-  const motionName = (preference) => quiet.locator('[data-example="Button/Busy"] svg > :first-child').evaluate((glyph, value) => {
+  const motionName = (preference) => quiet.locator(`${busyIcon} > :first-child`).evaluate((glyph, value) => {
     if (value !== undefined) document.documentElement.setAttribute('data-ov-motion', value);
     return getComputedStyle(glyph).animationName;
   }, preference);
@@ -523,7 +556,7 @@ async function busy(browser, url, viewport, where) {
   const modes = { normalOverride, systemReduced, systemNormal, reducedOverride };
   if (normalOverride === 'none' || systemReduced !== 'none' || systemNormal === 'none' || reducedOverride !== 'none') fail(where, `loader motion overrides: ${JSON.stringify(modes)}`);
   await still.close();
-  (report.keyboard[where] ??= {}).busy = { timeline, timers, spinning, reducedMotion: reduced, modes };
+  (report.keyboard[where] ??= {}).busy = { timeline, timers, spinning, turns, fixed, reducedMotion: reduced, modes };
 }
 
 // ---- a11y -------------------------------------------------------------------------------------------------------------------
