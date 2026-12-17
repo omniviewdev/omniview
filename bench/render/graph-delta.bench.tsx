@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 /**
  * Graph page, following live: the host tells a delta of twenty changes to a neighbourhood of 250 resources (the shape of the Large fixture),
  * and one sample runs until the canvas draws them. The changes are applied to the graph the page holds, so the graph is not read again,
@@ -6,7 +8,9 @@
 import { Activity, createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { describe, vi } from 'vitest';
-import { MenuHost } from '@omniviewdev/kit';
+import { MenuHost, ThemeProvider } from '@omniviewdev/kit';
+import '@omniviewdev/kit/styles.css';
+import '../../ui-next/global.css';
 import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphPage, type GraphPageDeps } from '../../ui-next/graph/view/GraphPage';
 import { GRAPH_PAGE, paramsOf } from '../../ui-next/graph/route';
@@ -105,9 +109,11 @@ async function open(): Promise<void> {
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: paramsOf(REQUEST) } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
   const shown = mount(
-    <MenuHost>
-      <Activity mode="visible">{createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}</Activity>
-    </MenuHost>,
+    <ThemeProvider>
+      <MenuHost>
+        <Activity mode="visible">{createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}</Activity>
+      </MenuHost>
+    </ThemeProvider>,
   );
 
   // A call is waited for by how many were made: a call that is waited for itself is a promise, and the wait would end only when it is answered.
