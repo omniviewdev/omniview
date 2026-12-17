@@ -5,7 +5,7 @@ its owner to accept it.
 
 ## Graph camera during input
 
-An uncontrolled canvas moves one HTML wrapper during a drag or a same-detail zoom. The viewport clips it. SVG draws at the final resolution on settlement. A detail change goes through React, as do frames owned by a controlled viewport or a host engine. The renderer choice below remains open.
+An uncontrolled canvas moves one HTML wrapper during a drag or a same-detail zoom. The viewport clips it. SVG draws at the final resolution on settlement. A detail change goes through React, as do frames owned by a controlled viewport or a host engine.
 
 A `wkperf` profiling build on macOS 27.0.1, M5 Max, 1920 × 1080 at DPR 1, ran the built Kit and the React profiling runtime in an isolated frame with the 250-node cluster. Each recording covered 24 drag steps (96 × 48 px in total) and three 36-step wheel windows. Presentation callbacks were observed. One recording per version on a shared desktop; one-minute loads 5.47, 6.31 and 5.40 respectively.
 
@@ -17,9 +17,9 @@ A `wkperf` profiling build on macOS 27.0.1, M5 Max, 1920 × 1080 at DPR 1, ran t
 
 Removing React work alone left WebKit laying out the SVG on every step. With the wrapper, one React commit persisted the drag after release. The callback interval p95 was 19, 18 and 18 ms respectively. Timeline totals are sums of records in the input windows, not GPU time or dropped-frame counts. These are synthetic Kit inputs, not a connected Graph page. Check other webviews independently.
 
-## Graph canvas renderer: proposed (F0)
+## Graph canvas renderer (F0)
 
-**Provisional choice:** HTML cards and SVG lines inside one transformed wrapper. This keeps native text and hit targets, with vector lines at overview scale. The existing SVG drawing now uses the wrapper during gestures. No WebGL dependency or card renderer was added.
+**Choice for structured graphs:** HTML cards and SVG lines inside one transformed wrapper. This keeps native text and hit targets, with vector lines at overview scale. The existing SVG drawing uses the wrapper during gestures. The trial added no WebGL dependency.
 
 **What was measured.** On 2026-12-16 a `task build:wkperf UI=next` development build at `edbd582de` hosted a synthetic Kit-styled comparison in an isolated frame. macOS 27.0.1, Apple M5 Max, 1920 × 1080, DPR 1, load 7.58 / 8.39 / 7.46. Each scene mounted all 184 × 44 cards and two three-segment links per card. One native WebKit recording covered the workload. The first mount is a single interval, not a percentile. The other columns are p95 callback intervals in ms: 21 pan, 21 zoom and 11 updates, each update changing ten card labels and status marks plus ten incident lines. The 8-frame idle p95 was 17–18 ms.
 
@@ -38,7 +38,20 @@ No WebKit layout or forced-layout record began inside any pan or zoom interval. 
 
 **Why not raster lines?** At 1:1 the browser samples matched. At 1,000 cards fit to 1440 × 900, Playwright WebKit 27.2 detected ink at 6,000 of 6,000 segment midpoints in both SVG variants, but only 2,967 in each raster variant. At 1280 × 800 the raster count was 2,531. This is a screenshot probe, not a claim that a whole line disappeared. Chromium used software WebGL (SwiftShader); it is not evidence of hardware speed. WebGL2 did not improve steady cadence in the native sample.
 
-**Still needed:** repeat on a quiet machine, measure WebView2 on Windows and WebKitGTK on Linux, and verify the chosen layer with real cards, focus, theme changes and the live page before adopting it. The 1,000-card case is stress evidence, not a higher drawing cap.
+**Repeat, December 16.** Same script and sample sizes. The Mac repeat used the same WKWebView and viewport (load 7.27 / 8.62 / 7.40 on 18 CPUs). Ubuntu 24.04.5 arm64 used native WebKitGTK 2.52.6 in a four-core Apple Hypervisor guest with Xvfb at 1600 × 1100, DPR 1. Mesa llvmpipe rendered in software. This tests a Linux fallback, not Linux hardware acceleration. Numbers are **mount / pan / zoom / update** in ms, with mount a single observation and the rest p95. Idle intervals were 17–19 ms on Mac and 21–23 ms on Linux.
+
+| Cards | Rendering | Mac repeat | Linux guest |
+| ---: | --- | --- | --- |
+| 250 | SVG | 37 / 18 / 18 / 19 | 49 / 20 / 17 / 21 |
+| 250 | HTML + SVG | 27 / 19 / 18 / 19 | 24 / 18 / 17 / 20 |
+| 250 | HTML + Canvas 2D | 19 / 18 / 18 / 18 | 23 / 17 / 17 / 19 |
+| 250 | HTML + WebGL2 | 82 / 19 / 18 / 18 | 80 / 17 / 19 / 27 |
+| 1,000 | SVG | 52 / 18 / 18 / 18 | 78 / 18 / 18 / 20 |
+| 1,000 | HTML + SVG | 66 / 18 / 18 / 18 | 61 / 30 / 27 / 20 |
+| 1,000 | HTML + Canvas 2D | 63 / 19 / 19 / 18 | 64 / 31 / 29 / 22 |
+| 1,000 | HTML + WebGL2 | 238 / 18 / 19 / 19 | 154 / 32 / 32 / 70 |
+
+The extra WebGL2 trial failed fidelity in the guest. Both the X11 framebuffer and WebKit snapshots showed all ten updated card markers but none of the ten expected changed segments at either size. All three required renderers passed both pixel checks at both sizes. Do not compare WebGL2 speed as equivalent work. HTML with SVG preserves the overview ink, avoids a separate hit surface and mounts in about half the time of pure SVG at the 250-card cap in this guest. At 1,000 cards pure SVG panned faster there. That case is stress evidence, not a higher cap. WebView2 is unmeasured. Verify real cards, focus, theme changes and the live page separately.
 
 ## Size cap of an environment: proposed
 
