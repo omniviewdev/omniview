@@ -11,9 +11,8 @@
 import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 /**
- * IngestFrontendSignals accepts a JSON payload from the frontend containing
- * logs, errors, and measurements, and converts them into backend telemetry
- * signals (Zap logs, OTel trace span events).
+ * IngestFrontendSignals accepts a JSON payload from the frontend containing a
+ * batch of spans, validated against the frontend span schema.
  */
 export function IngestFrontendSignals(payload: string): $CancellablePromise<void> {
     return $Call.ByID(623015471, payload);
