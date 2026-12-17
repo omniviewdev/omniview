@@ -111,6 +111,7 @@ async function main() {
     describeFile(dir, channel, version, 'darwin', 'universal', 'installer', 'darwin_universal.dmg'),
     describeFile(dir, channel, version, 'linux', 'amd64', 'update', 'linux_amd64'),
     describeFile(dir, channel, version, 'windows', 'amd64', 'update', 'windows_amd64.exe'),
+    describeFile(dir, channel, version, 'windows', 'amd64', 'installer', 'windows_amd64_setup.exe'),
   ]);
   const composition = await releaseComposition(channel, version, process.env.BUILD_OVERRIDES);
   const manifest = buildManifest({ channel, version, gitSha, composition, issuedAt: new Date().toISOString(), releaseUrl: channel === 'stable' ? `https://github.com/omniviewdev/omniview/releases/tag/v${version}` : '', artifacts });

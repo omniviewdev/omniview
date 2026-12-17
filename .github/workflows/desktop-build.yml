@@ -564,7 +564,7 @@ jobs:
       - name: Smoke-test setup
         run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe" -ExpectedExe "bin/Omniview_${{ inputs.version }}_windows_amd64.exe"
 
-      # The updater publishes the bare .exe; the setup only goes to GitHub Releases.
+      # The updater installs the bare .exe; the setup is published for download, to the update service and GitHub Releases.
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
