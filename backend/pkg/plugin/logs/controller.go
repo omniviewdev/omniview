@@ -605,7 +605,7 @@ func (c *controller) createSessionWithContext(
 ) (_ *logs.LogSession, err error) {
 	ctx, end := startOp(ctx, "logs.CreateSession",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&err)
 	started := time.Now()
@@ -619,7 +619,7 @@ func (c *controller) createSessionWithContext(
 		admitted, admitErr := c.uiReferenceAdmitter(ctx, "logs.CreateSession", pluginID, *opts.Route, *opts.Reference)
 		if admitErr != nil {
 			c.logger.Warnw(ctx, "log session reference admission rejected", "pluginID", pluginID,
-				"connectionID", connectionID, "errorClass", telemetryutil.ErrorClass(admitErr))
+				"connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(admitErr))
 			return nil, admitErr
 		}
 		ctx = admitted
@@ -684,7 +684,7 @@ func (c *controller) createSessionWithContext(
 			delete(c.batches, opts.SessionID)
 		}
 		c.batchMux.Unlock()
-		c.logger.Errorw(ctx, "log session create failed", "pluginID", pluginID, "connectionID", connectionID,
+		c.logger.Errorw(ctx, "log session create failed", "pluginID", pluginID, "connection_id", connectionID,
 			"sessionID", opts.SessionID, "errorClass", telemetryutil.ErrorClass(err))
 		return nil, err
 	}
@@ -715,7 +715,7 @@ func (c *controller) GetSession(sessionID string) (_ *logs.LogSession, err error
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID),
+		telemetryutil.ConnectionID(index.connectionID),
 	)
 
 	pctx, err := c.getConnectedCtx(invocation.HostContext(ctx), index.pluginID, index.connectionID)
@@ -773,7 +773,7 @@ func (c *controller) CloseSession(sessionID string) (err error) {
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID),
+		telemetryutil.ConnectionID(index.connectionID),
 	)
 
 	pctx, err := c.getConnectedCtx(invocation.HostContext(ctx), index.pluginID, index.connectionID)
@@ -858,7 +858,7 @@ func (c *controller) UpdateSessionOptions(
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID),
+		telemetryutil.ConnectionID(index.connectionID),
 	)
 
 	pctx, err := c.getConnectedCtx(invocation.HostContext(ctx), index.pluginID, index.connectionID)

@@ -215,7 +215,7 @@ func (c *ingestConnection) retryLater(message string, err error) <-chan time.Tim
 		g.fail(err)
 		return nil
 	}
-	g.log.Warnw(c.ctx, message, "pluginID", c.key.pluginID, "connectionID", c.key.connection, "errorClass", telemetryutil.ErrorClass(err))
+	g.log.Warnw(c.ctx, message, "pluginID", c.key.pluginID, "connection_id", c.key.connection, "errorClass", telemetryutil.ErrorClass(err))
 	return g.clock.After(graphIngestPlanRetry)
 }
 
@@ -275,7 +275,7 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 			return none, contextErr
 		}
 		if infoErr != nil {
-			g.log.Warnw(ctx, "graph history left out link facts because its capabilities were unavailable", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(infoErr))
+			g.log.Warnw(ctx, "graph history left out link facts because its capabilities were unavailable", "pluginID", pluginID, "connection_id", route.Connection, "errorClass", telemetryutil.ErrorClass(infoErr))
 		}
 		if infoErr != nil || !info.Available || !info.EdgeAttributes {
 			for j := range plan.types {
@@ -290,7 +290,7 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 	policy := g.keyPolicy()
 	keys, withheld, keysErr := connectionKeysOf(pluginID, catalog, policy, func() graphextract.KeyHasher { return policy.prepared(ctx, g.clock) })
 	if keysErr != nil {
-		g.log.Warnw(ctx, "graph history left out the keys of a connection whose declarations are not valid", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(keysErr))
+		g.log.Warnw(ctx, "graph history left out the keys of a connection whose declarations are not valid", "pluginID", pluginID, "connection_id", route.Connection, "errorClass", telemetryutil.ErrorClass(keysErr))
 	}
 	plan.connectionKeys, plan.keysWithheld = keys, withheld
 	typeKeys, contribution, typeKeysErr := ingestKeysOf(pluginID, catalog, policy)

@@ -513,9 +513,8 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		unbindAttempt()
 		endAttempt(err)
 		if err != nil {
-			hc.logger.Errorw(hc.pm.ctx, "crash recovery attempt failed",
-				"pluginID", pluginID, "attempt", attempt, "error", err,
-				"errorClass", telemetryutil.ErrorClass(err))
+			telemetryutil.LogError(hc.pm.ctx, hc.logger, logging.LevelError, "crash recovery attempt failed", err,
+				"pluginID", pluginID, "attempt", attempt, "errorClass", telemetryutil.ErrorClass(err))
 			if hc.refusedForGood(pluginID, err) {
 				return
 			}

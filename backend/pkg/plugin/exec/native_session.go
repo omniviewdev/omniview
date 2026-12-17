@@ -52,7 +52,7 @@ func (c *controller) OpenNativeSession(
 ) (err error) {
 	ctx, end := telemetryutil.StartOp(ctx, tracer, "exec.OpenNativeSession",
 		attribute.String("plugin_id", plugin),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&err)
 	if err := execsdk.ValidateNativeCommandOptions(opts); err != nil {

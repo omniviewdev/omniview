@@ -255,7 +255,7 @@ func (c *controller) connectionMetadata(ctx context.Context, pluginID, connectio
 		ctx,
 		operation,
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, operation, invocation.Target{Provider: pluginID, Connection: connectionID})

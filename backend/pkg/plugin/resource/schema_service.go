@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -229,7 +230,7 @@ func (c *controller) GetSchemaFields(ctx context.Context, pluginID string, reque
 		ctx,
 		"resource.GetSchemaFields",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Request.Route.Connection),
+		telemetryutil.ConnectionID(request.Request.Route.Connection),
 		attribute.String("resource_type", request.Request.Type),
 	)
 	defer end(&retErr)
@@ -341,7 +342,7 @@ func (c *controller) readEditorSchema(ctx context.Context, pluginID string, requ
 		ctx,
 		"resource.ResolveEditorSchema",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 		attribute.String("resource_type", request.Type),
 	)
 	defer end(&err)

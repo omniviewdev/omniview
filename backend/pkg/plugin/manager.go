@@ -454,16 +454,20 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	pm.recordsMu.RUnlock()
 	pm.observeManagedLifecycle(pluginID, source, pm.managedRuntimeGeneration(pluginID, source), false, false, fmt.Errorf("%s", crashError))
 
+	// The plugin's own lines (its last error and the lines before the crash) are its log
+	// text, which can name clusters, paths and resources: they stay in the local log, at
+	// Debug and under local keys the shipping core drops. The Error line carries only
+	// what classifies the crash.
 	pm.logger.Errorw(pm.ctx, "plugin process crashed — attempting recovery",
 		"pluginID", pluginID,
-		"crashReason", crashError,
+		"exitClass", exitClass,
+		"contextLines", len(crashContext),
 	)
-	if len(crashContext) > 0 {
-		pm.logger.Errorw(pm.ctx, "plugin crash context (last log entries)",
-			"pluginID", pluginID,
-			"entries", crashContext,
-		)
-	}
+	pm.logger.Debugw(pm.ctx, "plugin crash context (last log entries)",
+		"pluginID", pluginID,
+		telemetryutil.LogKeyCrashReason, crashError,
+		telemetryutil.LogKeyCrashContext, crashContext,
+	)
 
 	// Only emit the user-facing "plugin/crash" notification on the FIRST crash.
 	// If the plugin is already in a crash-recover-crash loop (budget window active),
@@ -535,7 +539,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	}
 	if err != nil {
 		crashErr = err
-		pm.logger.Errorw(pm.ctx, "plugin crash recovery failed", "pluginID", pluginID, "error", err)
+		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelError, "plugin crash recovery failed", err, "pluginID", pluginID)
 		pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{
 			PluginID: pluginID,
 			Error:    err.Error(),
@@ -590,7 +594,7 @@ func (pm *pluginManager) Shutdown() {
 			unbind()
 			if err != nil {
 				shutdownFailures++
-				pm.logger.Warnw(pm.ctx, "failed to shut down plugin", "pluginID", id, "error", err)
+				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to shut down plugin", err, "pluginID", id)
 			}
 		}
 		lock.Unlock()
@@ -607,12 +611,12 @@ func (pm *pluginManager) Shutdown() {
 	pm.credentialBinds.closeIssued()
 
 	if err := pm.pidTracker.Save(); err != nil {
-		pm.logger.Warnw(pm.ctx, "failed to save plugin PID file", "error", err)
+		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to save plugin PID file", err)
 	}
 
 	if pm.pluginLogMgr != nil {
 		if err := pm.pluginLogMgr.Close(); err != nil {
-			pm.logger.Warnw(pm.ctx, "failed to close plugin log manager", "error", err)
+			telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to close plugin log manager", err)
 		}
 	}
 }
@@ -683,7 +687,7 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 
 	states, err := pm.readPluginStateJSON()
 	if err != nil {
-		pm.logger.Warnw(pm.ctx, "failed to read plugin state file, reconciling from filesystem", "error", err)
+		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to read plugin state file, reconciling from filesystem", err)
 		states = pm.reconcileStatesFromFilesystem(pluginDir, states)
 	}
 	// Catalog collisions stay visible, but must not block unrelated startup.
@@ -758,7 +762,7 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 	// Merge loaded plugin state with persisted state so that plugins which
 	// failed to load this time (e.g. missing binary) are not lost.
 	if err = pm.mergeAndWritePluginState(states); err != nil {
-		pm.logger.Errorw(pm.ctx, "failed to merge and persist plugin state", "error", err)
+		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelError, "failed to merge and persist plugin state", err)
 	}
 
 	pm.railSettled.Store(true)
@@ -880,7 +884,7 @@ func (pm *pluginManager) reconcileStatesFromFilesystem(
 	reconciler := NewReconciler(pm.logger)
 	result, reconErr := reconciler.ReconcileFromFilesystem(pm.ctx, pluginDir)
 	if reconErr != nil {
-		pm.logger.Errorw(pm.ctx, "filesystem reconciliation failed", "error", reconErr)
+		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelError, "filesystem reconciliation failed", reconErr)
 		return states
 	}
 	states = make([]plugintypes.PluginStateRecord, 0, len(result.Records))
@@ -913,8 +917,8 @@ func (pm *pluginManager) migrateDevPluginDirs(states []plugintypes.PluginStateRe
 			pm.logger.Infow(pm.ctx, "migrating dev plugin directory to canonical ID",
 				"from", devName, "to", state.ID)
 			if renameErr := pm.pluginsRoot.Rename(devName, state.ID); renameErr != nil {
-				pm.logger.Errorw(pm.ctx, "failed to rename dev plugin directory",
-					"from", devName, "to", state.ID, "error", renameErr)
+				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelError, "failed to rename dev plugin directory", renameErr,
+					"from", devName, "to", state.ID)
 			}
 		}
 	}
@@ -933,8 +937,7 @@ func (pm *pluginManager) stubMissingDevBinary(name string, state plugintypes.Plu
 
 	meta, metaErr := pm.installedMetadata(name)
 	if metaErr != nil {
-		pm.logger.Warnw(pm.ctx, "dev plugin binary missing and metadata unreadable",
-			"pluginID", name, "error", metaErr)
+		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "dev plugin binary missing and metadata unreadable", metaErr, "pluginID", name)
 		return true
 	}
 	record := plugintypes.NewPluginRecord(name, meta, lifecycle.PhaseBuildFailed)
@@ -964,7 +967,7 @@ func (pm *pluginManager) loadPluginsConcurrently(toLoad []pluginLoadEntry) {
 			defer loadWg.Done()
 			defer func() { <-sem }() // release semaphore slot
 			if _, loadErr := pm.LoadPlugin(pluginID, opts); loadErr != nil {
-				pm.logger.Errorw(pm.ctx, "error loading plugin", "pluginID", pluginID, "error", loadErr)
+				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelError, "error loading plugin", loadErr, "pluginID", pluginID)
 			}
 		}(entry.pluginID, entry.opts)
 	}
@@ -981,7 +984,8 @@ func (pm *pluginManager) startDevServers(devPlugins []devPluginEntry) {
 			pm.logger.Infow(pm.ctx, "starting dev server (background)", "pluginID", pluginID)
 			constrained, selectionErr := pm.validateManagedSource(pluginID, devPath, nil)
 			if selectionErr != nil {
-				pm.logger.Warnw(pm.ctx, "development source is outside workspace selection", "pluginID", pluginID, "error", selectionErr)
+				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "development source is outside workspace selection", selectionErr,
+					"pluginID", pluginID)
 				return
 			}
 			var startErr error
@@ -995,7 +999,7 @@ func (pm *pluginManager) startDevServers(devPlugins []devPluginEntry) {
 				}
 			}
 			if startErr != nil {
-				pm.logger.Warnw(pm.ctx, "failed to start selected dev source", "pluginID", pluginID, "error", startErr)
+				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to start selected dev source", startErr, "pluginID", pluginID)
 			}
 		}(dp.pluginID, dp.devPath, dp.themeOnly)
 	}

@@ -153,7 +153,7 @@ func (h *Hub) startActionDiagnostic(ctx context.Context, name string, target inv
 	ctx, span := h.tracer.Start(ctx, name)
 	d := &actionDiagnostic{host: h.host, target: target, span: span, traceStageFilter: h.traceStageFilter, observationDone: nil}
 	if span.IsRecording() {
-		span.SetAttributes(attribute.String("plugin_id", d.target.Provider), attribute.String("connection_id", d.target.Connection), attribute.String("resource_type", d.target.ResourceType), attribute.String("resource_id", d.target.Object), attribute.String("action", d.target.Action))
+		span.SetAttributes(attribute.String("plugin_id", d.target.Provider), telemetryutil.ConnectionID(d.target.Connection), attribute.String("resource_type", d.target.ResourceType), attribute.String("action", d.target.Action))
 	}
 	return context.WithValue(ctx, actionDiagnosticKey{}, d), d
 }

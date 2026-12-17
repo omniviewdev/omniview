@@ -26,6 +26,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal/linkresolve"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal/marks"
 	"github.com/omniviewdev/omniview/internal/instance"
@@ -695,7 +696,8 @@ func (m *Manager) spawnIntegrated(id, path string, args []string, dir string, en
 	if kind != kindNone {
 		var err error
 		if inj, err = prepareInjection(kind, env); err != nil {
-			m.log.Warnw(m.ctx, "the shell integration could not be prepared: the shell starts without it", "session", id, "error", err.Error())
+			telemetryutil.LogError(m.ctx, m.log, logging.LevelWarn, "the shell integration could not be prepared: the shell starts without it", err,
+				"session", id)
 			fact = Integration{State: IntegrationFailed, Reason: FailSetup}
 		}
 	}

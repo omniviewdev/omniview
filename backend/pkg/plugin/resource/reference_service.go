@@ -8,6 +8,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -36,9 +37,8 @@ func (c *controller) ResolveReference(ctx context.Context, pluginID string, inpu
 		ctx,
 		"resource.ResolveReference",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", input.Route.Connection),
+		telemetryutil.ConnectionID(input.Route.Connection),
 		attribute.String("resource_type", input.Type),
-		attribute.String("resource_id", input.ID),
 	)
 	defer end(&retErr)
 	// Scope entries contain only strings, so JSON marshaling cannot fail.

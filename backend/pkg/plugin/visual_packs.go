@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
@@ -132,6 +133,6 @@ func (v *visualPacks) load(id string) {
 
 func (v *visualPacks) warn(id, file string, err error) {
 	if v.logger != nil {
-		v.logger.Warnw(context.Background(), "visual pack not loaded", "pluginID", id, "pack", file, "error", err.Error())
+		telemetryutil.LogError(context.Background(), v.logger, logging.LevelWarn, "visual pack not loaded", err, "pluginID", id, "pack", file)
 	}
 }

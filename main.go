@@ -639,9 +639,7 @@ func main() {
 	audit := auditStartupCheck{
 		strict: profile.Descriptor.Kind == "development",
 		warn: func(err error) {
-			log.Warnw(context.Background(),
-				"remote audit access is unavailable until the audit allowlist is fixed",
-				"error", err)
+			telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "remote audit access is unavailable until the audit allowlist is fixed", err)
 		},
 	}
 
@@ -663,7 +661,7 @@ func main() {
 	}
 	hostProfiling := sdkprofiling.New(profilingConfig, profilingSource)
 	if startErr := hostProfiling.Start(); startErr != nil {
-		log.Warnw(context.Background(), "host profiling unavailable", "error", startErr)
+		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "host profiling unavailable", startErr)
 	}
 	if status := hostProfiling.GetStatus(); status.Running {
 		log.Infow(context.Background(), "host pprof listening", "url", status.URL, "source", status.Source)
@@ -809,12 +807,7 @@ func main() {
 		pluginlog.DefaultRotation(),
 	)
 	if pluginLogErr != nil {
-		log.Warnw(
-			context.Background(),
-			"failed to initialize plugin log manager",
-			"error",
-			pluginLogErr,
-		)
+		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "failed to initialize plugin log manager", pluginLogErr)
 	} else if provider := telemetrySvc.LoggerProvider(); provider != nil {
 		pluginLogManager.OnRemote(pluginlog.RemoteSink(provider.Logger("omniview.plugin.process"), func() (bool, string) {
 			cfg := telemetrySvc.Config()
@@ -1007,7 +1000,7 @@ func main() {
 		registryService = plugin.NewRegistryService(pluginManager, authorizeLocalWindow)
 		userThemes, themeErr := plugin.NewUserThemeStore(pluginManager)
 		if themeErr != nil {
-			log.Warnw(context.Background(), "could not load user themes", "error", themeErr)
+			telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "could not load user themes", themeErr)
 		}
 		themeService.UserThemes = userThemes
 		themeService.AuthorizeUserThemes = authorizeLocalWindow
@@ -1294,7 +1287,7 @@ func main() {
 	keyboardBindings, _ := coreSettings.CategoryValues(coresettings.Keymap.ID)["bindings"].(string)
 	rebuild := menus.SetupAppMenu(app, mainWindow, func() {
 		if _, err := windowService.OpenSettings(""); err != nil {
-			log.Errorw(context.Background(), "failed to open settings", "error", err)
+			telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open settings", err)
 		}
 	}, menus.AppMenuOptions{
 		Reload: profile.Descriptor.Kind == "development",

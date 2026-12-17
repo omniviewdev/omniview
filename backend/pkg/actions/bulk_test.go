@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -356,21 +358,23 @@ func TestBulkRechecksEachTargetsAuthority(t *testing.T) {
 	history.requireChildren(t, parent.ID, f.input.Requests[0].Action, map[string]sdkaction.Outcome{
 		"deployment-0": sdkaction.OutcomeSucceeded, "deployment-1": sdkaction.OutcomeDenied, "deployment-2": sdkaction.OutcomeSucceeded,
 	})
-	var revokedChild, deniedPolicyParent string
+	// The children run one after another, and a span names no resource, so deployment-1's
+	// span is the second child span to start.
+	var childSpans []sdktrace.ReadOnlySpan
+	var deniedPolicyParent string
 	for _, span := range spans.Ended() {
 		switch span.Name() {
 		case "resource.Action.BulkChild":
-			if diagnosticAttribute(span, "resource_id") == "deployment-1" {
-				revokedChild = span.SpanContext().SpanID().String()
-			}
+			childSpans = append(childSpans, span)
 		case "resource.action.policy":
 			if diagnosticAttribute(span, "error_class") == "FORBIDDEN" {
 				deniedPolicyParent = span.Parent().SpanID().String()
 			}
 		}
 	}
-	require.NotEmpty(t, revokedChild)
-	require.Equal(t, revokedChild, deniedPolicyParent)
+	require.Len(t, childSpans, 3)
+	slices.SortFunc(childSpans, func(a, b sdktrace.ReadOnlySpan) int { return a.StartTime().Compare(b.StartTime()) })
+	require.Equal(t, childSpans[1].SpanContext().SpanID().String(), deniedPolicyParent)
 }
 
 func TestBulkRechecksWholeSetBeforeCommit(t *testing.T) {

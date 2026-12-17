@@ -13,7 +13,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
 const (
@@ -441,7 +443,7 @@ func (pm *pluginManager) emitThemesChanged(id string, change themeCatalogChange)
 		err := pm.flushRetiredThemePaint()
 		pm.themePaintMu.Unlock()
 		if err != nil {
-			pm.logger.Warnw(pm.ctx, "could not invalidate retired theme paint", "error", err)
+			telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "could not invalidate retired theme paint", err)
 		}
 	}
 	pm.emitter.Emit(EventThemesChanged, id)

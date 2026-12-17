@@ -2,7 +2,6 @@ package registry
 
 import (
 	"context"
-	"fmt"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -69,7 +68,22 @@ func (c *Client) warn(ctx context.Context, msg string, kv ...any) {
 	trace.SpanFromContext(ctx).AddEvent(msg, trace.WithAttributes(kvAttributes("warn", kv)...))
 }
 
-// kvAttributes converts alternating key/value pairs; only scalar values are kept.
+// spanEventKeys are the log keys a span event may carry when there is no logger, and
+// the attribute each one becomes. The keys are fixed here, never taken from the caller:
+// a log line's other values (a path, a plugin id, a version) stay out of span events,
+// which leave the machine with the trace.
+//
+//nolint:gochecknoglobals // A fixed allow-list.
+var spanEventKeys = map[string]string{
+	"errorClass": "error_class",
+	"status":     "http.response.status_code",
+	"durationMs": "duration_ms",
+	"page":       "page",
+	"items":      "items",
+}
+
+// kvAttributes keeps the level and the allow-listed scalar values of alternating
+// key/value pairs; every other pair is dropped.
 func kvAttributes(level string, kv []any) []attribute.KeyValue {
 	attrs := make([]attribute.KeyValue, 0, len(kv)/2+1)
 	attrs = append(attrs, attribute.String("level", level))
@@ -78,17 +92,19 @@ func kvAttributes(level string, kv []any) []attribute.KeyValue {
 		if !ok {
 			continue
 		}
+		name, allowed := spanEventKeys[key]
+		if !allowed {
+			continue
+		}
 		switch v := kv[i+1].(type) {
 		case string:
-			attrs = append(attrs, attribute.String(key, v))
+			if key == "errorClass" {
+				attrs = append(attrs, attribute.String(name, v))
+			}
 		case int:
-			attrs = append(attrs, attribute.Int(key, v))
+			attrs = append(attrs, attribute.Int(name, v))
 		case int64:
-			attrs = append(attrs, attribute.Int64(key, v))
-		case bool:
-			attrs = append(attrs, attribute.Bool(key, v))
-		default:
-			attrs = append(attrs, attribute.String(key, fmt.Sprintf("%T", v)))
+			attrs = append(attrs, attribute.Int64(name, v))
 		}
 	}
 	return attrs

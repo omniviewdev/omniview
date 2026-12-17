@@ -8,6 +8,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
@@ -190,7 +191,7 @@ func (h *Hub) invalidateLocked(key access.Key, keep *description) {
 // A connection that the caller may not read is the same answer whether or not it exists, and whether or not its plugin has a provider, because the rules come first and ask the
 // host nothing. The provider serves the whole plugin, so it stays inside the hub: the grant is only for key.Connection.
 func (h *Hub) reach(r *reader, key access.Key) (signals.Provider, error) {
-	_, end := startOp(r.ctx, "signals.reach", attribute.String("signals.plugin", key.Plugin), attribute.String("signals.connection", key.Connection))
+	_, end := startOp(r.ctx, "signals.reach", attribute.String("signals.plugin", key.Plugin), telemetryutil.ConnectionID(key.Connection))
 	provider, err := h.providerFor(r, key)
 	end(&err)
 	return provider, err

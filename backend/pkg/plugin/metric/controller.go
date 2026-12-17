@@ -462,8 +462,8 @@ func (c *controller) Query(
 	defer finishOp(span, &retErr)
 	span.SetAttributes(
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
-		attribute.String("resource_key", req.ResourceKey),
+		telemetryutil.ConnectionID(connectionID),
+		telemetryutil.KindClass(req.ResourceKey),
 	)
 	if req.Reference != nil {
 		if c.uiReferenceAdmitter == nil {
@@ -543,10 +543,8 @@ func (c *controller) QueryAll(
 	ctx, span := tracer.Start(ctx, "metric.QueryAll")
 	defer finishOp(span, &retErr)
 	span.SetAttributes(
-		attribute.String("connection_id", connectionID),
-		attribute.String("resource_key", req.ResourceKey),
-		attribute.String("resource_id", req.ResourceID),
-		attribute.String("namespace", req.ResourceNamespace),
+		telemetryutil.ConnectionID(connectionID),
+		telemetryutil.KindClass(req.ResourceKey),
 	)
 
 	c.mux.RLock()
@@ -603,8 +601,8 @@ func (c *controller) Subscribe(
 	defer finishOp(span, &retErr)
 	subscriptionID := uuid.NewString()
 	wireID := uuid.NewString()
-	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID),
-		attribute.String("resource_key", req.ResourceKey), attribute.String("resource_id", req.ResourceID),
+	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID),
+		telemetryutil.KindClass(req.ResourceKey),
 		attribute.String("subscription_id", subscriptionID))
 	input := metric.StreamInput{
 		SubscriptionID: wireID, Command: metric.StreamCommandSubscribe,

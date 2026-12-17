@@ -416,7 +416,7 @@ func (c *controller) CallTool(
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("tool", name))
 	if connection != nil {
-		span.SetAttributes(attribute.String("connection_id", connection.ID))
+		span.SetAttributes(telemetryutil.ConnectionID(connection.ID))
 	}
 	reply, err := c.callTool(ctx, pluginID, connection, name, arguments)
 	outcome := "success"

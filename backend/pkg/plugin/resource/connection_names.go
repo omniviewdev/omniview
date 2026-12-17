@@ -660,7 +660,7 @@ func (c *controller) RenameConnection(ctx context.Context, pluginID, connectionI
 		ctx,
 		"resource.RenameConnection",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	target := invocation.Target{Provider: pluginID, Connection: connectionID, ResourceType: "", Object: "", Action: "", Scope: nil}
 	ctx, err := c.admit(ctx, "resource.RenameConnection", target)

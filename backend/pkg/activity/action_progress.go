@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 )
 
@@ -85,7 +86,8 @@ func notifyActionProgressError(handler func(owner, id string, err error), owner,
 		handler(owner, id, err)
 		return
 	}
-	slog.Warn("Activity progress could not be recorded", "activityId", id, "error", err)
+	slog.Warn("Activity progress could not be recorded", "activityId", id, telemetryutil.LogKeyErrorType, telemetryutil.ErrorType(err))
+	slog.Debug("Activity progress could not be recorded", "activityId", id, telemetryutil.LogKeyErrorText, err)
 }
 
 func (s *Service) flushActionProgress(id string, p *pendingActionProgress) {
