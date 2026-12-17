@@ -224,8 +224,6 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildOTLPEndpoint=${{ secrets.TELEMETRY_OTLP_ENDPOINT }} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildPyroscopeEndpoint=${{ secrets.TELEMETRY_PYROSCOPE_ENDPOINT }} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}"
 
       - name: Verify history in both desktop slices before signing
@@ -451,8 +449,6 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildOTLPEndpoint=${{ secrets.TELEMETRY_OTLP_ENDPOINT }} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildPyroscopeEndpoint=${{ secrets.TELEMETRY_PYROSCOPE_ENDPOINT }} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview .
           go run ./scripts/hostmod/main.go --verify-binary bin/Omniview
@@ -542,8 +538,6 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildOTLPEndpoint=${{ secrets.TELEMETRY_OTLP_ENDPOINT }} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildPyroscopeEndpoint=${{ secrets.TELEMETRY_PYROSCOPE_ENDPOINT }} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview.exe .
           go run ./scripts/hostmod/main.go --verify-binary bin/Omniview.exe
