@@ -17,6 +17,9 @@
   text-align: center;
 }
 .canvas-stage > * { margin-inline: auto; text-align: start; vertical-align: middle; }
+@media (max-width: 480px) {
+  .canvas-content .canvas-stage { padding-inline: 8px; }
+}
 /* padded: at the top and the start of the frame, with room around it. */
 [data-layout='padded'] { justify-content: flex-start; }
 [data-layout='padded'] .canvas-stage { padding: 16px; text-align: start; }

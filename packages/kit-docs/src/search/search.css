@@ -43,6 +43,7 @@ html:has(.search-dialog[open]) { overflow: hidden; }
   font-size: var(--ov-fs-16);
   cursor: text;
 }
+.search-input-row [data-search-close] { display: none; }
 .search-input::placeholder { color: var(--ov-fg-secondary); }
 .search-input-row kbd { color: var(--ov-fg-secondary); font-size: var(--ov-fs-12); }
 
@@ -110,7 +111,7 @@ html:has(.search-dialog[open]) { overflow: hidden; }
 .search-row .theme-swatch > span { width: 20px; height: 12px; }
 
 .search-note, .search-empty, .search-pending { margin: 0; padding: 8px 14px; color: var(--ov-fg-muted); }
-.search-empty { padding-block: 14px 4px; }
+.search-empty { padding-block: 14px 4px; max-height: 25dvh; overflow-y: auto; overflow-wrap: anywhere; }
 .search-pending { flex: 0 0 auto; padding-block: 6px; border-top: 1px solid var(--ov-border-popup); font-size: var(--ov-fs-12); }
 
 .search-footer {
@@ -126,9 +127,29 @@ html:has(.search-dialog[open]) { overflow: hidden; }
   font-size: var(--ov-fs-12);
   line-height: var(--ov-lh-16);
 }
-.search-notice { display: inline-flex; align-items: center; gap: 6px; color: var(--ov-success-fg); }
+.search-notice { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; color: var(--ov-success-fg); }
+
+@media (max-width: 900px), (pointer: coarse), (max-height: 480px) {
+  .search-dialog { inset-block-start: 8px; width: min(640px, calc(100% - 16px)); }
+  .search-panel { max-height: min(560px, calc(100dvh - 18px)); }
+  .search-input-row { padding-inline: 12px 2px; gap: 6px; }
+  .search-input { font-size: max(16px, var(--ov-fs-16)); text-overflow: ellipsis; }
+  .search-input-row kbd { display: none; }
+  .search-input-row [data-search-close] { display: inline-flex; min-width: 44px; min-height: 44px; }
+  .search-scopes { padding: 4px 10px; }
+  .search-scope { min-height: 40px; min-width: 44px; border-radius: 20px; }
+  .search-row { min-height: 44px; }
+}
 
 @media (max-width: 640px) {
-  .search-dialog { inset-block-start: 8vh; }
-  .search-footer kbd { white-space: nowrap; }
+  /* A second line keeps the owner visible even for long component and prop names. */
+  .search-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); row-gap: 0; padding: 6px 12px; }
+  .search-row-name, .search-row-sub, .search-row-detail { grid-column: 2; text-align: start; }
+  .search-row-name, .search-row-sub { white-space: normal; overflow-wrap: anywhere; }
+  .search-row-enter { display: none; }
+}
+
+@media (pointer: coarse), (max-width: 480px), (max-height: 480px) {
+  .search-footer:not(:has(.search-notice)) { display: none; }
+  .search-footer { max-height: 25dvh; overflow-y: auto; }
 }

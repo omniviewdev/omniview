@@ -14,6 +14,7 @@ import { LivePreview } from './LivePreview';
 import { PreviewMenus, type PreviewView } from './PreviewMenus';
 import type { TokenValues } from './Preview';
 import { siteURL } from './site';
+import { useFullPreview } from './useFullPreview';
 import { useNearViewport } from './useNearViewport';
 
 /** Code is shown this many lines tall until it is expanded; a file that is only a line or two longer is shown whole. */
@@ -51,7 +52,8 @@ export function ExampleCard({ part, example, hero = false, appearance, overrides
   const display = displayName(example.name);
   const root = useRef<HTMLElement>(null);
   const near = useNearViewport(root, !hero);
-  const built = hero || near;
+  const { stage, full, inlineHeight, toggle } = useFullPreview();
+  const built = hero || near || full;
   const [seen, setSeen] = useState(hero);
   const [fileIndex, setFileIndex] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -88,13 +90,23 @@ export function ExampleCard({ part, example, hero = false, appearance, overrides
       )}
       {!hero && example.caption && <Caption text={example.caption} />}
       <div className="example-card">
-        <LivePreview part={part} example={example} built={built} appearance={shown} overrides={overrides} tokenNames={tokenNames} onReadTokens={onReadTokens} width={view.width} />
+        <div style={{ height: inlineHeight }}>
+          <div ref={stage} className="preview-stage" role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? `${part}: ${display}` : undefined}>
+            <div className="preview-bar">
+              <span className="preview-name">{full ? `${part} / ${display}` : hero ? display : 'Preview'}</span>
+              <PreviewMenus view={view} onChange={setView} />
+              <Button size="compact" data-full-preview="" icon={full ? 'close' : 'scaling'} onClick={toggle}>
+                {full ? 'Exit full screen' : 'Full screen'}
+              </Button>
+            </div>
+            <LivePreview part={part} example={example} built={built} appearance={shown} overrides={overrides} tokenNames={tokenNames} onReadTokens={onReadTokens} width={view.width} />
+          </div>
+        </div>
         <div className="example-bar">
           {files && files.length > 1
             ? <Tabs id={tabsId} label={`${display} files`} tabs={files.map(({ name }, index) => ({ id: String(index), label: name }))} selected={String(fileIndex)} onSelect={(next) => setFileIndex(Number(next))} />
             : <span className="file-name">{file?.name ?? '\u00a0'}</span>}
           <div className="example-tools">
-            <PreviewMenus view={view} onChange={setView} />
             <a className="tool-link" href={storyHref} aria-label={`Open ${display} in Storybook`} title="Open in Storybook"><Icon name="external-link" /></a>
             {file && <CopyButton text={file.code} label={`Copy ${file.name}`} />}
             {foldable && (

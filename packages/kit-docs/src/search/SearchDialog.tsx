@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
-import { Icon, KeyHint, isIconName, type IconName } from '@omniviewdev/kit';
+import { Icon, IconButton, KeyHint, isIconName, type IconName } from '@omniviewdev/kit';
 import { Glyph } from '../Glyph';
 import type { PartPlacement } from '../LibraryFinder';
 import { ThemeSwatch } from '../ThemeSwatch';
@@ -186,6 +186,7 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
   const [active, setActive] = useState(0);
   const [notice, setNotice] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const activeScope = useRef<HTMLButtonElement>(null);
   const pointer = useRef({ x: -1, y: -1 });
   const listId = useId();
   const [recents] = useState(readRecents);
@@ -204,6 +205,9 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
   const browsing = query.trim() === '' && chip === 'all';
   const outcome = useMemo(() => browsing ? undefined : search(shards, query, chip), [browsing, shards, query, chip]);
   const shownChip = outcome?.parsed.prefix?.scope ?? chip;
+  useLayoutEffect(() => {
+    activeScope.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [shownChip]);
   const scoped = shownChip !== 'all';
   const terms = useMemo(() => matchTerms(outcome?.parsed.text ?? ''), [outcome]);
 
@@ -360,10 +364,19 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
           onKeyDown={onKeyDown}
         />
         <KeyHint keys="esc" spokenKeys="Escape" />
+        <IconButton data-search-close="" icon="close" label="Close search" variant="ghost" onClick={onClose} />
       </div>
       <div className="search-scopes" role="group" aria-label="Scope">
         {SCOPES.map(({ id, label }) => (
-          <button key={id} type="button" tabIndex={-1} className="search-scope" aria-pressed={shownChip === id} onClick={() => choose(id)}>{label}</button>
+          <button
+            key={id}
+            ref={shownChip === id ? activeScope : undefined}
+            type="button"
+            tabIndex={-1}
+            className="search-scope"
+            aria-pressed={shownChip === id}
+            onClick={() => choose(id)}
+          >{label}</button>
         ))}
       </div>
       {message && <p className="search-empty" role={failed.includes('core') ? 'alert' : undefined}>{message}</p>}

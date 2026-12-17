@@ -62,6 +62,8 @@ export function useSearchShortcut(toggle: () => void, open: () => void) {
       const shortcut = searchShortcut(event);
       if (!shortcut) return;
       event.preventDefault();
+      // Both forwarded frame keys and page keys reach this listener. Don't open a second dialog over a full-screen example.
+      if (document.querySelector('.preview-stage[aria-modal]')) return;
       if (shortcut === 'toggle') toggle();
       else open();
     }

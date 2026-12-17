@@ -194,16 +194,18 @@ function Density({ file }: { file: ScalesFile }) {
           </div>
         ))}
       </div>
-      <table className="scale-table density-table">
-        <thead>
-          <tr><th scope="col">Token</th>{file.densities.map((density) => <th key={density} scope="col">{density}</th>)}</tr>
-        </thead>
-        <tbody>
-          {file.rows.map(({ token, values }) => (
-            <tr key={token}><th scope="row"><code>{token}</code></th>{file.densities.map((density) => <td key={density}>{values[density]}px</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="density-scroll" role="region" aria-label="Row heights by density" tabIndex={0}>
+        <table className="scale-table density-table">
+          <thead>
+            <tr><th scope="col">Token</th>{file.densities.map((density) => <th key={density} scope="col">{density}</th>)}</tr>
+          </thead>
+          <tbody>
+            {file.rows.map(({ token, values }) => (
+              <tr key={token}><th scope="row"><code>{token}</code></th>{file.densities.map((density) => <td key={density}>{values[density]}px</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Section>
   );
 }

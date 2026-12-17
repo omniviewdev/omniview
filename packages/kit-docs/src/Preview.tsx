@@ -99,7 +99,7 @@ export function Preview({ part, name, layout, appearance, overrides, tokenNames 
     <iframe
       ref={frame}
       className="preview-frame"
-      style={{ height }}
+      style={{ height: `var(--preview-height, ${height}px)` }}
       title={`${part}: ${name} live preview`}
       src={siteURL('frame.html').href}
       onLoad={() => setLoadCount((count) => count + 1)}

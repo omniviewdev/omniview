@@ -28,7 +28,11 @@ The site has these pages (`scripts/pages.ts` defines them; `content/nav.ts` says
 
 A component is one page that scrolls, at `/components/<slug>/` (`/components/data-table/`): its first example and the import, then Examples, Props, Tokens, Usage and Related parts, with a table of contents beside it (from 1280 px). An example runs in a frame that is built when it comes near the viewport and dropped when it is far from it, and its code is folded to a few lines until it is expanded. Each section and each example has an anchor, and so does a prop (`#prop-onRowActivate`) and a token (`#token-ov-accent`), which is where search points: `/components/data-table/#prop-onRowActivate`. A link of the older form, `./?component=DataTable#props`, in any case, goes to the page's own address and keeps its hash. The Tokens table sets a token for every preview on the page (✎), and gives the CSS of what was set (Copy CSS). Parity examples (`DataTableParity`, `LogViewParity`) are Storybook's, under `QA/`; the page does not show them.
 
-The header's appearance menu sets the theme, density and text size of the whole page and of every preview; each preview also has its own theme, density and width. The choice is kept in `localStorage`; `?theme=light` shows one link in one theme without keeping it. Preview token changes are local experiments, not a persisted Kit theme.
+Use **Wide view** on desktop to trade both sidebars for more space. Open navigation from the header, just as on a phone. Each example has its own **Full screen** button. Choose **Exit full screen** to return without restarting the example. Escape also works unless the example uses it first, for example to dismiss a menu or revert a draft.
+
+**Fit** follows the available width. Choose a fixed width to test a phone or desktop layout, then pan inside the preview if needed. Drag the grip below a preview or focus it and use the arrow keys (Shift for larger steps). Double-click the grip or press Home to reset its height.
+
+The header's appearance menu sets the theme, density and text size of the whole page and saves the choice in `localStorage`; `?theme=light` shows one link in one theme without keeping it. Each preview also has its own theme and density. Preview token changes are local experiments, not a persisted Kit theme.
 
 For tools that do not render JavaScript, start at `./llms.txt`. Follow its pinned links to find component guidance, API declarations, examples, and token data for the same Kit revision.
 
