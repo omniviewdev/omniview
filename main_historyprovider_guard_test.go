@@ -15,6 +15,7 @@ import (
 func TestNoTrackedFileNamesTheHistoryProviderOrHoldsTheFileOfItsLink(t *testing.T) {
 	// The files that may name the variables.
 	named := []string{
+		".github/workflows/desktop-build.yml",
 		"docs/development-native-toolchain.md",
 		"internal/devworkspace/history_provider.go",
 		"internal/devworkspace/sdk_published_hostbuild_test.go",
