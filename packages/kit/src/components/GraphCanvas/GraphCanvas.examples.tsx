@@ -170,24 +170,24 @@ function ScenarioFlow({ scenario, direction }: { readonly scenario: typeof SCENA
   const [graph] = useState(graphScenarios[scenario.value]);
   const summary = `${graph.nodes.length.toLocaleString('en-US')} resources · ${graph.edges.length.toLocaleString('en-US')} connections`;
   return (
-    <div className={styles.column}>
-      <div role="status">{summary}</div>
+    <>
       <Flow graph={graph} groups={graph.groups} direction={direction} label={`${scenario.label}: ${summary}`} />
-    </div>
+      <div className={styles.summary} role="status">{summary}</div>
+    </>
   );
 }
 
 /**
  * Trace a cycle, follow a network path or inspect a release. Change direction without changing the data. Switch to List to read every connection. Large inputs load only when selected.
  * @layout fill
- * @height 740
+ * @height 620
  */
 export const SmartGraph = () => {
   const [scenario, setScenario] = useState<typeof SCENARIOS[number]>(SCENARIOS[0]);
   const [direction, setDirection] = useState<GraphFlowDirection>('right');
   return (
-    <div className={styles.column}>
-      <div className={styles.row}>
+    <div className={styles.playground}>
+      <div className={styles.scenarios}>
         <Select
           label="Graph scenario"
           width="normal"
