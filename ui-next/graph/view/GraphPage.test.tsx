@@ -17,6 +17,14 @@ import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
 import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, incarnate, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import type * as Api from '@omniviewdev/runtime/api';
+
+// What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
+const graph = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  useGraphBinding: (binding: unknown) => graph.use?.(binding),
+}));
 
 // The page over a host whose every answer the test gives: what each pane draws for each state of the history, and what pressing a control does to the model and to the tab's route. The canvas, the axis and the rest are the kit's parts.
 
@@ -37,18 +45,17 @@ const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(patter
 /** A window with one Graph tab on `params`, over fakes. */
 function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0] } = {}) {
   const history = createGraphDouble();
+  graph.use = history.bindings.use as (binding: unknown) => unknown;
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
   const recorded = fakeRecorded(options.recorded, options.historyOn);
   const timers = fakeTimers();
-  const follower = history.changes;
   const deps: GraphPageDeps = {
     history: history.reads,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: timers.timers,
-    follower: follower.follower,
     unavailable: () => undefined,
   };
   const page: HostPageDefinition = createGraphPage(deps);
@@ -71,7 +78,7 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
     return route === undefined || route.kind === 'extension-view' ? {} : route.params;
   };
 
-  return { history, kinds, connections, recorded, timers, follower, tabs, tabId, params, openSettings };
+  return { history, kinds, connections, recorded, timers, tabs, tabId, params, openSettings };
 }
 
 type Mounted = ReturnType<typeof mount>;
@@ -674,7 +681,6 @@ describe('the Graph page while the host has not started to record', () => {
 
   it('says nothing of a failure when the history is cleared while the rail lists: the rail goes quiet, the name that was typed stays, and the list comes back by itself when the host says the kind records', async () => {
     const made = await finding();
-    const target = { pluginID: PLUGIN, connectionID: 'north' };
     const searchbox = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Find by name' });
     await act(async () => {
       await userEvent.setup().type(searchbox(), 'c');
@@ -687,7 +693,7 @@ describe('the Graph page while the host has not started to record', () => {
 
     // The host closes the history for the clearing, and the list that was asked for is refused before the page knows it.
     await act(async () => {
-      made.follower.signal({ recording: true }, target);
+      made.history.bindings.signal({ recording: true });
       made.history.calls.find.at(-1)?.reject(NOT_FOUND);
       await settle();
     });
@@ -707,7 +713,7 @@ describe('the Graph page while the host has not started to record', () => {
     // The history is open again and the kind is being listed: nothing is asked of it, and the rail says what the host says of it by a mark.
     const finds = made.history.calls.find.length;
     await act(async () => {
-      made.follower.signal({ recording: true }, target);
+      made.history.bindings.signal({ recording: true });
       await settle();
     });
     await act(async () => {
@@ -726,7 +732,7 @@ describe('the Graph page while the host has not started to record', () => {
 
     // The kind records: the list comes back by itself, for the name that was typed.
     await act(async () => {
-      made.follower.signal({ recording: true }, target);
+      made.history.bindings.signal({ recording: true });
       await settle();
     });
     await act(async () => {
@@ -984,7 +990,7 @@ describe('the Graph page: the axis and what was left out', () => {
   it('says that a read again of the map failed with a banner of a title and a way out, and keeps the map', async () => {
     const made = await firstOpen();
     await act(async () => {
-      made.follower.signal({ data: true }, { pluginID: PLUGIN, connectionID: 'north' });
+      made.history.bindings.signal({ data: true });
       await settle();
     });
     await act(async () => {
@@ -1638,13 +1644,13 @@ describe('the Graph page while its tab moves to another page', () => {
     const history = createGraphDouble();
     const connections = fakeConnections(options.connections);
     const recorded = fakeRecorded(options.recorded);
+    graph.use = history.bindings.use as (binding: unknown) => unknown;
     const deps: GraphPageDeps = {
       history: history.reads,
       kinds: fakeKinds().port,
       recorded: () => recorded.source as unknown as RecordedStore,
       clock: { now: () => NOW_MS, tick: () => 0 },
       timers: fakeTimers().timers,
-      follower: history.changes.follower,
       unavailable: () => undefined,
     };
     const page = createGraphPage(deps);

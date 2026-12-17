@@ -1,4 +1,4 @@
-import { withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryFollower, type GraphHistoryReads } from '@omniviewdev/runtime/api';
+import { graphHistoryFollower, withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryFollower, type GraphHistoryReads } from '@omniviewdev/runtime/api';
 import type {
   GraphActionRunsResult,
   HistoryChangeV1,
@@ -31,11 +31,20 @@ import type { RelationshipsSource } from './relationships/port';
 /** What the window knows of whether the history exists in this build: asked each time a handle is asked for. */
 export type HistoryOffered = () => boolean;
 
+/**
+ * The window's follower of the host's signal, for the handles the window gives plugins (`ContextV1.history.onChange` and `onLive`): the only caller of the runtime's follower in the host. The host's own pages follow through bindings of the graph arm. The follower is made when a
+ * handle first listens, so that nothing is asked of the page's globals when this file is loaded.
+ */
+export const windowFollower: GraphHistoryFollower = {
+  onChange: (target, listener, options) => graphHistoryFollower().onChange(target, listener, options),
+  onLive: (target, listener) => graphHistoryFollower().onLive(target, listener),
+};
+
 /** What the window's history handles are made over. */
 export type HistorySource = {
   /** The reads of the history: the runtime's `GraphQueryClient`, as it is. */
   readonly reads: GraphHistoryReads;
-  /** What tells the window that the history of a connection changed: the runtime's follower of the host's signal, one for the window, so that every page and plugin that listens to a connection shares one interest of the window's at the host. */
+  /** What tells a plugin's handle that the history of a connection changed: the runtime's follower of the host's signal, one for the window, so that every handle that listens to a connection shares one interest of the window's at the host. */
   readonly changes: GraphHistoryFollower;
   /** The connection's plugin, asked for the authority that is current for the kind of a resource (`ResourceClient.ResolveTarget`). */
   readonly authority: AuthorityClient;

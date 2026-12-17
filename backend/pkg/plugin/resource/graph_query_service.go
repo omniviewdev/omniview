@@ -15,6 +15,9 @@ type GraphQueryInfo struct {
 	graphquery.Info
 	// Recording says what the host records of the connection the request names, when recording is on for it.
 	Recording *GraphHistoryRecording `json:"recording,omitempty"`
+	// Heard says, in the view of a request that names no connection, how many times the hub told the window that what a connection records, or what the host's record says of it, changed since the
+	// window began to read: such an answer holds neither, and moves with this count, so that a reader of the whole of the history is told that either did. It is zero in every other answer.
+	Heard uint64 `json:"heard,omitempty"`
 }
 
 // GraphQueryService reads the graph the host has recorded, for a window: the versions of one resource, the resources around it as of an instant, the shortest chain of

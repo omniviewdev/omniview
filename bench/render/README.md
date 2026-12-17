@@ -100,6 +100,11 @@ Each bench is one user-visible action, timed until its result is on screen:
 | bottom drawer: open logs tab | Mount the drawer, open a log session tab, stream 1k lines, until the last is visible |
 | bottom drawer: drag-resize | 41 mousemoves, one per frame; ~683 ms at 60 Hz is the floor, anything above is overrun frames |
 | app shell: mount App | Mount the real `<App />` until the welcome page shows (warm module-level caches) |
+| graph page: apply 20 changes to 250 resources | The Graph page on a neighbourhood of 250 resources (the Large fixture's shape): the host tells a delta of twenty changes (ten resources and their ten relationships go, and come back in the next sample), until the canvas draws them; a sample fails if a node that stays moved or the graph was read again. The window's own budget for it is 16 ms |
+
+The graph page bench replaces the runtime's `api` entry with the double of the graph arm (`vi.mock`), which browser mode applies by intercepting requests. In a container one run in five failed
+with `Cannot verify that chromium request interception is active after 5s; module mocks would not apply reliably (#8339)`, and the bench then timed out waiting for its nodes. That is a flake of the
+harness and not of the page: running the bench again passes.
 
 Pod scrolling rejects zero movement, unexpected end positions, and failed resets.
 The available native-page scroll range bounds the workload; clamped no-op

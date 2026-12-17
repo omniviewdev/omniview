@@ -16,10 +16,18 @@ import { createResourceLinks } from '../../plugins/host/resources';
 import { acme } from '../../plugins/testing';
 import type { DetailPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { GRAPH_PAGE, RECORDED_AUTHORITY, requestOf, subjectKey } from '../route';
-import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, recording, refusal, settle, TIP_NAMES, wireEdge, wireNode } from '../testing';
+import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, refusal, settle, TIP_NAMES, wireEdge, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, watchTips, type TipWatch } from '@omniviewdev/runtime/ui/testing';
+
+// What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
+const graph = vi.hoisted(() => ({ use: undefined as typeof Api.useGraphBinding | undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  useGraphBinding: <B extends Api.GraphBinding,>(binding: B | undefined) => graph.use?.(binding),
+}));
 
 // The Query view of the page over a host whose every answer the test gives: what each state of a statement draws, what pressing a control does, and what the table makes of each kind of cell. The editor and the table are the kit's parts, tested in the
 // kit: here they are stand-ins that show what the page gave them (the text and what it is for, the markers, the key that runs; the columns, the rows and the sort).
@@ -125,6 +133,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
 
 afterEach(() => {
   cleanup();
+  graph.use = undefined;
   vi.restoreAllMocks();
 });
 
@@ -154,14 +163,13 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
   const connections = fakeConnections();
   const recorded = fakeRecorded();
   const timers = fakeTimers();
-  const follower = history.changes;
+  graph.use = history.bindings.use;
   const deps: GraphPageDeps = {
     history: history.reads,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: timers.timers,
-    follower: follower.follower,
     unavailable: () => undefined,
   };
   const page: HostPageDefinition = createGraphPage(deps);
@@ -181,6 +189,7 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
   let mounted = draw();
   const reload = async () => {
     mounted.unmount();
+    expect(history.bindings.held()).toEqual([]);
     tabs.reload(tabId);
     mounted = draw();
     await act(async () => {
@@ -194,7 +203,7 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
     return held === undefined || held.kind === 'extension-view' ? {} : held.params;
   };
 
-  return { history, kinds, timers, follower, tabs, route, reload };
+  return { history, kinds, timers, tabs, route, reload };
 }
 
 type Mounted = ReturnType<typeof mount>;
