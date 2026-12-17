@@ -12,7 +12,7 @@ import styles from './GraphCanvas.module.css';
 import { GraphControls } from './GraphControls';
 import { GraphKey } from './GraphKey';
 import { GraphList } from './GraphList';
-import { cameraTransform, GraphSceneView } from './GraphSceneView';
+import { GraphSceneView } from './GraphSceneView';
 import { buildHitIndex, type GraphTarget } from './hit';
 import { layoutGraph, type FlowOptions, type GraphLayout, type PlacedNode } from './layout';
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
@@ -356,9 +356,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const gesture = useRef<Gesture | undefined>(undefined);
   const pointers = useRef(new Map<number, GraphPoint>());
   const pinchBase = useRef<GraphViewport | undefined>(undefined);
-  // The SVG camera owns the transient pose. React owns settled poses, changes of detail,
-  // caller-controlled viewports and frames for host engines.
-  const camera = useRef<SVGGElement>(null);
+  // Move one HTML layer during input. Settle back into SVG at native resolution;
+  // React still owns changes of detail, controlled viewports and host engine frames.
+  const camera = useRef<HTMLDivElement>(null);
   const pending = useRef<GraphViewport | undefined>(undefined);
   const panFrame = useRef<number | undefined>(undefined);
   const controlled = viewportProp !== undefined;
@@ -370,16 +370,23 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
   };
 
+  const clearPreview = () => {
+    stopFrame();
+    if (camera.current !== null && pending.current !== undefined) {
+      camera.current.style.transform = '';
+    }
+
+    pending.current = undefined;
+  };
+
   const cameraKey = useRef(fitKey);
   const resetCamera = useEffectEvent(() => {
     if (pending.current !== undefined) {
       if (cameraKey.current === fitKey && !controlled) {
         setHeld({ key: fitKey, shape, moved: true, viewport: pending.current });
-      } else {
-        camera.current?.setAttribute('transform', cameraTransform(viewport));
       }
 
-      pending.current = undefined;
+      clearPreview();
     }
 
     cameraKey.current = fitKey;
@@ -402,23 +409,20 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
   // A live graph can resize before pointer-up or wheel settlement. Do not let auto-fit
   // replace a camera the user has already moved.
-  useLayoutEffect(() => {
+  const retainMovement = useEffectEvent(() => {
     const next = pending.current;
     if (next !== undefined && !held?.moved) {
+      clearPreview();
       setHeld({ key: fitKey, shape, moved: true, viewport: next });
     }
+  });
+  useLayoutEffect(() => {
+    retainMovement();
   }, [held, shape, fitKey]);
 
   const setView = (next: GraphViewport, done: boolean, moved = true) => {
-    stopFrame();
+    clearPreview();
     window.clearTimeout(settle.current);
-    // Returning to React's last pose (e.g. Fit before wheel settlement) does not
-    // change the declarative transform, so restore it here as well.
-    if (pending.current !== undefined && sameViewport(next, viewport)) {
-      camera.current?.setAttribute('transform', cameraTransform(next));
-    }
-
-    pending.current = undefined;
     if (viewportProp === undefined) {
       setHeld({ key: fitKey, shape, moved, viewport: next });
     }
@@ -430,8 +434,11 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
   const paintCamera = () => {
     panFrame.current = undefined;
-    if (pending.current !== undefined) {
-      camera.current?.setAttribute('transform', cameraTransform(pending.current));
+    const next = pending.current;
+    if (next !== undefined && camera.current !== null) {
+      // Compose the new pose with the inverse of the SVG's committed pose.
+      const ratio = next.k / viewport.k;
+      camera.current.style.transform = `translate3d(${String(next.x - viewport.x * ratio)}px, ${String(next.y - viewport.y * ratio)}px, 0) scale(${String(ratio)})`;
     }
   };
 
@@ -916,23 +923,24 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             }}
           />
         ) : (
-          <GraphSceneView
-            camera={camera}
-            scene={scene}
-            viewport={viewport}
-            selectedId={selectedId}
-            selectedEdgeId={selectedEdgeId}
-            focusedId={ring ? focusId : undefined}
-            focusedEdgeId={ring ? focusedEdge : undefined}
-            hoveredId={hoveredId}
-            hoveredEdgeId={hoveredEdgeId}
-            labels={labels}
-            edgeLabels={edgeLabels}
-            sublabels={sublabels}
-            detail={detail}
-            time={time}
-            onImageError={onImageError}
-          />
+          <div ref={camera} className={styles.camera}>
+            <GraphSceneView
+              scene={scene}
+              viewport={viewport}
+              selectedId={selectedId}
+              selectedEdgeId={selectedEdgeId}
+              focusedId={ring ? focusId : undefined}
+              focusedEdgeId={ring ? focusedEdge : undefined}
+              hoveredId={hoveredId}
+              hoveredEdgeId={hoveredEdgeId}
+              labels={labels}
+              edgeLabels={edgeLabels}
+              sublabels={sublabels}
+              detail={detail}
+              time={time}
+              onImageError={onImageError}
+            />
+          </div>
         )}
       </div>
       <div className={styles.tools}>

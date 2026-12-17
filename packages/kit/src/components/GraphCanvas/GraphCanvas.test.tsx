@@ -68,13 +68,26 @@ const small = (): { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] }
 const canvasOf = (container: HTMLElement): HTMLElement => container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
 const drawnIds = (container: HTMLElement): string[] => [...container.querySelectorAll('svg g[data-ov-hue]')].map((shape) => shape.getAttribute('data-ov-id') ?? '').sort();
 
-/** Where a node is on the screen: its own translation, then the pan and zoom of the group it is in. */
+/** jsdom does not compose CSS with SVG when reading a point during a gesture. */
+function cameraOf(container: HTMLElement) {
+  const svg = canvasOf(container).querySelector('svg')!;
+  const outer = /translate\(([^ ]+) ([^)]+)\) scale\(([^)]+)\)/.exec(svg.querySelector('g[transform]')!.getAttribute('transform')!)!;
+  const transform = svg.parentElement!.style.transform;
+  if (!transform) {
+    return { x: Number(outer[1]), y: Number(outer[2]), k: Number(outer[3]) };
+  }
+
+  const pan = /translate3d\(([^p]+)px, ([^p]+)px, 0(?:px)?\) scale\(([^)]+)\)/.exec(transform)!;
+  const ratio = Number(pan[3]);
+  return { x: Number(outer[1]) * ratio + Number(pan[1]), y: Number(outer[2]) * ratio + Number(pan[2]), k: Number(outer[3]) * ratio };
+}
+
+/** Where a node is on the screen: its own translation, then the pan and zoom of the camera. */
 function screenOf(container: HTMLElement, id: string): { readonly clientX: number; readonly clientY: number } {
   const shape = container.querySelector(`svg g[data-ov-hue][data-ov-id="${id}"]`)!;
   const own = /translate\(([^ ]+) ([^)]+)\)/.exec(shape.getAttribute('transform') ?? '')!;
-  const outer = /translate\(([^ ]+) ([^)]+)\) scale\(([^)]+)\)/.exec(shape.parentElement!.parentElement!.getAttribute('transform') ?? '')!;
   const [x, y] = [Number(own[1]), Number(own[2])];
-  const [tx, ty, k] = [Number(outer[1]), Number(outer[2]), Number(outer[3])];
+  const { x: tx, y: ty, k } = cameraOf(container);
   return { clientX: tx + k * x, clientY: ty + k * y };
 }
 
@@ -230,9 +243,8 @@ describe('GraphCanvas', () => {
       committed.mockClear();
       expect(layout).toHaveBeenCalled();
       layout.mockClear();
-      const pose = group.querySelector('svg > g[transform]')!;
       const observer = new MutationObserver(vi.fn());
-      observer.observe(pose, { attributes: true, attributeFilter: ['transform'] });
+      observer.observe(group, { subtree: true, attributes: true, attributeFilter: ['transform', 'style'] });
       for (const dx of [20, 40, 60]) {
         for (const x of [dx - 4, dx]) {
           fireEvent.pointerMove(group, { ...pointer, clientX: at.clientX + x, clientY: at.clientY });
@@ -278,7 +290,8 @@ describe('GraphCanvas', () => {
       fireEvent.wheel(group, { deltaY: -25, clientX: 300, clientY: 240 });
     }
 
-    expect(scaleOf(container)).toBeCloseTo(original * 2 ** 0.15, 6);
+    // CSS serializes the transient transform to six significant digits.
+    expect(scaleOf(container)).toBeCloseTo(original * 2 ** 0.15, 5);
     expect(committed).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
     act(() => {
@@ -296,8 +309,9 @@ describe('GraphCanvas', () => {
     expect(container.querySelector('svg text[data-ov-id="e1"]')).toBeNull();
     fireEvent.wheel(group, { deltaY: -200, clientX: 200, clientY: 125 });
     expect(container.querySelector('svg text[data-ov-id="e1"]')).not.toBeNull();
+    const zoomed = scaleOf(container) * 2 ** 0.01;
     fireEvent.wheel(group, { deltaY: -5, clientX: 200, clientY: 125 });
-    const zoomed = scaleOf(container);
+    expect(scaleOf(container)).toBeCloseTo(zoomed, 5);
     rerender(<GraphCanvas {...props} view="list" />);
     rerender(<GraphCanvas {...props} view="graph" />);
     expect(scaleOf(container)).toBe(zoomed);
@@ -650,11 +664,7 @@ describe('GraphCanvas with a drawing engine', () => {
   });
 });
 
-/** The scale the graph is drawn at: the pan and zoom of the group the nodes are in. */
-const scaleOf = (container: HTMLElement): number => {
-  const shape = container.querySelector('svg g[data-ov-hue]')!;
-  return Number(/scale\(([^)]+)\)/.exec(shape.parentElement!.parentElement!.getAttribute('transform') ?? '')![1]);
-};
+const scaleOf = (container: HTMLElement): number => cameraOf(container).k;
 
 const withGraph = (graph: SampleGraph) => ({ ...ready(), nodes: graph.nodes, edges: graph.edges });
 
@@ -719,8 +729,9 @@ describe('GraphCanvas: fitting the graph to its box', () => {
     rerender(show('Passed · 0:01'));
     expect(screenOf(container, 'F').clientX).toBeLessThan(BOX.width);
     expect(scaleOf(container)).toBeLessThan(initial);
+    const zoomed = scaleOf(container) * 2 ** 0.2;
     fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
-    const zoomed = scaleOf(container);
+    expect(scaleOf(container)).toBeCloseTo(zoomed, 5);
     rerender(show('Queued'));
     expect(scaleOf(container)).toBe(zoomed);
   });

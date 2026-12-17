@@ -66,6 +66,13 @@
     cursor: grabbing;
   }
 
+  .camera {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 0;
+    pointer-events: none;
+  }
+
   .engine {
     position: absolute;
     inset: 0;
