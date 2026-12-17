@@ -454,6 +454,11 @@ attributes:
     class: technical
     owner: core
     note: contract key (plans/00 section 5)
+  omniview.span.operation:
+    type: string
+    class: technical
+    owner: core
+    note: a declared span name, on the hub's per-minute span aggregates
   omniview.plugin.id:
     type: string
     class: technical
@@ -832,6 +837,13 @@ attributes:
     class: technical
     owner: core
 metrics:
+  omniview.span.duration:
+    instrument: histogram
+    unit: "ms"
+    owner: core
+    expires: never
+    note: per-minute aggregate of every ended span (exponential histogram, built by the hub, not an SDK instrument)
+    attributes: [omniview.span.operation, omniview.outcome, error.type]
   omniview.metric.pipeline.events:
     instrument: counter
     unit: "{event}"

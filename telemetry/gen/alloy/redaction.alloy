@@ -99,6 +99,7 @@ otelcol.processor.redaction "registry" {
     "omniview.outcome",
     "omniview.plugin.id",
     "omniview.resource.kind_class",
+    "omniview.span.operation",
     "omniview_client_id",
     "operation",
     "os.type",
