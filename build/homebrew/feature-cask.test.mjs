@@ -45,7 +45,9 @@ function fixture({ entries = [entry], envelope = signed(), dmg = image, current,
       return Response.json({ type: 'file', sha: 'c'.repeat(40), encoding: 'base64', content: Buffer.from(content).toString('base64') });
     }
     assert.equal(options.headers?.Authorization, undefined, 'tap credential on a public request');
-    if (url === `${root}/channels/index.json`) return Response.json({ schema: 'omniview-channel-index/v1', channels: entries });
+    if (url === `${root}/channels/index.json`) return Response.json({
+      schema: 'omniview-channel-index/v1', channels: typeof entries === 'function' ? entries() : entries,
+    });
     if (url === `${root}/channels/${channel}.json`) return Response.json(envelope);
     assert.equal(url, installer.url);
     downloads++;
@@ -55,6 +57,23 @@ function fixture({ entries = [entry], envelope = signed(), dmg = image, current,
     token: action === 'publish' ? 'tap-write' : 'tap-read', ...options });
   return { run, writes, downloads: () => downloads };
 }
+
+test('a release dispatch waits for its public version and accepts a newer release', async () => {
+  const expected = { expectedChannel: channel, expectedVersion: version };
+  const old = { ...entry, desktopVersion: `0.36.1-${channel}.9.1` };
+  const responses = [[], [old], [entry]];
+  const delayed = fixture({ entries: () => responses.shift(), delays: [0, 0] });
+  assert.deepEqual(JSON.parse(await delayed.run('channels', expected)), [channel]);
+  assert.equal(responses.length, 0);
+  await assert.rejects(fixture({ entries: [old] }).run('channels', expected), /Waiting for/);
+  for (const action of ['generate', 'publish']) {
+    await assert.rejects(fixture({ entries: [old] }).run(action, expected), /Waiting for/);
+  }
+  await assert.rejects(fixture().run('channels', { expectedChannel: channel }), /version/);
+  await assert.rejects(fixture().run('channels', { expectedVersion: version }), /channel/);
+  const newer = fixture({ entries: [{ ...entry, desktopVersion: `0.36.1-${channel}.10.2` }] });
+  assert.deepEqual(JSON.parse(await newer.run('channels', expected)), [channel]);
+});
 
 test('only active, built, exactly mapped feature channels are eligible', async () => {
   const entries = [entry, { ...entry, channel: 'feature-other', branch: 'feature/other', desktopVersion: '' },

@@ -35,6 +35,20 @@ function activeChannels(index) {
   return active;
 }
 
+// A ready release may not have reached every CDN edge yet. Check discovery
+// and the runner that actually compares the tap, not just the first index.
+function requirePublished(active, channel, version) {
+  if (!feature.test(channel)) throw new Error('Invalid expected feature channel');
+  const minimum = versionParts(channel, version);
+  const current = active.get(channel);
+  if (current) {
+    const actual = versionParts(channel, current);
+    const difference = actual.findIndex((part, i) => part !== minimum[i]);
+    if (difference < 0 || actual[difference] > minimum[difference]) return;
+  }
+  throw new Retryable(`Waiting for ${version} in the public channel index`);
+}
+
 function decode(value) {
   if (typeof value !== 'string') throw new Error('Invalid base64 payload or signature');
   const bytes = Buffer.from(value, 'base64');
@@ -142,12 +156,16 @@ async function transfer(request, url, { token, body, dmg } = {}) {
 
 // Reconcile from the active feed on every attempt, including after a lost PUT
 // response or a concurrent tap edit. GitHub checks the previous blob SHA atomically.
-export async function featureCask({ action, channel, publicKeys, token, source, request = fetch, delays = [2000, 5000, 15000] }) {
+export async function featureCask({ action, channel, publicKeys, token, source, request = fetch, delays = [2000, 5000, 15000],
+  expectedChannel, expectedVersion }) {
   if (!['channels', 'generate', 'publish'].includes(action)) throw new Error('Expected channels, generate or publish');
   if (action === 'publish' && !token) throw new Error('HOMEBREW_TAP_TOKEN is required');
   for (let attempt = 0; ; attempt++) {
     try {
       const active = activeChannels(await transfer(request, `${updates}/channels/index.json`));
+      if ((expectedChannel || expectedVersion) && (action === 'channels' || channel === expectedChannel)) {
+        requirePublished(active, expectedChannel, expectedVersion);
+      }
       if (action === 'channels') return JSON.stringify([...active.keys()]);
       const version = active.get(channel);
       if (!version) throw new Error('Not an active, published feature channel');
@@ -180,6 +198,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     process.stdout.write(await featureCask({
       action, channel, publicKeys: process.env.UPDATER_PUBLIC_KEYS,
+      expectedChannel: process.env.EXPECTED_CHANNEL, expectedVersion: process.env.EXPECTED_VERSION,
       token: action === 'publish' ? process.env.HOMEBREW_TAP_TOKEN : process.env.GITHUB_TOKEN,
       source: action === 'publish' ? readFileSync(0, 'utf8') : undefined,
     }));
