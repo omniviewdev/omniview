@@ -797,13 +797,18 @@ describe('the Graph page, while it updates', () => {
       return { clientX: Number(outer[1]) + Number(outer[3]) * Number(own[1]), clientY: Number(outer[2]) + Number(outer[3]) * Number(own[2]) };
     };
 
-    const raised = (): string[] => [...(made.container.querySelector('svg g[data-ov-hue]')?.parentElement?.parentElement?.lastElementChild?.querySelectorAll('g[data-ov-hue]') ?? [])].map((shape) => shape.getAttribute('data-ov-id') ?? '');
+    // Only the label rises above other nodes. The body must stay mounted while its activity changes.
     const hovered = resourceId('sprockets', 's5');
+    const body = [...made.container.querySelectorAll('svg g[data-ov-hue]')].find(node => node.getAttribute('data-ov-id') === hovered)!;
+    const foregroundLabel = () => [...(body.parentElement?.nextElementSibling?.children ?? [])]
+      .find(label => label.getAttribute('transform') === body.getAttribute('transform'))?.querySelector('text')?.textContent;
+    expect(foregroundLabel()).toBeUndefined();
     await act(async () => {
       fireEvent.pointerMove(made.container.querySelector('[aria-roledescription="graph"]')!, { ...at(hovered), pointerId: 1, pointerType: 'mouse' });
       await settle();
     });
-    expect(raised()).toContain(hovered);
+    const label = foregroundLabel();
+    expect(label).toMatch(/\S/);
 
     installDialog();
     // The Legend sheet is in the top layer, which the test environment draws as hidden: it is found by its label, and it is the same element after the refresh, opened as it was.
@@ -822,7 +827,8 @@ describe('the Graph page, while it updates', () => {
     await updated(made, around(range(0, 20)), 2_000);
 
     expect(made.container.querySelector('svg g[data-ov-centre="true"]')?.getAttribute('data-ov-selected'), 'what is selected stays selected').toBe('true');
-    expect(raised(), 'what is hovered stays hovered').toContain(hovered);
+    expect(body.isConnected).toBe(true);
+    expect(foregroundLabel(), 'what is hovered stays hovered').toBe(label);
     expect(legend(), 'the Legend is the one that was opened').toBe(opened);
   });
 

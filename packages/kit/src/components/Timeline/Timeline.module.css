@@ -322,7 +322,7 @@
 
   /* The layout box spans the whole recorded step. Its resting transform shows only observed work. */
   .span[data-ov-travel='bar'] {
-    transform: scaleX(var(--_ratio));
+    transform: scaleX(var(--_ratio, 1));
     transform-origin: left;
   }
 
