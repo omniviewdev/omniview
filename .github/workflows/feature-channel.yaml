@@ -190,6 +190,13 @@ jobs:
             -f ref="$DEFAULT_BRANCH" -F return_run_details=true \
             -f "inputs[channel]=$CHANNEL" -f "inputs[version]=$VERSION" --jq '.workflow_run_id')
           echo "Homebrew: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id" >> "$GITHUB_STEP_SUMMARY"
+          # Dispatch can return an ID before the run is visible to GET (404).
+          # Retry only the read, never the dispatch or a failed publisher.
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          curl --fail --silent --show-error --output /dev/null \
+            --retry 5 --retry-all-errors --retry-max-time 45 --max-time 10 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$run_id?exclude_pull_requests=true"
           gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
 
   publish-npm:
