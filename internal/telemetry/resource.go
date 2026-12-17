@@ -3,10 +3,11 @@ package telemetry
 import (
 	"runtime"
 
-	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 )
 
 const (
@@ -53,7 +54,8 @@ func resourceWithClientID(res *resource.Resource, id string) *resource.Resource 
 	return resource.NewWithAttributes(res.SchemaURL(), attrs...)
 }
 
-// NewResource creates a shared OTel Resource that identifies this Omniview instance.
+// NewResource creates a shared OTel Resource that identifies this Omniview instance. Its
+// service.instance.id is the process's session id ([identity.SessionID]).
 func NewResource(version, gitCommit, buildDate string, isDev bool) (*resource.Resource, error) {
 	return resource.Merge(
 		resource.Default(),
@@ -66,7 +68,7 @@ func NewResource(version, gitCommit, buildDate string, isDev bool) (*resource.Re
 			attribute.Bool("omniview.development", isDev),
 			semconv.OSTypeKey.String(runtime.GOOS),
 			semconv.HostArchKey.String(runtime.GOARCH),
-			attribute.String("service.instance.id", uuid.New().String()),
+			attribute.String("service.instance.id", identity.SessionID()),
 		),
 	)
 }

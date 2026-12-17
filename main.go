@@ -77,6 +77,7 @@ import (
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	"github.com/omniviewdev/omniview/internal/shellenv"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	telemetryidentity "github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/omniview/internal/uiinspection"
 	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/omniview/internal/wailslog"
@@ -576,13 +577,14 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	// What diagnostics.New is given, which fills in SessionID and ConfigScope; the profiling trace records exactly this.
+	// What diagnostics.New is given, which fills in ConfigScope; the profiling trace records exactly this.
+	// SessionID is the process's telemetry session id, so captures join the launch's traces.
 	diagnosticsIdentity := appdiagnostics.Identity{
 		InstanceID:  profile.Descriptor.InstanceID,
 		Version:     version.Version,
 		Revision:    version.GitCommit,
 		ConfigID:    telemetry.DiagnosticsConfigID(telemetryCfg),
-		SessionID:   "",
+		SessionID:   telemetryidentity.SessionID(),
 		Generation:  profile.Descriptor.Generation,
 		SourceState: appdiagnostics.SourceState(),
 		BuildDate:   version.BuildDate,
