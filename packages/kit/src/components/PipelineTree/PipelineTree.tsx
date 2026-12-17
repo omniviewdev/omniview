@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactElement, type RefObject } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { restoreFocus } from '../../shared/restoreFocus';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
@@ -201,6 +201,23 @@ export function PipelineTree({ label, rows, selectedId, onSelect, collapsedIds, 
   const found = path.length > 0;
   const preferred = useRef<HTMLButtonElement>(null);
   const focused = useRef<HTMLElement>(null);
+  // A saved fold may have opened only to reveal the live selection. Keep its focused descendant mounted
+  // when the cursor advances, without changing the caller's saved folds or adding a second tab stop.
+  const [heldId, setHeldId] = useState<string>();
+  const visibleClosed = useMemo(() => {
+    if (!closed || heldId === undefined || index.parents.has(heldId)) {
+      return closed;
+    }
+
+    const ancestors = selectionPath(index, heldId);
+    ancestors.pop();
+    const remaining = new Set(closed);
+    for (const id of ancestors) {
+      remaining.delete(id);
+    }
+
+    return remaining;
+  }, [closed, heldId, index]);
 
   // An external selection must not steal focus or put a second step in the Tab sequence. If a live change
   // removed the focused button, recover on the new selection (or the first step while selection is absent).
@@ -221,7 +238,7 @@ export function PipelineTree({ label, rows, selectedId, onSelect, collapsedIds, 
     if (found && preferred.current && !focused.current) {
       reveal(preferred.current);
     }
-  }, [found, selectedId]);
+  }, [found, selectedId, heldId]);
 
   function toggle(button: HTMLButtonElement) {
     const id = button.dataset.ovId;
@@ -312,6 +329,8 @@ export function PipelineTree({ label, rows, selectedId, onSelect, collapsedIds, 
       }}
       onFocus={event => {
         focused.current = event.target;
+        const id = event.target.dataset.ovId;
+        setHeldId(id !== undefined && !index.parents.has(id) ? id : undefined);
         moveStop(preferred.current, event.target);
       }}
       onBlur={event => {
@@ -319,11 +338,15 @@ export function PipelineTree({ label, rows, selectedId, onSelect, collapsedIds, 
         const selected = preferred.current;
         moveStop(event.target, selected);
         // Live selection can advance while the user explores another row. Wait until they leave the tree to scroll.
-        if (found && selected && !selected.isSameNode(event.target) && !event.currentTarget.contains(event.relatedTarget)) {
-          reveal(selected);
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          if (heldId !== undefined) {
+            setHeldId(undefined);
+          } else if (found && selected && !selected.isSameNode(event.target)) {
+            reveal(selected);
+          }
         }
       }}>
-      <Group rows={rows} level={1} closed={closed} path={path} live={live === true} preferred={preferred} />
+      <Group rows={rows} level={1} closed={visibleClosed} path={path} live={live === true} preferred={preferred} />
     </div>
   );
 }

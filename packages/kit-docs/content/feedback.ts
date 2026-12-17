@@ -76,13 +76,13 @@ export const entries = {
   Timeline: {
     summary: 'Rows of durations, waits, windows, ticks at a cadence and marks on one axis.',
     guidance: [
-      'Give the timeline a label, the domain of its axis, a format that writes the number of a tick and the unit once. The axis has three to five ticks on 1, 2 and 5 times a power of ten and the unit after the last; each timeline has its own axis, and labelWidth, metaWidth and the fixed 72 px value column keep the lanes of timelines stacked with the same widths at the same place.',
+      'Give the timeline a label, the domain of its axis, a format that writes the number of a tick and the unit once. Each timeline has its own axis, with three to five ticks on 1, 2 and 5 times a power of ten and the unit after the last.',
       'A row has a label, an optional code chip in meta, spans, a cadence, marks and a value at its end. A span is a bar for work, hatch for a wait or bracket for a window; set open on a span that is still going on. A window is a line through the middle of the row with a wall at each end, so it is on the line of the ticks it counts and of the marks of its row; a mark that stands at its end caps it, and the line ends in the glyph, which stays at its place. A cadence is one box that repeats a tick up to the end of the axis, however small its step (ticks closer than 4 px are thinned to every k-th check), so never build a node for each tick.',
       'Give the timeline a caption to name a group of rows in the empty cell of the axis row, left of the ticks and on their line (“Start”, “Run”, “Stop”): it is for the eye and is not read, so give the label the same words. Stack timelines with a gap of 16 px, so that each axis is nearer its own rows than the rows above it.',
       'Give every span, mark and cadence words: they name the row with its label. A row is an image unless you pass onSelect, when each becomes a button. Use selectedId for the chosen row. The now line has its own label.',
       'Use visual and depth to locate a row, value and status for its verdict, and duration for elapsed time. Set live for a current observation: only one open progress glyph turns. Keep unchanged rows stable and advance now without rescaling on every update.',
       'See Live playground under Pipeline for a shared selection. Use the same IDs in each view. Durations describe observations, not dependency order: spans can overlap even when the stages occupy separate columns.',
-      'The chip and the value columns are drawn only when some row has one. Nothing is drawn outside the lane: a span or a mark outside the domain is cut to it.',
+      'To align stacked timelines, match labelWidth and metaWidth and use the same optional columns in each. A column appears when any row uses it. Values take 72 px, or 100 px with a status glyph. Duration adds a separate 56 px column. Spans and marks are clipped to the domain.',
     ],
   },
   Sparkline: {

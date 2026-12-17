@@ -245,10 +245,17 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const measured = size.width > 0 && size.height > 0;
   // A graph with more nodes than can be labelled draws no words, and is fitted whole.
   const crowded = model.nodes.length > LABELLED_NODE_LIMIT;
-  // A rings layout stays as it is when the graph changes, and so does the view: it is fitted when the box first has a size, when `fitKey` changes and, while the person has not moved it, when the steps change, and not when nodes come or go. A layered layout is made whole each time,
-  // and the view is fitted again for it, while the person has not moved it, whenever its nodes change.
+  // Rings keep their places as nodes come and go. In an untouched flow or layered view, fit the actual
+  // drawing: a wider second line can move the final node outside the frame without changing a single ID.
   const stays = layout === 'rings';
-  const shape = useMemo(() => stays ? String(steps) : basis.nodes.map((node) => node.id).join('\u0000'), [stays, steps, basis]);
+  const shape = useMemo(() => {
+    if (stays) {
+      return String(steps);
+    }
+
+    const { x0, y0, x1, y1 } = scene.content;
+    return `${x0},${y0},${x1},${y1}|${size.width},${size.height}|${crowded}`;
+  }, [stays, steps, scene.content, size, crowded]);
   const [held, setHeld] = useState<{ readonly key: string; readonly shape: string; readonly moved: boolean; readonly viewport: GraphViewport } | undefined>(undefined);
   if (measured && (held?.key !== fitKey || (!held.moved && held.shape !== shape))) {
     setHeld({ key: fitKey, shape, moved: false, viewport: fitContent(scene.content, size, !crowded) });

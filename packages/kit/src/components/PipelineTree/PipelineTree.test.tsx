@@ -102,11 +102,15 @@ describe('PipelineTree', () => {
     );
     const { rerender } = render(show('test'));
     const child = screen.getByRole('treeitem', { selected: true });
-    act(() => child.focus());
+    act(() => {
+      child.focus();
+    });
     rerender(show('publish'));
     expect(document.activeElement).toBe(child);
     expect(screen.getAllByRole('treeitem').filter(item => item.tabIndex === 0)).toEqual([child]);
-    act(() => screen.getByRole('button').focus());
+    act(() => {
+      screen.getByRole('button').focus();
+    });
     expect(screen.getByRole('treeitem', { name: /Build/ }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByRole('treeitem', { name: /Publish/ }).tabIndex).toBe(0);
   });

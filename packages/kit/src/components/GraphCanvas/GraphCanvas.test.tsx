@@ -574,6 +574,7 @@ describe('GraphCanvas: fitting the graph to its box', () => {
       const nodes = ids.map((id, rank): CanvasNode => ({ id, label: id, rank, step: rank, kind: 'application', state: 'present', sublabel }));
       return <GraphCanvas {...ready()} layout="flow" centreId={undefined} nodes={nodes} edges={edges} selectedId="F" />;
     };
+
     const { container, rerender } = render(show('Queued'));
     const initial = scaleOf(container);
     rerender(show('Passed · 0:01'));

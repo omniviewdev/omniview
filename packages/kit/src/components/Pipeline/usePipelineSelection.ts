@@ -1,4 +1,4 @@
-import { useReducer } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 /** Controlled selection for the views of one run. Follow is independent of playback or data freshness. */
 export type PipelineSelection = {
@@ -24,14 +24,17 @@ export type PipelineSelection = {
  * this hook by run ID to start a different run following its own cursor.
  */
 export function usePipelineSelection(currentId: string): PipelineSelection {
-  // IDs and follow requests have distinct types, so both controls can use the same stable dispatch.
-  const [pinnedId, dispatch] = useReducer((pin: string | undefined, request: string | undefined | boolean) => {
-    if (typeof request !== 'boolean') {
-      return request;
-    }
+  const [pinnedId, onSelect] = useState<string>();
+  const cursor = useRef(currentId);
+  useLayoutEffect(() => {
+    cursor.current = currentId;
+  }, [currentId]);
 
-    return request ? undefined : pin ?? currentId;
-  }, undefined);
+  const onFollowingChange = useCallback((following: boolean) => {
+    // A pending observation may share this batch. Pin what the user saw, unless they already chose a step.
+    const displayed = cursor.current;
+    onSelect(pin => following ? undefined : pin ?? displayed);
+  }, []);
 
-  return { selectedId: pinnedId ?? currentId, following: pinnedId === undefined, onSelect: dispatch, onFollowingChange: dispatch };
+  return { selectedId: pinnedId ?? currentId, following: pinnedId === undefined, onSelect, onFollowingChange };
 }
