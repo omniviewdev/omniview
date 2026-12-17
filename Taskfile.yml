@@ -312,6 +312,7 @@ tasks:
       - task: check:go-test
       - task: check:go-test-devcontrol
       - task: check:go-lint
+      - task: check:telemetry
       - task: check:fmt-check
       - task: check:bindings-check
       - task: check:ui-install
@@ -424,6 +425,36 @@ tasks:
           else
             echo "golangci-lint not installed, skipping"
           fi
+
+  # The telemetry registry (telemetry/registry.yaml) is the one list of span, log and metric keys. telemetry/gen holds what plugin-sdk's codegen makes from it, and
+  # telemetry/telemetrylint.baseline the lint findings accepted so far. Both tools are pinned by tools/telemetry/go.mod. After editing the registry run `task telemetry:gen`;
+  # after fixing baselined findings run `task telemetry:lint-baseline` and commit the smaller baseline (never regenerate it to accept a new finding without review).
+  telemetry:tools:
+    internal: true
+    sources: [tools/telemetry/go.mod, tools/telemetry/go.sum]
+    generates: [.local/telemetry-tools/telemetry-codegen, .local/telemetry-tools/telemetrylint]
+    cmds:
+      - GOWORK=off GOFLAGS= go build -C tools/telemetry -o "{{.ROOT_DIR}}/.local/telemetry-tools/" tool
+
+  telemetry:gen:
+    desc: Regenerate telemetry/gen from the telemetry registry
+    deps: [telemetry:tools]
+    cmds:
+      - rm -rf telemetry/gen
+      - .local/telemetry-tools/telemetry-codegen -registry telemetry/registry.yaml -out telemetry/gen
+
+  telemetry:lint-baseline:
+    desc: Rewrite the telemetrylint baseline from the current findings
+    deps: [telemetry:tools]
+    cmds:
+      - GOWORK=off GOFLAGS= .local/telemetry-tools/telemetrylint -write-baseline telemetry/telemetrylint.baseline ./...
+
+  # Seconds: the registry is valid and telemetry/gen matches it, and telemetrylint finds nothing that is not in the baseline.
+  check:telemetry:
+    deps: [telemetry:tools]
+    cmds:
+      - .local/telemetry-tools/telemetry-codegen -registry telemetry/registry.yaml -out telemetry/gen -check
+      - GOWORK=off GOFLAGS= .local/telemetry-tools/telemetrylint -baseline telemetry/telemetrylint.baseline ./...
 
   check:fmt:
     aliases: [fmt]
