@@ -61,6 +61,15 @@ func TestPluginTelemetryEnvLogLevel(t *testing.T) {
 	require.Contains(t, without, "OMNIVIEW_TELEMETRY_ENABLED=false")
 }
 
+func TestPluginTelemetryEnvLevel(t *testing.T) {
+	with := pluginTelemetryEnv(TelemetryEnvConfig{Level: "local"})
+	require.Contains(t, with, "OMNIVIEW_TELEMETRY_LEVEL=local")
+
+	for _, entry := range pluginTelemetryEnv(TelemetryEnvConfig{}) {
+		require.NotContains(t, entry, "OMNIVIEW_TELEMETRY_LEVEL")
+	}
+}
+
 func TestLoadPluginMissingEmitsFailedSpanWithClassOnly(t *testing.T) {
 	recorder := recordLifecycleSpans(t)
 	pm := newTestManager(t)

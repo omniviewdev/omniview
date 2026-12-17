@@ -17,6 +17,8 @@ import (
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
 func TestPluginTraceReceiverLiveConfigAndIdentity(t *testing.T) {
@@ -33,7 +35,7 @@ func TestPluginTraceReceiverLiveConfigAndIdentity(t *testing.T) {
 	}))
 	defer other.Close()
 	svc := New(Config{
-		Enabled: true, Traces: true, OTLPEndpoint: collector.URL,
+		UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: collector.URL,
 		AuthHeader: "X-Collector-Token", AuthValue: "old",
 	}, "", "", "", false, t.TempDir())
 	endpoint, token, cleanup, err := svc.StartPluginTraceReceiver("kubernetes")
@@ -83,7 +85,7 @@ func TestPluginTraceReceiverLiveConfigAndIdentity(t *testing.T) {
 	request.GetResourceSpans()[0].GetResource().GetAttributes()[1].Value = value("kubernetes")
 	require.NoError(t, svc.ApplyConfig(context.Background(), Config{}))
 	svc.mu.Lock()
-	svc.cfg = Config{Enabled: true, Traces: true, OTLPEndpoint: other.URL}
+	svc.cfg = Config{UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: other.URL}
 	svc.mu.Unlock()
 	require.Equal(t, http.StatusOK, send())
 	select {
@@ -109,7 +111,7 @@ func TestPluginTraceReceiverLiveConfigAndIdentity(t *testing.T) {
 	require.NoError(t, err)
 	defer disabledCleanup()
 	svc.mu.Lock()
-	svc.cfg = Config{Enabled: true, Traces: true, OTLPEndpoint: other.URL}
+	svc.cfg = Config{UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: other.URL}
 	svc.mu.Unlock()
 	require.Equal(t, http.StatusOK, send())
 	select {
@@ -135,7 +137,7 @@ func testPluginTraceClientID(t *testing.T, clientID string) {
 	}))
 	defer collector.Close()
 	svc := &Service{
-		cfg: Config{Enabled: true, Traces: true, OTLPEndpoint: collector.URL,
+		cfg: Config{UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: collector.URL,
 			AuthHeader: "Authorization", AuthValue: "Bearer host"},
 		resource: resource.NewSchemaless(attribute.String("omniview.client.id", clientID)),
 	}

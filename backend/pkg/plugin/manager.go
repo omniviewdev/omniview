@@ -51,6 +51,9 @@ const (
 
 // TelemetryEnvConfig contains only plugin-facing settings and receiver capability.
 type TelemetryEnvConfig struct {
+	// Level is the host's effective consent level (off, local, crash, error or
+	// all); empty passes none.
+	Level             string
 	Enabled           bool
 	OTLPEndpoint      string
 	AuthToken         string

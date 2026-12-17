@@ -279,6 +279,11 @@ export const SettingsState = "settings/state";
 export const SourceSTATE = "source/STATE";
 
 /**
+ * Name of the custom event "telemetry/level".
+ */
+export const TelemetryLevel = "telemetry/level";
+
+/**
  * Name of the custom event "themes/changed".
  */
 export const ThemesChanged = "themes/changed";

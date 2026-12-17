@@ -569,6 +569,11 @@ func main() {
 		os.Exit(1)
 	}
 	telemetryCfg := telemetry.DefaultConfig(version.IsDevelopment()).WithSettings(coreSettings.CategoryValues("telemetry"))
+	levelInputs, policyErr := telemetry.SystemLevelInputs()
+	if policyErr != nil {
+		fmt.Fprintf(os.Stderr, "warning: telemetry machine policy ignored: %v\n", policyErr)
+	}
+	telemetryCfg.LevelInputs = levelInputs
 	diagnosticsSource := ""
 	if profile.Workspace != nil {
 		diagnosticsSource, err = profile.Workspace.RepositoryPath("omniview")
@@ -619,6 +624,7 @@ func main() {
 		logDir,
 	)
 	telemetrySvc.SetDiagnostics(applicationDiagnostics)
+	telemetrySvc.PublishLevel(func(name string, data any) { app.Event.Emit(name, data) })
 	if initErr := telemetrySvc.Init(context.Background()); initErr != nil {
 		fmt.Fprintf(os.Stderr, "telemetry init failed, continuing without telemetry: %v\n", initErr)
 	}
@@ -813,7 +819,7 @@ func main() {
 	} else if provider := telemetrySvc.LoggerProvider(); provider != nil {
 		pluginLogManager.OnRemote(pluginlog.RemoteSink(provider.Logger("omniview.plugin.process"), func() (bool, string) {
 			cfg := telemetrySvc.Config()
-			return cfg.Enabled && cfg.LogsShip, cfg.LogsShipLevel
+			return cfg.Exporting() && cfg.LogsShip, cfg.LogsShipLevel
 		}))
 	}
 
@@ -1317,12 +1323,14 @@ func main() {
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {
 	cfg := svc.Config()
+	level := cfg.Level().Level
 	logLevel := ""
-	if cfg.Enabled && cfg.LogsShip {
+	if cfg.Exporting() && cfg.LogsShip {
 		logLevel = cfg.LogsShipLevel
 	}
-	if !cfg.Enabled || (!cfg.Traces && !cfg.Profiling) {
+	if !cfg.Exporting() || (!cfg.Traces && !cfg.Profiling) {
 		var disabled plugin.TelemetryEnvConfig
+		disabled.Level = level
 		disabled.LogLevel = logLevel
 		return disabled, nil
 	}
@@ -1332,6 +1340,7 @@ func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryE
 		return disabled, err
 	}
 	return plugin.TelemetryEnvConfig{
+		Level:             level,
 		Enabled:           true,
 		OTLPEndpoint:      endpoint,
 		AuthToken:         token,

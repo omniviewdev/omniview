@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	sdktelemetry "github.com/omniviewdev/plugin-sdk/pkg/telemetry"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
 func TestPluginTraceReceiverRealExporter(t *testing.T) {
@@ -41,7 +42,7 @@ func TestPluginTraceReceiverRealExporter(t *testing.T) {
 	}))
 	defer collector.Close()
 	svc := New(Config{
-		Enabled: true, Traces: true, OTLPEndpoint: collector.URL + "/otlp",
+		UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: collector.URL + "/otlp",
 		AuthHeader: "Authorization", AuthValue: "Bearer host-secret",
 	}, "", "", "", false, t.TempDir())
 	endpoint, token, closeReceiver, err := svc.StartPluginTraceReceiver("kubernetes")
