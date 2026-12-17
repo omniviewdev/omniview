@@ -20,11 +20,12 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-const settingsChangedEvent = "settings/changed"
+// SettingsChangedEvent tells listeners that a settings scope changed.
+const SettingsChangedEvent = "settings/changed"
 
 func init() {
 	// Invalidation only: the scope and the ids of the categories that changed, never a value, which can be a credential.
-	application.RegisterEvent[settingsservice.Change](settingsChangedEvent)
+	application.RegisterEvent[settingsservice.Change](SettingsChangedEvent)
 	application.RegisterEvent[uint64](settingsservice.AppearanceChangedEvent)
 }
 
@@ -126,7 +127,7 @@ func (b *Service) attachSettingsEffects(ctx context.Context) {
 	})
 	b.Settings.SetChangeHandler(func(change settingsservice.Change) {
 		if app := application.Get(); app != nil {
-			app.Event.Emit(settingsChangedEvent, change)
+			app.Event.Emit(SettingsChangedEvent, change)
 		}
 	})
 }
