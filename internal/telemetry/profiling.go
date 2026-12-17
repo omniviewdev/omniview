@@ -1,7 +1,6 @@
 package telemetry
 
 import (
-	"context"
 	"strings"
 
 	"github.com/grafana/pyroscope-go"
@@ -33,14 +32,4 @@ func profilingConfig(version, endpoint, clientID string) pyroscope.Config {
 func startProfiling(version, endpoint, clientID string) (*pyroscope.Profiler, error) {
 	cfg := profilingConfig(version, endpoint, clientID)
 	return pyroscope.Start(cfg)
-}
-
-// WithPluginProfile wraps fn with Pyroscope labels identifying the plugin.
-func WithPluginProfile(ctx context.Context, pluginID string, fn func(context.Context)) {
-	pyroscope.TagWrapper(ctx, pyroscope.Labels("plugin", pluginID), fn)
-}
-
-// WithControllerProfile wraps fn with Pyroscope labels identifying the controller and operation.
-func WithControllerProfile(ctx context.Context, controller, op string, fn func(context.Context)) {
-	pyroscope.TagWrapper(ctx, pyroscope.Labels("controller", controller, "operation", op), fn)
 }

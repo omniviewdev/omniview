@@ -1,6 +1,6 @@
 import { DiagnosticsClient } from '@omniviewdev/runtime/api';
 import type { LogSink } from './logger';
-import { originalConsoleError } from './transport';
+import { originalConsoleError } from './originalConsole';
 
 // Bridge frontend telemetry to the existing DiagnosticsClient.Log Wails binding.
 export const bridgeSink: LogSink = {

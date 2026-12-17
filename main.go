@@ -581,7 +581,7 @@ func main() {
 		InstanceID:  profile.Descriptor.InstanceID,
 		Version:     version.Version,
 		Revision:    version.GitCommit,
-		ConfigID:    fmt.Sprintf("application-v1:metrics=%t:traces=%t:profiling=%t", telemetryCfg.Metrics, telemetryCfg.Traces, telemetryCfg.Profiling),
+		ConfigID:    telemetry.DiagnosticsConfigID(telemetryCfg),
 		SessionID:   "",
 		Generation:  profile.Descriptor.Generation,
 		SourceState: appdiagnostics.SourceState(),
