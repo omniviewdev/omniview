@@ -14,6 +14,8 @@ Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/f0` · `wip/smart-graph-f0`
 - 2026-12-16 — Verified the pinned reference at `508c19aaf5` after the `19cda1345d` cutover. Passed 212 focused tests, 12 bench cases, 40 site checks, both typechecks, lint, Kit build, API checks and the 127-route build. WebKit and Chromium passed 30 scenario runs, including keyboard direction changes, graph/list membership and full screen. Search found the new example. The managed workspace passed the pinned SDK protocol probe and native preflight.
 - 2026-12-16 — Archived the trial outside the worktrees and removed the page. Next: quiet reference run, Windows WebView2 and Linux WebKitGTK evidence, final renderer decision, cross-repository check and review. No PR yet. Do not start F1 ahead of G9 and step 4.
 
+- 2026-12-16 — Checked 6,071 source and documentation files across 12 external repository snapshots. Helm `46f9708488` uses `flow` in `ui/src/Topology.tsx:430` and `ui/bench/render.tsx:61`. AWS `83d8e6d834` uses `flow` in `ui/src/resources/detail/views.tsx:50`. No retired layout caller found in those snapshots. Use dedicated native desktops for the remaining tests.
+
 ## Dev tools
 
 The Smart Graph tracker in the Roadmap 2026 vault indexes evidence and recovery steps. Keep raw measurements separate from design references.
