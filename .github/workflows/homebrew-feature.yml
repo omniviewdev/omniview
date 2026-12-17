@@ -22,10 +22,11 @@ on:
 permissions:
   contents: read
 
-# Each run checks every active feed, so a newer queued run can replace an older one.
+# Each release waits for its own run ID. Serialize tap writes without replacing
+# a pending release when a scheduled or completion-triggered check arrives.
 concurrency:
   group: homebrew-feature-casks
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   discover:
