@@ -1,6 +1,7 @@
 import { ErrorBody, LinkProvider, ViewFrame, type PageOperation } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
-import { provideResourceOpener, SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
+import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
+import { useRecordingActivity } from '../../graph/recordingActivity';
 import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { DetailPage, headingOf, ListPage, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
@@ -363,6 +364,13 @@ function choiceOf(connections: HostConnections | undefined, plugin: string): Plu
  */
 function usePanelConnection(connections: HostConnections | undefined, route: Route | undefined): string | undefined {
   return useSyncExternalStore(connections?.store.subscribe ?? ABSENT.subscribe, () => (route === undefined ? undefined : panelConnectionOf(route, choiceOf(connections, route.plugin))));
+}
+
+/** Only the visible connection, and only its recording metadata. Detail and Graph pages already observe it themselves. */
+function RecordingStatus({ plugin, connection }: { readonly plugin: string; readonly connection: string }) {
+  const { data, state } = useGraphBinding({ source: 'graph', read: 'info', request: { pluginID: plugin, route: { connection } } });
+  useRecordingActivity(plugin, connection, state.freshness === 'paused' ? undefined : data?.recording);
+  return null;
 }
 
 /** The active page's locator and scope, never the rail's remembered route or the palette's chips. */
@@ -2840,6 +2848,10 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
   return (
     <WindowProviders actions={host.actions} commands={host.palette.commands} navigation={menuNavigation}>
+      {history?.offered() && scopeConnected && knownConnections && scopeIn && onScreen?.phase === 'ready' && onScreenRoute
+        && onScreen.contribution.pages[pageOf(onScreen.contribution, onScreenRoute)]?.kind !== 'detail'
+        ? <RecordingStatus plugin={onScreen.id} connection={scopeIn} />
+        : null}
       {verifiedTree && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useNodes !== undefined ? (
         <PlacementBoundary key={shown.id} placement={`${shown.id} sidebar`} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
           <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />

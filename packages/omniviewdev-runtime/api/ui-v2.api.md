@@ -535,6 +535,7 @@ export interface DataState {
     readonly error?: {
         readonly code: string;
         readonly message: string;
+        readonly reason?: string;
     };
     // (undocumented)
     readonly freshness: DataFreshness;

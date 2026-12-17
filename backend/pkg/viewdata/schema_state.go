@@ -86,17 +86,17 @@ func StateOfSchema(key Key, finding SchemaFinding, asOf time.Time, degraded bool
 		}
 	case SchemaUnavailable:
 		s.Phase = PhaseUnavailable
-		s.Error = &StateError{Code: schemaOrCode(finding.Code, schemaCodeUnavailable), Message: "This data cannot be reached right now."}
+		s.Error = &StateError{Code: schemaOrCode(finding.Code, schemaCodeUnavailable), Message: "This data cannot be reached right now.", Reason: ""}
 	case SchemaUnsupported:
-		s.Error = &StateError{Code: codeUnsupported, Message: "The plugin describes this data in a form the host does not read."}
+		s.Error = &StateError{Code: codeUnsupported, Message: "The plugin describes this data in a form the host does not read.", Reason: ""}
 	case SchemaInvalid:
-		s.Error = &StateError{Code: codeInvalid, Message: "The plugin's description of this data is not valid."}
+		s.Error = &StateError{Code: codeInvalid, Message: "The plugin's description of this data is not valid.", Reason: ""}
 	case SchemaLimit:
-		s.Error = &StateError{Code: schemaCodeLimit, Message: "The description of this data is over a limit of the host's."}
+		s.Error = &StateError{Code: schemaCodeLimit, Message: "The description of this data is over a limit of the host's.", Reason: ""}
 	case "":
 		s.Phase, s.Error = failureOfCode(schemaOrCode(finding.Code, codeInternal))
 	default:
-		s.Error = &StateError{Code: codeInternal, Message: "The owner of this data reported a state that the host does not know."}
+		s.Error = &StateError{Code: codeInternal, Message: "The owner of this data reported a state that the host does not know.", Reason: ""}
 	}
 	return s
 }

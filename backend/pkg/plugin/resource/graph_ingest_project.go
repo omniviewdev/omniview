@@ -361,13 +361,10 @@ func (c *controller) ingestBody(member sourceMember) ([]byte, error) {
 		return nil, errSourceReadLimit
 	}
 	defer c.graphScratch.release(cost)
-	body, err := decodeSourceBody(member)
-	if err != nil {
-		return nil, err
+	if len(member.body) > resourcev2.MaxDocumentBytes {
+		return nil, packedSourceLimit()
 	}
-	native, err := resourcev2.NativeFromValue(body)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(native)
+	// Keep the output local to this projection. Never retain a second body on a source.
+	d := packedSourceDecoder{nodes: resourcev2.MaxValueNodes - 1, fields: resourcev2.MaxWireFields - 1}
+	return d.appendGraphJSON(make([]byte, 0, len(member.body)), member.body, 0)
 }

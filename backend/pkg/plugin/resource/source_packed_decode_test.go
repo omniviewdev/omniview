@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 
@@ -85,6 +86,13 @@ func TestSourcePackedDecodeMatchesSDKSelections(t *testing.T) {
 				p, wire := packSourceTestValue(t, value)
 				require.Equal(t, field.Name(), p.ProtoReflect().WhichOneof(selection).Name())
 				got := requirePackedSourceBody(t, wire)
+				native, err := resourcev2.NativeFromValue(got)
+				require.NoError(t, err)
+				wantJSON, err := json.Marshal(native)
+				require.NoError(t, err)
+				body, err := new(controller).ingestBody(sourceMember{body: wire})
+				require.NoError(t, err)
+				require.Equal(t, wantJSON, body) //nolint:testifylint // Exact bytes matter: JSONEq rounds integers and loses negative zero.
 				require.Equal(t, math.Float64bits(value.Double), math.Float64bits(got.Double), "preserve signed zero")
 			}
 		})
@@ -154,6 +162,9 @@ func TestSourcePackedDecodeRejectsMalformedSDKValues(t *testing.T) {
 			default:
 				require.Equal(t, tc.reference, resourcev2.ErrorCode(checkedErr))
 			}
+			body, bodyErr := new(controller).ingestBody(sourceMember{body: tc.wire})
+			require.Equal(t, tc.code, resourcev2.ErrorCode(bodyErr))
+			require.Nil(t, body)
 			got, err := decodeSourceBody(sourceMember{body: tc.wire})
 			require.Equal(t, tc.code, resourcev2.ErrorCode(err))
 			require.Zero(t, got)
@@ -172,6 +183,9 @@ func TestSourcePackedDecodeBounds(t *testing.T) {
 		overLimit := testPackedField(8, testPackedField(1, atLimit))
 		_, checkedErr := checkedPackedSourceBody(overLimit)
 		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(checkedErr))
+		body, bodyErr := new(controller).ingestBody(sourceMember{body: overLimit})
+		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(bodyErr))
+		require.Nil(t, body)
 		got, err := decodeSourceBody(sourceMember{body: overLimit})
 		require.Equal(t, resourcev2.ErrorCode(checkedErr), resourcev2.ErrorCode(err))
 		require.Zero(t, got)
@@ -191,6 +205,10 @@ func TestSourcePackedDecodeBounds(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, want, got)
 		for _, budget := range []packedSourceDecoder{{nodes: nodes - 1, fields: fields}, {nodes: nodes, fields: fields - 1}} {
+			graph := budget
+			body, bodyErr := graph.appendGraphJSON(nil, wire, 0)
+			require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(bodyErr))
+			require.Nil(t, body)
 			partial, budgetErr := budget.value(wire, 0)
 			require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(budgetErr))
 			require.Zero(t, partial)

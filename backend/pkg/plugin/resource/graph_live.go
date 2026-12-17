@@ -211,10 +211,10 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 	defer ctrl.graphScratch.release(acquisitionScratch)
 	admission, catalog, err := ctrl.routeCatalog(ctx, pluginID, route)
 	if err != nil {
-		return nil, err
+		return nil, graphquery.ReadCatalog.Wrap(err)
 	}
 	if catalog.Coverage.Kind != readCoverageComplete {
-		return nil, resourcev2.NewError("UNAVAILABLE", "Graph declarations require complete discovered support.")
+		return nil, graphquery.ReadCatalog.Wrap(resourcev2.NewError("UNAVAILABLE", "Graph declarations require complete discovered support."))
 	}
 	ctx = context.WithValue(ctx, sourceEpochKey{}, admission.epoch)
 	provider, generation, ctx, cleanup, err := ctrl.operationGenerationExpected(ctx, pluginID, route, &admission)
@@ -251,14 +251,14 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 	if !finding {
 		features, featureErr := ctrl.providerFeatures(ctx, pluginID, provider)
 		if featureErr != nil {
-			return nil, featureErr
+			return nil, graphquery.ReadDeclarations.Wrap(featureErr)
 		}
 		relations, ok := provider.(resourcev2.RelationshipProvider)
 		if !features.Has(resourcev2.FeatureRelationships) || !ok {
 			return nil, resourcev2.NewError("UNSUPPORTED", "Relationships are not supported.")
 		}
 		if err = walk.declare(ctx, relations, acquisitionScratch); err != nil {
-			return nil, err
+			return nil, graphquery.ReadDeclarations.Wrap(err)
 		}
 	}
 	if len(request.Attributes) > 0 || request.CountBy != "" {
@@ -302,8 +302,11 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 			return err
 		}
 		declarations, err := relations.GetRelationships(resourcev2.WithCatalogRevision(admitted, w.catalog.Revision), w.route, descriptor.Type)
+		if stopped := ctx.Err(); stopped != nil {
+			return stopped
+		}
 		if err != nil {
-			if w.review && ctx.Err() == nil {
+			if w.review {
 				// The listing can still supply derived ownership links even if the declarations are unavailable.
 				w.cutAt(descriptor.Type, "relationship declarations", err)
 				w.declarations[descriptor.Type] = nil
@@ -725,9 +728,9 @@ func (w *liveWalk) openPopulation(ctx context.Context, target resourcev2.ReadTar
 	}
 	interest, err := w.live.ctrl.sources.acquire(admitted, w.pluginID, target, updates)
 	if err != nil {
-		return nil, err
+		return nil, graphquery.ReadPopulationIncomplete.Wrap(err)
 	}
-	return interest, w.live.ctrl.sources.attachReadInterest(interest)
+	return interest, graphquery.ReadPopulationIncomplete.Wrap(w.live.ctrl.sources.attachReadInterest(interest))
 }
 
 // needsBody says whether the body of a member is read: its type holds an edge that the walk follows from it, and the member is one the walk reads as a holder.
@@ -870,6 +873,11 @@ func (w *liveWalk) project(ctx context.Context) error {
 			w.populations[i].release()
 		}
 	}()
+	if len(prior) == 0 && len(w.interests) > 1 {
+		if err := w.awaitListings(ctx); err != nil {
+			return err
+		}
+	}
 	seen := make(map[string]sourceMember)
 	metadataBytes := 0
 	// The journal borrows just the keys of new members. A failed population
@@ -989,7 +997,7 @@ func (w *liveWalk) take(seen map[string]sourceMember, member sourceMember, retai
 	if old, exists := seen[address]; exists {
 		if !sameIncarnation(old.header.reference.Incarnation, member.header.reference.Incarnation) || !sameIncarnation(old.header.sourceRevision, member.header.sourceRevision) ||
 			!bytes.Equal(old.body, member.body) || !reflect.DeepEqual(old.metadata, member.metadata) {
-			return resourcev2.NewError("UNAVAILABLE", "Overlapping graph populations contain conflicting observations.")
+			return graphquery.ReadPopulationChanged.Wrap(resourcev2.NewError("UNAVAILABLE", "Overlapping graph populations contain conflicting observations."))
 		}
 		return nil
 	}
@@ -1275,13 +1283,13 @@ func (w *liveWalk) current(ctx context.Context) error {
 	ctx = context.WithValue(ctx, sourceEpochKey{}, w.admission.epoch)
 	admission, catalog, err := ctrl.routeCatalog(ctx, w.pluginID, w.route)
 	if err != nil {
-		return err
+		return graphquery.ReadCatalog.Wrap(err)
 	}
 	if admission != w.admission {
 		return resourcev2.NewError("RESET_REQUIRED", "Graph support observation retired.")
 	}
 	if catalog.Coverage.Kind != readCoverageComplete {
-		return resourcev2.NewError("UNAVAILABLE", "Graph support coverage is not complete.")
+		return graphquery.ReadCatalog.Wrap(resourcev2.NewError("UNAVAILABLE", "Graph support coverage is not complete."))
 	}
 	authorities, err := ctrl.resolveCatalogAuthorities(ctx, w.pluginID, w.route, catalog, admission)
 	if err != nil {
@@ -1329,7 +1337,7 @@ func (w *liveWalk) current(ctx context.Context) error {
 			return resourcev2.NewError("RESET_REQUIRED", "The catalog changed during deletion review.")
 		}
 		if err = w.sameDeclarations(ctx, catalog); err != nil {
-			return err
+			return graphquery.ReadDeclarations.Wrap(err)
 		}
 	}
 	return ctrl.currentGeneration(ctx, w.pluginID, w.admission.generation)
@@ -1378,6 +1386,9 @@ func (w *liveWalk) sameDeclarations(ctx context.Context, catalog resourcev2.Cata
 			return admitErr
 		}
 		declarations, getErr := relations.GetRelationships(resourcev2.WithCatalogRevision(admitted, catalog.Revision), w.route, descriptor.Type)
+		if stopped := work.Err(); stopped != nil {
+			return stopped
+		}
 		if getErr != nil {
 			return getErr
 		}

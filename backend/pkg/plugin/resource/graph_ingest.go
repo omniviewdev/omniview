@@ -425,7 +425,11 @@ func (g *GraphIngest) fail(err error) {
 	g.stopped = true
 	g.mu.Unlock()
 	if !already {
-		g.log.Errorw(context.Background(), "graph history stopped recording", "errorClass", telemetryutil.ErrorClass(err))
+		if reason, _ := graphhistory.ReasonOf(err); reason == graphhistory.ReasonNotInBuild {
+			g.log.Infow(context.Background(), "graph history not in this build; current relationships use live reads")
+		} else {
+			g.log.Errorw(context.Background(), "graph history stopped recording", "errorClass", telemetryutil.ErrorClass(err))
+		}
 	}
 	// What Info says of every connection changes: the history is not available. The windows are told before the work of the ingest ends.
 	g.infoChanged()

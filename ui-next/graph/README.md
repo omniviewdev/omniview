@@ -4,6 +4,18 @@ The Graph page shows how the resources of a connection, and the relationships be
 
 It is a host page (`plugins/host/hostPages.ts`): `PluginHost` registers `graphPage` (`index.ts`), the palette's command "Graph" opens a new tab each time, and a tab is named for the resource it shows (`titleOf`).
 
+## Diagnosing a relationship read
+
+Open background work in the status bar to see the current stage and recent results. Reading a resource's relationships and starting graph recording are separate tasks. A live read can run without recording. Only recording reports a count of kinds: it is not an estimate of how many resources remain. The indicator observes the connection in view and does not start recording or scan other connections.
+
+When a read fails, match the code and reason in Relationships with `graph read failed` in the profile's `logs/omniview.log`. The short key in the background work details matches `readKey` for the same binding. Use the timestamp to distinguish retries. `durationMs` measures the host read; the window also waits for authority resolution and kind names.
+
+- `catalog` or `declarations`: the host could not obtain the resource catalog or relationship definitions. Check the plugin and discovery before retrying.
+- `population_wait`, `population_incomplete` or `population_changed`: a required list was not ready, was incomplete or changed during the read.
+- `read_busy` or `read_timeout`: the host could not admit the read in time or the read exceeded its deadline. These do not prove that recording is starting.
+
+Share the diagnostic fields, not whole log files. Logs can contain private resource and connection details.
+
 ## Layout of the area
 
 | Path | What it is |

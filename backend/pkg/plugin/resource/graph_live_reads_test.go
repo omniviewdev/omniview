@@ -292,7 +292,9 @@ func TestGraphLiveCannotJoinAnOldEdgeWithANewerListing(t *testing.T) {
 		<-first.changed
 	}
 	require.NoError(t, walk.addTarget(ctx, "owners", nil, true))
-	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(walk.load(ctx)), "a later round must still check the boundary that chose the edge")
+	err = walk.load(ctx)
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err), "a later round must still check the boundary that chose the edge")
+	require.Equal(t, graphquery.ReadPopulationChanged, graphquery.ReadReasonOf(err))
 }
 
 func TestGraphLiveFindOmitsNamesThatCannotBeContinued(t *testing.T) {

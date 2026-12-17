@@ -37,7 +37,7 @@ export function RelationshipsSection({ port, request, refreshes }: Props) {
         <SectionCard title={TITLE} data-detail-section={SECTION_ID}>
           <ErrorBody
             title={FAILED.title}
-            message={state.problem.detail === '' ? undefined : state.problem.detail}
+            message={FAILED.message(state.problem.code, state.problem.detail, state.problem.reason)}
             action={state.problem.retry ? { label: FAILED.retry, onSelect: refresh, busy: state.busy } : undefined}
           />
         </SectionCard>

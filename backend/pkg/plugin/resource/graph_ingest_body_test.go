@@ -32,10 +32,37 @@ func TestIngestBodyIsJSONThatTheHostEncodedWhateverTheMemberHolds(t *testing.T) 
 		require.NoError(t, err, name)
 		assert.True(t, json.Valid(body), name)
 		assert.True(t, utf8.Valid(body), name)
+		decoded := requirePackedSourceBody(t, wire)
+		native, err := resourcev2.NativeFromValue(decoded)
+		require.NoError(t, err)
+		want, err := json.Marshal(native)
+		require.NoError(t, err)
+		require.Equal(t, want, body, name)
 	}
 
 	notUTF8 := protowire.AppendBytes(protowire.AppendTag(nil, 3, protowire.BytesType), []byte{'o', 'k', 0xff, 0xfe})
 	body, err := ctrl.ingestBody(sourceMember{body: notUTF8})
 	require.Error(t, err, "text that is not UTF-8 is no value of the SDK, and no JSON is made of it")
 	assert.Empty(t, body)
+}
+
+func TestIngestBodyOrdersNestedKeysAndRejectsDuplicates(t *testing.T) {
+	entry := func(key string) []byte {
+		item := append(testPackedField(1, []byte(key)), testPackedField(2, testPackedField(1, nil))...)
+		return testPackedField(1, item)
+	}
+	nested := func(keys ...string) sourceMember {
+		var entries []byte
+		for _, key := range keys {
+			entries = append(entries, entry(key)...)
+		}
+		return sourceMember{body: testPackedField(8, testPackedField(1, testPackedField(9, entries)))}
+	}
+	ctrl := new(controller)
+	body, err := ctrl.ingestBody(nested("b", "a"))
+	require.NoError(t, err)
+	require.Equal(t, `[{"a":null,"b":null}]`, string(body))
+	body, err = ctrl.ingestBody(nested("a", "b", "a"))
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	require.Nil(t, body)
 }

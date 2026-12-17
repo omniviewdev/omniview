@@ -396,6 +396,25 @@ describe('a read that failed', () => {
   const mapped = (error: { readonly code: string; readonly message: string }, over: Partial<DataState> = {}) => stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error, ...over });
   const named: ResourceReference = { ...REQUEST.reference, incarnation: 'old' };
 
+  it.each([
+    ['TIMEOUT', 'timed out'],
+    ['CONNECTION_NOT_STARTED', 'Start the connection'],
+    ['UNAVAILABLE', 'Check the connection'],
+  ])('explains %s without claiming the graph is indexing', async (code, hint) => {
+    await open(undefined, { state: mapped({ code, message: 'This data cannot be reached right now.' }, { phase: 'unavailable' }) });
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(code);
+    expect(alert).toHaveTextContent(hint);
+    expect(alert).not.toHaveTextContent(/indexing/i);
+  });
+
+  it('shows the host diagnosis and searchable reason instead of generic connection advice', async () => {
+    await open(undefined, { state: stateOf({ phase: 'unavailable', error: { code: 'TIMEOUT', reason: 'declarations', message: 'Reading relationship declarations timed out.' } }) });
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Reading relationship declarations timed out. · TIMEOUT · declarations');
+    expect(alert).not.toHaveTextContent('Retry after connection startup');
+  });
+
   it('hides the object\'s section when the reference names an incarnation that is gone, until the page changes identity, and asks the host for nothing again', async () => {
     const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)), { request: { ...REQUEST, reference: named } });
     expect(section()).not.toBeNull();

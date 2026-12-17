@@ -1,4 +1,4 @@
-/* The status bar (ch16 §F R10; S90): one 32 px row for the panel toggle, the active tab's path and the notification bell. */
+/* The status bar (ch16 §F R10; S90): one 32 px row for the panel toggle, the active tab's path, host items, background activity and the notification bell. */
 @layer ov.shell {
   .statusBar {
     grid-column: 1 / -1;
@@ -71,6 +71,59 @@
   .crumbLink:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
+  }
+
+  .activity {
+    display: flex;
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .activity > [data-ov-part='popover-trigger'] {
+    max-inline-size: min(44ch, 30vw);
+    block-size: 24px;
+    font: inherit;
+  }
+
+  .activityCaption,
+  .activityStep {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .activityStep {
+    color: var(--ov-fg-muted);
+  }
+
+  /* Keep the popover itself as the keyboard scroll target, leaving the page visible above it. */
+  .activity > [data-ov-part='popover'] {
+    max-block-size: 50vh;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+  }
+
+  .tasks {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .task {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    padding-block: var(--ov-spacing-8);
+  }
+
+  .taskHeading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--ov-spacing-12);
+  }
+
+  .taskHeading > :last-child {
+    flex-shrink: 0;
   }
 
   /* The panel's toolbar: the toggle is the only control in it. The host's contributed items are a toolbar of their own (`chrome/`). */

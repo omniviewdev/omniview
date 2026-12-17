@@ -101,7 +101,7 @@ func followIssue(err error) *StateError {
 	if errors.Is(err, graphquery.ErrFollowNotCovered) {
 		message = "Changes to a followed resource type are not being recorded."
 	}
-	return &StateError{Code: "UNAVAILABLE", Message: message}
+	return &StateError{Code: "UNAVAILABLE", Message: message, Reason: ""}
 }
 
 // begin starts what the upstream follows, and its first run, which does not wait for the interval.

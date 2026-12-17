@@ -354,7 +354,7 @@ func (h *Hub) Words(ctx context.Context, operation string, err error) error {
 	case errors.Is(err, context.DeadlineExceeded):
 		return context.DeadlineExceeded
 	case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
-		return resourcev2.NewError("UNAVAILABLE", "Graph history is not available.")
+		return ReadHistoryUnavailable.Wrap(resourcev2.NewError("UNAVAILABLE", "Graph history is not available."))
 	case errors.Is(err, graphhistory.ErrInvalid):
 		return resourcev2.NewError("INVALID_REQUEST", "The graph history request is not valid.")
 	case errors.Is(err, graphhistory.ErrNotFound):
@@ -560,7 +560,7 @@ func (c *call) serveReach(ctx context.Context, why access.Reason) error {
 // A page anchor never names its connection in an error or opens a live fallback over that connection.
 func (c *call) noRecording() error {
 	if c.anchor != nil {
-		return resourcev2.NewError("UNAVAILABLE", "No history is recorded for this request.")
+		return ReadNotRecorded.Wrap(resourcev2.NewError("UNAVAILABLE", "No history is recorded for this request."))
 	}
 	return noRecordError{words: notRecorded(c.target.Route.Connection)}
 }
@@ -660,9 +660,13 @@ func (c *call) refusal(ctx context.Context, why access.Reason) error {
 		if c.principal.Kind() == invocation.KindAgent && (c.target.Route.Connection != "" || len(c.extra) != 0) {
 			return historyForbidden()
 		}
-		return resourcev2.NewError("UNAVAILABLE", "The connection is not connected.")
+		return ReadNotConnected.Wrap(resourcev2.NewError("UNAVAILABLE", "The connection is not connected."))
 	case access.NotObserved:
-		return resourcev2.NewError("UNAVAILABLE", "The history of this kind is not being read just now.")
+		reason := ReadNotObserved
+		if c.stalled(c.reach) {
+			reason = ReadObservationTimeout
+		}
+		return reason.Wrap(resourcev2.NewError("UNAVAILABLE", "The history of this kind is not being read just now."))
 	case access.NeverRecorded:
 		return resourcev2.NewError("NOT_FOUND", "No history is recorded for this connection.")
 	case access.NotPermitted:

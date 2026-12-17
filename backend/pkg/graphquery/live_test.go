@@ -197,6 +197,7 @@ func TestLiveRouteOfAnInstantIsNotRecordedAndIsNotWalked(t *testing.T) {
 
 	assert.Equal(t, "UNAVAILABLE", codeOf(err))
 	assert.Contains(t, err.Error(), "c1")
+	assert.Equal(t, ReadNotRecorded, ReadReasonOf(err))
 	assert.Empty(t, live.asked(), "a walk answers the present, and an instant is the history's")
 }
 
@@ -312,6 +313,12 @@ func TestLiveRouteTellsAFailureOfTheWalkInTheHostsWords(t *testing.T) {
 	_, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
 	assert.Equal(t, "RESOURCE_LIMIT", codeOf(err), "what the host classed is told as it is")
 
+	live.err = ReadDeclarations.Wrap(resourcev2.NewError("TIMEOUT", "private provider detail"))
+	_, err = f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
+	assert.Equal(t, "TIMEOUT", codeOf(err))
+	assert.Equal(t, ReadDeclarations, ReadReasonOf(err))
+	assert.NotContains(t, err.Error(), "private provider detail")
+
 	live.err = assert.AnError
 	_, err = f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
 	assert.Equal(t, "INTERNAL", codeOf(err), "and anything else is a failure whose text no window is shown")
@@ -337,9 +344,11 @@ func TestLiveRouteSkipsAConnectionWhoseObservationStalled(t *testing.T) {
 			require.Error(t, err, "a connection that stalled is not answered from the live graph")
 			assert.Equal(t, "UNAVAILABLE", codeOf(err))
 			assert.Contains(t, err.Error(), "The history of this kind is not being read just now.")
+			assert.Equal(t, ReadObservationTimeout, ReadReasonOf(err))
 
 			_, err = f.hub.Neighbourhood(ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
 			require.Error(t, err, "nor is it while the host backs off from it")
+			assert.Equal(t, ReadObservationTimeout, ReadReasonOf(err))
 			assert.Equal(t, "UNAVAILABLE", codeOf(err))
 			assert.Empty(t, live.asked())
 		})
@@ -390,6 +399,7 @@ func TestLiveRouteIsNotTakenWhenTheHistoryIsDownForWantOfItsFile(t *testing.T) {
 	require.Error(t, err, "the live graph does not stand in for a history that is down")
 	assert.Equal(t, "UNAVAILABLE", codeOf(err))
 	assert.Contains(t, err.Error(), "Graph history is not available.")
+	assert.Equal(t, ReadHistoryUnavailable, ReadReasonOf(err))
 	assert.Empty(t, live.asked(), "an outage of the history is not answered from the live graph")
 }
 

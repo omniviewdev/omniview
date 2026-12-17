@@ -9,6 +9,7 @@ import { createGraphModel, type GraphModel, type GraphSnapshot } from '../core/m
 import { sayOf, type Say } from '../core/present';
 import type { HistoryPort, KindsPort, Timers } from '../core/types';
 import { createWindowMemory, type WindowMemory } from '../core/windowMemory';
+import { useRecordingActivity } from '../recordingActivity';
 import { GRAPH_PAGE, titleOf } from '../route';
 import { LANDMARK, PAGE } from '../words';
 import { Centre } from './Centre';
@@ -105,6 +106,7 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   useEffect(() => model.attach(), [model]);
 
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot);
+  useRecordingActivity(state.request.plugin, state.request.connection, 'recording' in state.access ? state.access.recording : undefined);
   const [timeZone] = useState(viewerZone);
   const say = useMemo(() => sayOf(state.ui.zone, timeZone, state.now), [state.ui.zone, timeZone, state.now]);
   const three = state.access.kind === 'ready' && state.request.view !== 'query';
