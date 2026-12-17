@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -188,7 +189,7 @@ func (s *GraphHistoryAdmission) serveWith(
 ) error {
 	ctx, end := h3StartOperation(ctx, operation,
 		attribute.String("plugin_id", target.PluginID),
-		attribute.String("connection_id", target.Route.Connection),
+		telemetryutil.ConnectionID(target.Route.Connection),
 	)
 	started := time.Now()
 	err := s.serveAdmitted(ctx, realm, operation, target, ends, timeout, slotted, caller, run)

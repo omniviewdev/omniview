@@ -750,7 +750,7 @@ func (c *controller) startConnection(
 	}
 	ctx, span := tracer.Start(ctx, "resource.StartConnection")
 	defer span.End()
-	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
+	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 	startGeneration, startEpoch, err := c.captureBorrowableStart(pluginID, connectionID)
 	if err != nil {
 		if _, lifecycleErr := c.getLifecycle(ctx, pluginID); lifecycleErr != nil {
@@ -924,7 +924,7 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 	}
 	ctx, span := tracer.Start(ctx, "resource.StopConnection")
 	defer span.End()
-	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
+	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 	provider, err := c.getLifecycle(ctx, pluginID)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
@@ -992,7 +992,7 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 	defer finishResource(ctx, &retErr)
 	ctx, span := tracer.Start(ctx, "resource.CheckConnection")
 	defer span.End()
-	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
+	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 	provider, err := c.getLifecycle(ctx, pluginID)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
@@ -1011,7 +1011,7 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 			"CheckConnection",
 			"pluginID",
 			pluginID,
-			"connectionID",
+			"connection_id",
 			connectionID,
 			"errorClass",
 			telemetryutil.ErrorClass(err),
@@ -1242,7 +1242,7 @@ func (c *controller) GetConnection(ctx context.Context, pluginID, connectionID s
 		ctx,
 		"resource.GetConnection",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
 	ctx, admissionErr := c.admit(ctx, "resource.GetConnection", invocation.Target{Provider: pluginID, Connection: connectionID})
@@ -1271,7 +1271,7 @@ func (c *controller) ScopeValues(ctx context.Context, pluginID string, route res
 		ctx,
 		"resource.ScopeValues",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
+		telemetryutil.ConnectionID(route.Connection),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.ScopeValues", scopeValuesInvocationTarget(pluginID, route, dimension))
@@ -1454,18 +1454,14 @@ func (c *controller) scheduleAutoConnect(
 
 			status, err := c.StartConnection(invocation.HostContext(context.Background()), pluginID, conn.ID)
 			if err != nil {
-				c.logger.Warnw(context.Background(), "auto-connect attempt failed",
-					"pluginID", pluginID,
-					"connectionID", conn.ID,
-					"trigger", string(trigger),
-					"error", err,
-				)
+				telemetryutil.LogError(context.Background(), c.logger, logging.LevelWarn, "auto-connect attempt failed", err,
+					"pluginID", pluginID, "connection_id", conn.ID, "trigger", string(trigger))
 				return
 			}
 			if status.Status != types.ConnectionStatusConnected {
 				c.logger.Warnw(context.Background(), "auto-connect attempt did not connect",
 					"pluginID", pluginID,
-					"connectionID", conn.ID,
+					"connection_id", conn.ID,
 					"trigger", string(trigger),
 					"status", string(status.Status),
 					"details", status.Details,

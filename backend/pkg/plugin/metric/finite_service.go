@@ -8,6 +8,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
 
@@ -215,7 +216,7 @@ func (s *ServiceWrapper) SaveProviderConnection(
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (s *ServiceWrapper) DeleteProviderConnection(ctx context.Context, plugin, connection string) (retErr error) {
 	ctx, end := startOp(ctx, "metric.DeleteProviderConnection",
-		attribute.String("plugin_id", plugin), attribute.String("connection_id", connection))
+		attribute.String("plugin_id", plugin), telemetryutil.ConnectionID(connection))
 	defer end(&retErr)
 	if _, _, err := s.metricSession(ctx); err != nil {
 		return err
@@ -228,7 +229,7 @@ func (s *ServiceWrapper) GetDataSources(
 	ctx context.Context, plugin, connection string,
 ) (_ []sdk.MetricDataSource, retErr error) {
 	ctx, end := startOp(ctx, "metric.GetDataSources",
-		attribute.String("plugin_id", plugin), attribute.String("connection_id", connection))
+		attribute.String("plugin_id", plugin), telemetryutil.ConnectionID(connection))
 	defer end(&retErr)
 	if _, _, err := s.metricSession(ctx); err != nil {
 		return nil, err
@@ -241,7 +242,7 @@ func (s *ServiceWrapper) TestProviderConnection(
 	ctx context.Context, plugin, connection string,
 ) (_ *sdk.MetricValidationResult, retErr error) {
 	ctx, end := startOp(ctx, "metric.TestProviderConnection",
-		attribute.String("plugin_id", plugin), attribute.String("connection_id", connection))
+		attribute.String("plugin_id", plugin), telemetryutil.ConnectionID(connection))
 	defer end(&retErr)
 	if _, _, err := s.metricSession(ctx); err != nil {
 		return nil, err
@@ -254,7 +255,7 @@ func (s *ServiceWrapper) ValidateMetricDefinition(
 	ctx context.Context, plugin, connection, datasourceUID string, definition sdk.MetricDefinition,
 ) (_ *sdk.MetricValidationResult, retErr error) {
 	ctx, end := startOp(ctx, "metric.ValidateMetricDefinition",
-		attribute.String("plugin_id", plugin), attribute.String("connection_id", connection))
+		attribute.String("plugin_id", plugin), telemetryutil.ConnectionID(connection))
 	defer end(&retErr)
 	if _, _, err := s.metricSession(ctx); err != nil {
 		return nil, err
@@ -267,7 +268,7 @@ func (s *ServiceWrapper) DiscoverMetricLabels(
 	ctx context.Context, plugin, connection, datasourceUID string, request sdk.MetricDiscoveryRequest,
 ) (_ *sdk.MetricDiscoveryResult, retErr error) {
 	ctx, end := startOp(ctx, "metric.DiscoverMetricLabels",
-		attribute.String("plugin_id", plugin), attribute.String("connection_id", connection))
+		attribute.String("plugin_id", plugin), telemetryutil.ConnectionID(connection))
 	defer end(&retErr)
 	if _, _, err := s.metricSession(ctx); err != nil {
 		return nil, err
@@ -290,7 +291,7 @@ func (s *ServiceWrapper) GetMetricOwnerCatalog(
 	ctx context.Context, ownerPlugin, ownerConnection string,
 ) (_ *sdk.MetricOwnerCatalog, retErr error) {
 	ctx, end := startOp(ctx, "metric.GetMetricOwnerCatalog",
-		attribute.String("plugin_id", ownerPlugin), attribute.String("connection_id", ownerConnection))
+		attribute.String("plugin_id", ownerPlugin), telemetryutil.ConnectionID(ownerConnection))
 	defer end(&retErr)
 	ctx, _, err := s.metricSession(ctx)
 	if err != nil {
@@ -304,7 +305,7 @@ func (s *ServiceWrapper) SaveMetricDefinition(
 	ctx context.Context, ownerPlugin, ownerConnection string, definition sdk.MetricDefinition,
 ) (_ *sdk.MetricDefinition, retErr error) {
 	ctx, end := startOp(ctx, "metric.SaveMetricDefinition",
-		attribute.String("plugin_id", ownerPlugin), attribute.String("connection_id", ownerConnection))
+		attribute.String("plugin_id", ownerPlugin), telemetryutil.ConnectionID(ownerConnection))
 	defer end(&retErr)
 	ctx, _, err := s.metricSession(ctx)
 	if err != nil {
@@ -328,7 +329,7 @@ func (s *ServiceWrapper) GetMetricBindings(
 	ctx context.Context, ownerPlugin, ownerConnection string,
 ) (_ []sdk.MetricBinding, retErr error) {
 	ctx, end := startOp(ctx, "metric.GetMetricBindings",
-		attribute.String("plugin_id", ownerPlugin), attribute.String("connection_id", ownerConnection))
+		attribute.String("plugin_id", ownerPlugin), telemetryutil.ConnectionID(ownerConnection))
 	defer end(&retErr)
 	if _, _, err := s.metricSession(ctx); err != nil {
 		return nil, err
@@ -354,7 +355,7 @@ func (s *ServiceWrapper) DeleteMetricBinding(
 	ctx context.Context, ownerPlugin, ownerConnection, id string,
 ) (retErr error) {
 	ctx, end := startOp(ctx, "metric.DeleteMetricBinding",
-		attribute.String("plugin_id", ownerPlugin), attribute.String("connection_id", ownerConnection))
+		attribute.String("plugin_id", ownerPlugin), telemetryutil.ConnectionID(ownerConnection))
 	defer end(&retErr)
 	if _, _, err := s.metricSession(ctx); err != nil {
 		return err
@@ -403,7 +404,7 @@ func (s *ServiceWrapper) GetMetricViewSourceSelection(
 	ctx context.Context, ownerPlugin, ownerConnection, resourceKey string,
 ) (_ sdk.MetricViewSourceSelection, retErr error) {
 	ctx, end := startOp(ctx, "metric.GetMetricViewSourceSelection",
-		attribute.String("plugin_id", ownerPlugin), attribute.String("connection_id", ownerConnection),
+		attribute.String("plugin_id", ownerPlugin), telemetryutil.ConnectionID(ownerConnection),
 		attribute.String("resource_type", resourceKey))
 	defer end(&retErr)
 	if _, _, err := s.metricSession(ctx); err != nil {

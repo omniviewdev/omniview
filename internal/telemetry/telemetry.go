@@ -746,6 +746,9 @@ func (c *levelFilterCore) With(fields []zapcore.Field) zapcore.Core {
 //
 // Every core is wrapped by NewRedactingCore, so none of them is given text with
 // the shape of a credential. A core added here has to be wrapped the same way.
+// The OTel core, the only one whose records leave the machine, is also behind
+// newLocalOnlyCore, so fields with a local key (telemetryutil.LocalOnlyLogKey)
+// reach the file and the console but are never shipped.
 //
 // The returned *zap.AtomicLevel (nil when loggerProvider is nil) controls the
 // OTel core and can be used for hot-toggling the ship level at runtime.
@@ -782,7 +785,7 @@ func buildZapLogger(
 	if loggerProvider != nil {
 		lvl := zap.NewAtomicLevelAt(parseShipLevel(shipLevel))
 		atomicLevel = &lvl
-		otelCore := NewRedactingCore(otelzap.NewCore("omniview", otelzap.WithLoggerProvider(loggerProvider)))
+		otelCore := NewRedactingCore(newLocalOnlyCore(otelzap.NewCore("omniview", otelzap.WithLoggerProvider(loggerProvider))))
 		cores = append(cores, &levelFilterCore{
 			Core:  otelCore,
 			level: atomicLevel,

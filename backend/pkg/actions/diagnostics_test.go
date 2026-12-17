@@ -72,7 +72,11 @@ func TestActionDiagnosticDoesNotExportInputOrProviderError(t *testing.T) {
 	require.Equal(t, "FORBIDDEN", dispatch.Status().Description)
 	require.Equal(t, "failure", diagnosticAttribute(dispatch, "outcome"))
 	require.Equal(t, request.Action, diagnosticAttribute(root, "action"))
+	require.Contains(t, root.Attributes(), telemetryutil.ConnectionID(request.Route.Connection))
 	for _, span := range recorder.Ended() {
+		for _, attr := range span.Attributes() {
+			require.NotContains(t, []string{"connection_id", "resource_id"}, string(attr.Key), "span %s carries a raw identifier", span.Name())
+		}
 		require.NotContains(t, []string{"resource.action.record", "resource.action.first_event"}, span.Name())
 		text := fmt.Sprint(span.Attributes(), span.Events(), span.Status())
 		require.NotContains(t, text, "secret-input")

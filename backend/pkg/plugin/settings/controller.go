@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	internaltypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -138,7 +139,7 @@ func (c *controller) OnPluginStart(
 
 	provider, err := dispenseProvider(pluginID, backend)
 	if err != nil {
-		logger.Errorw(ctx, "error", "error", err)
+		telemetryutil.LogError(ctx, logger, logging.LevelError, "error", err)
 		return err
 	}
 
@@ -197,7 +198,7 @@ func (c *controller) hydratePlugin(
 		var err error
 		persisted, err = c.store.LoadPluginSettings(pluginID)
 		if err != nil {
-			logger.Warnw(ctx, "failed to load persisted settings", "plugin", pluginID, "error", err)
+			telemetryutil.LogError(ctx, logger, logging.LevelWarn, "failed to load persisted settings", err, "plugin", pluginID)
 			c.failPendingChanges(pluginID, err)
 			return
 		}
@@ -232,7 +233,7 @@ func (c *controller) hydratePlugin(
 		if err == nil {
 			err = errors.New("hydration application uncertain")
 		}
-		logger.Errorw(ctx, "failed to push hydrated settings to plugin", "plugin", pluginID, "error", err)
+		telemetryutil.LogError(ctx, logger, logging.LevelError, "failed to push hydrated settings to plugin", err, "plugin", pluginID)
 		c.mu.Lock()
 		c.hydrated[pluginID] = false
 		c.mu.Unlock()
@@ -284,13 +285,13 @@ func (c *controller) rememberSchema(
 	if err == nil {
 		return
 	}
-	logger.Warnw(ctx, "failed to remember plugin settings schema; uninstalling the plugin erases every value it stored",
-		"plugin", pluginID, "error", err)
+	telemetryutil.LogError(ctx, logger, logging.LevelWarn, "failed to remember plugin settings schema; uninstalling the plugin erases every value it stored", err,
+		"plugin", pluginID)
 	if errors.Is(err, settingsstore.ErrSchemaTooLarge) {
 		return // The store dropped the earlier schema itself.
 	}
 	if forgetErr := c.store.ForgetPluginSchema(pluginID); forgetErr != nil {
-		logger.Warnw(ctx, "failed to forget plugin settings schema", "plugin", pluginID, "error", forgetErr)
+		telemetryutil.LogError(ctx, logger, logging.LevelWarn, "failed to forget plugin settings schema", forgetErr, "plugin", pluginID)
 	}
 }
 
@@ -393,7 +394,7 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 	// Delete persisted settings from bbolt
 	if c.store != nil {
 		if err := c.store.DeletePluginSettings(pluginID); err != nil {
-			logger.Warnw(ctx, "failed to delete plugin settings from store", "plugin", pluginID, "error", err)
+			telemetryutil.LogError(ctx, logger, logging.LevelWarn, "failed to delete plugin settings from store", err, "plugin", pluginID)
 		}
 	}
 

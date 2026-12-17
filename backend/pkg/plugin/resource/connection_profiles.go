@@ -767,7 +767,7 @@ func (c *controller) SaveConnectionProfile(ctx context.Context, pluginID string,
 		ctx,
 		"resource.SaveConnectionProfile",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connection.ID),
+		telemetryutil.ConnectionID(connection.ID),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.SaveConnectionProfile", invocation.Target{Provider: pluginID, Connection: connection.ID})
@@ -782,7 +782,7 @@ func (c *controller) ImportConnectionProfile(ctx context.Context, pluginID, conn
 		ctx,
 		"resource.ImportConnectionProfile",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.ImportConnectionProfile", invocation.Target{Provider: pluginID, Connection: connectionID})
@@ -797,7 +797,7 @@ func (c *controller) ResetConnectionProfile(ctx context.Context, pluginID, conne
 		ctx,
 		"resource.ResetConnectionProfile",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.ResetConnectionProfile", invocation.Target{Provider: pluginID, Connection: connectionID})
@@ -812,7 +812,7 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 		ctx,
 		"resource.RemoveConnection",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.RemoveConnection", invocation.Target{Provider: pluginID, Connection: connectionID})

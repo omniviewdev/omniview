@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
@@ -149,10 +150,8 @@ func (m *DevServerManager) ServiceShutdown() error {
 	for _, id := range ids {
 		if err := m.StopDevServer(id); err != nil {
 			shutdownErr = errors.Join(shutdownErr, err)
-			m.logger.Errorw(context.Background(), "error stopping dev server during shutdown",
-				"pluginID", id,
-				"error", err,
-			)
+			telemetryutil.LogError(context.Background(), m.logger, logging.LevelError, "error stopping dev server during shutdown", err,
+				"pluginID", id)
 		}
 	}
 

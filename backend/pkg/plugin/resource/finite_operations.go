@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -162,9 +163,8 @@ func (c *controller) Get(ctx context.Context, pluginID string, input HostGetRequ
 		ctx,
 		"resource.Get",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", input.Request.Route.Connection),
+		telemetryutil.ConnectionID(input.Request.Route.Connection),
 		attribute.String("resource_type", input.Request.Reference.Address.Type),
-		attribute.String("resource_id", input.Request.Reference.Address.ID),
 	)
 	defer end(&retErr)
 	ctx = telemetry.WithPlugin(ctx, pluginID)
@@ -309,7 +309,7 @@ func (c *controller) enumerate(ctx context.Context, pluginID string, input HostE
 		ctx,
 		"resource.Enumerate",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", input.Request.Target.Route.Connection),
+		telemetryutil.ConnectionID(input.Request.Target.Route.Connection),
 		attribute.String("resource_type", input.Request.Target.Type),
 	)
 	var err error
@@ -478,7 +478,7 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 		ctx,
 		"resource.NativeQuery",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", input.Request.Target.Route.Connection),
+		telemetryutil.ConnectionID(input.Request.Target.Route.Connection),
 		attribute.String("resource_type", input.Request.Target.Type),
 	)
 	defer end(&retErr)
@@ -569,9 +569,8 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		ctx,
 		"resource.Mutate",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 		attribute.String("resource_type", request.Reference.Address.Type),
-		attribute.String("resource_id", request.Reference.Address.ID),
 	)
 	defer end(&retErr)
 	ctx = telemetry.WithPlugin(ctx, pluginID)

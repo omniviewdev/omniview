@@ -14,6 +14,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
@@ -166,13 +167,13 @@ func (c *controller) read(pluginID, key string) (any, []byte, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil, nil
 		}
-		logger.Errorw(context.Background(), "failed to read data file", "error", err)
+		telemetryutil.LogError(context.Background(), logger, logging.LevelError, "failed to read data file", err)
 		return nil, nil, err
 	}
 
 	var value any
 	if err = json.Unmarshal(data, &value); err != nil {
-		logger.Errorw(context.Background(), "failed to unmarshal data", "error", err)
+		telemetryutil.LogError(context.Background(), logger, logging.LevelError, "failed to unmarshal data", err)
 		return nil, nil, err
 	}
 
@@ -238,18 +239,18 @@ func (c *controller) write(pluginID, key string, value any) error {
 	}
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
-		logger.Errorw(context.Background(), "failed to marshal data", "error", err)
+		telemetryutil.LogError(context.Background(), logger, logging.LevelError, "failed to marshal data", err)
 		return err
 	}
 
 	temporary := filepath.Join(filepath.Dir(key), ".data-write.tmp")
 	defer root.Remove(temporary)
 	if err = root.WriteFile(temporary, data, dataFilePerm); err != nil {
-		logger.Errorw(context.Background(), "failed to write temporary data file", "error", err)
+		telemetryutil.LogError(context.Background(), logger, logging.LevelError, "failed to write temporary data file", err)
 		return err
 	}
 	if err = root.Rename(temporary, key+".json"); err != nil {
-		logger.Errorw(context.Background(), "failed to replace data file", "error", err)
+		telemetryutil.LogError(context.Background(), logger, logging.LevelError, "failed to replace data file", err)
 		return err
 	}
 
@@ -278,7 +279,7 @@ func (c *controller) remove(pluginID, key string) (bool, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
 		}
-		logger.Errorw(context.Background(), "failed to delete data file", "error", err)
+		telemetryutil.LogError(context.Background(), logger, logging.LevelError, "failed to delete data file", err)
 		return false, err
 	}
 
@@ -302,7 +303,7 @@ func (c *controller) Keys(pluginID string) ([]string, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return []string{}, nil
 		}
-		logger.Errorw(context.Background(), "failed to read data dir", "error", err)
+		telemetryutil.LogError(context.Background(), logger, logging.LevelError, "failed to read data dir", err)
 		return nil, err
 	}
 

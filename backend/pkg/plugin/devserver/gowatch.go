@@ -21,6 +21,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devdiag"
 	"github.com/omniviewdev/omniview/internal/devsdk"
@@ -164,7 +165,7 @@ func (gw *goWatcherProcess) startWatching() error {
 
 	// Watch the plugin root directory for go.mod/go.sum changes.
 	if addErr := watcher.Add(gw.devPath); addErr != nil {
-		gw.logger.Warnw(context.Background(), "failed to watch plugin root", "path", gw.devPath, "error", addErr)
+		telemetryutil.LogError(context.Background(), gw.logger, logging.LevelWarn, "failed to watch plugin root", addErr, "path", gw.devPath)
 	} else {
 		watchCount++
 	}
@@ -208,7 +209,7 @@ func (gw *goWatcherProcess) watchDirsFunc(watcher *fsnotify.Watcher, watchCount 
 				return filepath.SkipDir
 			}
 			if addErr := watcher.Add(path); addErr != nil {
-				gw.logger.Warnw(context.Background(), "failed to watch directory", "path", path, "error", addErr)
+				telemetryutil.LogError(context.Background(), gw.logger, logging.LevelWarn, "failed to watch directory", addErr, "path", path)
 			} else {
 				*watchCount++
 			}
@@ -366,7 +367,7 @@ func (gw *goWatcherProcess) eventLoop() {
 			if !ok {
 				return
 			}
-			gw.logger.Errorw(context.Background(), "fsnotify error", "error", err)
+			telemetryutil.LogError(context.Background(), gw.logger, logging.LevelError, "fsnotify error", err)
 			gw.appendLog(newLogEntry(logSourceGoWatch, logLevelError, fmt.Sprintf("Watcher error: %v", err)))
 
 		case event, ok := <-gw.watcher.Events:

@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -87,7 +88,7 @@ func (c *controller) Catalog(ctx context.Context, pluginID string, request resou
 		ctx,
 		"resource.Catalog",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.Catalog", invocation.Target{Provider: pluginID, Connection: request.Route.Connection})
@@ -112,7 +113,7 @@ func (c *controller) ResolveTarget(ctx context.Context, pluginID string, request
 		ctx,
 		"resource.ResolveTarget",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 		attribute.String("resource_type", request.Type),
 	)
 	defer end(&retErr)

@@ -390,7 +390,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		ctx,
 		"resource.SourceOpen",
 		attribute.String("plugin_id", s.pluginID),
-		attribute.String("connection_id", request.Target.Route.Connection),
+		telemetryutil.ConnectionID(request.Target.Route.Connection),
 		attribute.String("resource_type", request.Target.Type),
 	)
 	stream, err := opener.OpenSourceStream(openCtx, request)
@@ -496,7 +496,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 					"source frame exceeds transient budget",
 					"pluginID",
 					s.pluginID,
-					"connectionID",
+					"connection_id",
 					request.Target.Route.Connection,
 					"resourceType",
 					request.Target.Type,
@@ -693,7 +693,7 @@ func (s *sourceSession) resetLocked(message string) {
 			"source continuity reset",
 			"pluginID",
 			s.pluginID,
-			"connectionID",
+			"connection_id",
 			s.target.Route.Connection,
 			"resourceType",
 			s.target.Type,

@@ -78,12 +78,14 @@ func TestRegistryFailureSpansAndLogsAreClassifiedAndRedacted(t *testing.T) {
 		t.Fatalf("missing spans: %+v", spans)
 	}
 	attrs := registryAttrs(httpSpan.Attributes)
-	if attrs["http.request.method"] != "GET" || attrs["url.path"] != "/v1/plugins/kubernetes" ||
+	if attrs["http.request.method"] != "GET" ||
 		attrs["http.response.status_code"] != "500" || attrs["outcome"] != "failure" {
 		t.Fatalf("unexpected registry.http attributes: %v", attrs)
 	}
-	if _, hasQuery := attrs["url.query"]; hasQuery {
-		t.Fatal("query must not be exported")
+	for _, key := range []string{"url.path", "url.query"} {
+		if _, has := attrs[key]; has {
+			t.Fatalf("%s must not be exported", key)
+		}
 	}
 	if httpSpan.Parent.SpanID() != methodSpan.SpanContext.SpanID() {
 		t.Fatal("registry.http must be a child of the method span")
@@ -126,6 +128,15 @@ func TestRegistryWithoutLoggerEmitsSpanEvents(t *testing.T) {
 		}
 		for _, event := range span.Events {
 			if event.Name == "registry request returned non-success status" {
+				attrs := registryAttrs(event.Attributes)
+				if attrs["level"] != "warn" || attrs["http.response.status_code"] != "500" {
+					t.Fatalf("span event attributes = %v", attrs)
+				}
+				for _, key := range []string{"path", "method"} {
+					if _, copied := attrs[key]; copied {
+						t.Fatalf("span event copied the log key %q: %v", key, attrs)
+					}
+				}
 				return
 			}
 		}

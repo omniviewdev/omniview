@@ -381,7 +381,7 @@ func (c *controller) createSession(
 ) (_ *sdklogs.Session, err error) {
 	ctx, end := startOp(ctx, "logs.v2.CreateSession",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&err)
 	started := time.Now()
@@ -437,7 +437,7 @@ func (c *controller) createSession(
 	}
 	if err != nil {
 		c.abandon(ctx, stream.provider, s)
-		c.logger.Errorw(ctx, "log session create failed", "pluginID", pluginID, "connectionID", connectionID,
+		c.logger.Errorw(ctx, "log session create failed", "pluginID", pluginID, "connection_id", connectionID,
 			"sessionID", opts.SessionID, "errorClass", telemetryutil.ErrorClass(err))
 		return nil, err
 	}
@@ -472,7 +472,7 @@ func (c *controller) admitOrigins(
 		admitted, err := admit(ctx, "logs.CreateSession", pluginID, *origin.Route, *origin.Reference)
 		if err != nil {
 			c.logger.Warnw(ctx, "log session reference admission rejected", "pluginID", pluginID,
-				"connectionID", connectionID, "errorClass", telemetryutil.ErrorClass(err))
+				"connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(err))
 			return ctx, err
 		}
 		ctx = admitted

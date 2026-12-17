@@ -17,6 +17,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdksettings "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
@@ -144,7 +145,8 @@ func (c *controller) resendOverrides(ctx context.Context, pluginID string, schem
 		return
 	}
 	if view, err := c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: "", Patch: nil, Clear: false}); !view.InSync {
-		logger.Warnw(ctx, "connection settings are not in the plugin; they stay stored and go with the next change or start", "plugin", pluginID, "error", err)
+		telemetryutil.LogError(ctx, logger, logging.LevelWarn, "connection settings are not in the plugin; they stay stored and go with the next change or start", err,
+			"plugin", pluginID)
 	}
 }
 

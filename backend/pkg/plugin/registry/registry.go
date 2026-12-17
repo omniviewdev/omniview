@@ -286,7 +286,6 @@ func (t *compatibilityTransport) RoundTrip(req *http.Request) (*http.Response, e
 	}
 	ctx, span := startSpan(req.Context(), "registry.http",
 		attribute.String("http.request.method", req.Method),
-		attribute.String("url.path", path),
 		attribute.Bool("artifact", isArtifact))
 	started := time.Now()
 	resp, err := t.roundTrip(req.WithContext(ctx))

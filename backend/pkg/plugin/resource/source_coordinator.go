@@ -933,7 +933,7 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 		ctx,
 		viewdata.OperationOpen,
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Target.Route.Connection),
+		telemetryutil.ConnectionID(request.Target.Route.Connection),
 		attribute.String("resource_type", request.Target.Type),
 	)
 	var err error
@@ -1198,7 +1198,7 @@ func (c *controller) GetSourceStates(
 		ctx,
 		"resource.GetSourceStates",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
+		telemetryutil.ConnectionID(route.Connection),
 	)
 	defer end(&retErr)
 	out := HostSourceStates{Route: route, Types: map[string]viewdata.HostSourceStatus{}}
@@ -1248,7 +1248,7 @@ func (c *controller) RetryConnectionSources(
 		ctx,
 		"resource.RetryConnectionSources",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
+		telemetryutil.ConnectionID(route.Connection),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.RetryConnectionSources", invocation.Target{Provider: pluginID, Connection: route.Connection})
