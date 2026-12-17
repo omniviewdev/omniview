@@ -36,6 +36,15 @@ export type Words = {
   readonly noConnections: string;
   /** The line of a graph's list view: how many nodes and connections it holds. */
   readonly listSummary: (nodes: number, edges: number) => string;
+  readonly firstPage: string;
+  readonly previousPage: string;
+  readonly nextPage: string;
+  readonly lastPage: string;
+  readonly atStart: string;
+  readonly atEnd: string;
+  readonly listPage: (page: number, total: number) => string;
+  /** Which of a single row's connections appear on this page. */
+  readonly listRange: (first: number, last: number, total: number) => string;
   /** What a node's state is called when the caller gave no `stateLabel`. */
   readonly state: Readonly<Record<GraphNodeState, string>>;
   readonly activity: Readonly<Record<NonNullable<CanvasNode['activity']>, string>>;
@@ -87,6 +96,14 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   listKind: 'Kind',
   listGroup: 'Group',
   listState: 'State',
+  firstPage: 'First page',
+  previousPage: 'Previous page',
+  nextPage: 'Next page',
+  lastPage: 'Last page',
+  atStart: 'Already on the first page',
+  atEnd: 'Already on the last page',
+  listPage: (page, total) => `Page ${String(page)} of ${String(total)}`,
+  listRange: (first, last, total) => `${String(first)}–${String(last)} of ${String(total)}`,
   noConnections: 'None',
   state: {
     present: 'Exists',

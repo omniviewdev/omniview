@@ -1,7 +1,8 @@
 import { buildRows, type GraphRow, type RowPosition } from './describe';
+import { frameNames } from './frameDepth';
 import { layoutGraph, type GraphLayout } from './layout';
 import { buildModel, compare, type GraphModel } from './model';
-import { orderedGroups, shapeGraph, type ShapedGraph } from './shape';
+import { isOverloaded, orderedGroups, shapeGraph, type ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphBoundary, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphLayoutKind, GraphSlot } from './types';
 
 export type GraphRowsInput = {
@@ -23,29 +24,6 @@ export type GraphRowsInput = {
   /** The canvas's slots: each is a note on the row of its node. */
   readonly slots?: readonly GraphSlot[] | undefined;
 };
-
-/** A closed frame and its descendants need not be in the drawing. Read their full names from the original group tree. */
-function frameNames(groups: readonly GraphGroup[]): Map<string, string> {
-  const byId = new Map(orderedGroups(groups).map((group) => [group.id, group]));
-  const names = new Map<string, string>();
-  for (const group of byId.values()) {
-    const path: GraphGroup[] = [];
-    let next: GraphGroup | undefined = group;
-    while (next !== undefined && !names.has(next.id)) {
-      path.push(next);
-      next = next.parentId === undefined ? undefined : byId.get(next.parentId);
-    }
-
-    let name = next === undefined ? undefined : names.get(next.id);
-    while (path.length > 0) {
-      const part = path.pop()!;
-      name = name === undefined ? part.label : `${name} / ${part.label}`;
-      names.set(part.id, name);
-    }
-  }
-
-  return names;
-}
 
 /** A boundary may cross frames and a node can be in more than one. */
 function boundaryNames(boundaries: readonly GraphBoundary[]): Map<string, string[]> {
@@ -91,9 +69,9 @@ function contextOf(model: GraphModel, node: CanvasNode, lane: string | undefined
 }
 
 /** Expand the drawing's reading order, not its connections. A stack or summary contributes its members in place of a row of its own. */
-export function flowRows(input: GraphRowsInput, shaped: ShapedGraph, layout: GraphLayout): GraphRow[] {
+export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined, layout: GraphLayout | undefined): GraphRow[] {
   const model = buildModel(input.nodes, input.edges, input.centreId, false, 'list');
-  const frames = frameNames(input.groups ?? []);
+  const frameName = frameNames(orderedGroups(input.groups ?? []));
   const lanes = new Map(input.lanes?.map((lane) => [lane.tier, lane.label]));
   const boundaries = boundaryNames(input.boundaries ?? []);
   const order: RowPosition[] = [];
@@ -101,11 +79,21 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph, layout: Gra
     order.push({
       id: node.id,
       centre: model.centre === node,
-      group: node.groupId === undefined ? undefined : frames.get(node.groupId),
+      group: node.groupId === undefined ? undefined : frameName(node.groupId),
       context: contextOf(model, node, node.tier === undefined ? undefined : lanes.get(node.tier), boundaries.get(node.id)),
       reduction,
     });
   };
+
+  const bundleSizes = new Map<string, number>();
+  if (shaped === undefined) {
+    // Raw input limits bypass shape as well as layout. Keep the original model's stable order.
+    for (const node of model.nodes) {
+      place(node, undefined);
+    }
+
+    return buildRows(model, layout, input.kinds, input.slots, { order, bundleSizes });
+  }
 
   // Docking happens first. Even if its owner was then folded or left outside the drawing, a pill belongs immediately below that owner.
   const pills = new Set<string>();
@@ -139,7 +127,7 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph, layout: Gra
     }
   };
 
-  for (const placed of layout.nodes) {
+  for (const placed of layout?.nodes ?? shaped.nodes) {
     if (model.byId.has(placed.id)) {
       placeFamily(placed.id);
       continue;
@@ -150,7 +138,7 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph, layout: Gra
     const group = shaped.groupForSummary.get(placed.id);
     const note = group === undefined
       ? `Stack of ${String(heads.length)}`
-      : `Collapsed group: ${frames.get(group)!} (${String(members.length)} ${members.length === 1 ? 'member' : 'members'})`;
+      : `Collapsed group: ${frameName(group)!} (${String(members.length)} ${members.length === 1 ? 'member' : 'members'})`;
     let previousStack: string | undefined;
     let familyNote = note;
     for (const id of heads) {
@@ -168,7 +156,6 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph, layout: Gra
     placeFamily(id, 'Not drawn: graph limit');
   }
 
-  const bundleSizes = new Map<string, number>();
   for (const ids of shaped.bundles.values()) {
     if (ids.length > 1) {
       for (const id of ids) {
@@ -186,13 +173,22 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph, layout: Gra
  */
 export function graphRows(input: GraphRowsInput): GraphRow[] {
   const { nodes, edges, kinds, centreId, steps = 2, slots } = input;
+  const listOnly = isOverloaded(input);
   if (input.layout === 'flow') {
+    if (listOnly) {
+      return flowRows(input, undefined, undefined);
+    }
+
     const shaped = shapeGraph(input);
+    if (isOverloaded(input, shaped)) {
+      return flowRows(input, shaped, undefined);
+    }
+
     const model = buildModel(shaped.nodes, shaped.edges, centreId, false);
     const layout = layoutGraph(model, 'flow', steps, undefined, { direction: input.direction ?? 'right', groups: shaped.groups });
     return flowRows(input, shaped, layout);
   }
 
   const model = buildModel(nodes, edges, centreId);
-  return buildRows(model, layoutGraph(model, 'rings', steps), kinds, slots);
+  return buildRows(model, listOnly ? undefined : layoutGraph(model, 'rings', steps), kinds, slots);
 }

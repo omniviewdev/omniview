@@ -12,7 +12,7 @@ export type GraphConnectionRow = {
   /** `out` when the row's node is where the connection starts, `in` when it is where it ends. */
   readonly direction: 'out' | 'in';
   readonly other: CanvasNode;
-  /** The connection read from this end, with the other end's kind and name. A flow also says the strength and how many share the line when merged. */
+  /** The connection read from this end, with the other end's kind and name. A flow list also says the strength, state, comparison mark and how many share a merged line. */
   readonly text: string;
 };
 
@@ -75,9 +75,26 @@ type FlowText = {
 };
 
 /** One row for each node, in reading order. Each node's connections are by the reading order of the other end, those that start at the node before those that end at it, then by id. */
-export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonly<Record<string, GraphKind>>, slots: readonly GraphSlot[] = [], flow?: FlowText): GraphRow[] {
-  const order: readonly RowPosition[] = flow?.order ?? layout.nodes;
-  const position = new Map(order.map((node, index) => [node.id, index] as const));
+export function buildRows(model: GraphModel, layout: GraphLayout | undefined, kinds: Readonly<Record<string, GraphKind>>, slots: readonly GraphSlot[] = [], flow?: FlowText): GraphRow[] {
+  // An oversized graph has no layout. The model already has a stable reading order for rings.
+  const order: ReadonlyArray<Partial<RowPosition> & { readonly id: string }> = flow?.order ?? layout?.nodes ?? model.nodes;
+  const position = new Map<string, number>();
+  for (const [index, node] of order.entries()) {
+    position.set(node.id, index);
+  }
+
+  // The keyboard reads the drawing's rows directly, without the expanded order of the flow list.
+  const isFlow = flow !== undefined || layout?.groups !== undefined;
+  const notes = new Map<string, string[]>();
+  for (const slot of slots) {
+    const labels = notes.get(slot.nodeId);
+    if (labels === undefined) {
+      notes.set(slot.nodeId, [slot.label]);
+    } else {
+      labels.push(slot.label);
+    }
+  }
+
   const rows: GraphRow[] = [];
   for (const placed of order) {
     const node = model.byId.get(placed.id);
@@ -92,12 +109,20 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
         if (other !== undefined) {
           const weak = edge.strength === 'weak';
           let text = WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`, edge.directed !== false, weak);
-          if (flow !== undefined) {
-            if (!weak) {
+          if (isFlow) {
+            if (!weak && flow !== undefined) {
               text += ', strong';
             }
 
-            const count = flow.bundleSizes.get(edge.id);
+            if (edge.state !== 'present') {
+              text += `, ${lowerFirst(WORDS.state[edge.state])}`;
+            }
+
+            if (edge.mark !== undefined) {
+              text += `, marked ${lowerFirst(WORDS.mark[edge.mark])}`;
+            }
+
+            const count = flow?.bundleSizes.get(edge.id);
             if (count !== undefined) {
               text += `, one of ${String(count)} merged`;
             }
@@ -111,13 +136,13 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
     connections.sort((a, b) => (position.get(a.other.id) ?? 0) - (position.get(b.other.id) ?? 0) || (a.direction === b.direction ? 0 : a.direction === 'out' ? -1 : 1) || compare(a.edge.id, b.edge.id));
     rows.push({
       node,
-      centre: placed.centre,
+      centre: placed.centre ?? node === model.centre,
       kind: kindLabel(kinds, node),
       state: stateLabel(node, WORDS) ?? WORDS.state[node.state],
       mark: node.mark === undefined ? undefined : WORDS.mark[node.mark],
       hidden: hiddenOf(node),
-      slots: slots.filter((slot) => slot.nodeId === node.id).map((slot) => slot.label),
-      group: placed.group ?? layout.groupPaths?.get(node.id)?.join(' / '),
+      slots: notes.get(node.id) ?? [],
+      group: placed.group ?? layout?.groupPaths?.get(node.id)?.join(' / '),
       ...(flow === undefined ? undefined : { context: placed.context, reduction: placed.reduction }),
       connections,
     });

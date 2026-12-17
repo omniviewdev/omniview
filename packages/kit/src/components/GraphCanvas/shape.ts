@@ -1,3 +1,4 @@
+import { compactFrames } from './frameDepth';
 import { compare } from './model';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphGroup, GraphReductions } from './types';
 
@@ -11,11 +12,12 @@ export type ShapeInput = {
   readonly selectedEdgeId?: string | undefined;
   readonly protectedIds?: ReadonlySet<string> | undefined;
   /**
-   * Open a stack or summary by its drawn id, a frame by its group id, or pills by their owner's id.
+   * Open a stack by its drawn id or pills by their owner's id.
    * Include a stack's original ids to keep its members open across changes in their connections.
-   * Node ids take precedence over matching group ids. A closed frame overrides descendant expansions.
    */
   readonly expanded?: ReadonlySet<string> | undefined;
+  /** Open frames by group id, never by a summary's drawn id. A closed ancestor overrides descendant expansions. */
+  readonly expandedGroups?: ReadonlySet<string> | undefined;
   /** Maximum number of drawn nodes, unless the protected nodes alone exceed it. Default 250. */
   readonly budget?: number | undefined;
 };
@@ -42,7 +44,15 @@ export type ShapedGraph = {
 };
 
 const STACK_MIN = 4;
-const DRAW_LIMIT = 250;
+export const DRAW_LIMIT = 250;
+export const NODE_LIMIT = 4096;
+export const EDGE_LIMIT = 16384;
+
+/** Check raw size before shaping, then the protected survivors before layout. */
+export function isOverloaded(input: Pick<ShapeInput, 'nodes' | 'edges'>, shaped?: ShapedGraph): boolean {
+  return input.nodes.length > NODE_LIMIT || input.edges.length > EDGE_LIMIT || (shaped !== undefined && shaped.nodes.length > DRAW_LIMIT);
+}
+
 // Prefer a structural parent for siblings and a spine representative for bundles with mixed roles.
 type PairOfBits = 0 | 1 | 2 | 3;
 const roleOrder: Readonly<Record<GraphEdgeRole, PairOfBits>> = { hierarchy: 0, flow: 1, placement: 2, reference: 3 };
@@ -50,22 +60,48 @@ const stateCode: Readonly<Record<CanvasEdge['state'], PairOfBits>> = { present: 
 const markCode: Readonly<Record<NonNullable<CanvasEdge['mark']>, 1 | 2 | 3>> = { added: 1, removed: 2, changed: 3 };
 const byId = (a: { readonly id: string }, b: { readonly id: string }): number => compare(a.id, b.id);
 
-/** Stable sort keeps the first valid occurrence of each id. Already ordered input needs no copy. */
-function ordered<T extends { readonly id: string }>(input: readonly T[], keep?: (value: T) => boolean): readonly T[] {
-  if (input.every((value, i) => (keep === undefined || keep(value)) && (i === 0 || byId(input.at(i - 1)!, value) < 0))) {
-    return input;
-  }
+// The low two bits of a link give the role, the next byte its appearance and
+// direction relative to this end. The remaining bits identify the opposite node.
+const CONNECTION_CODES = 256;
+const LINK_CODES = 4 * CONNECTION_CODES;
+const OUTGOING = 16 << 2;
+const UNDIRECTED = 32 << 2;
+function connectionCode(edge: CanvasEdge): number {
+  const mark = edge.mark === undefined ? 0 : markCode[edge.mark];
+  return stateCode[edge.state] | (mark << 2) | (edge.directed === false ? 32 : 0)
+    | (edge.strength === 'weak' ? 64 : 0) | (edge.dimmed === true ? 128 : 0);
+}
 
-  const result = (keep === undefined ? [...input] : input.filter(keep)).sort(byId);
-  let n = 0;
-  for (const value of result) {
-    if (n === 0 || result.at(n - 1)!.id !== value.id) {
-      result[n++] = value;
+function otherSlot(link: number): number {
+  return Math.floor(link / LINK_CODES);
+}
+
+/** Leave duplicate edges in stable order until we know which occurrence has valid ends. */
+function ordered<T extends { readonly id: string }>(input: readonly T[], duplicates: 'first' | 'keep' = 'first'): readonly T[] {
+  let previous: string | undefined;
+  for (const value of input) {
+    if (previous !== undefined && (value.id < previous || (duplicates === 'first' && value.id === previous))) {
+      const result = input.slice().sort(byId);
+      if (duplicates === 'first') {
+        previous = undefined;
+        let n = 0;
+        for (const entry of result) {
+          if (entry.id !== previous) {
+            previous = entry.id;
+            result[n++] = entry;
+          }
+        }
+
+        result.length = n;
+      }
+
+      return result;
     }
+
+    previous = value.id;
   }
 
-  result.length = n;
-  return result;
+  return input;
 }
 
 /** The drawing and the list cut the same back edge in a parent cycle. Walk each link at most once. */
@@ -109,13 +145,11 @@ function fingerprint(key: string): string {
   return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
 }
 
-// Resolve even matching fingerprints in structural order, independent of the first sibling or expansion.
-function structuralKeys(groups: ReadonlyMap<string, unknown>): Iterable<string> {
-  if (groups.size < 2) {
-    return groups.keys();
+// Only input ids with these prefixes can conflict with a generated card.
+function reserve(id: string, reserved: Set<string>): void {
+  if (id.startsWith('stack:') || id.startsWith('siblings:') || id.startsWith('summary:')) {
+    reserved.add(id);
   }
-
-  return Array.from(groups.keys()).sort(compare);
 }
 
 function cardId(base: string, reserved: Set<string>): string {
@@ -130,7 +164,7 @@ function cardId(base: string, reserved: Set<string>): string {
 
 type Frame = {
   readonly group: GraphGroup;
-  readonly id: string;
+  readonly slot: number;
   readonly parent: Frame | undefined;
   outer: Frame | undefined;
   card?: Item;
@@ -140,7 +174,7 @@ type Frame = {
 };
 
 /** Insertion order is parent first, including when the input names a child first. */
-function framesOf(groups: readonly GraphGroup[], reserved: Set<string>, expanded: ShapeInput['expanded']): Map<string, Frame> {
+function framesOf(groups: readonly GraphGroup[], reserved: Set<string>, expandedGroups: ShapeInput['expandedGroups']): Map<string, Frame> {
   const frames = new Map<string, Frame>();
   const known = new Map(groups.map((group) => [group.id, group]));
   const chain: GraphGroup[] = [];
@@ -154,9 +188,9 @@ function framesOf(groups: readonly GraphGroup[], reserved: Set<string>, expanded
     let parent = next === undefined ? undefined : frames.get(next.id);
     while (chain.length > 0) {
       const current = chain.pop()!;
-      const id = cardId(`summary:${JSON.stringify(current.id)}`, reserved);
-      const opened = parent?.outer === undefined && (expanded?.has(id) === true || expanded?.has(current.id) === true);
-      const frame: Frame = { group: current, id, parent, outer: parent?.outer, blocked: opened, count: 0 };
+      reserve(current.id, reserved);
+      const opened = parent?.outer === undefined && expandedGroups?.has(current.id) === true;
+      const frame: Frame = { group: current, slot: frames.size, parent, outer: parent?.outer, blocked: opened, count: 0 };
       if (frame.outer === undefined && !opened && current.collapsed === true) {
         frame.outer = frame;
       }
@@ -176,7 +210,12 @@ type Item = {
   readonly sample: CanvasNode;
   readonly frame: Frame | undefined;
   readonly summary: Frame | undefined;
-  readonly links: CanvasEdge[];
+  // [start, end) in the flat adjacency. Keep the original degree for budget ties.
+  start: number;
+  end: number;
+  degree: number;
+  parent: number;
+  quotedId?: string;
   into?: Item;
   pills?: string[];
   pinned: boolean;
@@ -190,7 +229,10 @@ type Item = {
 };
 
 function item(items: Item[], id: string, sample: CanvasNode, frame: Frame | undefined, summary?: Frame): Item {
-  const entry: Item = { id, slot: items.length, sample, frame, summary, links: [], pinned: false, opened: false, distance: Infinity, size: id === sample.id ? 1 : 0, docked: 0 };
+  const entry: Item = {
+    id, slot: items.length, sample, frame, summary, start: 0, end: 0, degree: 0, parent: -1,
+    pinned: false, opened: false, distance: Infinity, size: id === sample.id ? 1 : 0, docked: 0,
+  };
   items.push(entry);
   return entry;
 }
@@ -211,18 +253,81 @@ function drawn(original: Item): Item {
   return at;
 }
 
+type EdgeIndex = {
+  readonly edges: readonly CanvasEdge[];
+  readonly ends: readonly Item[];
+  readonly links: Uint32Array;
+  readonly styles: Uint8Array;
+};
+
+/** Resolve each endpoint once. The paired ends stay in edge order for merging,
+ * even after the leaves' private spans have been reordered for matching. */
+function indexEdges(input: ShapeInput, items: readonly Item[], originals: ReadonlyMap<string, Item>, reserved: Set<string>): EdgeIndex {
+  const sorted = ordered(input.edges, 'keep');
+  const ends: Item[] = [];
+  let kept: CanvasEdge[] | undefined;
+  let previous: string | undefined;
+  for (const edge of sorted) {
+    const from = originals.get(edge.from);
+    const to = originals.get(edge.to);
+    if (from === undefined || to === undefined || previous === edge.id) {
+      kept ??= sorted.slice(0, ends.length / 2);
+      continue;
+    }
+
+    previous = edge.id;
+    kept?.push(edge);
+    reserve(edge.id, reserved);
+    ends.push(from, to);
+    from.degree += 1;
+    if (from !== to) {
+      to.degree += 1;
+    }
+
+    if (edge.id === input.selectedEdgeId) {
+      from.pinned = true;
+      to.pinned = true;
+    }
+  }
+
+  let length = 0;
+  for (const entry of items) {
+    entry.start = length;
+    entry.end = length;
+    length += entry.degree;
+  }
+
+  const edges = kept ?? sorted;
+  const links = new Uint32Array(length);
+  const styles = new Uint8Array(edges.length);
+  let i = 0;
+  for (const edge of edges) {
+    const from = ends.at(2 * i)!;
+    const to = ends.at(2 * i + 1)!;
+    const style = connectionCode(edge);
+    styles[i++] = style;
+    const traits = roleOrder[edge.role ?? 'reference'] | (style << 2);
+    links[from.end++] = to.slot * LINK_CODES + traits + OUTGOING;
+    if (from !== to) {
+      links[to.end++] = from.slot * LINK_CODES + traits;
+    }
+  }
+
+  return { edges, ends, links, styles };
+}
+
 /** A breadth-first tree in edge-id order chooses one shortest path through cycles, in either direction. */
-function protectPaths(centre: Item, originals: ReadonlyMap<string, Item>): void {
+function protectPaths(centre: Item, items: readonly Item[], links: Uint32Array): void {
   centre.pinned = true;
   centre.distance = 0;
-  const previous = new Map<Item, Item>();
+  const previous: Item[] = [];
   const queue = [centre];
   for (const at of queue) {
-    for (const edge of at.links) {
-      const next = originals.get(edge.from === at.id ? edge.to : edge.from)!;
+    for (let i = at.start; i < at.end; i += 1) {
+      const next = items.at(otherSlot(links.at(i)!))!;
       if (next.distance === Infinity) {
         next.distance = at.distance + 1;
-        previous.set(next, at);
+        previous[next.slot] = at;
         queue.push(next);
       }
     }
@@ -232,24 +337,35 @@ function protectPaths(centre: Item, originals: ReadonlyMap<string, Item>): void 
   for (let i = queue.length - 1; i > 0; i -= 1) {
     const child = queue.at(i)!;
     if (child.pinned) {
-      previous.get(child)!.pinned = true;
+      previous.at(child.slot)!.pinned = true;
     }
   }
 }
 
-function dock(originals: ReadonlyMap<string, Item>): void {
-  for (const leaf of originals.values()) {
+function dock(items: readonly Item[], links: Uint32Array): void {
+  for (const leaf of items) {
     const { form } = leaf.sample;
-    if (leaf.pinned || leaf.opened || (form !== undefined && form !== 'pill') || leaf.links.length === 0) {
+    if (leaf.pinned || leaf.opened || (form !== undefined && form !== 'pill') || leaf.degree === 0) {
       continue;
     }
 
-    const from = leaf.links.at(0)!.from;
-    if (from === leaf.id || !leaf.links.every((edge) => edge.from === from && edge.to === leaf.id && edge.directed !== false && (edge.role ?? 'reference') === 'reference')) {
+    const from = otherSlot(links.at(leaf.start)!);
+    let i = leaf.start;
+    while (i < leaf.end) {
+      const link = links.at(i)!;
+      if ((link & (OUTGOING | UNDIRECTED | 3)) !== roleOrder.reference || otherSlot(link) !== from) {
+        break;
+      }
+
+      i += 1;
+    }
+
+    const owner = items.at(from)!;
+    // Only a card has a row to show its docked leaves.
+    if (i !== leaf.end || owner.frame !== leaf.frame || (owner.sample.form !== undefined && owner.sample.form !== 'card')) {
       continue;
     }
 
-    const owner = originals.get(from)!;
     if (owner.opened) {
       leaf.opened = true;
       continue;
@@ -261,155 +377,270 @@ function dock(originals: ReadonlyMap<string, Item>): void {
   }
 }
 
-type Family = { readonly id: string; readonly neighbours: Item[] };
-type Cohorts = Map<string, Item[]>;
-type Connection = { readonly id: string; readonly parent: string | undefined; count: number };
+// The parent token is twice its slot plus the spine role. Preserve the original
+// JSON ordering (including escaped ids) when several parents have the same role.
+function parentId(items: readonly Item[], parent: number): string {
+  const entry = items.at(Math.floor(parent / 2))!;
+  entry.quotedId ??= JSON.stringify(entry.id);
+  return entry.quotedId;
+}
 
-/** A leaf needs a spine parent, not just a matching kind. Compare the full multiset of remaining connections. */
-function siblings(originals: ReadonlyMap<string, Item>): Map<string, Cohorts> {
-  const families = new Map<string, Cohorts>();
-  const patterns = new Map<number, Connection>();
-  const connections: Connection[] = [];
-  for (const leaf of originals.values()) {
-    if (leaf.into !== undefined || leaf.sample.form !== undefined || leaf.links.length === 0) {
+function familyKey(items: readonly Item[], leaf: Item): string {
+  const parent = `[${leaf.parent & 1},${parentId(items, leaf.parent)}]`;
+  return JSON.stringify([leaf.sample.kind, leaf.frame?.group.id, leaf.sample.tier, parent]);
+}
+
+function tierOf(leaf: Item): number {
+  const tier = leaf.sample.tier;
+  return tier !== undefined && Number.isFinite(tier) ? tier : Infinity;
+}
+
+function byFamily(a: Item, b: Item): number {
+  return a.parent - b.parent || (a.frame?.slot ?? -1) - (b.frame?.slot ?? -1)
+    || compare(a.sample.kind, b.sample.kind) || tierOf(a) - tierOf(b) || 0;
+}
+
+function byLinks(a: Item, b: Item, links: Uint32Array): number {
+  const length = a.end - a.start;
+  const difference = length - (b.end - b.start);
+  if (difference !== 0) {
+    return difference;
+  }
+
+  for (let i = 0; i < length; i += 1) {
+    const delta = links.at(a.start + i)! - links.at(b.start + i)!;
+    if (delta !== 0) {
+      return delta;
+    }
+  }
+
+  return 0;
+}
+
+/** Compare complete multisets, never hashes. Stable sorting keeps the original
+ * node order within each equal run. Only leaf spans can still be needed. */
+function siblings(items: readonly Item[], links: Uint32Array): Item[] {
+  const leaves: Item[] = [];
+  for (const leaf of items) {
+    if (leaf.into !== undefined || leaf.sample.form !== undefined || leaf.degree === 0) {
       continue;
     }
 
-    let parent: string | undefined;
-    for (const edge of leaf.links) {
-      const out = edge.from === leaf.id;
-      const spine = edge.role === 'hierarchy' || edge.role === 'flow';
-      if (edge.from === edge.to || (out && spine)) {
-        parent = undefined;
+    let parent = -1;
+    let end = leaf.start;
+    let sorted = true;
+    let previous = -1;
+    for (let i = leaf.start; i < leaf.end; i += 1) {
+      const link = links.at(i)!;
+      const other = otherSlot(link);
+      const out = (link & OUTGOING) !== 0;
+      const role = link & 3;
+      const spine = role === roleOrder.hierarchy || role === roleOrder.flow;
+      if (other === leaf.slot || (out && spine)) {
+        parent = -1;
         break;
       }
 
-      const other = originals.get(out ? edge.to : edge.from)!;
-      if (out && other.into === leaf) {
+      if (out && items.at(other)!.into === leaf) {
         continue;
       }
 
-      // Three two-bit codes and three flags distinguish connections without allocating a key
-      // per edge. Slots are local; only original endpoint ids enter the stable signature.
-      const role = edge.role ?? 'reference';
-      const mark = edge.mark === undefined ? 0 : markCode[edge.mark];
-      const traits = roleOrder[role] | (stateCode[edge.state] << 2) | (mark << 4)
-        | (out ? 64 : 0) | (edge.directed === false ? 128 : 0) | (edge.strength === 'weak' ? 256 : 0);
-      const key = other.slot * 512 + traits;
-      let pattern = patterns.get(key);
-      if (pattern === undefined) {
-        pattern = {
-          id: `${traits}:${other.id}`,
-          parent: spine && edge.directed !== false ? JSON.stringify([roleOrder[role], other.id]) : undefined,
-          count: 0,
-        };
-        patterns.set(key, pattern);
-      }
-
-      if (pattern.count === 0) {
-        connections.push(pattern);
-        if (pattern.parent !== undefined && (parent === undefined || compare(pattern.parent, parent) < 0)) {
-          parent = pattern.parent;
+      if (spine && (link & UNDIRECTED) === 0) {
+        const next = other * 2 + role;
+        if (parent < 0 || role < (parent & 1) || (next !== parent && role === (parent & 1) && parentId(items, next) < parentId(items, parent))) {
+          parent = next;
         }
       }
 
-      pattern.count += 1;
-    }
-
-    // Sort only distinct connections. Lengths delimit arbitrary endpoint ids; counts retain multiplicity.
-    if (parent !== undefined && connections.length > 1) {
-      connections.sort(byId);
-    }
-
-    let signature = '';
-    for (const connection of connections) {
-      if (parent !== undefined) {
-        signature += `${connection.count}:${connection.id.length}:${connection.id}`;
+      if (end !== i) {
+        links[end] = link;
       }
 
-      connection.count = 0;
+      sorted &&= previous <= link;
+      previous = link;
+      end += 1;
     }
 
-    connections.length = 0;
-    if (parent === undefined) {
+    if (parent < 0) {
       continue;
     }
 
-    const key = JSON.stringify([leaf.sample.kind, leaf.frame?.group.id, leaf.sample.tier, parent]);
-    let cohorts = families.get(key);
-    if (cohorts === undefined) {
-      cohorts = new Map();
-      families.set(key, cohorts);
+    leaf.parent = parent;
+    leaf.end = end;
+    if (!sorted) {
+      links.subarray(leaf.start, end).sort();
     }
 
-    const cohort = cohorts.get(signature);
-    if (cohort === undefined) {
-      cohorts.set(signature, [leaf]);
-    } else {
-      cohort.push(leaf);
-    }
+    leaves.push(leaf);
   }
 
-  return families;
+  return leaves.sort((a, b) => byFamily(a, b) || byLinks(a, b, links));
 }
 
-function stack(items: Item[], id: string, leaves: readonly Item[]): Item {
-  const first = leaves.at(0)!;
+/** Reconstruct the stable, slot-independent name only when a card needs one.
+ * Numeric order groups duplicates; the name orders distinct ids lexically. */
+function signature(items: readonly Item[], leaf: Item, links: Uint32Array): string {
+  const parts: Array<{ id: string; count: number }> = [];
+  for (let i = leaf.start; i < leaf.end;) {
+    const link = links.at(i)!;
+    const start = i++;
+    while (i < leaf.end && links.at(i) === link) {
+      i += 1;
+    }
+
+    parts.push({ id: `${link % LINK_CODES}:${items.at(otherSlot(link))!.id}`, count: i - start });
+  }
+
+  let key = '';
+  for (const part of parts.sort(byId)) {
+    key += `${part.count}:${part.id.length}:${part.id}`;
+  }
+
+  return key;
+}
+
+type Span = { readonly start: number; readonly end: number };
+type Family = Span & { id?: string };
+type Cohort = Span & { readonly id: string; readonly stackable: boolean };
+type Siblings = { readonly leaves: readonly Item[]; readonly families: readonly Family[]; readonly links: Uint32Array };
+
+function stack(items: Item[], id: string, leaves: readonly Item[], first: Item): void {
   const card = item(items, id, first.sample, first.frame);
   for (const leaf of leaves) {
-    absorb(card, leaf);
+    // A budget fold uses the first original of each existing stack to name its owner.
+    absorb(card, leaf.into ?? leaf);
   }
 
   card.stack = { id, size: card.size - card.docked };
-  return card;
 }
 
-function stackSiblings(items: Item[], grouped: ReadonlyMap<string, Cohorts>, reserved: Set<string>, expanded: ShapeInput['expanded']): Family[] {
-  const families: Family[] = [];
-  for (const key of structuralKeys(grouped)) {
-    const cohorts = grouped.get(key)!;
-    const name = fingerprint(key);
-    const family: Family = { id: cardId(`siblings:${name}`, reserved), neighbours: [] };
-    families.push(family);
-    for (const signature of structuralKeys(cohorts)) {
-      const cohort = cohorts.get(signature)!;
-      const id = cardId(`stack:${name}:${fingerprint(signature)}`, reserved);
-      if (expanded !== undefined && cohort.at(0)!.frame?.outer === undefined && (expanded.has(id) || expanded.has(family.id))) {
-        for (const leaf of cohort) {
-          leaf.opened = true;
-        }
-
-        continue;
-      }
-
-      if (cohort.length >= STACK_MIN) {
-        const healthy = cohort.filter((leaf) => !leaf.pinned && !leaf.opened);
-        if (healthy.length >= 2) {
-          family.neighbours.push(stack(items, id, healthy));
-          continue;
-        }
-      }
-
-      for (const leaf of cohort) {
-        if (!leaf.pinned && !leaf.opened) {
-          family.neighbours.push(leaf);
-        }
+function canStack(leaves: readonly Item[], start: number, end: number): boolean {
+  if (end - start >= STACK_MIN) {
+    let healthy = 0;
+    for (let i = start; i < end; i += 1) {
+      const leaf = leaves.at(i)!;
+      if (!leaf.pinned && !leaf.opened && ++healthy === 2) {
+        return true;
       }
     }
   }
 
-  return families;
+  return false;
+}
+
+function open(leaves: readonly Item[], span: Span): void {
+  for (let i = span.start; i < span.end; i += 1) {
+    leaves.at(i)!.opened = true;
+  }
+}
+
+function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>, expanded: ShapeInput['expanded'], limit: number): Siblings {
+  const leaves = siblings(items, links);
+  const families: Family[] = [];
+  const named: Array<{ key: string; name: string; family: Family; cohorts: Cohort[] | undefined }> = [];
+  // A previous card can be open even after its cohort shrinks below the threshold.
+  const openStacks = new Set<string>();
+  let openFamilies = false;
+  if (expanded !== undefined) {
+    for (const id of expanded) {
+      if (reserved.has(id)) {
+        continue;
+      }
+
+      if (id.startsWith('siblings:')) {
+        openFamilies = true;
+      } else if (id.startsWith('stack:')) {
+        openStacks.add(id.slice(6, id.indexOf(':', 6)));
+      }
+    }
+  }
+
+  for (let start = 0, end = 0; start < leaves.length; start = end) {
+    const first = leaves.at(start)!;
+    end = start + 1;
+    while (end < leaves.length && byFamily(first, leaves.at(end)!) === 0) {
+      end += 1;
+    }
+
+    const check = first.frame?.outer === undefined && (openFamilies || openStacks.size > 0);
+    const mayFold = items.length > limit && end - start > 1;
+    if (!check && !mayFold && end - start < STACK_MIN) {
+      continue;
+    }
+
+    const family: Family = { start, end };
+    if (mayFold) {
+      families.push(family);
+    }
+
+    let key = check ? familyKey(items, first) : undefined;
+    const name = key === undefined ? undefined : fingerprint(key);
+    const checkStack = name !== undefined && openStacks.has(name);
+    let cohorts: Cohort[] | undefined;
+    for (let i = family.start; i < end && (checkStack || end - i >= STACK_MIN);) {
+      const leaf = leaves.at(i)!;
+      let next = i + 1;
+      while (next < end && byLinks(leaf, leaves.at(next)!, links) === 0) {
+        next += 1;
+      }
+
+      const stackable = canStack(leaves, i, next);
+      if (stackable || checkStack) {
+        (cohorts ??= []).push({ id: signature(items, leaf, links), start: i, end: next, stackable });
+      }
+
+      i = next;
+    }
+
+    if (cohorts !== undefined || (check && openFamilies)) {
+      key ??= familyKey(items, first);
+      named.push({ key, name: name ?? fingerprint(key), family, cohorts });
+    }
+  }
+
+  // Preserve structural order for collision suffixes and the first sample of a closed frame.
+  const healthy: Item[] = [];
+  for (const { family, name, cohorts } of named.sort((a, b) => compare(a.key, b.key))) {
+    family.id = cardId(`siblings:${name}`, reserved);
+    if (leaves.at(family.start)!.frame?.outer === undefined && expanded?.has(family.id)) {
+      open(leaves, family);
+      continue;
+    }
+
+    if (cohorts === undefined) {
+      continue;
+    }
+
+    for (const cohort of cohorts.sort(byId)) {
+      const id = cardId(`stack:${name}:${fingerprint(cohort.id)}`, reserved);
+      if (leaves.at(cohort.start)!.frame?.outer === undefined && expanded?.has(id)) {
+        open(leaves, cohort);
+      } else if (cohort.stackable) {
+        for (let i = cohort.start; i < cohort.end; i += 1) {
+          const leaf = leaves.at(i)!;
+          if (!leaf.pinned && !leaf.opened) {
+            healthy.push(leaf);
+          }
+        }
+
+        stack(items, id, healthy, healthy.at(0)!);
+        healthy.length = 0;
+      }
+    }
+  }
+
+  return { leaves, families, links };
 }
 
 /** Only protection, not remembered expansion, can pull a member out of the outermost closed frame. */
-function collapse(items: Item[]): void {
+function collapse(items: Item[], reserved: Set<string>): void {
   for (const child of items) {
     const target = child.frame?.outer;
     if (target === undefined || child.into !== undefined || child.pinned) {
       continue;
     }
 
-    target.card ??= item(items, target.id, child.sample, target.parent, target);
+    target.card ??= item(items, cardId(`summary:${JSON.stringify(target.group.id)}`, reserved), child.sample, target.parent, target);
 
     absorb(target.card, child);
   }
@@ -417,16 +648,15 @@ function collapse(items: Item[]): void {
 
 type Bundle = { edge: CanvasEdge; from: Item; to: Item; readonly ids: string[] };
 
-function merge(lines: Map<number, Bundle>, width: number, edge: CanvasEdge, from: Item, to: Item): void {
+function merge(lines: Map<number, Bundle>, width: number, edge: CanvasEdge, style: number, from: Item, to: Item): void {
   if (from.outside === true || to.outside === true || (from === to && edge.from !== edge.to)) {
     return;
   }
 
-  // Pair final slots without serializing endpoint ids. Negative keys are unordered pairs;
-  // the representative below retains its own orientation.
-  const key = edge.directed === false
-    ? -1 - (Math.min(from.slot, to.slot) * width + Math.max(from.slot, to.slot))
-    : from.slot * width + to.slot;
+  // Canonicalize only undirected pairs. The representative keeps its own orientation.
+  // Multiply rather than shift: a pair with its style can exceed 32 bits.
+  const pair = edge.directed === false && from.slot > to.slot ? to.slot * width + from.slot : from.slot * width + to.slot;
+  const key = pair * CONNECTION_CODES + style;
   const bundle = lines.get(key);
   if (bundle === undefined) {
     lines.set(key, { edge, from, to, ids: [edge.id] });
@@ -443,7 +673,7 @@ function merge(lines: Map<number, Bundle>, width: number, edge: CanvasEdge, from
 }
 
 /** Price each frame in drawn places after explicit folds, not after hypothetical child folds. */
-function budgetFrames(items: Item[], frames: ReadonlyMap<string, Frame>, excess: number): number {
+function budgetFrames(items: Item[], frames: ReadonlyMap<string, Frame>, reserved: Set<string>, excess: number): number {
   if (frames.size === 0) {
     return excess;
   }
@@ -484,35 +714,58 @@ function budgetFrames(items: Item[], frames: ReadonlyMap<string, Frame>, excess:
     frame.outer = frame.parent?.outer ?? frame.outer;
   }
 
-  collapse(items);
+  collapse(items, reserved);
   return excess;
 }
 
+// Only the sample's step and tier can differ within a family. Break such ties
+// in the original structural order, without serializing uniform neighbours.
+function budgetSample(items: readonly Item[], leaves: readonly Item[], links: Uint32Array): Item {
+  let first = leaves.at(0)!;
+  if (leaves.every(({ sample }) => Object.is(sample.step, first.sample.step) && Object.is(sample.tier, first.sample.tier))) {
+    return first;
+  }
+
+  let key = signature(items, first, links);
+  for (let i = 1; i < leaves.length; i += 1) {
+    const leaf = leaves.at(i)!;
+    const next = signature(items, leaf, links);
+    if (next < key) {
+      first = leaf;
+      key = next;
+    }
+  }
+
+  return first;
+}
+
 /** Relax matching side connections only within the same kind, tier, frame and spine parent. */
-function budgetStacks(items: Item[], families: readonly Family[], excess: number): number {
+function budgetStacks(items: Item[], grouped: Siblings, reserved: Set<string>, excess: number): number {
   const candidates = [];
-  for (const family of families) {
-    if (family.neighbours.length < 2) {
-      continue;
-    }
-
-    const leaves = family.neighbours.filter((leaf) => leaf.into === undefined);
-    if (leaves.length < 2) {
-      continue;
-    }
-
+  for (const family of grouped.families) {
+    const leaves: Item[] = [];
     let largest = 0;
-    for (const leaf of leaves) {
-      largest = Math.max(largest, leaf.stack?.size ?? 0);
+    for (let i = family.start; i < family.end; i += 1) {
+      const leaf = grouped.leaves.at(i)!;
+      const owner = leaf.into ?? leaf;
+      if (leaf.pinned || leaf.opened || owner.summary !== undefined || owner.into !== undefined || owner.sample !== leaf.sample) {
+        continue;
+      }
+
+      leaves.push(leaf);
+      largest = Math.max(largest, owner.stack?.size ?? 0);
     }
 
-    candidates.push({ id: family.id, leaves, largest });
+    if (leaves.length > 1) {
+      const id = family.id ?? cardId(`siblings:${fingerprint(familyKey(items, leaves.at(0)!))}`, reserved);
+      candidates.push({ id, leaves, largest });
+    }
   }
 
   candidates.sort((a, b) => b.largest - a.largest || b.leaves.length - a.leaves.length || byId(a, b));
   for (const { id, leaves } of candidates) {
     // The enlarged card represents the whole family. Its id must open every absorbed cohort.
-    stack(items, id, leaves);
+    stack(items, id, leaves, budgetSample(items, leaves, grouped.links));
     excess -= leaves.length - 1;
     if (excess <= 0) {
       break;
@@ -522,7 +775,7 @@ function budgetStacks(items: Item[], families: readonly Family[], excess: number
   return excess;
 }
 
-function budget(items: Item[], frames: ReadonlyMap<string, Frame>, families: readonly Family[], limit: number): void {
+function budget(items: Item[], frames: ReadonlyMap<string, Frame>, grouped: Siblings, reserved: Set<string>, limit: number): void {
   let excess = -limit;
   for (const child of items) {
     if (child.into === undefined) {
@@ -534,15 +787,15 @@ function budget(items: Item[], frames: ReadonlyMap<string, Frame>, families: rea
     return;
   }
 
-  excess = budgetFrames(items, frames, excess);
+  excess = budgetFrames(items, frames, reserved, excess);
   if (excess > 0) {
-    excess = budgetStacks(items, families, excess);
+    excess = budgetStacks(items, grouped, reserved, excess);
   }
 
   if (excess > 0) {
     // Retain open cards, nearby context and high-coverage owners. Never evict a protected original.
     const available = items.filter((child) => child.into === undefined && !child.pinned);
-    available.sort((a, b) => Number(b.opened) - Number(a.opened) || a.distance - b.distance || b.size - a.size || b.links.length - a.links.length || byId(a, b));
+    available.sort((a, b) => Number(b.opened) - Number(a.opened) || a.distance - b.distance || b.size - a.size || b.degree - a.degree || byId(a, b));
     for (let i = Math.max(0, available.length - excess); i < available.length; i += 1) {
       available.at(i)!.outside = true;
     }
@@ -645,10 +898,11 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
     });
   }
 
+  // Limit only the drawing. Folding, summary identities and the original list use the full hierarchy.
+  const visibleGroups = shown === nodes || !groups.some((group) => !frames.get(group.id)!.visible) ? groups : groups.filter((group) => frames.get(group.id)!.visible);
   return {
-    nodes: shown,
+    ...compactFrames(shown, visibleGroups),
     edges: projected,
-    groups: shown === nodes || !groups.some((group) => !frames.get(group.id)!.visible) ? groups : groups.filter((group) => frames.get(group.id)!.visible),
     reductions, holder, members, docked, nestedStacks, bundles, overflow, groupForSummary,
   };
 }
@@ -657,26 +911,8 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
 export function shapeGraph(input: ShapeInput): ShapedGraph {
   const nodes = ordered(input.nodes);
   const groups = orderedGroups(input.groups ?? []);
-  const reserved = new Set(nodes.map((node) => node.id));
-  let openFrames: Set<string> | undefined;
-  if (groups.length > 0 && input.expanded !== undefined) {
-    for (const id of input.expanded) {
-      if (!reserved.has(id)) {
-        (openFrames ??= new Set()).add(id);
-      }
-    }
-  }
-
-  const edges = ordered(input.edges, (edge) => reserved.has(edge.from) && reserved.has(edge.to));
-  for (const edge of edges) {
-    reserved.add(edge.id);
-  }
-
-  for (const group of groups) {
-    reserved.add(group.id);
-  }
-
-  const frames = framesOf(groups, reserved, openFrames);
+  const reserved = new Set<string>();
+  const frames = framesOf(groups, reserved, input.expandedGroups);
   const originals = new Map<string, Item>();
   const items: Item[] = [];
   for (const node of nodes) {
@@ -684,36 +920,27 @@ export function shapeGraph(input: ShapeInput): ShapedGraph {
     entry.pinned = node.id === input.selectedId || node.activity === 'error' || node.activity === 'attention' || input.protectedIds?.has(node.id) === true;
     entry.opened = entry.frame?.outer === undefined && input.expanded?.has(node.id) === true;
     originals.set(node.id, entry);
+    reserve(node.id, reserved);
   }
 
-  for (const edge of edges) {
-    const from = originals.get(edge.from)!;
-    const to = originals.get(edge.to)!;
-    from.links.push(edge);
-    if (from !== to) {
-      to.links.push(edge);
-    }
-
-    if (edge.id === input.selectedEdgeId) {
-      from.pinned = true;
-      to.pinned = true;
-    }
-  }
-
+  const { edges, ends, links, styles } = indexEdges(input, items, originals, reserved);
   const centre = input.centreId === undefined ? undefined : originals.get(input.centreId);
   if (centre !== undefined) {
-    protectPaths(centre, originals);
+    protectPaths(centre, items, links);
   }
 
-  dock(originals);
-  const families = stackSiblings(items, siblings(originals), reserved, input.expanded);
-  collapse(items);
-  budget(items, frames, families, Math.max(0, Math.floor(input.budget ?? DRAW_LIMIT)));
+  dock(items, links);
+  const limit = Math.max(0, Math.floor(input.budget ?? DRAW_LIMIT));
+  const grouped = stackSiblings(items, links, reserved, input.expanded, limit);
+  collapse(items, reserved);
+  budget(items, frames, grouped, reserved, limit);
 
   // The budget depends only on nodes. Bundle surviving edges once, at their final endpoints.
   const lines = new Map<number, Bundle>();
+  let i = 0;
   for (const edge of edges) {
-    merge(lines, items.length, edge, drawn(originals.get(edge.from)!), drawn(originals.get(edge.to)!));
+    merge(lines, items.length, edge, styles.at(i)!, drawn(ends.at(2 * i)!), drawn(ends.at(2 * i + 1)!));
+    i += 1;
   }
 
   return project(items, originals, frames, lines, nodes, edges, groups);

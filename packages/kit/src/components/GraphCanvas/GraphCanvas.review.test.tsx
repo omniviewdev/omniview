@@ -1,0 +1,205 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GraphEngine } from './engine';
+import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
+import { GraphCanvas } from './GraphCanvas';
+import * as layouts from './layout';
+import type { CanvasEdge, CanvasNode } from './types';
+
+const LABEL = 'Routing graph';
+const HUB: CanvasNode = { id: '0-hub', kind: 'host', label: 'Hub', state: 'present', step: 0 };
+const RELAY: CanvasNode = { ...HUB, id: 'relay', label: 'Relay', step: 1 };
+const READY = { state: 'ready', label: LABEL, centreId: HUB.id, kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS } as const;
+const FLOW = { ...READY, layout: 'flow' } as const;
+const LAYOUTS = ['rings', 'flow'] as const;
+
+// Draw a scene summary instead of mounting thousands of SVG elements at the input limits.
+const SUMMARY_ENGINE: GraphEngine = {
+  name: 'Scene summary',
+  input: 'engine',
+  mount: ({ element }) => ({
+    render: ({ scene }) => {
+      element.textContent = `Nodes: ${String(scene.nodes.length)}; connections: ${String(scene.edges.length)}`;
+    },
+    destroy: () => {
+      element.replaceChildren();
+    },
+  }),
+};
+
+function endpoint(index: number): CanvasNode {
+  const number = String(index).padStart(4, '0');
+  return { ...RELAY, id: `endpoint-${number}`, label: `Endpoint ${number}` };
+}
+
+function route(from: CanvasNode, to: CanvasNode): CanvasEdge {
+  return { id: `${from.id}:${to.id}`, from: from.id, to: to.id, state: 'present', role: 'flow' };
+}
+
+const graph = () => screen.getByRole('group', { name: LABEL });
+const table = () => within(screen.getByRole('table'));
+const statusText = () => screen.getAllByRole('status').map((status) => status.textContent);
+const LIMIT_PREFIX = 'Showing the list instead of the graph:';
+
+function expectFallback(reason: string) {
+  expect(screen.queryAllByRole('group', { name: LABEL }).some((group) => group.getAttribute('aria-roledescription') === 'graph')).toBe(false);
+  expect(statusText()).toEqual(expect.arrayContaining([expect.stringContaining(`${LIMIT_PREFIX} ${reason}`)]));
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('GraphCanvas drawing limits', () => {
+  it('pages every protected original and restores the graph when it fits', () => {
+    const layoutGraph = vi.spyOn(layouts, 'layoutGraph');
+    const protectedNodes = Array.from({ length: 250 }, (_, index): CanvasNode => ({ ...endpoint(index), activity: 'error' }));
+    const selected = protectedNodes.at(-1)!;
+    const nodes = [HUB, ...protectedNodes];
+    const props = { ...FLOW, edges: [], selectedId: selected.id, onSelect: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} nodes={nodes} />);
+
+    expectFallback('251 resources exceed the drawing limit of 250');
+    expect(layoutGraph).not.toHaveBeenCalled();
+    fireEvent.click(table().getByRole('button', { name: selected.label, pressed: true }));
+    expect(props.onSelect).toHaveBeenCalledExactlyOnceWith(selected.id);
+
+    const pageLabel = /^Page (\d+) of \d+$/;
+    const initialPage = Number(pageLabel.exec(screen.getByText(pageLabel).textContent ?? '')?.[1]);
+    const labels: string[] = [];
+    for (let page = initialPage; page >= 1; page -= 1) {
+      const rows = table().getAllByRole('rowheader');
+      expect(rows.length).toBeLessThanOrEqual(50);
+      labels.push(...rows.map((row) => within(row).getByRole('button').textContent ?? ''));
+      if (page > 1) {
+        fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+      }
+    }
+
+    expect(labels.sort()).toEqual(nodes.map(({ label }) => label).sort());
+
+    rerender(<GraphCanvas {...props} nodes={[HUB, selected]} />);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(statusText()).not.toEqual(expect.arrayContaining([expect.stringContaining(LIMIT_PREFIX)]));
+    expect(layoutGraph).toHaveBeenCalled();
+    fireEvent.keyDown(graph(), { key: 'Enter' });
+    expect(props.onSelect.mock.calls).toEqual([[selected.id], [selected.id]]);
+  });
+
+  it.each(LAYOUTS)('accepts 4,096 originals and rejects one more before %s layout', (layout) => {
+    const layoutGraph = vi.spyOn(layouts, 'layoutGraph');
+    const pool = { id: 'pool', label: 'Relay pool', collapsed: true };
+    const relay = { ...RELAY, groupId: pool.id };
+    const members = Array.from({ length: 4094 }, (_, index) => ({ ...endpoint(index), groupId: pool.id, step: 2 }));
+    const nodes = [HUB, relay, ...members];
+    const edges = [route(HUB, relay), ...members.map((member) => route(relay, member))];
+    const last = { ...endpoint(4094), groupId: pool.id, step: 2 };
+    const props = { ...READY, layout, groups: [pool], edges, engine: SUMMARY_ENGINE, onSelect: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} nodes={nodes} />);
+    expect(within(graph()).getByText(layout === 'flow' ? 'Nodes: 2; connections: 1' : 'Nodes: 4096; connections: 4095')).toBeTruthy();
+
+    layoutGraph.mockClear();
+    rerender(<GraphCanvas {...props} nodes={[...nodes, last]} selectedId={last.id} />);
+    expectFallback('4,097 resources exceed the drawing limit of 4,096');
+    expect(layoutGraph).not.toHaveBeenCalled();
+    fireEvent.click(table().getByRole('button', { name: last.label, pressed: true }));
+    expect(props.onSelect).toHaveBeenCalledExactlyOnceWith(last.id);
+  });
+
+  it.each(LAYOUTS)('accepts 16,384 connections and pages a high-degree original above the %s limit', (layout) => {
+    const layoutGraph = vi.spyOn(layouts, 'layoutGraph');
+    const base = route(HUB, RELAY);
+    const edges = Array.from({ length: 16384 }, (_, index) => ({ ...base, id: `route-${String(index).padStart(5, '0')}` }));
+    const last = { ...base, id: 'route-16384', label: 'final route' };
+    const props = { ...READY, layout, nodes: [HUB, RELAY], engine: SUMMARY_ENGINE, onSelect: vi.fn(), onSelectEdge: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} edges={edges} />);
+    expect(within(graph()).getByText(layout === 'flow' ? 'Nodes: 2; connections: 1' : 'Nodes: 2; connections: 16384')).toBeTruthy();
+
+    layoutGraph.mockClear();
+    rerender(<GraphCanvas {...props} edges={[...edges, last]} selectedEdgeId={last.id} />);
+    expectFallback('16,385 connections exceed the drawing limit of 16,384');
+    expect(layoutGraph).not.toHaveBeenCalled();
+    const lastRoute = /^Final route Host Relay\b/;
+    const connections = /^(?:Connected to Host Relay|Host Hub (?:connected|final route)|Final route Host Relay)\b/;
+    expect(table().getAllByRole('button', { name: connections }).length).toBeLessThanOrEqual(200);
+    fireEvent.click(table().getByRole('button', { name: lastRoute, pressed: true }));
+    expect(props.onSelectEdge).toHaveBeenCalledExactlyOnceWith(last.id);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(table().queryByRole('button', { name: lastRoute })).toBeNull();
+    expect(table().getAllByRole('button', { name: /^Connected to Host Relay\b/ }).length).toBeLessThanOrEqual(200);
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(table().getByRole('button', { name: lastRoute, pressed: true })).toBeTruthy();
+  });
+});
+
+describe('GraphCanvas flow identity', () => {
+  it('reselects the original connection with Enter after leaving the merged list', () => {
+    const a = { ...route(HUB, RELAY), id: 'a', label: 'routes' };
+    const b = { ...a, id: 'b', label: 'relays' };
+    const props = { ...FLOW, nodes: [HUB, RELAY], edges: [a, b], onSelect: vi.fn(), onSelectEdge: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '1 connection merged' }));
+    const original = /^Relays Host Relay\b.*one of 2 merged$/;
+    fireEvent.click(table().getByRole('button', { name: original }));
+    rerender(<GraphCanvas {...props} selectedEdgeId={b.id} />);
+    fireEvent.keyDown(table().getByRole('button', { name: original, pressed: true }), { key: 'l' });
+
+    const surface = graph();
+    expect(document.activeElement).toBe(surface);
+    fireEvent.keyDown(surface, { key: 'Enter' });
+    expect(props.onSelectEdge.mock.calls).toEqual([[b.id], [b.id]]);
+  });
+
+  it('keeps an opened group open when a new original claims the old summary id', () => {
+    const group = { id: 'g', label: 'Relay pool', collapsed: true };
+    const members = [{ ...RELAY, groupId: group.id }, { ...endpoint(0), groupId: group.id }];
+    const nodes = [HUB, ...members];
+    const edges = members.map((member) => route(HUB, member));
+    const props = { ...FLOW, edges, groups: [group], onSelect: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} nodes={nodes} />);
+
+    expect(screen.getByRole('button', { name: '1 resource collapsed' })).toBeTruthy();
+    fireEvent.keyDown(graph(), { key: 'n' });
+    fireEvent.keyDown(graph(), { key: 'Enter' });
+    expect(screen.queryByRole('button', { name: '1 resource collapsed' })).toBeNull();
+
+    const newcomer = { ...RELAY, id: 'summary:"g"', label: 'New relay' };
+    rerender(<GraphCanvas {...props} nodes={[...nodes, newcomer]} />);
+    expect(screen.queryByRole('button', { name: '1 resource collapsed' })).toBeNull();
+    const drawing = within(graph());
+    for (const { label } of [...members, newcomer]) {
+      expect(drawing.getByText(label)).toBeTruthy();
+    }
+
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
+  it('exposes ancestor collapse controls from an inner member and its summary', () => {
+    const outer = { id: 'region', label: 'Region' };
+    const inner = { id: 'pool', label: 'Relay pool', parentId: outer.id };
+    const members = [{ ...RELAY, groupId: inner.id }, { ...endpoint(0), groupId: inner.id }];
+    const props = { ...FLOW, nodes: [HUB, ...members], edges: members.map((member) => route(HUB, member)), onSelect: vi.fn(), onCollapse: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} groups={[outer, inner]} />);
+    const surface = graph();
+
+    fireEvent.keyDown(surface, { key: 'n' });
+    expect(screen.getByRole('button', { name: 'Collapse Region' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Relay pool' }));
+    const closed = { ...inner, collapsed: true };
+    rerender(<GraphCanvas {...props} groups={[outer, closed]} />);
+
+    fireEvent.keyDown(surface, { key: 'Home' });
+    fireEvent.keyDown(surface, { key: 'n' });
+    expect(statusText()).toEqual(expect.arrayContaining([expect.stringMatching(/Relay pool.*Press Enter to expand/)]));
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Region' }));
+    expect(props.onCollapse).toHaveBeenLastCalledWith(outer.id, true);
+
+    rerender(<GraphCanvas {...props} groups={[{ ...outer, collapsed: true }, closed]} />);
+    fireEvent.keyDown(surface, { key: 'Home' });
+    fireEvent.keyDown(surface, { key: 'n' });
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Region' }));
+    expect(props.onCollapse.mock.calls).toEqual([[inner.id, true], [outer.id, true], [outer.id, false]]);
+  });
+});

@@ -25,6 +25,23 @@
     font-size: var(--ov-fs-12);
   }
 
+  /* Keep the reason and page controls in view even when a single row fills the table. */
+  .root[data-ov-paged='true'] > [data-ov-roving] {
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .limit {
+    margin: 0;
+  }
+
+  .pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
   .table {
     width: 100%;
     border-collapse: collapse;

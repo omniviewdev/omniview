@@ -47,9 +47,9 @@ function expectListParity(input: Pick<ShapeInput, 'nodes' | 'edges' | 'groups' |
 }
 
 describe('flow shaping', () => {
-  it('docks private references with or without an explicit role, regardless of their labels', () => {
+  it.each([{}, { form: 'card' }] as const)('docks private references on a card regardless of role spelling or labels: %j', (owner) => {
     const input = {
-      nodes: [node('owner'), node('settings'), node('token'), node('child'), node('fixed', { form: 'dot' })],
+      nodes: [node('owner', owner), node('settings'), node('token'), node('child'), node('fixed', { form: 'dot' })],
       edges: [
         edge('default-reference', 'owner', 'settings', { label: 'owns' }),
         edge('explicit-reference', 'owner', 'token', { label: 'reads', role: 'reference' }),
@@ -65,6 +65,41 @@ describe('flow shaping', () => {
     expect(shaped.nodes.find(({ id }) => id === 'fixed')?.form).toBe('dot');
     expect(shaped.reductions.docked).toBe(2);
     expectAccounting(input, shaped);
+  });
+
+  it.each(['dot', 'stack', 'summary', 'pill'] as const)('keeps a private target and its link visible when the owner is a %s', (form) => {
+    const input = {
+      nodes: [node('owner', { form }), node('target')],
+      edges: [edge('read', 'owner', 'target', { role: 'reference' })],
+    };
+    const shaped = shapeGraph(input);
+    expect(ids(shaped.nodes)).toEqual(['owner', 'target']);
+    expect(shaped.edges).toEqual(input.edges);
+    expect(shaped.docked.size).toBe(0);
+    expectAccounting(input, shaped);
+  });
+
+  it('keeps a private target in its nested frame even when its only owner is in the parent', () => {
+    const input = {
+      nodes: [node('owner', { groupId: 'outer' }), node('local', { groupId: 'outer' }), node('target', { groupId: 'inner' })],
+      edges: [edge('local-read', 'owner', 'local'), edge('cross-read', 'owner', 'target', { role: 'reference' })],
+      groups: [{ id: 'outer', label: 'Outer' }, { id: 'inner', parentId: 'outer', label: 'Inner', collapsed: true }],
+    };
+    const closed = shapeGraph(input);
+    const summary = onlyForm(closed, 'summary');
+    expect(summary.groupId).toBe('outer');
+    expect(closed.groupForSummary.get(summary.id)).toBe('inner');
+    expect(closed.members.get(summary.id)).toEqual(['target']);
+    expect(closed.docked.get('owner')).toEqual(['local']);
+    expect(closed.edges).toMatchObject([{ id: 'cross-read', from: 'owner', to: summary.id }]);
+    expectAccounting(input, closed);
+    expectListParity(input);
+
+    const open = shapeGraph({ ...input, expandedGroups: new Set(['inner']) });
+    expect(ids(open.nodes)).toEqual(['owner', 'target']);
+    expect(open.edges).toMatchObject([{ id: 'cross-read', from: 'owner', to: 'target' }]);
+    expect(open.docked.get('owner')).toEqual(['local']);
+    expectAccounting(input, open);
   });
 
   it('keeps a leaf with two distinct reference owners', () => {
@@ -209,6 +244,33 @@ describe('flow shaping', () => {
     expect(open.edges.map(({ from, to }) => [from, to])).toEqual(expect.arrayContaining([['before', 'first'], ['second', 'after']]));
   });
 
+  it('draws two frame levels and folds deeper labels into the inner frame in path order', () => {
+    const input = {
+      nodes: [node('a', { groupId: 'outer' }), node('b', { groupId: 'child' }), node('c', { groupId: 'leaf' })],
+      edges: [owns('a', 'b'), owns('b', 'c')],
+      groups: [
+        { id: 'leaf', label: 'Leaf', parentId: 'child' },
+        { id: 'inner', label: 'Inner', parentId: 'outer' },
+        { id: 'outer', label: 'Outer' },
+        { id: 'child', label: 'Child', parentId: 'inner' },
+      ],
+    };
+    const shaped = shapeGraph(input);
+    expect(shaped.groups.map(({ id, parentId, label }) => [id, parentId, label])).toEqual([
+      ['inner', 'outer', 'Inner / Child / Leaf'],
+      ['outer', undefined, 'Outer'],
+    ]);
+    expect(shaped.nodes.map(({ id, groupId }) => [id, groupId])).toEqual([['a', 'outer'], ['b', 'inner'], ['c', 'inner']]);
+    expectAccounting(input, shaped);
+    expect(shapeGraph({ nodes: shuffle(input.nodes), edges: shuffle(input.edges), groups: shuffle(input.groups) })).toEqual(shaped);
+    expectListParity(input);
+
+    const groups = input.groups.map((group) => group.id === 'leaf' ? { ...group, label: 'Leaf'.repeat(64) } : group);
+    const label = shapeGraph({ ...input, groups }).groups.find(({ id }) => id === 'inner')!.label;
+    expect(label).toContain('Inner');
+    expect(label.length).toBeLessThanOrEqual(96);
+  });
+
   it('flattens nested closed groups without losing a docked member or double-counting any fold', () => {
     const input = {
       nodes: [node('outside'), node('direct', { groupId: 'outer' }), node('deep', { groupId: 'inner' }), node('settings', { groupId: 'outer' })],
@@ -244,6 +306,32 @@ describe('flow shaping', () => {
     expect(shaped.edges).toEqual(expect.arrayContaining([expect.objectContaining({ from: 'server', to: 'client' })]));
     expect(shaped.reductions.merged).toBe(1);
     expectAccounting(input, shaped);
+    expectListParity(input);
+  });
+
+  it('bundles parallel links only within the same state and comparison mark', () => {
+    const link = (id: string, state: CanvasEdge['state'], mark?: CanvasEdge['mark']) => edge(id, 'client', 'server', { role: 'flow', state, mark });
+    const input = {
+      nodes: [node('client'), node('server')],
+      edges: [
+        link('active-a', 'present'), link('active-b', 'present'), link('added', 'present', 'added'),
+        link('changed-a', 'present', 'changed'), link('changed-b', 'present', 'changed'),
+        link('gone-a', 'removed'), link('gone-b', 'removed'), link('marked', 'present', 'removed'),
+        link('seen', 'last-seen'), link('unavailable', 'unavailable'),
+      ],
+    };
+    const shaped = shapeGraph(input);
+    expect(shaped.edges.map(({ id, state, mark }) => [state, mark, shaped.bundles.get(id)])).toEqual([
+      ['present', undefined, ['active-a', 'active-b']],
+      ['present', 'added', ['added']],
+      ['present', 'changed', ['changed-a', 'changed-b']],
+      ['removed', undefined, ['gone-a', 'gone-b']],
+      ['present', 'removed', ['marked']],
+      ['last-seen', undefined, ['seen']],
+      ['unavailable', undefined, ['unavailable']],
+    ]);
+    expect(shaped.reductions.merged).toBe(3);
+    expect(shapeGraph({ ...input, edges: shuffle(input.edges) })).toEqual(shaped);
     expectListParity(input);
   });
 

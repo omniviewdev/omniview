@@ -1715,6 +1715,9 @@ export type GraphListProps = {
     readonly label: string;
     readonly time?: GraphTime | undefined;
     readonly rows: readonly GraphRow[];
+    readonly pagedReason?: string | undefined;
+    readonly focusedId?: string | undefined;
+    readonly focusedEdgeId?: string | undefined;
     readonly kinds: Readonly<Record<string, GraphKind>>;
     readonly nouns: GraphNouns;
     readonly selectedId?: string | undefined;
@@ -4283,6 +4286,7 @@ export type ShapeInput = {
     readonly selectedEdgeId?: string | undefined;
     readonly protectedIds?: ReadonlySet<string> | undefined;
     readonly expanded?: ReadonlySet<string> | undefined;
+    readonly expandedGroups?: ReadonlySet<string> | undefined;
     readonly budget?: number | undefined;
 };
 

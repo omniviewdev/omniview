@@ -108,6 +108,15 @@
     pointer-events: auto;
   }
 
+  /* Keep wrapped frame actions reachable in a short inspector. */
+  .overlay[data-ov-reductions='true'] {
+    max-height: calc(100% - var(--ov-spacing-16) - var(--_band) - var(--_band));
+  }
+
+  .overlay[data-ov-reductions='true'] > * {
+    overflow: auto;
+  }
+
   .overlay[data-ov-at='top'] {
     top: calc(var(--ov-spacing-8) + var(--_band));
     right: calc(48px + var(--_band));
