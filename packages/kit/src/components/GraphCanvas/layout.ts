@@ -25,8 +25,7 @@ import type { CanvasEdge, GraphFlowDirection, GraphGroup, GraphLayoutKind, Canva
 //
 //   rings   The centre in the middle. Each step is a dotted ellipse around it, wider than tall because labels are wide. Each node of ring 1 owns a wedge of the circle as wide as its share of the nodes that hang from it
 //           (a node of ring 2 hangs from a neighbour on ring 1, and so on), so what hangs from a node sits near it. A ring grows until no node, label or pill overlaps another's.
-//   layers  A chain stacked top-down through the centre: the nodes of ring 1 sit in rows above the centre when a connection runs from them toward it, and below it when it runs away. The nodes of the outer rings sit at the
-//           sides, on rings of their own, in two arcs.
+//   flow    Ranks advance to the right or down, with each group's members kept together. See `arrangeFlow`.
 
 /** A node as laid out: where it is, which side its label is on, what is drawn of its text, and the room it takes. */
 export type PlacedNode = {
@@ -63,11 +62,11 @@ export type PlacedRing = { readonly step: number; readonly cx: number; readonly 
 export type Remembered = { readonly ring: number; readonly x: number; readonly y: number; readonly side: GraphLabelSide };
 
 export type GraphLayout = {
-  /** In reading order: the centre, then each ring in turn, each as it comes around the ring (top to bottom in a layered layout). The list view and the keyboard follow this order. */
+  /** In reading order: the centre then each ring in turn, or rank by rank in a flow. The list view and the keyboard follow this order. */
   readonly nodes: readonly PlacedNode[];
   readonly byId: ReadonlyMap<string, PlacedNode>;
   readonly edges: readonly PlacedEdge[];
-  /** One for each step from 1 to `steps` (or to the outermost ring a node is on, if that is more). A layered layout draws no rings. */
+  /** One for each step from 1 to `steps` (or to the outermost ring a node is on, if that is more). A flow draws no rings. */
   readonly rings: readonly PlacedRing[];
   /** What the graph draws: nodes with their labels, and the rings. */
   readonly bounds: GraphRect;
@@ -104,10 +103,6 @@ const SCALE_LIMIT = 15;
 const TAU = Math.PI * 2;
 /** The room at least between two nodes' boxes. */
 const BOX_PAD = 3;
-/** The arcs of the sides in a layered layout reach this far above and below the horizontal. */
-const SIDE_ARC = (70 * Math.PI) / 180;
-const ROW_GAP = 80;
-const MIN_ROW_GAP = 24;
 /** How far apart the connections between one pair of nodes are drawn, so that they do not lie on each other. */
 const BEND = 30;
 /** Tracks are a node's width and a little more apart, so that neighbours on different tracks never touch; a ring has at most `MAX_TRACKS`. */
@@ -187,11 +182,8 @@ type Measure = {
   readonly levels: Map<string, number>;
 };
 
-/**
- * The nodes' parents in the tree the wedges follow: a neighbour on the ring just inside, else on the nearest ring inside that has one, else `fallback`. Only nodes in `among` have a parent or are one, and a node that is not
- * in `among` is never anyone's parent (the centre, and a layered layout's chain, are placed by other means).
- */
-function parentsOf(model: GraphModel, among: ReadonlySet<string>, fallback: string | undefined): Map<string, string | undefined> {
+/** Each node hangs from its nearest inner neighbour, else a node on the nearest inner ring, else the centre. */
+function parentsOf(model: GraphModel, centreId: string): Map<string, string> {
   const neighbours = new Map<string, string[]>();
   for (const edge of model.edges) {
     for (const [a, b] of [[edge.from, edge.to], [edge.to, edge.from]] as const) {
@@ -204,10 +196,10 @@ function parentsOf(model: GraphModel, among: ReadonlySet<string>, fallback: stri
     }
   }
 
-  const parents = new Map<string, string | undefined>();
+  const parents = new Map<string, string>();
   const rank = new Map(model.nodes.map((node, index) => [node.id, index] as const));
   for (const node of model.nodes) {
-    if (!among.has(node.id)) {
+    if (node.id === centreId) {
       continue;
     }
 
@@ -216,7 +208,7 @@ function parentsOf(model: GraphModel, among: ReadonlySet<string>, fallback: stri
     let bestRing = 0;
     for (const other of neighbours.get(node.id) ?? []) {
       const otherRing = model.rings.get(other) ?? 0;
-      if (otherRing >= ring || !among.has(other)) {
+      if (otherRing >= ring || other === centreId) {
         continue;
       }
 
@@ -229,21 +221,21 @@ function parentsOf(model: GraphModel, among: ReadonlySet<string>, fallback: stri
     if (best === undefined) {
       for (const other of model.nodes) {
         const otherRing = model.rings.get(other.id) ?? 0;
-        if (among.has(other.id) && otherRing < ring && (best === undefined || otherRing > bestRing)) {
+        if (other.id !== centreId && otherRing < ring && (best === undefined || otherRing > bestRing)) {
           best = other.id;
           bestRing = otherRing;
         }
       }
     }
 
-    parents.set(node.id, best ?? fallback);
+    parents.set(node.id, best ?? centreId);
   }
 
   return parents;
 }
 
 /** How many leaves hang from each node of the tree `parents` describes (a leaf is one): what a node's wedge is proportional to. */
-function leavesOf(parents: ReadonlyMap<string, string | undefined>, rings: ReadonlyMap<string, number>): Map<string, number> {
+function leavesOf(parents: ReadonlyMap<string, string>, rings: ReadonlyMap<string, number>): Map<string, number> {
   const sums = new Map<string, number>();
   const leaves = new Map<string, number>();
   for (const id of [...parents.keys()].sort((a, b) => (rings.get(b) ?? 0) - (rings.get(a) ?? 0))) {
@@ -259,56 +251,44 @@ function leavesOf(parents: ReadonlyMap<string, string | undefined>, rings: Reado
 }
 
 type Forest = {
-  /** The nodes of each ring in the order they come along the arcs. */
+  /** The nodes of each ring in clockwise order. */
   readonly byRing: ReadonlyMap<number, readonly string[]>;
-  /** Where each node is along the arcs, as a distance from their start. */
-  readonly along: ReadonlyMap<string, number>;
-  /** The width of the first root's wedge: a ring layout starts the circle half of it before the first root, so that the first root is on the right. */
-  readonly firstWidth: number;
+  /** The angle of each node, with the first root on the right. */
+  readonly angles: ReadonlyMap<string, number>;
 };
 
-/** Some roots that share a stretch of the arcs between them, `length` long. */
-type Slot = { readonly roots: readonly string[]; readonly length: number };
-
 /**
- * Gives every node a place along a set of arcs: each slot is a stretch of them, one after another, and the roots of a slot share its length by the number of leaves that hang from each; each node's wedge is shared by its
- * children the same way, so a node's children are next to it. Iterative: a long chain costs no stack.
+ * The roots share the circle by the number of leaves that hang from each. Each node's children share its
+ * wedge the same way, so they stay next to it. Iterative: a long chain costs no stack.
  */
-function growForest(slots: readonly Slot[], parents: ReadonlyMap<string, string | undefined>, leaves: ReadonlyMap<string, number>, rings: ReadonlyMap<string, number>): Forest {
+function growForest(roots: readonly string[], parents: ReadonlyMap<string, string>, leaves: ReadonlyMap<string, number>, rings: ReadonlyMap<string, number>): Forest {
   const children = new Map<string, string[]>();
   for (const [id, parent] of parents) {
-    if (parent !== undefined) {
-      const list = children.get(parent);
-      if (list === undefined) {
-        children.set(parent, [id]);
-      } else {
-        list.push(id);
-      }
+    const list = children.get(parent);
+    if (list === undefined) {
+      children.set(parent, [id]);
+    } else {
+      list.push(id);
     }
   }
 
   const along = new Map<string, number>();
   const stack: Array<{ readonly id: string; readonly from: number; readonly to: number }> = [];
-  let offset = 0;
+  let all = 0;
+  for (const root of roots) {
+    all += leaves.get(root) ?? 1;
+  }
+
+  let cursor = 0;
   let firstWidth = 0;
-  for (const slot of slots) {
-    let all = 0;
-    for (const root of slot.roots) {
-      all += leaves.get(root) ?? 1;
+  for (const root of roots) {
+    const width = (TAU * (leaves.get(root) ?? 1)) / all;
+    if (cursor === 0) {
+      firstWidth = width;
     }
 
-    let cursor = offset;
-    for (const root of slot.roots) {
-      const width = (slot.length * (leaves.get(root) ?? 1)) / all;
-      if (offset === 0 && cursor === 0) {
-        firstWidth = width;
-      }
-
-      stack.push({ id: root, from: cursor, to: cursor + width });
-      cursor += width;
-    }
-
-    offset += slot.length;
+    stack.push({ id: root, from: cursor, to: cursor + width });
+    cursor += width;
   }
 
   while (stack.length > 0) {
@@ -345,49 +325,35 @@ function growForest(slots: readonly Slot[], parents: ReadonlyMap<string, string 
     list.sort((a, b) => (along.get(a) ?? 0) - (along.get(b) ?? 0) || (rank.get(a) ?? 0) - (rank.get(b) ?? 0));
   }
 
-  return { byRing, along, firstWidth };
-}
-
-type Arcs = { readonly start: readonly number[]; readonly width: readonly number[] };
-
-/** The angle at a distance along arcs, which follow each other in the order given. */
-function angleAlong(arcs: Arcs, distance: number): number {
-  let remaining = distance;
-  for (let index = 0; index < arcs.start.length; index += 1) {
-    const width = arcs.width[index] ?? 0;
-    if (remaining <= width || index === arcs.start.length - 1) {
-      return (arcs.start[index] ?? 0) + remaining;
-    }
-
-    remaining -= width;
+  // Rotate after sorting so the first root sits on the right without changing the reading order.
+  for (const [id, distance] of along) {
+    along.set(id, distance - firstWidth / 2);
   }
 
-  return 0;
+  return { byRing, angles: along };
 }
-
-type Placement = { readonly positions: Map<string, GraphPoint>; readonly sides: Map<string, GraphLabelSide>; readonly ellipses: Map<number, Ellipse> };
 
 type Placed = { readonly id: string; readonly at: GraphPoint; readonly side: GraphLabelSide; readonly level: number; readonly labelled: boolean; readonly box: GraphRect };
 
 /**
- * Puts the nodes of each ring on its ellipse, from `first` out to `last`, and gives each a side for its label. A ring starts at the size `base` gives it (or one step beyond the ring inside it, if that is larger) and grows
- * by a few percent at a time until no body overlaps another body or label, and the labels have a side where they overlap no body and no label placed before them (the boxes in `fixed`, and the ring inside, count as placed).
+ * Puts the nodes of each ring on its ellipse and gives each a side for its label. A ring starts one step beyond the ring inside it and grows
+ * by a few percent at a time until no body overlaps another body or label, and the labels have a side where they overlap no body and no label placed before them.
  * A ring that cannot hold its labels at the size it has grows; once it has grown by half it shortens the labels it cannot place (to 18, 12 and 8 characters, and without the second line), so that no label is ever left out
  * and the ring stays as small as it can. A crowded ring is a band of tracks instead of a line: the nodes take turns round the tracks, so neighbours are a track apart, and it uses as many as make the ring smallest. Rings with no nodes keep their base size.
  */
-function placeRings(forest: Forest, arcs: Arcs, measure: Measure, first: number, last: number, inner: Ellipse, base: (ring: number) => Ellipse, fixed: readonly GraphRect[]): Placement {
-  const positions = new Map<string, GraphPoint>();
-  const sides = new Map<string, GraphLabelSide>();
-
+function placeRings(forest: Forest, measure: Measure, last: number, centreId: string): Arrangement {
+  const positions = new Map<string, GraphPoint>([[centreId, { x: 0, y: 0 }]]);
+  const sides = new Map<string, GraphLabelSide>([[centreId, 'below']]);
+  const order = [centreId];
   const ellipses = new Map<number, Ellipse>();
-  let previous = inner;
-  let previousBoxes = fixed;
-  for (let ring = first; ring <= last; ring += 1) {
-    const wanted = base(ring);
+  let previous = { rx: BASE_RX - STEP_RX, ry: BASE_RY - STEP_RY };
+  let previousBoxes = [fullBox(measure, centreId, 0, 0, 'below')];
+  for (let ring = 1; ring <= last; ring += 1) {
     const boxesBefore = previousBoxes;
-    const start = { rx: Math.max(wanted.rx, previous.rx + STEP_RX), ry: Math.max(wanted.ry, previous.ry + STEP_RY) };
+    const start = { rx: previous.rx + STEP_RX, ry: previous.ry + STEP_RY };
     const ids = forest.byRing.get(ring) ?? [];
-    const angles = ids.map((id) => angleAlong(arcs, forest.along.get(id) ?? 0));
+    order.push(...ids);
+    const angles = ids.map((id) => forest.angles.get(id) ?? 0);
     const fits = (scale: number, tracks: number): readonly Placed[] | undefined => {
       const grid = createGrid();
       for (const box of boxesBefore) {
@@ -486,7 +452,7 @@ function placeRings(forest: Forest, arcs: Arcs, measure: Measure, first: number,
     previousBoxes = best.placed.map((entry) => entry.box);
   }
 
-  return { positions, sides, ellipses };
+  return { positions, sides, ellipses, order, angles: forest.angles };
 }
 
 type Arrangement = {
@@ -513,43 +479,16 @@ function fullBox(measure: Measure, id: string, x: number, y: number, side: Graph
 /** `rings`: every ring of nodes around the centre. */
 function arrangeRings(model: GraphModel, measure: Measure, last: number): Arrangement {
   const centre = model.centre;
-  const positions = new Map<string, GraphPoint>();
-  const sides = new Map<string, GraphLabelSide>();
-  const order: string[] = [];
-  const angles = new Map<string, number>();
   if (centre === undefined) {
-    return { positions, sides, ellipses: new Map(), order, angles };
+    return { positions: new Map(), sides: new Map(), ellipses: new Map(), order: [], angles: new Map() };
   }
 
-  positions.set(centre.id, { x: 0, y: 0 });
-  sides.set(centre.id, 'below');
-  order.push(centre.id);
-  const among = new Set(model.nodes.filter((node) => node !== centre).map((node) => node.id));
-  const parents = parentsOf(model, among, centre.id);
+  const parents = parentsOf(model, centre.id);
   const leaves = leavesOf(parents, model.rings);
   // The node with the most hanging from it comes first, so it is on the right, and the rest follow clockwise in the order of the model.
-  const roots = model.nodes.filter((node) => among.has(node.id) && parents.get(node.id) === centre.id).map((node) => node.id);
+  const roots = model.nodes.filter((node) => parents.get(node.id) === centre.id).map((node) => node.id);
   roots.sort((a, b) => (leaves.get(b) ?? 1) - (leaves.get(a) ?? 1));
-  const forest = growForest([{ roots, length: TAU }], parents, leaves, model.rings);
-  const arcs: Arcs = { start: [-forest.firstWidth / 2], width: [TAU] };
-  for (const [id, distance] of forest.along) {
-    angles.set(id, angleAlong(arcs, distance));
-  }
-
-  const placement = placeRings(forest, arcs, measure, 1, last, { rx: BASE_RX - STEP_RX, ry: BASE_RY - STEP_RY }, (ring) => ({ rx: BASE_RX + STEP_RX * (ring - 1), ry: BASE_RY + STEP_RY * (ring - 1) }), [fullBox(measure, centre.id, 0, 0, 'below')]);
-  for (const [id, at] of placement.positions) {
-    positions.set(id, at);
-  }
-
-  for (const [id, side] of placement.sides) {
-    sides.set(id, side);
-  }
-
-  for (let ring = 1; ring <= last; ring += 1) {
-    order.push(...(forest.byRing.get(ring) ?? []));
-  }
-
-  return { positions, sides, ellipses: placement.ellipses, order, angles };
+  return placeRings(growForest(roots, parents, leaves, model.rings), measure, last, centre.id);
 }
 
 const angleOn = (at: GraphPoint, ellipse: Ellipse): number => Math.atan2(at.y / ellipse.ry, at.x / ellipse.rx);
@@ -704,7 +643,7 @@ function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<s
     occupy(id, at, side);
   };
 
-  const parents = parentsOf(model, new Set(model.nodes.filter((node) => node !== centre).map((node) => node.id)), centre.id);
+  const parents = parentsOf(model, centre.id);
   for (const { id, from } of waiting) {
     const ring = model.rings.get(id) ?? 1;
     const ellipse = ellipseOf(ring);
@@ -826,187 +765,6 @@ function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<s
   return { positions, sides, ellipses, order, angles, labelAt, memory, drift: seed.drift + waiting.length + departed };
 }
 
-/** The layer of each node of the chain: one more than its parent's when a connection runs from the parent to it, one less when it runs the other way. The first connection to reach a node, in the model's order, decides. */
-function layersOf(model: GraphModel, chain: ReadonlySet<string>, centreId: string): { readonly layer: Map<string, number>; readonly parent: Map<string, string> } {
-  const layer = new Map<string, number>([[centreId, 0]]);
-  const parent = new Map<string, string>();
-  const queue = [centreId];
-  const edges = model.edges.filter((edge) => chain.has(edge.from) && chain.has(edge.to));
-  for (const at of queue) {
-    for (const edge of edges) {
-      const other = edge.from === at ? edge.to : edge.to === at ? edge.from : undefined;
-      if (other === undefined || layer.has(other)) {
-        continue;
-      }
-
-      layer.set(other, (layer.get(at) ?? 0) + (edge.from === at ? 1 : -1));
-      parent.set(other, at);
-      queue.push(other);
-    }
-  }
-
-  return { layer, parent };
-}
-
-/** The x of every node of the chain, row by row from the centre's out: a node is under (or over) its parent, siblings are spread around it, and a row is swept apart where nodes would overlap and put back where its nodes wanted to be. */
-function spreadRows(chain: readonly string[], layer: ReadonlyMap<string, number>, parent: ReadonlyMap<string, string>, centreId: string, measure: Measure): Map<string, number> {
-  const rows = new Map<number, string[]>();
-  for (const id of chain) {
-    const at = layer.get(id) ?? 0;
-    const row = rows.get(at);
-    if (row === undefined) {
-      rows.set(at, [id]);
-    } else {
-      row.push(id);
-    }
-  }
-
-  const reach = (id: string): { readonly left: number; readonly right: number } => {
-    const box = fullBox(measure, id, 0, 0, id === centreId ? 'below' : 'right');
-    return { left: -box.x0, right: box.x1 };
-  };
-
-  const xOf = new Map<string, number>([[centreId, 0]]);
-  for (const at of [...rows.keys()].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)) {
-    const members = (rows.get(at) ?? []).filter((id) => id !== centreId);
-    const groups = new Map<string, string[]>();
-    for (const id of members) {
-      const key = parent.get(id) ?? '';
-      const group = groups.get(key);
-      if (group === undefined) {
-        groups.set(key, [id]);
-      } else {
-        group.push(id);
-      }
-    }
-
-    const wanted = new Map<string, number>(at === 0 ? [[centreId, 0]] : []);
-    for (const [key, group] of groups) {
-      const middle = xOf.get(key) ?? 0;
-      group.forEach((id, index) => {
-        const slot = Math.max(120, reach(id).left + reach(id).right + MIN_ROW_GAP);
-        wanted.set(id, middle + (index - (group.length - 1) / 2) * slot);
-      });
-    }
-
-    const ordered = [...wanted.keys()].sort((a, b) => (wanted.get(a) ?? 0) - (wanted.get(b) ?? 0) || compare(a, b));
-    const xs: number[] = [];
-    ordered.forEach((id, index) => {
-      const before = ordered[index - 1];
-      const want = wanted.get(id) ?? 0;
-      xs.push(before === undefined ? want : Math.max(want, (xs[index - 1] ?? 0) + reach(before).right + reach(id).left + MIN_ROW_GAP));
-    });
-    const drift = ordered.reduce((sum, id, index) => sum + (xs[index] ?? 0) - (wanted.get(id) ?? 0), 0) / Math.max(1, ordered.length);
-    // The centre is at 0 whatever else happens to its row.
-    const centreAt = ordered.indexOf(centreId);
-    const shift = centreAt >= 0 ? (xs[centreAt] ?? 0) : drift;
-    ordered.forEach((id, index) => {
-      xOf.set(id, (xs[index] ?? 0) - shift);
-    });
-  }
-
-  return xOf;
-}
-
-/** `layers`: the chain through the centre in rows, and the outer rings at the sides. */
-function arrangeLayers(model: GraphModel, measure: Measure, last: number): Arrangement {
-  const centre = model.centre;
-  const positions = new Map<string, GraphPoint>();
-  const sides = new Map<string, GraphLabelSide>();
-  const ellipses = new Map<number, Ellipse>();
-  const angles = new Map<string, number>();
-  const order: string[] = [];
-  if (centre === undefined) {
-    return { positions, sides, ellipses, order, angles };
-  }
-
-  const chain = model.nodes.filter((node) => node === centre || model.rings.get(node.id) === 1).map((node) => node.id);
-  const { layer, parent } = layersOf(model, new Set(chain), centre.id);
-  const xOf = spreadRows(chain, layer, parent, centre.id, measure);
-  let halfWidth = 0;
-  let halfHeight = 0;
-  for (const id of chain) {
-    const x = xOf.get(id) ?? 0;
-    const y = (layer.get(id) ?? 0) * ROW_GAP;
-    positions.set(id, { x, y });
-    sides.set(id, id === centre.id ? 'below' : 'right');
-    halfWidth = Math.max(halfWidth, Math.abs(x) + 40);
-    halfHeight = Math.max(halfHeight, Math.abs(y));
-  }
-
-  const inner: Ellipse = { rx: Math.max(130, halfWidth + 90), ry: Math.max(BASE_RY, halfHeight + 60) };
-  ellipses.set(1, inner);
-  order.push(centre.id, ...chain.filter((id) => id !== centre.id).sort((a, b) => (positions.get(a)?.y ?? 0) - (positions.get(b)?.y ?? 0) || (positions.get(a)?.x ?? 0) - (positions.get(b)?.x ?? 0)));
-
-  const among = new Set(model.nodes.filter((node) => (model.rings.get(node.id) ?? 0) >= 2).map((node) => node.id));
-  if (among.size === 0) {
-    return { positions, sides, ellipses, order, angles };
-  }
-
-  const parents = parentsOf(model, among, undefined);
-  const leaves = leavesOf(parents, model.rings);
-  // Where each node hangs on the chain: the highest row of the chain it is connected to, so that what hangs from the top comes first.
-  const anchors = new Map<string, number>();
-  for (const edge of model.edges) {
-    for (const [a, b] of [[edge.from, edge.to], [edge.to, edge.from]] as const) {
-      const at = positions.get(b);
-      if (among.has(a) && at !== undefined && chain.includes(b)) {
-        anchors.set(a, Math.min(anchors.get(a) ?? Infinity, at.y));
-      }
-    }
-  }
-
-  const sorted = model.nodes
-    .filter((node) => among.has(node.id) && parents.get(node.id) === undefined)
-    .map((node) => node.id)
-    .sort((a, b) => (model.rings.get(a) ?? 0) - (model.rings.get(b) ?? 0) || (anchors.get(a) ?? 0) - (anchors.get(b) ?? 0));
-  // The right side takes the first half by weight, top to bottom; the left takes the rest, bottom to top, so that the nodes come once around.
-  let total = 0;
-  for (const id of sorted) {
-    total += leaves.get(id) ?? 1;
-  }
-
-  const right: string[] = [];
-  const left: string[] = [];
-  let taken = 0;
-  for (const id of sorted) {
-    if (taken < total / 2) {
-      right.push(id);
-    } else {
-      left.push(id);
-    }
-
-    taken += leaves.get(id) ?? 1;
-  }
-
-  // Each side shares its own arc between its roots, so that a node's children stay on its side.
-  const arcs: Arcs = { start: [-SIDE_ARC, Math.PI - SIDE_ARC], width: [2 * SIDE_ARC, 2 * SIDE_ARC] };
-  const forest = growForest([{ roots: right, length: 2 * SIDE_ARC }, { roots: left.reverse(), length: 2 * SIDE_ARC }], parents, leaves, model.rings);
-  for (const [id, distance] of forest.along) {
-    angles.set(id, angleAlong(arcs, distance));
-  }
-
-  const fixed = chain.map((id) => fullBox(measure, id, positions.get(id)?.x ?? 0, positions.get(id)?.y ?? 0, id === centre.id ? 'below' : 'right'));
-  const placement = placeRings(forest, arcs, measure, 2, last, inner, (ring) => ({ rx: inner.rx + 260 + (ring - 2) * STEP_RX, ry: Math.max(inner.ry + 20, 160 + (ring - 2) * STEP_RY) }), fixed);
-  for (const [id, at] of placement.positions) {
-    positions.set(id, at);
-  }
-
-  for (const [id, side] of placement.sides) {
-    sides.set(id, side);
-  }
-
-  for (const [ring, ellipse] of placement.ellipses) {
-    ellipses.set(ring, ellipse);
-  }
-
-  for (let ring = 2; ring <= last; ring += 1) {
-    order.push(...(forest.byRing.get(ring) ?? []));
-  }
-
-  return { positions, sides, ellipses, order, angles };
-}
-
 /** Where a ring's label goes: in the middle of the widest gap between the nodes on it, among the gaps nearest the lower left, so that it covers no node. */
 function ringLabelAt(ellipse: Ellipse, angles: readonly number[]): GraphPoint {
   const wanted = (3 * Math.PI) / 4;
@@ -1062,7 +820,7 @@ function bendsOf(edges: readonly CanvasEdge[]): Map<string, number> {
  * it draws none but those of the centre, the selection, the focus and the hover. The same model, kind and steps always give the same layout.
  *
  * Given the layout it follows (`seed`, a `rings` layout about the same centre) it is a layout made from that one: the nodes that are in both stay where they were, the ones that are new are put in place beside what they hang from, and the ones that left leave a gap (see
- * `arrangeSeeded`). A seed that does not suit (another centre, a layered layout) is not used, and the layout is made whole.
+ * `arrangeSeeded`). A different centre or a flow always gets a whole layout.
  */
 export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', steps: number, seed?: GraphLayout, flow?: FlowOptions): GraphLayout {
   const texts = new Map<string, Texts>();
@@ -1096,7 +854,7 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
   if (flowed !== undefined) {
     arranged = { positions: flowed.positions, sides: flowed.sides, ellipses: new Map(), order: flowed.order, angles: new Map() };
   } else {
-    arranged = kind === 'layers' ? arrangeLayers(model, measure, last) : seed !== undefined && centreNode !== undefined && seed.byId.get(centreNode.id)?.centre === true ? arrangeSeeded(model, measure, texts, last, seed, centreNode) : arrangeRings(model, measure, last);
+    arranged = seed !== undefined && centreNode !== undefined && seed.byId.get(centreNode.id)?.centre === true ? arrangeSeeded(model, measure, texts, last, seed, centreNode) : arrangeRings(model, measure, last);
   }
 
   const nodes: PlacedNode[] = [];

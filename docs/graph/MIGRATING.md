@@ -3,6 +3,10 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Graph canvas (F0)
+
+The `layers` layout was removed. For a hierarchy, pass `layout="flow"` and `direction="down"` to `GraphCanvas`. Use `groups` and `groupId` for frames. For a neighbourhood around a centre, omit `layout` to keep rings. The `graphRows` helper describes centred rings; use `view="list"` on the canvas for a flow's reading order.
+
 ## Redactor
 
 ### One redactor for logs and for agents (G1)

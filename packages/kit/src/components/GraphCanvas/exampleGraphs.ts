@@ -148,8 +148,8 @@ export function compareGraph(): SampleGraph {
 }
 
 /**
- * A chain of ownership with the things it uses at the sides, for the layered layout: an application above a release above an instance, the instance in the middle. The settings and the credential it uses, the host it runs
- * on and that host's other instances are on the outer ring, and a route that selects it is not shown yet.
+ * A chain of ownership centred on an instance: its release and application on the first ring, the settings and credential it uses and the host it runs on farther out.
+ * The last ring shows other instances on that host, and a route that selects the centre is not shown yet.
  */
 export function chainGraph(): SampleGraph {
   return {
@@ -262,13 +262,14 @@ export function growingGraph(present: readonly number[]): SampleGraph {
   return { nodes, edges };
 }
 
-/** The kinds of the flow samples: a network's parts, and identities, roles and services. */
+/** The kinds of the flow samples: applications, the network they run on and the services they reach. */
 export const FLOW_KINDS: Readonly<Record<string, GraphKind>> = {
+  ...SAMPLE_KINDS,
+  task: { label: 'Task', hue: 'blue', glyph: 'file-cog' },
   internet: { label: 'Internet', hue: 'gray', glyph: 'globe' },
   gateway: { label: 'Gateway', hue: 'purple', glyph: 'waypoints' },
   translator: { label: 'Address translator', hue: 'amber', glyph: 'route' },
   balancer: { label: 'Balancer', hue: 'purple', glyph: 'split' },
-  host: { label: 'Host', hue: 'amber', glyph: 'server' },
   pool: { label: 'Pool', hue: 'cyan', glyph: 'boxes' },
   store: { label: 'Store', hue: 'blue', glyph: 'database' },
   identity: { label: 'Identity', hue: 'amber', glyph: 'box' },
@@ -281,13 +282,10 @@ export type FlowGraph = SampleGraph & { readonly groups: readonly GraphGroup[] }
 
 const member = (id: string, kind: string, label: string, sublabel: string | undefined, rest: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind, label, sublabel, step: 1, state: 'present', live: true, ...rest });
 
-/**
- * A network as its topology page draws it, from the internet down: the internet and a transit hub over the network's gateway and the hub's attachment, then the network's two zones as columns, each with a public, a private and a data
- * subnet, and what runs in them. The ranks are given (the tiers of subnets); the frames nest network, zone, subnet.
- */
-export function networkGraph(): FlowGraph {
-  const zones = ['1a', '1b'] as const;
-  const groups: GraphGroup[] = [
+const zones = ['1a', '1b'] as const;
+
+function networkGroups(): GraphGroup[] {
+  return [
     { id: 'net', label: 'prod-main', sublabel: '10.0.0.0/16' },
     ...zones.flatMap((zone, index): GraphGroup[] => [
       { id: `zone-${zone}`, label: `zone-${zone}`, parentId: 'net' },
@@ -296,6 +294,14 @@ export function networkGraph(): FlowGraph {
       { id: `data-${zone}`, label: `prod-data-${zone}`, sublabel: `10.0.${String(64 + index)}.0/24`, parentId: `zone-${zone}`, hue: 'purple' },
     ]),
   ];
+}
+
+/**
+ * A network as its topology page draws it, from the internet down: the internet and a transit hub over the network's gateway and the hub's attachment, then the network's two zones as columns, each with a public, a private and a data
+ * subnet, and what runs in them. The ranks are given (the tiers of subnets); the frames nest network, zone, subnet.
+ */
+export function networkGraph(): FlowGraph {
+  const groups = networkGroups();
   const nodes: CanvasNode[] = [
     member('internet', 'internet', 'Internet', undefined, { rank: 0 }),
     member('transit', 'gateway', 'core-transit', 'Transit hub', { rank: 0 }),
@@ -358,3 +364,192 @@ export function trustGraph(): SampleGraph {
     edges: identities.flatMap(([name, , service]): CanvasEdge[] => [edge(`assume-${name}`, `id-${name}`, `role-${name}`, 'assumes'), edge(`reach-${name}`, `role-${name}`, `svc-${service}`, 'reaches')]),
   };
 }
+
+/** One release, three views of the same members: two owners and their pools, the route to the API, and nine instances on three hosts. The upgrade task runs separately. */
+function checkoutRelease(): FlowGraph {
+  const groups: GraphGroup[] = [
+    { id: 'checkout', label: 'Checkout', sublabel: 'Release · revision 14' },
+    { id: 'upgrade', label: 'Pre-upgrade', parentId: 'checkout' },
+    { id: 'east-a', label: 'us-east-1a', parentId: 'checkout' },
+    { id: 'host-a', label: 'node-a', parentId: 'east-a' },
+    { id: 'host-c', label: 'node-c', parentId: 'east-a' },
+    { id: 'east-b', label: 'us-east-1b', parentId: 'checkout' },
+    { id: 'host-b', label: 'node-b', parentId: 'east-b' },
+  ];
+  const nodes = [
+    member('shop', 'route', 'shop', 'shop.example.com', { groupId: 'checkout', rank: 0 }),
+    member('service', 'service', 'api', 'Port 8080', { groupId: 'checkout', rank: 1 }),
+    member('api', 'application', 'api', '5 of 6 ready', { groupId: 'checkout', rank: 0 }),
+    member('worker', 'application', 'worker', '3 of 3 ready', { groupId: 'checkout', rank: 0 }),
+    member('config', 'settings', 'api-config', undefined, { groupId: 'checkout' }),
+    member('identity', 'identity', 'api', 'Runtime identity', { groupId: 'checkout' }),
+    member('tls', 'credential', 'api-tls', undefined, { groupId: 'checkout' }),
+    member('scaling', 'settings', 'api-scaling', '3 to 10 instances', { groupId: 'checkout' }),
+    member('api-7d9f', 'pool', 'api-7d9f', '5 of 6 ready', { groupId: 'checkout', rank: 1 }),
+    member('worker-5c8b', 'pool', 'worker-5c8b', '3 of 3 ready', { groupId: 'checkout', rank: 1 }),
+    member('migrate', 'task', 'db-migrate', '1 of 1 succeeded', { groupId: 'upgrade', rank: 0 }),
+    member('migrate-x8k2p', 'instance', 'db-migrate-x8k2p', 'Completed', { groupId: 'upgrade', rank: 1 }),
+  ];
+  const edges = [
+    edge('route', 'shop', 'service', '443'),
+    edge('api-pool', 'api', 'api-7d9f', 'owns'),
+    edge('worker-pool', 'worker', 'worker-5c8b', 'owns'),
+    edge('migration', 'migrate', 'migrate-x8k2p', 'owns'),
+    ...['config', 'identity', 'tls', 'scaling'].map((id) => edge(`uses-${id}`, 'api', id, 'uses')),
+  ];
+  const hosts = ['host-a', 'host-c', 'host-b'];
+  const instances = (pool: string, suffixes: readonly string[], serves: boolean, ready: number) => {
+    for (const [index, suffix] of suffixes.entries()) {
+      const id = `${pool}-${suffix}`;
+      const groupId = hosts[index % hosts.length];
+      const isReady = index < ready;
+      nodes.push(member(id, 'instance', id, isReady ? 'Running' : 'Restarting · 14 restarts', { groupId, rank: 2, activity: isReady ? 'healthy' : 'error' }));
+      edges.push(edge(`owns-${id}`, pool, id, 'owns'));
+      if (serves) {
+        edges.push(edge(`selects-${id}`, 'service', id, isReady ? '8080' : 'Not ready', { strength: 'weak' }));
+      }
+    }
+  };
+
+  instances('api-7d9f', ['c4pw', 'm8tz', 'h5jl', 's3qr', 'q9rd', 'x2kq'], true, 5);
+  instances('worker-5c8b', ['k2d', 'p9s', 'zt4'], false, 3);
+  return { nodes, edges, groups };
+}
+
+const AREAS = ['payments', 'ingest', 'checkout', 'catalog', 'search', 'billing', 'auth', 'notifications', 'media', 'logging', 'tracing', 'models', 'analytics', 'batch', 'staging-a', 'staging-b', 'tools', 'monitoring', 'vault', 'certificates', 'routing', 'traffic', 'delivery', 'names', 'platform'];
+const WORKLOADS = [['api', 5], ['worker', 3], ['ledger', 6], ['index', 4], ['sync', 2]] as const;
+
+/**
+ * Each application has a pool, service, settings, credential and host. The pools vary in size, averaging four instances on the clusters. Four links per application and four per instance give 120 and 500 links.
+ * The large release spreads its extra instances evenly across the same families. Only the first two areas have trouble. Members and links are never pre-folded.
+ */
+function fleet(frame: GraphGroup, areas: number, workloads: number, count: number): FlowGraph {
+  const nodes: CanvasNode[] = [];
+  const edges: CanvasEdge[] = [];
+  const groups = [frame];
+  const families = areas * workloads;
+  const extra = count - 10 * families;
+  const perFamily = Math.floor(extra / families);
+  const remainder = extra % families;
+  for (let area = 0; area < areas; area += 1) {
+    const groupId = AREAS.at(area)!;
+    groups.push({ id: groupId, label: groupId, parentId: frame.id });
+    for (let slot = 0; slot < workloads; slot += 1) {
+      const [role, base] = WORKLOADS.at(slot)!;
+      const family = area * workloads + slot;
+      const size = base + perFamily + Number(family < remainder);
+      const name = `${groupId}-${role}`;
+      const pool = `${name}-r31`;
+      const service = `service-${family}`;
+      const config = `${name}-config`;
+      const credential = `${name}-db`;
+      const host = `host-${family}`;
+      nodes.push(
+        member(name, 'application', name, `Revision 31 · ${size} instances`, { groupId }),
+        member(pool, 'pool', pool, undefined, { groupId }),
+        member(service, 'service', name, 'Port 8080', { groupId }),
+        member(config, 'settings', config, undefined, { groupId }),
+        member(credential, 'credential', credential, undefined, { groupId }),
+        member(host, 'host', host, undefined, { groupId }),
+      );
+      edges.push(
+        edge(`owns-${pool}`, name, pool, 'owns'),
+        edge(`uses-${config}`, name, config, 'uses'),
+        edge(`uses-${credential}`, name, credential, 'uses'),
+        edge(`calls-${name}`, name, `service-${(family + 1) % families}`, 'calls'),
+      );
+      for (let replica = 0; replica < size; replica += 1) {
+        const id = `${pool}-${replica}`;
+        const troubled = area < 2 && slot === 0 && replica === 0;
+        const activity = !troubled ? 'healthy' : area === 0 ? 'error' : 'attention';
+        nodes.push(member(id, 'instance', id, !troubled ? 'Running' : area === 0 ? 'Memory limit exceeded' : 'Waiting for capacity', { groupId, activity }));
+        edges.push(
+          edge(`owns-${id}`, pool, id, 'owns'),
+          edge(`selects-${id}`, service, id, 'selects', { strength: 'weak' }),
+          edge(`runs-${id}`, id, `host-${(family + replica) % families}`, 'runs on'),
+          edge(`auth-${id}`, id, credential, 'uses'),
+        );
+      }
+    }
+  }
+
+  return { nodes, edges, groups };
+}
+
+/** The orders and inventory services call each other. Three distinct requests share the path from the gateway to orders. The other branches are outside the failure path. */
+function dependencies(): FlowGraph {
+  const degraded = { activity: 'attention' } as const;
+  return {
+    groups: [],
+    nodes: [
+      member('web', 'service', 'web', 'Orders failing', degraded),
+      member('gateway', 'gateway', 'api-gateway', 'Orders failing', degraded),
+      member('orders', 'service', 'orders', 'Store unreachable', degraded),
+      member('inventory', 'service', 'inventory', 'Orders failing', degraded),
+      member('payments', 'service', 'payments', undefined),
+      member('catalog', 'service', 'catalog', undefined),
+      member('search', 'service', 'search', undefined),
+      member('orders-db', 'store', 'orders-db', 'Connection refused', { activity: 'error' }),
+      member('events', 'store', 'order-events', 'Event stream'),
+      member('payments-db', 'store', 'payments-db', 'Database'),
+      member('processor', 'service', 'Payment processor', 'External'),
+      member('catalog-db', 'store', 'catalog-db', 'Database'),
+      member('cache', 'store', 'catalog-cache', 'Cache'),
+      member('index', 'store', 'search-index', 'Search index'),
+    ],
+    edges: [
+      edge('entry', 'web', 'gateway', 'calls'),
+      ...['create', 'read', 'cancel'].map((action) => edge(action, 'gateway', 'orders', action)),
+      ...['payments', 'catalog', 'search'].map((id) => edge(`calls-${id}`, 'gateway', id, 'calls')),
+      edge('reserve', 'orders', 'inventory', 'reserve'),
+      edge('confirm', 'inventory', 'orders', 'confirm'),
+      edge('persist', 'orders', 'orders-db', 'writes'),
+      edge('publish', 'orders', 'events', 'publishes'),
+      edge('settle', 'payments', 'payments-db', 'writes'),
+      edge('pay', 'payments', 'processor', 'charges'),
+      edge('load', 'catalog', 'catalog-db', 'reads'),
+      edge('cache', 'catalog', 'cache', 'uses'),
+      edge('find', 'search', 'index', 'queries'),
+    ],
+  };
+}
+
+/** A request split between two zones, with five individual hosts, an egress path and a blocked read from the replica. */
+function networkPath(): FlowGraph {
+  const nodes = [
+    member('internet', 'internet', 'Internet', '0.0.0.0/0', { rank: 0 }),
+    member('dns', 'route', 'shop.example.com', 'Alias', { rank: 0 }),
+    member('igw', 'gateway', 'Internet gateway', undefined, { rank: 1, groupId: 'net' }),
+    member('lb', 'balancer', 'shop-public', undefined, { rank: 2, groupId: 'public-1a' }),
+    member('nat', 'translator', 'shop-egress', undefined, { rank: 2, groupId: 'public-1b' }),
+    member('db-1a', 'store', 'orders-db', 'Primary', { rank: 4, groupId: 'data-1a' }),
+    member('db-1b', 'store', 'orders-db-replica', 'Read replica', { rank: 4, groupId: 'data-1b' }),
+  ];
+  const edges = [
+    edge('in', 'internet', 'igw', '443'),
+    edge('lookup', 'internet', 'dns', 'DNS'),
+    edge('balance', 'igw', 'lb', '443'),
+    edge('egress', 'nat', 'igw', 'egress'),
+    edge('replicate', 'db-1a', 'db-1b', 'replicates'),
+  ];
+  for (const zone of zones) {
+    const blocked = zone === '1b';
+    for (let i = 0; i < (blocked ? 2 : 3); i += 1) {
+      const id = `shop-${zone}-${i}`;
+      nodes.push(member(id, 'host', id, blocked ? 'Cannot reach replica' : 'Ready', { rank: 3, groupId: `private-${zone}`, activity: blocked ? 'attention' : 'healthy' }));
+      edges.push(edge(`serve-${id}`, 'lb', id, '8080'), edge(`read-${id}`, id, `db-${zone}`, blocked ? '5432 blocked' : '5432'), edge(`out-${id}`, 'nat', id, 'provides egress'));
+    }
+  }
+
+  return { nodes, edges, groups: networkGroups() };
+}
+
+/** Plain inputs shared by the flow examples, tests and bench. Make only the graph requested by the caller; the parts page mounts every example. */
+export const graphScenarios = {
+  release: checkoutRelease,
+  cluster60: () => fleet({ id: 'cluster', label: 'prod-us-east' }, 3, 2, 60),
+  cluster250: () => fleet({ id: 'cluster', label: 'prod-us-east' }, 5, 5, 250),
+  release4096: () => fleet({ id: 'release', label: 'Storefront', sublabel: 'Release · revision 31' }, 25, 5, 4096),
+  dependencies,
+  networkPath,
+} as const;

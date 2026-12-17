@@ -84,6 +84,23 @@ One read that the table has no row for is timed as well: a page of 50 action run
 
 The leaves `Changes/first-page` and `Changes/next-page` of the rows above now read what a page of changes holds with its runs. Their `seam` leaf reads the changes alone, so the hub leaf is further from it than it was: in the run of the rows of the runs, 6.07 (p95 9.76) ms against 4.52 (p95 8.70) for the first page, and 4.77 (p95 8.90) against 4.53 (p95 8.61) for the next. The difference is the reads of the history that the runs of the window ask for, which the leaves `ChangesWindow/around-one-resource` give to the seam too, and there the hub is within the noise of the run of the seam's reads. `ActionRuns/page=50` was 0.098 (p95 0.161) ms against 0.077 (p95 0.143) when the form of the request was added (commit `8111d68a9`, host load average 18.7), and is not measured again here: its request is the type of the two forms, which adds a check of the form and nothing else.
 
+## Graph canvas
+
+These are baselines, not passes for the proposed shape, routing or page budgets. Run `pnpm bench packages/kit/src/components/GraphCanvas/flow.bench.ts --run` at the repository root. This times the current `flow` layout on a prepared graph, not data loading, React or painting. The release with 4,096 members is drawn in full here, not folded.
+
+Local desktop, 2026-12-16: Apple M5 Max, macOS 27.0.1, Node 26.12.0, load averages 6.37 / 8.39 / 7.64. Each cell is p95 in ms. First calls use 20 separate cold samples per input and direction; warm calls use 60 samples after warmup. Repeat on an idle reference machine before making a release decision.
+
+| Input | Right first | Right warm | Down first | Down warm |
+| --- | ---: | ---: | ---: | ---: |
+| Release | 1.673 | 0.149 | 1.615 | 0.121 |
+| Cluster, 60 nodes | 2.145 | 0.227 | 2.187 | 0.234 |
+| Cluster, 250 nodes and 500 links | 3.382 | 0.992 | 3.465 | 0.892 |
+| Release, 4,096 members | 38.111 | 22.601 | 37.956 | 22.533 |
+| Dependency cycle | 1.235 | 0.080 | 1.360 | 0.076 |
+| Network path | 1.635 | 0.116 | 1.666 | 0.104 |
+
+The [renderer comparison](DECISIONS.md#graph-canvas-renderer-proposed-f0) is separate. The 20-change page budget requires measuring the page itself with the new placement engine.
+
 ## Agent graph tool overhead
 
 `BenchmarkGraphTools` in `backend/pkg/graphtools/family_test.go` compares the same read through the hub with an admitted agent and through the native tool handler with JSON arguments. The tool times include decoding, admission, the read, shaping and redacting the answer, fitting it to the byte budget and encoding it. They exclude the relay transport and a real provider. Reply bytes measure the text returned by the tool, not the entire MCP exchange.

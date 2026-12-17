@@ -245,7 +245,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const measured = size.width > 0 && size.height > 0;
   // A graph with more nodes than can be labelled draws no words, and is fitted whole.
   const crowded = model.nodes.length > LABELLED_NODE_LIMIT;
-  // Rings keep their places as nodes come and go. In an untouched flow or layered view, fit the actual
+  // Rings keep their places as nodes come and go. In an untouched flow, fit the actual
   // drawing: a wider second line can move the final node outside the frame without changing a single ID.
   const stays = layout === 'rings';
   const shape = useMemo(() => {

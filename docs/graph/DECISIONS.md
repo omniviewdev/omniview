@@ -3,6 +3,29 @@
 Each entry says what the seam does, why, and where it is tested. An entry marked **proposed** was chosen by the author of the change and waits for
 its owner to accept it.
 
+## Graph canvas renderer: proposed (F0)
+
+**Provisional choice:** HTML cards and SVG lines inside one transformed wrapper. This keeps native text and hit targets, with vector lines at overview scale. Keep the all-SVG wrapper as a control. No WebGL dependency or renderer change in this phase.
+
+**What was measured.** On 2026-12-16 a `task build:wkperf UI=next` development build at `edbd582de` hosted a synthetic Kit-styled comparison in an isolated frame. macOS 27.0.1, Apple M5 Max, 1920 × 1080, DPR 1, load 7.58 / 8.39 / 7.46. Each scene mounted all 184 × 44 cards and two three-segment links per card. One native WebKit recording covered the workload. The first mount is a single interval, not a percentile. The other columns are p95 callback intervals in ms: 21 pan, 21 zoom and 11 updates, each update changing ten card labels and status marks plus ten incident lines. The 8-frame idle p95 was 17–18 ms.
+
+| Cards | Rendering | First mount | Pan | Zoom | Update |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 250 | SVG | 35 | 18 | 18 | 18 |
+| 250 | HTML + SVG | 27 | 18 | 18 | 18 |
+| 250 | HTML + Canvas 2D | 19 | 19 | 18 | 18 |
+| 250 | HTML + WebGL2 | 76 | 18 | 18 | 18 |
+| 1,000 | SVG | 49 | 18 | 19 | 18 |
+| 1,000 | HTML + SVG | 68 | 18 | 19 | 18 |
+| 1,000 | HTML + Canvas 2D | 64 | 18 | 18 | 18 |
+| 1,000 | HTML + WebGL2 | 223 | 18 | 19 | 18 |
+
+No WebKit layout or forced-layout record began inside any pan or zoom interval. These intervals are not GPU execution times, dropped-frame counts or React commit counts. Neither a layout engine nor React ran in the synthetic update. The [page budget](budgets.md#graph-canvas) remains open.
+
+**Why not raster lines?** At 1:1 the browser samples matched. At 1,000 cards fit to 1440 × 900, Playwright WebKit 27.2 detected ink at 6,000 of 6,000 segment midpoints in both SVG variants, but only 2,967 in each raster variant. At 1280 × 800 the raster count was 2,531. This is a screenshot probe, not a claim that a whole line disappeared. Chromium used software WebGL (SwiftShader); it is not evidence of hardware speed. WebGL2 did not improve steady cadence in the native sample.
+
+**Still needed:** repeat on a quiet machine, measure WebView2 on Windows and WebKitGTK on Linux, and verify the chosen layer with real cards, focus, theme changes and the live page before adopting it. The 1,000-card case is stress evidence, not a higher drawing cap.
+
 ## Size cap of an environment: proposed
 
 **Rule.** An environment may have a cap in bytes (`Maintenance.SetCap`). When a commit leaves the environment holding more than its cap, the oldest

@@ -7,7 +7,6 @@ import { layoutGraph, type GraphLayout, type PlacedNode } from './layout';
 import { buildModel } from './model';
 import { neighboursOf, nodeInDirection, stepThrough } from './navigation';
 import { MAX_SCALE, fitViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
-import type { GraphLayoutKind } from './types';
 
 const centreOf = (graph: SampleGraph): string => graph.nodes.find((node) => node.step === 0)?.id ?? '';
 
@@ -21,33 +20,28 @@ const first = <T>(list: readonly T[]): T => {
   return item;
 };
 
-const laid = (graph: SampleGraph, kind: GraphLayoutKind, steps = 2) => {
+const laid = (graph: SampleGraph) => {
   const model = buildModel(graph.nodes, graph.edges, centreOf(graph));
-  return { model, layout: layoutGraph(model, kind, steps) };
+  return { model, layout: layoutGraph(model, 'rings', 2) };
 };
 
 describe('layout', () => {
-  it.each([
-    ['rings', neighbourhoodGraph],
-    ['layers', neighbourhoodGraph],
-    ['rings', chainGraph],
-    ['layers', chainGraph],
-  ] as const)('gives the same positions for the same graph however it is listed (%s)', (kind, make) => {
+  it.each([neighbourhoodGraph, chainGraph])('gives the same ring positions however %s is listed', (make) => {
     const graph = make();
     const again = { nodes: [...graph.nodes].reverse(), edges: [...graph.edges].reverse() };
-    const positions = (value: SampleGraph) => laid(value, kind).layout.nodes.map((node) => [node.id, node.x, node.y]);
+    const positions = (value: SampleGraph) => laid(value).layout.nodes.map((node) => [node.id, node.x, node.y]);
     expect(positions(again)).toEqual(positions(graph));
   });
 
   it('puts the centre first in reading order and then each ring in turn', () => {
-    const { layout } = laid(neighbourhoodGraph(), 'rings');
+    const { layout } = laid(neighbourhoodGraph());
     expect(layout.nodes[0]?.centre).toBe(true);
     const rings = layout.nodes.map((node) => node.ring);
     expect(rings).toEqual([...rings].sort((a, b) => a - b));
   });
 
   it('keeps every body clear of the others in a graph with a label for each node', () => {
-    const { layout } = laid(generatedGraph(50), 'rings');
+    const { layout } = laid(generatedGraph(50));
     for (const [index, a] of layout.nodes.entries()) {
       for (const b of layout.nodes.slice(index + 1)) {
         expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(a.radius + b.radius);
@@ -56,26 +50,14 @@ describe('layout', () => {
   });
 
   it('draws no label at rest in a graph of more than 150 nodes, and a label for each node in a small one', () => {
-    expect(laid(generatedGraph(151), 'rings').layout.nodes.some((node) => node.labelled)).toBe(false);
-    const small = laid(neighbourhoodGraph(), 'rings').layout.nodes;
+    expect(laid(generatedGraph(151)).layout.nodes.some((node) => node.labelled)).toBe(false);
+    const small = laid(neighbourhoodGraph()).layout.nodes;
     expect(small.filter((node) => node.labelled).length).toBeGreaterThanOrEqual(Math.floor(small.length * 0.9));
-  });
-
-  it('puts the nodes of a chain in layers that follow the direction of its connections', () => {
-    const graph = chainGraph();
-    const { layout } = laid(graph, 'layers');
-    for (const edge of graph.edges) {
-      const from = layout.byId.get(edge.from);
-      const to = layout.byId.get(edge.to);
-      if (from !== undefined && to !== undefined && from.ring <= 1 && to.ring <= 1 && from.id !== to.id) {
-        expect(from.y).toBeLessThanOrEqual(to.y);
-      }
-    }
   });
 });
 
 describe('hit-testing', () => {
-  const { layout } = laid(statesGraph(), 'rings');
+  const { layout } = laid(statesGraph());
   const index = buildHitIndex(layout.nodes);
   const centre = first(layout.nodes);
 
@@ -129,7 +111,7 @@ describe('viewport', () => {
 
 describe('navigation', () => {
   it('moves to the nearest node in the direction of the arrow, and stays where nothing is', () => {
-    const { layout } = laid(neighbourhoodGraph(), 'rings');
+    const { layout } = laid(neighbourhoodGraph());
     const centre = first(layout.nodes);
     for (const direction of ['up', 'down', 'left', 'right'] as const) {
       const id = nodeInDirection(layout, centre.id, direction);
@@ -150,7 +132,7 @@ describe('navigation', () => {
   });
 
   it('lists the connections of a node in the order of the list view, out and in', () => {
-    const { model, layout } = laid(neighbourhoodGraph(), 'rings');
+    const { model, layout } = laid(neighbourhoodGraph());
     const centre = first(layout.nodes);
     const around = neighboursOf(model, layout, centre.id);
     expect(new Set(around).size).toBe(around.length);
@@ -159,7 +141,7 @@ describe('navigation', () => {
 });
 
 describe('a layout made from the one before it', () => {
-  const place = (graph: SampleGraph, seed?: GraphLayout, kind: GraphLayoutKind = 'rings'): GraphLayout => layoutGraph(buildModel(graph.nodes, graph.edges, 'c'), kind, 2, seed);
+  const place = (graph: SampleGraph, seed?: GraphLayout): GraphLayout => layoutGraph(buildModel(graph.nodes, graph.edges, 'c'), 'rings', 2, seed);
 
   /** What a node draws of itself that takes room: its body, and its label when it draws one. */
   const shapes = (node: PlacedNode): GraphRect[] => [bodyBox(node.x, node.y, node.centre, node.hidden), ...(node.labelled ? [labelRect(node.x, node.y, node.centre, node.side, node.label, node.sublabel, node.hidden)] : [])];
@@ -291,13 +273,11 @@ describe('a layout made from the one before it', () => {
     expect(layout.drift).toBeGreaterThan(60);
   });
 
-  it('is made whole when the layout it follows is about another centre, and when it is a layered layout', () => {
+  it('is made whole when the layout it follows is about another centre', () => {
     const g = hub(6, 3);
     const seed = place(g);
     const other = layoutGraph(buildModel(g.nodes, g.edges, 's0'), 'rings', 2, seed);
     expect(other.nodes).toEqual(layoutGraph(buildModel(g.nodes, g.edges, 's0'), 'rings', 2).nodes);
-    const layers = layoutGraph(buildModel(g.nodes, g.edges, 'c'), 'layers', 2, seed);
-    expect(layers.nodes).toEqual(layoutGraph(buildModel(g.nodes, g.edges, 'c'), 'layers', 2).nodes);
   });
 
   it('puts a node whose room grew so that it overlaps another in place again, and leaves the rest where they were', () => {
