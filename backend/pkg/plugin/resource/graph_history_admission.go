@@ -146,13 +146,18 @@ func (s *GraphHistoryAdmission) serveFree(
 // graphReadKey carries a view's short binding digest, never a route, a window or a resource name.
 type graphReadKey struct{}
 
+const (
+	graphTimeoutCode    = "TIMEOUT"
+	graphConnectionCode = "CONNECTION_ERROR"
+)
+
 func graphReadFailure(err error) (string, graphquery.ReadReason) {
 	code := graphErrorCode(err)
 	reason := graphquery.ReadReasonOf(err)
 	switch {
-	case code == "TIMEOUT" && reason == "":
+	case code == graphTimeoutCode && reason == "":
 		reason = graphquery.ReadTimeout
-	case code == "CONNECTION_NOT_STARTED":
+	case code == scopeCodeConnectionNotStarted:
 		reason = graphquery.ReadNotConnected
 	}
 	return code, reason
@@ -161,7 +166,8 @@ func graphReadFailure(err error) (string, graphquery.ReadReason) {
 func (s *GraphHistoryAdmission) reportGraphRead(ctx context.Context, operation string, started time.Time, err error) {
 	code, reason := graphReadFailure(err)
 	switch code {
-	case "TIMEOUT", "UNAVAILABLE", "CONNECTION_ERROR", "CONNECTION_NOT_STARTED", "CERTIFICATE_ERROR", "RESOURCE_LIMIT", "INTERNAL", "RESET_REQUIRED", "UNSUPPORTED":
+	case graphTimeoutCode, sourceReadUnavailableCode, graphConnectionCode, scopeCodeConnectionNotStarted,
+		"CERTIFICATE_ERROR", graphLimitCode, graphInternalCode, scopeCodeResetRequired, scopeCodeUnsupported:
 	default:
 		// Cancellation, denial and absence are not graph availability failures.
 		return

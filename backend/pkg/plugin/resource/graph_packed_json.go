@@ -15,9 +15,10 @@ import (
 // an SDK Value tree or a map[string]any tree. Only makeSourceMember's retained
 // wire is read here. Provider ingress still validates the complete SDK value.
 func (d *packedSourceDecoder) appendGraphJSON(dst, wire []byte, depth int) ([]byte, error) {
-	f, err := packedSelection(wire)
-	if err != nil {
-		return nil, err
+	const decimal = 10
+	f, selectionErr := packedSelection(wire)
+	if selectionErr != nil {
+		return nil, selectionErr
 	}
 	switch f.tag {
 	case packedNullTag:
@@ -27,9 +28,9 @@ func (d *packedSourceDecoder) appendGraphJSON(dst, wire []byte, depth int) ([]by
 	case packedStringTag:
 		return appendGraphString(dst, f.data)
 	case packedIntTag:
-		return strconv.AppendInt(dst, protowire.DecodeZigZag(f.bits), 10), nil
+		return strconv.AppendInt(dst, protowire.DecodeZigZag(f.bits), decimal), nil
 	case packedUintTag:
-		return strconv.AppendUint(dst, f.bits, 10), nil
+		return strconv.AppendUint(dst, f.bits, decimal), nil
 	case packedDoubleTag:
 		// encoding/json owns the exponent thresholds and spelling of negative zero.
 		number, err := json.Marshal(math.Float64frombits(f.bits))

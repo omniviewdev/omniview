@@ -92,7 +92,7 @@ func TestSourcePackedDecodeMatchesSDKSelections(t *testing.T) {
 				require.NoError(t, err)
 				body, err := new(controller).ingestBody(sourceMember{body: wire})
 				require.NoError(t, err)
-				require.Equal(t, wantJSON, body)
+				require.Equal(t, wantJSON, body) //nolint:testifylint // Exact bytes matter: JSONEq rounds integers and loses negative zero.
 				require.Equal(t, math.Float64bits(value.Double), math.Float64bits(got.Double), "preserve signed zero")
 			}
 		})

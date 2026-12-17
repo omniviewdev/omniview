@@ -22,14 +22,15 @@ const (
 )
 
 // Details gives the diagnostic stage and the sentence a window may show, never provider text.
-func (r ReadReason) Details() (stage, message string) {
+func (r ReadReason) Details() (string, string) {
+	const reachStage = "reach"
 	switch r {
 	case ReadNotConnected:
-		return "reach", "The connection is offline. Reconnect to load the graph."
+		return reachStage, "The connection is offline. Reconnect to load the graph."
 	case ReadObservationTimeout:
-		return "reach", "Checking which resources the connection observes timed out. Retry in a few seconds."
+		return reachStage, "Checking which resources the connection observes timed out. Retry in a few seconds."
 	case ReadNotObserved:
-		return "reach", "The graph has no current listing for this resource type. Check recording status and permissions."
+		return reachStage, "The graph has no current listing for this resource type. Check recording status and permissions."
 	case ReadHistoryUnavailable:
 		return "history", "Graph history is unavailable. Check graph storage and the host logs."
 	case ReadNotRecorded:
@@ -53,25 +54,25 @@ func (r ReadReason) Details() (stage, message string) {
 	}
 }
 
-type readFailure struct {
+type graphReadError struct {
 	cause  error
 	reason ReadReason
 }
 
-func (f *readFailure) Error() string { return f.cause.Error() }
-func (f *readFailure) Unwrap() error { return f.cause }
+func (f *graphReadError) Error() string { return f.cause.Error() }
+func (f *graphReadError) Unwrap() error { return f.cause }
 
 // Wrap marks an error at its source without changing how callers classify it.
 func (r ReadReason) Wrap(err error) error {
 	if err == nil || r == "" {
 		return err
 	}
-	return &readFailure{cause: err, reason: r}
+	return &graphReadError{cause: err, reason: r}
 }
 
 // ReadReasonOf returns only reviewed host reasons. Never infer one from an error string.
 func ReadReasonOf(err error) ReadReason {
-	var failure *readFailure
+	var failure *graphReadError
 	if errors.As(err, &failure) {
 		if stage, _ := failure.reason.Details(); stage != "" {
 			return failure.reason
