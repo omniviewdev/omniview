@@ -99,7 +99,7 @@ Local desktop, 2026-12-16: Apple M5 Max, macOS 27.0.1, Node 26.12.0, load averag
 | Dependency cycle | 1.235 | 0.080 | 1.360 | 0.076 |
 | Network path | 1.635 | 0.116 | 1.666 | 0.104 |
 
-The [renderer comparison](DECISIONS.md#graph-canvas-renderer-proposed-f0) is separate. The 20-change page budget requires measuring the page itself with the new placement engine.
+The [renderer comparison](DECISIONS.md#graph-canvas-renderer-f0) is separate. The 20-change page budget requires measuring the page itself with the new placement engine.
 
 ### Flow and camera follow-up
 

@@ -188,6 +188,30 @@ describe('GraphCanvas', () => {
     expect(screen.getAllByRole('status')[0]?.textContent).toContain('checkout-api-config');
   });
 
+  it('cycles the same node’s connections through an incoming edge after picking a different node’s line in List', () => {
+    const { nodes, edges } = small();
+    const props = {
+      ...ready(),
+      nodes: [...nodes, { id: 'defaults', kind: 'settings', label: 'defaults', step: 2, state: 'present' } satisfies CanvasNode],
+      edges: [...edges, { id: 'e2', from: 'cfg', to: 'defaults', label: 'extends', state: 'present' } satisfies CanvasEdge],
+      onSelectEdge: vi.fn(),
+    };
+    const { container, rerender } = render(<GraphCanvas {...props} />);
+    fireEvent.keyDown(canvasOf(container), { key: 'Home' });
+    rerender(<GraphCanvas {...props} view="list" />);
+    fireEvent.click(container.querySelector('li[data-ov-edge="e2"][data-ov-direction="out"] button')!);
+    expect(props.onSelectEdge).toHaveBeenCalledExactlyOnceWith('e2');
+
+    rerender(<GraphCanvas {...props} selectedEdgeId="e2" />);
+    const group = canvasOf(container);
+    // The list moved focus from app to cfg. Following app → cfg must not move it back.
+    fireEvent.keyDown(group, { key: 'c' });
+    fireEvent.keyDown(group, { key: 'Enter' });
+    fireEvent.keyDown(group, { key: 'c' });
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(props.onSelectEdge.mock.calls).toEqual([['e2'], ['e1'], ['e2']]);
+  });
+
   it('selects on Enter, opens on a second Enter, clears on Escape, and asks for the other view on L', () => {
     const { nodes, edges } = small();
     const props = ready();
@@ -417,6 +441,58 @@ describe('GraphCanvas', () => {
     expect(cameraOf(container)).toEqual(nearPose(expected));
     advanceTime(200);
     expect(props.onViewportChange).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { owner: 'canvas', fit: 'before', viewport: undefined },
+    { owner: 'new fit', fit: 'after', viewport: undefined },
+    { owner: 'caller', fit: 'before', viewport: { x: 30, y: 40, k: 2 } },
+  ])('reports an interrupted toolbar glide only when List retains the pose (owner: $owner)', ({ owner, fit, viewport }) => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), animate: true, onViewportChange: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} fit="before" />);
+    const fitted = cameraOf(container);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    advanceFrame();
+    advanceFrame();
+    const midway = cameraOf(container);
+    expect(midway.k).toBeGreaterThan(fitted.k);
+    expect(midway.k).toBeLessThan(fitted.k * 1.25);
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+
+    rerender(<GraphCanvas {...props} view="list" fit={fit} viewport={viewport} />);
+    if (owner === 'canvas') {
+      expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(midway);
+    }
+
+    advanceTime(250);
+    rerender(<GraphCanvas {...props} fit={fit} viewport={viewport} />);
+    advanceTime(250);
+    expect(cameraOf(container)).toEqual(owner === 'canvas' ? midway : viewport ?? fitted);
+    expect(props.onViewportChange).toHaveBeenCalledTimes(owner === 'canvas' ? 1 : 0);
+  });
+
+  it('zooms from the wheel preview when another wheel cancels a toolbar glide before its first frame', () => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), animate: true, onViewportChange: vi.fn() };
+    const { container } = render(<GraphCanvas {...props} />);
+    const group = canvasOf(container);
+    const first = { clientX: 200, clientY: 125 };
+    const second = { clientX: 360, clientY: 210 };
+    const preview = zoomedAbout(cameraOf(container), 2, first);
+    fireEvent.wheel(group, { ...first, deltaY: -500 });
+    advanceFrame();
+    expect(cameraOf(container)).toEqual(nearPose(preview));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    fireEvent.wheel(group, { ...second, deltaY: 500 });
+    advanceFrame();
+    const expected = zoomedAbout(preview, 0.5, second);
+    expect(cameraOf(container)).toEqual(nearPose(expected));
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+    advanceTime(250);
+    expect(cameraOf(container)).toEqual(expected);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(expected);
   });
 
   it.each([
@@ -927,6 +1003,38 @@ describe('GraphCanvas with a drawing engine', () => {
     fireEvent.pointerMove(group, end);
     fireEvent.pointerUp(group, end);
     expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith({ ...handedOff, y: handedOff.y + 32 });
+  });
+
+  it.each([
+    { when: 'before the preview', preview: false, fit: 'before' },
+    { when: 'after the preview', preview: true, fit: 'before' },
+    { when: 'with a new fit', preview: true, fit: 'after' },
+  ])('reports only a retained wheel pose when an engine takes input $when', ({ preview, fit }) => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), onViewportChange: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} fit="before" />);
+    const fitted = cameraOf(container);
+    const anchor = { clientX: 200, clientY: 125 };
+    const zoomed = zoomedAbout(fitted, 2, anchor);
+    fireEvent.wheel(canvasOf(container), { ...anchor, deltaY: -500 });
+    if (preview) {
+      advanceFrame();
+      expect(cameraOf(container)).toEqual(nearPose(zoomed));
+    }
+
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+    rerender(<GraphCanvas {...props} fit={fit} engine={engine('engine')} />);
+    const retained = fit === 'before';
+    expect(frames.at(-1)?.viewport).toEqual(retained ? zoomed : fitted);
+    if (retained) {
+      expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(zoomed);
+    }
+
+    advanceTime(250);
+    rerender(<GraphCanvas {...props} fit={fit} />);
+    advanceTime(250);
+    expect(cameraOf(container)).toEqual(retained ? zoomed : fitted);
+    expect(props.onViewportChange).toHaveBeenCalledTimes(retained ? 1 : 0);
   });
 
   it('leaves the pointer to an engine that handles it, and still takes its reports and the keyboard', () => {

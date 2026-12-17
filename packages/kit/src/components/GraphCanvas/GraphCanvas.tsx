@@ -353,6 +353,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   // Moving the viewport: held here unless the caller keeps it; reported when a gesture or a key is done (or on each change, when the caller keeps it).
   const settle = useRef<number | undefined>(undefined);
   const cancelGlide = useRef<(() => void) | undefined>(undefined);
+  const glidePose = useRef<GraphViewport | undefined>(undefined);
   const gesture = useRef<Gesture | undefined>(undefined);
   const pointers = useRef(new Map<number, GraphPoint>());
   const pinchBase = useRef<GraphViewport | undefined>(undefined);
@@ -404,10 +405,16 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     element?.removeAttribute('data-ov-dragging');
   };
 
+  const stopWheel = () => {
+    window.clearTimeout(settle.current);
+    settle.current = undefined;
+  };
+
   const stopMotion = () => {
     stopFrame();
-    window.clearTimeout(settle.current);
+    stopWheel();
     desired.current = undefined;
+    glidePose.current = undefined;
   };
 
   const hold = (next: GraphViewport, moved: boolean) => {
@@ -437,15 +444,15 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
   const cameraKey = useRef(fitKey);
   const resetCamera = useEffectEvent(() => {
-    const next = desired.current;
+    const next = desired.current ?? (view === 'list' ? glidePose.current : undefined);
     const keep = cameraKey.current === fitKey && !controlled;
     cameraKey.current = fitKey;
     rendering.current = undefined;
     clearTransform();
     if (keep && next !== undefined) {
-      // Switching to the list ends the gesture. A new fit or owner must not
-      // receive a delayed report from the old input.
-      setView(next, view === 'list');
+      // List ends the gesture. Handing input to an engine also settles a
+      // pending wheel zoom, but cancels a drag without reporting it.
+      setView(next, view === 'list' || settle.current !== undefined);
     } else {
       stopMotion();
     }
@@ -494,7 +501,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const preview = (next: GraphViewport) => {
     cancelGlide.current?.();
     cancelGlide.current = undefined;
-    window.clearTimeout(settle.current);
+    glidePose.current = undefined;
+    stopWheel();
     if (controlled) {
       onViewportChange?.(next);
       return;
@@ -509,7 +517,11 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     } else if (typeof requestAnimationFrame !== 'function') {
       paintCamera();
     } else {
-      cameraFrame.current ??= requestAnimationFrame(paintCamera);
+      if (cameraFrame.current !== undefined) {
+        return;
+      }
+
+      cameraFrame.current = requestAnimationFrame(paintCamera);
     }
   };
 
@@ -536,9 +548,14 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     const from = currentView();
-    stopMotion();
+    // Keep the preview available to intervening input until the first glide frame replaces it.
+    stopFrame();
+    stopWheel();
     cancelGlide.current = glideBetween(from, to, (next, done) => {
       applyGlide.current(next, done, moved);
+      if (!done && !controlled) {
+        glidePose.current = next;
+      }
     });
   };
 
@@ -603,6 +620,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
+    setFocusState(focusId);
     setFocusEdge(id);
     setRing(true);
     announce(focusId, id);

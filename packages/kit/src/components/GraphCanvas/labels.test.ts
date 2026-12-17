@@ -83,6 +83,15 @@ describe('connections under a point', () => {
 });
 
 describe('slots', () => {
+  it('extends the content used by Fit to the bottom of a slot below a lone centre', () => {
+    const { model, layout } = laid(generatedGraph(1));
+    const centre = first(layout.nodes);
+    const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), String, [{ id: 'none', nodeId: centre.id, side: 'below', label: 'No dependants' }]);
+    const bottom = first(scene.slots).y + 12;
+    expect(layout.content.y1).toBeLessThan(bottom);
+    expect(scene.content.y1).toBe(bottom);
+  });
+
   it('are placed on their side of their node and are inside the bounds a fit shows', () => {
     const { model, layout } = laid(chainGraph());
     const centre = first(layout.nodes);

@@ -219,10 +219,28 @@ function framesOf(members: readonly Member[], groups: readonly GraphGroup[], pad
       frame.last = Math.max(frame.last, rank);
     }
 
-    for (const child of frame.children) {
+    // Compact the working list once, in sibling order, before sizing scans it for every rank.
+    const children = frame.children;
+    let kept = 0;
+    for (const child of children) {
       span(child);
+      if (child.first > child.last) {
+        // Its empty descendants have already been removed, so this child is last in traversal order.
+        all.pop();
+        continue;
+      }
+
+      if (children[kept] !== child) {
+        children[kept] = child;
+      }
+
+      kept += 1;
       frame.first = Math.min(frame.first, child.first);
       frame.last = Math.max(frame.last, child.last);
+    }
+
+    if (kept < children.length) {
+      children.length = kept;
     }
 
     for (const child of frame.children) {
@@ -243,7 +261,6 @@ function framesOf(members: readonly Member[], groups: readonly GraphGroup[], pad
   return { root, all };
 }
 
-const filled = (frame: Frame): boolean => frame.first <= frame.last;
 const meets = (a: Frame, b: Frame): boolean => a.first <= b.last && b.first <= a.last;
 const labelWidth = (group: GraphGroup): number => (group.label.length + (group.sublabel === undefined || group.sublabel === '' ? 0 : group.sublabel.length + 2)) * CHAR;
 
@@ -260,10 +277,6 @@ function spanOf(members: readonly Member[]): number {
 function measureFrame(frame: Frame, pads: Pads): void {
   let inner = 0;
   for (const child of frame.children) {
-    if (!filled(child)) {
-      continue;
-    }
-
     measureFrame(child, pads);
     // After every sibling before it whose ranks it meets; one whose ranks meet none of theirs reuses their room.
     let offset = 0;
@@ -306,9 +319,7 @@ function placeFrame(frame: Frame, at: number, pads: Pads): void {
   frame.at = at;
   const inside = at + (frame.group === undefined ? 0 : pads.start);
   for (const child of frame.children) {
-    if (filled(child)) {
-      placeFrame(child, inside + child.offset, pads);
-    }
+    placeFrame(child, inside + child.offset, pads);
   }
 
   for (const cell of frame.cells.values()) {
@@ -428,7 +439,7 @@ export function arrangeFlow(model: GraphModel, direction: GraphFlowDirection, gr
   const before = new Map<number, number>();
   const after = new Map<number, number>();
   for (const frame of all) {
-    if (frame.group !== undefined && filled(frame)) {
+    if (frame.group !== undefined) {
       before.set(frame.first, Math.max(before.get(frame.first) ?? 0, frame.opening));
       after.set(frame.last, Math.max(after.get(frame.last) ?? 0, frame.closing));
     }
@@ -462,7 +473,7 @@ export function arrangeFlow(model: GraphModel, direction: GraphFlowDirection, gr
 
   const placedGroups: GraphSceneGroup[] = [];
   const draw = (frame: Frame, depth: number): void => {
-    if (frame.group !== undefined && filled(frame)) {
+    if (frame.group !== undefined) {
       const start = along.get(frame.first)! - back.get(frame.first)! - frame.opening;
       const end = along.get(frame.last)! + front.get(frame.last)! + frame.closing;
       const box: GraphRect = down ? { x0: round(frame.at), y0: round(start), x1: round(frame.at + frame.size), y1: round(end) } : { x0: round(start), y0: round(frame.at), x1: round(end), y1: round(frame.at + frame.size) };

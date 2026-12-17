@@ -821,6 +821,13 @@ function bendsOf(edges: readonly CanvasEdge[]): Map<string, number> {
   return bends;
 }
 
+// A prebuilt caller can supply a value outside the current TypeScript contract.
+function checkLayout(kind: unknown): void {
+  if (kind !== 'rings' && kind !== 'flow') {
+    throw new TypeError('Unsupported GraphCanvas layout. Use "rings" for a graph with a centre or "flow" for a ranked graph.');
+  }
+}
+
 /**
  * The layout of a graph. `steps` is how many rings are drawn (and so how many are in `rings`), more if a node is on an outer one. A graph of more than `LABELLED_NODE_LIMIT` nodes is laid out without room for labels, since
  * it draws none but those of the centre, the selection, the focus and the hover. The same model, kind and steps always give the same layout.
@@ -829,6 +836,7 @@ function bendsOf(edges: readonly CanvasEdge[]): Map<string, number> {
  * `arrangeSeeded`). A different centre or a flow always gets a whole layout.
  */
 export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', steps: number, seed?: GraphLayout, flow?: FlowOptions): GraphLayout {
+  checkLayout(kind);
   const texts = new Map<string, Texts>();
   let outer = 0;
   for (const node of model.nodes) {

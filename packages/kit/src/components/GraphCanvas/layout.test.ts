@@ -33,9 +33,26 @@ describe('layout', () => {
     expect(positions(again)).toEqual(positions(graph));
   });
 
+  it('rejects an unsupported layout from a JavaScript caller and names the alternatives', () => {
+    const graph = neighbourhoodGraph();
+    const model = buildModel(graph.nodes, graph.edges, centreOf(graph));
+    // @ts-expect-error A prebuilt caller can pass a layout outside the current type.
+    expect(() => layoutGraph(model, 'unsupported', 2)).toThrow(/unsupported.*layout.*rings.*flow/i);
+  });
+
+  const edge = (from: string, to: string) => ({ id: `${from}>${to}`, from, to, state: 'present' as const });
+
+  it('ranks a cycle by reversing the back edge rather than dropping it', () => {
+    const nodes = [{ id: 'a', rank: 5 }, { id: 'b', rank: 0 }, { id: 'c' }].map((node) => ({ ...node, kind: 'host', label: node.id, step: 1, state: 'present' as const }));
+    const edges = [edge('a', 'b'), edge('b', 'c'), edge('c', 'a')];
+    const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2);
+    // With only b feeding c, c would precede a. Reversing c → a also makes a feed c.
+    expect(layout.byId.get('b')!.x).toBeLessThan(layout.byId.get('a')!.x);
+    expect(layout.byId.get('a')!.x).toBeLessThan(layout.byId.get('c')!.x);
+  });
+
   it('reverses a flow cycle back to an ancestor but not edges into an already finished branch', () => {
     const nodes = ['a', 'b', 'c', 'd', 'x'].map((id) => ({ id, kind: 'host', label: id, step: 1, state: 'present' as const }));
-    const edge = (from: string, to: string) => ({ id: `${from}>${to}`, from, to, state: 'present' as const });
     // The walk starts at a. It reaches c through b before visiting d, and finishes a before visiting x.
     const edges = [edge('a', 'b'), edge('b', 'c'), edge('c', 'a'), edge('a', 'd'), edge('d', 'c'), edge('x', 'a')];
     const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2);
@@ -44,6 +61,31 @@ describe('layout', () => {
     expect(rankAt('a')).toBeLessThan(rankAt('b'));
     expect(rankAt('b')).toBe(rankAt('d'));
     expect(rankAt('d')).toBeLessThan(rankAt('c'));
+  });
+
+  it.each(['right', 'down'] as const)('ignores empty frames without moving populated siblings or ungrouped nodes in a %s flow', (direction) => {
+    const outer = { id: 'outer', label: 'Outer' };
+    const left = { id: 'z', label: 'First', parentId: outer.id };
+    const right = { id: 'a', label: 'Second', parentId: outer.id };
+    const nodes = [{ id: 'one', groupId: left.id }, { id: 'two', groupId: right.id }, { id: 'three' }, { id: 'four' }].map((node) => ({ ...node, kind: 'host', label: node.id, step: 1, state: 'present' as const }));
+    const model = buildModel(nodes, [edge('three', 'four')], undefined, false);
+    const before = layoutGraph(model, 'flow', 2, undefined, { direction, groups: [outer, left, right] });
+    const groups = [
+      { id: 'empty', label: 'Empty' },
+      { id: 'nested', label: 'Nested', parentId: 'empty' },
+      outer,
+      { id: 'start', label: 'Start', parentId: outer.id },
+      left,
+      { id: 'middle', label: 'Middle', parentId: outer.id },
+      right,
+      { id: 'end', label: 'End', parentId: outer.id },
+    ];
+    const after = layoutGraph(model, 'flow', 2, undefined, { direction, groups });
+    expect(after.groups?.map((group) => group.id)).toEqual([outer.id, left.id, right.id]);
+    expect(after.groups).toEqual(before.groups);
+    expect(after.nodes).toEqual(before.nodes);
+    expect(after.content).toEqual(before.content);
+    expect(after.groupPaths).toEqual(before.groupPaths);
   });
 
   it('puts the centre first in reading order and then each ring in turn', () => {
