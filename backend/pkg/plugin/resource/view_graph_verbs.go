@@ -305,8 +305,8 @@ func (r graphReaches) connections() []graphquery.WatchConnection {
 	return linked
 }
 
-// linkedConnections are the connections, other than the root's, that the links of a neighbourhood reach: the ends of its edges that keys made, each once. This is the rule of the Graph
-// page's follower (ui-next/graph/core/linked.ts). A stub stands for a resource that the reader may not read and names no connection.
+// linkedConnections are the connections, other than the root's, that the links of a neighbourhood reach: the ends of its edges that keys made, each once. The arm names them in the watch of
+// the read, as a window's own page once did. A stub stands for a resource that the reader may not read and names no connection.
 func linkedConnections(result graphquery.Neighbourhood, root graphquery.Target) []graphquery.WatchConnection {
 	reached := make(graphReaches)
 	for i := range result.Edges {
@@ -481,7 +481,7 @@ func (r infoRead) read(ctx context.Context, q *GraphQueryService, principal invo
 	if err != nil {
 		return graphAnswer{}, err
 	}
-	result := GraphQueryInfo{Info: info, Recording: nil}
+	result := GraphQueryInfo{Info: info, Recording: nil, Heard: 0}
 	if info.Available && r.request.Route.Connection != "" {
 		result.Recording = q.ingest.recording(r.request.PluginID, r.request.Route.Connection)
 	}

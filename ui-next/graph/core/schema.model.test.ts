@@ -11,7 +11,6 @@ import type { SchemaMap } from './schema';
 
 const MAP = { plugin: PLUGIN, connection: CONNECTION };
 const NAMES = new Map([['widgets', 'Widget'], ['sprockets', 'Sprocket']]);
-const TARGET = { pluginID: PLUGIN, connectionID: CONNECTION };
 
 /** How the kinds are joined: widgets hold nine relationships to sprockets, stored from the widget, and sprockets two to gadgets, stored from the gadget. */
 const ROWS = [['owns', 'widgets', 'sprockets', false, 9], ['runs_on', 'sprockets', 'gadgets', true, 2]] as const;
@@ -94,7 +93,7 @@ describe('what the first open reads again', () => {
     await settle();
     expect(counts(made)).toEqual(before);
 
-    made.follower.signal({ data: true }, TARGET);
+    made.signal({ data: true });
     expect(counts(made)).toEqual({ ...before, catalog: 2, joins: 2 });
     made.host.calls.catalog[1]?.resolve(catalogOf({ types: [{ name: 'widgets', count: 40 }, { name: 'sprockets', count: 3 }] }));
     made.host.calls.joins[1]?.resolve(joinsAnswer([...ROWS, ['uses', 'widgets', 'gadgets', false, 4]]));
@@ -109,10 +108,10 @@ describe('what the first open reads again', () => {
     const made = await first({ params: {} });
 
     expect(made.model.getSnapshot().request.connection).toBe(CONNECTION);
-    expect(made.follower.followed(), 'the host is told that this window reads the connection').toEqual([{ target: TARGET, data: true }]);
+    expect(made.bindings.held('changes'), 'the host is told that this window reads the connection').toHaveLength(1);
     const before = counts(made);
 
-    made.follower.signal({ data: true }, TARGET);
+    made.signal({ data: true });
 
     expect(counts(made)).toEqual({ ...before, catalog: 2, joins: 2 });
   });
@@ -124,7 +123,7 @@ describe('what the first open reads again', () => {
     await settle();
     const before = counts(made);
 
-    made.follower.signal({ data: true }, TARGET);
+    made.signal({ data: true });
 
     expect(counts(made)).toEqual({ ...before, catalog: before.catalog + 1, joins: before.joins + 1, carriers: before.carriers + 1, find: before.find + 1 });
     made.host.calls.catalog[1]?.resolve(catalogOf({ types: [{ name: 'widgets', count: 11 }, { name: 'sprockets', count: 3 }] }));

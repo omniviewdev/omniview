@@ -2,7 +2,15 @@ import type { GraphHistoryConnectionClear, GraphHistoryInfo, GraphHistoryRecorde
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NOT_LIVE } from '../../core/history/NotLive';
+import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphDouble } from '../../../testing/graphDouble';
+
+// What the view binds is what the double of the host says of it: one that is current, unless a test makes its own (`hub.use`).
+const hub = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  useGraphBinding: (binding: unknown) => hub.use?.(binding),
+}));
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import type { ConnectionsClient, ListedPlugin } from '../connectionsService';
 import { RECORDED_SETTING, type RecordedClient } from '../model/recordedConnections';
@@ -73,6 +81,7 @@ const following: AccessSource = async () => info(true, 'recording');
 /** A host that counts a few resources for any connection it is asked about. */
 const counting = (): ResourcesSource => async () => ({ types: [{ name: 'acme::Widget', count: 3 }], relationships: [], labelKeys: [], coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, truncation: { truncated: false, causes: [] }, settled: '' });
 
+hub.use = createGraphDouble().bindings.use as (binding: unknown) => unknown;
 afterEach(cleanup);
 
 describe('GraphHistoryConnections', () => {
@@ -305,6 +314,25 @@ describe('a recorded connection that records nothing', () => {
     });
   });
 
+  it('reads what the host says of each recorded connection again when the host says that what a connection records changed, with nobody pressing anything', async () => {
+    const double = createGraphDouble();
+    hub.use = double.bindings.use as (binding: unknown) => unknown;
+    const host = hostWith('[{"plugin":"acme","connection":"west"}]');
+    let answer = info(true, 'starting');
+    const asked: AccessSource = async () => answer;
+    const statuses: ConnectionsClient = { list: async () => PLUGINS, onChanged: () => () => undefined };
+    render(<GraphHistoryConnections level="h3" resources={counting()} settings={host.client} connections={statuses} access={asked} />);
+
+    await screen.findByRole('switch', { name: 'Record history of West cluster' });
+    expect(screen.queryByRole('img', { name: 'No access' })).toBeNull();
+
+    answer = info(true, 'stopped');
+    await act(async () => {
+      double.bindings.signal({ recording: true });
+    });
+    expect(await screen.findByRole('img', { name: 'No access' })).toBeInTheDocument();
+  });
+
   it('never holds the list: the rows and their switches are there while the host has not answered, and a switch still writes', async () => {
     const host = hostWith('[{"plugin":"acme","connection":"west"}]');
     const silent: AccessSource = async () => new Promise<never>(() => undefined);
@@ -390,10 +418,11 @@ describe('GraphHistoryConnections, when the window is not told of changes', () =
   it('draws the mark of a page that is not live beside the title, once the window has not been told for a while, and no sentence', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const double = createGraphDouble().changes;
-      double.live(false);
+      const double = createGraphDouble();
+      hub.use = double.bindings.use as (binding: unknown) => unknown;
+      double.bindings.live(false);
       const host = hostWith('[{"plugin":"acme","connection":"west"}]');
-      const { container } = render(<GraphHistoryConnections level="h3" resources={counting()} settings={host.client} connections={listing(PLUGINS)} access={following} changes={double.follower} />);
+      const { container } = render(<GraphHistoryConnections level="h3" resources={counting()} settings={host.client} connections={listing(PLUGINS)} access={following} />);
       await screen.findByRole('switch', { name: 'Record history of East cluster' });
       expect(screen.queryByRole('img', { name: NOT_LIVE })).toBeNull();
 
@@ -404,7 +433,7 @@ describe('GraphHistoryConnections, when the window is not told of changes', () =
       expectNoProse(container);
 
       await act(async () => {
-        double.live(true);
+        double.bindings.live(true);
       });
       expect(screen.queryByRole('img', { name: NOT_LIVE })).toBeNull();
     } finally {

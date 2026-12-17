@@ -9,7 +9,6 @@ const CENTRE = address('widgets', 'w1', CHECKOUT);
 const S1 = { kind: 'node', id: keyOf(address('sprockets', 's1')) } as const;
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
 /** What the host's signal names when it is about the connection the page shows, and ten minutes in milliseconds. */
-const TARGET = { pluginID: PLUGIN, connectionID: 'north' };
 const TEN_MINUTES = 10 * 60 * 1000;
 
 const BOOM = new Error('boom');
@@ -23,7 +22,7 @@ const QUERY = { plugin: PLUGIN, connection: 'north', view: 'query' };
 
 /** The host says the history changed (what is drawn is read again), or what it records of the connection changed (the access is asked again). */
 const tells = (made: World, flags: { readonly data?: boolean; readonly recording?: boolean } = { data: true }): void => {
-  made.follower.signal(flags, TARGET);
+  made.signal(flags);
 };
 
 /** What a host that is listing a kind says of the connection: the kind of the resource the page shows is starting. */

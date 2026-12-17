@@ -1,16 +1,15 @@
 import { Badge, Chip, EmptyState, Line, SegmentedControl, Stack, Status, Text, Toggle, tip } from '@omniviewdev/kit';
-import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import { useContext, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { SettingsWindowShown } from '../context';
 import { runtimeConnections, type ConnectionsClient, type ListedPlugin } from '../connectionsService';
 import { recordsConnection, type RecordMode, type RecordedClient } from '../model/recordedConnections';
 import { recordedConnections } from '../runtime';
-import { NotLive } from '../../core/history/NotLive';
+import { NotLiveMark } from '../../core/history/NotLive';
 import { useClearing } from './clearing';
 import type { GraphHistoryClearClient } from './clearClient';
 import { hostCompact, hostCompactionCost, type CompactionCostSource } from './compactionCost';
 import { hostResources, keyOf, useReadings, type ResourcesSource } from './connectionReadings';
-import { hostChanges } from './historySignal';
+import { useHistoryChanges } from './historySignal';
 import { historyFigures, shareOf, totalResources, type ConnectionFigures } from './historyUsage';
 import { CONNECTIONS, RECORD, SECTION } from './historyWords';
 import { RowFigures, SizeMark } from './UsageFigures';
@@ -49,16 +48,14 @@ export type GraphHistoryConnectionsProps = {
   readonly compact?: (() => Promise<void>) | undefined;
   /** Reads what compacting asks of the disk. Absent: the host's. */
   readonly cost?: CompactionCostSource | undefined;
-  /** What tells the list that the host's recording or record changed, so that it reads again and never by the clock. Absent: the window's own. */
-  readonly changes?: GraphHistoryFollower | undefined;
 };
 
 const NO_FIGURES: ReadonlyMap<string, ConnectionFigures> = new Map();
 const NO_PLUGINS: readonly ListedPlugin[] = [];
 
-export function GraphHistoryConnections({ level, settings, connections = runtimeConnections, access = hostAccess, resources = hostResources, now = Date.now, clear, compact = hostCompact, cost = hostCompactionCost, changes = hostChanges }: GraphHistoryConnectionsProps) {
+export function GraphHistoryConnections({ level, settings, connections = runtimeConnections, access = hostAccess, resources = hostResources, now = Date.now, clear, compact = hostCompact, cost = hostCompactionCost }: GraphHistoryConnectionsProps) {
   const shown = useContext(SettingsWindowShown);
-  return shown ? <Editor level={level} settings={settings} connections={connections} access={access} resources={resources} now={now} clear={clear} compact={compact} cost={cost} changes={changes} /> : null;
+  return shown ? <Editor level={level} settings={settings} connections={connections} access={access} resources={resources} now={now} clear={clear} compact={compact} cost={cost} /> : null;
 }
 
 /** The mark of a recorded connection that records nothing, as the Graph page draws a connection that does: the stopped glyph and the word. What it means is its tip and its description. */
@@ -88,7 +85,6 @@ function Editor({
   clear,
   compact,
   cost,
-  changes,
 }: {
   readonly level: Level;
   readonly settings: RecordedClient | undefined;
@@ -99,8 +95,9 @@ function Editor({
   readonly clear: GraphHistoryClearClient | undefined;
   readonly compact: () => Promise<void>;
   readonly cost: CompactionCostSource;
-  readonly changes: GraphHistoryFollower;
 }) {
+  // What the host says of the history, and whether it keeps this page told: the lists below are read again for it, and never by the clock.
+  const { serial: heard, live: told } = useHistoryChanges();
   const [store] = useState(() => recordedConnections(settings));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { phase, mode, chosen, excluded, on: historyOn } = state;
@@ -141,7 +138,7 @@ function Editor({
     record: { mode, chosen, excluded },
     access,
     resources,
-    changes,
+    heard,
     now,
   });
 
@@ -155,7 +152,7 @@ function Editor({
 
   /** The name a plugin gave a connection, for the dialog that clears its history, and none when no plugin lists the connection: that is what tells a connection that was removed from one that was added again. */
   const nameOf = (plugin: string, connection: string): string | undefined => rows.plugins.find((one) => one.plugin === plugin)?.connections.find((held) => held.id === connection)?.name;
-  const clearing = useClearing(clear, nameOf, compact, cost, changes);
+  const clearing = useClearing(clear, nameOf, compact, cost, heard);
   // A connection a person removed that still has a history is listed as removed, by the name it had, unless a plugin lists it again, and is no longer one of the recorded connections that no plugin lists.
   const removedKeys = new Set(clearing.removed.map(({ plugin, connection }) => keyOf(plugin, connection)));
   const unlisted = rows.unlisted.filter(({ plugin, connection }) => !removedKeys.has(keyOf(plugin, connection)));
@@ -232,7 +229,7 @@ function Editor({
       <div className={styles.heading}>
         {title}
         {clearing.lost}
-        <NotLive changes={changes} />
+        <NotLiveMark live={told} />
         <span className={styles.mode} data-ov-part="record-mode">
           {failed(MODE_KEY)}
           <SegmentedControl
