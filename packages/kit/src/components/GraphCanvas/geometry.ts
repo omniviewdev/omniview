@@ -1,6 +1,6 @@
 import type { GraphLabelSide, GraphPoint, GraphRect, GraphScenePath } from './engine';
 import { ARROW_LENGTH, pathArrow, pathPoint } from './path';
-import type { CanvasNode } from './types';
+import type { CanvasNode, GraphNodeForm } from './types';
 
 // The measures of the drawing, in the graph's own units (one unit is one pixel at zoom 1): a node's body, the double ring of the centre, the halo of the selection, the badge and the "+N" pill, and
 // the estimates of how much room a label takes. Nothing here measures the DOM: the layout is a pure function of the graph, so the same graph is laid out the same in every browser, font and test.
@@ -19,7 +19,7 @@ export const SUBLABEL_MAX_CHARS = 32;
 export const LABEL_LEVELS = [LABEL_MAX_CHARS, 18, 12, 8] as const;
 export const SUBLABEL_LEVELS = 2;
 export const EDGE_LABEL_MAX_CHARS = 18;
-/** A graph of more nodes than this draws no label but those of the centre, the selection, the focus and the hover, and its layout leaves no room for them. */
+/** Rings above this node count reserve no label space and name only the centre, selection, focus and hover. */
 export const LABELLED_NODE_LIMIT = 150;
 
 /** The radius of a node's body: the centre is the larger. */
@@ -156,6 +156,50 @@ function centredBox(width: number, height: number): GraphRect {
 
 const CARD = centredBox(184, 44);
 const ROLLUP = centredBox(184, 64);
+const PILL_MAX_WIDTH = 120;
+const PILL_HEIGHT = 22;
+export const DOCKED_LIMIT = 3;
+
+/** Leave room for the glyph and status mark. A standalone pill has 28 units of padding and glyph. */
+export function flowLabel(label: string, form: GraphNodeForm): string {
+  return truncateMiddle(label, form === 'dot' ? LABEL_MAX_CHARS : form === 'pill' ? Math.floor((PILL_MAX_WIDTH - 28) / CHAR_WIDTH) : 18);
+}
+
+export function nodeSublabel(sublabel: string | undefined, form?: GraphNodeForm): string | undefined {
+  return sublabel === undefined || sublabel === '' ? undefined : truncateMiddle(sublabel, form === undefined || form === 'dot' ? SUBLABEL_MAX_CHARS : 21);
+}
+
+/** The hidden-connection count straddles the right corner opposite the docked row. */
+export function flowPillBox(box: GraphRect, count: number, docked: boolean): GraphRect {
+  const y = docked ? box.y0 : box.y1;
+  return { x0: box.x1 - pillWidth(count), y0: y - 8, x1: box.x1, y1: y + 8 };
+}
+
+/** Fit at most three equally wide leaves and one overflow count along the lower edge. Never resize the card. */
+export function flowDockBoxes(box: GraphRect, count: number): readonly GraphRect[] {
+  if (count === 0) {
+    return [];
+  }
+
+  const visible = Math.min(count, DOCKED_LIMIT);
+  const gap = 4;
+  const more = count > visible ? pillWidth(count - visible) + gap : 0;
+  const width = Math.min(PILL_MAX_WIDTH, (box.x1 - box.x0 - (visible + 1) * gap - more) / visible);
+  const y0 = box.y1 + 3 - PILL_HEIGHT / 2;
+  const y1 = y0 + PILL_HEIGHT;
+  let x0 = (box.x0 + box.x1 - visible * width - (visible - 1) * gap - more) / 2;
+  const boxes: GraphRect[] = [];
+  for (let i = 0; i < visible; i += 1) {
+    boxes.push({ x0, y0, x1: x0 + width, y1 });
+    x0 += width + gap;
+  }
+
+  if (more > 0) {
+    boxes.push({ x0, y0, x1: x0 + more - gap, y1 });
+  }
+
+  return boxes;
+}
 
 /** The footprint about a flow node's centre, independent of zoom and of which labels are currently visible. */
 export function flowBox(node: CanvasNode): GraphRect {
@@ -165,7 +209,7 @@ export function flowBox(node: CanvasNode): GraphRect {
       return ROLLUP;
     case 'pill':
       // The glyph and padding use 28 units. The name takes the remaining room.
-      return centredBox(Math.min(120, 28 + Math.ceil(lengthOf(node.label) * CHAR_WIDTH)), 22);
+      return centredBox(Math.min(PILL_MAX_WIDTH, 28 + Math.ceil(lengthOf(node.label) * CHAR_WIDTH)), PILL_HEIGHT);
     case 'dot': {
       // Leave room for a side label on either side of the anchor, including the bold centre and its ring.
       const width = textWidth(true, Math.min(lengthOf(node.label), LABEL_MAX_CHARS), node.sublabel === undefined ? 0 : Math.min(lengthOf(node.sublabel), SUBLABEL_MAX_CHARS));

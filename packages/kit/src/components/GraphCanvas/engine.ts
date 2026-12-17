@@ -1,9 +1,9 @@
 import type { DataColor } from '../../theme/dataColor';
 import type { IconName } from '../Icon';
 import type { KindTileTone } from '../KindTile';
-import type { CanvasNode, GraphEdgeState, GraphMark, GraphNodeState, GraphTime, GraphViewport } from './types';
+import type { CanvasNode, GraphEdgeState, GraphMark, GraphNodeForm, GraphNodeState, GraphTime, GraphViewport } from './types';
 
-// The engine seam of `GraphCanvas`. The part draws a graph with a baseline renderer of its own (SVG, comfortable to a few hundred nodes). A host that has a faster drawing engine (a WebGL one for thousands of nodes) hands
+// The engine seam of `GraphCanvas`. The part draws a graph with a baseline renderer of its own (HTML cards over SVG lines and dots). A host that has a faster drawing engine (a WebGL one for thousands of nodes) hands
 // it in through `engine`. The part lays the graph out, owns the pan, zoom, selection and keyboard focus, and gives the engine the same scene it would draw itself; the engine draws it and says when it can't. Whenever there
 // is no engine, or the engine reports a failure (a context that was lost, a mount that threw), the part draws the graph itself from then on, from the same state. The kit ships the baseline and this seam, and nothing else:
 // no worker, no WebGL and no graph library.
@@ -20,7 +20,7 @@ export type GraphSize = { readonly width: number; readonly height: number };
 /** Where a node's label sits: beside the node, above it or below it. The centre's is below it. A label goes where it overlaps nothing, nearest the outside of the picture first. */
 export type GraphLabelSide = 'left' | 'right' | 'above' | 'below';
 
-/** What a node draws inside its ring, resolved: the glyph of the registry, or a picture on the window's own origin (`src`, tinted by `tone` when `mode` is `mask`). */
+/** What a node draws, resolved: the glyph of the registry, or a picture on the window's own origin (`src`, tinted by `tone` when `mode` is `mask`). */
 export type GraphSceneIcon = {
   readonly glyph: IconName;
   readonly src: string | undefined;
@@ -32,9 +32,28 @@ export type GraphSceneNode = {
   readonly id: string;
   readonly x: number;
   readonly y: number;
-  /** The radius of the node's body. */
+  /** The body radius for dots, including the nodes of a ring. */
   readonly radius: number;
   readonly centre: boolean;
+  /** A flow always names its form. Rings draw dots without this field. */
+  readonly form?: GraphNodeForm | undefined;
+  /** The flow footprint, including a dot's label allowance. Absolute graph coordinates, not offsets from the centre. */
+  readonly box?: GraphRect | undefined;
+  /** The uncut flow name and second line, for tooltips and accessible descriptions. */
+  readonly fullLabel?: string | undefined;
+  readonly fullSublabel?: string | undefined;
+  readonly kindLabel?: string | undefined;
+  /** The innermost frame's name, if any. */
+  readonly scope?: string | undefined;
+  readonly stateLabel?: string | undefined;
+  /** The originals represented by a stack or summary, in id order. A stack counts siblings, not their docked leaves. */
+  readonly members?: readonly CanvasNode[] | undefined;
+  /** A card's original leaves in id order, including those behind the overflow count. */
+  readonly docked?: readonly CanvasNode[] | undefined;
+  /** Absolute rectangles for the visible leaves in order, then the overflow count when present. */
+  readonly dockedBoxes?: readonly GraphRect[] | undefined;
+  /** Resolved visuals for just the visible leaves, in the same order. */
+  readonly dockedVisuals?: ReadonlyArray<{ readonly icon: GraphSceneIcon; readonly hue: DataColor; readonly kindLabel: string }> | undefined;
   /** The name and the second line, already cut in the middle if they were long. */
   readonly label: string;
   readonly sublabel: string | undefined;
@@ -72,6 +91,8 @@ export type GraphSceneEdge = {
   readonly id: string;
   readonly from: string;
   readonly to: string;
+  /** Flow only: whether this connection belongs to the chosen spine, including back edges and loops. */
+  readonly spine?: boolean | undefined;
   /** Draw this path as given: its ends already account for the node shapes. */
   readonly path: GraphScenePath;
   /** The tip at the end of the path and the two base corners, or none for a line without an arrow. */
@@ -174,7 +195,7 @@ export type GraphEngineFrame = {
   readonly hoveredEdgeId: string | undefined;
   /** `all` draws every label; `emphasised` only those of the centre, the selection, the focus and the hover (a large graph, or far out). */
   readonly labels: 'all' | 'emphasised';
-  /** Show connection words. A bundle count greater than one is always drawn as ×N, even with words off. */
+  /** Show connection words. A bundle count greater than one is drawn as ×N even with words off, except at reduced flow detail. */
   readonly edgeLabels: boolean;
   /** The time the canvas shows. In a `gap` the part draws a hatched band round the frame, under the engine, and an engine draws a node `last-seen` without its clock (the frame says it). */
   readonly time: GraphTime;

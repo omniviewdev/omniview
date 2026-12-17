@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { GraphSceneEdge, GraphSceneRing } from './engine';
 import styles from './GraphShapes.module.css';
@@ -21,7 +21,8 @@ export type GraphEdgeShapeProps = {
 } & DataAttributes;
 
 function Edge({ edge, selected = false, picked = false, hovered = false, focused = false, showArrow = true, ...rest }: GraphEdgeShapeProps) {
-  const path = pathData(edge.path);
+  const path = useMemo(() => pathData(edge.path), [edge.path]);
+  const arrow = useMemo(() => showArrow ? edge.arrow?.map((point) => `${String(point.x)},${String(point.y)}`).join(' ') : undefined, [edge.arrow, showArrow]);
   return (
     <g
       {...dataAttributes(rest)}
@@ -29,6 +30,7 @@ function Edge({ edge, selected = false, picked = false, hovered = false, focused
       data-ov-id={edge.id}
       data-ov-state={edge.state}
       data-ov-mark={edge.mark}
+      data-ov-spine={edge.spine === true ? 'true' : undefined}
       data-ov-strength={edge.weak ? 'weak' : undefined}
       data-ov-selected={selected ? 'true' : undefined}
       data-ov-picked={picked ? 'true' : undefined}
@@ -38,7 +40,7 @@ function Edge({ edge, selected = false, picked = false, hovered = false, focused
     >
       {focused ? <path className={styles.focusLine} d={path} /> : null}
       <path className={styles.line} d={path} />
-      {edge.arrow === undefined || !showArrow ? null : <polygon className={styles.arrow} points={edge.arrow.map((point) => `${String(point.x)},${String(point.y)}`).join(' ')} />}
+      {arrow === undefined ? null : <polygon className={styles.arrow} points={arrow} />}
     </g>
   );
 }

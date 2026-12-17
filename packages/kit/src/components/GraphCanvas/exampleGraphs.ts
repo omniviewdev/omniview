@@ -374,6 +374,45 @@ export function trustGraph(): SampleGraph {
   };
 }
 
+/** One small release at every zoom. Only the entry pill, log dot and two canaries request a form. The drawing folds the rest from the original resources and connections. */
+export function nodeFormsGraph(): FlowGraph {
+  const groups: GraphGroup[] = [
+    { id: 'release', kind: 'ownership', label: 'Checkout', sublabel: 'Revision 42', hue: 'purple' },
+    { id: 'checks', kind: 'scope', label: 'Receipt checks', parentId: 'release', collapsed: true, hue: 'blue' },
+  ];
+  const release = { groupId: 'release' };
+  const nodes = [
+    member('entry', 'route', 'HTTPS', undefined, { ...release, form: 'pill' }),
+    member('checkout', 'application', 'checkout-api', 'Production', { ...release, step: 0, activity: 'attention', stateLabel: 'One canary failed' }),
+    member('flags', 'settings', 'flags', undefined, release),
+    member('token', 'credential', 'token', undefined, release),
+    member('canary-a', 'instance', 'checkout-authorisation-canary-7d9f-m8tz', 'Canary · East', { ...release, form: 'card', activity: 'healthy', stateLabel: 'Ready' }),
+    member('canary-b', 'instance', 'checkout-authorisation-canary-7d9f-x2kq', 'Canary · West', { ...release, form: 'card', activity: 'error', stateLabel: 'Failed to start' }),
+    member('logs', 'store', 'Logs', undefined, { ...release, form: 'dot', activity: 'healthy' }),
+    member('verify', 'task', 'verify-receipts', undefined, { groupId: 'checks', activity: 'progress' }),
+    member('report', 'store', 'receipt-report', undefined, { groupId: 'checks', activity: 'healthy' }),
+    member('archive', 'store', 'receipt-archive', undefined, { groupId: 'checks', activity: 'healthy' }),
+  ];
+  const edges = [
+    edge('serve', 'entry', 'checkout', '443', flow),
+    edge('read', 'checkout', 'flags', 'reads', reference),
+    edge('authenticate', 'checkout', 'token', 'uses', reference),
+    edge('trial-a', 'checkout', 'canary-a', 'runs', hierarchy),
+    edge('trial-b', 'checkout', 'canary-b', 'runs', hierarchy),
+    edge('write', 'checkout', 'logs', 'writes', flow),
+    edge('check', 'checkout', 'verify', 'starts', hierarchy),
+    edge('result', 'verify', 'report', 'writes', flow),
+    edge('retain', 'report', 'archive', 'copies to', flow),
+  ];
+  for (let index = 1; index <= 12; index += 1) {
+    const id = `checkout-live-${String(index).padStart(2, '0')}`;
+    nodes.push(member(id, 'instance', id, 'Production', { ...release, activity: index === 12 ? 'progress' : 'healthy' }));
+    edges.push(edge(`runs-${id}`, 'checkout', id, 'runs', hierarchy));
+  }
+
+  return { nodes, edges, groups };
+}
+
 /** One release, three views of the same members: two owners and their pools, the route to the API, and nine instances on three hosts. The upgrade task runs separately. */
 function checkoutRelease(): FlowGraph {
   const groups: GraphGroup[] = [

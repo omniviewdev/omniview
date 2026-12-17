@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { GraphRect } from './engine';
 import { buildRows, describeRow } from './describe';
 import { FLOW_KINDS, SAMPLE_NOUNS, graphScenarios, networkGraph, trustGraph } from './exampleGraphs';
@@ -57,15 +57,29 @@ describe.each(['right', 'down'] as const)('flow list, direction %s', (direction)
   }
 
   it.each(['release', 'dependencies', 'networkPath'] as const)('%s draws the shaped graph and lists every original node and both ends of each original line', (name) => {
+    // Fit the complete drawing in a measured viewport, not the unmeasured first frame.
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440);
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(900);
+    onTestFinished(() => {
+      width.mockRestore();
+      height.mockRestore();
+    });
     const graph = graphScenarios[name]();
     const shaped = shapeGraph(graph);
     const props = { ...graph, state: 'ready', label: name, kinds: FLOW_KINDS, nouns: SAMPLE_NOUNS, layout: 'flow', direction, onSelect: () => undefined, onSelectEdge: () => undefined } as const;
     const { container, rerender } = render(<GraphCanvas {...props} />);
     const idsOf = (selector: string) => Array.from(container.querySelectorAll(selector), (element) => element.getAttribute('data-ov-id')).sort();
-    expect(idsOf('svg g[data-ov-id][data-ov-hue]')).toEqual(shaped.nodes.map(({ id }) => id).sort());
-    expect(idsOf('svg g[data-ov-id]:not([data-ov-hue])')).toEqual(shaped.edges.map(({ id }) => id).sort());
+    // Docked leaves are extra targets on their owner, not separately placed nodes.
+    expect(idsOf('[data-ov-camera] > [role="img"][data-ov-form][data-ov-id]:not([data-ov-docked])')).toEqual(shaped.nodes.filter(({ form }) => form !== 'dot').map(({ id }) => id).sort());
+    expect(idsOf('[data-ov-camera] > svg g[data-ov-id][data-ov-hue]')).toEqual(shaped.nodes.filter(({ form }) => form === 'dot').map(({ id }) => id).sort());
+    expect(idsOf('[data-ov-camera] > svg g[data-ov-id]:not([data-ov-hue])')).toEqual(shaped.edges.map(({ id }) => id).sort());
 
-    rerender(<GraphCanvas {...props} view="list" />);
+    // Even when only the spine is drawn, the list must expose every original connection.
+    const viewport = { x: 0, y: 0, k: 0.2 };
+    rerender(<GraphCanvas {...props} viewport={viewport} />);
+    expect(container.querySelector('[data-ov-camera]')?.getAttribute('data-ov-zoom')).toBe('overview');
+    expect(container.querySelector('[data-ov-camera] > svg text[data-ov-id]')).toBeNull();
+    rerender(<GraphCanvas {...props} viewport={viewport} view="list" />);
     expect(idsOf('tbody tr')).toEqual(graph.nodes.map(({ id }) => id).sort());
     const listed = Array.from(container.querySelectorAll('tbody tr li button'), (button) => {
       const link = button.closest('li')!;

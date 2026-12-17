@@ -13,7 +13,7 @@ const READY = { state: 'ready', label: LABEL, centreId: HUB.id, kinds: SAMPLE_KI
 const FLOW = { ...READY, layout: 'flow' } as const;
 const LAYOUTS = ['rings', 'flow'] as const;
 
-// Draw a scene summary instead of mounting thousands of SVG elements at the input limits.
+// Draw a scene summary instead of mounting thousands of nodes and lines at the input limits.
 const SUMMARY_ENGINE: GraphEngine = {
   name: 'Scene summary',
   input: 'engine',
@@ -158,19 +158,33 @@ describe('GraphCanvas flow identity', () => {
     const nodes = [HUB, ...members];
     const edges = members.map((member) => route(HUB, member));
     const props = { ...FLOW, edges, groups: [group], onSelect: vi.fn() };
-    const { rerender } = render(<GraphCanvas {...props} nodes={nodes} />);
+    const viewport = { x: 100, y: 50, k: 1 };
+    const { rerender } = render(<GraphCanvas {...props} nodes={nodes} viewport={viewport} />);
 
     expect(screen.getByRole('button', { name: '1 resource collapsed' })).toBeTruthy();
+    const summary = within(graph()).getByRole('img', { name: /^Relay pool, 2 members/ });
+    expect(summary.dataset.ovForm).toBe('summary');
+    const newcomer = { ...RELAY, id: summary.dataset.ovId!, label: 'New relay' };
     fireEvent.keyDown(graph(), { key: 'n' });
     fireEvent.keyDown(graph(), { key: 'Enter' });
     expect(screen.queryByRole('button', { name: '1 resource collapsed' })).toBeNull();
 
-    const newcomer = { ...RELAY, id: 'summary:"g"', label: 'New relay' };
-    rerender(<GraphCanvas {...props} nodes={[...nodes, newcomer]} />);
-    expect(screen.queryByRole('button', { name: '1 resource collapsed' })).toBeNull();
-    const drawing = within(graph());
-    for (const { label } of [...members, newcomer]) {
-      expect(drawing.getByText(label)).toBeTruthy();
+    const updated = [...nodes, newcomer];
+    for (const [k, zoom] of [[1, 'full'], [0.45, 'compact'], [0.2, 'overview'], [1, 'full']] as const) {
+      rerender(<GraphCanvas {...props} nodes={updated} viewport={{ ...viewport, k }} />);
+      expect(screen.queryByRole('button', { name: '1 resource collapsed' })).toBeNull();
+      const surface = graph();
+      expect(surface.querySelector('[data-ov-camera]')?.getAttribute('data-ov-zoom')).toBe(zoom);
+      for (const { id, label } of [...members, newcomer]) {
+        const card = within(surface).getByRole('img', { name: (name) => name.startsWith(`${label},`) });
+        expect(card.dataset.ovId).toBe(id);
+        expect(card.dataset.ovForm).toBe('card');
+        if (zoom === 'overview') {
+          expect(card.textContent).toBe('');
+        } else {
+          expect(within(card).getByText(label)).toBeTruthy();
+        }
+      }
     }
 
     expect(props.onSelect).not.toHaveBeenCalled();

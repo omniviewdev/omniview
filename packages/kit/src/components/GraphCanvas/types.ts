@@ -280,7 +280,7 @@ export type GraphCanvasReady = {
   /** The label of each ring, by step, in the caller's words. Without one the ring says "1 step", "2 steps". */
   readonly ringLabels?: Readonly<Record<number, string>> | undefined;
   readonly legend?: GraphLegend | undefined;
-  /** `graph` (default) draws the picture; `list` draws the same nodes and connections as a table. The caller owns it; the part asks to change it with `L`. */
+  /** `graph` (default) draws the picture; `list` draws the same nodes and connections as a table. The toolbar and `L` ask the caller to change it. */
   readonly view?: GraphView | undefined;
   /** Pan and zoom, when the caller keeps them. Without it the part keeps them (see `fit` for when it fits the graph again) and reports them when a gesture is done. */
   readonly viewport?: GraphViewport | undefined;
@@ -288,7 +288,7 @@ export type GraphCanvasReady = {
   readonly animate?: boolean | undefined;
   /** What the canvas says politely when it changes, for a screen reader ("Showing 250 of at least 612 resources"). */
   readonly status?: string | undefined;
-  /** A fourth tool beside zoom and fit: a command that opens this graph somewhere else ("Open in Graph"). */
+  /** A toolbar command that opens this graph somewhere else ("Open in Graph"). */
   readonly openElsewhere?: { readonly label: string; readonly onOpen: () => void } | undefined;
   /** Another drawing engine (see `GraphEngine`). Absent, or after it reports a failure, the part draws the graph itself. */
   readonly engine?: GraphEngine | undefined;
@@ -305,7 +305,11 @@ export type GraphCanvasReady = {
   readonly onExpand?: ((id: string) => void) | undefined;
   /** `flow` only: the person asked to close or open a frame. Set the group's `collapsed` to the requested value. */
   readonly onCollapse?: ((groupId: string, collapsed: boolean) => void) | undefined;
-  /** The person asked for the other view (`L`). */
+  /** Offer the choice of rings or flow in the toolbar. The caller sets `layout` to the requested value. */
+  readonly onLayoutChange?: ((layout: GraphLayoutKind | 'flow') => void) | undefined;
+  /** Offer the choice of right or down in the toolbar of a `flow` graph. The caller sets `direction` to the requested value. */
+  readonly onDirectionChange?: ((direction: GraphFlowDirection) => void) | undefined;
+  /** The person asked for the other view in the toolbar or with `L`. */
   readonly onViewChange?: ((view: GraphView) => void) | undefined;
   /** The pan or zoom changed, once a gesture or a key is done. */
   readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;

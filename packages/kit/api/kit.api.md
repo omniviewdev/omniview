@@ -1530,6 +1530,8 @@ export type GraphCanvasReady = {
     readonly onActivate?: ((id: string) => void) | undefined;
     readonly onExpand?: ((id: string) => void) | undefined;
     readonly onCollapse?: ((groupId: string, collapsed: boolean) => void) | undefined;
+    readonly onLayoutChange?: ((layout: GraphLayoutKind | 'flow') => void) | undefined;
+    readonly onDirectionChange?: ((direction: GraphFlowDirection) => void) | undefined;
     readonly onViewChange?: ((view: GraphView) => void) | undefined;
     readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;
     readonly onEngineFailure?: ((reason: string) => void) | undefined;
@@ -1544,7 +1546,7 @@ export type GraphConnectionRow = {
 };
 
 // @public
-export function GraphControls(input: GraphControlsProps): JSX.Element;
+export function GraphControls(input: GraphControlsProps): JSX.Element | null;
 
 // @public (undocumented)
 export type GraphControlsProps = {
@@ -1556,12 +1558,8 @@ export type GraphControlsProps = {
     readonly onZoomOut: () => void;
     readonly onFit: () => void;
     readonly offered?: boolean | undefined;
-    readonly openElsewhere?: {
-        readonly label: string;
-        readonly onOpen: () => void;
-    } | undefined;
     readonly compact?: boolean | undefined;
-} & DataAttributes;
+} & Pick<GraphCanvasReady, 'layout' | 'onLayoutChange' | 'direction' | 'onDirectionChange' | 'view' | 'onViewChange' | 'openElsewhere'> & DataAttributes;
 
 // @public
 export function GraphDefs(input: GraphDefsProps): JSX.Element;
@@ -1884,6 +1882,7 @@ export type GraphSceneEdge = {
     readonly id: string;
     readonly from: string;
     readonly to: string;
+    readonly spine?: boolean | undefined;
     readonly path: GraphScenePath;
     readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
     readonly label: string | undefined;
@@ -1921,6 +1920,21 @@ export type GraphSceneNode = {
     readonly y: number;
     readonly radius: number;
     readonly centre: boolean;
+    readonly form?: GraphNodeForm | undefined;
+    readonly box?: GraphRect | undefined;
+    readonly fullLabel?: string | undefined;
+    readonly fullSublabel?: string | undefined;
+    readonly kindLabel?: string | undefined;
+    readonly scope?: string | undefined;
+    readonly stateLabel?: string | undefined;
+    readonly members?: readonly CanvasNode[] | undefined;
+    readonly docked?: readonly CanvasNode[] | undefined;
+    readonly dockedBoxes?: readonly GraphRect[] | undefined;
+    readonly dockedVisuals?: ReadonlyArray<{
+        readonly icon: GraphSceneIcon;
+        readonly hue: DataColor;
+        readonly kindLabel: string;
+    }> | undefined;
     readonly label: string;
     readonly sublabel: string | undefined;
     readonly labelSide: GraphLabelSide;
@@ -2012,6 +2026,7 @@ export type GraphViewToggleProps = {
     readonly view: GraphView;
     readonly onViewChange: (view: GraphView) => void;
     readonly label: string;
+    readonly compact?: boolean | undefined;
 } & DataAttributes;
 
 // @public

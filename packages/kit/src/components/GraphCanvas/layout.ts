@@ -4,11 +4,12 @@ import {
   LABELLED_NODE_LIMIT,
   LABEL_LEVELS,
   SUBLABEL_LEVELS,
-  SUBLABEL_MAX_CHARS,
   bodyBox,
   bodyRadius,
   flowBox,
+  flowLabel,
   labelRect,
+  nodeSublabel,
   onEllipse,
   overlaps,
   routeBetween,
@@ -16,10 +17,10 @@ import {
   unite,
   type Route,
 } from './geometry';
-import { arrangeFlow, widenFlow, type FlowArrangement, type FlowMetadata } from './flow';
+import { arrangeFlow, widenFlow, type FlowMetadata } from './flow';
 import type { GraphModel } from './model';
 import { routeFlow, type RoutingResult } from './route';
-import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphLane, GraphLayoutKind } from './types';
+import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphLane, GraphLayoutKind, GraphNodeForm } from './types';
 
 // The layout: a pure function of the graph, so equal input gives equal output, in every browser and across renders. No random seed, no iteration order that depends on the order the caller listed the nodes in (the model sorts them),
 // no measuring of the DOM (a label's width is estimated from its characters). Only flow takes an initial aspect ratio. Ring positions are rounded to a hundredth of a unit so a different
@@ -38,7 +39,9 @@ export type PlacedNode = {
   readonly centre: boolean;
   readonly ring: number;
   readonly side: GraphLabelSide;
-  /** Whether the label is drawn at rest: not in a large graph, which names only the centre, the selection, the focus and the hover. A crowded ring shortens its labels before it leaves one out, so a graph that draws labels draws every one. */
+  /** Flow only. A dot's box includes label space and is not its hit target. */
+  readonly form?: GraphNodeForm;
+  /** Whether the layout reserves space for the label. Only large rings omit this space. */
   readonly labelled: boolean;
   /** The label and the second line as drawn: cut in the middle when they are long. */
   readonly label: string;
@@ -848,9 +851,29 @@ function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGro
   return x0 === Infinity ? { x0: 0, y0: 0, x1: 0, y1: 0 } : { x0, y0, x1, y1 };
 }
 
-/** Route once on the placed boxes. Only an overfull gap needs a second, partial pass. Its
- * cross-axis intervals stay fixed, so the first pass already knows every required width. */
-function finishFlow(edges: readonly CanvasEdge[], options: FlowOptions, arranged: FlowArrangement, nodes: readonly PlacedNode[], byId: ReadonlyMap<string, PlacedNode>): GraphLayout {
+/** A flow has a single fixed footprint per form. No ring label levels, camera scale or selection enter its placement. */
+function layoutFlow(model: GraphModel, options: FlowOptions): GraphLayout {
+  const arranged = arrangeFlow(model, options);
+  const nodes: PlacedNode[] = [];
+  const byId = new Map<string, PlacedNode>();
+  for (const id of arranged.order) {
+    const node = model.byId.get(id)!;
+    const { x, y } = arranged.positions.get(id)!;
+    const centre = id === model.centre?.id;
+    const form = node.form ?? 'card';
+    const footprint = flowBox(node);
+    const placed: PlacedNode = {
+      id, x, y, centre, form, radius: bodyRadius(centre), ring: model.rings.get(id) ?? 0,
+      side: arranged.sides.get(id)!, labelled: true, label: flowLabel(node.label, form),
+      sublabel: nodeSublabel(node.sublabel, form), hidden: hiddenOf(node),
+      box: { x0: x + footprint.x0, y0: y + footprint.y0, x1: x + footprint.x1, y1: y + footprint.y1 },
+    };
+    nodes.push(placed);
+    byId.set(id, placed);
+  }
+
+  // Only an overfull gap needs a second, partial pass. Cross-axis intervals stay fixed.
+  const { edges } = model;
   const initial = routeFlow({ edges, byId, flow: arranged.flow, options });
   const wider = widenFlow(arranged, nodes, initial.gaps, options.direction === 'down');
   const flow = wider?.flow ?? arranged.flow;
@@ -880,18 +903,19 @@ function checkLayout(kind: unknown): void {
  */
 export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', steps: number, seed?: GraphLayout, flow?: FlowOptions): GraphLayout {
   checkLayout(kind);
+  if (kind === 'flow') {
+    return layoutFlow(model, flow ?? { direction: 'right', groups: [] });
+  }
+
   const texts = new Map<string, Texts>();
   let outer = 0;
   for (const node of model.nodes) {
-    // Only rings try progressively shorter names to fit a crowded row.
     texts.set(node.id, {
-      labels: kind === 'flow' ? [truncateMiddle(node.label, LABEL_LEVELS[0])] : LABEL_LEVELS.map((max) => truncateMiddle(node.label, max)),
-      sublabel: node.sublabel === undefined || node.sublabel === '' ? undefined : truncateMiddle(node.sublabel, SUBLABEL_MAX_CHARS),
+      labels: LABEL_LEVELS.map((max) => truncateMiddle(node.label, max)),
+      sublabel: nodeSublabel(node.sublabel),
       hidden: hiddenOf(node),
     });
-    if (kind === 'rings') {
-      outer = Math.max(outer, model.rings.get(node.id) ?? 0);
-    }
+    outer = Math.max(outer, model.rings.get(node.id) ?? 0);
   }
 
   const centreId = model.centre?.id;
@@ -904,16 +928,9 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
     },
     levels: new Map(),
   };
-  const last = kind === 'rings' ? Math.max(outer, Number.isFinite(steps) ? Math.max(0, Math.floor(steps)) : 0) : 0;
+  const last = Math.max(outer, Number.isFinite(steps) ? Math.max(0, Math.floor(steps)) : 0);
   const centreNode = model.centre;
-  const options: FlowOptions | undefined = kind === 'flow' ? flow ?? { direction: 'right', groups: [] } : undefined;
-  const flowed = options === undefined ? undefined : arrangeFlow(model, options);
-  let arranged: Arrangement;
-  if (flowed !== undefined) {
-    arranged = { positions: flowed.positions, sides: flowed.sides, ellipses: new Map(), order: flowed.order, angles: new Map() };
-  } else {
-    arranged = seed !== undefined && centreNode !== undefined && seed.byId.get(centreNode.id)?.centre === true ? arrangeSeeded(model, measure, texts, last, seed, centreNode) : arrangeRings(model, measure, last);
-  }
+  const arranged = seed !== undefined && centreNode !== undefined && seed.byId.get(centreNode.id)?.centre === true ? arrangeSeeded(model, measure, texts, last, seed, centreNode) : arrangeRings(model, measure, last);
 
   const nodes: PlacedNode[] = [];
   const byId = new Map<string, PlacedNode>();
@@ -924,28 +941,18 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
       continue;
     }
 
-    const x = flowed === undefined ? round(at.x) : at.x;
-    const y = flowed === undefined ? round(at.y) : at.y;
+    const x = round(at.x);
+    const y = round(at.y);
     const centre = id === centreId;
     const side = arranged.sides.get(id) ?? outwardSide(x, centre);
     const text = texts.get(id)!;
     const level = measure.levels.get(id) ?? 0;
-    let box: GraphRect;
-    if (flowed === undefined) {
-      box = labels ? fullBox(measure, id, x, y, side) : measure.body(id, x, y);
-      content = unite(content, box);
-    } else {
-      const footprint = flowBox(model.byId.get(id)!);
-      box = { x0: x + footprint.x0, y0: y + footprint.y0, x1: x + footprint.x1, y1: y + footprint.y1 };
-    }
+    const box = labels ? fullBox(measure, id, x, y, side) : measure.body(id, x, y);
+    content = unite(content, box);
 
     const placed: PlacedNode = { id, x, y, radius: bodyRadius(centre), centre, ring: model.rings.get(id) ?? 0, side, labelled: labels, label: wording(text, level), sublabel: level < SUBLABEL_LEVELS ? text.sublabel : undefined, hidden: text.hidden, box };
     nodes.push(placed);
     byId.set(id, placed);
-  }
-
-  if (flowed !== undefined && options !== undefined) {
-    return finishFlow(model.edges, options, flowed, nodes, byId);
   }
 
   const edges: PlacedEdge[] = [];

@@ -16,6 +16,14 @@
     font-size: var(--ov-fs-13);
   }
 
+  /* The flow and the table get the space left by the controls at their actual wrapped height.
+     Rings retain the full drawing surface with floating controls. */
+  .root[data-ov-state='ready'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
   .root[data-ov-time='past'],
   .root[data-ov-time='gap'] {
     --_graph-ground: var(--ov-graph-canvas-past);
@@ -44,12 +52,20 @@
   }
 
   .viewport {
-    position: absolute;
-    inset: 0;
+    position: relative;
+    grid-area: 1 / 1 / -1;
+    min-height: 0;
     overflow: hidden;
+    isolation: isolate;
     cursor: grab;
     outline: none;
     touch-action: none;
+  }
+
+  .viewport[data-ov-layout='flow'],
+  .listBox {
+    grid-area: 2 / 1;
+    min-height: 0;
   }
 
   .viewport:focus-visible {
@@ -59,6 +75,7 @@
 
   .viewport[data-ov-over='edge'],
   .viewport[data-ov-over='node'],
+  .viewport[data-ov-over='dock-more'],
   .viewport[data-ov-over='pill'] {
     cursor: pointer;
   }
@@ -71,7 +88,19 @@
     position: absolute;
     inset: 0;
     transform-origin: 0 0;
+    will-change: transform;
     pointer-events: none;
+  }
+
+  /* The camera can suppress unreadable ring detail before the settled render removes it.
+     Foreground labels live outside the ordinary node group and stay readable. */
+  .camera[data-ov-hide-edge-labels='true'] text[data-ov-id],
+  .camera[data-ov-hide-node-labels='true'] g[data-ov-id] > text[data-ov-anchor],
+  .camera[data-ov-hide-sublabels='true'] g[data-ov-id] > text[data-ov-anchor] + text[data-ov-anchor],
+  .camera[data-ov-hide-glyphs='true'] [data-ov-glyph],
+  .camera[data-ov-hide-glyphs='true'] [data-ov-picture],
+  .camera[data-ov-hide-glyphs='true'] g[data-ov-id] > polygon {
+    display: none;
   }
 
   .viewport .camera [data-ov-muted='true'] {
@@ -120,15 +149,54 @@
     inset: 0;
   }
 
+  .tools,
+  .footer {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    min-width: 0;
+    gap: var(--ov-spacing-4);
+    pointer-events: none;
+  }
+
   .tools {
-    position: absolute;
-    top: calc(var(--ov-spacing-8) + var(--_band));
-    right: calc(var(--ov-spacing-8) + var(--_band));
+    grid-area: 1 / 1;
+    justify-content: flex-end;
+  }
+
+  .footer {
+    grid-area: 3 / 1;
+  }
+
+  .tools:not(:empty),
+  .footer:has(> .reductions, > .banner) {
+    margin: var(--ov-spacing-8);
+  }
+
+  .root[data-ov-time='gap'] .tools:not(:empty),
+  .root[data-ov-time='gap'] .footer:has(> .reductions, > .banner) {
+    margin: var(--ov-spacing-20);
+  }
+
+  .tools > *,
+  .footer > * {
+    box-sizing: border-box;
+    max-width: 100%;
+    pointer-events: auto;
+  }
+
+  .banner {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
   }
 
   .key {
     position: absolute;
-    bottom: calc(var(--ov-spacing-8) + var(--_band));
+    bottom: calc(100% + var(--ov-spacing-8) + var(--_band));
     left: calc(var(--ov-spacing-8) + var(--_band));
     display: flex;
     flex-direction: column;
@@ -136,7 +204,12 @@
     gap: var(--ov-spacing-4);
   }
 
-  /* Banners the caller passes: along the top (clear of the tools) or the bottom (clear of the key), taking no pointer themselves. */
+  .footer:has(> .reductions, > .banner) .key {
+    bottom: calc(100% + var(--ov-spacing-16) + var(--_band));
+    left: 0;
+  }
+
+  /* The non-drawing states have no tools to share the row with a banner. */
   .overlay {
     position: absolute;
     left: calc(var(--ov-spacing-8) + var(--_band));
@@ -161,16 +234,12 @@
 
   .overlay[data-ov-at='top'] {
     top: calc(var(--ov-spacing-8) + var(--_band));
-    right: calc(48px + var(--_band));
+    right: calc(var(--ov-spacing-8) + var(--_band));
   }
 
   .overlay[data-ov-at='bottom'] {
     right: calc(var(--ov-spacing-8) + var(--_band));
     bottom: calc(var(--ov-spacing-8) + var(--_band));
-  }
-
-  .root[data-ov-legend='true'] .overlay[data-ov-at='bottom'] {
-    bottom: calc(44px + var(--_band));
   }
 
   /* What is said to a screen reader and not shown. */
@@ -183,11 +252,6 @@
     border: 0;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  .listBox {
-    position: absolute;
-    inset: 0;
   }
 
   /* ---- the states that are not a graph ---- */

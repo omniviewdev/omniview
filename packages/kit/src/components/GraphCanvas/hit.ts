@@ -1,6 +1,7 @@
 import type { GraphEngineFrame, GraphPoint, GraphRect, GraphSceneEdge } from './engine';
-import { CHAR_WIDTH, distanceToSegmentSquared, lineRadius, pillOffset, pillWidth } from './geometry';
-import type { GraphLayout } from './layout';
+import { CHAR_WIDTH, DOCKED_LIMIT, distanceToSegmentSquared, flowDockBoxes, flowPillBox, lineRadius, pillOffset, pillWidth } from './geometry';
+import type { GraphLayout, PlacedNode } from './layout';
+import { graphZoom, type GraphZoom } from './levels';
 import { pathPolyline } from './path';
 import { bundleLabel } from './scene';
 
@@ -8,7 +9,7 @@ import { bundleLabel } from './scene';
 // answer alike, and the cost is a handful of candidates from a grid for the nodes (and a pass over the lines only where no node is under the point). The size of what counts as under the pointer is set in screen pixels, not in
 // the graph's units, so that a node that is three pixels wide far out is still found, and a line is easy to hit.
 
-export type GraphTarget = { readonly kind: 'node' | 'pill' | 'edge'; readonly id: string };
+export type GraphTarget = { readonly kind: 'node' | 'pill' | 'dock-more' | 'edge'; readonly id: string };
 
 /** How far beyond a node's ring a press still counts, in screen pixels: a finger is not a pixel. */
 export const NODE_SLOP = 4;
@@ -18,7 +19,13 @@ export const MIN_HIT_RADIUS = 9;
 export const EDGE_SLOP = 6;
 const CELL = 96;
 
-type Entry = { readonly id: string; readonly x: number; readonly y: number; readonly radius: number; readonly pill: { readonly x: number; readonly y: number; readonly halfWidth: number } | undefined };
+type Entry = {
+  readonly node: PlacedNode;
+  readonly box: GraphRect | undefined;
+  readonly radius: number;
+  readonly pill: GraphRect | undefined;
+  readonly dock: { readonly ids: readonly string[]; readonly boxes: readonly GraphRect[] } | undefined;
+};
 
 type LineEntry = {
   readonly edge: GraphSceneEdge;
@@ -28,7 +35,7 @@ type LineEntry = {
   readonly countHalfWidth: number;
 };
 
-/** Only supplied when the viewport draws words. Only rings reveal words for a selected endpoint. Counts remain visible without words. */
+/** Only supplied when the viewport draws words. Only rings reveal words for a selected endpoint. */
 type WordState = Pick<GraphEngineFrame, 'selectedId' | 'selectedEdgeId' | 'hoveredEdgeId'>;
 
 export function edgeWordVisible(edge: GraphSceneEdge, selected: boolean, picked: boolean, hovered: boolean): boolean {
@@ -37,24 +44,44 @@ export function edgeWordVisible(edge: GraphSceneEdge, selected: boolean, picked:
 
 export type HitIndex = {
   /** What is at `(x, y)` in the graph's units when the drawing is at scale `k`: a pill before a node (of two nodes the nearer), a node before the word on a connection, a word before a line, and of two lines the nearer. */
-  at(x: number, y: number, k: number, words?: WordState): GraphTarget | undefined;
+  at(x: number, y: number, k: number, words?: WordState, zoom?: GraphZoom): GraphTarget | undefined;
 };
 
 const cellOf = (value: number): number => Math.floor(value / CELL);
 
 const halfWidth = (word: string | undefined): number => word === undefined ? 0 : (word.length * CHAR_WIDTH) / 2 + 4;
 
+function contains(box: GraphRect, x: number, y: number, slop = 0): boolean {
+  return x >= box.x0 - slop && x <= box.x1 + slop && y >= box.y0 - slop && y <= box.y1 + slop;
+}
+
+function dotPill(node: PlacedNode): GraphRect {
+  const offset = pillOffset(node.centre);
+  const x = node.x + offset.x;
+  const y = node.y + offset.y;
+  const half = pillWidth(node.hidden) / 2;
+  return { x0: x - half, y0: y - 8, x1: x + half, y1: y + 8 };
+}
+
 /** Only index pickable connections. The scene may have moved or hidden their words after layout. */
-export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly GraphSceneEdge[]): HitIndex {
+export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly GraphSceneEdge[], docked?: ReadonlyMap<string, readonly string[]>): HitIndex {
   const entries: Entry[] = [];
   const grid = new Map<string, number[]>();
   let reach = 0;
   for (const node of nodes) {
-    const offset = pillOffset(node.centre);
-    const pill = node.hidden > 0 ? { x: node.x + offset.x, y: node.y + offset.y, halfWidth: pillWidth(node.hidden) / 2 } : undefined;
+    // A dot's footprint reserves space for text on both sides. Neither that space nor a ring label is a body.
+    const box = node.form === undefined || node.form === 'dot' ? undefined : node.box;
+    const radius = lineRadius(node.centre);
+    const ids = node.form === 'card' ? docked?.get(node.id) : undefined;
+    const dock = ids === undefined ? undefined : { ids, boxes: flowDockBoxes(node.box, ids.length) };
+    const pill = node.hidden === 0 ? undefined : box === undefined ? dotPill(node) : flowPillBox(box, node.hidden, dock !== undefined);
     const index = entries.length;
-    entries.push({ id: node.id, x: node.x, y: node.y, radius: lineRadius(node.centre), pill });
-    reach = Math.max(reach, lineRadius(node.centre), pill === undefined ? 0 : Math.hypot(offset.x, offset.y) + pill.halfWidth);
+    entries.push({ node, box, radius, pill, dock });
+    reach = box === undefined ? Math.max(reach, radius) : Math.max(reach, box.x1 - node.x, box.y1 - node.y);
+    if (pill !== undefined) {
+      reach = Math.max(reach, node.x - pill.x0, pill.x1 - node.x, node.y - pill.y0, pill.y1 - node.y);
+    }
+
     const key = `${String(cellOf(node.x))}:${String(cellOf(node.y))}`;
     const bucket = grid.get(key);
     if (bucket === undefined) {
@@ -64,7 +91,7 @@ export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly Grap
     }
   }
 
-  function nodeAt(x: number, y: number, k: number): GraphTarget | undefined {
+  function nodeAt(x: number, y: number, k: number, zoom: GraphZoom): GraphTarget | undefined {
     const slop = NODE_SLOP / k;
     const span = Math.max(reach + slop, MIN_HIT_RADIUS / k);
     let pillHit: number | undefined;
@@ -78,13 +105,24 @@ export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly Grap
             continue;
           }
 
-          const { pill } = entry;
-          if (pill !== undefined && Math.abs(x - pill.x) <= pill.halfWidth + slop && Math.abs(y - pill.y) <= 8 + slop && (pillHit === undefined || index < pillHit)) {
+          const { node, box, pill, dock } = entry;
+          if (dock !== undefined && zoom === 'full') {
+            for (let i = 0; i < dock.boxes.length; i += 1) {
+              if (contains(dock.boxes.at(i)!, x, y)) {
+                return i === DOCKED_LIMIT ? { kind: 'dock-more', id: node.id } : { kind: 'node', id: dock.ids.at(i)! };
+              }
+            }
+          }
+
+          if (pill !== undefined && (node.form === undefined || zoom === 'full') && contains(pill, x, y, box === undefined ? slop : 0) && (pillHit === undefined || index < pillHit)) {
             pillHit = index;
           }
 
-          const distance = Math.hypot(x - entry.x, y - entry.y);
-          if (distance <= Math.max(entry.radius + slop, MIN_HIT_RADIUS / k) && (distance < nodeDistance || (distance === nodeDistance && index < (nodeHit ?? Infinity)))) {
+          const dx = x - node.x;
+          const dy = y - node.y;
+          const distance = dx * dx + dy * dy;
+          const hit = box === undefined ? distance <= Math.max(entry.radius + slop, MIN_HIT_RADIUS / k) ** 2 : contains(box, x, y);
+          if (hit && (distance < nodeDistance || (distance === nodeDistance && index < (nodeHit ?? Infinity)))) {
             nodeHit = index;
             nodeDistance = distance;
           }
@@ -94,18 +132,14 @@ export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly Grap
 
     const pillNode = pillHit === undefined ? undefined : entries.at(pillHit);
     if (pillNode !== undefined) {
-      return { kind: 'pill', id: pillNode.id };
+      return { kind: 'pill', id: pillNode.node.id };
     }
 
     const hitNode = nodeHit === undefined ? undefined : entries.at(nodeHit);
-    return hitNode === undefined ? undefined : { kind: 'node', id: hitNode.id };
+    return hitNode === undefined ? undefined : { kind: 'node', id: hitNode.node.id };
   }
 
-  if (edges === undefined) {
-    return { at: nodeAt };
-  }
-
-  const lines: LineEntry[] = edges.map((edge) => {
+  const lines = edges?.map((edge): LineEntry => {
     const points = pathPolyline(edge.path);
     let x0 = Infinity;
     let y0 = Infinity;
@@ -121,13 +155,21 @@ export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly Grap
     return { edge, box: { x0, y0, x1, y1 }, points, wordHalfWidth: halfWidth(edge.label), countHalfWidth: halfWidth(bundleLabel(edge.path)) };
   });
 
-  function lineAt(x: number, y: number, k: number, words?: WordState): GraphTarget | undefined {
+  function lineAt(x: number, y: number, k: number, zoom: GraphZoom, words?: WordState): GraphTarget | undefined {
+    if (lines === undefined) {
+      return undefined;
+    }
+
     const reachOfLine = Math.max(EDGE_SLOP / k, 1);
     let nearest: string | undefined;
     let nearestDistance = reachOfLine * reachOfLine;
     for (const line of lines) {
       const { box, edge, points } = line;
-      if (Math.abs(y - edge.labelAt.y) <= 9) {
+      if (zoom === 'overview' && edge.spine === false) {
+        continue;
+      }
+
+      if ((zoom === 'full' || edge.spine === undefined) && Math.abs(y - edge.labelAt.y) <= 9) {
         const showWord = words !== undefined && edgeWordVisible(edge, edge.from === words.selectedId || edge.to === words.selectedId, edge.id === words.selectedEdgeId, edge.id === words.hoveredEdgeId);
         const width = showWord ? line.wordHalfWidth : line.countHalfWidth;
         if (width > 0 && Math.abs(x - edge.labelAt.x) <= width) {
@@ -154,8 +196,8 @@ export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly Grap
   }
 
   return {
-    at(x, y, k, words) {
-      return nodeAt(x, y, k) ?? lineAt(x, y, k, words);
+    at(x, y, k, words, zoom = graphZoom(k)) {
+      return nodeAt(x, y, k, zoom) ?? lineAt(x, y, k, zoom, words);
     },
   };
 }

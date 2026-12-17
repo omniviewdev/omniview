@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as examples from './GraphCanvas.examples';
 
 // The page of parts in the host draws every example of every part at once, and its tests look things up in all of it, so what one example costs is paid by the whole page. These tests hold the examples of this part to that:
@@ -21,6 +21,16 @@ describe('the examples of the graph canvas', () => {
     expect(container.querySelectorAll('svg g[data-ov-hue]')).toHaveLength(count);
   });
 
+  it('draws the full three-step neighbourhood only when requested', () => {
+    const { container } = render(<examples.ThreeSteps />);
+    expect(container.querySelector('svg')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Draw three steps' }));
+    expect(container.querySelectorAll('svg g[data-ov-hue]')).toHaveLength(10);
+    expect(container.querySelector('svg g[data-ov-step="3"] ellipse')).not.toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    expect(screen.getByRole('table').querySelectorAll('li[data-ov-direction="out"]')).toHaveLength(17);
+  });
+
   it('holds every example that is drawn at once to a few hundred elements, and all of them together to a few thousand', () => {
     const sizes: Record<string, number> = {};
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
@@ -31,6 +41,69 @@ describe('the examples of the graph canvas', () => {
 
     expect(Math.max(...Object.values(sizes))).toBeLessThan(400);
     expect(Object.values(sizes).reduce((sum, size) => sum + size, 0)).toBeLessThan(2500);
+  });
+
+  it('changes detail on the same release and keeps the original names and selection in the list', () => {
+    const { container } = render(<examples.FormsAndZoom />);
+    const camera = () => container.querySelector('[data-ov-camera]')!;
+    const canary = (id: string) => camera().querySelector(`[data-ov-id="${id}"][data-ov-form="card"]`)!;
+    expect(camera().getAttribute('data-ov-zoom')).toBe('full');
+    expect(camera().querySelector('[data-ov-form="dot"][data-ov-id="logs"]')).not.toBeNull();
+    expect(camera().querySelector('[data-ov-form="pill"][data-ov-id="entry"]')).not.toBeNull();
+    expect(camera().querySelector('[data-ov-docked="checkout"][data-ov-id="flags"]')).not.toBeNull();
+    expect(camera().querySelector('[data-ov-form="stack"]')).not.toBeNull();
+    expect(camera().querySelector('[data-ov-form="summary"]')).not.toBeNull();
+    const original = 'checkout-authorisation-canary-7d9f-x2kq';
+    expect(canary('canary-a').textContent).toMatch(/….*m8tz/);
+    expect(canary('canary-b').textContent).toMatch(/….*x2kq/);
+    expect(canary('canary-b').getAttribute('data-ov-tip')).toBe(original);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compact' }));
+    expect(camera().getAttribute('data-ov-zoom')).toBe('compact');
+    expect(canary('canary-a').textContent).toContain('m8tz');
+    expect(camera().querySelector('[data-ov-id="flags"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
+    expect(camera().getAttribute('data-ov-zoom')).toBe('overview');
+    expect(canary('canary-a').textContent).not.toContain('m8tz');
+    expect(canary('canary-b').getAttribute('aria-label')).toContain(original);
+
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    const table = screen.getByRole('table');
+    for (const name of ['flags', 'token', 'checkout-live-12', 'receipt-archive', original]) {
+      expect(within(table).getByText(name)).toBeDefined();
+    }
+
+    fireEvent.click(within(table).getByText(original));
+    expect(screen.getByRole('group', { name: 'Graph inspector' }).textContent).toContain(original);
+    fireEvent.click(screen.getByRole('button', { name: 'Full' }));
+    expect(camera().getAttribute('data-ov-zoom')).toBe('full');
+    expect(canary('canary-b').getAttribute('data-ov-selected')).toBe('true');
+  });
+
+  it('keeps the scenario, direction, fit and list available in a narrow pane without a second set of tools', () => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(440);
+    try {
+      render(<examples.SmartGraph />);
+      const scenario = screen.getByRole('combobox', { name: 'Graph scenario' });
+      expect(within(scenario).getAllByRole('option').map((item) => item.textContent)).toEqual([
+        'Dependency cycle', 'Release tree', 'Network path', 'Cluster · 60', 'Cluster · 250', 'Release · 4,096',
+      ]);
+      expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Zoom out' })).toBeNull();
+      fireEvent.click(screen.getByRole('radio', { name: 'Down' }));
+      fireEvent.change(scenario, { target: { value: 'release' } });
+      expect(screen.getByRole('radio', { name: 'Down', checked: true })).toBeDefined();
+      fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+      expect(screen.getByRole('table').textContent).toContain('api-7d9f-x2kq');
+      fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Right' }));
+      expect(screen.getByRole('radio', { name: 'Right', checked: true })).toBeDefined();
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
   });
 
   it('the host engine draws rounded branches, a curve and straight lines from the same connections', () => {
@@ -46,8 +119,16 @@ describe('the examples of the graph canvas', () => {
     expect(surface.textContent).not.toContain('sends');
     expect(surface.textContent).toContain('checkout');
 
+    const app = surface.querySelector('[data-ov-id="app"] rect[data-ov-body]')!;
+    const east = surface.querySelector('[data-ov-id="east"] rect[data-ov-body]')!;
+    const sourceFace = Number(app.getAttribute('x')) + Number(app.getAttribute('width'));
+    expect(surface.querySelector('[data-ov-id="sends"] path')?.getAttribute('d')?.split(',')[0]).toBe(`M${sourceFace}`);
+    expect(surface.querySelector('[data-ov-id="sends"] polygon')?.getAttribute('points')?.split(',')[0]).toBe(east.getAttribute('x'));
+
     fireEvent.click(screen.getByRole('radio', { name: 'Rings' }));
     expect(container.querySelector('[data-ov-engine="host-svg"] ellipse')).not.toBeNull();
+    expect(container.querySelector('[data-ov-engine="host-svg"] [data-ov-id="app"] circle[data-ov-body]')).not.toBeNull();
+    expect(container.querySelector('[data-ov-engine="host-svg"] rect[data-ov-body]')).toBeNull();
     const lines = container.querySelectorAll('[data-ov-engine="host-svg"] [data-ov-path]');
     expect(lines).toHaveLength(4);
     for (const line of lines) {

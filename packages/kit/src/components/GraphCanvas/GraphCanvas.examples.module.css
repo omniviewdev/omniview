@@ -35,7 +35,7 @@
 
   .playground {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--ov-spacing-8);
@@ -46,16 +46,18 @@
     padding: var(--ov-spacing-8);
   }
 
-  .scenarios {
+  .scenarios,
+  .presets {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--ov-spacing-8);
+    gap: var(--ov-spacing-4);
+    min-width: 0;
   }
 
-  /* Share the toolbar row with Flow's view switch. The canvas grows with the preview frame. */
-  .playground > .column {
-    display: contents;
+  .scenarios {
+    justify-content: space-between;
+    column-gap: var(--ov-spacing-12);
   }
 
   .playground .stage {
@@ -64,24 +66,30 @@
     min-height: 0;
   }
 
-  .summary {
-    display: flex;
-    grid-column: 1 / -1;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--ov-spacing-4) var(--ov-spacing-12);
+  .summary,
+  .inspection {
+    min-width: 0;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-18);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
 
-  @media (max-width: 380px) {
-    .playground {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto auto minmax(0, 1fr) auto;
-      justify-items: start;
-    }
+  .inspection {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-2) var(--ov-spacing-12);
+    padding: var(--ov-spacing-6) var(--ov-spacing-8);
+    border-inline-start: 2px solid var(--ov-border-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .inspection strong {
+    min-width: 0;
+    color: var(--ov-fg);
+    font-weight: 600;
   }
 
   .hostDrawing {
@@ -153,6 +161,10 @@
 
   .hostNode text {
     fill: var(--ov-fg);
+  }
+
+  .hostNode rect {
+    rx: var(--ov-radius-control);
   }
 
   .hostNode[data-ov-selected] [data-ov-body],

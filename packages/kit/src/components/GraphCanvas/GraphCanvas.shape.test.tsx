@@ -85,9 +85,18 @@ describe('GraphCanvas flow reductions', () => {
     const { rerender } = render(<GraphCanvas {...props} groups={[group]} />);
     const graph = screen.getByRole('group', { name: LABEL });
     expect(screen.getByRole('button', { name: /3 resources stacked/i })).toBeTruthy();
+    act(() => {
+      graph.focus();
+    });
     fireEvent.keyDown(graph, { key: 'n' });
+    expect(graph.querySelector('[data-ov-form="stack"][data-ov-focused="true"]')).not.toBeNull();
     fireEvent.keyDown(graph, { key: 'Enter' });
     expect(screen.queryByRole('button', { name: /resources stacked/i })).toBeNull();
+    expect(document.activeElement).toBe(graph);
+    for (const member of members) {
+      expect(graph.querySelector(`[data-ov-form="card"][data-ov-id="${member.id}"]`)).not.toBeNull();
+    }
+
     fireEvent.click(screen.getByRole('button', { name: 'Collapse Regional pool' }));
     expect(onCollapse).toHaveBeenCalledExactlyOnceWith('pool', true);
     rerender(<GraphCanvas {...props} groups={[{ ...group, collapsed: true }]} />);
@@ -241,6 +250,35 @@ describe('GraphCanvas flow reductions', () => {
     }
   });
 
+  it.each(['n', 'p'])('restores the focused original after a live frame closes and reopens (travel: %s)', (key) => {
+    const group = { id: 'pool', label: 'Regional pool' };
+    const onCollapse = vi.fn();
+    const onSelect = vi.fn<GraphCanvasReady['onSelect']>();
+    const props = { ...FLOW, nodes: NODES, edges: EDGES, selectedId: ROUTER.id, onCollapse, onSelect };
+    const { rerender } = render(<GraphCanvas {...props} groups={[group]} />);
+    const graph = screen.getByRole('group', { name: LABEL });
+    act(() => {
+      graph.focus();
+    });
+    fireEvent.keyDown(graph, { key });
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    const focused = onSelect.mock.lastCall?.[0];
+    expect(NODES.filter((node) => node.groupId === group.id).map(({ id }) => id)).toContain(focused);
+    onSelect.mockClear();
+
+    rerender(<GraphCanvas {...props} groups={[{ ...group, collapsed: true }]} />);
+    expect(document.activeElement).toBe(graph);
+    expect(graph.querySelector('[data-ov-form="summary"][data-ov-focused="true"]')?.getAttribute('aria-label')).toContain(group.label);
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    expect(onCollapse).toHaveBeenCalledExactlyOnceWith(group.id, false);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    rerender(<GraphCanvas {...props} groups={[group]} />);
+    expect(document.activeElement).toBe(graph);
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(focused);
+  });
+
   it('opens the full list from a reduction and shows the same hidden connection selected at both ends', () => {
     render(<ReducedCanvas />);
     fireEvent.click(screen.getByRole('button', { name: /1 resources? docked/i }));
@@ -250,16 +288,17 @@ describe('GraphCanvas flow reductions', () => {
       expect(table.getByRole('rowheader', { name: new RegExp(`^${label}\\b`, 'i') })).toBeTruthy();
     }
 
-    expect(table.getByRole('rowheader', { name: /^Signing key\b.*docked.*Router/i })).toBeTruthy();
+    const docked = table.getByRole('rowheader', { name: /^Signing key\b.*docked.*Router/i });
+    expect(docked.contains(document.activeElement)).toBe(true);
     expect(table.getByRole('rowheader', { name: /^East endpoint\b.*collapsed.*Regional pool/i })).toBeTruthy();
     const router = table.getByRole('rowheader', { name: /^Router\b/i }).closest('tr')!;
-    const key = table.getByRole('rowheader', { name: /^Signing key\b/i }).closest('tr')!;
+    const key = docked.closest('tr')!;
     fireEvent.click(within(router).getByRole('button', { name: /reads.*Signing key.*weak/i }));
     expect(within(key).getByRole('button', { name: /Router.*reads.*weak/i, pressed: true })).toBeTruthy();
 
     fireEvent.keyDown(within(key).getByRole('button', { name: /^Signing key\b/i }), { key: 'l' });
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.getByRole('group', { name: LABEL })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: LABEL }));
     expect(screen.queryByRole('button', { name: /resources? docked/i })).toBeNull();
   });
 
@@ -270,7 +309,7 @@ describe('GraphCanvas flow reductions', () => {
     const graph = screen.getByRole('group', { name: LABEL });
     expect(screen.getByRole('button', { name: /1 resources? collapsed/i })).toBeTruthy();
     act(() => {
-      graph.focus(); 
+      graph.focus();
     });
     fireEvent.keyDown(graph, { key: 'n' });
     expect(screen.getAllByRole('status').map((status) => status.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/Regional pool/i)]));

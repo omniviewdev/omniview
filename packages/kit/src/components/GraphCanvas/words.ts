@@ -7,6 +7,12 @@ import type { CanvasNode, GraphMark, GraphNodeState, GraphNoun, GraphNouns } fro
 /** The words in force for one graph. Counts come in as numbers so that a word can take its plural. */
 export type Words = {
   readonly tools: string;
+  readonly layout: string;
+  readonly layoutRings: string;
+  readonly layoutFlow: string;
+  readonly direction: string;
+  readonly directionRight: string;
+  readonly directionDown: string;
   readonly zoomIn: string;
   readonly zoomOut: string;
   readonly fit: string;
@@ -53,7 +59,8 @@ export type Words = {
   readonly retry: string;
   /** What the busy bar of a graph that is being read is called. */
   readonly loading: string;
-  /** The two options of the switch between the picture and the list. */
+  /** The switch between the picture and the list, and its two options. */
+  readonly view: string;
   readonly viewGraph: string;
   readonly viewList: string;
 };
@@ -80,7 +87,13 @@ function sentence(label: string | undefined, direction: 'out' | 'in', other: str
 
 /** The words that do not depend on what the things are called. */
 export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'listSummary'> = {
-  tools: 'Zoom and fit',
+  tools: 'Graph tools',
+  layout: 'Layout',
+  layoutRings: 'Rings',
+  layoutFlow: 'Flow',
+  direction: 'Direction',
+  directionRight: 'Right',
+  directionDown: 'Down',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   fit: 'Fit and tidy',
@@ -117,6 +130,7 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   mark: { added: 'Added', removed: 'Removed', changed: 'Changed' },
   retry: 'Try again',
   loading: 'Reading the graph',
+  view: 'View',
   viewGraph: 'Graph',
   viewList: 'List',
 };

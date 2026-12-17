@@ -61,12 +61,13 @@ const small = (): { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] }
 const ready = () => ({ state: 'ready' as const, label: 'Graph', ...small(), kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, centreId: 'app', onSelect: vi.fn() });
 
 const canvasOf = (container: HTMLElement): HTMLElement => container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
+const cameraOf = (container: HTMLElement): HTMLElement => container.querySelector<HTMLElement>('[data-ov-camera]')!;
 
-/** Where a point of the graph is on the screen: the pan and zoom of the group the shapes are in. */
+/** Project through the painted CSS matrix shared by the SVG lines and HTML cards. */
 function screenOfWorld(container: HTMLElement, x: number, y: number): { readonly clientX: number; readonly clientY: number } {
-  const shape = container.querySelector('svg g[data-ov-hue]')!;
-  const outer = /translate\(([^ ]+) ([^)]+)\) scale\(([^)]+)\)/.exec(shape.parentElement!.parentElement!.getAttribute('transform') ?? '')!;
-  return { clientX: Number(outer[1]) + Number(outer[3]) * x, clientY: Number(outer[2]) + Number(outer[3]) * y };
+  const { left, top } = canvasOf(container).getBoundingClientRect();
+  const [a, b, c, d, tx, ty] = /^matrix\((.+)\)$/.exec(cameraOf(container).style.transform)!.at(1)!.split(',');
+  return { clientX: left + Number(tx) + Number(a) * x + Number(c) * y, clientY: top + Number(ty) + Number(b) * x + Number(d) * y };
 }
 
 const press = (element: HTMLElement, point: { readonly clientX: number; readonly clientY: number }) => {
@@ -107,13 +108,15 @@ describe('GraphCanvas connections', () => {
     const layout = layouts.layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { ...options, aspect: 1.6 });
     const path = layout.edges.find(({ id }) => id === 'e2')!.route.path;
     const blocker = layout.byId.get('cfg')!.box;
-    const { container, rerender } = render(<GraphCanvas {...input} viewport={{ x: 100, y: 50, k: 1 }} />);
+    const { container, rerender } = render(<GraphCanvas {...input} viewport={{ x: 100, y: 50, k: 0.6 }} />);
     const group = canvasOf(container);
+    expect(cameraOf(container).dataset.ovZoom).toBe('full');
     expect(container.querySelector('svg g[data-ov-id="e2"] path')?.getAttribute('d')).toBe(pathData(path));
     expect(container.querySelector('svg text[data-ov-id="e2"]')).toBeNull();
     const point = pathPoint(path, 0.25);
     fireEvent.pointerMove(group, { ...screenOfWorld(container, point.x, point.y), pointerType: 'mouse' });
     const word = container.querySelector('svg text[data-ov-id="e2"]')!;
+    expect(word.textContent).toBe('depends on');
     const centre = Number(word.getAttribute('x'));
     const y = Number(word.getAttribute('y'));
     // Use the outer tip of the word, outside the line's hit slop even when zoomed out.
@@ -122,10 +125,24 @@ describe('GraphCanvas connections', () => {
     press(group, screenOfWorld(container, x, y));
     expect(input.onSelectEdge).toHaveBeenCalledExactlyOnceWith('e2');
 
-    rerender(<GraphCanvas {...input} selectedEdgeId="e2" viewport={{ x: 100, y: 50, k: 0.5 }} />);
+    // Full detail holds down to 0.55. From compact it takes 0.65 to reveal the word again.
+    const zoomTo = (k: number) => {
+      rerender(<GraphCanvas {...input} selectedEdgeId="e2" viewport={{ x: 100, y: 50, k }} />);
+    };
+
+    zoomTo(0.55);
+    expect(container.querySelector('svg text[data-ov-id="e2"]')?.textContent).toBe('depends on');
+    zoomTo(0.54);
+    expect(cameraOf(container).dataset.ovZoom).toBe('compact');
     expect(container.querySelector('svg text[data-ov-id="e2"]')).toBeNull();
     press(group, screenOfWorld(container, x, y));
-    expect(input.onSelectEdge).toHaveBeenLastCalledWith(undefined);
+    expect(input.onSelectEdge.mock.calls).toEqual([['e2'], [undefined]]);
+    zoomTo(0.64);
+    expect(container.querySelector('svg text[data-ov-id="e2"]')).toBeNull();
+    zoomTo(0.65);
+    expect(container.querySelector('svg text[data-ov-id="e2"]')?.textContent).toBe('depends on');
+    press(group, screenOfWorld(container, x, y));
+    expect(input.onSelectEdge.mock.calls).toEqual([['e2'], [undefined], ['e2']]);
   });
 
   it('shows and picks a flow word only on line selection or hover, not when its endpoint is selected', () => {
@@ -159,7 +176,11 @@ describe('GraphCanvas connections', () => {
     expect(input.onSelectEdge.mock.calls).toEqual([['e1'], ['e1']]);
   });
 
-  it('keeps weak and strong lines between the same ends distinct and independently selectable', () => {
+  it.each([
+    { zoom: 'full', k: 1 },
+    { zoom: 'compact', k: 0.45 },
+    { zoom: 'overview', k: 0.2 },
+  ])('keeps weak and strong lines between the same ends distinct and independently selectable at $zoom zoom', ({ zoom, k }) => {
     const props = ready();
     const route = { ...props.edges.at(0)!, role: 'flow' as const };
     const edges: CanvasEdge[] = [
@@ -167,11 +188,13 @@ describe('GraphCanvas connections', () => {
       { ...route, id: 'writes', label: 'writes' },
     ];
     const onSelectEdge = vi.fn();
-    const { container } = render(<GraphCanvas {...props} nodes={props.nodes.slice(0, 2)} edges={edges} layout="flow" onSelectEdge={onSelectEdge} />);
+    const { container } = render(<GraphCanvas {...props} nodes={props.nodes.slice(0, 2)} edges={edges} layout="flow" viewport={{ x: 100, y: 50, k }} onSelectEdge={onSelectEdge} />);
     const group = canvasOf(container);
+    expect(cameraOf(container).dataset.ovZoom).toBe(zoom);
     expect(group.querySelector('svg g[data-ov-id="reads"]')?.getAttribute('data-ov-strength')).toBe('weak');
     expect(group.querySelector('svg g[data-ov-id="writes"]')?.hasAttribute('data-ov-strength')).toBe(false);
     expect(within(group).queryByText('×2')).toBeNull();
+    expect(screen.queryByRole('button', { name: '1 connection merged' })).toBeNull();
 
     fireEvent.keyDown(group, { key: 'c' });
     fireEvent.keyDown(group, { key: 'Enter' });
@@ -184,14 +207,18 @@ describe('GraphCanvas connections', () => {
     const props = ready();
     const nodes = props.nodes.slice(0, 2);
     const edges: CanvasEdge[] = [
-      { ...props.edges.at(0)!, id: 'z', label: 'reads' },
+      { ...props.edges.at(0)!, id: 'z', label: 'reads', strength: 'strong' },
       { ...props.edges.at(0)!, id: 'a', label: 'writes', role: 'flow' },
     ];
-    const input = { ...props, nodes, edges, layout: 'flow' as const, viewport: { x: 100, y: 50, k: 1 }, onSelectEdge: vi.fn() };
+    const input = { ...props, nodes, edges, layout: 'flow' as const, onSelectEdge: vi.fn() };
     const { container, rerender } = render(<GraphCanvas {...input} selectedId="app" />);
     const group = canvasOf(container);
-    const count = within(group).getByText('×2');
-    press(group, screenOfWorld(container, Number(count.getAttribute('x')), Number(count.getAttribute('y'))));
+    expect(cameraOf(container).dataset.ovZoom).toBe('full');
+    expect(group.querySelector('svg g[data-ov-id="z"]')).toBeNull();
+    const count = within(group).getByText('×2', { selector: 'svg text[data-ov-id="a"]' });
+    const x = Number(count.getAttribute('x'));
+    const y = Number(count.getAttribute('y'));
+    press(group, screenOfWorld(container, x, y));
     const choices = screen.getByRole('group', { name: /2 merged/ });
     const buttons = within(choices).getAllByRole('button');
     expect(buttons).toHaveLength(2);
@@ -210,7 +237,9 @@ describe('GraphCanvas connections', () => {
     expect(document.activeElement).toBe(group);
 
     rerender(<GraphCanvas {...input} selectedEdgeId="z" />);
-    expect(group.querySelectorAll('svg g[data-ov-picked="true"]')).toHaveLength(1);
+    const picked = group.querySelectorAll('svg g[data-ov-picked="true"]');
+    expect(picked).toHaveLength(1);
+    expect(picked.item(0).getAttribute('data-ov-id')).toBe('a');
     fireEvent.keyDown(group, { key: 'Enter' });
     const selected = screen.getByRole('button', { name: /reads/i, pressed: true });
     expect(document.activeElement).toBe(selected);
@@ -218,8 +247,24 @@ describe('GraphCanvas connections', () => {
     expect(document.activeElement).toBe(group);
     expect(screen.queryByRole('group', { name: /2 merged/ })).toBeNull();
     expect(input.onSelectEdge).toHaveBeenCalledTimes(1);
+
+    // Zoom the fitted pair from 1 to 0.512. The count disappears, but the line still opens its originals.
+    const zoomOut = screen.getByRole('button', { name: 'Zoom out' });
+    fireEvent.click(zoomOut);
+    fireEvent.click(zoomOut);
+    expect(container.querySelector('svg text[data-ov-id="a"]')?.textContent).toContain('×2');
+    fireEvent.click(zoomOut);
+    expect(cameraOf(container).dataset.ovZoom).toBe('compact');
+    expect(container.querySelector('svg text[data-ov-id="a"]')).toBeNull();
+    press(group, screenOfWorld(container, x, y));
+    const reopened = screen.getByRole('button', { name: /reads/i, pressed: true });
+    expect(document.activeElement).toBe(reopened);
+    fireEvent.keyDown(reopened, { key: 'Escape' });
+    expect(document.activeElement).toBe(group);
+    expect(input.onSelectEdge).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(group, { key: 'l' });
-    expect(container.querySelector('li[data-ov-edge="z"] button')?.getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelectorAll('li[data-ov-edge="z"] button[aria-pressed="true"]')).toHaveLength(2);
+    expect(container.querySelectorAll('li[data-ov-edge="a"] button[aria-pressed="false"]')).toHaveLength(2);
   });
 
   it('hits a loop on its curve and visits it as a connection, without adding a keyboard neighbour', () => {
@@ -259,11 +304,14 @@ describe('GraphCanvas connections', () => {
     const start = container.querySelector('svg g[data-ov-id="start"]')!;
     const end = container.querySelector('svg g[data-ov-id="end"]')!;
     const side = container.querySelector('svg g[data-ov-id="side"]')!;
-    const other = container.querySelector('svg g[data-ov-id="other"]')!;
+    const card = (id: string) => container.querySelector<HTMLElement>(`[data-ov-form="card"][data-ov-id="${id}"]`)!;
+    const other = card('other');
     const key = placed.byId.get('key')!;
     const placement = vi.spyOn(layouts, 'layoutGraph');
     try {
-      fireEvent.pointerMove(group, { ...screenOfWorld(container, key.x, key.y), pointerType: 'mouse' });
+      const point = screenOfWorld(container, key.x, key.y);
+      fireEvent.pointerMove(group, { ...point, pointerType: 'mouse' });
+      expect(card('key').getAttribute('data-ov-hovered')).toBe('true');
       expect(start.getAttribute('data-ov-selected')).toBe('true');
       expect(end.getAttribute('data-ov-selected')).toBe('true');
       expect(side.getAttribute('data-ov-muted')).toBe('true');
@@ -278,11 +326,14 @@ describe('GraphCanvas connections', () => {
       rerender(<GraphCanvas {...input} selectedEdgeId="end" />);
       expect(start.getAttribute('data-ov-muted')).toBe('true');
       expect(end.getAttribute('data-ov-picked')).toBe('true');
-      expect(container.querySelector('svg g[data-ov-id="app"]')?.getAttribute('data-ov-muted')).toBe('true');
+      expect(card('app').getAttribute('data-ov-muted')).toBe('true');
       for (const id of ['cfg', 'key']) {
-        expect(container.querySelector(`svg g[data-ov-id="${id}"]`)?.hasAttribute('data-ov-muted')).toBe(false);
+        expect(card(id).hasAttribute('data-ov-muted')).toBe(false);
       }
 
+      press(card('key'), point);
+      expect(input.onSelect).toHaveBeenCalledExactlyOnceWith('key');
+      expect(input.onSelectEdge).toHaveBeenCalledExactlyOnceWith(undefined);
       expect(placement).not.toHaveBeenCalled();
     } finally {
       placement.mockRestore();
