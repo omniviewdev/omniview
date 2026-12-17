@@ -25,12 +25,6 @@ func IsValidLogLevel(s string) bool {
 	return slices.Contains(validLogLevels(), s)
 }
 
-// Build-time defaults injected via ldflags (e.g. -X ...buildOTLPEndpoint=...).
-var (
-	buildOTLPEndpoint      string // e.g. "https://otlp-gateway-prod-us-east-2.grafana.net/otlp"
-	buildPyroscopeEndpoint string // e.g. "https://profiles-prod-001.grafana.net"
-)
-
 // Config holds all telemetry-related configuration.
 // AuthHeader/AuthValue are set at runtime via the settings UI, never at build time.
 type Config struct {
@@ -56,16 +50,12 @@ type Config struct {
 	AuthValue         string
 }
 
-// orDefault returns s if non-empty, otherwise fallback.
-func orDefault(s, fallback string) string {
-	if s != "" {
-		return s
-	}
-	return fallback
-}
-
 // DefaultConfig returns sensible defaults based on whether the app is running
 // in development mode or production mode.
+//
+// Release builds carry no collector or Pyroscope endpoint. Nothing is sent
+// anywhere unless the user sets an endpoint themselves; the hosted path comes
+// back through the ingest gateway.
 func DefaultConfig(isDev bool) Config {
 	if isDev {
 		return Config{
@@ -76,8 +66,8 @@ func DefaultConfig(isDev bool) Config {
 			LogsShipLevel:     levelDebug,
 			LogFormat:         "otlp",
 			Profiling:         true,
-			OTLPEndpoint:      orDefault(buildOTLPEndpoint, "localhost:4318"),
-			PyroscopeEndpoint: orDefault(buildPyroscopeEndpoint, "localhost:4040"),
+			OTLPEndpoint:      "localhost:4318",
+			PyroscopeEndpoint: "localhost:4040",
 			AuthHeader:        "",
 			AuthValue:         "",
 		}
@@ -90,8 +80,8 @@ func DefaultConfig(isDev bool) Config {
 		LogsShipLevel:     levelWarn,
 		LogFormat:         "otlp",
 		Profiling:         false,
-		OTLPEndpoint:      buildOTLPEndpoint,
-		PyroscopeEndpoint: buildPyroscopeEndpoint,
+		OTLPEndpoint:      "",
+		PyroscopeEndpoint: "",
 		AuthHeader:        "",
 		AuthValue:         "",
 	}

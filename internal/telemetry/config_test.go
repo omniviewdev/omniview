@@ -46,3 +46,11 @@ func TestLogSettingsOverlay(t *testing.T) {
 	assert.Equal(t, "secret", cfg.OTLPLogAuthValue)
 	assert.Equal(t, "tenant", cfg.OTLPLogTenantID)
 }
+
+func TestAReleaseBuildCarriesNoCollectorOrProfilerEndpoint(t *testing.T) {
+	cfg := DefaultConfig(false)
+	assert.Empty(t, cfg.OTLPEndpoint)
+	assert.Empty(t, cfg.PyroscopeEndpoint)
+	assert.Empty(t, cfg.LokiEndpoint)
+	assert.Empty(t, cfg.OTLPLogEndpoint)
+}
