@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -16,18 +16,21 @@ describe('Icon', () => {
     const svg = container.querySelector('svg')!;
     expect(svg.hasAttribute('data-ov-icon-motion')).toBe(false);
     const css = await readFile(path.join(import.meta.dirname, 'Icon.module.css'), 'utf8');
-    for (const motion of ['spin', 'pulse'] as const) {
-      rerender(<Icon name="loader-circle" motion={motion} />);
-      expect(svg.getAttribute('data-ov-icon-motion')).toBe(motion);
-      const target = `.root[data-ov-icon-motion='${motion}']${motion === 'spin' ? ' > *' : ''}`;
-      const animation = declarationsOf(css, `:where(:root:not([data-ov-motion='reduced'])) ${target}`).animation;
-      expect(animation?.includes('infinite')).toBe(motion === 'spin');
-    }
+    rerender(<Icon name="loader-circle" motion="spin" />);
+    expect(svg.getAttribute('data-ov-icon-motion')).toBe('spin');
+    const spin = '.root[data-ov-icon-motion=\'spin\'] > *';
+    expect(declarationsOf(css, `:where(:root:not([data-ov-motion='reduced'])) ${spin}`).animation).toContain('infinite');
+    const reduced = ':where(:root:not([data-ov-motion=\'normal\']))';
+    expect(declarationsOf(css, `${reduced} ${spin}`, 'prefers-reduced-motion: reduce').animation).toBe('none');
+    expect(declarationsOf(css, `${reduced} .pulse`, 'prefers-reduced-motion: reduce')['animation-duration']).toBe('0s');
 
-    const system = ':where(:root:not([data-ov-motion=\'normal\'])) .root[data-ov-icon-motion]';
-    for (const selector of [system, `${system} > *`]) {
-      expect(declarationsOf(css, selector, 'prefers-reduced-motion: reduce').animation).toBe('none');
-    }
+    rerender(<Icon name="loader-circle" motion="pulse" />);
+    const artwork = svg.firstElementChild!;
+    const active = artwork.getAttribute('class');
+    fireEvent.animationEnd(artwork);
+    rerender(<Icon name="loader-circle" motion="pulse" />);
+    expect(artwork.getAttribute('class')).not.toBe(active);
+    expect(svg.querySelector('path')?.getAttribute('d')).toBe(GLYPHS['loader-circle'].layers[0]?.d);
   });
 
   it('is a decorative svg: hidden from assistive technology, no role, no name, no title', () => {
