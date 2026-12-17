@@ -7,6 +7,7 @@ import {
   SUBLABEL_MAX_CHARS,
   bodyBox,
   bodyRadius,
+  flowBox,
   labelRect,
   onEllipse,
   overlaps,
@@ -15,12 +16,12 @@ import {
   unite,
   type Route,
 } from './geometry';
-import { arrangeFlow } from './flow';
+import { arrangeFlow, type FlowMetadata } from './flow';
 import { compare, type GraphModel } from './model';
-import type { CanvasEdge, GraphFlowDirection, GraphGroup, GraphLayoutKind, CanvasNode } from './types';
+import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphLane, GraphLayoutKind } from './types';
 
 // The layout: a pure function of the graph, so equal input gives equal output, in every browser and across renders. No random seed, no iteration order that depends on the order the caller listed the nodes in (the model sorts them),
-// no measuring of the DOM (a label's width is estimated from its characters), no dependence on the size of the box it is drawn in (that is the viewport's business). Positions are rounded to a hundredth of a unit, so a different
+// no measuring of the DOM (a label's width is estimated from its characters). Only flow takes an initial aspect ratio. Positions are rounded to a hundredth of a unit, so a different
 // engine's last digit of a cosine does not change a result.
 //
 //   rings   The centre in the middle. Each step is a dotted ellipse around it, wider than tall because labels are wide. Each node of ring 1 owns a wedge of the circle as wide as its share of the nodes that hang from it
@@ -68,22 +69,31 @@ export type GraphLayout = {
   readonly edges: readonly PlacedEdge[];
   /** One for each step from 1 to `steps` (or to the outermost ring a node is on, if that is more). A flow draws no rings. */
   readonly rings: readonly PlacedRing[];
-  /** What the graph draws: nodes with their labels, and the rings. */
+  /** What the graph draws: nodes, labels, frames and rings. */
   readonly bounds: GraphRect;
-  /** The nodes with their labels, without the rings. */
+  /** The nodes with their labels and frames, without the rings. */
   readonly content: GraphRect;
   /** The places of the nodes that left, the last `MEMORY_LIMIT` of them, for the layout that is made from this one (see `layoutGraph`'s `seed`). */
   readonly memory: ReadonlyMap<string, Remembered>;
   /** How many nodes have been put in place one at a time, or have left, since a layout was made whole: how far the picture is from the one a whole layout would draw. 0 for a whole layout. */
   readonly drift: number;
+  /** `flow` only: the ranking, parent forest, bands and reserved routes. */
+  readonly flow?: FlowMetadata;
   /** `flow` only: the frames of the groups, outer before inner. */
   readonly groups?: readonly GraphSceneGroup[];
   /** `flow` only: the labels of each node's groups, outermost first. */
   readonly groupPaths?: ReadonlyMap<string, readonly string[]>;
 };
 
-/** What a `flow` graph is laid out by besides its nodes and connections: the way its ranks advance, and its groups. */
-export type FlowOptions = { readonly direction: GraphFlowDirection; readonly groups: readonly GraphGroup[] };
+/** The structure and available space for a flow, in addition to its nodes and connections. */
+export type FlowOptions = {
+  readonly direction: GraphFlowDirection;
+  readonly groups: readonly GraphGroup[];
+  readonly lanes?: readonly GraphLane[] | undefined;
+  readonly spine?: readonly GraphEdgeRole[] | undefined;
+  /** Initial viewport width divided by height. */
+  readonly aspect?: number | undefined;
+};
 
 /** How many connections of a node are left out, as a whole number (0 for none, and for anything that is not a positive number). */
 export function hiddenOf(node: CanvasNode): number {
@@ -829,8 +839,8 @@ function checkLayout(kind: unknown): void {
 }
 
 /**
- * The layout of a graph. `steps` is how many rings are drawn (and so how many are in `rings`), more if a node is on an outer one. A graph of more than `LABELLED_NODE_LIMIT` nodes is laid out without room for labels, since
- * it draws none but those of the centre, the selection, the focus and the hover. The same model, kind and steps always give the same layout.
+ * The layout of a graph. `steps` is how many rings are drawn (and so how many are in `rings`), more if a node is on an outer one. Above `LABELLED_NODE_LIMIT`, rings leave no room for labels;
+ * a flow keeps its fixed footprints at every level of detail. The same model and layout options always give the same layout.
  *
  * Given the layout it follows (`seed`, a `rings` layout about the same centre) it is a layout made from that one: the nodes that are in both stay where they were, the ones that are new are put in place beside what they hang from, and the ones that left leave a gap (see
  * `arrangeSeeded`). A different centre or a flow always gets a whole layout.
@@ -863,7 +873,7 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
   };
   const last = kind === 'rings' ? Math.max(outer, Number.isFinite(steps) ? Math.max(0, Math.floor(steps)) : 0) : 0;
   const centreNode = model.centre;
-  const flowed = kind === 'flow' ? arrangeFlow(model, flow?.direction ?? 'right', flow?.groups ?? [], (id, side) => labels ? fullBox(measure, id, 0, 0, side) : measure.body(id, 0, 0), truncateMiddle) : undefined;
+  const flowed = kind === 'flow' ? arrangeFlow(model, flow ?? { direction: 'right', groups: [] }) : undefined;
   let arranged: Arrangement;
   if (flowed !== undefined) {
     arranged = { positions: flowed.positions, sides: flowed.sides, ellipses: new Map(), order: flowed.order, angles: new Map() };
@@ -886,8 +896,15 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
     const side = arranged.sides.get(id) ?? outwardSide(x, centre);
     const text = texts.get(id)!;
     const level = measure.levels.get(id) ?? 0;
-    const labelled = labels;
-    const placed: PlacedNode = { id, x, y, radius: bodyRadius(centre), centre, ring: model.rings.get(id) ?? 0, side, labelled, label: wording(text, level), sublabel: level < SUBLABEL_LEVELS ? text.sublabel : undefined, hidden: text.hidden, box: labelled ? fullBox(measure, id, x, y, side) : measure.body(id, x, y) };
+    let box: GraphRect;
+    if (flowed === undefined) {
+      box = labels ? fullBox(measure, id, x, y, side) : measure.body(id, x, y);
+    } else {
+      const footprint = flowBox(model.byId.get(id)!);
+      box = { x0: x + footprint.x0, y0: y + footprint.y0, x1: x + footprint.x1, y1: y + footprint.y1 };
+    }
+
+    const placed: PlacedNode = { id, x, y, radius: bodyRadius(centre), centre, ring: model.rings.get(id) ?? 0, side, labelled: labels, label: wording(text, level), sublabel: level < SUBLABEL_LEVELS ? text.sublabel : undefined, hidden: text.hidden, box };
     nodes.push(placed);
     byId.set(id, placed);
     content = unite(content, placed.box);
@@ -902,7 +919,8 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
   for (const edge of model.edges) {
     const from = byId.get(edge.from);
     const to = byId.get(edge.to);
-    if (from === undefined || to === undefined) {
+    // A loop participates in cycle detection and the list, but has no distinct endpoints for this route.
+    if (from === undefined || to === undefined || from === to) {
       continue;
     }
 
@@ -944,5 +962,5 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
 
   const nothing: GraphRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
   const laid: GraphLayout = { nodes, byId, edges, rings, bounds: bounds ?? nothing, content: content ?? nothing, memory: arranged.memory ?? new Map(), drift: arranged.drift ?? 0 };
-  return flowed === undefined ? laid : { ...laid, groups: flowed.groups, groupPaths: flowed.paths };
+  return flowed === undefined ? laid : { ...laid, flow: flowed.flow, groups: flowed.groups, groupPaths: flowed.paths };
 }

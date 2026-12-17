@@ -18,7 +18,7 @@ export type ShapeInput = {
   readonly expanded?: ReadonlySet<string> | undefined;
   /** Open frames by group id, never by a summary's drawn id. A closed ancestor overrides descendant expansions. */
   readonly expandedGroups?: ReadonlySet<string> | undefined;
-  /** Maximum number of drawn nodes, unless the protected nodes alone exceed it. Default 250. */
+  /** Maximum number of drawn nodes, unless the protected nodes alone exceed it. Omitted or non-finite budgets use 250. */
   readonly budget?: number | undefined;
 };
 
@@ -930,7 +930,8 @@ export function shapeGraph(input: ShapeInput): ShapedGraph {
   }
 
   dock(items, links);
-  const limit = Math.max(0, Math.floor(input.budget ?? DRAW_LIMIT));
+  const requested = input.budget;
+  const limit = requested !== undefined && Number.isFinite(requested) ? Math.max(0, Math.floor(requested)) : DRAW_LIMIT;
   const grouped = stackSiblings(items, links, reserved, input.expanded, limit);
   collapse(items, reserved);
   budget(items, frames, grouped, reserved, limit);

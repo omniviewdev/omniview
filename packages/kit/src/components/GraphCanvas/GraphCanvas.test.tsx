@@ -3,7 +3,7 @@ import { Profiler } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GraphEngine, GraphEngineFrame, GraphEngineReport } from './engine';
 import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, generatedGraph, neighbourhoodGraph, reachGraph, type SampleGraph } from './exampleGraphs';
-import { CHAR_WIDTH } from './geometry';
+import { CHAR_WIDTH, flowBox } from './geometry';
 import { GraphCanvas } from './GraphCanvas';
 import { layoutGraph } from './layout';
 import * as layouts from './layout';
@@ -165,7 +165,7 @@ describe('GraphCanvas', () => {
     const props = ready();
     const { container } = render(<GraphCanvas {...props} nodes={nodes} edges={edges} layout="flow" centreId={undefined} />);
     const first = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2).nodes[0]?.id;
-    expect(first).toBeDefined();
+    expect(first).toBe('app');
     const group = canvasOf(container);
     fireEvent.keyDown(group, { key: 'Enter' });
     expect(props.onSelect).toHaveBeenCalledWith(first);
@@ -1116,7 +1116,8 @@ describe('GraphCanvas: fitting the graph to its box', () => {
     const ids = ['A', 'B', 'C', 'D', 'E', 'F'];
     const edges = ids.slice(1).map((id, i): CanvasEdge => ({ id, from: ids.at(i)!, to: id, role: 'flow', state: 'present' }));
     const show = (sublabel: string) => {
-      const nodes = ids.map((id, tier): CanvasNode => ({ id, label: id, tier, step: tier, kind: 'application', state: 'present', sublabel }));
+      // A dot reserves room for its text. A card has a fixed width.
+      const nodes = ids.map((id, step): CanvasNode => ({ id, label: id, step, kind: 'application', form: 'dot', state: 'present', sublabel }));
       return <GraphCanvas {...ready()} layout="flow" centreId={undefined} nodes={nodes} edges={edges} selectedId="F" />;
     };
 
@@ -1135,8 +1136,8 @@ describe('GraphCanvas: fitting the graph to its box', () => {
 
   it('reports a Fit interrupted by List once and still auto-fits when the flow grows wider', () => {
     fakeViewportTime();
-    const props = { ...ready(), ...small(), layout: 'flow' as const, animate: true, onViewportChange: vi.fn() };
-    const wider = props.nodes.map((node) => ({ ...node, sublabel: 'Checking the incoming delivery' }));
+    const props = { ...ready(), ...small('flow'), layout: 'flow' as const, animate: true, onViewportChange: vi.fn() };
+    const wider = props.nodes.map((node) => ({ ...node, form: 'dot' as const, sublabel: 'Checking the incoming delivery' }));
     const { container, rerender } = render(<GraphCanvas {...props} nodes={wider} />);
     const wideFit = cameraOf(container);
     rerender(<GraphCanvas {...props} />);
@@ -1230,18 +1231,21 @@ describe('GraphCanvas: activity', () => {
 
   it('replaces a short second line without losing its new text on repaint, and reflows when it grows', () => {
     const input = { ...props(), layout: 'flow' as const, viewport: { x: 0, y: 0, k: 1 } };
-    const show = (sublabel: string, kinds = input.kinds) => <GraphCanvas {...input} kinds={kinds} nodes={[{ ...app, sublabel }, cfg]} />;
+    const show = (sublabel: string, kinds = input.kinds) => <GraphCanvas {...input} kinds={kinds} nodes={[{ ...app, form: 'dot', sublabel }, cfg]} />;
     const { container, rerender } = render(show(''));
+    const drawing = canvasOf(container).querySelector('svg')!;
     const singleLine = screenOf(container, 'cfg');
     rerender(show('Ready'));
     const before = screenOf(container, 'cfg');
-    expect(before.clientY).toBeGreaterThan(singleLine.clientY);
+    // Both lines fit beside the dot without increasing its height or its name's width.
+    expect(drawing.contains(screen.getByText('Ready'))).toBe(true);
+    expect(before).toEqual(singleLine);
     rerender(show('Waiting'));
     expect(screen.queryByText('Ready')).toBeNull();
-    expect(screen.getByText('Waiting')).toBeDefined();
+    expect(drawing.contains(screen.getByText('Waiting'))).toBe(true);
     expect(screenOf(container, 'cfg')).toEqual(before);
     rerender(show('Waiting', { ...input.kinds }));
-    expect(screen.getByText('Waiting')).toBeDefined();
+    expect(drawing.contains(screen.getByText('Waiting'))).toBe(true);
     rerender(show('Transferring a larger package'));
     expect(screenOf(container, 'cfg').clientX).toBeGreaterThan(before.clientX);
     rerender(show(''));
@@ -1250,18 +1254,21 @@ describe('GraphCanvas: activity', () => {
   });
 
   it('lays out a wider second line again and picks the node where it moved', () => {
-    const input = { ...props(), layout: 'flow' as const, viewport: { x: 0, y: 0, k: 1 } };
+    const dot: CanvasNode = { ...app, form: 'dot' };
+    const input = { ...props(), nodes: [dot, cfg], layout: 'flow' as const, viewport: { x: 0, y: 0, k: 1 } };
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const before = screenOf(container, 'cfg');
-    const wider: CanvasNode = { ...app, sublabel: 'Checking the incoming delivery' };
+    const wider: CanvasNode = { ...dot, sublabel: 'Checking the incoming delivery' };
     rerender(<GraphCanvas {...input} nodes={[wider, cfg]} />);
-    expect(screen.getByText(wider.sublabel!)).toBeDefined();
+    expect(canvasOf(container).querySelector('svg')!.contains(screen.getByText(wider.sublabel!))).toBe(true);
     const after = screenOf(container, 'cfg');
     expect(after.clientX).toBeGreaterThan(before.clientX);
+    const gap = after.clientX + flowBox(cfg).x0 - (screenOf(container, 'app').clientX + flowBox(wider).x1);
+    expect(gap).toBeCloseTo(72, 2);
     press(canvasOf(container), after);
     expect(input.onSelect).toHaveBeenCalledExactlyOnceWith('cfg');
 
-    rerender(<GraphCanvas {...input} nodes={[app, cfg]} />);
+    rerender(<GraphCanvas {...input} />);
     expect(screen.queryByText(wider.sublabel!)).toBeNull();
     expect(screenOf(container, 'cfg')).toEqual(before);
   });

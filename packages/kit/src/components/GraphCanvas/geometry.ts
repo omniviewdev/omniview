@@ -1,4 +1,5 @@
 import type { GraphLabelSide, GraphPoint, GraphRect } from './engine';
+import type { CanvasNode } from './types';
 
 // The measures of the drawing, in the graph's own units (one unit is one pixel at zoom 1): a node's body, the double ring of the centre, the halo of the selection, the badge and the "+N" pill, and
 // the estimates of how much room a label takes. Nothing here measures the DOM: the layout is a pure function of the graph, so the same graph is laid out the same in every browser, font and test.
@@ -116,9 +117,13 @@ export function labelAnchor(centre: boolean, side: GraphLabelSide, hasSublabel: 
   return { x: 0, y: -(radius + 8) - (hasSublabel ? 14 : 0), subY: -(radius + 8), anchor: 'middle' };
 }
 
+function textWidth(centre: boolean, first: number, second: number): number {
+  return Math.max(first * CHAR_WIDTH * (centre ? 1.06 : 1), second * CHAR_WIDTH);
+}
+
 /** How wide a label's text is, estimated from its characters: the wider of its two lines (the centre's name is bold). */
 export function labelWidth(centre: boolean, label: string, sublabel: string | undefined): number {
-  return Math.max(lengthOf(label) * CHAR_WIDTH * (centre ? 1.06 : 1), sublabel === undefined ? 0 : lengthOf(sublabel) * CHAR_WIDTH);
+  return textWidth(centre, lengthOf(label), sublabel === undefined ? 0 : lengthOf(sublabel));
 }
 
 /** The room a label takes, in the graph's units: its text block, from above the first baseline to below the last. */
@@ -144,6 +149,36 @@ export function bodyBox(x: number, y: number, centre: boolean, hidden: number): 
   }
 
   return { x0, y0: y - reach, x1, y1 };
+}
+
+function centredBox(width: number, height: number): GraphRect {
+  return { x0: -width / 2, y0: -height / 2, x1: width / 2, y1: height / 2 };
+}
+
+const CARD = centredBox(184, 44);
+const ROLLUP = centredBox(184, 64);
+
+/** The footprint about a flow node's centre, independent of zoom and of which labels are currently visible. */
+export function flowBox(node: CanvasNode): GraphRect {
+  switch (node.form) {
+    case 'summary':
+    case 'stack':
+      return ROLLUP;
+    case 'pill':
+      // The glyph and padding use 28 units. The name takes the remaining room.
+      return centredBox(Math.min(120, 28 + Math.ceil(lengthOf(node.label) * CHAR_WIDTH)), 22);
+    case 'dot': {
+      // Leave room for a side label on either side of the anchor, including the bold centre and its ring.
+      const width = textWidth(true, Math.min(lengthOf(node.label), LABEL_MAX_CHARS), node.sublabel === undefined ? 0 : Math.min(lengthOf(node.sublabel), SUBLABEL_MAX_CHARS));
+      const count = node.hiddenConnections ?? 0;
+      const body = bodyBox(0, 0, true, Number.isFinite(count) ? Math.floor(count) : 0);
+      return centredBox(2 * Math.max(body.x1, LABEL_GAP + width), 2 * body.y1);
+    }
+
+    case 'card':
+    case undefined:
+      return CARD;
+  }
 }
 
 /** The room a node takes: its body and, when labels are drawn, its label. A large graph names the nodes that matter (the centre, the selection, the focus) and not the rest, so its layout leaves no room for names. */

@@ -3,6 +3,12 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Structural connections and lanes (F2)
+
+`flow` follows `hierarchy` and `flow` connections by default. Give each structural connection a `role`. An edge without one is a reference: its label cannot make it structural. To follow a different set, give `GraphCanvas` and `graphRows` the same `spine`.
+
+Use `tier` to order peers. To pin tiers, pass `lanes`. Set `arrange` on a group to choose between shared ranks (`aligned`) and independent frames (`packed`). Without an explicit choice, the layout considers how many structural connections cross frames.
+
 ## Flow nodes and connections (F1)
 
 Rename `CanvasNode.rank` to `CanvasNode.tier`. The number still starts at 0. Leave it out to let the flow place the node from its incoming connections.
@@ -12,7 +18,7 @@ Pass the original nodes and connections to `GraphCanvas` and `graphRows`. Both n
 including members of stacks and closed groups. Use `shapeGraph` separately to inspect the drawing's `reductions` and membership.
 
 - Set `CanvasEdge.role` to `hierarchy`, `flow`, `reference` or `placement`. An omitted role means `reference`, regardless of the label.
-  A leaf referenced by just one node can now dock on it. All roles still participate in flow ordering.
+  A leaf referenced by just one node can now dock on it.
 - Set `CanvasNode.form` to override the form chosen for a flow. Name tiers with `lanes` and overlapping sets of nodes with `boundaries`.
 - A frame can specify `kind` and `arrange`. To control whether it is closed, pass `GraphGroup.collapsed` and update it in `onCollapse(groupId, collapsed)`.
 

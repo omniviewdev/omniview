@@ -134,13 +134,13 @@ export type CanvasNode = {
   readonly visual?: VisualRef | undefined;
   /** `flow` only: the group the node is drawn in, the innermost. One the graph does not have leaves the node in none. */
   readonly groupId?: string | undefined;
-  /** `flow` only: the node's tier, starting at 0. Absent: one more than the highest tier of its predecessors, or 0 if it has none. */
+  /** `flow` only: a rank pin when lanes are present, otherwise an ordering hint. A pin cannot precede or share a rank with a spine predecessor. */
   readonly tier?: number | undefined;
   /** The caller's choice of form instead of the one chosen when shaping a flow. */
   readonly form?: GraphNodeForm | undefined;
 };
 
-/** One connection, drawn from `from` to `to` with an arrow at `to` unless `directed` is `false`. An edge that names a node the graph does not hold, or the same node twice, is ignored. */
+/** One connection, drawn from `from` to `to` with an arrow at `to` unless `directed` is `false`. Missing endpoints are ignored. A flow keeps self-loops for ranking and the list; rings ignore them. */
 export type CanvasEdge = {
   /** Unique in the graph. */
   readonly id: string;
@@ -257,16 +257,17 @@ export type GraphCanvasReady = {
   /**
    * How the nodes are placed. Default `rings`. A graph drawn for the first time gets the same positions for the same input. A `rings` graph that then changes keeps what it has: the nodes that stay keep their places, new ones go beside the node they hang from, and nodes that left leave a gap; it is
    * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `flow` has ranks that advance in a
-   * `direction`, the members of each of the `groups` kept together in every rank, so that a group's frame is one rectangle through the ranks it spans and reads as a column (or a row); it is laid out whole each time, and the same nodes,
-   * connections, direction and groups always give the same picture.
+   * `direction`, with the members of each frame kept together. It uses the initial viewport aspect to pack frames and wrap wide runs of siblings. A resize changes the fit, not the placement.
    */
   readonly layout?: GraphLayoutKind | 'flow' | undefined;
   /** `flow` only: the way the ranks advance. Default `right`. */
   readonly direction?: GraphFlowDirection | undefined;
   /** `flow` only: the frames that hold nodes and other frames. */
   readonly groups?: readonly GraphGroup[] | undefined;
-  /** `flow` only: names for the tiers. */
+  /** `flow` only: names for the tiers. A nonempty set enables tier pins. */
   readonly lanes?: readonly GraphLane[] | undefined;
+  /** `flow` only: connection roles that set ranks. Default `hierarchy` and `flow`. */
+  readonly spine?: readonly GraphEdgeRole[] | undefined;
   /** `flow` only: sets of nodes that can overlap or cross frames without changing placement. */
   readonly boundaries?: readonly GraphBoundary[] | undefined;
   /** How many steps around the centre the graph shows: that many dotted rings are drawn (0 draws none). Default 2. */

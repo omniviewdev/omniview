@@ -6,7 +6,7 @@ Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/f1` · `wip/smart-graph-f1`
 
 ## Progress
 
-- 2026-12-17 — Rebased the worktree onto reviewed F0 `63bc3c757c`. 334 focused tests passed, including exact list membership, stacked neighbours, explicit closure, self-loop focus and keyboard handoff. Kit types, lint, styles, API check, compiler probe, changed-file diagnostics and Helm production build passed. Node shape + layout + routes p95 (ms, 20 first / 60 warm): 250 nodes right 4.736 / 1.136, down 4.596 / 1.043; 4,096 nodes right 25.488 / 12.593, down 25.789 / 12.566. The latter draws 235 nodes and 881 connections. This is not a browser frame measurement.
+- 2026-12-17 — Review pass `dfd64a17e0`: 362 tests passed, including bounded rendering, original keyboard identity, deep frame folding and paginated lists. Kit types, lint, styles, API, compiler probe, changed-file diagnostics, Helm build and 127 gallery routes passed. Baseline at 01:50: load averages 7.26 / 9.36 / 7.72 (`uptime`), Node p95 in ms, 20 first / 60 warm, shape + placement + routes. At 250 nodes: right 4.300 / 0.862, down 4.354 / 0.890. At 4,096 nodes: right 20.632 / 7.811, down 20.616 / 7.908; 235 nodes and 887 connections drawn. This measures the isolated membership checkpoint, not browser frames or the subsequent router.
 
 - 2026-12-17 — First join: 310 focused tests, typecheck, Kit build and API checks, and the linked Helm lab build passed. Addressing folded membership, frame closure and selection races from independent review before the final bench and visual pass.
 

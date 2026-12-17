@@ -359,6 +359,25 @@ describe('flow shaping', () => {
     expect(ring?.connections).toEqual([]);
   });
 
+  it('uses the default draw limit for non-finite budgets', () => {
+    const input = { nodes: Array.from({ length: 251 }, (_, index) => node(`peer-${index}`)), edges: [] };
+    const baseline = shapeGraph(input);
+    expect(baseline.nodes).toHaveLength(250);
+    expect(baseline.reductions.overBudget).toBe(1);
+    expectAccounting(input, baseline);
+
+    for (const budget of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(shapeGraph({ ...input, budget }), `budget: ${budget}`).toEqual(baseline);
+    }
+  });
+
+  it.each([0, 1])('respects an explicit draw budget of %i', (budget) => {
+    const input = { nodes: [node('a'), node('b')], edges: [], budget };
+    const shaped = shapeGraph(input);
+    expect(shaped.nodes).toHaveLength(budget);
+    expectAccounting(input, shaped);
+  });
+
   it('collapses the largest healthy group first to meet a budget', () => {
     const members = (groupId: string, count: number) => Array.from({ length: count }, (_, index) => node(`${groupId}-${index}`, { kind: `kind-${index}`, groupId }));
     const input = {

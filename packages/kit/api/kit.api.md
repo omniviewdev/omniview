@@ -1510,6 +1510,7 @@ export type GraphCanvasReady = {
     readonly direction?: GraphFlowDirection | undefined;
     readonly groups?: readonly GraphGroup[] | undefined;
     readonly lanes?: readonly GraphLane[] | undefined;
+    readonly spine?: readonly GraphEdgeRole[] | undefined;
     readonly boundaries?: readonly GraphBoundary[] | undefined;
     readonly steps?: number | undefined;
     readonly fit?: string | undefined;
@@ -1850,6 +1851,7 @@ export type GraphRowsInput = {
     readonly centreId?: string | undefined;
     readonly layout?: GraphLayoutKind | 'flow' | undefined;
     readonly direction?: GraphFlowDirection | undefined;
+    readonly spine?: readonly GraphEdgeRole[] | undefined;
     readonly groups?: readonly GraphGroup[] | undefined;
     readonly lanes?: readonly GraphLane[] | undefined;
     readonly boundaries?: readonly GraphBoundary[] | undefined;

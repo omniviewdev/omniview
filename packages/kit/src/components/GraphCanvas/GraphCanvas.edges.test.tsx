@@ -95,15 +95,29 @@ describe('GraphCanvas connections', () => {
     const props = ready();
     // The vertical connection from the first tier to the last must move its word past the middle node.
     const nodes = props.nodes.map((node, tier): CanvasNode => ({ ...node, label: node.id, tier }));
-    const edges: CanvasEdge[] = [{ ...props.edges.at(1)!, label: 'depends on', role: 'flow' }];
-    const input = { ...props, nodes, edges, centreId: undefined, layout: 'flow' as const, direction: 'down' as const, onSelectEdge: vi.fn() };
-    const middle = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction: 'down', groups: [] }).edges.at(0)!.route.labelAt;
+    const lanes = nodes.map(({ label }, tier) => ({ tier, label }));
+    const edges: CanvasEdge[] = [
+      { ...props.edges.at(0)!, label: undefined, role: 'flow' },
+      // The reference crosses the chain without changing the last node's spine parent.
+      { ...props.edges.at(1)!, label: 'depends on', role: 'reference' },
+      { id: 'e3', from: 'cfg', to: 'key', role: 'flow', state: 'present' },
+    ];
+    const options = { direction: 'down' as const, groups: [], lanes };
+    const input = { ...props, nodes, edges, centreId: undefined, layout: 'flow' as const, ...options, onSelectEdge: vi.fn() };
+    const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, options);
+    const middle = layout.edges.find(({ id }) => id === 'e2')!.route.labelAt;
+    const blocker = layout.byId.get('cfg')!.box;
+    expect(middle.x).toBeGreaterThan(blocker.x0);
+    expect(middle.x).toBeLessThan(blocker.x1);
+    expect(middle.y).toBeGreaterThan(blocker.y0);
+    expect(middle.y).toBeLessThan(blocker.y1);
     const { container, rerender } = render(<GraphCanvas {...input} viewport={{ x: 100, y: 50, k: 1 }} />);
     const group = canvasOf(container);
     const word = container.querySelector('svg text[data-ov-id="e2"]')!;
     // The left end of the word is outside both the line and the middle node's hit area.
     const x = Number(word.getAttribute('x')) - 30;
     const y = Number(word.getAttribute('y'));
+    expect(y < blocker.y0 || y > blocker.y1).toBe(true);
     press(group, screenOfWorld(container, x, middle.y));
     expect(props.onSelect).toHaveBeenCalledExactlyOnceWith(undefined);
     press(group, screenOfWorld(container, x, y));

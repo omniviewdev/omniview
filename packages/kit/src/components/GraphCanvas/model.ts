@@ -10,10 +10,10 @@ export function compare(a: string, b: string): number {
 }
 
 export type GraphModel = {
-  /** Every node once, by the ring it is drawn on, then its kind, label and id. */
+  /** Every node once: by id in a flow; by ring, kind, label and id in rings. */
   readonly nodes: readonly CanvasNode[];
   readonly byId: ReadonlyMap<string, CanvasNode>;
-  /** Every connection once, by id, between known nodes. The original flow list also keeps self-loops. */
+  /** Every connection once, by id, between known nodes. Flows retain self-loops for cycle detection. */
   readonly edges: readonly CanvasEdge[];
   readonly centre: CanvasNode | undefined;
   /** The ring each node is drawn on: the centre on 0, every other node on 1 or more. */
@@ -29,7 +29,7 @@ function ringOf(step: number): number {
 
 /**
  * Keep the first node and edge of each id and drop edges with missing ends. Rings pick a centre when none is named.
- * The drawing omits self-loops, but the original flow list needs both ends of every loop, including merged ones.
+ * In a flow the ranker sees every loop. Only the list visits both ends of a loop; a node is never its own keyboard neighbour.
  */
 export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasEdge[], centreId: string | undefined, pick = true, view: GraphView = 'graph'): GraphModel {
   const seen = new Map<string, CanvasNode>();
@@ -54,14 +54,15 @@ export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasE
     rings.set(node.id, node === centre ? 0 : ringOf(node.step));
   }
 
-  const ordered = [...seen.values()].sort((a, b) => (rings.get(a.id) ?? 0) - (rings.get(b.id) ?? 0) || compare(a.kind, b.kind) || compare(a.label, b.label) || compare(a.id, b.id));
+  const ordered = [...seen.values()].sort(pick
+    ? (a, b) => (rings.get(a.id) ?? 0) - (rings.get(b.id) ?? 0) || compare(a.kind, b.kind) || compare(a.label, b.label) || compare(a.id, b.id)
+    : (a, b) => compare(a.id, b.id));
   const byId = new Map(ordered.map((node) => [node.id, node] as const));
 
   const known = new Set<string>();
   const kept: CanvasEdge[] = [];
-  const keepLoops = !pick && view === 'list';
   for (const edge of edges) {
-    if (known.has(edge.id) || (!keepLoops && edge.from === edge.to) || !byId.has(edge.from) || !byId.has(edge.to)) {
+    if (known.has(edge.id) || (pick && edge.from === edge.to) || !byId.has(edge.from) || !byId.has(edge.to)) {
       continue;
     }
 
@@ -73,6 +74,10 @@ export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasE
   const outgoing = new Map<string, CanvasEdge[]>();
   const incoming = new Map<string, CanvasEdge[]>();
   for (const edge of kept) {
+    if (view === 'graph' && edge.from === edge.to) {
+      continue;
+    }
+
     const out = outgoing.get(edge.from);
     if (out === undefined) {
       outgoing.set(edge.from, [edge]);

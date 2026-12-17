@@ -3,7 +3,7 @@ import { frameNames } from './frameDepth';
 import { layoutGraph, type GraphLayout } from './layout';
 import { buildModel, compare, type GraphModel } from './model';
 import { isOverloaded, orderedGroups, shapeGraph, type ShapedGraph } from './shape';
-import type { CanvasEdge, CanvasNode, GraphBoundary, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphLayoutKind, GraphSlot } from './types';
+import type { CanvasEdge, CanvasNode, GraphBoundary, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphLayoutKind, GraphSlot } from './types';
 
 export type GraphRowsInput = {
   readonly nodes: readonly CanvasNode[];
@@ -13,6 +13,8 @@ export type GraphRowsInput = {
   /** Default `rings`; the order of the rows follows the layout, so it has to be the canvas's. */
   readonly layout?: GraphLayoutKind | 'flow' | undefined;
   readonly direction?: GraphFlowDirection | undefined;
+  /** The roles that set the reading order of a flow, as on the canvas. */
+  readonly spine?: readonly GraphEdgeRole[] | undefined;
   readonly groups?: readonly GraphGroup[] | undefined;
   readonly lanes?: readonly GraphLane[] | undefined;
   readonly boundaries?: readonly GraphBoundary[] | undefined;
@@ -72,15 +74,22 @@ function contextOf(model: GraphModel, node: CanvasNode, lane: string | undefined
 export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined, layout: GraphLayout | undefined): GraphRow[] {
   const model = buildModel(input.nodes, input.edges, input.centreId, false, 'list');
   const frameName = frameNames(orderedGroups(input.groups ?? []));
-  const lanes = new Map(input.lanes?.map((lane) => [lane.tier, lane.label]));
+  const lanes = new Map<number, string>();
+  for (const lane of input.lanes ?? []) {
+    lanes.set(lane.tier, lane.label);
+  }
+
+  const ranks = lanes.size === 0 ? undefined : layout?.flow?.rank;
   const boundaries = boundaryNames(input.boundaries ?? []);
   const order: RowPosition[] = [];
   const place = (node: CanvasNode, reduction: string | undefined) => {
+    // Keep requested tiers even on a conflict. Otherwise read the rank of the card representing this original.
+    const tier = node.tier ?? ranks?.get(shaped?.holder.get(node.id) ?? node.id);
     order.push({
       id: node.id,
       centre: model.centre === node,
       group: node.groupId === undefined ? undefined : frameName(node.groupId),
-      context: contextOf(model, node, node.tier === undefined ? undefined : lanes.get(node.tier), boundaries.get(node.id)),
+      context: contextOf(model, node, tier === undefined ? undefined : lanes.get(tier), boundaries.get(node.id)),
       reduction,
     });
   };
@@ -185,7 +194,12 @@ export function graphRows(input: GraphRowsInput): GraphRow[] {
     }
 
     const model = buildModel(shaped.nodes, shaped.edges, centreId, false);
-    const layout = layoutGraph(model, 'flow', steps, undefined, { direction: input.direction ?? 'right', groups: shaped.groups });
+    const layout = layoutGraph(model, 'flow', steps, undefined, {
+      direction: input.direction ?? 'right',
+      groups: shaped.groups,
+      spine: input.spine,
+      lanes: input.lanes,
+    });
     return flowRows(input, shaped, layout);
   }
 
