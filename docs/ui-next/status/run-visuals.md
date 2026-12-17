@@ -2,6 +2,17 @@
 
 Goal: reusable activity, pipeline, timeline and graph feedback for the desktop. Worktree `/Users/joshuapare/Repos/omniviewdev/worktrees/helm-lab/host`, branch `wip/kit-live-runs`, based on `main` at `d31b2e23f`. The earlier experiment remains on `wip/run-visuals`. This review is not an accepted tracker row or a public release.
 
+## Smooth replay · 2026-12-16
+
+PR branch `feat/kit-run-views` from `wip/kit-live-runs` at Kit revision `d8a671f66e` on `d31b2e23f`. The owner requested the PR. This is a proposed shared capability, not a claim to a tracker ID. The lead owns assignment. The dated sections below are earlier snapshots.
+
+- Playback now has one timeout per recorded observation. The timeline advances the playhead and the end of each open solid bar on the same browser timeline, without a React frame loop. The recorded cursor, user selection and verdict remain independent. Speed changes keep the elapsed fraction. A live reader that has no next timestamp never supplies playback.
+- Small handoffs ease ink, glyphs and words over 200 ms. A real WebKit pause during a handoff left five transitions running even at duration zero. Explicitly clearing transition properties on exit fixed it. In both engines, a join now keeps its buttons mounted, emits no batch halo and stops on pause and under reduced motion.
+- In a production consumer, 30 of 31 Chromium samples and 31 of 31 WebKit samples advanced in about half a second, for two observed mutation batches. The playhead advanced 140.69 px and the active edge 140.70 px in each. The browser check exercised a mid-step hold and a 4× resume. A separate short replay saw 113 frames per engine, p95 20.2/18 ms (previously 16.9/19 ms), none above 25 ms. This is not proof of unchanged CPU time or sustained frame rate. Five-pass graph selection saw no identity loss or motion restarts.
+- The full host suite caught an outdated hover check. The graph raises the label, not the body. Test the label at the hovered coordinates before and after refresh, and require that the original body stays connected. The affected 26 cases and full root suite passed (17,635 passed, 7 skipped). Kit verify: 7,241 passed, with generation, types, styles, production builds, distribution and API reports. Root lint passed with the CI heap (8 warnings). All three type projects, runtime API, strict packed consumer, reference, Storybook and browser playground passed. A table probe rebuild overlapped the first rail and packed consumer attempts. Both passed with complete output.
+- The delayed-font tooltip, rail and baseline probes passed. Other checks are not green. Font features: 32 DiffView text elements and one Matrix element per cell. Shell/strip: the mock expects a safe area and controls offset by 84 px, plus other recorded differences. Detail: missing static Wails script and size discrepancies. No recording, allowed error or tolerance changed. The PR description records final results.
+- Built the production server and fixture plugins from isolated archives. The fail-fast seam stops on the global System lookup for the fixture bundle; page loads now have their own registries. Both engines also disagree with the recorded rail order for unavailable plugins. Both failures reproduced in both engines on a separate clean main build. This is not native WKWebView qualification or a live provider test.
+
 ## PR preparation · 2026-12-16
 
 Current Kit source `a3af3628dd`. Older samples below identify their own builds before rebasing. Start in the reference at Pipeline → Live playground or in `?screen=parts&part=Pipeline`.
@@ -20,6 +31,8 @@ Current Kit source `a3af3628dd`. Older samples below identify their own builds b
 - No public PR, tracker assignment, CI review, native WKWebView qualification, complete repository suite or full seam run. The earlier unfiltered parity gates have not been cleared. Before publication, agree on admission with the lead and run the remaining repository checks.
 
 ## Progress
+
+- 2026-12-16: The owner requested publication and smoother replay. Use a single step clock above the views and native transforms only between known timestamps. No invented observations for a live feed. Next: browser continuity, the remaining PR checks and publication.
 
 - 2026-12-16 · Rebased on `d31b2e23f` for PR preparation. The earlier paired gallery failure lists are preserved below. At load 5.36/4.96/4.77 the 1280 WebKit gallery loaded at 106 ms, set six one-second timers at 521–524 ms, delivered its first refresh observation at 992 ms, then committed the loader at 1653 ms. Waiting 1800 ms from page load mixes unrelated startup work with the command's own clock. Next: gate the measurement on the loader, retain the timing bounds and check real motion.
 
@@ -75,6 +88,9 @@ Selection remains a measured tradeoff. The real-clock preview retained all stage
 - Admission pending: tracker assignment, baseline parity decision, full CI including Kit verification, remaining seam checks and review. No native qualification or public PR.
 
 ## Dev tools
+
+- 2026-12-16: `pnpm test`, `NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`, `task check:ui-typecheck`, Kit `verify`, runtime `api:check` and `check:pages-v1`. Used the documented delayed-font probes. For the seam used `task packages`, `task build:server`, the unfiltered check, then `SEAM_LIST=1` and `SEAM_PHASES` for coverage beyond the first failing assertion. Isolated build directories avoid overwriting bindings and the tracked shim. For playback, Playwright observed the real gallery's transition events and sampled a production consumer's line, active bar and DOM mutations independently of throughput. The screen capture used Playwright video and ffmpeg to crop the gallery. No capture code ships in the plugin entry.
+- Load before checks: kit 6.28/4.47/4.37; table 53.94/31.19/17.02; fonts 44.02/14.57/8.08; tooltip 23.06/18.33/10.54; shell 13.82/6.23/4.99; strip 43.19/20.06/10.60; rail 40.85/30.91/17.71; detail 47.53/30.88/17.15; baseline 39.48/30.13/17.21; seam 45.30/20.07/10.55; fork 4.67/4.08/4.23; motion 6.22/4.43/4.35; replay 6.28/4.47/4.37; selection 6.74/4.60/4.41; playground 41.52/30.37/17.21; lab-tour 13.82/6.23/4.99; capture 38.35/32.63/19.28; main-healthy-webkit 39.58/33.23/19.81; main-healthy-chromium 34.59/32.37/19.66; main-rail-webkit 30.27/31.52/19.50; main-rail-chromium 27.14/30.81/19.39. The overlapping broad probes ran under load. Do not infer a performance budget from those timings.
 
 - Reproduce the focused timing proof from the host root after building Kit: `OMNIVIEW_UI=next FONT_DELAY_MS=40 ONLY=busy VIEWPORTS=1440x900,1280x800,1030x720 node packages/kit/probes/kit-probe.mjs`. No part filter is set. Use `REPORT` to retain the per-viewport timestamps. The diagnostic browser sessions used `packages/kit/probes/serve.mjs`, both Playwright engines and `ui-next/shell/probes/credentials-build.mjs` with the filled fixture. Temporary fault copies ran only in isolation.
 
