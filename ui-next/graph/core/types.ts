@@ -27,7 +27,8 @@ import type {
   GraphHistoryResult,
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
-import type { RecordedWhen, VersionDetail, VersionRows } from '@omniviewdev/runtime/api';
+import type { GraphBinding, RecordedWhen, VersionDetail, VersionRows } from '@omniviewdev/runtime/api';
+import type { DataState } from '@omniviewdev/runtime/ui/v2';
 import type { Carrier } from './carriers';
 import type { ChangeRows, CompareData } from './compare';
 import type { Details, Gone } from './inspector';
@@ -74,6 +75,21 @@ export type KindsPort = (plugin: string, connection: string) => Cancellable<Kind
 export type Timers = {
   readonly after: (ms: number, run: () => void) => () => void;
 };
+
+/** What the hub says of a connection, as the page follows it: the answer changes when the host connects it, records it, clears it or records another kind of it. */
+export type InfoBinding = Extract<GraphBinding, { readonly read: 'info' }>;
+
+/** The changes of what the page shows, as the host tells them: the first page of the changes, and then each delta of the host's watch, in order. */
+export type FeedBinding = Extract<GraphBinding, { readonly read: 'changes' }>;
+
+/**
+ * What the page asks the host to keep it told of while it is attached. The page binds each of them (`useGraphBinding`) and says what they answer (`GraphModel.hearInfo`, `GraphModel.hearFeed`): the model holds no watch, no follower and no timer of its own, and a page that is
+ * not attached follows nothing.
+ */
+export type Follows = { readonly info: InfoBinding | undefined; readonly feed: FeedBinding | undefined };
+
+/** What a binding says: its answer, and the one state it is in. */
+export type Heard<Answer> = { readonly data: Answer | undefined; readonly state: DataState };
 
 // ---- What the model tells the view ----
 

@@ -15,7 +15,6 @@ const settle = async (): Promise<void> => {
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const CENTRE = address('widgets', 'w1', CHECKOUT);
 /** What the host's signal names when it is about the connection the page shows, and ten minutes in milliseconds: the page must read nothing by the clock in all of that time. */
-const TARGET = { pluginID: PLUGIN, connectionID: 'north' };
 const TEN_MINUTES = 10 * 60 * 1000;
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
 const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'The host has no history of this resource.' };
@@ -151,7 +150,7 @@ describe('the access to a connection’s history', () => {
     made.advance(TEN_MINUTES);
     expect(made.host.calls.info, 'nothing asks by the clock').toHaveLength(1);
 
-    made.follower.signal({ recording: true }, TARGET);
+    made.signal({ recording: true });
     expect(made.host.calls.info, 'the host says that what it records changed: the access is asked again').toHaveLength(2);
     made.host.calls.info[1]?.resolve(info());
     await settle();
@@ -165,7 +164,7 @@ describe('the access to a connection’s history', () => {
     made.advance(TEN_MINUTES);
     expect(made.host.calls.info, 'nothing asks by the clock').toHaveLength(1);
 
-    made.follower.signal({ recording: true }, TARGET);
+    made.signal({ recording: true });
     expect(made.host.calls.info).toHaveLength(2);
     made.host.calls.info[1]?.resolve(info());
     await settle();
@@ -233,7 +232,7 @@ describe('the access to a connection’s history', () => {
 
     made.advance(TEN_MINUTES);
     expect(made.host.calls.info).toHaveLength(1);
-    made.follower.signal({ recording: true }, TARGET);
+    made.signal({ recording: true });
     expect(made.host.calls.info).toHaveLength(2);
     expect(made.model.getSnapshot().access.kind, 'the last answer stays until the new one comes').toBe('ready');
 
@@ -251,7 +250,7 @@ describe('the access to a connection’s history', () => {
     const asked = made.host.calls.info.length;
     made.advance(TEN_MINUTES);
     expect(made.host.calls.info, 'nothing asks by the clock').toHaveLength(asked);
-    made.follower.signal({ recording: true }, TARGET);
+    made.signal({ recording: true });
     expect(made.host.calls.info, 'the access is asked again when the host says the kind changed').toHaveLength(asked + 1);
     expect(made.host.calls.neighbourhood, 'and what waits is not asked while the access is, since the refusal may have been of what it no longer says').toHaveLength(1);
     made.host.calls.info[asked]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
@@ -268,7 +267,7 @@ describe('the access to a connection’s history', () => {
     expect(made.kinds.calls).toHaveLength(1);
     made.advance(TEN_MINUTES);
     expect(made.host.calls.info).toHaveLength(1);
-    made.follower.signal({ recording: true }, TARGET);
+    made.signal({ recording: true });
     expect(made.host.calls.info).toHaveLength(2);
     made.host.calls.info[1]?.resolve(info());
     await settle();

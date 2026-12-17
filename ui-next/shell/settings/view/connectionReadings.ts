@@ -1,6 +1,6 @@
-import { GraphQueryClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
+import { GraphQueryClient } from '@omniviewdev/runtime/api';
 import type { GraphCatalogResult, GraphHistoryInfo } from '@omniviewdev/runtime/models';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ListedPlugin } from '../connectionsService';
 import { recordsConnection, type RecordedState } from '../model/recordedConnections';
 import { UNKNOWN, type ConnectionFigures, type ConnectionSize } from './historyUsage';
@@ -95,8 +95,8 @@ export type ReadingsInput = {
   readonly record: Pick<RecordedState, 'mode' | 'chosen' | 'excluded'>;
   readonly access: AccessSource;
   readonly resources: ResourcesSource;
-  /** What tells the page that the host's recording changed, so that it reads again and never by the clock. */
-  readonly changes: GraphHistoryFollower;
+  /** How many times the host said that what it records changed (`useHistoryChanges`), so that the page reads again and never by the clock. */
+  readonly heard: number;
   /** The time in milliseconds, which the host's answer about how much a connection's history holds is stamped with. */
   readonly now: () => number;
 };
@@ -105,9 +105,11 @@ export type ReadingsInput = {
  * The page's readings of the host. Asked once the list is drawn, again when the list, the recorded set or a status changes and when the host says that what it records changed (a connection that was refused after it began to record says so then). A batch
  * still waiting is not asked again, and what is waiting is cancelled when the effect goes. What the host said while a batch was waiting may be what that batch did not see: it is read again when the batch ends.
  */
-export function useReadings({ active, plugins, listing, record, access, resources, changes, now }: ReadingsInput): Readings {
+export function useReadings({ active, plugins, listing, record, access, resources, heard, now }: ReadingsInput): Readings {
   const [readings, setReadings] = useState<Readings>(NO_READINGS);
   const { mode, chosen, excluded } = record;
+  // The batch that is drawn, asked again when the host says that what it records changed.
+  const reread = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     if (!active) {
       return undefined;
@@ -192,16 +194,21 @@ export function useReadings({ active, plugins, listing, record, access, resource
     };
 
     read();
-    const stop = changes.onChange(undefined, ({ recording }) => {
-      if (recording) {
-        read();
-      }
-    });
+    reread.current = read;
     return () => {
       controller.abort();
-      stop();
+      reread.current = undefined;
     };
-  }, [active, plugins, listing, mode, chosen, excluded, access, resources, changes, now]);
+  }, [active, plugins, listing, mode, chosen, excluded, access, resources, now]);
+
+  // What the host says changed after the batch began is read at once, or when the batch that is waiting ends (`read` keeps the ask).
+  const told = useRef(heard);
+  useEffect(() => {
+    if (told.current !== heard) {
+      told.current = heard;
+      reread.current?.();
+    }
+  }, [heard]);
 
   return active ? readings : NO_READINGS;
 }

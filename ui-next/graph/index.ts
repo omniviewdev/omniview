@@ -1,4 +1,4 @@
-import { createGraphReads, graphHistoryFollower, ResourceClient } from '@omniviewdev/runtime/api';
+import { createGraphReads, ResourceClient } from '@omniviewdev/runtime/api';
 import { recordedConnections } from '../shell/settings/runtime';
 import { createKindsPort } from './kinds';
 import { createHistoryOffer } from './offer';
@@ -31,11 +31,6 @@ export const graphPage = createGraphPage({
         clearTimeout(timer);
       };
     },
-  },
-  // What tells the page that what the host records of its connection, and what it holds of its history, changed (the host's signal); made when the first page follows, so that nothing is asked of the page's globals when this file is loaded.
-  follower: {
-    onChange: (target, listener, options) => graphHistoryFollower().onChange(target, listener, options),
-    onLive: (target, listener) => graphHistoryFollower().onLive(target, listener),
   },
   unavailable: () => graphHistoryOffer.unavailable(),
 });

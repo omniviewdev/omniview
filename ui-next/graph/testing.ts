@@ -17,9 +17,9 @@ import type {
   GraphTruncation,
   GraphVersion,
   GraphHistoryResult,
+  GraphWatchEdgeChange,
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
-import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import type { PageMemory } from '../page';
 import type { ConnectionsState, ConnectOutcome } from '../plugins/host/connections';
 import type { HostConnection } from '../plugins/host/connections';
@@ -167,6 +167,15 @@ export const changePage = (nodes: GraphChanges['nodes'] = [], edges: GraphChange
 
 /** One change to a resource; `gap` is the start of the gap it was found after. */
 export const nodeChange = (kind: 'added' | 'removed' | 'modified', at: string, type: string, id: string, gap = '', scope: ReadonlyArray<readonly [string, string]> = []): GraphChanges['nodes'][number] => ({ kind, at, atGap: gap, resource: resource(type, id, scope) });
+
+/** A change of a relationship as the host's watch tells it: between two resources, each by its type, id and place, reading from `source` to `target`. */
+export const edgeChange = (
+  kind: 'added' | 'removed' | 'modified',
+  at: string,
+  source: readonly [type: string, id: string, scope?: ReadonlyArray<readonly [string, string]>],
+  target: readonly [type: string, id: string, scope?: ReadonlyArray<readonly [string, string]>],
+  type = 'owns',
+): GraphWatchEdgeChange => ({ kind, at, atGap: '', source: resource(source[0], source[1], source[2]), target: resource(target[0], target[1], target[2]), type, label: '', sense: 'forward', origin: 'stored' });
 
 export const coverageResult = (populations: GraphCoverageResult['populations'], truncated = false): GraphCoverageResult => ({
   populations,
@@ -381,7 +390,7 @@ export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: u
 export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined, compare: undefined, view: 'explore' };
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
-export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory; readonly follower?: GraphHistoryFollower } = {}) {
+export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory } = {}) {
   const host = createGraphDouble();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
@@ -395,8 +404,6 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     now = start.now + elapsed;
     monotonic = start.monotonic + elapsed;
   });
-  // The window's follower of the host's signal has a stand-in, part of the one double of the host: the test says when the host says that something changed, and whether the page is told. A test that asks what the page makes the host watch gives the real one, over a host of its own.
-  const follower = host.changes;
   const routes: Array<{ readonly params: Record<string, Json>; readonly how: 'replace' | 'push' }> = [];
   const deps: GraphModelDeps = {
     history: host.reads,
@@ -409,11 +416,12 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     memory,
     clock: { now: () => now, tick: () => monotonic },
     timers: timers.timers,
-    follower: options.follower ?? follower.follower,
     window: shared,
   };
   const params = options.params ?? paramsOf(REQUEST);
   const model: GraphModel = createGraphModel(deps, params);
+  // The page binds what the model follows and tells it what the bindings say; a model with no page is played one by the double of the host, which says what the test says of each binding and nothing else.
+  host.bindings.drive(model);
   return {
     model,
     host,
@@ -423,7 +431,9 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     memory,
     window: shared,
     timers,
-    follower,
+    bindings: host.bindings,
+    /** The host's word that what the page follows changed (`BindingsDouble.signal`). */
+    signal: host.bindings.signal,
     routes,
     /** Moves the clocks on, and runs the timers that fall due on the way. */
     advance: timers.advance,

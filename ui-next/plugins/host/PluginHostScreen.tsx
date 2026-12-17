@@ -1,6 +1,6 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
-import { createGraphReads, graphHistoryFollower, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
+import { createGraphReads, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -22,7 +22,7 @@ import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
-import type { HistorySource } from './historyHost';
+import { windowFollower, type HistorySource } from './historyHost';
 import { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
 import { createRailLayout, hostRailClient, type RailControls } from './railLayout';
@@ -78,11 +78,7 @@ function closedId(data: unknown): string | undefined {
  */
 const historySource: HistorySource = {
   reads: createGraphReads(),
-  // The follower of the host's signal is made when a page first listens, so that nothing is asked of the page's globals when this file is loaded.
-  changes: {
-    onChange: (target, listener, options) => graphHistoryFollower().onChange(target, listener, options),
-    onLive: (target, listener) => graphHistoryFollower().onLive(target, listener),
-  },
+  changes: windowFollower,
   authority: {
     // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
     resolve: (plugin, request) => ResourceClient.ResolveTarget(plugin, request),

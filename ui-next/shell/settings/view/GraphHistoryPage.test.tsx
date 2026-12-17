@@ -87,10 +87,10 @@ const snapshot = (pace = 'live', mode = 'all'): HostSnapshot => {
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
   // A mock factory is hoisted above the imports of the file, so a binding it uses cannot be a static import.
   const { createGraphDouble } = await import('../../../testing/graphDouble');
-  const follower = createGraphDouble().changes;
+  const { bindings } = createGraphDouble();
   return {
     ...(await importOriginal<typeof RuntimeApi>()),
-    graphHistoryFollower: () => follower.follower,
+    useGraphBinding: (binding: unknown) => bindings.use(binding as never),
     GraphHistoryAdminClient: {
       ListOlderDetails: async () => [
         entry('c1', [type('Widget', 'awaiting', { also: [{ pluginID: 'acme', connection: 'c2' }] }), type('Sprocket', 'awaiting')]),

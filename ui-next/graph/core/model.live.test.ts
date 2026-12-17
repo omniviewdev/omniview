@@ -1,5 +1,7 @@
+import type { GraphWatchDelta } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
-import { address, catalogOf, changePage, changes, connection, coverageResult, edge, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, scanned, settle, version, versions, world, type World } from '../testing';
+import { deltaOf, LIVE_STATE, NO_CHANGES } from '../../testing/graphDouble';
+import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, scanned, settle, version, versions, world, type World } from '../testing';
 import { CHANGES_PAGE, CHANGES_PAGES, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
 
 // A page that follows the history reads it when the host says that it changed and on no other cause. The host here is a client that counts every call and answers when the test says; the clock is the test's, and ten minutes of it pass with the host saying
@@ -10,7 +12,6 @@ const CENTRE = address('widgets', 'w1', CHECKOUT);
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
 const BIGGER = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed'), node('sprockets', 's3', 1)], [edge(0, 1), edge(0, 2), edge(0, 3)]);
 const OBSERVED = [{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '1', gaps: [] }];
-const TARGET = { pluginID: PLUGIN, connectionID: 'north' };
 const TEN_MINUTES = 10 * 60 * 1000;
 
 /** The fake clock's start, in milliseconds, and an instant `after` milliseconds from it, as the history writes one (microseconds). */
@@ -38,7 +39,7 @@ async function followed(options: Parameters<typeof world>[0] = {}, settled = 1_0
 const windowOf = (made: World) => made.host.calls.changes.filter((call) => call.request.limit === 0).at(-1);
 
 const tells = (made: World, flags: { readonly data?: boolean; readonly recording?: boolean } = { data: true }): void => {
-  made.follower.signal(flags, TARGET);
+  made.signal(flags);
 };
 
 /** The host says the history changed and the graph read for it answers with `read` as of `after` ms: the changes after the ones held are read once it has, since it says whether a resource came or went. */
@@ -232,11 +233,11 @@ describe('a signal that the history changed', () => {
     expect(made.model.getSnapshot().now, 'and the page is as of what the answer says').toBe(instant(5_000));
   });
 
-  it('is read once for the signals of the host for a connection the page shows, and not for another', async () => {
+  it('hears what the host says of what it follows and of nothing else: the changes of another connection tell it nothing', async () => {
     const made = await followed({ connections: [connection('north'), connection('south')] });
     const before = counts(made);
 
-    made.follower.signal({ data: true }, { pluginID: PLUGIN, connectionID: 'south' });
+    made.model.hearFeed({ source: 'graph', read: 'changes', request: { connections: [{ pluginID: PLUGIN, connection: 'south' }], from: '1', limit: 1 } }, { data: { first: NO_CHANGES, deltas: [deltaOf()] }, state: LIVE_STATE });
     expect(counts(made)).toEqual(before);
   });
 
@@ -252,12 +253,11 @@ describe('a signal that the history changed', () => {
     expect(counts(made).neighbourhood).toBe(before.neighbourhood + 1);
   });
 
-  it('does not ask what the host records of the connection when it says only that the history changed, nor when it says its record did', async () => {
+  it('does not ask what the host records of the connection when it says only that the history changed', async () => {
     const made = await followed();
     const before = counts(made).info;
 
     tells(made);
-    made.follower.signal({ record: true }, TARGET);
 
     expect(counts(made).info).toBe(before);
   });
@@ -452,10 +452,10 @@ describe('the instant a page that follows now is as of', () => {
     const made = await followed();
     expect(made.model.getSnapshot().following).toBe(true);
 
-    made.follower.live(false);
+    made.bindings.live(false);
     expect(made.model.getSnapshot().following).toBe(false);
     expect(made.model.getSnapshot().live).toBe(false);
-    made.follower.live(true);
+    made.bindings.live(true);
     expect(made.model.getSnapshot().following).toBe(true);
   });
 });
@@ -467,7 +467,7 @@ describe('a page that is hidden, and one that is not told', () => {
     made.host.calls.history[0]?.resolve(versions([version('1000')]));
     await settle();
     made.detach();
-    expect(made.follower.listening()).toEqual({ changes: 0, live: 0 });
+    expect(made.bindings.held(), 'a page that is hidden follows nothing').toEqual([]);
 
     const before = counts(made);
     tells(made);
@@ -476,22 +476,19 @@ describe('a page that is hidden, and one that is not told', () => {
     expect(made.timers.pending()).toBe(0);
 
     made.attach();
-    expect(counts(made), 'shown: one read of each part, the access among them, and the changes when the graph has answered').toEqual({
+    expect(counts(made), 'shown: one read of each part, the access among them, and what came after the graph was read, which the host tells with the first page of the feed and the page applies').toEqual({
       ...before,
       info: before.info + 1,
-      neighbourhood: before.neighbourhood + 1,
+      changes: before.changes + 1,
       coverage: before.coverage + 1,
       history: before.history + 1,
     });
-    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 5_000));
-    await settle();
-    expect(made.host.calls.changes).toHaveLength(before.changes + 1);
-    expect(made.model.getSnapshot().scene?.nodes, 'the last graph is drawn until the new one comes').toHaveLength(3);
+    expect(made.model.getSnapshot().scene?.nodes, 'the graph is not read again, and is drawn as it was').toHaveLength(3);
   });
 
   it('reads nothing by a signal while it is not live, says so, and reads each part once when it is live again', async () => {
     const made = await followed();
-    made.follower.live(false);
+    made.bindings.live(false);
     expect(made.model.getSnapshot().live).toBe(false);
 
     const before = counts(made);
@@ -500,14 +497,17 @@ describe('a page that is hidden, and one that is not told', () => {
     made.advance(TEN_MINUTES);
     expect(counts(made), 'not live: nothing is read').toEqual(before);
 
-    made.follower.live(true);
+    made.bindings.live(true);
     expect(made.model.getSnapshot().live).toBe(true);
-    expect(counts(made), 'live again: one read of each part for all that was missed').toEqual({ ...before, info: before.info + 1, neighbourhood: before.neighbourhood + 1, changes: before.changes + 1, coverage: before.coverage + 1 });
+    expect(counts(made), 'live again: one read of each part for all that was missed, and the changes when the graph has answered').toEqual({ ...before, neighbourhood: before.neighbourhood + 1, coverage: before.coverage + 1 });
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 5_000));
+    await settle();
+    expect(made.host.calls.changes).toHaveLength(before.changes + 1);
   });
 
   it('reads what it must to draw something when it is shown while it is not live, and then waits to be told', async () => {
     const made = world();
-    made.follower.live(false);
+    made.bindings.live(false);
     made.attach();
     made.host.calls.info[0]?.resolve(info());
     await settle();
@@ -524,14 +524,14 @@ describe('a page that is hidden, and one that is not told', () => {
   it('waits to be told when it is shown again while it is not live, drawing what it has', async () => {
     const made = await followed();
     made.detach();
-    made.follower.live(false);
+    made.bindings.live(false);
     const before = counts(made);
 
     made.attach();
     expect(counts(made), 'nothing is read until the host tells the page').toEqual(before);
     expect(made.model.getSnapshot().scene?.nodes).toHaveLength(3);
 
-    made.follower.live(true);
+    made.bindings.live(true);
     expect(counts(made).neighbourhood).toBe(before.neighbourhood + 1);
   });
 });
@@ -862,48 +862,58 @@ describe('a comparison that ends now, followed', () => {
   });
 });
 
-describe('what is shown with a signal that names more than the page follows', () => {
-  it('reads again the graph of the connection that the person chooses, and no longer follows the one it showed', async () => {
+describe('what the page follows through the host', () => {
+  const INFO = (connection: string) => ({ source: 'graph', read: 'info', request: { pluginID: PLUGIN, route: { connection } } });
+
+  it('follows the connection it shows, and no longer the one it showed when the person chooses another', async () => {
     const made = await followed({ connections: [connection('north'), connection('south')], recorded: [{ plugin: PLUGIN, connection: 'north' }, { plugin: PLUGIN, connection: 'south' }] });
+    expect(made.bindings.held('info')).toEqual([INFO('north')]);
     made.model.chooseConnection(PLUGIN, 'south');
-    expect(made.follower.followed()).toEqual([{ target: { pluginID: PLUGIN, connectionID: 'south' }, data: true }]);
+    expect(made.bindings.held('info')).toEqual([INFO('south')]);
+    expect(made.bindings.held('changes'), 'what is not centred follows the changes of the connection, from when the page began to follow').toEqual([{ source: 'graph', read: 'changes', request: { connections: [{ pluginID: PLUGIN, connection: 'south' }], from: instant(0), limit: 1 } }]);
 
     const before = counts(made);
     tells(made);
-    expect(counts(made), 'a signal of the connection it showed is none of its business').toEqual(before);
+    expect(counts(made), 'what the host says of the connection it showed is none of its business').toEqual(before);
   });
 
-  it('follows the connection it shows with data, while it is attached, and stops following it when it is detached', async () => {
+  it('follows what it shows while it is attached, and lets go of it when it is detached', async () => {
     const made = await opened();
 
-    expect(made.follower.followed()).toEqual([{ target: { pluginID: PLUGIN, connectionID: 'north' }, data: true }]);
+    expect(made.bindings.held('info')).toEqual([INFO('north')]);
+    expect(made.bindings.held('changes'), 'a graph that is being read has no instant to be followed from: the changes of the connection are').toEqual([{ source: 'graph', read: 'changes', request: { connections: [{ pluginID: PLUGIN, connection: 'north' }], from: instant(0), limit: 1 } }]);
+    made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 1_000));
+    await settle();
+    expect(made.bindings.held('changes'), 'a graph that was read is followed from the instant it is complete up to, around its centre').toEqual([
+      { source: 'graph', read: 'changes', request: { target: { pluginID: PLUGIN, route: { connection: 'north' }, reference: { address: CENTRE } }, up: 2, down: 2, relationships: [], from: instant(1_000), limit: 250 } },
+    ]);
     made.detach();
-    expect(made.follower.listening()).toEqual({ changes: 0, live: 0 });
+    expect(made.bindings.held()).toEqual([]);
     made.attach();
-    expect(made.follower.followed()).toHaveLength(1);
+    expect(made.bindings.held('info')).toHaveLength(1);
   });
 
-  it('says that the page is not live until the host tells it that it is, and again when it stops being told', async () => {
+  it('says that the page is not live until the host says that it keeps it current, and again when it stops', async () => {
     const made = await opened();
-    expect(made.model.getSnapshot().live, 'the follower tells a page that is told at once').toBe(true);
+    expect(made.model.getSnapshot().live, 'the double tells a page that is told at once').toBe(true);
 
-    made.follower.live(false);
+    made.bindings.live(false);
     expect(made.model.getSnapshot().live).toBe(false);
-    made.follower.live(true);
+    made.bindings.live(true);
     expect(made.model.getSnapshot().live).toBe(true);
 
     made.detach();
     expect(made.model.getSnapshot().live, 'a page that follows nothing has nothing to be not live of').toBe(true);
   });
 
-  it('is told once for what the host takes its interest against, and reads what it was told: a graph read before the interest was granted is read again', async () => {
+  it('reads the graph once more when the host keeps the page current again after it did not: what came meanwhile is not known', async () => {
     const made = await followed();
+    made.bindings.live(false);
     const before = counts(made);
 
-    // What the follower tells a page when it grants what the page follows with: everything.
-    made.follower.signal({ data: true, recording: true, record: true }, TARGET);
+    made.bindings.live(true);
 
-    expect(counts(made)).toMatchObject({ info: before.info + 1, neighbourhood: before.neighbourhood + 1, changes: before.changes + 1 });
+    expect(counts(made).neighbourhood).toBe(before.neighbourhood + 1);
   });
 
   it('reads the changes a scan bound marked as it read them, and says so, as it did', async () => {
@@ -1188,35 +1198,144 @@ describe('the finder, followed', () => {
   });
 });
 
+describe('a graph that shows now, and the changes the host tells of the resources around its centre', () => {
+  const CENTRE_END = ['widgets', 'w1', CHECKOUT] as const;
+  /** The ids of the resources that come in a delta of twenty changes: ten resources, each joined to the centre. */
+  const ARRIVING = Array.from({ length: 10 }, (_, at) => `n${String(at)}`);
+  const TWENTY = deltaOf({
+    nodes: ARRIVING.map((id) => nodeChange('added', instant(2_000), 'sprockets', id)),
+    edges: ARRIVING.map((id) => edgeChange('added', instant(2_000), CENTRE_END, ['sprockets', id])),
+  });
+
+  /** What of each node of the scene the canvas is told: all of it but what is of the page's own state. */
+  const drawnOf = (made: World) => made.model.getSnapshot().scene?.nodes ?? [];
+
+  it('applies twenty changes to the graph it holds, and draws every resource that was not touched as it was, with no read of the graph', async () => {
+    const made = await followed();
+    const was = drawnOf(made);
+    const reads = counts(made).neighbourhood;
+    expect(was).toHaveLength(3);
+
+    made.bindings.more(TWENTY);
+
+    expect(counts(made).neighbourhood, 'the changes are applied, and the graph is not read for them').toBe(reads);
+    const now = drawnOf(made);
+    expect(now).toHaveLength(13);
+    for (const held of was) {
+      expect(now.find((entry) => entry.id === held.id), `${held.label} stays as it was`).toEqual(held);
+    }
+
+    expect(now.filter((entry) => ARRIVING.includes(entry.label)).map((entry) => entry.step), 'what came is one step from the centre').toEqual(ARRIVING.map(() => 1));
+    expect(made.model.getSnapshot().scene?.read, 'and the graph counts what it holds').toEqual({ resources: 13, relationships: 12 });
+  });
+
+  it('applies what came after the graph was read and not what it holds already: a change at or before the instant it is complete up to is in it', async () => {
+    const made = await followed();
+    const was = made.model.getSnapshot().scene;
+
+    made.bindings.more(deltaOf({ nodes: [nodeChange('added', instant(1_000), 'sprockets', 'seen')], edges: [edgeChange('added', instant(1_000), CENTRE_END, ['sprockets', 'seen'])] }));
+
+    expect(made.model.getSnapshot().scene, 'nothing is drawn again for what the graph holds').toBe(was);
+  });
+
+  it('draws a resource that went as gone, and no resource that only it joined to the graph', async () => {
+    const made = await followed();
+    made.bindings.more(deltaOf({ nodes: [nodeChange('added', instant(2_000), 'gadgets', 'g1')], edges: [edgeChange('added', instant(2_000), ['sprockets', 's1'], ['gadgets', 'g1'])] }));
+    expect(drawnOf(made).map((entry) => entry.label).sort()).toEqual(['g1', 's1', 's2', 'w1']);
+
+    made.bindings.more(deltaOf({ edges: [edgeChange('removed', instant(3_000), ['sprockets', 's1'], ['gadgets', 'g1'])] }));
+    expect(drawnOf(made).map((entry) => entry.label).sort(), 'what the relationship that went was the only path to is not in the graph').toEqual(['s1', 's2', 'w1']);
+
+    made.bindings.more(deltaOf({ nodes: [nodeChange('removed', instant(4_000), 'sprockets', 's1')] }));
+    expect(drawnOf(made).map((entry) => entry.label).sort()).toEqual(['s2', 'w1']);
+    expect(made.model.getSnapshot().scene?.read).toEqual({ resources: 2, relationships: 1 });
+  });
+
+  it('leaves out what the walk does not reach: a resource that would stand past the steps, and one that no relationship places', async () => {
+    const made = await followed({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), depth: 1 } });
+    made.bindings.more(deltaOf({ nodes: [nodeChange('added', instant(2_000), 'gadgets', 'far'), nodeChange('added', instant(2_000), 'gadgets', 'lost')], edges: [edgeChange('added', instant(2_000), ['sprockets', 's1'], ['gadgets', 'far'])] }));
+
+    expect(drawnOf(made).map((entry) => entry.label).sort()).toEqual(['s1', 's2', 'w1']);
+  });
+
+  it('reads the graph again, once, when the host tells the feed from its start: what the page holds of it may be stale', async () => {
+    const made = await followed();
+    const reads = counts(made).neighbourhood;
+
+    made.bindings.reset();
+    expect(counts(made).neighbourhood, 'one read').toBe(reads + 1);
+    made.bindings.reset();
+    expect(counts(made).neighbourhood, 'what comes while a read is in flight waits for it').toBe(reads + 1);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 5_000));
+    await settle();
+    expect(counts(made).neighbourhood, 'and is one more read, however many came').toBe(reads + 2);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 6_000));
+    await settle();
+    expect(counts(made).neighbourhood, 'and nothing is read for what that said').toBe(reads + 2);
+  });
+
+  it('reads the graph again when what the host tells cannot be applied: a page of changes it cut, the centre gone, more resources than a graph holds, and a reset', async () => {
+    const reads = async (delta: GraphWatchDelta): Promise<number> => {
+      const made = await followed();
+      const before = counts(made).neighbourhood;
+      made.bindings.more(delta);
+      return counts(made).neighbourhood - before;
+    };
+
+    expect(await reads(deltaOf({ truncation: { truncated: true, causes: ['scan'] } })), 'cut').toBe(1);
+    expect(await reads(deltaOf({ nodes: [nodeChange('removed', instant(2_000), 'widgets', 'w1', '', CHECKOUT)] })), 'the centre is gone').toBe(1);
+    expect(await reads(deltaOf({ reset: { cause: 'overflow', connections: [] } })), 'the host says so').toBe(1);
+    const many = Array.from({ length: 260 }, (_, at) => `m${String(at)}`);
+    expect(await reads(deltaOf({ nodes: many.map((id) => nodeChange('added', instant(2_000), 'sprockets', id)), edges: many.map((id) => edgeChange('added', instant(2_000), CENTRE_END, ['sprockets', id])) })), 'more than a graph holds').toBe(1);
+  });
+
+  it('follows the graph from the instant it was read as of: the first page of the feed is what came after it, and is applied once', async () => {
+    // The first page that the host gives a feed is of what came after the instant the graph was read as of, up to the host's watch.
+    const made = world();
+    made.bindings.feed(changePage([nodeChange('added', instant(1_500), 'sprockets', 'early')], [edgeChange('added', instant(1_500), CENTRE_END, ['sprockets', 'early'])]));
+    made.attach();
+    made.host.calls.info[0]?.resolve(info());
+    await settle();
+    made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 1_000));
+    await settle();
+    expect(drawnOf(made).map((entry) => entry.label).sort()).toEqual(['early', 's1', 's2', 'w1']);
+    const reads = counts(made).neighbourhood;
+
+    made.bindings.more(deltaOf({ nodes: [nodeChange('added', instant(2_000), 'sprockets', 'late')], edges: [edgeChange('added', instant(2_000), CENTRE_END, ['sprockets', 'late'])] }));
+    expect(drawnOf(made).map((entry) => entry.label).sort()).toEqual(['early', 'late', 's1', 's2', 'w1']);
+    expect(counts(made).neighbourhood).toBe(reads);
+  });
+});
+
 describe('what the page asks the host to tell it', () => {
   const NOW_ROUTE = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE) };
-  const asks = (made: World): boolean[] => made.follower.followed().map((entry) => entry.data);
+  const asks = (made: World): boolean => made.bindings.held('changes').length > 0;
 
-  it('asks to be told that the history changed only while what it shows is read again for it, and is not told of it otherwise', async () => {
+  it('asks to be told of the changes only while what it shows is read again for them, and is not told of them otherwise', async () => {
     const made = await followed();
-    expect(asks(made)).toEqual([true]);
+    expect(asks(made)).toBe(true);
 
     made.model.showGraphAt(instant(-3_600_000));
-    expect(asks(made), 'a time in the past is not read again').toEqual([false]);
+    expect(asks(made), 'a time in the past is not read again').toBe(false);
     const before = counts(made);
     tells(made);
     expect(counts(made)).toEqual(before);
 
     made.model.setRoute(NOW_ROUTE);
-    expect(asks(made), 'and now is').toEqual([true]);
+    expect(asks(made), 'and now is').toBe(true);
   });
 
-  it('asks for it in the History view, which lists what the history holds now, and in a comparison that ends now, and not in one that ends at a time or in the Query view at a time', async () => {
+  it('asks for them in the History view, which lists what the history holds now, and in a comparison that ends now, and not in one that ends at a time or in the Query view at a time', async () => {
     const history = await opened({ params: { ...NOW_ROUTE, view: 'history' } });
-    expect(asks(history)).toEqual([true]);
+    expect(asks(history)).toBe(true);
 
     const live = await opened({ params: { ...NOW_ROUTE, at: instant(-3_600_000), compare: 'live' } });
-    expect(asks(live)).toEqual([true]);
+    expect(asks(live)).toBe(true);
 
     const ended = await opened({ params: { ...NOW_ROUTE, at: instant(-3_600_000), compare: instant(-1_800_000) } });
-    expect(asks(ended)).toEqual([false]);
+    expect(asks(ended)).toBe(false);
 
     const inQuery = await opened({ params: { plugin: PLUGIN, connection: 'north', view: 'query', at: instant(-3_600_000) } });
-    expect(asks(inQuery)).toEqual([false]);
+    expect(asks(inQuery)).toBe(false);
   });
 });
