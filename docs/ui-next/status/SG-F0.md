@@ -16,6 +16,9 @@ Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/f0` · `wip/smart-graph-f0`
 
 - 2026-12-16 — Checked 6,071 source and documentation files across 12 external repository snapshots. Helm `46f9708488` uses `flow` in `ui/src/Topology.tsx:430` and `ui/bench/render.tsx:61`. AWS `83d8e6d834` uses `flow` in `ui/src/resources/detail/views.tsx:50`. No retired layout caller found in those snapshots. Use dedicated native desktops for the remaining tests.
 
+- 2026-12-16 — While G9 remains open, `f83dec44b6` improved flow, list parity coverage, connection announcements and active camera updates. `af12eb6720` moved gestures to one HTML transform. Native Mac drag: 24 → 0 active React commits and 24 → 1 browser layouts. Checked exact results on all 12 fixture layouts and 320 additional generated cases. See `docs/graph/budgets.md` and `DECISIONS.md`.
+- 2026-12-16 — 238 focused tests, 12 benchmark cases, 40 reference tests, types, ESLint, Stylelint, API and both builds passed. The site at `af12eb6720` passed 30 scenario runs plus drag, list return and offscreen checks. Linux measurements later may use Apple virtualization only. Windows tuning deferred. Neither blocks independent Mac work. F1 still requires G9 and step 4.
+
 ## Dev tools
 
 The Smart Graph tracker in the Roadmap 2026 vault indexes evidence and recovery steps. Keep raw measurements separate from design references.

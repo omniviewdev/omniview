@@ -3,9 +3,23 @@
 Each entry says what the seam does, why, and where it is tested. An entry marked **proposed** was chosen by the author of the change and waits for
 its owner to accept it.
 
+## Graph camera during input
+
+An uncontrolled canvas moves one HTML wrapper during a drag or a same-detail zoom. The viewport clips it. SVG draws at the final resolution on settlement. A detail change goes through React, as do frames owned by a controlled viewport or a host engine. The renderer choice below remains open.
+
+A `wkperf` profiling build on macOS 27.0.1, M5 Max, 1920 × 1080 at DPR 1, ran the built Kit and the React profiling runtime in an isolated frame with the 250-node cluster. Each recording covered 24 drag steps (96 × 48 px in total) and three 36-step wheel windows. Presentation callbacks were observed. One recording per version on a shared desktop; one-minute loads 5.47, 6.31 and 5.40 respectively.
+
+| Kit | Active drag commits | WebKit drag layouts | Drag paint total | Drag composite total | Active wheel commits | WebKit wheel layouts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original `508c19aaf5` | 24 | 24 | 23.338 ms | 31.436 ms | 108 | 108 |
+| Direct SVG `f83dec44b6` | 0 | 24 | 22.109 ms | 34.349 ms | 0 | 108 |
+| HTML wrapper `af12eb6720` | 0 | 1 | 0.400 ms | 4.985 ms | 0 | 3 |
+
+Removing React work alone left WebKit laying out the SVG on every step. With the wrapper, one React commit persisted the drag after release. The callback interval p95 was 19, 18 and 18 ms respectively. Timeline totals are sums of records in the input windows, not GPU time or dropped-frame counts. These are synthetic Kit inputs, not a connected Graph page. Check other webviews independently.
+
 ## Graph canvas renderer: proposed (F0)
 
-**Provisional choice:** HTML cards and SVG lines inside one transformed wrapper. This keeps native text and hit targets, with vector lines at overview scale. Keep the all-SVG wrapper as a control. No WebGL dependency or renderer change in this phase.
+**Provisional choice:** HTML cards and SVG lines inside one transformed wrapper. This keeps native text and hit targets, with vector lines at overview scale. The existing SVG drawing now uses the wrapper during gestures. No WebGL dependency or card renderer was added.
 
 **What was measured.** On 2026-12-16 a `task build:wkperf UI=next` development build at `edbd582de` hosted a synthetic Kit-styled comparison in an isolated frame. macOS 27.0.1, Apple M5 Max, 1920 × 1080, DPR 1, load 7.58 / 8.39 / 7.46. Each scene mounted all 184 × 44 cards and two three-segment links per card. One native WebKit recording covered the workload. The first mount is a single interval, not a percentile. The other columns are p95 callback intervals in ms: 21 pan, 21 zoom and 11 updates, each update changing ten card labels and status marks plus ten incident lines. The 8-frame idle p95 was 17–18 ms.
 

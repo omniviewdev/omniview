@@ -101,6 +101,21 @@ Local desktop, 2026-12-16: Apple M5 Max, macOS 27.0.1, Node 26.12.0, load averag
 
 The [renderer comparison](DECISIONS.md#graph-canvas-renderer-proposed-f0) is separate. The 20-change page budget requires measuring the page itself with the new placement engine.
 
+### Flow and camera follow-up
+
+On the same Mac, `af12eb6720` compared with `508c19aaf5` on 2026-12-16. The paired columns alternate implementations against the same model in one Node process (12 warm-ups and 40 timed calls per version, load 5.59 to 5.46). The isolated columns use the first/warm protocol above in a separate `flow.bench.ts` run (load 6.18). All entries are p95 milliseconds. Compare paired to paired only.
+
+| Input | Direction | Paired before | Paired after | Isolated first | Isolated warm |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Cluster, 250 nodes and 500 links | Right | 1.091 | 0.442 | 2.649 | 0.388 |
+| Cluster, 250 nodes and 500 links | Down | 1.037 | 0.380 | 2.545 | 0.388 |
+| Release, 4,096 members | Right | 20.008 | 8.104 | 23.389 | 9.825 |
+| Release, 4,096 members | Down | 19.016 | 6.945 | 22.493 | 9.565 |
+
+All six graphs in both directions matched the previous layout. The large release still lays out all members. These numbers do not measure a folded scene or certify the page budget.
+
+The [camera comparison](DECISIONS.md#graph-camera-during-input) uses the built Kit with the React profiling runtime in native WKWebView. Active movements and settlement are separate. `GraphCanvas.test.tsx` counts React commits, graph layout calls and transform writes, and checks the final hit target.
+
 ## Agent graph tool overhead
 
 `BenchmarkGraphTools` in `backend/pkg/graphtools/family_test.go` compares the same read through the hub with an admitted agent and through the native tool handler with JSON arguments. The tool times include decoding, admission, the read, shaping and redacting the answer, fitting it to the byte budget and encoding it. They exclude the relay transport and a real provider. Reply bytes measure the text returned by the tool, not the entire MCP exchange.
