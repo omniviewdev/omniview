@@ -18,8 +18,12 @@
     animation: spin 1.2s linear infinite;
   }
 
-  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-icon-motion='pulse'] {
-    animation: pulse 480ms var(--ov-easing-standard);
+  .pulse {
+    animation: pulse 0s var(--ov-easing-standard);
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .pulse {
+    animation-duration: 480ms;
   }
 
   @keyframes spin {
@@ -35,9 +39,12 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion],
-    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion] > * {
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion='spin'] > * {
       animation: none;
+    }
+
+    :where(:root:not([data-ov-motion='normal'])) .pulse {
+      animation-duration: 0s;
     }
   }
 

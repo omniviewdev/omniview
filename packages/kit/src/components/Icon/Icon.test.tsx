@@ -27,7 +27,8 @@ describe('Icon', () => {
     rerender(<Icon name="loader-circle" motion="pulse" />);
     const artwork = svg.firstElementChild!;
     const active = artwork.getAttribute('class');
-    fireEvent.animationEnd(artwork);
+    const prefixed = !('AnimationEvent' in window) && 'WebkitAnimation' in document.documentElement.style;
+    fireEvent(artwork, new Event(prefixed ? 'webkitAnimationEnd' : 'animationend', { bubbles: true }));
     rerender(<Icon name="loader-circle" motion="pulse" />);
     expect(artwork.getAttribute('class')).not.toBe(active);
     expect(svg.querySelector('path')?.getAttribute('d')).toBe(GLYPHS['loader-circle'].layers[0]?.d);

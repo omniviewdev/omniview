@@ -10,6 +10,7 @@ import { revocationNotice } from './core/revocations';
 import type { CredentialsClient } from './core/types';
 import { ENTRY, ISSUED, PAGE, SLOTS } from './core/words';
 import { ConnectionsView } from './ConnectionsView';
+import { CredentialMotion } from './CredentialState';
 import { CredentialsList } from './CredentialsList';
 import styles from './CredentialsPage.module.css';
 import { Detail } from './Detail';
@@ -214,10 +215,13 @@ function CredentialsPageView(props: HostPageProps & { readonly deps: Credentials
       },
     }),
   );
-  const marks = usePluginMarks(props.plugins, useCredentials(store).declaredMarks);
+  const snapshot = useCredentials(store);
+  const marks = usePluginMarks(props.plugins, snapshot.declaredMarks);
   return (
     <MarksProvider value={marks}>
-      <CredentialsPageBody tabs={props.tabs} tabId={props.tabId} store={store} />
+      <CredentialMotion value={snapshot.stale ? 'still' : 'auto'}>
+        <CredentialsPageBody tabs={props.tabs} tabId={props.tabId} store={store} />
+      </CredentialMotion>
     </MarksProvider>
   );
 }

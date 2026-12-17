@@ -1,4 +1,4 @@
-import { IconButton, IdentityCell, KindTile, MissingValue, Status, type DataTableColumn } from '@omniviewdev/kit';
+import { IconButton, IdentityCell, KindTile, MissingValue, type DataTableColumn } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo } from 'react';
 import type { ListFilterDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage, type PageMemory } from '../../page';
@@ -6,6 +6,7 @@ import { HOST_SCOPES, useColumnLayoutWait, useHostColumnLayout } from '../../pag
 import { pluginChoicesOf, slotFiltersOf, slotSearchTextOf } from './catalog';
 import type { SlotRow } from './core/slots';
 import { SLOTS } from './core/words';
+import { CredentialState } from './CredentialState';
 import { Clipped } from './CredentialsList';
 import { useMarks } from './marks';
 import { slotSourceOf } from './source';
@@ -54,7 +55,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<SlotRow>> = [
   { id: 'name', header: 'Connection', fit: 'id', width: 220, lead: 24, text: (row) => row.name, sortKey: (row) => row.name.toLowerCase(), cell: (row) => <NameCell row={row} /> },
   { id: 'slot', header: 'Slot', fit: 'fixed', width: 150, sortKey: (row) => row.slotTitle.toLowerCase(), cell: (row) => (row.slot === '' ? <MissingValue name="No slot" /> : <Clipped>{row.slotTitle}</Clipped>) },
   { id: 'credential', header: 'Credential', fit: 'flex', width: 160, sortKey: (row) => row.label.toLowerCase(), cell: (row) => (row.bound === undefined ? <MissingValue name="No credential" /> : <Clipped>{row.label}</Clipped>) },
-  { id: 'state', header: 'State', fit: 'fixed', width: 150, sortKey: (row) => row.face.word, cell: (row) => <Status role={row.face.role}>{row.face.word}</Status> },
+  { id: 'state', header: 'State', fit: 'fixed', width: 150, sortKey: (row) => row.face.word, cell: (row) => <CredentialState face={row.face} /> },
   { id: 'details', header: 'Details', hideHeader: true, fit: 'fixed', width: 36, cell: (row) => <DetailsCell row={row} /> },
 ];
 

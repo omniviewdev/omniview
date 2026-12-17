@@ -3,7 +3,7 @@ import type { BindMode, Target } from './BindSheet';
 import type { SlotRow } from './core/slots';
 import { SLOTS } from './core/words';
 import styles from './CredentialsPage.module.css';
-import { statusOf } from './Detail';
+import { useCredentialHeader } from './CredentialState';
 import { PluginMarkIcon, useMark } from './marks';
 
 // The detail of the slot on screen, as the quick-view panel of the window's other pages: the connection by name, where the slot stands, what it takes and what is bound to it, and what a person can do with it: choose a credential for it (which binds an unbound slot and
@@ -15,6 +15,7 @@ const targetOf = (row: SlotRow): Target => ({ connection: row.connection, slot: 
 
 export function SlotDetail({ row, onBind, onClose }: DetailProps) {
   const mark = useMark(row?.plugin ?? '');
+  const status = useCredentialHeader(row?.face);
   const facts: KeyValueRow[] =
     row === undefined
       ? []
@@ -40,7 +41,7 @@ export function SlotDetail({ row, onBind, onClose }: DetailProps) {
       {row === undefined ? (
         <EmptyState compact icon="plug" title={SLOTS.select.title} hint={SLOTS.select.hint} />
       ) : (
-        <InspectorPanel title={row.name} lead={<PluginMarkIcon mark={mark} size={20} data-cu-part="plugin-mark" />} meta={row.pluginName} status={statusOf(row.face)} onClose={onClose}>
+        <InspectorPanel title={row.name} lead={<PluginMarkIcon mark={mark} size={20} data-cu-part="plugin-mark" />} meta={row.pluginName} status={status} onClose={onClose}>
           {row.running ? (
             <div role="group" aria-label="Actions" className={styles.actions} data-cu-part="actions">
               {row.slot === '' ? null : (

@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { GLYPHS, type GlyphPaint, type IconName } from './glyphs';
 import styles from './Icon.module.css';
@@ -25,6 +26,18 @@ export function attributePaint(paint: GlyphPaint | undefined): string | undefine
 /** The role a stylesheet rule resolves to a theme token. Kit-internal, with `attributePaint`. */
 export function rolePaint(paint: GlyphPaint | undefined): string | undefined {
   return paint === undefined || paint === 'ink' || paint.startsWith('#') ? undefined : paint;
+}
+
+// A zero-duration pulse also finishes. Re-enabling motion must not announce the same observation twice.
+function Pulse({ children }: { readonly children: ReactNode }) {
+  const [finished, setFinished] = useState(false);
+  return (
+    <g className={finished ? undefined : styles.pulse} onAnimationEnd={() => {
+      setFinished(true);
+    }}>
+      {children}
+    </g>
+  );
 }
 
 /**
@@ -60,7 +73,7 @@ export function Icon({ name, size = 16, motion, ...rest }: IconProps) {
       viewBox={`0 0 ${glyph.box} ${glyph.box}`}
       aria-hidden="true"
     >
-      {motion === 'spin' && paths.length > 1 ? <g>{paths}</g> : paths}
+      {motion === 'pulse' ? <Pulse>{paths}</Pulse> : motion === 'spin' && paths.length > 1 ? <g>{paths}</g> : paths}
     </svg>
   );
 }
