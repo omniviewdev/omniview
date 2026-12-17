@@ -1,7 +1,8 @@
 import React from 'react';
-import { Browser, Call } from '@wailsio/runtime';
+import { Call } from '@wailsio/runtime';
 import { Button, Checkbox, Input, Progress, Select, Switch } from '@omniviewdev/base-ui';
 import { HOST_SETTINGS_SCOPE, useScopedSettings, useSettings } from '@omniviewdev/runtime';
+import { openExternalURL } from '@omniviewdev/runtime/api';
 import { LuChevronDown } from 'react-icons/lu';
 import { RestartToUpdateButton } from '@/features/updates/RestartToUpdateButton';
 import { type UpdateStatus, updateServiceName as service } from '@/features/updates/types';
@@ -252,7 +253,9 @@ export default function UpdatesSettingsPage() {
             Check for Updates
           </Button>}
     {status?.releaseUrl && <Button onClick={() => {
-      void Browser.OpenURL(status.releaseUrl);
+      openExternalURL(status.releaseUrl).catch((error: unknown) => {
+        console.error('[updates] the release notes could not be opened', error);
+      });
     }}>View release notes</Button>}
     {status && state !== 'unconfigured' && <section>
       <h2>Release channel</h2>

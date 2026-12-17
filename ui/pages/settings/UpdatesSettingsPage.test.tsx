@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  call: vi.fn(), commit: vi.fn(), confirm: vi.fn(), openURL: vi.fn(), showFeatures: false, current: 'stable',
+  call: vi.fn(), commit: vi.fn(), confirm: vi.fn(), openURL: vi.fn(async () => undefined), showFeatures: false, current: 'stable',
   updateMode: 'automatic',
   progressListener: undefined as ((event: { data: unknown }) => void) | undefined,
 }));
@@ -18,9 +18,8 @@ vi.mock('@wailsio/runtime', () => ({
       return () => undefined;
     }),
   },
-  // eslint-disable-next-line @typescript-eslint/naming-convention -- Wails runtime API name
-  Browser: { OpenURL: mocks.openURL },
 }));
+vi.mock('@omniviewdev/runtime/api', () => ({ openExternalURL: mocks.openURL }));
 vi.mock('@omniviewdev/runtime', () => ({
   HOST_SETTINGS_SCOPE: { kind: 'host' },
   useScopedSettings: () => ({ commit: mocks.commit }),
@@ -75,7 +74,7 @@ describe('UpdatesSettingsPage channels', () => {
     mocks.updateMode = 'automatic';
     mocks.progressListener = undefined;
     mocks.confirm.mockReset();
-    mocks.openURL.mockReset();
+    mocks.openURL.mockReset().mockResolvedValue(undefined);
     mocks.commit.mockReset().mockResolvedValue({ applied: true, uncertain: false });
     mocks.call.mockReset().mockImplementation(async (method: string) => {
       if (method.endsWith('.Status')) {
