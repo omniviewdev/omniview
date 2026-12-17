@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"archive/tar"
-	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -115,7 +114,7 @@ func registryThemeFamilies(ctx context.Context, archive, digest, pluginID, versi
 	if !found {
 		return nil, errors.New("missing required plugin.yaml")
 	}
-	meta, err := decodeArchiveMetadata(bytes.NewReader(manifest), int64(len(manifest)))
+	meta, err := decodePluginManifest(manifest)
 	if err != nil {
 		return nil, err
 	}

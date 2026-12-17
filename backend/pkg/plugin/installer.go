@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -314,7 +313,7 @@ func (pm *pluginManager) readDevInstallManifest(source string) (*config.PluginMe
 	if err != nil {
 		return nil, nil, err
 	}
-	meta, err := decodeArchiveMetadata(bytes.NewReader(manifest), int64(len(manifest)))
+	meta, err := decodePluginManifest(manifest)
 	return meta, manifest, err
 }
 
@@ -626,6 +625,11 @@ func (pm *pluginManager) installPluginArchive(
 	}
 
 	if err := checkTarball(path); err != nil {
+		if errors.Is(err, errInvalidPluginManifest) {
+			log.Warnw(ctx, "plugin package rejected", "reason", "incompatible_manifest", "pluginID", requestedID,
+				"errorClass", telemetryutil.ErrorClass(err))
+			return nil, incompatibleManifestError(err)
+		}
 		log.Warnw(ctx, "plugin package rejected", "reason", "corrupt_tarball", "pluginID", requestedID,
 			"errorClass", telemetryutil.ErrorClass(err))
 		return nil, apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Corrupt plugin package").
@@ -688,6 +692,13 @@ func (pm *pluginManager) installPluginArchive(
 	}
 
 	return metadata, nil
+}
+
+// incompatibleManifestError reports a package whose plugin.yaml this host
+// refuses. Only a release built for this host, not a new download, fixes it.
+func incompatibleManifestError(err error) *apperror.AppError {
+	return apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Incompatible plugin manifest").
+		WithSuggestions("Install a version of the plugin built for this Omniview release, or ask its publisher for one")
 }
 
 // UninstallPlugin uninstalls a plugin from the manager and removes it from the filesystem.
