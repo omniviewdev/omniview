@@ -33,7 +33,9 @@ open -n '/Applications/Omniview (feature-ui-next).app'
 
 Use `open -n` with the full path when another channel is running: the signed bundles share a macOS identifier. To upgrade, run `brew update` and `brew upgrade --cask omniviewdev/tap/omniview-feature-ui-next`. The feature cask never links `omniview-dev` into your PATH. Uninstalling with `--zap` removes only that channel's data directory.
 
-**Publish feature Homebrew casks** checks active channels after a successful feature build and hourly. Run it manually from the default branch to retry without rebuilding. It requires the same `UPDATER_PUBLIC_KEYS` variable as the host and `HOMEBREW_TAP_TOKEN` with Contents write access to `omniviewdev/homebrew-tap`. It verifies the signed release and the universal DMG before advancing a cask. A changed checksum for an existing version, an older release or manual cask edits require review. Archiving a channel stops updates; it does not uninstall the app or delete the cask.
+**Publish feature Homebrew casks** checks active channels after a successful feature build and hourly. For builds dispatched by the GitHub Actions bot, the **reconcile-homebrew** job explicitly starts the publisher on the default branch after **publish-updates** succeeds. A successful dispatch means the request was accepted, not that the tap was updated. Check the publisher run for the result. Run it manually from the default branch to retry without rebuilding.
+
+The publisher requires the same `UPDATER_PUBLIC_KEYS` variable as the host and `HOMEBREW_TAP_TOKEN` with Contents write access to `omniviewdev/homebrew-tap`. It verifies the signed release and the universal DMG before advancing a cask. A changed checksum for an existing version, an older release or manual cask edits require review. Archiving a channel stops updates; it does not uninstall the app or delete the cask.
 
 On a feature host channel, plugins follow the same channel when a compatible release exists. A user's explicit plugin channel selection takes precedence. Stable plugin releases remain available when no matching feature release exists.
 

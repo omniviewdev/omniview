@@ -167,6 +167,28 @@ jobs:
             --version "$VERSION" --dir dist \
             --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
+  # The mirror dispatches with GITHUB_TOKEN. Its completed build can miss
+  # workflow_run, but an explicit workflow_dispatch can start another workflow.
+  # Never check out feature code or pass release inputs to the tap publisher.
+  reconcile-homebrew:
+    needs: publish-updates
+    if: >-
+      github.repository == 'omniviewdev/omniview' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'github-actions[bot]' &&
+      startsWith(github.ref, 'refs/heads/feature/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Request signed feed reconciliation on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run homebrew-feature.yml --repo "$REPO" --ref "$DEFAULT_BRANCH"
+
   publish-npm:
     needs: [resolve, build]
     if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.ui_sha == '' && needs.resolve.outputs.sdk_sha == ''
