@@ -49,6 +49,12 @@ How it is linked, and what that means for you:
 - The provider is compiled against the seam of **this tree** (`backend/pkg/graphhistory`), not against the commit of the host its own `go.mod` was developed with: that requirement names the main module, and Go ignores it. A change of the seam that the provider has not followed fails the build of whoever links it, and nobody else's.
 - A provider from a checkout, or from a version that can move (a branch), is not fingerprinted by the supervisor, so `task dev` builds the host again each time it starts instead of reusing the last binary; the Go build cache decides what that costs.
 
+### Official desktop releases
+
+Stable, nightly and promoted feature builds require graph history. The shared desktop workflow checks out a pinned provider after frontend generation, links it into the desktop only, and verifies the dependency before packaging. Native binaries must also pass the registration self-check. On macOS the workflow inspects both slices and runs the native one. Local builds, bindings, the developer CLI and public PR checks do not need private access.
+
+The `desktop-history` GitHub environment restricts access to approved release refs. Set `HISTORY_REPOSITORY` to the owner/repository, `HISTORY_COMMIT` to the full commit SHA, `HISTORY_ADAPTER` to the adapter module directory, and `HISTORY_CHECKOUT_KEY` to a dedicated read-only deploy key. Approve only trusted release branches and version tags. A missing pin, checkout, overlay or registration must block publication; do not retry without the provider. When rotating the pin, keep the previous revision available until running builds finish.
+
 ## Canonical Linux E2E prerequisites and payloads
 
 Linux native CI jobs run on fresh GitHub-hosted Ubuntu 24.04 runners inside
