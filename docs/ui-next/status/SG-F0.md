@@ -11,6 +11,8 @@ Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/f0` · `wip/smart-graph-f0`
 - 2026-12-16 — Created native profiling workspace `sg-profile`, SDK v0.47.0. The managed preflight needs protocol evidence; the separate profiling build uses `task build:wkperf UI=next`. Compare synthetic workloads separately from product measurements.
 
 - 2026-12-16 — Benchmarked six graphs both ways (load 6.37 / 8.39 / 7.64). Recorded a native synthetic renderer comparison (load 7.58 / 8.39 / 7.46) and browser screenshot probes. The first recording had partial profiler overlap and was excluded. HTML with SVG lines is provisional; Windows and Linux webviews remain unmeasured.
+- 2026-12-16 — Verified the pinned reference at `508c19aaf5` after the `19cda1345d` cutover. Passed 212 focused tests, 12 bench cases, 40 site checks, both typechecks, lint, Kit build, API checks and the 127-route build. WebKit and Chromium passed 30 scenario runs, including keyboard direction changes, graph/list membership and full screen. Search found the new example. The managed workspace passed the pinned SDK protocol probe and native preflight.
+- 2026-12-16 — Archived the trial outside the worktrees and removed the page. Next: quiet reference run, Windows WebView2 and Linux WebKitGTK evidence, final renderer decision, cross-repository check and review. No PR yet. Do not start F1 ahead of G9 and step 4.
 
 ## Dev tools
 
