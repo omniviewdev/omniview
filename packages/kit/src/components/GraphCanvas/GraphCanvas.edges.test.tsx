@@ -199,6 +199,22 @@ describe('GraphCanvas connections', () => {
     expect(fireEvent.keyDown(canvasOf(container), { key: 'c' })).toBe(true);
   });
 
+  it('announces the connection Enter will select after returning from another node’s list row', () => {
+    const props = { ...ready(), selectedId: 'key', onSelectEdge: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} view="list" />);
+    fireEvent.click(container.querySelector('li[data-ov-edge="e1"] button')!);
+    rerender(<GraphCanvas {...props} selectedId={undefined} selectedEdgeId="e1" />);
+    const group = canvasOf(container);
+    act(() => {
+      group.focus();
+    });
+    const spoken = screen.getAllByRole('status')[0]?.textContent;
+    expect(spoken).toContain('checkout-api-config');
+    expect(spoken).not.toContain('checkout-api-db');
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(props.onSelectEdge.mock.calls).toEqual([['e1'], ['e1']]);
+  });
+
   it('puts every connection in the list as a button that selects it, pressed while it is selected', () => {
     const onSelectEdge = vi.fn();
     const { container } = render(<GraphCanvas {...ready()} view="list" selectedEdgeId="e1" onSelectEdge={onSelectEdge} />);

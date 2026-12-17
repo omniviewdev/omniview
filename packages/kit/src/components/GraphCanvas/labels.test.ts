@@ -4,7 +4,6 @@ import { buildHitIndex } from './hit';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
 import { buildScene } from './scene';
-import type { GraphLayoutKind } from './types';
 
 const centreOf = (graph: SampleGraph): string => graph.nodes.find((node) => node.step === 0)?.id ?? '';
 
@@ -18,9 +17,9 @@ const first = <T>(list: readonly T[]): T => {
   return item;
 };
 
-const laid = (graph: SampleGraph, kind: GraphLayoutKind) => {
+const laid = (graph: SampleGraph) => {
   const model = buildModel(graph.nodes, graph.edges, centreOf(graph));
-  return { model, layout: layoutGraph(model, kind, 2) };
+  return { model, layout: layoutGraph(model, 'rings', 2) };
 };
 
 /** A graph whose names are long, so that no ring has room for them at full length. */
@@ -31,31 +30,35 @@ const longNames = (count: number): SampleGraph => {
 
 describe('labels', () => {
   it.each([50, 100, 149])('draws the label of every node of a graph of %i nodes', (count) => {
-    expect(laid(generatedGraph(count), 'rings').layout.nodes.filter((node) => !node.labelled)).toEqual([]);
+    expect(laid(generatedGraph(count)).layout.nodes.filter((node) => !node.labelled)).toEqual([]);
   });
 
   it('shortens long names in a crowded graph instead of leaving a label out', () => {
-    const { layout } = laid(longNames(120), 'rings');
+    const { layout } = laid(longNames(120));
     expect(layout.nodes.filter((node) => !node.labelled)).toEqual([]);
     expect(Math.max(...layout.nodes.map((node) => node.label.length))).toBeLessThanOrEqual(26);
   });
 
   it('thins a graph of more than 150 nodes by drawing no label at rest, never a node', () => {
-    const { layout } = laid(generatedGraph(151), 'rings');
+    const { layout } = laid(generatedGraph(151));
     expect(layout.nodes.length).toBe(151);
     expect(layout.nodes.some((node) => node.labelled)).toBe(false);
   });
 });
 
 describe('rings', () => {
-  it('are drawn round the centre by the rings layout, and not by the layers layout', () => {
-    expect(laid(neighbourhoodGraph(), 'rings').layout.rings.length).toBeGreaterThan(0);
-    expect(laid(chainGraph(), 'layers').layout.rings).toEqual([]);
+  it('are drawn round the centre', () => {
+    const { layout } = laid(neighbourhoodGraph());
+    const centre = first(layout.nodes);
+    expect(layout.rings.length).toBeGreaterThan(0);
+    for (const ring of layout.rings) {
+      expect([ring.cx, ring.cy]).toEqual([centre.x, centre.y]);
+    }
   });
 });
 
 describe('connections under a point', () => {
-  const { model, layout } = laid(neighbourhoodGraph(), 'rings');
+  const { model, layout } = laid(neighbourhoodGraph());
   const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), String);
   const index = buildHitIndex(layout.nodes, scene.edges);
   const edge = first(layout.edges);
@@ -80,8 +83,17 @@ describe('connections under a point', () => {
 });
 
 describe('slots', () => {
+  it('extends the content used by Fit to the bottom of a slot below a lone centre', () => {
+    const { model, layout } = laid(generatedGraph(1));
+    const centre = first(layout.nodes);
+    const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), String, [{ id: 'none', nodeId: centre.id, side: 'below', label: 'No dependants' }]);
+    const bottom = first(scene.slots).y + 12;
+    expect(layout.content.y1).toBeLessThan(bottom);
+    expect(scene.content.y1).toBe(bottom);
+  });
+
   it('are placed on their side of their node and are inside the bounds a fit shows', () => {
-    const { model, layout } = laid(chainGraph(), 'layers');
+    const { model, layout } = laid(chainGraph());
     const centre = first(layout.nodes);
     const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), (step) => String(step), [{ id: 'none', nodeId: centre.id, side: 'below', label: 'No dependants' }]);
     const [slot] = scene.slots;

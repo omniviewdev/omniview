@@ -190,14 +190,4 @@ describe('GraphCanvas: a graph that changes', () => {
     fireEvent.click(fitTool());
     expect(fitTool().getAttribute('data-ov-offered')).toBeNull();
   });
-
-  it('is laid out whole each time, and fitted again while it has not been moved, when it is layered', () => {
-    const start = hubGraph(4, 3);
-    const grown = hubGraph(4, 3, [[0, 12, 3]]);
-    const { container, rerender } = render(<GraphCanvas {...props(start, { layout: 'layers' })} />);
-    const before = pictureOf(container);
-    rerender(<GraphCanvas {...props(grown, { layout: 'layers' })} />);
-    expect(pictureOf(container).view).not.toBe(before.view);
-    expect(fitTool().getAttribute('data-ov-offered')).toBeNull();
-  });
 });

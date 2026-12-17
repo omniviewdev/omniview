@@ -1,15 +1,17 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Profiler } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GraphEngine, GraphEngineFrame, GraphEngineReport } from './engine';
 import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, generatedGraph, neighbourhoodGraph, reachGraph, type SampleGraph } from './exampleGraphs';
 import { CHAR_WIDTH } from './geometry';
 import { GraphCanvas } from './GraphCanvas';
 import { layoutGraph } from './layout';
+import * as layouts from './layout';
 import { buildModel } from './model';
 import { graphRows } from './rows';
 import { buildScene } from './scene';
 import { fitContent, fitViewport } from './viewport';
-import type { CanvasEdge, CanvasNode } from './types';
+import type { CanvasEdge, CanvasNode, GraphViewport } from './types';
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
@@ -66,20 +68,60 @@ const small = (): { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] }
 const canvasOf = (container: HTMLElement): HTMLElement => container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
 const drawnIds = (container: HTMLElement): string[] => [...container.querySelectorAll('svg g[data-ov-hue]')].map((shape) => shape.getAttribute('data-ov-id') ?? '').sort();
 
-/** Where a node is on the screen: its own translation, then the pan and zoom of the group it is in. */
-function screenOf(container: HTMLElement, id: string): { readonly clientX: number; readonly clientY: number } {
+/** jsdom does not compose CSS with SVG when reading a point during a gesture. */
+function cameraOf(container: HTMLElement) {
+  const svg = canvasOf(container).querySelector('svg')!;
+  const outer = /translate\(([^ ]+) ([^)]+)\) scale\(([^)]+)\)/.exec(svg.querySelector('g[transform]')!.getAttribute('transform')!)!;
+  const transform = svg.parentElement!.style.transform;
+  if (!transform) {
+    return { x: Number(outer[1]), y: Number(outer[2]), k: Number(outer[3]) };
+  }
+
+  const pan = /translate3d\(([^p]+)px, ([^p]+)px, 0(?:px)?\) scale\(([^)]+)\)/.exec(transform)!;
+  const ratio = Number(pan[3]);
+  return { x: Number(outer[1]) * ratio + Number(pan[1]), y: Number(outer[2]) * ratio + Number(pan[2]), k: Number(outer[3]) * ratio };
+}
+
+type ScreenPoint = { readonly clientX: number; readonly clientY: number };
+
+/** Where a node is on the screen: its own translation, then the pan and zoom of the camera. */
+function screenOf(container: HTMLElement, id: string): ScreenPoint {
   const shape = container.querySelector(`svg g[data-ov-hue][data-ov-id="${id}"]`)!;
   const own = /translate\(([^ ]+) ([^)]+)\)/.exec(shape.getAttribute('transform') ?? '')!;
-  const outer = /translate\(([^ ]+) ([^)]+)\) scale\(([^)]+)\)/.exec(shape.parentElement!.parentElement!.getAttribute('transform') ?? '')!;
   const [x, y] = [Number(own[1]), Number(own[2])];
-  const [tx, ty, k] = [Number(outer[1]), Number(outer[2]), Number(outer[3])];
+  const { x: tx, y: ty, k } = cameraOf(container);
   return { clientX: tx + k * x, clientY: ty + k * y };
 }
 
-const press = (element: HTMLElement, point: { readonly clientX: number; readonly clientY: number }) => {
+const press = (element: HTMLElement, point: ScreenPoint) => {
   fireEvent.pointerDown(element, { ...point, pointerId: 1, pointerType: 'mouse', button: 0 });
   fireEvent.pointerUp(element, { ...point, pointerId: 1, pointerType: 'mouse', button: 0 });
 };
+
+const zoomedAbout = (pose: GraphViewport, factor: number, { clientX, clientY }: ScreenPoint): GraphViewport => ({
+  x: clientX + (pose.x - clientX) * factor,
+  y: clientY + (pose.y - clientY) * factor,
+  k: pose.k * factor,
+});
+
+// CSS can round the transient transform that jsdom gives back.
+const nearPose = ({ x, y, k }: GraphViewport) => ({ x: expect.closeTo(x, 2), y: expect.closeTo(y, 2), k: expect.closeTo(k, 5) });
+
+function fakeViewportTime() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+}
+
+function advanceFrame() {
+  act(() => {
+    vi.advanceTimersToNextFrame();
+  });
+}
+
+function advanceTime(ms: number) {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+}
 
 describe('GraphCanvas', () => {
   it('draws a shape for each node in a group that is one Tab stop, named by the caller, with the drawing hidden from assistive technology', () => {
@@ -146,6 +188,30 @@ describe('GraphCanvas', () => {
     expect(screen.getAllByRole('status')[0]?.textContent).toContain('checkout-api-config');
   });
 
+  it('cycles the same node’s connections through an incoming edge after picking a different node’s line in List', () => {
+    const { nodes, edges } = small();
+    const props = {
+      ...ready(),
+      nodes: [...nodes, { id: 'defaults', kind: 'settings', label: 'defaults', step: 2, state: 'present' } satisfies CanvasNode],
+      edges: [...edges, { id: 'e2', from: 'cfg', to: 'defaults', label: 'extends', state: 'present' } satisfies CanvasEdge],
+      onSelectEdge: vi.fn(),
+    };
+    const { container, rerender } = render(<GraphCanvas {...props} />);
+    fireEvent.keyDown(canvasOf(container), { key: 'Home' });
+    rerender(<GraphCanvas {...props} view="list" />);
+    fireEvent.click(container.querySelector('li[data-ov-edge="e2"][data-ov-direction="out"] button')!);
+    expect(props.onSelectEdge).toHaveBeenCalledExactlyOnceWith('e2');
+
+    rerender(<GraphCanvas {...props} selectedEdgeId="e2" />);
+    const group = canvasOf(container);
+    // The list moved focus from app to cfg. Following app → cfg must not move it back.
+    fireEvent.keyDown(group, { key: 'c' });
+    fireEvent.keyDown(group, { key: 'Enter' });
+    fireEvent.keyDown(group, { key: 'c' });
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(props.onSelectEdge.mock.calls).toEqual([['e2'], ['e1'], ['e2']]);
+  });
+
   it('selects on Enter, opens on a second Enter, clears on Escape, and asks for the other view on L', () => {
     const { nodes, edges } = small();
     const props = ready();
@@ -206,6 +272,332 @@ describe('GraphCanvas', () => {
     expect(props.onSelect).not.toHaveBeenCalled();
   });
 
+  it('coalesces a drag to one transform per frame without React commits or layouts, then keeps the final hit target', () => {
+    const props = ready();
+    const onViewportChange = vi.fn();
+    const committed = vi.fn();
+    const layout = vi.spyOn(layouts, 'layoutGraph');
+    const frames = new Map<number, FrameRequestCallback>();
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.set(frames.size + 1, callback);
+      return frames.size;
+    });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      frames.delete(id);
+    });
+    try {
+      const { container } = render(<Profiler id="canvas" onRender={committed}><GraphCanvas {...props} onViewportChange={onViewportChange} /></Profiler>);
+      const group = canvasOf(container);
+      const at = screenOf(container, 'app');
+      const pointer = { pointerId: 1, pointerType: 'mouse', button: 0 };
+      fireEvent.pointerDown(group, { ...pointer, ...at });
+      committed.mockClear();
+      expect(layout).toHaveBeenCalled();
+      layout.mockClear();
+      const observer = new MutationObserver(vi.fn());
+      observer.observe(group, { subtree: true, attributes: true, attributeFilter: ['transform', 'style'] });
+      for (const dx of [20, 40, 60]) {
+        for (const x of [dx - 4, dx]) {
+          fireEvent.pointerMove(group, { ...pointer, clientX: at.clientX + x, clientY: at.clientY });
+        }
+
+        expect(frames.size).toBe(1);
+        act(() => {
+          frames.get(1)!(dx);
+          frames.clear();
+        });
+        expect(observer.takeRecords()).toHaveLength(1);
+        expect(screenOf(container, 'app').clientX).toBeCloseTo(at.clientX + dx);
+      }
+
+      observer.disconnect();
+      expect(committed).not.toHaveBeenCalled();
+      expect(layout).not.toHaveBeenCalled();
+      expect(onViewportChange).not.toHaveBeenCalled();
+      fireEvent.pointerMove(group, { ...pointer, clientX: at.clientX + 80, clientY: at.clientY });
+      fireEvent.pointerUp(group, pointer);
+      expect(frames.size).toBe(0);
+      expect(props.onSelect).not.toHaveBeenCalled();
+      expect(onViewportChange).toHaveBeenCalledTimes(1);
+      expect(screenOf(container, 'app').clientX).toBeCloseTo(at.clientX + 80);
+      press(group, { clientX: at.clientX + 80, clientY: at.clientY });
+      expect(props.onSelect).toHaveBeenCalledExactlyOnceWith('app');
+    } finally {
+      layout.mockRestore();
+      raf.mockRestore();
+      cancel.mockRestore();
+    }
+  });
+
+  it('coalesces wheel bursts to one transform per frame without committing in a detail band, then cancels stale settlement on Fit', () => {
+    fakeViewportTime();
+    const onViewportChange = vi.fn();
+    const committed = vi.fn();
+    const { container } = render(<Profiler id="canvas" onRender={committed}><GraphCanvas {...ready()} {...small()} onViewportChange={onViewportChange} /></Profiler>);
+    const group = canvasOf(container);
+    const original = cameraOf(container);
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(group, { subtree: true, attributes: true, attributeFilter: ['transform', 'style'] });
+    committed.mockClear();
+    let expected = original;
+    try {
+      for (const anchor of [{ clientX: 300, clientY: 240 }, { clientX: 560, clientY: 150 }]) {
+        for (let i = 0; i < 3; i += 1) {
+          fireEvent.wheel(group, { deltaY: -25, ...anchor });
+        }
+
+        expect(observer.takeRecords()).toHaveLength(0);
+        advanceFrame();
+        expect(observer.takeRecords()).toHaveLength(1);
+        expected = zoomedAbout(expected, 2 ** 0.15, anchor);
+        expect(cameraOf(container)).toEqual(nearPose(expected));
+      }
+    } finally {
+      observer.disconnect();
+    }
+
+    expect(committed).not.toHaveBeenCalled();
+    expect(onViewportChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
+    advanceTime(200);
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+    expect(scaleOf(container)).toBeCloseTo(original.k, 6);
+  });
+
+  it.each([
+    { band: 'below', secondDelta: -50, factor: 2 ** -0.9, word: null },
+    { band: 'above', secondDelta: -200, factor: 2 ** -0.6, word: 'uses' },
+  ])('paints and picks at the final pose when batched wheels finish $band the edge-label threshold', ({ secondDelta, factor, word }) => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), onViewportChange: vi.fn() };
+    const { container } = render(<GraphCanvas {...props} />);
+    const group = canvasOf(container);
+    const anchor = { clientX: 80, clientY: 60 };
+    const expected = zoomedAbout(cameraOf(container), factor, anchor);
+    expect(container.querySelector('svg text[data-ov-id="e1"]')?.textContent).toBe('uses');
+
+    act(() => {
+      fireEvent.wheel(group, { deltaY: 500, ...anchor });
+      fireEvent.wheel(group, { deltaY: secondDelta, ...anchor });
+    });
+    advanceFrame();
+
+    expect(container.querySelector('svg text[data-ov-id="e1"]')?.textContent ?? null).toBe(word);
+    expect(cameraOf(container)).toEqual(nearPose(expected));
+    press(group, screenOf(container, 'cfg'));
+    expect(props.onSelect).toHaveBeenCalledExactlyOnceWith('cfg');
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+    advanceTime(200);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(nearPose(expected));
+  });
+
+  it('keeps an unsettled zoom through the list and updates labels when a scale crosses a detail threshold', () => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), onViewportChange: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} />);
+    const group = canvasOf(container);
+    const anchor = { clientX: 200, clientY: 125 };
+    fireEvent.wheel(group, { deltaY: 500, ...anchor });
+    advanceFrame();
+    expect(container.querySelector('svg text[data-ov-id="e1"]')).toBeNull();
+    fireEvent.wheel(group, { deltaY: -200, ...anchor });
+    advanceFrame();
+    expect(container.querySelector('svg text[data-ov-id="e1"]')).not.toBeNull();
+    const zoomed = zoomedAbout(cameraOf(container), 2 ** 0.01, anchor);
+    fireEvent.wheel(group, { deltaY: -5, ...anchor });
+    advanceFrame();
+    expect(scaleOf(container)).toBeCloseTo(zoomed.k, 5);
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+
+    rerender(<GraphCanvas {...props} view="list" />);
+    advanceTime(200);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(nearPose(zoomed));
+    rerender(<GraphCanvas {...props} view="graph" />);
+    expect(scaleOf(container)).toBe(zoomed.k);
+    advanceTime(200);
+    expect(props.onViewportChange).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { when: 'before the preview frame', deltaY: -25, factor: 2 ** 0.05, detailChange: false },
+    { when: 'after a change of detail', deltaY: 500, factor: 0.5, detailChange: true },
+  ])('reports and retains a wheel zoom when switching to List $when', ({ deltaY, factor, detailChange }) => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), onViewportChange: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} />);
+    const anchor = { clientX: 200, clientY: 125 };
+    const expected = zoomedAbout(cameraOf(container), factor, anchor);
+    fireEvent.wheel(canvasOf(container), { deltaY, ...anchor });
+    if (detailChange) {
+      advanceFrame();
+      expect(container.querySelector('svg text[data-ov-id="e1"]')).toBeNull();
+    }
+
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+    rerender(<GraphCanvas {...props} view="list" />);
+    advanceTime(200);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(nearPose(expected));
+    rerender(<GraphCanvas {...props} view="graph" />);
+    expect(cameraOf(container)).toEqual(nearPose(expected));
+    advanceTime(200);
+    expect(props.onViewportChange).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { owner: 'canvas', fit: 'before', viewport: undefined },
+    { owner: 'new fit', fit: 'after', viewport: undefined },
+    { owner: 'caller', fit: 'before', viewport: { x: 30, y: 40, k: 2 } },
+  ])('reports an interrupted toolbar glide only when List retains the pose (owner: $owner)', ({ owner, fit, viewport }) => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), animate: true, onViewportChange: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} fit="before" />);
+    const fitted = cameraOf(container);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    advanceFrame();
+    advanceFrame();
+    const midway = cameraOf(container);
+    expect(midway.k).toBeGreaterThan(fitted.k);
+    expect(midway.k).toBeLessThan(fitted.k * 1.25);
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+
+    rerender(<GraphCanvas {...props} view="list" fit={fit} viewport={viewport} />);
+    if (owner === 'canvas') {
+      expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(midway);
+    }
+
+    advanceTime(250);
+    rerender(<GraphCanvas {...props} fit={fit} viewport={viewport} />);
+    advanceTime(250);
+    expect(cameraOf(container)).toEqual(owner === 'canvas' ? midway : viewport ?? fitted);
+    expect(props.onViewportChange).toHaveBeenCalledTimes(owner === 'canvas' ? 1 : 0);
+  });
+
+  it('zooms from the wheel preview when another wheel cancels a toolbar glide before its first frame', () => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), animate: true, onViewportChange: vi.fn() };
+    const { container } = render(<GraphCanvas {...props} />);
+    const group = canvasOf(container);
+    const first = { clientX: 200, clientY: 125 };
+    const second = { clientX: 360, clientY: 210 };
+    const preview = zoomedAbout(cameraOf(container), 2, first);
+    fireEvent.wheel(group, { ...first, deltaY: -500 });
+    advanceFrame();
+    expect(cameraOf(container)).toEqual(nearPose(preview));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    fireEvent.wheel(group, { ...second, deltaY: 500 });
+    advanceFrame();
+    const expected = zoomedAbout(preview, 0.5, second);
+    expect(cameraOf(container)).toEqual(nearPose(expected));
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+    advanceTime(250);
+    expect(cameraOf(container)).toEqual(expected);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(expected);
+  });
+
+  it.each([
+    { command: 'toolbar', animate: false },
+    { command: 'keyboard', animate: true },
+  ])('keeps the $command Fit after the old drag moves and releases', ({ command, animate }) => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), onViewportChange: vi.fn() };
+    const { container } = render(<GraphCanvas {...props} animate={animate} />);
+    const group = canvasOf(container);
+    const fitted = cameraOf(container);
+    const at = screenOf(container, 'app');
+    const pointer = { ...at, pointerId: 1, pointerType: 'mouse', button: 0 };
+    fireEvent.pointerDown(group, pointer);
+    fireEvent.pointerMove(group, { ...pointer, clientX: at.clientX + 72 });
+    advanceFrame();
+    expect(screenOf(container, 'app').clientX).toBeCloseTo(at.clientX + 72);
+    fireEvent.pointerMove(group, { ...pointer, clientX: at.clientX + 90 });
+
+    if (command === 'toolbar') {
+      fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
+    } else {
+      fireEvent.keyDown(group, { key: '0', ctrlKey: true });
+    }
+
+    expect(group.hasAttribute('data-ov-dragging')).toBe(false);
+    const late = { ...pointer, clientX: at.clientX + 140 };
+    fireEvent.pointerMove(group, late);
+    fireEvent.pointerUp(group, late);
+    advanceTime(250);
+    expect(cameraOf(container)).toEqual(nearPose(fitted));
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(nearPose(fitted));
+    expect(props.onSelect).not.toHaveBeenCalled();
+    press(group, at);
+    expect(props.onSelect).toHaveBeenCalledExactlyOnceWith('app');
+  });
+
+  it('starts a two-finger pinch at the live pan and clears the drag on cancellation', () => {
+    const onViewportChange = vi.fn();
+    const { container } = render(<GraphCanvas {...ready()} onViewportChange={onViewportChange} />);
+    const group = canvasOf(container);
+    const at = screenOf(container, 'app');
+    const touch = { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 100 };
+    fireEvent.pointerDown(group, touch);
+    fireEvent.pointerMove(group, { ...touch, clientX: 130 });
+    fireEvent.pointerDown(group, { ...touch, pointerId: 2, clientX: 230 });
+    fireEvent.pointerMove(group, { ...touch, pointerId: 2, clientX: 230 });
+    fireEvent.pointerCancel(group, { ...touch, pointerId: 2 });
+    expect(group.hasAttribute('data-ov-dragging')).toBe(false);
+    expect(screenOf(container, 'app').clientX).toBeCloseTo(at.clientX + 30);
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a pending camera and old pointer when a new fit key takes ownership', () => {
+    fakeViewportTime();
+    const props = { ...ready(), onViewportChange: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} fit="before" />);
+    const group = canvasOf(container);
+    const at = screenOf(container, 'app');
+    const point = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 };
+    fireEvent.pointerDown(group, point);
+    fireEvent.pointerMove(group, { ...point, clientX: 174 });
+    rerender(<GraphCanvas {...props} fit="after" />);
+    fireEvent.pointerUp(group, point);
+    advanceFrame();
+    expect(group.hasAttribute('data-ov-dragging')).toBe(false);
+    expect(screenOf(container, 'app')).toEqual(at);
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+  });
+
+  it('ignores the rest of a WebKit pinch after a fit key reset but accepts a fresh pinch', () => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), onViewportChange: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} fit="before" />);
+    const anchor = { clientX: 280, clientY: 170 };
+    const pinch = (type: 'gesturestart' | 'gesturechange' | 'gestureend', scale: number) => {
+      fireEvent(canvasOf(container), Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, ...anchor }), { scale }));
+    };
+
+    const fitted = cameraOf(container);
+    pinch('gesturestart', 1);
+    pinch('gesturechange', 1.4);
+    advanceFrame();
+    expect(cameraOf(container)).toEqual(nearPose(zoomedAbout(fitted, 1.4, anchor)));
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+
+    rerender(<GraphCanvas {...props} fit="after" />);
+    pinch('gesturechange', 1.8);
+    advanceFrame();
+    expect(cameraOf(container)).toEqual(fitted);
+    pinch('gestureend', 1.8);
+    advanceTime(200);
+    expect(cameraOf(container)).toEqual(fitted);
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+
+    pinch('gesturestart', 1);
+    pinch('gesturechange', 1.25);
+    advanceFrame();
+    const expected = zoomedAbout(fitted, 1.25, anchor);
+    expect(cameraOf(container)).toEqual(nearPose(expected));
+    pinch('gestureend', 1.25);
+    advanceTime(200);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(nearPose(expected));
+  });
+
   it('reports the viewport on every change when the caller keeps it, zooming about the pointer', () => {
     const onViewportChange = vi.fn();
     const { container } = render(<GraphCanvas {...ready()} viewport={{ x: 0, y: 0, k: 1 }} onViewportChange={onViewportChange} />);
@@ -215,16 +607,14 @@ describe('GraphCanvas', () => {
   });
 
   it('reports a wheel zoom once, after the wheel has been still', () => {
-    vi.useFakeTimers();
+    fakeViewportTime();
     const onViewportChange = vi.fn();
     const { container } = render(<GraphCanvas {...ready()} onViewportChange={onViewportChange} />);
     const group = canvasOf(container);
     fireEvent.wheel(group, { deltaY: -100, clientX: 400, clientY: 250 });
     fireEvent.wheel(group, { deltaY: -100, clientX: 400, clientY: 250 });
     expect(onViewportChange).not.toHaveBeenCalled();
-    act(() => {
-      vi.advanceTimersByTime(150);
-    });
+    advanceTime(150);
     expect(onViewportChange).toHaveBeenCalledTimes(1);
   });
 
@@ -359,6 +749,19 @@ describe('GraphCanvas with a drawing engine', () => {
     expect(container.querySelectorAll('svg g[data-ov-hue]').length).toBe(0);
     unmount();
     expect(destroyed).toHaveBeenCalledTimes(1);
+  });
+
+  it('still renders intermediate drag frames for a host engine using canvas input', () => {
+    fakeViewportTime();
+    const { container } = render(<GraphCanvas {...ready()} engine={engine('part')} />);
+    const group = canvasOf(container);
+    const start = frames.at(-1)!.viewport;
+    const point = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 };
+    fireEvent.pointerDown(group, point);
+    fireEvent.pointerMove(group, { ...point, clientY: 130 });
+    advanceFrame();
+    expect(frames.at(-1)!.viewport).toEqual({ ...start, y: start.y + 30 });
+    fireEvent.pointerCancel(group, point);
   });
 
   it('keeps earlier engine frames intact as different nodes change and overlays are replaced', () => {
@@ -496,6 +899,149 @@ describe('GraphCanvas with a drawing engine', () => {
     expect(drawnIds(container)).toEqual(graph.nodes.map((node) => node.id).sort());
   });
 
+  it.each(['report', 'render'] as const)('continues a canvas-owned drag in SVG after an engine failure during %s', (failure) => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), onEngineFailure: vi.fn(), onViewportChange: vi.fn() };
+    let failOnRender = false;
+    let reportFailure: GraphEngineReport['fail'] | undefined;
+    let painted: GraphViewport | undefined;
+    const drawing: GraphEngine = {
+      name: 'failing',
+      input: 'part',
+      mount(host) {
+        reportFailure = host.report.fail;
+        return {
+          render(frame) {
+            if (failOnRender) {
+              throw new Error('lost mid-drag');
+            }
+
+            painted = frame.viewport;
+          },
+          destroy: () => undefined,
+        };
+      },
+    };
+
+    const { container, rerender } = render(<GraphCanvas {...props} engine={drawing} />);
+    const group = canvasOf(container);
+    const start = painted!;
+    const pointer = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 };
+    const midway = { ...start, x: start.x + 36 };
+    fireEvent.pointerDown(group, pointer);
+    fireEvent.pointerMove(group, { ...pointer, clientX: 136 });
+    advanceFrame();
+    expect(painted).toEqual(midway);
+
+    if (failure === 'render') {
+      failOnRender = true;
+      rerender(<GraphCanvas {...props} engine={drawing} time="past" />);
+    } else {
+      act(() => {
+        reportFailure!('lost mid-drag');
+      });
+    }
+
+    expect(drawnIds(container)).toEqual(['app', 'cfg']);
+    expect(cameraOf(container)).toEqual(nearPose(midway));
+    expect(group.hasAttribute('data-ov-dragging')).toBe(true);
+    const end = { ...pointer, clientX: 181, clientY: 124 };
+    const expected = { ...start, x: start.x + 81, y: start.y + 24 };
+    fireEvent.pointerMove(group, end);
+    advanceFrame();
+    expect(cameraOf(container)).toEqual(nearPose(expected));
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(group, end);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(group.hasAttribute('data-ov-dragging')).toBe(false);
+    expect(props.onEngineFailure).toHaveBeenCalledExactlyOnceWith('lost mid-drag');
+    expect(props.onSelect).not.toHaveBeenCalled();
+    press(group, screenOf(container, 'app'));
+    expect(props.onSelect).toHaveBeenCalledExactlyOnceWith('app');
+  });
+
+  it.each([
+    { release: 'pointerUp', when: 'before' },
+    { release: 'pointerCancel', when: 'after' },
+  ] as const)('drops a drag when $release arrives $when the canvas regains engine input', ({ release, when }) => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), onViewportChange: vi.fn() };
+    const canvasInput = engine('part');
+    const engineInput = engine('engine');
+    const { container, rerender } = render(<GraphCanvas {...props} engine={canvasInput} />);
+    const start = frames.at(-1)!.viewport;
+    const pointer = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 };
+    fireEvent.pointerDown(canvasOf(container), pointer);
+    fireEvent.pointerMove(canvasOf(container), { ...pointer, clientX: 140 });
+    advanceFrame();
+    const handedOff = { ...start, x: start.x + 40 };
+    expect(frames.at(-1)?.viewport).toEqual(handedOff);
+
+    rerender(<GraphCanvas {...props} engine={engineInput} />);
+    const late = { ...pointer, clientX: 184 };
+    expect(canvasOf(container).hasAttribute('data-ov-dragging')).toBe(false);
+    fireEvent.pointerMove(canvasOf(container), late);
+    expect(fireEvent.wheel(canvasOf(container), { ...late, deltaY: -25 })).toBe(true);
+    if (when === 'before') {
+      fireEvent[release](canvasOf(container), late);
+    }
+
+    rerender(<GraphCanvas {...props} engine={canvasInput} />);
+    const group = canvasOf(container);
+    if (when === 'after') {
+      fireEvent[release](group, late);
+    }
+
+    advanceTime(200);
+    expect(frames.at(-1)?.viewport).toEqual(handedOff);
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+    expect(props.onSelect).not.toHaveBeenCalled();
+
+    const fresh = { ...pointer, pointerId: 2 };
+    const end = { ...fresh, clientY: 132 };
+    fireEvent.pointerDown(group, fresh);
+    fireEvent.pointerMove(group, end);
+    fireEvent.pointerUp(group, end);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith({ ...handedOff, y: handedOff.y + 32 });
+  });
+
+  it.each([
+    { when: 'before the preview', preview: false, glide: false, fit: 'before' },
+    { when: 'after the preview', preview: true, glide: false, fit: 'before' },
+    { when: 'before the first frame of a toolbar zoom from the preview', preview: true, glide: true, fit: 'before' },
+    { when: 'with a new fit', preview: true, glide: false, fit: 'after' },
+  ])('reports only a retained wheel pose when an engine takes input $when', ({ preview, glide, fit }) => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), animate: glide, onViewportChange: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} fit="before" />);
+    const fitted = cameraOf(container);
+    const anchor = { clientX: 200, clientY: 125 };
+    const zoomed = zoomedAbout(fitted, 2, anchor);
+    fireEvent.wheel(canvasOf(container), { ...anchor, deltaY: -500 });
+    if (preview) {
+      advanceFrame();
+      expect(cameraOf(container)).toEqual(nearPose(zoomed));
+    }
+
+    if (glide) {
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    }
+
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+    rerender(<GraphCanvas {...props} fit={fit} engine={engine('engine')} />);
+    const retained = fit === 'before';
+    expect(frames.at(-1)?.viewport).toEqual(retained ? zoomed : fitted);
+    if (retained) {
+      expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(zoomed);
+    }
+
+    advanceTime(250);
+    rerender(<GraphCanvas {...props} fit={fit} />);
+    advanceTime(250);
+    expect(cameraOf(container)).toEqual(retained ? zoomed : fitted);
+    expect(props.onViewportChange).toHaveBeenCalledTimes(retained ? 1 : 0);
+  });
+
   it('leaves the pointer to an engine that handles it, and still takes its reports and the keyboard', () => {
     const props = ready();
     const { container } = render(<GraphCanvas {...props} engine={engine('engine')} />);
@@ -511,11 +1057,7 @@ describe('GraphCanvas with a drawing engine', () => {
   });
 });
 
-/** The scale the graph is drawn at: the pan and zoom of the group the nodes are in. */
-const scaleOf = (container: HTMLElement): number => {
-  const shape = container.querySelector('svg g[data-ov-hue]')!;
-  return Number(/scale\(([^)]+)\)/.exec(shape.parentElement!.parentElement!.getAttribute('transform') ?? '')![1]);
-};
+const scaleOf = (container: HTMLElement): number => cameraOf(container).k;
 
 const withGraph = (graph: SampleGraph) => ({ ...ready(), nodes: graph.nodes, edges: graph.edges });
 
@@ -550,6 +1092,7 @@ describe('GraphCanvas: fitting the graph to its box', () => {
   });
 
   it('fits again when its key changes, and when its nodes change until the person has moved it', () => {
+    fakeViewportTime();
     const small = basicGraph();
     const large = reachGraph();
     const { container, rerender } = render(<GraphCanvas {...withGraph(small)} steps={1} fit="now" />);
@@ -559,6 +1102,7 @@ describe('GraphCanvas: fitting the graph to its box', () => {
     expect(second).toBeCloseTo(fitContent(layoutGraph(buildModel(large.nodes, large.edges, 'app'), 'rings', 3).content, BOX, true).k, 5);
     expect(second).not.toBeCloseTo(first, 3);
     fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
+    advanceFrame();
     const moved = scaleOf(container);
     expect(moved).toBeGreaterThan(second);
     rerender(<GraphCanvas {...withGraph(small)} steps={1} fit="now" />);
@@ -568,6 +1112,7 @@ describe('GraphCanvas: fitting the graph to its box', () => {
   });
 
   it('keeps the last stage in frame when a flow grows wider without adding nodes, until the user zooms', () => {
+    fakeViewportTime();
     const ids = ['A', 'B', 'C', 'D', 'E', 'F'];
     const edges = ids.slice(1).map((id, i): CanvasEdge => ({ id, from: ids.at(i)!, to: id, state: 'present' }));
     const show = (sublabel: string) => {
@@ -580,10 +1125,47 @@ describe('GraphCanvas: fitting the graph to its box', () => {
     rerender(show('Passed · 0:01'));
     expect(screenOf(container, 'F').clientX).toBeLessThan(BOX.width);
     expect(scaleOf(container)).toBeLessThan(initial);
+    const zoomed = scaleOf(container) * 2 ** 0.2;
     fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
-    const zoomed = scaleOf(container);
+    advanceFrame();
+    expect(scaleOf(container)).toBeCloseTo(zoomed, 5);
     rerender(show('Queued'));
     expect(scaleOf(container)).toBe(zoomed);
+  });
+
+  it('reports a Fit interrupted by List once and still auto-fits when the flow grows wider', () => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), layout: 'flow' as const, animate: true, onViewportChange: vi.fn() };
+    const wider = props.nodes.map((node) => ({ ...node, sublabel: 'Checking the incoming delivery' }));
+    const { container, rerender } = render(<GraphCanvas {...props} nodes={wider} />);
+    const wideFit = cameraOf(container);
+    rerender(<GraphCanvas {...props} />);
+    const fitted = cameraOf(container);
+    expect(fitted).not.toEqual(wideFit);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    advanceTime(250);
+    const zoomed = cameraOf(container);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(zoomed);
+    props.onViewportChange.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
+    advanceFrame();
+    advanceFrame();
+    const midway = cameraOf(container);
+    expect(midway.k).toBeGreaterThan(fitted.k);
+    expect(midway.k).toBeLessThan(zoomed.k);
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+
+    rerender(<GraphCanvas {...props} view="list" />);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(midway);
+    advanceTime(250);
+    rerender(<GraphCanvas {...props} />);
+    expect(cameraOf(container)).toEqual(midway);
+    rerender(<GraphCanvas {...props} nodes={wider} />);
+    advanceTime(250);
+    expect(cameraOf(container)).toEqual(wideFit);
+    expect(props.onViewportChange).toHaveBeenCalledTimes(1);
   });
 
   it('counts a fit made with the tool as not moved: the graph then follows its nodes again', () => {

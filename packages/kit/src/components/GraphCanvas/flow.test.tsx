@@ -2,7 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { GraphRect } from './engine';
 import { buildRows, describeRow } from './describe';
-import { FLOW_KINDS, SAMPLE_NOUNS, networkGraph, trustGraph } from './exampleGraphs';
+import { FLOW_KINDS, SAMPLE_NOUNS, graphScenarios, networkGraph, trustGraph } from './exampleGraphs';
+import { GraphCanvas } from './GraphCanvas';
 import { GraphList } from './GraphList';
 import { layoutGraph, type GraphLayout } from './layout';
 import { buildModel } from './model';
@@ -34,6 +35,43 @@ const frame = (layout: GraphLayout, id: string): GraphRect => {
 
 const within_ = (inner: GraphRect, outer: GraphRect) => inner.x0 >= outer.x0 && inner.y0 >= outer.y0 && inner.x1 <= outer.x1 && inner.y1 <= outer.y1;
 const apart = (a: GraphRect, b: GraphRect) => a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
+
+describe.each(['right', 'down'] as const)('flow list, direction %s', (direction) => {
+  for (const [name, makeGraph] of Object.entries(graphScenarios)) {
+    it(`${name} lists every input node and every connection exactly once from each end`, () => {
+      const { nodes, edges, groups } = makeGraph();
+      const model = buildModel(nodes, edges, undefined, false);
+      const layout = layoutGraph(model, 'flow', 2, undefined, { direction, groups });
+      const rows = buildRows(model, layout, FLOW_KINDS);
+      expect(rows.map(({ node }) => node.id).sort()).toEqual(nodes.map(({ id }) => id).sort());
+
+      // Compare with the original input, not the normalized model. Keep parallel links and duplicates distinct.
+      const expected = edges.flatMap(({ id, from, to }) => [`${id} out ${from} ${to}`, `${id} in ${to} ${from}`]);
+      const listed = rows.flatMap(({ node, connections }) => connections.map(({ edge, direction: sense, other }) => `${edge.id} ${sense} ${node.id} ${other.id}`));
+      expect(listed.sort()).toEqual(expected.sort());
+    });
+  }
+
+  it.each(['release', 'dependencies', 'networkPath'] as const)('%s keeps the drawn nodes and both ends of each line when switching to the list', (name) => {
+    const graph = graphScenarios[name]();
+    const props = { ...graph, state: 'ready', label: name, kinds: FLOW_KINDS, nouns: SAMPLE_NOUNS, layout: 'flow', direction, onSelect: () => undefined, onSelectEdge: () => undefined } as const;
+    const { container, rerender } = render(<GraphCanvas {...props} />);
+    const idsOf = (selector: string) => Array.from(container.querySelectorAll(selector), (element) => element.getAttribute('data-ov-id')).sort();
+    const ids = graph.nodes.map(({ id }) => id).sort();
+    expect(idsOf('svg g[data-ov-id][data-ov-hue]')).toEqual(ids);
+    expect(idsOf('svg g[data-ov-id]:not([data-ov-hue])')).toEqual(graph.edges.map(({ id }) => id).sort());
+
+    rerender(<GraphCanvas {...props} view="list" />);
+    expect(idsOf('tbody tr')).toEqual(ids);
+    const listed = Array.from(container.querySelectorAll('tbody tr li button'), (button) => {
+      const link = button.closest('li')!;
+      const row = button.closest('tr')!;
+      return [link.getAttribute('data-ov-edge'), link.getAttribute('data-ov-direction'), row.getAttribute('data-ov-id')].join(' ');
+    });
+    const expected = graph.edges.flatMap(({ id, from, to }) => [`${id} out ${from}`, `${id} in ${to}`]);
+    expect(listed.sort()).toEqual(expected.sort());
+  });
+});
 
 describe('a flow', () => {
   it('gives the same places for the same graph, whatever order its nodes and connections come in', () => {

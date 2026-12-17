@@ -1647,7 +1647,7 @@ export type GraphKind = {
 export type GraphLabelSide = 'left' | 'right' | 'above' | 'below';
 
 // @public
-export type GraphLayoutKind = 'rings' | 'layers';
+export type GraphLayoutKind = 'rings';
 
 // @public
 export type GraphLegend = {

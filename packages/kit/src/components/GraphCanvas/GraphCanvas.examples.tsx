@@ -6,21 +6,23 @@ import {
   GraphKey,
   GraphViewToggle,
   Notice,
+  SegmentedControl,
+  Select,
   VisualSourceProvider,
   type GraphEngine,
   type GraphFlowDirection,
   type GraphGroup,
   type GraphKind,
-  type GraphLayoutKind,
   type GraphLegend,
   type CanvasNode,
   type GraphSlot,
   type GraphTime,
   type GraphView,
+  type SegmentedOption,
   type VisualSource,
 } from '@omniviewdev/kit';
 import styles from './GraphCanvas.examples.module.css';
-import { FLOW_KINDS, SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, growingGraph, neighbourhoodGraph, networkGraph, reachGraph, statesGraph, trustGraph, type SampleGraph } from './exampleGraphs';
+import { FLOW_KINDS, SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, graphScenarios, growingGraph, neighbourhoodGraph, networkGraph, reachGraph, statesGraph, trustGraph, type SampleGraph } from './exampleGraphs';
 
 // A graph written the way a consumer writes it: the nodes, the connections and the kinds are the caller's, and so are the selection and the view. The data is neutral: an application, its releases and instances, the settings
 // and the credential it uses, and the host an instance runs on.
@@ -82,7 +84,6 @@ type ExploreProps = {
   readonly graph: SampleGraph;
   readonly label: string;
   readonly kinds?: Readonly<Record<string, GraphKind>> | undefined;
-  readonly layout?: GraphLayoutKind | undefined;
   readonly steps?: number | undefined;
   readonly time?: GraphTime | undefined;
   readonly legend?: GraphLegend | undefined;
@@ -97,7 +98,7 @@ type ExploreProps = {
 };
 
 /** One canvas with the selection and the view held where a host holds them: here, in state. Selecting, activating and expanding report what they did beside the canvas, so an example shows the callbacks. */
-function Explore({ graph, label, kinds = SAMPLE_KINDS, layout, steps, time, legend, overlay, selected, picked, view: initialView = 'graph', size = 'stage', engine, slots, onEngineFailure }: ExploreProps) {
+function Explore({ graph, label, kinds = SAMPLE_KINDS, steps, time, legend, overlay, selected, picked, view: initialView = 'graph', size = 'stage', engine, slots, onEngineFailure }: ExploreProps) {
   const [selectedId, setSelectedId] = useState<string | undefined>(selected);
   const [selectedEdge, setSelectedEdge] = useState<string | undefined>(picked);
   const [view, setView] = useState<GraphView>(initialView);
@@ -118,7 +119,6 @@ function Explore({ graph, label, kinds = SAMPLE_KINDS, layout, steps, time, lege
           selectedId={selectedId}
           selectedEdgeId={selectedEdge}
           slots={slots}
-          layout={layout}
           steps={steps}
           time={time}
           legend={legend}
@@ -151,6 +151,61 @@ function Explore({ graph, label, kinds = SAMPLE_KINDS, layout, steps, time, lege
 
 /** The graph around one application, two steps out: select a node, move with the arrow keys, press `N` for its next connection, `L` for the list. */
 export const Live = () => <Explore graph={neighbourhoodGraph()} label="Graph, centred on checkout-api. 2 steps. Showing now." legend={KEY} />;
+
+const SCENARIOS = [
+  { value: 'dependencies', label: 'Dependency cycle' },
+  { value: 'release', label: 'Release tree' },
+  { value: 'networkPath', label: 'Network path' },
+  { value: 'cluster60', label: 'Cluster · 60' },
+  { value: 'cluster250', label: 'Cluster · 250' },
+  { value: 'release4096', label: 'Release · 4,096' },
+] as const satisfies ReadonlyArray<{ value: keyof typeof graphScenarios; label: string }>;
+
+const DIRECTIONS: ReadonlyArray<SegmentedOption<GraphFlowDirection>> = [
+  { value: 'right', label: 'Right' },
+  { value: 'down', label: 'Down' },
+];
+
+function ScenarioFlow({ scenario, direction }: { readonly scenario: typeof SCENARIOS[number]; readonly direction: GraphFlowDirection }) {
+  const [graph] = useState(graphScenarios[scenario.value]);
+  const summary = `${graph.nodes.length.toLocaleString('en-US')} resources · ${graph.edges.length.toLocaleString('en-US')} connections`;
+  return (
+    <>
+      <Flow graph={graph} groups={graph.groups} direction={direction} label={`${scenario.label}: ${summary}`} />
+      <div className={styles.summary} role="status">{summary}</div>
+    </>
+  );
+}
+
+/**
+ * Trace a cycle, follow a network path or inspect a release. Change direction without changing the data. Switch to List to read every connection. Large inputs load only when selected.
+ * @layout fill
+ * @height 620
+ */
+export const SmartGraph = () => {
+  const [scenario, setScenario] = useState<typeof SCENARIOS[number]>(SCENARIOS[0]);
+  const [direction, setDirection] = useState<GraphFlowDirection>('right');
+  return (
+    <div className={styles.playground}>
+      <div className={styles.scenarios}>
+        <Select
+          label="Graph scenario"
+          width="normal"
+          value={scenario.value}
+          options={SCENARIOS}
+          onValueChange={(value) => {
+            const next = SCENARIOS.find((choice) => choice.value === value);
+            if (next) {
+              setScenario(next);
+            }
+          }}
+        />
+        <SegmentedControl label="Flow direction" options={DIRECTIONS} value={direction} onValueChange={setDirection} />
+      </div>
+      <ScenarioFlow key={scenario.value} scenario={scenario} direction={direction} />
+    </div>
+  );
+};
 
 /** A few nodes only: one step, the connections labelled. The application owns the release, a connection with a head; all that is known of the settings is that they are connected, so that line has none (`directed: false`), and the key says so. The list reads it from either end. */
 export const Basic = () => {
@@ -257,12 +312,11 @@ export const Compare = () => (
   />
 );
 
-/** A chain read from top to bottom with the layers layout: the connections run in one direction, and what hangs off the chain is at its sides. */
-export const Layers = () => <Explore graph={chainGraph()} label="Graph, centred on an instance, in layers." layout="layers" steps={2} />;
-
-/** The graph of a thing seen from its page: the chain through it in layers (owners above, what it runs on beside), connections that can be picked by pointer, by `C` or in the list, and a pill that says that nothing depends on it. */
+/** An instance surrounded by its owners and the things it uses. Pick connections by pointer, by `C` or in the list. A pill says that nothing depends on the instance. */
 export const Topology = () => (
-  <Explore graph={chainGraph()} label="Graph, centred on an instance, in layers." layout="layers" slots={[{ id: 'none', nodeId: 'inst', side: 'below', label: 'No dependants' }]} size="tall" />
+  <OnRequest what="the instance topology">
+    <Explore graph={chainGraph()} label="Graph, centred on an instance." slots={[{ id: 'none', nodeId: 'inst', side: 'below', label: 'No dependants' }]} size="tall" />
+  </OnRequest>
 );
 
 /** A flow on a stage, with the selection and the view held in state: no centre, ranks in a direction, and the frames of its groups. */

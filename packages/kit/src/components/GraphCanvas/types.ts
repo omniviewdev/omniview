@@ -21,8 +21,8 @@ export type GraphMark = 'added' | 'removed' | 'changed';
 /** When the drawn graph is from: now (`live`), a time in the past (`past`: a thin border in the info colour), or a time inside a gap or before the history starts, where only the last known state is drawn (`gap`: a hatched band in the warning colour round the frame, and no clock on the nodes last seen). */
 export type GraphTime = 'live' | 'past' | 'gap';
 
-/** How the nodes are placed: `rings` (the centre in the middle and each step on a dotted ellipse around it) or `layers` (a chain stacked top-down through the centre, everything else on outer rings at the sides). */
-export type GraphLayoutKind = 'rings' | 'layers';
+/** Layout for a graph about a centre: each step sits on a dotted ellipse around it. */
+export type GraphLayoutKind = 'rings';
 
 /** The way the ranks of a `flow` graph advance: to the `right` (the default), or `down`. */
 export type GraphFlowDirection = 'right' | 'down';
@@ -195,8 +195,7 @@ export type GraphCanvasReady = {
   /** What the nodes and the connections are called: the counts and headings of the list, and the "3 more connections" a screen reader hears. */
   readonly nouns: GraphNouns;
   /**
-   * The node the graph is about: a double ring and a bold label, in the middle. A graph about a centre (`rings`, `layers`) names one; without such a node the one on the lowest ring is. A `flow` has no centre: one it names is drawn
-   * as the centre where its rank puts it.
+   * The node the graph is about, drawn with a double ring and a bold label. In `rings` it sits in the middle and defaults to the node on the lowest ring. A `flow` has no centre by default; a named one stays where its rank puts it.
    */
   readonly centreId?: string | undefined;
   /** The selected node: an accent halo. One at a time. */
@@ -209,7 +208,7 @@ export type GraphCanvasReady = {
   readonly slots?: readonly GraphSlot[] | undefined;
   /**
    * How the nodes are placed. Default `rings`. A graph drawn for the first time gets the same positions for the same input. A `rings` graph that then changes keeps what it has: the nodes that stay keep their places, new ones go beside the node they hang from, and nodes that left leave a gap; it is
-   * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `layers` graph is laid out whole each time. A `flow` has no centre: ranks that advance in a
+   * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `flow` has ranks that advance in a
    * `direction`, the members of each of the `groups` kept together in every rank, so that a group's frame is one rectangle through the ranks it spans and reads as a column (or a row); it is laid out whole each time, and the same nodes,
    * connections, direction and groups always give the same picture.
    */
@@ -222,7 +221,7 @@ export type GraphCanvasReady = {
   readonly steps?: number | undefined;
   /**
    * What makes the graph fit again, and lay out whole again. The part fits the graph to its box when it first has a size, when the centre or this key changes, and, while the person has not moved it, when the steps change (a fit by the tool counts as not moved). A `rings` graph is not fitted again
-   * when its nodes come or go; a `layers` graph is, while the person has not moved it. A caller that changes what the graph shows without changing its centre (the time) and wants a new picture changes the key.
+   * when its nodes come or go; a `flow` is fitted again when its content bounds change while the person has not moved it. A caller that changes what the graph shows without changing its centre (the time) and wants a new picture changes the key.
    */
   readonly fit?: string | undefined;
   /** The label of each ring, by step, in the caller's words. Without one the ring says "1 step", "2 steps". */

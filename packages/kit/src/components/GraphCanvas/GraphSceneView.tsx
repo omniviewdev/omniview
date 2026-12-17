@@ -163,5 +163,5 @@ function View({ scene, viewport, selectedId, selectedEdgeId, focusedId, focusedE
   );
 }
 
-/** The baseline renderer: the scene as an svg, one group for the pan and zoom, so a gesture changes one attribute and the shapes are not rendered again. */
+/** The baseline renderer draws the settled camera in SVG. The canvas moves its wrapper during gestures. */
 export const GraphSceneView = memo(View);

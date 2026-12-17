@@ -6,7 +6,8 @@
     display: block;
     width: 100%;
     height: 100%;
-    overflow: hidden;
+    /* Clip at the stationary viewport, not at the edges of the moving layer. */
+    overflow: visible;
     pointer-events: none;
   }
 

@@ -13,19 +13,20 @@ Both need what the kit already has for graphs: kinds with a hue and a glyph, sta
 
 ## What `GraphCanvas` has
 
-`GraphCanvas` (with `GraphControls`, `GraphKey`, `GraphList`, `GraphDefs`, about 7,500 lines) draws a neighbourhood: `centreId` is required and both layouts are built from it (`rings`: steps around the centre; `layers`: the chain through the centre in rows, the outer rings at the sides). It already owns selection (`selectedId`, `selectedEdgeId`), activation, `+N` expansion, keyboard travel by direction (`navigation.ts`, which works on positions, not on the layout), the list view, the viewport (`GraphViewport`, fit key), the key, slots, edge words, undirected edges and a pluggable engine.
+`GraphCanvas` (with `GraphControls`, `GraphKey`, `GraphList`, `GraphDefs`) draws a neighbourhood as `rings`: steps around the centre. It already owns selection (`selectedId`, `selectedEdgeId`), activation, `+N` expansion, keyboard travel by direction (`navigation.ts`, which works on positions, not on the layout), the list view, the viewport (`GraphViewport`, fit key), the key, slots, edge words, undirected edges and a pluggable engine.
 
 What it lacks for these views is a layout without a centre, a direction, explicit ranks, and groups.
 
 ## Proposal: extend `GraphCanvas`, no new part
 
-A new part would copy selection, keyboard travel, the list, the viewport, the key and the four states: the parts that make a graph accessible and that took the most review. The two views differ from a neighbourhood only in where nodes go and in frames drawn behind them, so the extension is a third layout and an optional group layer.
+A new part would copy selection, keyboard travel, the list, the viewport, the key and the four states: the parts that make a graph accessible and that took the most review. The two views differ from a neighbourhood only in where nodes go and in frames drawn behind them, so the extension is a directed layout and an optional group layer.
 
 ### API (additions only; existing callers are unchanged)
 
 ```ts
 /** `flow`: a layered graph with no centre. */
-export type GraphLayoutKind = 'rings' | 'layers' | 'flow';
+// The centred layout is GraphLayoutKind; the canvas also accepts 'flow'.
+type CanvasLayout = GraphLayoutKind | 'flow';
 
 /** The direction ranks advance in a `flow` graph. */
 export type GraphFlowDirection = 'right' | 'down';
@@ -64,7 +65,7 @@ export type CanvasNode = {
 4. Coordinates: ranks spaced by the widest node and label of the previous rank; within a rank, nodes are placed at the median of their neighbours and then packed apart, groups padded by 16 px and nested frames by 12 px, and a frame's label reserves a row of its own.
 5. The picture fits on first size and on the `fit` key, as today; the person's pan and zoom are kept otherwise.
 
-`rings` and `layers` are unchanged; groups are ignored there (typed out).
+`rings` is unchanged; groups are ignored there.
 
 ### Drawing and accessibility
 

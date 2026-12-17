@@ -61,8 +61,8 @@ const CORNER = 8;
 const ARROWS: Readonly<Record<string, GraphDirection>> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
 type Gesture =
-  | { readonly kind: 'pan'; readonly pointerId: number; readonly from: GraphPoint; readonly start: GraphViewport; moved: boolean; last: GraphViewport; readonly target: GraphTarget | undefined }
-  | { readonly kind: 'pinch'; readonly start: GraphViewport; readonly distance: number; readonly middle: GraphPoint; last: GraphViewport };
+  | { readonly kind: 'pan'; readonly pointerId: number; readonly from: GraphPoint; readonly start: GraphViewport; moved: boolean; readonly target: GraphTarget | undefined }
+  | { readonly kind: 'pinch'; readonly start: GraphViewport; readonly distance: number; readonly middle: GraphPoint };
 
 /** The WebKit touchpad pinch, which no standard event reports. */
 type PinchEvent = Event & { readonly scale: number; readonly clientX: number; readonly clientY: number };
@@ -245,7 +245,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const measured = size.width > 0 && size.height > 0;
   // A graph with more nodes than can be labelled draws no words, and is fitted whole.
   const crowded = model.nodes.length > LABELLED_NODE_LIMIT;
-  // Rings keep their places as nodes come and go. In an untouched flow or layered view, fit the actual
+  // Rings keep their places as nodes come and go. In an untouched flow, fit the actual
   // drawing: a wider second line can move the final node outside the frame without changing a single ID.
   const stays = layout === 'rings';
   const shape = useMemo(() => {
@@ -276,14 +276,17 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const [focusState, setFocusState] = useState<string | undefined>(undefined);
   // Where the keyboard starts and Home goes: the centre, else (a flow that names none) the node read first.
   const home = model.centre?.id ?? placed.nodes[0]?.id;
-  const focusId = focusState !== undefined && model.byId.has(focusState) ? focusState : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : home;
+  const nodeFocus = focusState !== undefined && model.byId.has(focusState) ? focusState : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : home;
   const [focusEdge, setFocusEdge] = useState<string | undefined>(undefined);
-  const focusedEdge = useMemo(() => edgesSelectable && focusEdge !== undefined && model.edges.some((edge) => edge.id === focusEdge) ? focusEdge : undefined, [edgesSelectable, focusEdge, model.edges]);
+  const connectionFocus = useMemo(() => edgesSelectable && focusEdge !== undefined ? model.edges.find((edge) => edge.id === focusEdge) : undefined, [edgesSelectable, focusEdge, model.edges]);
+  const focusedEdge = connectionFocus?.id;
+  // A line picked from the list need not touch the previous keyboard focus. Start
+  // connection travel at its source unless we already have one of its ends.
+  const focusId = connectionFocus && connectionFocus.to !== nodeFocus ? connectionFocus.from : nodeFocus;
   const [ring, setRing] = useState(false);
   const [hover, setHover] = useState<GraphTarget | undefined>(undefined);
   const hoveredId = hover?.kind === 'edge' ? undefined : hover?.id;
   const hoveredEdgeId = hover?.kind === 'edge' ? hover.id : undefined;
-  const [dragging, setDragging] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const [keyChoice, setKeyChoice] = useState<boolean | undefined>(undefined);
   const [failed, setFailed] = useState<typeof engine>(undefined);
@@ -339,45 +342,210 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
   };
 
-  const announce = (id: string | undefined) => {
+  const announce = (id: string | undefined, edgeId?: string) => {
     const row = id === undefined ? undefined : rowAt(id);
     if (row !== undefined) {
-      setAnnouncement(describeRow(row, words, row.node.id === selectedId));
+      const connection = edgeId === undefined ? undefined : row.connections.find((candidate) => candidate.edge.id === edgeId);
+      setAnnouncement(connection === undefined ? describeRow(row, words, row.node.id === selectedId) : describeConnection(connection, words, edgeId === selectedEdgeId));
     }
   };
 
   // Moving the viewport: held here unless the caller keeps it; reported when a gesture or a key is done (or on each change, when the caller keeps it).
   const settle = useRef<number | undefined>(undefined);
+  const wheelPending = useRef(false);
   const cancelGlide = useRef<(() => void) | undefined>(undefined);
+  const glidePose = useRef<{ readonly viewport: GraphViewport; readonly moved: boolean } | undefined>(undefined);
   const gesture = useRef<Gesture | undefined>(undefined);
   const pointers = useRef(new Map<number, GraphPoint>());
   const pinchBase = useRef<GraphViewport | undefined>(undefined);
-  useEffect(
-    () => () => {
-      window.clearTimeout(settle.current);
-      cancelGlide.current?.();
-    },
-    [],
-  );
-  const setView = (next: GraphViewport, done: boolean, moved = true) => {
-    if (viewportProp === undefined) {
-      setHeld({ key: fitKey, shape, moved, viewport: next });
+  // Input can run ahead of both React and the next animation frame. Keep the gesture's
+  // desired pose until settlement, even when an engine or a change of detail needs a draw.
+  const controlled = viewportProp !== undefined;
+  const camera = useRef<HTMLDivElement>(null);
+  const desired = useRef<GraphViewport | undefined>(undefined);
+  const rendering = useRef<GraphViewport | undefined>(undefined);
+  const committed = useRef(viewport);
+  const painted = useRef<GraphViewport | undefined>(undefined);
+  const cameraFrame = useRef<number | undefined>(undefined);
+  const currentView = () => desired.current ?? rendering.current ?? viewport;
+  const stopFrame = () => {
+    if (cameraFrame.current !== undefined) {
+      cancelAnimationFrame(cameraFrame.current);
+      cameraFrame.current = undefined;
+    }
+  };
+
+  const clearTransform = () => {
+    if (painted.current !== undefined && camera.current !== null) {
+      camera.current.style.transform = '';
     }
 
-    if (done || viewportProp !== undefined) {
+    painted.current = undefined;
+  };
+
+  // Only retire a preview when its replacement is actually on screen.
+  useLayoutEffect(() => {
+    committed.current = viewport;
+    if (rendering.current === viewport) {
+      rendering.current = undefined;
+    }
+
+    clearTransform();
+  }, [viewport, held, engineOn]);
+
+  const cancelPointers = (element: HTMLDivElement | null) => {
+    gesture.current = undefined;
+    pinchBase.current = undefined;
+    for (const id of pointers.current.keys()) {
+      if (element?.hasPointerCapture?.(id)) {
+        element.releasePointerCapture(id);
+      }
+    }
+
+    pointers.current.clear();
+    element?.removeAttribute('data-ov-dragging');
+  };
+
+  const stopWheelTimer = () => {
+    window.clearTimeout(settle.current);
+    settle.current = undefined;
+  };
+
+  const stopMotion = () => {
+    stopFrame();
+    stopWheelTimer();
+    wheelPending.current = false;
+    desired.current = undefined;
+    glidePose.current = undefined;
+  };
+
+  const hold = (next: GraphViewport, moved: boolean) => {
+    if (held?.viewport === next && held.moved === moved) {
+      return held;
+    }
+
+    const pose = { key: fitKey, shape, moved, viewport: next };
+    rendering.current = next;
+    setHeld(pose);
+    return pose;
+  };
+
+  const setView = (next: GraphViewport, done: boolean, moved = true) => {
+    stopMotion();
+    const pose = controlled ? undefined : hold(next, moved);
+    if (done || controlled) {
       onViewportChange?.(next);
     }
+
+    return pose;
   };
 
-  const settleOn = (next: GraphViewport) => {
-    window.clearTimeout(settle.current);
-    if (viewportProp === undefined) {
-      settle.current = window.setTimeout(() => {
-        onViewportChange?.(next);
-      }, WHEEL_SETTLE);
+  const finishMotion = () => {
+    const next = desired.current;
+    if (next !== undefined) {
+      setView(next, true);
     }
   };
 
+  const cameraKey = useRef(fitKey);
+  const resetCamera = useEffectEvent(() => {
+    const gliding = view === 'list' ? glidePose.current : undefined;
+    const next = desired.current ?? gliding?.viewport;
+    const keep = cameraKey.current === fitKey && !controlled;
+    cameraKey.current = fitKey;
+    rendering.current = undefined;
+    clearTransform();
+    if (keep && next !== undefined) {
+      // List ends the gesture. Handing input to an engine also settles a
+      // pending wheel zoom, but cancels a drag without reporting it.
+      setView(next, view === 'list' || wheelPending.current, gliding?.moved ?? true);
+    } else {
+      stopMotion();
+    }
+  });
+  useLayoutEffect(() => {
+    resetCamera();
+    const element = box.current;
+    return () => {
+      stopFrame();
+      stopWheelTimer();
+      cancelGlide.current?.();
+      cancelGlide.current = undefined;
+      cancelPointers(element);
+    };
+  }, [fitKey, view, partInput, controlled]);
+
+  const sameDetail = (next: GraphViewport) => crowded
+    ? detail === (next.k >= DETAIL_MIN_SCALE)
+    : (labels === 'all') === (next.k >= LABEL_MIN_SCALE) && edgeLabels === (!compact && next.k >= EDGE_LABEL_MIN_SCALE) && sublabels === (next.k >= SUBLABEL_MIN_SCALE);
+
+  // A live resize can auto-fit, and a drawing-only engine needs a real frame
+  // instead of the HTML transform. Neither change ends a gesture the part owns.
+  const retainMovement = useEffectEvent(() => {
+    const next = desired.current;
+    if (next !== undefined && (!held?.moved || engineOn || !sameDetail(next))) {
+      stopFrame();
+      hold(next, true);
+    }
+  });
+  useLayoutEffect(() => {
+    retainMovement();
+  }, [held, shape, fitKey, engineOn, crowded, compact]);
+
+  const paintCamera = () => {
+    cameraFrame.current = undefined;
+    const next = desired.current;
+    const from = committed.current;
+    if (next !== undefined && camera.current !== null && !sameViewport(next, painted.current ?? from)) {
+      // Compose the new pose with the inverse of the SVG's committed pose.
+      const ratio = next.k / from.k;
+      camera.current.style.transform = `translate3d(${String(next.x - from.x * ratio)}px, ${String(next.y - from.y * ratio)}px, 0) scale(${String(ratio)})`;
+      painted.current = next;
+    }
+  };
+
+  const preview = (next: GraphViewport, wheelZoom = false) => {
+    cancelGlide.current?.();
+    cancelGlide.current = undefined;
+    glidePose.current = undefined;
+    stopWheelTimer();
+    if (controlled) {
+      onViewportChange?.(next);
+      return;
+    }
+
+    wheelPending.current = wheelZoom;
+    desired.current = next;
+    // Once a detail change has queued a draw, replace that draw even if a
+    // second event in the same batch zooms back into the original band.
+    if (engineOn || rendering.current !== undefined || !sameDetail(next)) {
+      stopFrame();
+      hold(next, true);
+    } else if (typeof requestAnimationFrame !== 'function') {
+      paintCamera();
+    } else {
+      if (cameraFrame.current !== undefined) {
+        return;
+      }
+
+      cameraFrame.current = requestAnimationFrame(paintCamera);
+    }
+  };
+
+  const settleWheel = useEffectEvent(finishMotion);
+  const zoomGesture = useEffectEvent((next: GraphViewport) => {
+    preview(next, true);
+    if (!controlled) {
+      settle.current = window.setTimeout(() => {
+        settleWheel();
+      }, WHEEL_SETTLE);
+    }
+  });
+
+  const applyGlide = useRef(setView);
+  useLayoutEffect(() => {
+    applyGlide.current = setView;
+  });
   const glide = (to: GraphViewport, moved = true) => {
     cancelGlide.current?.();
     cancelGlide.current = undefined;
@@ -386,14 +554,21 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
-    cancelGlide.current = glideBetween(viewport, to, (next, done) => {
-      setView(next, done, moved);
+    const from = currentView();
+    // Pause the timer, but keep the preview and its pending settlement until the first glide frame replaces it.
+    stopFrame();
+    stopWheelTimer();
+    cancelGlide.current = glideBetween(from, to, (next, done) => {
+      const pose = applyGlide.current(next, done, moved);
+      if (!done) {
+        glidePose.current = pose;
+      }
     });
   };
 
   const centreOfBox: GraphPoint = { x: size.width / 2, y: size.height / 2 };
   const zoomBy = (factor: number) => {
-    glide(zoomAt(viewport, factor, centreOfBox));
+    glide(zoomAt(currentView(), factor, centreOfBox));
   };
 
   const fit = () => {
@@ -402,6 +577,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     // The tool tidies as well as fits: the layout is made whole again, and the view shows all of it.
+    cancelPointers(box.current);
     const whole = draw(layoutGraph(model, layout, steps, undefined, flow));
     setLaid(whole);
     glide(fitContent(whole.scene.content, size, false), false);
@@ -413,8 +589,10 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   };
 
   const targetAt = (point: GraphPoint): GraphTarget | undefined => {
-    const world = toWorld(viewport, point);
-    return hit.at(world.x, world.y, viewport.k, hitWords);
+    // Pick what the person can see, not the next frame queued by the wheel.
+    const at = painted.current ?? viewport;
+    const world = toWorld(at, point);
+    return hit.at(world.x, world.y, at.k, hitWords);
   };
 
   const reveal = (around: GraphRect) => {
@@ -422,8 +600,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
-    const next = revealBox(viewport, size, around, REVEAL_MARGIN);
-    if (!sameViewport(next, viewport)) {
+    const at = currentView();
+    const next = revealBox(at, size, around, REVEAL_MARGIN);
+    if (!sameViewport(next, at)) {
       glide(next);
     }
   };
@@ -448,12 +627,10 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
+    setFocusState(focusId);
     setFocusEdge(id);
     setRing(true);
-    const connection = rowAt(focusId)?.connections.find((candidate) => candidate.edge.id === id);
-    if (connection !== undefined) {
-      setAnnouncement(describeConnection(connection, words, id === selectedEdgeId));
-    }
+    announce(focusId, id);
 
     const middle = placed.edges.find((candidate) => candidate.id === id)?.route.labelAt;
     if (middle !== undefined) {
@@ -464,20 +641,19 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   // The wheel and the touchpad pinch need listeners that may cancel the page's own scroll and zoom, which React's are not.
   const wheel = useEffectEvent((event: WheelEvent) => {
     event.preventDefault();
-    const next = zoomAt(viewport, wheelFactor(event.deltaY, event.deltaMode, event.ctrlKey), pointOf(event));
-    setView(next, false);
-    settleOn(next);
+    zoomGesture(zoomAt(currentView(), wheelFactor(event.deltaY, event.deltaMode, event.ctrlKey), pointOf(event)));
   });
   const pinchStart = useEffectEvent((event: Event) => {
     event.preventDefault();
-    pinchBase.current = viewport;
+    pinchBase.current = currentView();
   });
   const pinchMove = useEffectEvent((event: Event) => {
     event.preventDefault();
-    const pinch = event as PinchEvent;
-    const next = zoomAt(pinchBase.current ?? viewport, pinch.scale, pointOf(pinch));
-    setView(next, false);
-    settleOn(next);
+    const start = pinchBase.current;
+    if (start !== undefined) {
+      const pinch = event as PinchEvent;
+      zoomGesture(zoomAt(start, pinch.scale, pointOf(pinch)));
+    }
   });
   useEffect(() => {
     const element = box.current;
@@ -497,13 +673,19 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       pinchMove(event);
     };
 
+    const onPinchEnd = () => {
+      pinchBase.current = undefined;
+    };
+
     element.addEventListener('wheel', onWheel, { passive: false });
     element.addEventListener('gesturestart', onPinchStart);
     element.addEventListener('gesturechange', onPinchMove);
+    element.addEventListener('gestureend', onPinchEnd);
     return () => {
       element.removeEventListener('wheel', onWheel);
       element.removeEventListener('gesturestart', onPinchStart);
       element.removeEventListener('gesturechange', onPinchMove);
+      element.removeEventListener('gestureend', onPinchEnd);
     };
   }, [view, partInput]);
 
@@ -518,13 +700,14 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       event.currentTarget.setPointerCapture(event.pointerId);
     }
 
+    const start = currentView();
     const [a, b] = [...pointers.current.values()];
     if (pointers.current.size === 2 && a !== undefined && b !== undefined) {
-      gesture.current = { kind: 'pinch', start: viewport, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, last: viewport };
+      gesture.current = { kind: 'pinch', start, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
       return;
     }
 
-    gesture.current = { kind: 'pan', pointerId: event.pointerId, from: point, start: viewport, moved: false, last: viewport, target: targetAt(point) };
+    gesture.current = { kind: 'pan', pointerId: event.pointerId, from: point, start, moved: false, target: targetAt(point) };
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -538,8 +721,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       const [a, b] = [...pointers.current.values()];
       if (a !== undefined && b !== undefined) {
         const zoomed = zoomAt(current.start, Math.hypot(a.x - b.x, a.y - b.y) / current.distance, current.middle);
-        current.last = panBy(zoomed, (a.x + b.x) / 2 - current.middle.x, (a.y + b.y) / 2 - current.middle.y);
-        setView(current.last, false);
+        preview(panBy(zoomed, (a.x + b.x) / 2 - current.middle.x, (a.y + b.y) / 2 - current.middle.y));
       }
 
       return;
@@ -554,11 +736,10 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
       if (!current.moved) {
         current.moved = true;
-        setDragging(true);
+        event.currentTarget.dataset.ovDragging = 'true';
       }
 
-      current.last = panBy(current.start, dx, dy);
-      setView(current.last, false);
+      preview(panBy(current.start, dx, dy));
       return;
     }
 
@@ -574,7 +755,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     if (current?.kind === 'pinch') {
       if (pointers.current.size < 2) {
         gesture.current = undefined;
-        onViewportChange?.(current.last);
+        delete event.currentTarget.dataset.ovDragging;
+        finishMotion();
       }
 
       return;
@@ -585,11 +767,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     gesture.current = undefined;
-    setDragging(false);
     if (current.moved) {
-      if (viewportProp === undefined) {
-        onViewportChange?.(current.last);
-      }
+      delete event.currentTarget.dataset.ovDragging;
+      finishMotion();
 
       return;
     }
@@ -639,7 +819,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     if (arrow !== undefined) {
       if (event.shiftKey) {
         const pan = { up: [0, PAN_STEP], down: [0, -PAN_STEP], left: [PAN_STEP, 0], right: [-PAN_STEP, 0] }[arrow];
-        glide(panBy(viewport, pan[0] ?? 0, pan[1] ?? 0));
+        glide(panBy(currentView(), pan[0] ?? 0, pan[1] ?? 0));
       } else if (focusId !== undefined) {
         moveFocus(nodeInDirection(placed, focusId, arrow) ?? focusId);
       }
@@ -767,7 +947,6 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
         aria-label={label}
         tabIndex={0}
         data-ov-over={hover?.kind}
-        data-ov-dragging={dragging ? 'true' : undefined}
         data-ov-compact={compact ? 'true' : undefined}
         onKeyDown={onKeyDown}
         onFocus={(event) => {
@@ -775,7 +954,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             const visible = focusVisible(event.currentTarget);
             setRing(visible);
             if (visible) {
-              announce(focusId);
+              announce(focusId, focusedEdge);
             }
           }
         }}
@@ -821,22 +1000,24 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             }}
           />
         ) : (
-          <GraphSceneView
-            scene={scene}
-            viewport={viewport}
-            selectedId={selectedId}
-            selectedEdgeId={selectedEdgeId}
-            focusedId={ring ? focusId : undefined}
-            focusedEdgeId={ring ? focusedEdge : undefined}
-            hoveredId={hoveredId}
-            hoveredEdgeId={hoveredEdgeId}
-            labels={labels}
-            edgeLabels={edgeLabels}
-            sublabels={sublabels}
-            detail={detail}
-            time={time}
-            onImageError={onImageError}
-          />
+          <div ref={camera} className={styles.camera}>
+            <GraphSceneView
+              scene={scene}
+              viewport={viewport}
+              selectedId={selectedId}
+              selectedEdgeId={selectedEdgeId}
+              focusedId={ring ? focusId : undefined}
+              focusedEdgeId={ring ? focusedEdge : undefined}
+              hoveredId={hoveredId}
+              hoveredEdgeId={hoveredEdgeId}
+              labels={labels}
+              edgeLabels={edgeLabels}
+              sublabels={sublabels}
+              detail={detail}
+              time={time}
+              onImageError={onImageError}
+            />
+          </div>
         )}
       </div>
       <div className={styles.tools}>
