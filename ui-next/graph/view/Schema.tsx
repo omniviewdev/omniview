@@ -71,6 +71,7 @@ export function SchemaCanvas({ model, state }: Props) {
           ringLabels={ringLabelsOf(map)}
           legend={LEGEND}
           view={state.ui.display}
+          viewToggle="external"
           onSelect={(id) => {
             // The node that stands for the kinds the map leaves out is no kind: choosing it chooses nothing.
             if (id !== MORE_KINDS) {

@@ -221,6 +221,26 @@ describe('flow shaping', () => {
     expectAccounting(input, shaped);
   });
 
+  it('protects the first shortest path by edge id, including a later parallel edge and the first valid selection', () => {
+    const input = {
+      nodes: [node('centre'), ...['a', 'b', 'target'].map((id) => node(id, { groupId: 'frame' }))],
+      groups: [{ id: 'frame', label: 'Frame', collapsed: true }],
+      edges: [
+        edge('pick', 'missing', 'a'),
+        edge('m', 'centre', 'a'), edge('z', 'centre', 'b'), edge('a', 'b', 'centre'),
+        edge('0', 'a', 'target'), edge('y', 'b', 'target'),
+        edge('pick', 'target', 'target'), edge('pick', 'a', 'a'),
+      ],
+      centreId: 'centre',
+      selectedEdgeId: 'pick',
+    };
+    const shaped = shapeGraph(input);
+    // The first hop through b wins even though a has the lower id on the last hop.
+    expect([...shaped.holder.keys()]).toEqual(['a']);
+    expect(shaped.edges.find(({ id }) => id === 'pick')).toMatchObject({ from: 'target', to: 'target' });
+    expectAccounting(input, shaped);
+  });
+
   it('reconnects both directions through a closed group and restores the original endpoints when reopened', () => {
     const group = { id: 'frame', label: 'Frame', collapsed: true } satisfies GraphGroup;
     const input = {
@@ -307,6 +327,28 @@ describe('flow shaping', () => {
     expect(shaped.reductions.merged).toBe(1);
     expectAccounting(input, shaped);
     expectListParity(input);
+  });
+
+  it('orders lines and members by UTF-16 id while retaining the first valid edge and its orientation within the best role', () => {
+    const left = node('\u{10000}');
+    const right = node('\ue000');
+    const first = edge('\u{10000}', right.id, left.id, { directed: false, role: 'flow', label: 'first' });
+    const weak = edge('!', left.id, right.id, { directed: false, role: 'hierarchy', strength: 'weak' });
+    const shaped = shapeGraph({
+      nodes: [right, left, node(left.id, { label: 'ignored' })],
+      edges: [
+        edge(first.id, left.id, 'missing'),
+        edge('\ue000', left.id, right.id, { directed: false, role: 'flow' }),
+        first,
+        edge('b', left.id, right.id, { directed: false }),
+        edge(first.id, left.id, right.id, { directed: false, role: 'hierarchy' }),
+        weak,
+        edge('a', left.id, right.id, { directed: false, role: 'placement' }),
+      ],
+    });
+    expect(shaped.nodes).toEqual([left, right]);
+    expect(shaped.edges).toEqual([weak, { ...first, label: 'first ×4' }]);
+    expect([...shaped.bundles]).toEqual([['!', ['!']], [first.id, ['a', 'b', '\u{10000}', '\ue000']]]);
   });
 
   it('bundles parallel links only within the same state and comparison mark', () => {

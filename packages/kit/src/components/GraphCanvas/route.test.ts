@@ -4,6 +4,7 @@ import { graphScenarios } from './exampleGraphs';
 import { layoutGraph, type FlowOptions, type GraphLayout } from './layout';
 import { buildModel } from './model';
 import { pathPoint, pathPolyline } from './path';
+import { routeFlow } from './route';
 import { buildScene } from './scene';
 import { shapeGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphGroup } from './types';
@@ -307,5 +308,42 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
     }
 
     expectClearSpine(crowded, edges);
+  });
+
+  it('reopens a failed curve track, then the original curve at a fractional clearance boundary', () => {
+    const edges = [line('a', 'z', 'reference')];
+    const options = { direction, groups: [], lanes: [{ tier: 0, label: 'Start' }, { tier: 1, label: 'Middle' }, { tier: 2, label: 'End' }] };
+    const layout = layOut([node('a', { tier: 0 }), node('first', { tier: 1 }), node('second', { tier: 1 }), node('z', { tier: 2 })], edges, options);
+    const placed = (id: string, along: number, across: number) => {
+      const x = direction === 'right' ? along : across;
+      const y = direction === 'right' ? across : along;
+      return { ...layout.byId.get(id)!, x, y, box: { x0: x - 16, y0: y - 16, x1: x + 16, y1: y + 16 } };
+    };
+
+    // (31.8 + 1) - 1 rounds below 31.8. The open boundary belongs to the
+    // obstacle, so a line at 31.8 + 1 must still take the direct route.
+    const centre = 31.8 + 1;
+    const drawing = (face: number, second: number) => {
+      const cards = [placed('a', 24, centre), placed('first', 100, face - 16), placed('second', 200, second), placed('z', 376, centre)];
+      return { edges, options, flow: layout.flow!, byId: new Map(cards.map((card) => [card.id, card])) };
+    };
+
+    const tangent = drawing(31.8, 62);
+    const direct = routeFlow(tangent);
+    expect(direct.routes.get('a>z')!.path.points.at(1)![cross]).toBe(centre);
+
+    // The first card blocks the line, the second only its nearer alternative.
+    const blocked = drawing(31.81, 62);
+    const far = routeFlow(blocked, direct);
+    expect(far.routes).toEqual(routeFlow(blocked).routes);
+    expect(far.routes.get('a>z')!.path.points.at(1)![cross]).toBeLessThan(centre);
+
+    const reopened = drawing(31.81, 106);
+    const near = routeFlow(reopened, far);
+    expect(near.routes).toEqual(routeFlow(reopened).routes);
+    expect(near.routes.get('a>z')!.path.points.at(1)![cross]).toBeGreaterThan(centre);
+
+    const clear = drawing(31.8, 106);
+    expect(routeFlow(clear, near).routes).toEqual(direct.routes);
   });
 });

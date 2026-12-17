@@ -793,6 +793,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const docked = drawing?.docked;
   const flowSpine = drawing?.flow.spine;
   const canChangeView = !overloaded && (onViewChange !== undefined || localView);
+  const showViewToggle = canChangeView && (localView || canvas.viewToggle !== 'external');
   const view = overloaded || (localView && inspecting) ? 'list' : canvas.view ?? 'graph';
   const edgesSelectable = onSelectEdge !== undefined;
   const needLines = view === 'graph' && (edgesSelectable || selectedEdgeId !== undefined);
@@ -1951,7 +1952,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
           openElsewhere={openElsewhere}
           compact={toolsCompact}
           view={view}
-          onViewChange={canChangeView ? changeView : undefined}
+          onViewChange={showViewToggle ? changeView : undefined}
           layout={layout}
           onLayoutChange={canvas.onLayoutChange}
           direction={direction ?? 'right'}

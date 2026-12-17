@@ -237,6 +237,44 @@ describe('GraphCanvas', () => {
     expect(onViewChange).toHaveBeenCalledExactlyOnceWith('list');
   });
 
+  it('offers Graph and List on the canvas by default when the caller controls the view', () => {
+    const props = { ...ready(), ...small(), onViewChange: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} view="graph" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    expect(props.onViewChange).toHaveBeenCalledExactlyOnceWith('list');
+    rerender(<GraphCanvas {...props} view="list" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
+    expect(props.onViewChange.mock.calls).toEqual([['list'], ['graph']]);
+  });
+
+  it('keeps the other tools and L in both directions when the caller places the view toggle elsewhere', () => {
+    const props = { ...ready(), ...small(), onViewChange: vi.fn(), onDirectionChange: vi.fn(), layout: 'flow' as const, viewToggle: 'external' as const };
+    const { container, rerender } = render(<GraphCanvas {...props} view="graph" />);
+    expect(screen.queryByRole('radio', { name: 'List' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Fit and tidy' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Down' }));
+    expect(props.onDirectionChange).toHaveBeenCalledExactlyOnceWith('down');
+
+    fireEvent.keyDown(canvasOf(container), { key: 'l' });
+    expect(props.onViewChange).toHaveBeenCalledExactlyOnceWith('list');
+    rerender(<GraphCanvas {...props} view="list" />);
+    expect(screen.queryByRole('radio', { name: 'Graph' })).toBeNull();
+    const member = screen.getByRole('table').querySelector('tr[data-ov-id="app"] button')!;
+    expect(document.activeElement).toBe(member);
+    fireEvent.keyDown(member, { key: 'L' });
+    expect(props.onViewChange.mock.calls).toEqual([['list'], ['graph']]);
+    rerender(<GraphCanvas {...props} view="graph" />);
+    expect(document.activeElement).toBe(canvasOf(container));
+  });
+
+  it('keeps a way back from the list when a flow owns its view', () => {
+    const { container } = render(<GraphCanvas {...ready()} {...small()} layout="flow" viewToggle="external" />);
+    fireEvent.keyDown(canvasOf(container), { key: 'l' });
+    expect(screen.getByRole('table')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
+    expect(document.activeElement).toBe(canvasOf(container));
+  });
+
   it('does not take Escape when nothing is selected, so a dialog round it can close', () => {
     const { nodes, edges } = small();
     const props = ready();

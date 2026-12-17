@@ -26,13 +26,18 @@ function firstBlockedLeg(index: RouteIndex, points: Line): number | undefined {
 /** Query just the old and new footprints of moved nodes. A former obstruction
  * matters even when its replacement is nowhere near the drawn line. */
 export function obstructionChanged(changes: RouteIndex, edge: CanvasEdge, path: GraphScenePath, probes: Probes | undefined): boolean {
-  if (path.kind === 'elbow') {
-    return probes === undefined ? firstBlockedLeg(changes, path.points) !== undefined : probes.some((line) => firstBlockedLeg(changes, line) !== undefined);
+  const isElbow = path.kind === 'elbow';
+  if (probes === undefined) {
+    return isElbow ? firstBlockedLeg(changes, path.points) !== undefined : onCurve(changes, path.points, edge.from, edge.to, 'any') !== undefined;
   }
 
-  return probes === undefined
-    ? onCurve(changes, path.points, edge.from, edge.to, 'any') !== undefined
-    : probes.some((line) => onCurve(changes, line, edge.from, edge.to, 'any') !== undefined);
+  for (const line of probes) {
+    if (isElbow ? firstBlockedLeg(changes, line) !== undefined : onCurve(changes, line, edge.from, edge.to, 'any') !== undefined) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function point(down: boolean, main: number, cross: number): GraphPoint {
@@ -170,14 +175,14 @@ export function elbow(input: RoutingInput, edge: CanvasEdge, pins: Ports, tracks
   const into = pins.to[main] + (pins.to[main] > to[main] ? CLEARANCE : -CLEARANCE);
   const start = tracks.at(0)!;
   const end = tracks.at(-1)!;
-  const points = [point(down, out, pins.from[cross]), point(down, start, pins.from[cross])];
-  const corridor = input.flow.corridors.get(edge.id);
-  if (corridor !== undefined) {
-    const outside = corridor.at(0)![cross];
-    points.push(point(down, start, outside), point(down, end, outside));
-  }
-
-  points.push(point(down, end, pins.to[cross]), point(down, into, pins.to[cross]));
+  const departure = point(down, out, pins.from[cross]);
+  const first = point(down, start, pins.from[cross]);
+  const last = point(down, end, pins.to[cross]);
+  const arrival = point(down, into, pins.to[cross]);
+  const outside = input.flow.corridors.get(edge.id)?.at(0)?.[cross];
+  const points = outside === undefined
+    ? [departure, first, last, arrival]
+    : [departure, first, point(down, start, outside), point(down, end, outside), last, arrival];
   const firstBlocked = firstBlockedLeg(index, points);
   if (firstBlocked !== undefined) {
     const trials = [points];
@@ -187,8 +192,8 @@ export function elbow(input: RoutingInput, edge: CanvasEdge, pins: Ports, tracks
   }
 
   // The short perpendicular port stubs only matter to obstacle queries.
-  if (corridor === undefined && pins.from[cross] === pins.to[cross]) {
-    return [pins.from, pins.to];
+  if (outside === undefined && pins.from[cross] === pins.to[cross]) {
+    points.length = 2;
   }
 
   points[0] = pins.from;
@@ -222,11 +227,18 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
 
   // Two rows of the same rank can put one trailing port directly behind the
   // other card. In that case the card itself needs the sideways detour.
-  const front = a > b ? from : to;
-  const rear = a > b ? v : u;
-  const separation = (down ? front.box.y0 : front.box.x0) - Math.min(a, b);
-  const wrapped = bow && separation > 0 && rear >= (down ? front.box.x0 : front.box.y0) && rear <= (down ? front.box.x1 : front.box.y1);
-  const hit = wrapped ? front : onCurve(index, points, edge.from, edge.to);
+  let wrapped: PlacedNode | undefined;
+  let separation = 0;
+  if (bow && a !== b) {
+    const front = a > b ? from : to;
+    const rear = a > b ? v : u;
+    separation = (down ? front.box.y0 : front.box.x0) - Math.min(a, b);
+    if (separation > 0 && rear >= (down ? front.box.x0 : front.box.y0) && rear <= (down ? front.box.x1 : front.box.y1)) {
+      wrapped = front;
+    }
+  }
+
+  const hit = wrapped ?? onCurve(index, points, edge.from, edge.to);
   if (hit === undefined) {
     return points;
   }
@@ -236,11 +248,9 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
   const far = down ? box.y1 : box.x1;
   const trials = [points];
   probes.set(edge.id, trials);
-  if (bow && !wrapped) {
-    const inner = near - CLEARANCE;
-    const outside = Math.max(control + CLEARANCE, outer + 2 * (far + CLEARANCE - outer));
+  if (bow && wrapped === undefined) {
     for (let i = 0; i < 2; i += 1) {
-      const track = i === 0 ? inner : outside;
+      const track = i === 0 ? near - CLEARANCE : Math.max(control + CLEARANCE, outer + 2 * (far + CLEARANCE - outer));
       if (track <= outer) {
         continue;
       }
@@ -255,12 +265,11 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
     // Controls at thirds make main position linear in t. For a wrapped
     // return, leave the rear slowly and swing out past the front port first.
     const span = Math.abs(b - a);
-    const step = (b - a) / 3;
-    let first = a + step;
-    let second = b - step;
+    let first: number;
+    let second: number;
     let enter: number;
     let exit: number;
-    if (wrapped) {
+    if (wrapped !== undefined) {
       const turn = Math.min(a, b) + separation / 4;
       const reach = outer + span / 2;
       first = a < b ? turn : reach;
@@ -268,17 +277,22 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
       enter = Math.min(0.25, Math.sqrt(separation / (8 * span)));
       exit = 1 - enter;
     } else {
+      const step = (b - a) / 3;
+      first = a + step;
+      second = b - step;
       enter = Math.max(1 / 8, Math.min(7 / 8, (a < b ? near - a : a - far) / span));
       exit = Math.max(1 / 8, Math.min(7 / 8, (a < b ? far - a : a - near) / span));
     }
 
     const low = (down ? box.x0 : box.y0) - CLEARANCE;
     const high = (down ? box.x1 : box.y1) + CLEARANCE;
-    const left = Math.min(low, trackAt(enter, low, u, v), trackAt(exit, low, u, v));
-    const right = Math.max(high, trackAt(enter, high, u, v), trackAt(exit, high, u, v));
     const nearLow = u + v <= low + high;
     for (let i = 0; i < 2; i += 1) {
-      const track = nearLow === (i === 0) ? left : right;
+      const useLow = nearLow === (i === 0);
+      const face = useLow ? low : high;
+      const atEntry = trackAt(enter, face, u, v);
+      const atExit = exit === enter ? atEntry : trackAt(exit, face, u, v);
+      const track = useLow ? Math.min(face, atEntry, atExit) : Math.max(face, atEntry, atExit);
       const attempt = [pins.from, point(down, first, track), point(down, second, track), pins.to];
       trials.push(attempt);
       if (onCurve(index, attempt, edge.from, edge.to, 'any') === undefined) {
@@ -287,5 +301,5 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
     }
   }
 
-  return wrapped ? trials.at(1)! : points;
+  return wrapped === undefined ? points : trials.at(1)!;
 }

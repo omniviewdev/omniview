@@ -1517,6 +1517,7 @@ export type GraphCanvasReady = {
     readonly ringLabels?: Readonly<Record<number, string>> | undefined;
     readonly legend?: GraphLegend | undefined;
     readonly view?: GraphView | undefined;
+    readonly viewToggle?: 'canvas' | 'external' | undefined;
     readonly viewport?: GraphViewport | undefined;
     readonly animate?: boolean | undefined;
     readonly status?: string | undefined;

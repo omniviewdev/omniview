@@ -1,15 +1,37 @@
 import type { GraphPoint, GraphRect } from './engine';
 import type { PlacedNode } from './layout';
 
-/** The leaves are the placed nodes themselves. Split the wider spread of centres, not
- * the rank: two packed frames can put different ranks at the same world coordinate. */
-export type RouteIndex = PlacedNode | { readonly box: GraphRect; readonly left: RouteIndex; readonly right: RouteIndex };
+/** The placer leaves at least 16 units between footprints. The extra room also
+ * keeps the rounded part of an elbow clear when it follows two sides of a box. */
+export const CLEARANCE = 8;
+const CURVE_PAD = 1;
+const TERMINAL = 4;
 
+/** Pad each footprint once, not at every visit. Keep both open boundaries:
+ * subtracting the pad from a query instead can round a tangent into a hit.
+ * Branches and leaves share one flat record, with no separate box objects. */
+type Bounds = GraphRect & {
+  readonly railX0: number;
+  readonly railY0: number;
+  readonly railX1: number;
+  readonly railY1: number;
+};
+type Leaf = Bounds & { readonly item: PlacedNode; readonly left: undefined; readonly right: undefined };
+export type RouteIndex = Leaf | (Bounds & { readonly item: undefined; readonly left: RouteIndex; readonly right: RouteIndex });
+
+/** Split the wider spread of centres, not the rank: two packed frames can
+ * put different ranks at the same world coordinate. */
 export function routeIndex(nodes: Iterable<PlacedNode>): RouteIndex | undefined {
   const items = [...nodes];
   function build(start: number, end: number): RouteIndex {
     if (end - start === 1) {
-      return items.at(start)!;
+      const item = items.at(start)!;
+      const { x0, y0, x1, y1 } = item.box;
+      return {
+        item, left: undefined, right: undefined,
+        x0: x0 - CURVE_PAD, y0: y0 - CURVE_PAD, x1: x1 + CURVE_PAD, y1: y1 + CURVE_PAD,
+        railX0: x0 - CLEARANCE, railY0: y0 - CLEARANCE, railX1: x1 + CLEARANCE, railY1: y1 + CLEARANCE,
+      };
     }
 
     let x0 = Infinity;
@@ -43,59 +65,95 @@ export function routeIndex(nodes: Iterable<PlacedNode>): RouteIndex | undefined 
 
     const left = build(start, cut);
     const right = build(cut, end);
-    const a = left.box;
-    const b = right.box;
-    return { left, right, box: { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) } };
+    return {
+      item: undefined, left, right,
+      x0: Math.min(left.x0, right.x0), y0: Math.min(left.y0, right.y0),
+      x1: Math.max(left.x1, right.x1), y1: Math.max(left.y1, right.y1),
+      railX0: Math.min(left.railX0, right.railX0), railY0: Math.min(left.railY0, right.railY0),
+      railX1: Math.max(left.railX1, right.railX1), railY1: Math.max(left.railY1, right.railY1),
+    };
   }
 
   return items.length === 0 ? undefined : build(0, items.length);
 }
 
-/** A rail on the edge of a clearance strip is legal. */
-function overlaps(box: GraphRect, x0: number, y0: number, x1: number, y1: number, pad: number): boolean {
-  return x0 < box.x1 + pad && x1 > box.x0 - pad && y0 < box.y1 + pad && y1 > box.y0 - pad;
+function overlaps(box: GraphRect, x0: number, y0: number, x1: number, y1: number): boolean {
+  return x0 < box.x1 && x1 > box.x0 && y0 < box.y1 && y1 > box.y0;
 }
 
-/** Stop at the first match unless a blocked leg needs all its crossings in order. */
-function search(index: RouteIndex, x0: number, y0: number, x1: number, y1: number, pad: number, all?: PlacedNode[], from?: string, to?: string): PlacedNode | undefined {
-  if (!overlaps(index.box, x0, y0, x1, y1, pad)) {
-    return undefined;
+/** Rails stop short of their ports; only curves exclude their own cards. */
+function candidate(node: RouteIndex, x0: number, y0: number, x1: number, y1: number, from?: string, to?: string): boolean {
+  if (from === undefined) {
+    return x0 < node.railX1 && x1 > node.railX0 && y0 < node.railY1 && y1 > node.railY0;
   }
 
-  if ('left' in index) {
-    return search(index.left, x0, y0, x1, y1, pad, all, from, to) ?? search(index.right, x0, y0, x1, y1, pad, all, from, to);
+  return overlaps(node, x0, y0, x1, y1) && (node.item === undefined || (node.item.id !== from && node.item.id !== to));
+}
+
+/** The root already passed. Walk single-child runs without recursing on
+ * misses. At a fork both children have passed, even if their bounds are empty
+ * of actual crossings. */
+function narrow(root: RouteIndex, x0: number, y0: number, x1: number, y1: number, from?: string, to?: string): RouteIndex | undefined {
+  let node = root;
+  while (node.item === undefined) {
+    const left = candidate(node.left, x0, y0, x1, y1, from, to);
+    const right = candidate(node.right, x0, y0, x1, y1, from, to);
+    if (left && right) {
+      break;
+    }
+
+    if (!left && !right) {
+      return undefined;
+    }
+
+    node = left ? node.left : node.right;
   }
 
-  if (index.id === from || index.id === to) {
-    return undefined;
+  return node;
+}
+
+/** Start at a leaf or fork returned by narrow. Keep left-first ties even
+ * when collecting every crossing for a blocked leg. */
+function search(root: RouteIndex, x0: number, y0: number, x1: number, y1: number, from?: string, to?: string, all?: PlacedNode[]): Leaf | undefined {
+  let node = root;
+  while (node.item === undefined) {
+    const left = narrow(node.left, x0, y0, x1, y1, from, to);
+    if (left !== undefined) {
+      const hit = search(left, x0, y0, x1, y1, from, to, all);
+      if (hit !== undefined) {
+        return hit;
+      }
+    }
+
+    const right = narrow(node.right, x0, y0, x1, y1, from, to);
+    if (right === undefined) {
+      return undefined;
+    }
+
+    node = right;
   }
 
   if (all !== undefined) {
-    all.push(index);
+    all.push(node.item);
     return undefined;
   }
 
-  return index;
+  return node;
 }
-
-/** The placer leaves at least 16 units between footprints. The extra room also
- * keeps the rounded part of an elbow clear when it follows two sides of a box. */
-export const CLEARANCE = 8;
 
 export function onLeg(index: RouteIndex, a: GraphPoint, b: GraphPoint, all?: PlacedNode[]): PlacedNode | undefined {
-  return search(index, Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y), CLEARANCE, all);
+  const x0 = Math.min(a.x, b.x);
+  const y0 = Math.min(a.y, b.y);
+  const x1 = Math.max(a.x, b.x);
+  const y1 = Math.max(a.y, b.y);
+  const node = candidate(index, x0, y0, x1, y1) ? narrow(index, x0, y0, x1, y1) : undefined;
+  return node === undefined ? undefined : search(node, x0, y0, x1, y1, undefined, undefined, all)?.item;
 }
-
-const CURVE_PAD = 1;
-const TERMINAL = 4;
 
 /** An endpoint inside the open box proves a hit. So does crossing one axis
  * between the endpoints when the entire hull fits inside the other axis. */
 function crosses(box: GraphRect, ax: number, ay: number, dx: number, dy: number, x0: number, y0: number, x1: number, y1: number): boolean {
-  const left = box.x0 - CURVE_PAD;
-  const right = box.x1 + CURVE_PAD;
-  const top = box.y0 - CURVE_PAD;
-  const bottom = box.y1 + CURVE_PAD;
+  const { x0: left, x1: right, y0: top, y1: bottom } = box;
 
   return (ax > left && ax < right && ay > top && ay < bottom)
     || (dx > left && dx < right && dy > top && dy < bottom)
@@ -123,80 +181,68 @@ function offChord(box: GraphRect, ax: number, ay: number, bx: number, by: number
 /** Bisect in travel order, passing only the subtree still in reach of the hull.
  * Only the original route needs the first obstacle; trials and invalidation
  * can stop at any proven crossing. */
-export function onCurve(index: RouteIndex, points: readonly GraphPoint[], from: string, to: string, mode: 'first' | 'any' = 'first'): PlacedNode | undefined {
-  function candidate(node: RouteIndex, x0: number, y0: number, x1: number, y1: number): boolean {
-    return overlaps(node.box, x0, y0, x1, y1, CURVE_PAD) && ('left' in node || (node.id !== from && node.id !== to));
+function visit(root: RouteIndex, witness: Leaf | undefined, ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number, depth: number, from: string, to: string, mode: 'first' | 'any'): Leaf | undefined {
+  const x0 = Math.min(ax, bx, cx, dx);
+  const y0 = Math.min(ay, by, cy, dy);
+  const x1 = Math.max(ax, bx, cx, dx);
+  const y1 = Math.max(ay, by, cy, dy);
+  const node = overlaps(root, x0, y0, x1, y1) ? narrow(root, x0, y0, x1, y1, from, to) : undefined;
+  if (node === undefined) {
+    return undefined;
   }
 
-  function visit(root: RouteIndex, witness: PlacedNode | undefined, ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number, depth: number): PlacedNode | undefined {
-    const x0 = Math.min(ax, bx, cx, dx);
-    const y0 = Math.min(ay, by, cy, dy);
-    const x1 = Math.max(ax, bx, cx, dx);
-    const y1 = Math.max(ay, by, cy, dy);
-    if (!candidate(root, x0, y0, x1, y1)) {
+  const width = x1 - x0;
+  const height = y1 - y0;
+  const terminal = depth === 0 || (width <= TERMINAL && height <= TERMINAL);
+  let hit = witness;
+  if (node.item === undefined) {
+    // Overlapping branch bounds may enclose an empty aisle. Before splitting
+    // again at the same fork, prove a leaf is present. Retain that proof for
+    // each half it still overlaps. Terminal ties always use tree order.
+    if (terminal) {
+      return search(node, x0, y0, x1, y1, from, to);
+    }
+
+    if (node === root) {
+      if (hit === undefined || !overlaps(hit, x0, y0, x1, y1)) {
+        hit = search(node, x0, y0, x1, y1, from, to);
+      }
+
+      if (hit === undefined || (mode === 'any' && crosses(hit, ax, ay, dx, dy, x0, y0, x1, y1))) {
+        return hit;
+      }
+    }
+  } else {
+    if (terminal || crosses(node, ax, ay, dx, dy, x0, y0, x1, y1)) {
+      return node;
+    }
+
+    if (width > TERMINAL && height > TERMINAL && offChord(node.item.box, ax, ay, bx, by, cx, cy, dx, dy, Math.max(width, height), depth)) {
       return undefined;
     }
+  }
 
-    let node = root;
-    while ('left' in node) {
-      const left = candidate(node.left, x0, y0, x1, y1);
-      const right = candidate(node.right, x0, y0, x1, y1);
-      if (left && right) {
-        break;
-      }
+  const abx = (ax + bx) / 2;
+  const aby = (ay + by) / 2;
+  const cdx = (cx + dx) / 2;
+  const cdy = (cy + dy) / 2;
+  const bcx = (bx + cx) / 2;
+  const bcy = (by + cy) / 2;
+  const ex = (abx + bcx) / 2;
+  const ey = (aby + bcy) / 2;
+  const fx = (bcx + cdx) / 2;
+  const fy = (bcy + cdy) / 2;
+  const mx = (ex + fx) / 2;
+  const my = (ey + fy) / 2;
 
-      if (!left && !right) {
-        return undefined;
-      }
+  return visit(node, hit, ax, ay, abx, aby, ex, ey, mx, my, depth - 1, from, to, mode)
+    ?? visit(node, hit, mx, my, fx, fy, cdx, cdy, dx, dy, depth - 1, from, to, mode);
+}
 
-      node = left ? node.left : node.right;
-    }
-
-    const width = x1 - x0;
-    const height = y1 - y0;
-    const terminal = depth === 0 || (width <= TERMINAL && height <= TERMINAL);
-    let hit = witness;
-    if ('left' in node) {
-      // Overlapping branch bounds may enclose an empty aisle. Before splitting
-      // again at the same fork, prove a leaf is present. Retain that proof for
-      // each half it still overlaps. Terminal ties always use tree order.
-      if (terminal) {
-        return search(node, x0, y0, x1, y1, CURVE_PAD, undefined, from, to);
-      }
-
-      if (node === root) {
-        if (hit === undefined || !overlaps(hit.box, x0, y0, x1, y1, CURVE_PAD)) {
-          hit = search(node, x0, y0, x1, y1, CURVE_PAD, undefined, from, to);
-        }
-
-        if (hit === undefined || (mode === 'any' && crosses(hit.box, ax, ay, dx, dy, x0, y0, x1, y1))) {
-          return hit;
-        }
-      }
-    } else {
-      if (terminal || crosses(node.box, ax, ay, dx, dy, x0, y0, x1, y1)) {
-        return node;
-      }
-
-      if (width > TERMINAL && height > TERMINAL && offChord(node.box, ax, ay, bx, by, cx, cy, dx, dy, Math.max(width, height), depth)) {
-        return undefined;
-      }
-    }
-
-    const abx = (ax + bx) / 2;
-    const aby = (ay + by) / 2;
-    const cdx = (cx + dx) / 2;
-    const cdy = (cy + dy) / 2;
-    const bcx = (bx + cx) / 2;
-    const bcy = (by + cy) / 2;
-    const ex = (abx + bcx) / 2;
-    const ey = (aby + bcy) / 2;
-    const fx = (bcx + cdx) / 2;
-    const fy = (bcy + cdy) / 2;
-    const mx = (ex + fx) / 2;
-    const my = (ey + fy) / 2;
-
-    return visit(node, hit, ax, ay, abx, aby, ex, ey, mx, my, depth - 1) ?? visit(node, hit, mx, my, fx, fy, cdx, cdy, dx, dy, depth - 1);
+export function onCurve(index: RouteIndex, points: readonly GraphPoint[], from: string, to: string, mode: 'first' | 'any' = 'first'): PlacedNode | undefined {
+  // Every deeper leaf passes the endpoint check in narrow before subdivision.
+  if (index.item !== undefined && (index.item.id === from || index.item.id === to)) {
+    return undefined;
   }
 
   const a = points.at(0)!;
@@ -204,5 +250,5 @@ export function onCurve(index: RouteIndex, points: readonly GraphPoint[], from: 
   const c = points.at(2)!;
   const d = points.at(3)!;
 
-  return visit(index, undefined, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, 18);
+  return visit(index, undefined, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, 18, from, to, mode)?.item;
 }

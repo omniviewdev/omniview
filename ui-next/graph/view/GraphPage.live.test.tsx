@@ -14,7 +14,8 @@ import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphDouble, deltaOf, type GraphDouble } from '../../testing/graphDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { actionRun, address, catalogOf, changePage, coverageResult, edge, edgeChange, nodeChange, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
+import { actionRun, address, catalogOf, changePage, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
+import { pictureOf, ringNodeAt } from '../testing/camera';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
@@ -712,27 +713,6 @@ describe('the Graph page, with the finder and the map of a connection it was ope
   });
 });
 
-// What a person sees of a page that updates: where each node is drawn, and the pan and zoom of the drawing. Each node is a group with its own translation, and the group above them holds the view.
-
-type Picture = { readonly places: Record<string, string>; readonly view: string };
-
-const pictureOf = (container: HTMLElement): Picture => {
-  const places: Record<string, string> = {};
-  for (const shape of container.querySelectorAll('svg g[data-ov-hue]')) {
-    places[shape.getAttribute('data-ov-id') ?? ''] = shape.getAttribute('transform') ?? '';
-  }
-
-  return { places, view: container.querySelector('svg g[data-ov-hue]')?.parentElement?.parentElement?.getAttribute('transform') ?? '' };
-};
-
-/** What a refresh did to the picture, counted: the nodes in both pictures that moved, the nodes that came, the nodes that left, and whether the view was fitted again. */
-const changeOf = (before: Picture, after: Picture): { readonly moved: number; readonly came: number; readonly left: number; readonly refits: number } => ({
-  moved: Object.keys(before.places).filter((id) => id in after.places && after.places[id] !== before.places[id]).length,
-  came: Object.keys(after.places).filter((id) => !(id in before.places)).length,
-  left: Object.keys(before.places).filter((id) => !(id in after.places)).length,
-  refits: before.view === after.view ? 0 : 1,
-});
-
 /** A resource on ring 0 and the sprockets of these numbers around it, each connected to it. */
 const around = (numbers: readonly number[]): GraphNeighbourhood => neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), ...numbers.map((number) => node('sprockets', `s${String(number)}`, 1))], numbers.map((_, index) => edge(0, index + 1)));
 const range = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, index) => from + index);
@@ -753,19 +733,29 @@ describe('the Graph page, while it updates', () => {
   it('moves no node that stays, fits the view again never, and draws what came and what left, in every refresh of a graph that grows and shrinks', async () => {
     const made = await explored(paramsOf(REQUEST), around(range(0, 12)));
     const first = pictureOf(made.container);
-    expect(Object.keys(first.places)).toHaveLength(13);
-    expect(first.view).not.toBe('');
+    expect(first.places.size).toBe(13);
+    expect(first.view.k).toBeGreaterThan(0);
 
     let before = first;
     const rounds: Array<readonly number[]> = [range(0, 16), range(0, 24), range(4, 24), range(8, 20), range(0, 30), range(0, 12)];
     for (const [round, numbers] of rounds.entries()) {
-      await updated(made, around(numbers), 2_000 + round * 1_000);
+      const read = around(numbers);
+      await updated(made, read, 2_000 + round * 1_000);
       const after = pictureOf(made.container);
-      const change = changeOf(before, after);
-      expect(change.moved, `round ${String(round)}: nodes that stay and moved`).toBe(0);
-      expect(change.refits, `round ${String(round)}: refits of the view`).toBe(0);
-      expect(Object.keys(after.places), `round ${String(round)}`).toHaveLength(1 + numbers.length);
-      expect(change.came + change.left, `round ${String(round)}: something changed`).toBeGreaterThan(0);
+      const step = `round ${String(round)}`;
+      expect(after.view, `${step}: pan and zoom stay put`).toEqual(before.view);
+      expect(after.places.size, step).toBe(1 + numbers.length);
+      expect(after.places, `${step}: membership changed`).not.toEqual(before.places);
+      for (const { resource } of read.nodes) {
+        const id = resource.addressKey;
+        const place = after.places.get(id);
+        expect(place, `${step}: drew ${id}`).toBeDefined();
+        const prior = before.places.get(id);
+        if (prior !== undefined) {
+          expect(place, `${step}: ${id} stayed put`).toEqual(prior);
+        }
+      }
+
       before = after;
     }
   });
@@ -787,7 +777,18 @@ describe('the Graph page, while it updates', () => {
     });
 
     expect(counts(made).neighbourhood, 'what the host tells is applied, and the graph is not read for it').toBe(reads);
-    expect(changeOf(first, pictureOf(made.container))).toEqual({ moved: 0, came: 10, left: 0, refits: 0 });
+    const after = pictureOf(made.container);
+    expect(after.view).toEqual(first.view);
+    expect(first.places.size).toBe(13);
+    expect(after.places.size).toBe(first.places.size + arriving.length);
+    for (const [id, place] of first.places) {
+      expect(after.places.get(id), `${id} stayed put`).toEqual(place);
+    }
+
+    for (const number of arriving) {
+      const id = resourceId('sprockets', `s${String(number)}`);
+      expect(after.places.get(id), `drew ${id}`).toBeDefined();
+    }
   });
 
   it('reads the graph once more, and only once, when the host tells the feed from its start, and draws it as it is', async () => {
@@ -806,7 +807,8 @@ describe('the Graph page, while it updates', () => {
     });
 
     expect(counts(made).neighbourhood, 'and none for what it said').toBe(reads + 1);
-    expect(changeOf(first, pictureOf(made.container))).toEqual({ moved: 0, came: 0, left: 0, refits: 0 });
+    expect(first.places.size).toBe(13);
+    expect(pictureOf(made.container)).toEqual(first);
   });
 
   it('draws what a refresh brought without a node over another one, and keeps a node that comes back where it was', async () => {
@@ -820,28 +822,21 @@ describe('the Graph page, while it updates', () => {
 
   it('keeps what is selected, and what is hovered, and the Legend that is open, through a refresh', async () => {
     const made = await explored(paramsOf(REQUEST), around(range(0, 12)));
+    const viewport = screen.getByRole('group', { name: /^Graph, / });
     await act(async () => {
-      screen.getByRole('group', { name: /^Graph, / }).focus();
-      fireEvent.keyDown(screen.getByRole('group', { name: /^Graph, / }), { key: 'Enter' });
+      viewport.focus();
+      fireEvent.keyDown(viewport, { key: 'Enter' });
       await settle();
     });
     expect(made.container.querySelector('svg g[data-ov-centre="true"]')?.getAttribute('data-ov-selected')).toBe('true');
 
-    const at = (id: string): { readonly clientX: number; readonly clientY: number } => {
-      const picture = pictureOf(made.container);
-      const own = /translate\(([^ ]+) ([^)]+)\)/.exec(picture.places[id] ?? '')!;
-      const outer = /translate\(([^ ]+) ([^)]+)\) scale\(([^)]+)\)/.exec(picture.view)!;
-      return { clientX: Number(outer[1]) + Number(outer[3]) * Number(own[1]), clientY: Number(outer[2]) + Number(outer[3]) * Number(own[2]) };
-    };
-
     // Only the label rises above other nodes. The body must stay mounted while its activity changes.
-    const hovered = resourceId('sprockets', 's5');
-    const body = [...made.container.querySelectorAll('svg g[data-ov-hue]')].find(node => node.getAttribute('data-ov-id') === hovered)!;
+    const { body, point } = ringNodeAt(viewport, resourceId('sprockets', 's5'));
     const foregroundLabel = () => [...(body.parentElement?.nextElementSibling?.children ?? [])]
       .find(label => label.getAttribute('transform') === body.getAttribute('transform'))?.querySelector('text')?.textContent;
     expect(foregroundLabel()).toBeUndefined();
     await act(async () => {
-      fireEvent.pointerMove(made.container.querySelector('[aria-roledescription="graph"]')!, { ...at(hovered), pointerId: 1, pointerType: 'mouse' });
+      fireEvent.pointerMove(viewport, { ...point, pointerId: 1, pointerType: 'mouse' });
       await settle();
     });
     const label = foregroundLabel();

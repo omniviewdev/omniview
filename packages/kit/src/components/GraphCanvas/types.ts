@@ -282,6 +282,8 @@ export type GraphCanvasReady = {
   readonly legend?: GraphLegend | undefined;
   /** `graph` (default) draws the picture; `list` draws the same nodes and connections as a table. The toolbar and `L` ask the caller to change it. */
   readonly view?: GraphView | undefined;
+  /** Where to show Graph and List. Default `canvas`. Use `external` when the caller supplies a `GraphViewToggle` with the same `view` and `onViewChange`. `L` still works, and a flow that owns its view keeps its own switch. */
+  readonly viewToggle?: 'canvas' | 'external' | undefined;
   /** Pan and zoom, when the caller keeps them. Without it the part keeps them (see `fit` for when it fits the graph again) and reports them when a gesture is done. */
   readonly viewport?: GraphViewport | undefined;
   /** Lets a change of the graph and a fit move what is drawn instead of replacing it. Ignored when the person asks for reduced motion. Default off. */

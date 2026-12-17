@@ -155,6 +155,7 @@ function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
           fit={String(state.depth)}
           legend={LEGENDS[legendKey]}
           view={state.ui.display}
+          viewToggle="external"
           onSelect={(id) => {
             if (id === undefined) {
               model.deselect('node');
