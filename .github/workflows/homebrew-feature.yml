@@ -11,14 +11,22 @@ on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Published feature channel (leave both fields blank to reconcile all)'
+        type: string
+      version:
+        description: 'Minimum desktop version expected in the public index'
+        type: string
 
 permissions:
   contents: read
 
-# Each run checks every active feed, so a newer queued run can replace an older one.
+# Each release waits for its own run ID. Serialize tap writes without replacing
+# a pending release when a scheduled or completion-triggered check arrives.
 concurrency:
   group: homebrew-feature-casks
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   discover:
@@ -48,6 +56,9 @@ jobs:
       - id: index
         name: Select active, built feature channels
         shell: bash
+        env:
+          EXPECTED_CHANNEL: ${{ inputs.channel }}
+          EXPECTED_VERSION: ${{ inputs.version }}
         run: |
           channels=$(node build/homebrew/feature-cask.mjs channels)
           echo "channels=$channels" >> "$GITHUB_OUTPUT"
@@ -64,6 +75,8 @@ jobs:
     timeout-minutes: 15
     env:
       CHANNEL: ${{ matrix.channel }}
+      EXPECTED_CHANNEL: ${{ inputs.channel }}
+      EXPECTED_VERSION: ${{ inputs.version }}
       UPDATER_PUBLIC_KEYS: ${{ vars.UPDATER_PUBLIC_KEYS }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

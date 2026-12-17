@@ -167,6 +167,31 @@ jobs:
             --version "$VERSION" --dir dist \
             --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
+  # A mirror build is itself dispatched by GITHUB_TOKEN. Do not rely on
+  # workflow_run delivery, or on an unrelated npm job, to advance the tap.
+  publish-homebrew:
+    needs: [resolve, publish-updates]
+    if: github.repository == 'omniviewdev/omniview' && needs.resolve.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      # No checkout, release artifacts or tap credentials on this runner.
+      - name: Dispatch and verify the default-branch cask publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          run_id=$(gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/homebrew-feature.yml/dispatches" \
+            -f ref="$DEFAULT_BRANCH" -F return_run_details=true \
+            -f "inputs[channel]=$CHANNEL" -f "inputs[version]=$VERSION" --jq '.workflow_run_id')
+          echo "Homebrew: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id" >> "$GITHUB_STEP_SUMMARY"
+          gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
+
   publish-npm:
     needs: [resolve, build]
     if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.ui_sha == '' && needs.resolve.outputs.sdk_sha == ''
