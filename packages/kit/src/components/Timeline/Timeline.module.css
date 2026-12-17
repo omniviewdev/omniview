@@ -164,6 +164,11 @@
     pointer-events: none;
   }
 
+  /* The translating lane is wider than its visible line. Do not extend an ancestor’s scroll range. */
+  .over {
+    overflow: clip;
+  }
+
   .line {
     position: absolute;
     inset-block: var(--ov-row-height) 0;
@@ -313,6 +318,21 @@
     block-size: 8px;
     border-radius: var(--ov-radius-mark);
     background-color: var(--_fill);
+  }
+
+  /* The layout box spans the whole recorded step. Its resting transform shows only observed work. */
+  .span[data-ov-travel='bar'] {
+    transform: scaleX(var(--_ratio));
+    transform-origin: left;
+  }
+
+  .tail[data-ov-travel='tail'],
+  .span[data-ov-travel='bar']:dir(rtl) {
+    transform-origin: right;
+  }
+
+  .tail[data-ov-travel='tail']:dir(rtl) {
+    transform-origin: left;
   }
 
   /* A wait: stripes of the colour inside a 1 px edge, so that it is never read as work. */

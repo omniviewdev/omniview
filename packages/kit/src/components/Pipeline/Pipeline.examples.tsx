@@ -1,8 +1,8 @@
 import {
   Button, Field, FollowLive, GraphCanvas, Pipeline, PipelineTree, SegmentedControl, Stack, Status, TextArea, Timeline,
-  usePipelineSelection, type CanvasEdge, type CanvasNode, type GraphKind, type PipelineProps, type SegmentedOption,
+  usePipelineSelection, usePlaybackStep, type CanvasEdge, type CanvasNode, type GraphKind, type PipelineProps, type SegmentedOption,
 } from '@omniviewdev/kit';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { clock, frameAt, maxBytes, parseShape, schedule, type RunSchedule, type RunShape, type Stage } from './exampleRun';
 import styles from './Pipeline.examples.module.css';
 
@@ -207,20 +207,16 @@ function Playback({ shape }: { readonly shape: RunShape }) {
   const finished = frame.next === undefined;
   const live = playing && !finished;
 
-  useEffect(() => {
-    if (!live) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
+  const [attempt, setAttempt] = useState(0);
+  const step = usePlaybackStep({
+    id: `${attempt}:${time}`, playing: live, durationMs: 1000,
+    onAdvance: () => {
       setTime(time + 1);
-    }, 1000);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [time, live]);
+    },
+  });
 
   function restart(play: boolean) {
+    setAttempt(previous => previous + 1);
     setTime(0);
     setPlaying(play);
     setCollapsedIds([]);
@@ -282,6 +278,7 @@ function Playback({ shape }: { readonly shape: RunShape }) {
             <Timeline
               label="Run timing" caption="Run timing" domain={[0, run.duration]} format={String} unit="s"
               rows={frame.timeline} now={{ at: time, label: `Playhead at ${clock(time)}`, tone: 'info' }}
+              playback={finished ? undefined : { clock: step, to: time + 1 }}
               selectedId={selectedId} onSelect={onSelect} live={live}
             />
           </div>

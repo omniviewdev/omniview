@@ -1,5 +1,9 @@
 @layer ov.components {
   .root {
+    --_settle-duration: 200ms;
+    --_signal-duration: 480ms;
+    --_stage-ink: color, background-color, stroke;
+
     display: flex;
     align-items: stretch;
     box-sizing: border-box;
@@ -119,25 +123,58 @@
     background-color: inherit;
     opacity: 0;
     pointer-events: none;
-    animation: signal 0s var(--ov-easing-standard);
+    animation: signal var(--_signal-duration) var(--ov-easing-standard);
   }
 
-  :where(:root:not([data-ov-motion='reduced'])) .change {
-    animation-duration: 480ms;
+  /* The initial transition-property is all. A zero duration alone leaves an in-flight transition
+     running after a pause, so explicitly retire the properties when the signal goes away. */
+  .marker,
+  .marker > svg,
+  .connections path {
+    transition-property: none;
   }
 
-  /* Ease only verdict ink. Focus, selection and the stop on pause stay immediate. */
-  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-live='true'] .connections path {
-    transition: stroke var(--ov-duration-short) var(--ov-easing-standard);
+  /* Only live changes carry these attributes. Never ease a button's selection, focus or hover. */
+  .marker[data-ov-settle],
+  .marker[data-ov-settle] > svg,
+  .root[data-ov-changing] .connections:not([data-ov-dense]) path {
+    transition-property: var(--_stage-ink);
+    transition-duration: var(--_settle-duration);
+    transition-timing-function: var(--ov-easing-standard);
+  }
+
+  /* The SVG settles while its artwork spins independently. Alternate names so consecutive
+     verdicts start a new animation on the same mounted element, even before the last finishes. */
+  .marker[data-ov-settle] > svg,
+  .status[data-ov-settle] {
+    animation: settle var(--_settle-duration) var(--ov-easing-standard);
+  }
+
+  .marker[data-ov-settle='1'] > svg,
+  .status[data-ov-settle='1'] {
+    animation-name: settleAgain;
+  }
+
+  @keyframes settle {
+    from { opacity: 0.6; transform: translateY(2px); }
+  }
+
+  @keyframes settleAgain {
+    from { opacity: 0.6; transform: translateY(2px); }
+  }
+
+  /* Removing the transition properties also cancels ink already in flight. */
+  :where(:root[data-ov-motion='reduced']) .root {
+    --_settle-duration: 0s;
+    --_signal-duration: 0s;
+    --_stage-ink: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .change {
-      animation-duration: 0s;
-    }
-
-    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-live='true'] .connections path {
-      transition: none;
+    :where(:root:not([data-ov-motion='normal'])) .root {
+      --_settle-duration: 0s;
+      --_signal-duration: 0s;
+      --_stage-ink: none;
     }
   }
 

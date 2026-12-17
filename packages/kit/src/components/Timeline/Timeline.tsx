@@ -10,6 +10,8 @@ import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
 import styles from './Timeline.module.css';
 import { niceTicks } from './ticks';
+import type { PlaybackStep } from './usePlaybackStep';
+import { useTimelineTravel } from './useTimelineTravel';
 
 export type TimelineSpan = {
   /** The start and the end, in the unit of the domain. Either may be given first, and a span that leaves the domain is cut to it. */
@@ -87,6 +89,10 @@ export type TimelineProps = {
   readonly now?: TimelineMark | undefined;
   /** A live view: accent the playhead and let one open, non-queued progress glyph turn. Leave off for snapshots and paused views. */
   readonly live?: boolean | undefined;
+  /** For a recording only: move from `now.at` to the next known timestamp, extending open bars that end at `now.at`.
+   * Use `usePlaybackStep` above the views, pass the same clock while paused and set `live` while playing.
+   * The interval must lie within the domain. Omit for gaps and streams with no known next observation. */
+  readonly playback?: { readonly clock: PlaybackStep; readonly to: number } | undefined;
   /** The highlighted row, controlled by the caller. */
   readonly selectedId?: string | undefined;
   /** Makes every row one button. Called with the activated row's id. */
@@ -224,10 +230,12 @@ type LaneProps = {
   readonly interactive: boolean;
   readonly selected: boolean;
   readonly moving: boolean;
+  readonly cursor: number | undefined;
+  readonly distance: number;
 };
 
 // A new list can reuse all but one row. Selection and motion reach only the rows that gain or lose them.
-const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, selected, moving }: LaneProps) {
+const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, selected, moving, cursor, distance }: LaneProps) {
   const { scale } = axis;
   const cadence = row.cadence === undefined ? undefined : cadenceOf(row.cadence, axis);
   const ends = endsOf(row, scale);
@@ -277,6 +285,7 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
           {row.spans?.map((span, index) => {
             const start = scale(Math.min(span.from, span.to));
             const end = scale(Math.max(span.from, span.to));
+            const travel = distance > 0 && span.open && (span.shape ?? 'bar') === 'bar' && Math.max(span.from, span.to) === cursor;
             return (
               <Fragment key={index}>
                 <span
@@ -287,10 +296,19 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
                   data-ov-tone={span.tone}
                   data-ov-open={span.open === true ? 'true' : undefined}
                   data-ov-capped={ends?.caps[index]}
-                  style={{ '--_from': round(start), '--_size': round(end - start) }}
+                  data-ov-travel={travel ? 'bar' : undefined}
+                  style={{
+                    '--_from': round(start),
+                    '--_size': round(end - start + (travel ? distance : 0)),
+                    '--_ratio': travel ? (end - start) / (end - start + distance) : undefined,
+                  }}
                 />
                 {span.open === true && end < 100 ? (
-                  <span className={styles.tail} data-ov-part="tail" data-ov-tone={span.tone} style={{ '--_from': round(end), '--_size': round(100 - end) }} />
+                  <span
+                    className={styles.tail} data-ov-part="tail" data-ov-tone={span.tone}
+                    data-ov-travel={travel ? 'tail' : undefined}
+                    style={{ '--_from': round(end), '--_size': round(100 - end), '--_ratio': travel ? (100 - end - distance) / (100 - end) : undefined }}
+                  />
                 ) : null}
               </Fragment>
             );
@@ -333,7 +351,7 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
  * @category Charts & metrics
  * @icon calendar-clock
  */
-export function Timeline({ label, caption, domain, format, unit, rows, now, live = false, selectedId, onSelect, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
+export function Timeline({ label, caption, domain, format, unit, rows, now, live = false, playback, selectedId, onSelect, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
   const [start, end] = domain;
   const axis = useMemo(() => axisOf(start, end), [start, end]);
   const { scale, ticks } = axis;
@@ -344,6 +362,10 @@ export function Timeline({ label, caption, domain, format, unit, rows, now, live
   // One moving cue for the whole timeline. Changing selection must not move it to another row.
   const movingId = live && hasStatus ? rows.find((row) => row.status === 'progress' && !row.queued && row.spans?.some((span) => span.open))?.id : undefined;
   const interactive = onSelect !== undefined;
+  const distance = playback && now && now.at >= start && playback.to > now.at && playback.to <= end
+    && playback.clock.durationMs > 0 && Number.isFinite(playback.clock.durationMs)
+    ? scale(playback.to) - scale(now.at) : 0;
+  const travel = useTimelineTravel(playback?.clock, distance, rows, live);
 
   return (
     <div
@@ -351,6 +373,7 @@ export function Timeline({ label, caption, domain, format, unit, rows, now, live
       className={styles.root}
       role="group"
       aria-label={label}
+      ref={travel}
       data-ov-part="timeline"
       data-ov-label-width={labelWidth}
       data-ov-meta-width={hasMeta ? metaWidth : undefined}
@@ -401,11 +424,13 @@ export function Timeline({ label, caption, domain, format, unit, rows, now, live
           interactive={interactive}
           selected={row.id === selectedId}
           moving={row.id === movingId}
+          cursor={distance ? now?.at : undefined}
+          distance={distance}
         />
       ))}
       {now === undefined ? null : (
         <div className={styles.over} data-ov-part="over">
-          <span className={styles.lane}>
+          <span className={styles.lane} data-ov-travel={distance ? 'head' : undefined}>
             <span {...dataAttributes(tip(now.label))} className={styles.now} role="img" aria-label={now.label} data-ov-part="now" data-ov-tone={now.tone} style={{ '--_at': round(scale(now.at)) }}>
               {now.icon === undefined ? null : <Icon name={now.icon} size={12} />}
             </span>

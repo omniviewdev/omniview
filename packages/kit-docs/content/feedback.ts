@@ -82,6 +82,8 @@ export const entries = {
       'Give every span, mark and cadence words: they name the row with its label. A row is an image unless you pass onSelect, when each becomes a button. Use selectedId for the chosen row. The now line has its own label.',
       'Use visual and depth to locate a row, value and status for its verdict, and duration for elapsed time. Set live for a current observation: only one open progress glyph turns. Keep unchanged rows stable and advance now without rescaling on every update.',
       'See Live playground under Pipeline for a shared selection. Use the same IDs in each view. Durations describe observations, not dependency order: spans can overlap even when the stages occupy separate columns.',
+      'For recordings, call usePlaybackStep once above the views with an observation id, durationMs, playing and onAdvance. Pass playback={{ clock, to: next.at }} even when paused. The playhead and open bars ending at now.at travel together. Pausing holds the fraction; changing speed preserves it. Keep the domain stable. Increment the id on reset, even within the first step.',
+      'Only interpolate known intervals. Omit playback on gaps, snapshots and live feeds with an unknown next timestamp. Values, accessible names and verdicts change only when the next observation arrives. Reduced motion shows those observations without travel.',
       'To align stacked timelines, match labelWidth and metaWidth and use the same optional columns in each. A column appears when any row uses it. Values take 72 px, or 100 px with a status glyph. Duration adds a separate 56 px column. Spans and marks are clipped to the domain.',
     ],
   },

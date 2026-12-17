@@ -10,6 +10,8 @@ const wait: PipelineStage = { id: 'wait', label: 'Review', status: 'Queued', rol
 const end: PipelineStage = { id: 'end', label: 'Publish', status: 'On hold', role: 'attention' };
 
 const stage = (name: RegExp) => screen.getByRole('button', { name });
+// React selects the prefixed event in a DOM with WebkitAnimation but no AnimationEvent.
+const animationEnd = !('AnimationEvent' in window) && 'WebkitAnimation' in document.documentElement.style ? 'webkitAnimationEnd' : 'animationend';
 
 describe('Pipeline', () => {
   it('draws and describes the same fork and join; an explicit source list can omit edges or leave a stage independent', () => {
@@ -92,6 +94,61 @@ describe('Pipeline', () => {
     expect(last.getAttribute('aria-description')).toBe('Depends on: Review, Prepare');
   });
 
+  it('settles consecutive handoffs in place without restarting a continuing loader or moving focus', () => {
+    const onSelect = vi.fn();
+    const view = (first: PipelineStage, second: PipelineStage, selectedId = 'check', live = true) => (
+      <Pipeline label="Handoff" columns={[[first], [second]]} selectedId={selectedId} onSelect={onSelect} live={live} />
+    );
+    const { container, rerender } = render(view(check, wait));
+    const button = stage(/^Check/);
+    button.focus();
+    const loader = button.querySelector('[data-ov-icon-motion="spin"]')!;
+    const artwork = loader.firstElementChild;
+    const words = screen.getByText('Working');
+    const clock = stage(/^Review/).querySelector('svg')!;
+    const motion = () => words.getAttribute('data-ov-settle');
+    expect(container.querySelector('[data-ov-settle]')).toBeNull();
+
+    const verifying = { ...check, status: 'Verifying' };
+    const reviewing = { ...wait, status: 'Reviewing', queued: false };
+    rerender(view(verifying, reviewing));
+    const first = motion();
+    expect(first).not.toBeNull();
+    expect(screen.getByText('Verifying')).toBe(words);
+    expect(loader.parentElement!.hasAttribute('data-ov-settle')).toBe(false);
+    expect(stage(/^Review/).querySelector('[data-ov-icon-motion="spin"]')).toBe(clock);
+    expect(clock.parentElement!.hasAttribute('data-ov-settle')).toBe(true);
+    expect(container.querySelector('[data-ov-part="change"]')).toBeNull();
+    rerender(view({ ...verifying, elapsed: '0:08' }, reviewing, 'wait'));
+    expect(motion()).toBe(first);
+
+    // A silent animation must be consumed, not lengthened when a user restores motion.
+    fireEvent(words, Object.assign(new Event(animationEnd, { bubbles: true }), { elapsedTime: 0 }));
+    expect(motion()).toBeNull();
+
+    const saving = { ...check, status: 'Saving' };
+    const approved: PipelineStage = { ...reviewing, role: 'healthy', status: 'Approved' };
+    rerender(view(saving, approved, 'wait'));
+    expect(motion()).not.toBeNull();
+    expect(motion()).not.toBe(first);
+    expect(button.querySelector('[data-ov-icon-motion="spin"]')!.firstElementChild).toBe(artwork);
+    expect(document.activeElement).toBe(button);
+    expect(container.querySelector('[data-ov-part="change"]')).toBeNull();
+    rerender(view(saving, approved, 'wait', false));
+    expect(container.querySelector('[data-ov-settle]')).toBeNull();
+    rerender(view(saving, approved, 'wait'));
+    expect(container.querySelector('[data-ov-settle]')).toBeNull();
+  });
+
+  it('shows a wide batch immediately without playing a wave of status changes', () => {
+    const copies = Array.from({ length: 32 }, (_, index) => ({ ...wait, id: `review-${index}`, label: `Review ${index}` }));
+    const { container, rerender } = render(<Pipeline label="Copies" columns={[copies]} live onSelect={vi.fn()} />);
+    const done = copies.map((stage): PipelineStage => ({ ...stage, role: 'healthy', status: 'Done', queued: false }));
+    rerender(<Pipeline label="Copies" columns={[done]} live onSelect={vi.fn()} />);
+    expect(stage(/^Review 31 Done$/)).not.toBeNull();
+    expect(container.querySelector('[data-ov-settle], [data-ov-part="change"]')).toBeNull();
+  });
+
   it('signals a single live status change once, not a mount, clock tick, selection, bulk update or seek', () => {
     const onSelect = vi.fn();
     const view = (first: PipelineStage, second: PipelineStage, selectedId: string, isLive = true) => (
@@ -106,9 +163,7 @@ describe('Pipeline', () => {
     expect(stage(/^Check/).contains(first)).toBe(true);
     rerender(view(start, { ...step, elapsed: '0:08' }, 'check'));
     expect(signal()).toBe(first);
-    // React selects the prefixed event in a DOM with WebkitAnimation but no AnimationEvent.
-    const prefixed = !('AnimationEvent' in window) && 'WebkitAnimation' in document.documentElement.style;
-    fireEvent(first!, new Event(prefixed ? 'webkitAnimationEnd' : 'animationend', { bubbles: true }));
+    fireEvent(first!, new Event(animationEnd, { bubbles: true }));
     expect(signal()).toBeNull();
     rerender(view(start, { ...step, elapsed: '0:09' }, 'start'));
     expect(signal()).toBeNull();

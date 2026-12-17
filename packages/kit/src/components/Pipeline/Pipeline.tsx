@@ -79,13 +79,18 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>, previous: ColumnProp
   }
 }
 
-/** No change (undefined) leaves a signal alone. A new layout or batch update (null) resets it instead of lighting up a whole path. */
-function singleChange(before: Columns, after: Columns): string | null | undefined {
+// Ease a handoff or small fork together. A bulk refresh should not animate the whole diagram.
+const MAX_SETTLING_STAGES = 6;
+type Change = 'marker' | 'words' | 'both';
+type Changes = ReadonlyMap<string, Change>;
+
+/** A tick (undefined) preserves an in-flight signal; a new layout or large batch (null) clears it. */
+function stageChanges(before: Columns, after: Columns): Changes | null | undefined {
   if (before.length !== after.length) {
     return null;
   }
 
-  let changed: string | undefined;
+  let changed: Map<string, Change> | undefined;
   for (const [index, column] of after.entries()) {
     const previous = before[index];
     if (previous === column) {
@@ -102,12 +107,15 @@ function singleChange(before: Columns, after: Columns): string | null | undefine
         return null;
       }
 
-      if (old.role !== stage.role || old.status !== stage.status || isQueued(old) !== isQueued(stage)) {
-        if (changed !== undefined || isQueued(stage)) {
+      const words = old.status !== stage.status;
+      const marker = old.role !== stage.role || isQueued(old) !== isQueued(stage) || (words && !hasStatusGlyph(old.status));
+      if (words || marker) {
+        changed ??= new Map();
+        if (changed.size === MAX_SETTLING_STAGES) {
           return null;
         }
 
-        changed = stage.id;
+        changed.set(stage.id, marker && words ? 'both' : marker ? 'marker' : 'words');
       }
     }
   }
@@ -115,14 +123,14 @@ function singleChange(before: Columns, after: Columns): string | null | undefine
   return changed;
 }
 
-type Signal = { readonly columns: Columns | undefined; readonly id: string | null; readonly serial: number };
+type Signal = { readonly columns: Columns | undefined; readonly changed: Changes | null; readonly serial: number };
 
 function useStageSignal(columns: Columns | undefined) {
-  const [signal, setSignal] = useState<Signal>(() => ({ columns, id: null, serial: 0 }));
+  const [signal, setSignal] = useState<Signal>(() => ({ columns, changed: null, serial: 0 }));
   if (signal.columns !== columns) {
-    const id = signal.columns === undefined || columns === undefined ? null : singleChange(signal.columns, columns);
-    if (id !== undefined) {
-      setSignal({ columns, id, serial: signal.serial + 1 });
+    const changed = signal.columns === undefined || columns === undefined ? null : stageChanges(signal.columns, columns);
+    if (changed !== undefined) {
+      setSignal({ columns, changed, serial: signal.serial + 1 });
     }
   }
 
@@ -156,8 +164,13 @@ type ColumnProps = {
 // Short scans cost less than building a lookup for the usual fork or join.
 const SMALL_JOIN = 8;
 
+// Even a single verdict can fan out to hundreds of paths.
+const MAX_EASED_CURVES = 32;
+
 // Neighbours determine incoming curves and horizontal navigation. No other column affects this one.
 const Column = memo(function Column({ column, previous, next, selectedId, signal, lastMovingRow, onSelect }: ColumnProps) {
+  const [silent, setSilent] = useState(0);
+  const phase = signal && signal.serial !== silent ? signal.serial % 2 : undefined;
   const curves: ReactElement[] = [];
   const buttons: ReactElement[] = [];
   let sourceRows: Map<string, number> | undefined;
@@ -216,6 +229,7 @@ const Column = memo(function Column({ column, previous, next, selectedId, signal
       }
     }
 
+    const change = signal?.changed?.get(stage.id);
     buttons.push(
       <button
         key={stage.id}
@@ -233,14 +247,15 @@ const Column = memo(function Column({ column, previous, next, selectedId, signal
         }}
       >
         {hasStatusGlyph(stage.status) ? (
-          <span className={statusPaintClass(styles.marker, stage.role, true)} data-ov-role={stage.role} aria-hidden="true">
+          <span className={statusPaintClass(styles.marker, stage.role, true)} data-ov-role={stage.role} aria-hidden="true"
+            data-ov-settle={change && change !== 'words' ? phase : undefined}>
             <StatusGlyph role={stage.role} queued={stage.queued} motion={row <= lastMovingRow ? 'auto' : 'still'} />
-            {signal?.id === stage.id ? <StageChange key={signal.serial} /> : null}
+            {change && signal?.changed?.size === 1 && !isQueued(stage) ? <StageChange key={signal.serial} /> : null}
           </span>
         ) : null}
         <span className={styles.words}>
           <span className={styles.name} data-ov-clip="">{stage.label}</span>{' '}
-          <span className={styles.status} data-ov-clip="">{stage.status}</span>{' '}
+          <span className={styles.status} data-ov-clip="" data-ov-settle={change && change !== 'marker' ? phase : undefined}>{stage.status}</span>{' '}
           {stage.elapsed ? <span className={styles.elapsed} data-ov-clip="">{stage.elapsed}</span> : null}
         </span>
       </button>,
@@ -248,10 +263,16 @@ const Column = memo(function Column({ column, previous, next, selectedId, signal
   }
 
   return (
-    <div className={styles.column}>
+    <div className={styles.column} onAnimationEnd={signal && phase !== undefined ? event => {
+      // A preference change must not lengthen a zero-duration animation into a visible replay.
+      if (event.elapsedTime === 0) {
+        setSilent(signal.serial);
+      }
+    } : undefined}>
       {buttons}
       {curves.length > 0 ? (
-        <svg className={styles.connections} data-ov-part="connections" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <svg className={styles.connections} data-ov-part="connections" data-ov-dense={curves.length > MAX_EASED_CURVES || undefined}
+          aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
           {curves}
         </svg>
       ) : null}
@@ -285,7 +306,7 @@ export function Pipeline({ label, columns, selectedId, onSelect, live = false, .
         selected = selectedId;
       }
 
-      if (stage.id === signal.id) {
+      if (signal.changed?.has(stage.id)) {
         change = signal;
       }
 
@@ -310,7 +331,8 @@ export function Pipeline({ label, columns, selectedId, onSelect, live = false, .
   }
 
   return parts.length === 0 ? null : (
-    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={label} data-ov-part="pipeline" data-ov-live={live}>
+    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={label} data-ov-part="pipeline" data-ov-live={live}
+      data-ov-changing={signal.changed ? '' : undefined}>
       {parts}
     </div>
   );

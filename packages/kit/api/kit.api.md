@@ -3555,6 +3555,21 @@ export type PipelineTreeRow = Omit<PipelineStage, 'from'> & {
     readonly children?: readonly PipelineTreeRow[] | undefined;
 };
 
+// @public
+export type PlaybackStep = {
+    readonly durationMs: number;
+    readonly playing: boolean;
+    readonly progress: () => number;
+};
+
+// @public (undocumented)
+export type PlaybackStepOptions = {
+    readonly id: string | number;
+    readonly durationMs: number;
+    readonly playing: boolean;
+    readonly onAdvance: () => void;
+};
+
 // @public (undocumented)
 export type PluginColorRole = `${string}.${string}`;
 
@@ -5067,6 +5082,10 @@ export type TimelineProps = {
     readonly rows: readonly TimelineRow[];
     readonly now?: TimelineMark | undefined;
     readonly live?: boolean | undefined;
+    readonly playback?: {
+        readonly clock: PlaybackStep;
+        readonly to: number;
+    } | undefined;
     readonly selectedId?: string | undefined;
     readonly onSelect?: ((id: string) => void) | undefined;
     readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
@@ -5296,6 +5315,9 @@ export function usePendingVisible(pending: boolean | PendingSource, input?: Pend
 
 // @public
 export function usePipelineSelection(currentId: string): PipelineSelection;
+
+// @public
+export function usePlaybackStep(input: PlaybackStepOptions): PlaybackStep;
 
 // @public
 export function usePluginRole(owner: string, id: string): PluginRoleValue | undefined;
