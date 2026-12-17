@@ -340,18 +340,40 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 		h.applyLocked()
 		h.mu.Unlock()
 
-		h.stopLoop()
+		// The ordered cleanup runs under a context the caller cannot cancel, so an expired
+		// caller context never leaves the SDK marked shut down with its processors running or
+		// the store open. The caller stops waiting when its context ends; the cleanup still
+		// finishes, bounded by shutdownCleanupTimeout.
+		done := make(chan error, 1)
+		go func() { done <- h.cleanup(context.WithoutCancel(ctx)) }()
 		select {
-		case <-h.loopDone:
+		case err = <-done:
 		case <-ctx.Done():
-		}
-		err = h.sdk.Shutdown(ctx)
-		h.writeAggregates(h.agg.DrainAll())
-		err = errors.Join(err, h.mp.Shutdown(ctx), h.store.Close(ctx))
-		if err != nil {
-			h.fail(err)
+			err = ctx.Err()
 		}
 	})
+	return err
+}
+
+// shutdownCleanupTimeout bounds the cleanup that Shutdown starts, whatever the caller's context.
+const shutdownCleanupTimeout = 30 * time.Second
+
+// cleanup stops the loop, flushes the processors and the aggregates into the store, then closes
+// the meter provider and the store, in that order.
+func (h *Hub) cleanup(parent context.Context) error {
+	ctx, cancel := context.WithTimeout(parent, shutdownCleanupTimeout)
+	defer cancel()
+	h.stopLoop()
+	select {
+	case <-h.loopDone:
+	case <-ctx.Done():
+	}
+	err := h.sdk.Shutdown(ctx)
+	h.writeAggregates(h.agg.DrainAll())
+	err = errors.Join(err, h.mp.Shutdown(ctx), h.store.Close(ctx))
+	if err != nil {
+		h.fail(err)
+	}
 	return err
 }
 

@@ -422,3 +422,19 @@ func benchmarkStartEnd(b *testing.B, level privacy.Level) {
 
 func BenchmarkStartEndOff(b *testing.B)   { benchmarkStartEnd(b, privacy.LevelOff) }
 func BenchmarkStartEndLocal(b *testing.B) { benchmarkStartEnd(b, privacy.LevelLocal) }
+
+func TestShutdownFinishesAfterTheCallerGivesUp(t *testing.T) {
+	f := newFixture(t, privacy.LevelLocal, nil)
+	_, end := f.span(context.Background(), "test.last", time.Millisecond, false)
+	end()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_ = f.h.Shutdown(ctx)
+
+	r := store.NewReader(filepath.Join(f.dir, StoreDirName))
+	require.Eventually(t, func() bool {
+		spans, err := r.Spans(context.Background(), store.SpanQuery{})
+		return err == nil && len(spans) == 1 && aggregateCount(t, r) == 1
+	}, 10*time.Second, 20*time.Millisecond, "an expired shutdown context still flushes spans and aggregates")
+}
