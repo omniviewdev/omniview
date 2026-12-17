@@ -793,22 +793,28 @@ function ringLabelAt(ellipse: Ellipse, angles: readonly number[]): GraphPoint {
 
 /** How far each connection bends: 0 for the only one between a pair, else spread either side of the straight line, so that connections between one pair do not lie on each other. */
 function bendsOf(edges: readonly CanvasEdge[]): Map<string, number> {
-  const groups = new Map<string, CanvasEdge[]>();
+  // The common case is a single straight line. Only allocate a list and record bends for repeated pairs.
+  const groups = new Map<string, CanvasEdge | CanvasEdge[]>();
+  const parallel: CanvasEdge[][] = [];
   for (const edge of edges) {
     const key = compare(edge.from, edge.to) < 0 ? `${edge.from}\u0000${edge.to}` : `${edge.to}\u0000${edge.from}`;
     const group = groups.get(key);
     if (group === undefined) {
-      groups.set(key, [edge]);
-    } else {
+      groups.set(key, edge);
+    } else if (Array.isArray(group)) {
       group.push(edge);
+    } else {
+      const list = [group, edge];
+      groups.set(key, list);
+      parallel.push(list);
     }
   }
 
   const bends = new Map<string, number>();
-  for (const group of groups.values()) {
+  for (const group of parallel) {
     group.forEach((edge, index) => {
       const sign = compare(edge.from, edge.to) < 0 ? 1 : -1;
-      bends.set(edge.id, group.length === 1 ? 0 : sign * (index - (group.length - 1) / 2) * BEND);
+      bends.set(edge.id, sign * (index - (group.length - 1) / 2) * BEND);
     });
   }
 
@@ -824,12 +830,17 @@ function bendsOf(edges: readonly CanvasEdge[]): Map<string, number> {
  */
 export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', steps: number, seed?: GraphLayout, flow?: FlowOptions): GraphLayout {
   const texts = new Map<string, Texts>();
+  let outer = 0;
   for (const node of model.nodes) {
+    // Only rings try progressively shorter names to fit a crowded row.
     texts.set(node.id, {
-      labels: LABEL_LEVELS.map((max) => truncateMiddle(node.label, max)),
+      labels: kind === 'flow' ? [truncateMiddle(node.label, LABEL_LEVELS[0])] : LABEL_LEVELS.map((max) => truncateMiddle(node.label, max)),
       sublabel: node.sublabel === undefined || node.sublabel === '' ? undefined : truncateMiddle(node.sublabel, SUBLABEL_MAX_CHARS),
       hidden: hiddenOf(node),
     });
+    if (kind === 'rings') {
+      outer = Math.max(outer, model.rings.get(node.id) ?? 0);
+    }
   }
 
   const centreId = model.centre?.id;
@@ -842,14 +853,9 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
     },
     levels: new Map(),
   };
-  let outer = 0;
-  for (const node of model.nodes) {
-    outer = Math.max(outer, model.rings.get(node.id) ?? 0);
-  }
-
-  const last = Math.max(outer, Number.isFinite(steps) ? Math.max(0, Math.floor(steps)) : 0);
+  const last = kind === 'rings' ? Math.max(outer, Number.isFinite(steps) ? Math.max(0, Math.floor(steps)) : 0) : 0;
   const centreNode = model.centre;
-  const flowed = kind === 'flow' ? arrangeFlow(model, flow?.direction ?? 'right', flow?.groups ?? [], (id, side) => fullBox(measure, id, 0, 0, side), truncateMiddle) : undefined;
+  const flowed = kind === 'flow' ? arrangeFlow(model, flow?.direction ?? 'right', flow?.groups ?? [], (id, side) => labels ? fullBox(measure, id, 0, 0, side) : measure.body(id, 0, 0), truncateMiddle) : undefined;
   let arranged: Arrangement;
   if (flowed !== undefined) {
     arranged = { positions: flowed.positions, sides: flowed.sides, ellipses: new Map(), order: flowed.order, angles: new Map() };
@@ -859,7 +865,6 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
 
   const nodes: PlacedNode[] = [];
   const byId = new Map<string, PlacedNode>();
-  let bounds: GraphRect | undefined;
   let content: GraphRect | undefined;
   for (const id of arranged.order) {
     const at = arranged.positions.get(id);
@@ -877,12 +882,10 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
     const placed: PlacedNode = { id, x, y, radius: bodyRadius(centre), centre, ring: model.rings.get(id) ?? 0, side, labelled, label: wording(text, level), sublabel: level < SUBLABEL_LEVELS ? text.sublabel : undefined, hidden: text.hidden, box: labelled ? fullBox(measure, id, x, y, side) : measure.body(id, x, y) };
     nodes.push(placed);
     byId.set(id, placed);
-    bounds = unite(bounds, placed.box);
     content = unite(content, placed.box);
   }
 
   for (const group of flowed?.groups ?? []) {
-    bounds = unite(bounds, group.box);
     content = unite(content, group.box);
   }
 
@@ -915,8 +918,9 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
     });
   }
 
+  let bounds = content;
   const rings: PlacedRing[] = [];
-  for (let step = 1; step <= (kind === 'rings' ? last : 0); step += 1) {
+  for (let step = 1; step <= last; step += 1) {
     const ellipse = arranged.ellipses.get(step) ?? { rx: BASE_RX + STEP_RX * (step - 1), ry: BASE_RY + STEP_RY * (step - 1) };
     const onRing: number[] = [];
     for (const node of model.nodes) {

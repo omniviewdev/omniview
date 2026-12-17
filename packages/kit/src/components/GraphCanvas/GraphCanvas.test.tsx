@@ -1,10 +1,12 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Profiler } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GraphEngine, GraphEngineFrame, GraphEngineReport } from './engine';
 import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, generatedGraph, neighbourhoodGraph, reachGraph, type SampleGraph } from './exampleGraphs';
 import { CHAR_WIDTH } from './geometry';
 import { GraphCanvas } from './GraphCanvas';
 import { layoutGraph } from './layout';
+import * as layouts from './layout';
 import { buildModel } from './model';
 import { graphRows } from './rows';
 import { buildScene } from './scene';
@@ -206,6 +208,132 @@ describe('GraphCanvas', () => {
     expect(props.onSelect).not.toHaveBeenCalled();
   });
 
+  it('coalesces a drag to one transform per frame without React commits or layouts, then keeps the final hit target', () => {
+    const props = ready();
+    const onViewportChange = vi.fn();
+    const committed = vi.fn();
+    const layout = vi.spyOn(layouts, 'layoutGraph');
+    const frames = new Map<number, FrameRequestCallback>();
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.set(frames.size + 1, callback);
+      return frames.size;
+    });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      frames.delete(id);
+    });
+    try {
+      const { container } = render(<Profiler id="canvas" onRender={committed}><GraphCanvas {...props} onViewportChange={onViewportChange} /></Profiler>);
+      const group = canvasOf(container);
+      const at = screenOf(container, 'app');
+      const pointer = { pointerId: 1, pointerType: 'mouse', button: 0 };
+      fireEvent.pointerDown(group, { ...pointer, ...at });
+      committed.mockClear();
+      expect(layout).toHaveBeenCalled();
+      layout.mockClear();
+      const pose = group.querySelector('svg > g[transform]')!;
+      const observer = new MutationObserver(vi.fn());
+      observer.observe(pose, { attributes: true, attributeFilter: ['transform'] });
+      for (const dx of [20, 40, 60]) {
+        for (const x of [dx - 4, dx]) {
+          fireEvent.pointerMove(group, { ...pointer, clientX: at.clientX + x, clientY: at.clientY });
+        }
+
+        expect(frames.size).toBe(1);
+        act(() => {
+          frames.get(1)!(dx);
+          frames.clear();
+        });
+        expect(observer.takeRecords()).toHaveLength(1);
+        expect(screenOf(container, 'app').clientX).toBeCloseTo(at.clientX + dx);
+      }
+
+      observer.disconnect();
+      expect(committed).not.toHaveBeenCalled();
+      expect(layout).not.toHaveBeenCalled();
+      expect(onViewportChange).not.toHaveBeenCalled();
+      fireEvent.pointerMove(group, { ...pointer, clientX: at.clientX + 80, clientY: at.clientY });
+      fireEvent.pointerUp(group, pointer);
+      expect(frames.size).toBe(0);
+      expect(props.onSelect).not.toHaveBeenCalled();
+      expect(onViewportChange).toHaveBeenCalledTimes(1);
+      expect(screenOf(container, 'app').clientX).toBeCloseTo(at.clientX + 80);
+      press(group, { clientX: at.clientX + 80, clientY: at.clientY });
+      expect(props.onSelect).toHaveBeenCalledExactlyOnceWith('app');
+    } finally {
+      layout.mockRestore();
+      raf.mockRestore();
+      cancel.mockRestore();
+    }
+  });
+
+  it('zooms about successive live poses without committing in a detail band, then cancels stale settlement on Fit', () => {
+    vi.useFakeTimers();
+    const onViewportChange = vi.fn();
+    const committed = vi.fn();
+    const { container } = render(<Profiler id="canvas" onRender={committed}><GraphCanvas {...ready()} {...small()} onViewportChange={onViewportChange} /></Profiler>);
+    const group = canvasOf(container);
+    const original = scaleOf(container);
+    committed.mockClear();
+    for (let i = 0; i < 3; i += 1) {
+      fireEvent.wheel(group, { deltaY: -25, clientX: 300, clientY: 240 });
+    }
+
+    expect(scaleOf(container)).toBeCloseTo(original * 2 ** 0.15, 6);
+    expect(committed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+    expect(scaleOf(container)).toBeCloseTo(original, 6);
+  });
+
+  it('keeps an unsettled zoom through the list and updates labels when a scale crosses a detail threshold', () => {
+    const props = { ...ready(), ...small() };
+    const { container, rerender } = render(<GraphCanvas {...props} />);
+    const group = canvasOf(container);
+    fireEvent.wheel(group, { deltaY: 500, clientX: 200, clientY: 125 });
+    expect(container.querySelector('svg text[data-ov-id="e1"]')).toBeNull();
+    fireEvent.wheel(group, { deltaY: -200, clientX: 200, clientY: 125 });
+    expect(container.querySelector('svg text[data-ov-id="e1"]')).not.toBeNull();
+    fireEvent.wheel(group, { deltaY: -5, clientX: 200, clientY: 125 });
+    const zoomed = scaleOf(container);
+    rerender(<GraphCanvas {...props} view="list" />);
+    rerender(<GraphCanvas {...props} view="graph" />);
+    expect(scaleOf(container)).toBe(zoomed);
+  });
+
+  it('starts a two-finger pinch at the live pan and clears the drag on cancellation', () => {
+    const onViewportChange = vi.fn();
+    const { container } = render(<GraphCanvas {...ready()} onViewportChange={onViewportChange} />);
+    const group = canvasOf(container);
+    const at = screenOf(container, 'app');
+    const touch = { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 100 };
+    fireEvent.pointerDown(group, touch);
+    fireEvent.pointerMove(group, { ...touch, clientX: 130 });
+    fireEvent.pointerDown(group, { ...touch, pointerId: 2, clientX: 230 });
+    fireEvent.pointerMove(group, { ...touch, pointerId: 2, clientX: 230 });
+    fireEvent.pointerCancel(group, { ...touch, pointerId: 2 });
+    expect(group.hasAttribute('data-ov-dragging')).toBe(false);
+    expect(screenOf(container, 'app').clientX).toBeCloseTo(at.clientX + 30);
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a pending camera and old pointer when a new fit key takes ownership', () => {
+    const props = { ...ready(), onViewportChange: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...props} fit="before" />);
+    const group = canvasOf(container);
+    const at = screenOf(container, 'app');
+    const point = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 };
+    fireEvent.pointerDown(group, point);
+    fireEvent.pointerMove(group, { ...point, clientX: 174 });
+    rerender(<GraphCanvas {...props} fit="after" />);
+    fireEvent.pointerUp(group, point);
+    expect(group.hasAttribute('data-ov-dragging')).toBe(false);
+    expect(screenOf(container, 'app')).toEqual(at);
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+  });
+
   it('reports the viewport on every change when the caller keeps it, zooming about the pointer', () => {
     const onViewportChange = vi.fn();
     const { container } = render(<GraphCanvas {...ready()} viewport={{ x: 0, y: 0, k: 1 }} onViewportChange={onViewportChange} />);
@@ -359,6 +487,17 @@ describe('GraphCanvas with a drawing engine', () => {
     expect(container.querySelectorAll('svg g[data-ov-hue]').length).toBe(0);
     unmount();
     expect(destroyed).toHaveBeenCalledTimes(1);
+  });
+
+  it('still renders intermediate drag frames for a host engine using canvas input', () => {
+    const { container } = render(<GraphCanvas {...ready()} engine={engine('part')} />);
+    const group = canvasOf(container);
+    const start = frames.at(-1)!.viewport;
+    const point = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 };
+    fireEvent.pointerDown(group, point);
+    fireEvent.pointerMove(group, { ...point, clientY: 130 });
+    expect(frames.at(-1)!.viewport).toEqual({ ...start, y: start.y + 30 });
+    fireEvent.pointerCancel(group, point);
   });
 
   it('keeps earlier engine frames intact as different nodes change and overlays are replaced', () => {

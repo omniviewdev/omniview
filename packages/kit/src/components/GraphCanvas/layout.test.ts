@@ -33,6 +33,19 @@ describe('layout', () => {
     expect(positions(again)).toEqual(positions(graph));
   });
 
+  it('reverses a flow cycle back to an ancestor but not edges into an already finished branch', () => {
+    const nodes = ['a', 'b', 'c', 'd', 'x'].map((id) => ({ id, kind: 'host', label: id, step: 1, state: 'present' as const }));
+    const edge = (from: string, to: string) => ({ id: `${from}>${to}`, from, to, state: 'present' as const });
+    // The walk starts at a. It reaches c through b before visiting d, and finishes a before visiting x.
+    const edges = [edge('a', 'b'), edge('b', 'c'), edge('c', 'a'), edge('a', 'd'), edge('d', 'c'), edge('x', 'a')];
+    const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2);
+    const rankAt = (id: string) => layout.byId.get(id)!.x;
+    expect(rankAt('x')).toBeLessThan(rankAt('a'));
+    expect(rankAt('a')).toBeLessThan(rankAt('b'));
+    expect(rankAt('b')).toBe(rankAt('d'));
+    expect(rankAt('d')).toBeLessThan(rankAt('c'));
+  });
+
   it('puts the centre first in reading order and then each ring in turn', () => {
     const { layout } = laid(neighbourhoodGraph());
     expect(layout.nodes[0]?.centre).toBe(true);

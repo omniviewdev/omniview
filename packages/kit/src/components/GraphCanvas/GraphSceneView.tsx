@@ -1,4 +1,4 @@
-import { memo, useId, useMemo, type ReactElement } from 'react';
+import { memo, useId, useMemo, type ReactElement, type Ref } from 'react';
 import type { GraphEngineFrame, GraphScene, GraphSceneGroup } from './engine';
 import { GraphDefs } from './GraphDefs';
 import { GraphEdgeLabel, GraphEdgeShape, GraphRingShape } from './GraphEdgeShape';
@@ -10,6 +10,7 @@ import { progressLimit } from './scene';
 /** What the baseline draws from the frame an engine would be given, less what only an engine needs. */
 export type GraphSceneViewProps = {
   readonly scene: GraphScene;
+  readonly camera: Ref<SVGGElement>;
   readonly viewport: GraphEngineFrame['viewport'];
   readonly selectedId: string | undefined;
   readonly selectedEdgeId: string | undefined;
@@ -29,7 +30,7 @@ export type GraphSceneViewProps = {
   readonly onImageError: (src: string) => void;
 };
 
-type ContentProps = Omit<GraphSceneViewProps, 'viewport'> & {
+type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'camera'> & {
   readonly hatchId: string;
   readonly masks: ReadonlyMap<string, string>;
 };
@@ -121,7 +122,9 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
 
 const Content = memo(SceneContent);
 
-function View({ scene, viewport, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError }: GraphSceneViewProps) {
+export const cameraTransform = ({ x, y, k }: GraphEngineFrame['viewport']): string => `translate(${String(x)} ${String(y)}) scale(${String(k)})`;
+
+function View({ scene, camera, viewport, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError }: GraphSceneViewProps) {
   const base = useId().replaceAll(':', '');
   // One mask for each monochrome picture the scene draws, by its source.
   const masks = useMemo(() => {
@@ -140,7 +143,7 @@ function View({ scene, viewport, selectedId, selectedEdgeId, focusedId, focusedE
   return (
     <svg className={styles.scene} data-ov-time={time} aria-hidden="true" focusable="false">
       <GraphDefs hatchId={hatchId} masks={maskList} />
-      <g transform={`translate(${String(viewport.x)} ${String(viewport.y)}) scale(${String(viewport.k)})`}>
+      <g ref={camera} transform={cameraTransform(viewport)}>
         <Content
           scene={scene}
           selectedId={selectedId}
