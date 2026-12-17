@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 )
 
 func TestNewResource(t *testing.T) {
@@ -24,7 +26,8 @@ func TestNewResource(t *testing.T) {
 	assert.Equal(t, "abc123", attrMap["omniview.git_commit"].AsString())
 	assert.Equal(t, "2026-03-11", attrMap["omniview.build_date"].AsString())
 	assert.True(t, attrMap["omniview.development"].AsBool())
-	assert.NotEmpty(t, attrMap["service.instance.id"].AsString())
+	assert.Equal(t, identity.SessionID(), attrMap["service.instance.id"].AsString(),
+		"service.instance.id is the process session id")
 	assert.Equal(t, runtime.GOOS, attrMap["os.type"].AsString())
 	assert.Equal(t, runtime.GOARCH, attrMap["host.arch"].AsString())
 }
