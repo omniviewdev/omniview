@@ -4,6 +4,7 @@ import type { DataState } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { info, neighbourhood, node, recording } from '../../../graph/testing';
+import { activity } from '../../../shell/activity';
 import { problemOf, useRelationships, type Relationship, type RelationshipsRequest } from './read';
 import { createRefreshes } from './refreshes';
 import { createBindingDouble, createPortDouble, link, REQUEST, stateOf } from './testing';
@@ -63,6 +64,44 @@ describe('what a failed binding comes to', () => {
 });
 
 describe('what the section says', () => {
+  it('shares recording progress across readers and closes the task on the final update', async () => {
+    const first = await read(TWO);
+    const second = await read(TWO);
+    const starting = info({ recording: recording({ types: [
+      { type: 'widgets', state: 'starting', partial: false },
+      { type: 'gadgets', state: 'recording', partial: false },
+    ] }) });
+    await act(async () => {
+      first.binding.sayInfo(starting);
+      second.binding.sayInfo(starting);
+    });
+    expect(activity.getSnapshot().running).toMatchObject([{ completed: 1, total: 2 }]);
+    first.view.unmount();
+    expect(activity.getSnapshot().count).toBe(1);
+    await act(async () => {
+      second.binding.sayInfo(info({ recording: recording() }));
+    });
+    expect(activity.getSnapshot().count).toBe(0);
+    expect(activity.getSnapshot().recent[0]).toMatchObject({ outcome: 'done', detail: expect.stringContaining('2 recording') });
+  });
+
+  it('distinguishes the requested one-hop boundary from a cut within the answer', async () => {
+    await read({ ...TWO, truncation: { truncated: true, causes: ['depth'] } });
+    expect(activity.getSnapshot().recent[0]?.detail).toBe('3 nodes · 2 edges · complete coverage');
+    await read({ ...TWO, truncation: { truncated: true, causes: ['depth', 'nodes'] } });
+    expect(activity.getSnapshot().recent[0]?.detail).toBe('3 nodes · 2 edges · Node limit');
+  });
+
+  it('records a graph failure category, not the resource or error payload', async () => {
+    const drawn = await read(undefined, stateOf({ phase: 'loading' }));
+    expect(activity.getSnapshot().running[0]?.stage).toBe('Reading graph neighbourhood');
+    await act(async () => {
+      drawn.binding.say(undefined, stateOf({ phase: 'unavailable', source: { owner: 'graph', key: `private/${'a'.repeat(52)}abcdef123456` }, error: { code: 'TIMEOUT', reason: 'population_wait', message: 'private text' } }));
+    });
+    expect(activity.getSnapshot().recent[0]).toMatchObject({ outcome: 'failed', detail: 'Graph neighbourhood · TIMEOUT · population_wait · abcdef123456' });
+    expect(activity.getSnapshot().count).toBe(0);
+  });
+
   it('is loading until the binding has answered, and ready with the relationships it says', async () => {
     const loading = await read(undefined, stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' }));
     expect(loading.state()).toEqual({ kind: 'loading' });
@@ -174,6 +213,22 @@ describe('what it asks again', () => {
     });
     expect(drawn.named(), 'a connection that is not recorded at all is another change').toBe(3);
     expect(drawn.binding.refreshed(), 'the names are asked again, and the answer is not read again').toBe(0);
+  });
+
+  it('does not reload the catalog for each type that finishes starting', async () => {
+    const drawn = await read(TWO);
+    const current = recording();
+    await act(async () => {
+      drawn.binding.sayInfo(info({ recording: recording({ types: current.types.map((type) => ({ ...type, state: 'starting' })) }) }));
+    });
+    await act(async () => {
+      drawn.binding.sayInfo(info({ recording: current }));
+    });
+    expect(drawn.named()).toBe(1);
+    await act(async () => {
+      drawn.binding.sayInfo(info({ recording: recording({ types: current.types.slice(1) }) }));
+    });
+    expect(drawn.named()).toBe(2);
   });
 
   it('binds what the hub says of the connection by the plugin and the connection, and the neighbourhood of the object, once each', async () => {

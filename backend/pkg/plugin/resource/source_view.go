@@ -227,7 +227,7 @@ func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewda
 	state.Phase = object.phase
 	if state.Phase == viewdata.PhaseUnavailable {
 		state.Freshness = viewdata.FreshnessStale
-		state.Error = &viewdata.StateError{Code: sourceReadUnavailableCode, Message: "The source did not confirm the requested object."}
+		state.Error = &viewdata.StateError{Code: sourceReadUnavailableCode, Message: "The source did not confirm the requested object.", Reason: ""}
 	}
 	return &state
 }

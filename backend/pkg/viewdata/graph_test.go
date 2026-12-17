@@ -126,17 +126,25 @@ func TestStateOfGraphMapsWhatTheHubSaysOntoTheOneState(t *testing.T) {
 		},
 		{
 			name: "a refusal tells nothing of what it withholds, not even when it was read",
-			in:   GraphObservation{Answered: true, Followed: true, Code: "FORBIDDEN", ReadAt: readAt},
+			in:   GraphObservation{Answered: true, Followed: true, Code: "FORBIDDEN", Reason: graphquery.ReadCatalog, ReadAt: readAt},
 			want: DataState{
 				Phase: PhaseDenied, Freshness: FreshnessStale, Coverage: CoverageUnknown, Error: &StateError{Code: "FORBIDDEN", Message: "Access to this data was refused."},
 			},
 		},
 		{
-			name: "an owner that cannot be reached keeps the answer and its time",
-			in:   GraphObservation{Answered: true, Followed: true, Code: "UNAVAILABLE", Settled: settled},
+			name: "an unknown reason never becomes window text, and the owner keeps its answer and time",
+			in:   GraphObservation{Answered: true, Followed: true, Code: "UNAVAILABLE", Settled: settled, Reason: "untrusted provider detail"},
 			want: DataState{
 				Phase: PhaseUnavailable, Freshness: FreshnessStale, Coverage: CoverageUnknown, AsOf: settledAt,
 				Error: &StateError{Code: "UNAVAILABLE", Message: "This data cannot be reached right now."},
+			},
+		},
+		{
+			name: "a busy read pool is distinct from a limit on the size of a result",
+			in:   GraphObservation{Code: "RESOURCE_LIMIT", Reason: graphquery.ReadBusy},
+			want: DataState{
+				Phase: PhaseFailed, Freshness: FreshnessStale, Coverage: CoverageUnknown,
+				Error: &StateError{Code: "RESOURCE_LIMIT", Message: "Too many graph requests are running. Retry in a moment.", Reason: "read_busy"},
 			},
 		},
 		{

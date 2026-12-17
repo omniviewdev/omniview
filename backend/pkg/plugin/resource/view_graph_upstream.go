@@ -163,6 +163,7 @@ type graphUpstream struct {
 	readAt                time.Time
 	first, since          graphMarks
 	code                  string
+	reason                graphquery.ReadReason
 	deltaBytes            int
 	pic                   graphPicture
 }
@@ -174,11 +175,17 @@ func newGraphUpstream(
 	u := &graphUpstream{
 		arm: arm, owner: owner, key: key, binding: b, verb: verb, read: read, targets: read.targets(), feed: read.feed(), fixed: read.fixed(), detail: detail, ctx: ctx, cancel: cancel,
 		mu: sync.Mutex{}, views: make(map[string]*graphView), shown: 0, closed: false, reading: false, owed: false, needFirst: false, unwatched: false, current: read,
-		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "",
+		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "", reason: "",
 		deltaBytes: 0, pic: emptyPicture(),
 	}
 	u.pic.admission = &graphAdmission{up: u, far: nil}
 	u.pic.state = viewdata.StateOfGraph(key, u.observationLocked())
+	if verb.operation == graphquery.OperationNeighbourhood {
+		// Keep only the digest suffix for correlation. The key prefix identifies the audience.
+		const suffix = 12
+		text := u.pic.state.Source.Key
+		u.ctx = context.WithValue(u.ctx, graphReadKey{}, text[len(text)-suffix:])
+	}
 	u.pic.stateVersion = 1
 	return u
 }
@@ -675,7 +682,7 @@ func (u *graphUpstream) keep(delta graphquery.Delta, raw json.RawMessage) (bool,
 	if delta.Cursor != "" {
 		u.watch.cursor = delta.Cursor
 	}
-	u.code = ""
+	u.code, u.reason = "", ""
 	if delta.Reset != nil {
 		u.needFirst, u.owed = true, true
 		return false, nil
@@ -735,9 +742,9 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 	}
 	changed := false
 	if err != nil {
-		u.code = graphErrorCode(err)
+		u.code, u.reason = graphReadFailure(err)
 	} else {
-		u.code = ""
+		u.code, u.reason = "", ""
 		u.answered, u.unavailable, u.readAt = true, encoded.answer.observed.Unavailable, u.arm.now()
 		marks := graphMarks{coverage: encoded.answer.observed.Coverage, truncation: encoded.answer.observed.Truncation, settled: encoded.answer.observed.Settled}
 		switch {
@@ -778,7 +785,7 @@ func (u *graphUpstream) fail(err error) {
 		u.mu.Unlock()
 		return
 	}
-	u.code = graphErrorCode(err)
+	u.code, u.reason = graphReadFailure(err)
 	u.setStateLocked(false)
 	views := u.viewListLocked()
 	u.mu.Unlock()
@@ -792,7 +799,8 @@ func (u *graphUpstream) observationLocked() viewdata.GraphObservation {
 	marks := u.first.merged(u.since)
 	var o viewdata.GraphObservation
 	o.Answered, o.Followed, o.Unavailable, o.Paused = u.answered, u.watch.token != "", u.unavailable, u.pausedLocked()
-	o.Coverage, o.Truncation, o.Settled, o.ReadAt, o.Code = marks.coverage, marks.truncation, marks.settled, u.readAt, u.code
+	o.Coverage, o.Truncation, o.Settled, o.ReadAt = marks.coverage, marks.truncation, marks.settled, u.readAt
+	o.Code, o.Reason = u.code, u.reason
 	return o
 }
 

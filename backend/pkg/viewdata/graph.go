@@ -47,8 +47,9 @@ type GraphObservation struct {
 	Settled    graphquery.Instant
 	// ReadAt is when the arm read the answer: the time that the state gives for an answer that says no instant of its own.
 	ReadAt time.Time
-	// Code is the code of the error of the last read, and empty when it read well.
-	Code string
+	// Code and Reason describe the last failed read, and are empty after a successful read.
+	Code   string
+	Reason graphquery.ReadReason
 }
 
 // graphNotFound is the code of a subject that is gone, or never was; the hub says it alike of a resource that was never recorded, one the caller may not read and an incarnation
@@ -84,6 +85,11 @@ func StateOfGraph(key Key, o GraphObservation) DataState {
 		s.AsOf = time.Time{}
 	case o.Code != "":
 		s.Phase, s.Error = failureOfCode(o.Code)
+		if s.Phase == PhaseUnavailable || o.Code == "RESOURCE_LIMIT" && o.Reason == graphquery.ReadBusy {
+			if _, message := o.Reason.Details(); message != "" {
+				s.Error.Reason, s.Error.Message = string(o.Reason), message
+			}
+		}
 		if s.Phase == PhaseDenied {
 			// A denial tells nothing of what it withholds, not even when it was last read.
 			s.AsOf = time.Time{}

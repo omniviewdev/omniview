@@ -118,8 +118,23 @@ export const MORE = {
   fewer: 'Show fewer',
 };
 
+const HINTS: Readonly<Record<string, string>> = {
+  TIMEOUT: 'The graph read timed out. Retry after connection startup.',
+  UNAVAILABLE: 'Check the connection and resource discovery, then retry.',
+  CONNECTION_NOT_STARTED: 'Start the connection, then retry.',
+  CONNECTION_ERROR: 'Check the connection and retry.',
+  OWNER_UNAVAILABLE: 'Check that the plugin is running.',
+  CERTIFICATE_ERROR: 'Check the certificate configured for this connection.',
+  RESOURCE_LIMIT: 'The graph read reached a resource limit.',
+};
+
 export const FAILED = {
   title: 'Couldn’t read relationships',
+  message: (code: string, detail: string, reason?: string): string => {
+    const hint = !reason && Object.hasOwn(HINTS, code) ? HINTS[code] : undefined;
+    const sentence = hint && detail === 'This data cannot be reached right now.' ? hint : [detail, hint].filter(Boolean).join(' ');
+    return [sentence, code, reason].filter(Boolean).join(' · ');
+  },
   retry: 'Retry',
   /** What is said of an object that the hub did not find, when its reference names no incarnation: the hub may know it when it is asked again. */
   notFound: 'The hub did not find this object.',

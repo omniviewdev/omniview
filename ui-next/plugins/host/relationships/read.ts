@@ -1,7 +1,9 @@
 import { useGraphBinding, type GraphBinding } from '@omniviewdev/runtime/api';
 import type { DataState, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRecordingActivity } from '../../../graph/recordingActivity';
 import { line } from '../../../shell/core/notices/text';
+import { useRelationshipActivity } from './activity';
 import { relationshipsOf, type KindNames, type Relationships } from './model';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
 import type { Refreshes } from './refreshes';
@@ -34,7 +36,7 @@ export type RelationshipsRequest = {
 };
 
 /** What the host said of a read that failed: its code, its sentence, and whether asking again can change the answer. */
-export type Problem = { readonly code: string; readonly detail: string; readonly retry: boolean };
+export type Problem = { readonly code: string; readonly reason?: string; readonly detail: string; readonly retry: boolean };
 
 export type RelationshipsState =
   /** The first read has not answered: nothing is drawn. */
@@ -54,13 +56,11 @@ const NOT_ASKED_AGAIN = /^(INVALID_REQUEST|UNSUPPORTED|FORBIDDEN|UNAUTHORIZED|PE
 /** What a failed binding says: the host's sentence, cleaned to one line, and a Retry unless asking again is no use. */
 export function problemOf({ error, phase }: DataState): Problem {
   const code = error?.code ?? '';
-  return { code, detail: line(error?.message ?? '', 300), retry: phase !== 'denied' && !NOT_ASKED_AGAIN.test(code) };
+  return { code, ...(error?.reason ? { reason: error.reason } : {}), detail: line(error?.message ?? '', 300), retry: phase !== 'denied' && !NOT_ASKED_AGAIN.test(code) };
 }
 
-/** What a failure of the section's own reads (the authority of the kind) says: the host's code when the error has one, and a Retry. */
-function problemOfError(error: unknown): Problem {
-  return { code: 'INTERNAL', detail: line(error instanceof Error ? error.message : '', 300), retry: true };
-}
+/** Authority failures are outside the binding's sanitized error channel. Never display raw plugin text. */
+const AUTHORITY_FAILURE: Problem = { code: 'AUTHORITY_RESOLUTION', detail: 'Could not resolve the resource authority. Check the connection and retry.', retry: true };
 
 export type Relationship = {
   readonly state: RelationshipsState;
@@ -92,9 +92,9 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
         setFailure(undefined);
         setBinding(made);
       }
-    }, (error: unknown) => {
+    }, () => {
       if (active) {
-        setFailure(problemOfError(error));
+        setFailure(AUTHORITY_FAILURE);
         setBusy(false);
       }
     });
@@ -106,17 +106,22 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
 
   // What the hub says of the connection: its answer changes when what the host records of the connection does.
   const infoBinding = useMemo<InfoBinding>(() => ({ source: 'graph', read: 'info', request: { pluginID: held.plugin, route: { connection: held.connection } } }), [held]);
-  const connection = useGraphBinding(infoBinding).data;
-  // `undefined`: the hub has not said. `'null'`: it said, and records nothing of the connection.
-  const recordedNow = connection === undefined ? undefined : JSON.stringify(connection.recording ?? null);
-  const seen = useRef<string | undefined>(undefined);
+  const { data: connection, state: infoState } = useGraphBinding(infoBinding);
+  useRecordingActivity(held.plugin, held.connection, infoState.freshness === 'paused' ? undefined : connection?.recording);
+  // Type startup changes progress, not names. Do not serialize the entire recording or fetch
+  // another catalog for each type that becomes ready.
+  const recordedNow = connection === undefined ? undefined : connection.recording ?? null;
+  const seen = useRef<typeof recordedNow>(undefined);
   useEffect(() => {
     // What the hub says of the connection first is what it records now: nothing changed. A later answer that records something else is a change.
     if (recordedNow === undefined) {
       return;
     }
 
-    if (seen.current !== undefined && seen.current !== recordedNow) {
+    const previous = seen.current;
+    if (previous !== undefined && (previous?.connected !== recordedNow?.connected
+      || previous?.types.length !== recordedNow?.types.length
+      || previous?.types.some(({ type }, index) => type !== recordedNow?.types[index]?.type))) {
       setRecorded((count) => count + 1);
     }
 
@@ -167,5 +172,6 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     said = { kind: 'ready', relationships };
   }
 
+  useRelationshipActivity(said, binding !== undefined && failure === undefined, state, data);
   return { state: said, live: state.freshness === 'live' && state.phase === 'ready', refresh };
 }

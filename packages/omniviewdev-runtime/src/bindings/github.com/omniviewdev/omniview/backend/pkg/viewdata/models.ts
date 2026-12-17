@@ -927,6 +927,11 @@ export class StateError {
     "code": string;
     "message": string;
 
+    /**
+     * Reason identifies a known cause of a graph read failure without exposing the request or provider diagnostics.
+     */
+    "reason"?: string;
+
     /** Creates a new StateError instance. */
     constructor($$source: Partial<StateError> = {}) {
         if (!("code" in $$source)) {

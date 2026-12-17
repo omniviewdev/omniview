@@ -84,7 +84,7 @@ func hostWindowsOf(realm invocation.ContextScope) invocation.HostWindows {
 
 // graphHistoryBusy is what a call is refused with when it finds no place of its principal and no slot of the pool in the time it may wait.
 func graphHistoryBusy() error {
-	return apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running."), "")
+	return apperror.ForResource(graphquery.ReadBusy.Wrap(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running.")), "")
 }
 
 // graphHistoryWait is the one wait of a call for a place and a slot together: the timer is started when the call first has to wait, and the same time is all it has
@@ -143,6 +143,38 @@ func (s *GraphHistoryAdmission) serveFree(
 	return s.serveWith(ctx, s.realm, operation, target, nil, s.readTimeout, false, requireWindow, run)
 }
 
+// graphReadKey carries a view's short binding digest, never a route, a window or a resource name.
+type graphReadKey struct{}
+
+func graphReadFailure(err error) (string, graphquery.ReadReason) {
+	code := graphErrorCode(err)
+	reason := graphquery.ReadReasonOf(err)
+	switch {
+	case code == "TIMEOUT" && reason == "":
+		reason = graphquery.ReadTimeout
+	case code == "CONNECTION_NOT_STARTED":
+		reason = graphquery.ReadNotConnected
+	}
+	return code, reason
+}
+
+func (s *GraphHistoryAdmission) reportGraphRead(ctx context.Context, operation string, started time.Time, err error) {
+	code, reason := graphReadFailure(err)
+	switch code {
+	case "TIMEOUT", "UNAVAILABLE", "CONNECTION_ERROR", "CONNECTION_NOT_STARTED", "CERTIFICATE_ERROR", "RESOURCE_LIMIT", "INTERNAL", "RESET_REQUIRED", "UNSUPPORTED":
+	default:
+		// Cancellation, denial and absence are not graph availability failures.
+		return
+	}
+	stage, _ := reason.Details()
+	if stage == "" {
+		stage, reason = "query", graphquery.ReadReason(code)
+	}
+	key, _ := ctx.Value(graphReadKey{}).(string)
+	s.log.Warnw(ctx, "graph read failed", "operation", operation, "stage", stage, "reason", string(reason),
+		"code", code, "durationMs", time.Since(started).Milliseconds(), "readKey", key)
+}
+
 // serveWith is serve with its two choices made by its caller: whether the call takes a slot, and which callers the service serves.
 func (s *GraphHistoryAdmission) serveWith(
 	ctx context.Context, realm invocation.ContextScope, operation string, target graphquery.Target, ends []graphquery.Target,
@@ -152,7 +184,11 @@ func (s *GraphHistoryAdmission) serveWith(
 		attribute.String("plugin_id", target.PluginID),
 		attribute.String("connection_id", target.Route.Connection),
 	)
+	started := time.Now()
 	err := s.serveAdmitted(ctx, realm, operation, target, ends, timeout, slotted, caller, run)
+	if err != nil && operation == graphquery.OperationNeighbourhood {
+		s.reportGraphRead(ctx, operation, started, err)
+	}
 	end(&err)
 	return err
 }
@@ -313,7 +349,7 @@ func (s *GraphHistoryAdmission) checkReference(
 	if pluginID == access.HostPlugin {
 		return validateHostReference(route, reference)
 	}
-	return s.validateReference(admitted, pluginID, route, reference)
+	return graphquery.ReadCatalog.Wrap(s.validateReference(admitted, pluginID, route, reference))
 }
 
 // validateHostReference checks a reference to what the host records of itself: the host's own address, under the host's own route. It asks no plugin and no catalog: no

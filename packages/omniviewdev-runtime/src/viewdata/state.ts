@@ -26,7 +26,12 @@ export interface DataState {
   /** The owner that answers the binding and the key of its upstream, for a provenance line: the key names the audience and a digest, and nothing of the binding. */
   readonly source: { readonly owner: string; readonly key: string };
   /** The code and the host's own sentence of a failure. Text that a plugin wrote never reaches a page through it. */
-  readonly error?: { readonly code: string; readonly message: string };
+  readonly error?: {
+    readonly code: string;
+    readonly message: string;
+    /** Host-defined diagnostic category, never upstream error text. */
+    readonly reason?: string;
+  };
 }
 
 const NONE = Object.freeze({ owner: 'sessions', key: '' });

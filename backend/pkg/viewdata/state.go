@@ -122,6 +122,8 @@ type StateSource struct {
 type StateError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Reason identifies a known cause of a graph read failure without exposing the request or provider diagnostics.
+	Reason string `json:"reason,omitempty"`
 }
 
 // SessionState is a word that a source session says of its own state.
@@ -192,7 +194,7 @@ func StateOfSession(key Key, status HostSourceStatus, asOf time.Time) DataState 
 		s.Phase = PhaseIdle
 	default:
 		s.Phase = PhaseFailed
-		s.Error = &StateError{Code: codeInternal, Message: "The owner of this data reported a state that the host does not know."}
+		s.Error = &StateError{Code: codeInternal, Message: "The owner of this data reported a state that the host does not know.", Reason: ""}
 	}
 	return s
 }
@@ -226,10 +228,10 @@ func failureOf(err *resourcev2.ResourceOperationError) (Phase, *StateError) {
 func failureOfCode(code string) (Phase, *StateError) {
 	switch code {
 	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "DELEGATION_NOT_ACTIVE":
-		return PhaseDenied, &StateError{Code: code, Message: "Access to this data was refused."}
+		return PhaseDenied, &StateError{Code: code, Message: "Access to this data was refused.", Reason: ""}
 	case "UNAVAILABLE", "CONNECTION_ERROR", "CONNECTION_NOT_STARTED", "OWNER_UNAVAILABLE", "TIMEOUT", "CERTIFICATE_ERROR":
-		return PhaseUnavailable, &StateError{Code: code, Message: "This data cannot be reached right now."}
+		return PhaseUnavailable, &StateError{Code: code, Message: "This data cannot be reached right now.", Reason: ""}
 	default:
-		return PhaseFailed, &StateError{Code: code, Message: "This data could not be read."}
+		return PhaseFailed, &StateError{Code: code, Message: "This data could not be read.", Reason: ""}
 	}
 }

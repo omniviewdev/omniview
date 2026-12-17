@@ -98,7 +98,7 @@ func (e noRecordError) Unwrap() error { return e.words }
 // notRecorded is the answer to a read of a connection that the history holds nothing of, which is a question to ask again once something is recorded, or to ask of the live
 // graph where there is one: it names the connection, so that a window that reads several says which it means.
 func notRecorded(connection string) error {
-	return resourcev2.NewError("UNAVAILABLE", "No history is recorded for connection "+connection+".")
+	return ReadNotRecorded.Wrap(resourcev2.NewError("UNAVAILABLE", "No history is recorded for connection "+connection+"."))
 }
 
 // primaryNotPermitted says whether the connection a call names is one that the caller may not read: the first connection of the call, which the reach lists with the reason.
@@ -203,17 +203,20 @@ func (c *call) liveWords(ctx context.Context, err error) error {
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
 	}
+	// Carry only the host's reason across the live boundary. The original error
+	// (including anything wrapped around a deadline) must not escape the walk.
+	reason := ReadReasonOf(err)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return context.DeadlineExceeded
+		return reason.Wrap(context.DeadlineExceeded)
 	}
 	var classified *resourcev2.ResourceOperationError
 	if errors.As(err, &classified) && classified != nil {
 		if sentence, told := liveSentence(classified.Code); told {
-			return resourcev2.NewError(classified.Code, sentence)
+			return reason.Wrap(resourcev2.NewError(classified.Code, sentence))
 		}
 	}
 	c.hub.report.Failed(ctx, c.operation, err)
-	return resourcev2.NewError("INTERNAL", "The live graph could not complete the request.")
+	return reason.Wrap(resourcev2.NewError("INTERNAL", "The live graph could not complete the request."))
 }
 
 // liveSentence is the host's sentence for a class of failure of a live walk, and says whether the class has one.
@@ -229,8 +232,10 @@ func liveSentence(code string) (string, bool) {
 		return "The connection is too large to read as it is now.", true
 	case "RESET_REQUIRED":
 		return "The connection changed while it was read.", true
-	case "UNAVAILABLE":
+	case "UNAVAILABLE", "CONNECTION_ERROR", "CONNECTION_NOT_STARTED", "CERTIFICATE_ERROR":
 		return "The connection cannot be read as it is now.", true
+	case "TIMEOUT":
+		return "The live graph read timed out.", true
 	case "UNSUPPORTED":
 		return "The connection does not support a live graph for this resource.", true
 	}

@@ -45,6 +45,35 @@ func (p *graphPopulation) release() {
 	p.retained = 0
 }
 
+// Wait for cold siblings before taking the first watermark. Otherwise an update
+// to a ready population while another is listing invalidates the entire walk.
+// This is only a readiness barrier: graphPopulationUntil still checks access,
+// failures, coverage and the snapshot of every interest before reading a row.
+func (w *liveWalk) awaitListings(ctx context.Context) error {
+	for _, key := range w.order {
+		interest := w.interests[key]
+		if interest == nil {
+			continue
+		}
+		s := interest.session
+		for !s.warm.Load() {
+			s.mu.Lock()
+			pending := interest.read.end == nil && (s.status.State == sourceStateOpening || s.status.State == sourceStateSnapshotting)
+			changed := interest.read.notify
+			s.mu.Unlock()
+			if !pending {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return graphquery.ReadPopulationWait.Wrap(ctx.Err())
+			case <-changed:
+			}
+		}
+	}
+	return nil
+}
+
 func (sc *sourceCoordinator) graphPopulation(ctx context.Context, interest *sourceInterest, visit func(sourceMember) error) (graphPopulation, error) {
 	return graphPopulationUntil(ctx, ctx, interest, visit)
 }
@@ -68,7 +97,7 @@ func graphPopulationUntil(ctx, wait context.Context, interest *sourceInterest, v
 		}
 		select {
 		case <-wait.Done():
-			return population, wait.Err()
+			return population, graphquery.ReadPopulationWait.Wrap(wait.Err())
 		case _, ok := <-population.changed:
 			if !ok {
 				return population, interest.readEnd()
@@ -79,13 +108,13 @@ func graphPopulationUntil(ctx, wait context.Context, interest *sourceInterest, v
 
 func (p *graphPopulation) consume(ctx context.Context, snapshot *sourceReadSnapshot, visit func(sourceMember) error) error {
 	if err := snapshot.err(); err != nil {
-		return err
+		return graphquery.ReadPopulationIncomplete.Wrap(err)
 	}
 	if snapshot.freshness().synchronized {
 		p.enumeration = snapshot.coverage().state
 	}
 	if p.enumeration != readCoverageComplete {
-		return resourcev2.NewError(sourceReadUnavailableCode, "Graph population has no complete committed boundary.")
+		return graphquery.ReadPopulationIncomplete.Wrap(resourcev2.NewError(sourceReadUnavailableCode, "Graph population has no complete committed boundary."))
 	}
 	s := p.interest.session
 	s.mu.Lock()
@@ -113,7 +142,7 @@ func (sc *sourceCoordinator) graphPopulationCurrent(p graphPopulation) error {
 		return err
 	}
 	if p.watermark != s.readWatermarkLocked() {
-		return resourcev2.NewError("UNAVAILABLE", "Graph extraction watermark is no longer current.")
+		return graphquery.ReadPopulationChanged.Wrap(resourcev2.NewError("UNAVAILABLE", "Graph extraction watermark is no longer current."))
 	}
 	return nil
 }

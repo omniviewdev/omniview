@@ -73,13 +73,13 @@ func StateOfRun(key Key, run RunStatus, asOf time.Time) DataState {
 			// A refused action does not revoke the reader's membership. Only
 			// admission can send the terminal access codes used by the store.
 			s.Phase = PhaseFailed
-			s.Error = &StateError{Code: "PROVIDER_ERROR", Message: "The read action was refused."}
+			s.Error = &StateError{Code: "PROVIDER_ERROR", Message: "The read action was refused.", Reason: ""}
 		}
 	case RunClosed:
 		s.Phase = PhaseIdle
 	default:
 		s.Phase = PhaseFailed
-		s.Error = &StateError{Code: codeInternal, Message: unknownRunStateSentence}
+		s.Error = &StateError{Code: codeInternal, Message: unknownRunStateSentence, Reason: ""}
 	}
 	return s
 }
