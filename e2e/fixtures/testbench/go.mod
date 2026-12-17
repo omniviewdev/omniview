@@ -2,7 +2,7 @@ module github.com/omniviewdev/testbench
 
 go 1.27.0
 
-require github.com/omniviewdev/plugin-sdk v0.48.0
+require github.com/omniviewdev/plugin-sdk v0.49.0
 
 require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
@@ -35,6 +35,8 @@ require (
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
+	go.opentelemetry.io/otel/sdk/log v1.47.0 // indirect
+	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
