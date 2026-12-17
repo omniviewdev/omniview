@@ -27,6 +27,353 @@ messages; never uploaded).
 
 | Span | Sampling | Sources | Uploaded attributes | Local-only attributes | Owner | Expires |
 |---|---|---|---|---|---|---|
+| `exec.attach_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `exec.attach_terminal` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `exec.channel_terminal_busy` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.channel_terminal_commands` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.channel_terminal_cwd` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.channel_terminal_resolve_link` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.channel_terminal_reveal_file` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.close_channel_terminal` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.close_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `exec.create_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `exec.create_terminal` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `exec.detach_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `exec.detach_terminal` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `exec.dismiss_channel_terminal` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.get_cwd` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `exec.get_handler` | head | host | `error_class`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `exec.get_handlers` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.get_native_terminal_applications` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.get_native_terminal_support` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.get_plugin_handlers` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `exec.get_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `exec.has_plugin` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `exec.is_busy` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `exec.list_plugins` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.list_sessions` | head | host | `error_class`, `outcome` | - | core | never |
+| `exec.on_plugin_destroy` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `exec.on_plugin_init` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `exec.on_plugin_start` | head | host | `error_class`, `plugin_id` | - | core | never |
+| `exec.on_plugin_stop` | head | host | `plugin_id` | - | core | never |
+| `exec.open_native_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `exec.resize_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `exec.resize_terminal` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `exec.write_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `exec.write_terminal` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `extension.confirm_command` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `graphhistory.clear_history` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphhistory.compact` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphhistory.compaction_cost` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphhistory.keep_older_details` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphhistory.list_clearable` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphhistory.list_older_details` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphhistory.record_loss` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphhistory.remove_older_details` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphhistory.retry_clearing` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphhistory.stop_clearing` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.action_runs` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.catalog` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.changes` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.coverage` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.dependents` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.diff` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.explain` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.find` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.history` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.info` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.linked` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.neighbourhood` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.path` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.refresh_links` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.statement` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.unwatch` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.watch` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `graphquery.watch_next` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `logs.close_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `logs.create_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `logs.get_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `logs.get_supported_resources` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.has_plugin` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.list_plugins` | head | host | `error_class`, `outcome` | - | core | never |
+| `logs.list_sessions` | head | host | `error_class`, `outcome`, `sessions` | - | core | never |
+| `logs.on_plugin_destroy` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.on_plugin_init` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.on_plugin_start` | head | host | `error_class`, `plugin_id` | - | core | never |
+| `logs.on_plugin_stop` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.read_resource_logs` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.send_command` | head | host | `command`, `error_class`, `outcome`, `session_id` | - | core | never |
+| `logs.stream_open` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.update_session_options` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `logs.v2.close_session` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `logs.v2.create_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `logs.v2.get_session` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `logs.v2.list_facet_values` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `logs.v2.list_sessions` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.v2.list_sources` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `logs.v2.on_plugin_destroy` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.v2.on_plugin_init` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.v2.on_plugin_start` | head | host | `error_class`, `plugin_id` | - | core | never |
+| `logs.v2.on_plugin_stop` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `logs.v2.read_resource_logs` | head | host | `error_class`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `logs.v2.retire_window` | head | host | `error_class`, `outcome` | - | core | never |
+| `logs.v2.update_selection` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `mcp.relay.completion.complete` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.initialize` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.logging.set_level` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.other` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.ping` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.prompts.get` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.prompts.list` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.resources.list` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.resources.read` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.resources.subscribe` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.resources.templates.list` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.resources.unsubscribe` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.tools.call` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `mcp.relay.tools.list` | head | host | `duration_ms`, `error_class`, `outcome`, `tool` | - | core | never |
+| `metric.attach_metrics_observation` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.close_metrics_observation` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.delete_metric_binding` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `metric.delete_metric_definition` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.delete_provider_connection` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `metric.discover_metric_labels` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `metric.get_data_sources` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `metric.get_metric_bindings` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `metric.get_metric_definitions` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.get_metric_owner_catalog` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `metric.get_metric_source_defaults` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.get_metric_view_preferences` | head | host | `error_class`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `metric.get_metric_view_source_selection` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `metric.get_provider_connections` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `metric.get_providers` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.get_providers_for_resource` | head | host | `error_class`, `outcome` | `resource_type` | core | never |
+| `metric.get_resource_metrics_catalog` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.has_plugin` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `metric.list_plugins` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.on_plugin_destroy` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `metric.on_plugin_init` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `metric.on_plugin_shutdown` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `metric.on_plugin_start` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `metric.on_plugin_stop` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `metric.open_metrics_observation` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.preview_metric_definition` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.query` | head | host | `error_class`, `omniview.connection.present`, `omniview.resource.kind_class`, `outcome`, `plugin_id` | - | core | never |
+| `metric.query_all` | head | host | `error_class`, `omniview.connection.present`, `omniview.resource.kind_class`, `outcome` | - | core | never |
+| `metric.read_resource_metrics` | head | host | `error_class`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `metric.refresh_metrics_observation` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.save_metric_binding` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.save_metric_definition` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `metric.save_metric_source_defaults` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.save_metric_view_preferences` | head | host | `error_class`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `metric.save_metric_view_source_selection` | head | host | `error_class`, `outcome` | - | core | never |
+| `metric.save_provider_connection` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `metric.stream_open` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `metric.subscribe` | head | host | `error_class`, `omniview.connection.present`, `omniview.resource.kind_class`, `outcome`, `plugin_id`, `subscription_id` | - | core | never |
+| `metric.test_provider_connection` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `metric.unsubscribe` | head | host | `error_class`, `outcome`, `session_id` | - | core | never |
+| `metric.validate_metric_definition` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `networker.close_port_forward_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `networker.find_port_forward_sessions` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `networker.get_port_forward_session` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `session_id` | - | core | never |
+| `networker.get_supported_port_forward_targets` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `networker.has_plugin` | head | host | `plugin_id` | - | core | never |
+| `networker.list_all_port_forward_sessions` | head | host | `error_class`, `outcome`, `provider_count` | - | core | never |
+| `networker.list_plugins` | head | host | - | - | core | never |
+| `networker.list_port_forward_sessions` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `networker.on_plugin_destroy` | head | host | `plugin_id` | - | core | never |
+| `networker.on_plugin_init` | head | host | `plugin_id` | - | core | never |
+| `networker.on_plugin_start` | head | host | `error_class`, `plugin_id` | - | core | never |
+| `networker.on_plugin_stop` | head | host | `plugin_id` | - | core | never |
+| `networker.start_resource_port_forwarding_session` | head | host | `connection_type`, `error_class`, `local_port`, `omniview.connection.present`, `outcome`, `plugin_id`, `protocol`, `remote_port`, `session_id` | - | core | never |
+| `omniview.activity.v1.activity_binding.bind` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.activity.v1.activity_binding.cancel_task` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.graph.action_runs.v1` | head | host | `cut`, `error_class`, `outcome`, `result_bytes` | - | core | never |
+| `omniview.graph.catalog.v1` | head | host | `cut`, `error_class`, `outcome`, `result_bytes` | - | core | never |
+| `omniview.graph.changes.v1` | head | host | `cut`, `error_class`, `outcome`, `result_bytes` | - | core | never |
+| `omniview.graph.coverage.v1` | head | host | `cut`, `error_class`, `outcome`, `result_bytes` | - | core | never |
+| `omniview.graph.diff.v1` | head | host | `cut`, `error_class`, `outcome`, `result_bytes` | - | core | never |
+| `omniview.graph.explain.v1` | head | host | `cut`, `error_class`, `outcome`, `result_bytes` | - | core | never |
+| `omniview.graph.find.v1` | head | host | `cut`, `error_class`, `outcome`, `result_bytes` | - | core | never |
+| `omniview.graph.history.v1` | head | host | `cut`, `error_class`, `outcome`, `result_bytes` | - | core | never |
+| `omniview.graph.neighbourhood.v1` | head | host | `cut`, `error_class`, `outcome`, `result_bytes` | - | core | never |
+| `omniview.graph.path.v1` | head | host | `cut`, `error_class`, `outcome`, `result_bytes` | - | core | never |
+| `omniview.resource.v2.resource_ancillary.call` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.resource.v2.resource_ancillary.cancel_action` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.resource.v2.resource_provider.call` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.exec.v1.exec_plugin.attach_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.exec.v1.exec_plugin.close_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.exec.v1.exec_plugin.create_resource_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.exec.v1.exec_plugin.create_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.exec.v1.exec_plugin.detach_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.exec.v1.exec_plugin.get_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.exec.v1.exec_plugin.get_supported_resources` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.exec.v1.exec_plugin.list_sessions` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.exec.v1.exec_plugin.plan_native_command` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.exec.v1.exec_plugin.resize_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.hostconnections.v1.host_connections.call` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.lifecycle.v1.plugin_lifecycle.bind_host_services` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.lifecycle.v1.plugin_lifecycle.get_capabilities` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.lifecycle.v1.plugin_lifecycle.get_diagnostics` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.lifecycle.v1.plugin_lifecycle.get_info` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.lifecycle.v1.plugin_lifecycle.get_profiling_status` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.lifecycle.v1.plugin_lifecycle.health_check` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v1.log_plugin.close_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v1.log_plugin.create_resource_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v1.log_plugin.create_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v1.log_plugin.get_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v1.log_plugin.get_supported_resources` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v1.log_plugin.list_sessions` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v1.log_plugin.update_session_options` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v2.log_plugin.close_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v2.log_plugin.create_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v2.log_plugin.get_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v2.log_plugin.get_supported_resources` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v2.log_plugin.list_facet_values` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v2.log_plugin.list_sessions` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v2.log_plugin.list_sources` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.logs.v2.log_plugin.update_selection` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.metric.v1.metric_plugin.get_finite_capabilities` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.metric.v1.metric_plugin.get_metric_owner_catalog` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.metric.v1.metric_plugin.get_resource_metrics_catalog` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.metric.v1.metric_plugin.get_supported_resources` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.metric.v1.metric_plugin.query` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.metric.v1.metric_plugin.query_resource` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.metric.v1.metric_plugin.query_resources` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.networker.v1.networker_plugin.close_port_forward_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.networker.v1.networker_plugin.find_port_forward_sessions` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.networker.v1.networker_plugin.get_port_forward_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.networker.v1.networker_plugin.get_supported_port_forward_targets` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.networker.v1.networker_plugin.list_port_forward_sessions` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.networker.v1.networker_plugin.start_port_forward_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.networker.v1.networker_plugin.start_resource_port_forward_session` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.settings.v1.settings_plugin.get_setting` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.settings.v1.settings_plugin.get_setting_value` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.settings.v1.settings_plugin.list_settings` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.settings.v1.settings_plugin.validate_setting` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.tools.v3.tools_plugin.call_tool` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.sdk.tools.v3.tools_plugin.list_tools` | head | host | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `plugin.archive.commit` | head | host | `error_class`, `outcome`, `plugin_id`, `state_written` | - | core | never |
+| `plugin.archive.recover` | head | host | `error_class`, `outcome`, `plugin_id`, `previous_running`, `was_managed` | - | core | never |
+| `plugin.archive.rollback` | head | host | `candidate_published`, `error_class`, `failed_step`, `old_unloaded`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.commit` | head | host | `error_class`, `outcome`, `plugin_id`, `state_published` | - | core | never |
+| `plugin.crash` | head | host | `error_class`, `exit_class`, `in_crash_cycle`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.download` | head | host | `bytes`, `error_class`, `outcome`, `plugin_id`, `version` | - | core | never |
+| `plugin.extract` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.handshake` | head | host | `dev_mode`, `error_class`, `generation`, `outcome`, `plugin_id`, `protocol_version` | - | core | never |
+| `plugin.health_check` | head | host | `error_class`, `outcome`, `plugin_id`, `reason` | - | core | never |
+| `plugin.init` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.install` | head | host | `error_class`, `outcome`, `plugin_id`, `source`, `version` | - | core | never |
+| `plugin.load` | head | host | `dev_mode`, `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.recovery_attempt` | head | host | `attempt`, `backoff_ms`, `budget_remaining`, `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.reload` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.retry` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.set_enabled` | head | host | `enabled`, `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.shutdown` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.shutdown_all` | head | host | `failed_count`, `outcome`, `plugin_count` | - | core | never |
+| `plugin.start` | head | host | `dev_mode`, `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.start_plugin` | head | host | `capabilities`, `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.uninstall` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.unlink_dev` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `plugin.unload` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `registry.download_plugin` | head | host | `bytes`, `error_class`, `outcome`, `plugin_id`, `version` | - | core | never |
+| `registry.get_plugin_download_stats` | head | host | `days`, `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `registry.get_plugin_readme` | head | host | `bytes`, `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `registry.get_plugin_reviews` | head | host | `count`, `error_class`, `outcome`, `page`, `plugin_id` | - | core | never |
+| `registry.get_plugin_versions` | head | host | `count`, `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `registry.http` | head | host | `artifact`, `error_class`, `http.request.method`, `http.response.status_code`, `outcome` | - | core | never |
+| `registry.list_plugins` | head | host | `count`, `error_class`, `outcome` | - | core | never |
+| `registry.search_plugins` | head | host | `count`, `error_class`, `has_category`, `has_query`, `has_sort`, `outcome` | - | core | never |
+| `resource.action` | head | host | `action`, `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.action.bulk` | head | host | `action`, `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.action.bulk_child` | head | host | `action`, `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.action.confirm_wait` | head | host | `outcome` | - | core | never |
+| `resource.action.dispatch` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.action.first_event` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.action.policy` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.action.prepare` | head | host | `action`, `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.action.preview` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.action.record` | head | host | `error_class`, `graph_bound`, `outcome`, `phase` | - | core | never |
+| `resource.action.resolve` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.action.retry` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `resource.attach_stream_action` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.cancel_stream_action` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.catalog` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.check_connection` | head | host | `error_class`, `omniview.connection.present`, `plugin_id` | - | core | never |
+| `resource.close_scope_values_watch` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `resource.complete_predicate` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.connection_sync` | head | host | `connection_count`, `error_class`, `plugin_id` | - | core | never |
+| `resource.delete_batch` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `resource.delete_batch.current` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `resource.delete_batch.withdraw` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `resource.enumerate` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.features` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `resource.get` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.get_actions` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.get_all_connection_states` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.get_connection` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.get_connection_metadata` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.get_health` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.get_relationships` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.get_resource_definition` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.get_resource_events` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.get_resource_groups` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.get_schema_document` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.get_schema_fields` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.get_source_states` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.has_plugin` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `resource.import_connection_profile` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.list_all_connections` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.list_connection_profiles` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `resource.list_connections` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `resource.list_plugins` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.load_connections` | head | host | `error_class`, `plugin_id` | - | core | never |
+| `resource.mutate` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.native_query` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.query_once` | head | host | `error_class`, `outcome` | - | core | never |
+| `resource.refresh_connection_metadata` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.remove_connection` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.rename_connection` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.reset_connection_profile` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.resolve_editor_schema` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.resolve_reference` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.resolve_schema` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.resolve_target` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.retry_connection_sources` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.save_connection_profile` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.scope_values` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.source_open` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.start_connection` | head | host | `error_class`, `omniview.connection.present`, `plugin_id` | - | core | never |
+| `resource.stop_connection` | head | host | `error_class`, `omniview.connection.present`, `plugin_id` | - | core | never |
+| `resource.stream_action` | head | host | `action`, `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.stream_action.admission` | head | host | `action`, `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `resource.stream_action.open` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `resource.watch_scope_values` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | - | core | never |
+| `settings.erase` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `settings.overrides` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `settings.plugin_schema` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `settings.save` | head | host | `category`, `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `settings.scrub` | head | host | `error_class`, `outcome` | - | core | never |
+| `signals.catalog` | head | host | `error_class`, `outcome` | - | core | never |
+| `signals.query` | head | host | `error_class`, `outcome`, `signals.signals`, `signals.subjects` | - | core | never |
+| `signals.reach` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `signals.plugin` | - | core | never |
+| `signals.read` | head | host | `error_class`, `outcome` | - | core | never |
+| `tools.call_tool` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id`, `tool` | - | core | never |
+| `tools.has_plugin` | head | host | `plugin_id` | - | core | never |
+| `tools.list_all` | head | host | - | - | core | never |
+| `tools.list_plugins` | head | host | - | - | core | never |
+| `tools.on_plugin_destroy` | head | host | `outcome`, `plugin_id` | - | core | never |
+| `tools.on_plugin_init` | head | host | `outcome`, `plugin_id` | - | core | never |
+| `tools.on_plugin_shutdown` | head | host | `outcome`, `plugin_id` | - | core | never |
+| `tools.on_plugin_start` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `tools.on_plugin_stop` | head | host | `outcome`, `plugin_id` | - | core | never |
+| `viewdata.close` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `viewdata.open` | head | host | `error_class`, `omniview.connection.present`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `viewdata.refresh` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `viewdata.sync` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `viewdata.visible` | head | host | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `window.restore_session` | head | host | `error_class`, `failed`, `outcome`, `restored`, `window_count` | - | core | never |
+| `window.save_state` | head | host | `error_class`, `outcome`, `window_count` | - | core | never |
 
 ## Metrics
 
@@ -76,6 +423,20 @@ The log message body of an event stays local; only its name and attributes may b
 
 | Event | Level | Class | Attributes |
 |---|---|---|---|
+| `native.launch.failed` | info | technical | `error_class`, `stage` |
+| `page` | info | technical | `items`, `page` |
+| `phase` | info | technical | `phase` |
+| `plugin.ops_lock.acquired` | info | technical | `wait_ms` |
+| `recovery.superseded` | info | technical | - |
+| `resource.action.admission` | info | technical | `error_class`, `outcome` |
+| `resource.action.cancel` | info | technical | `error_class`, `outcome` |
+| `resource.action.completion` | info | technical | `error_class`, `outcome` |
+| `resource.action.observation` | info | technical | `error_class`, `outcome` |
+| `resource.action.payload` | info | technical | `error_class`, `outcome` |
+| `resource.action.producer_completion` | info | technical | `error_class`, `outcome` |
+| `resource.action.result` | info | technical | `error_class`, `outcome` |
+| `resource.action.stop_registration` | info | technical | `error_class`, `outcome` |
+| `resource.action.terminal` | info | technical | `error_class`, `outcome` |
 
 ## Attributes
 
@@ -228,10 +589,15 @@ The log message body of an event stays local; only its name and attributes may b
 | `result_bytes` | int | - | technical | yes, at the consented level | core |  |
 | `results` | string | - | technical | yes, at the consented level | core |  |
 | `rpc.grpc.status_code` | string | - | technical | yes, at the consented level | core |  |
+| `rpc.method` | string | - | technical | yes, at the consented level | core | gRPC full method on plugin client spans (otelgrpc) |
+| `rpc.response.status_code` | string | - | technical | yes, at the consented level | core | gRPC status code name on plugin client spans (otelgrpc) |
+| `rpc.system.name` | string | - | technical | yes, at the consented level | core |  |
 | `selected_ready` | string | - | technical | yes, at the consented level | core |  |
 | `selection.known` | string | - | technical | yes, at the consented level | core |  |
 | `selector` | string | - | local | no (local only) | core | legacy, label selector |
 | `served_types` | string | - | technical | yes, at the consented level | core |  |
+| `server.address` | string | - | local | no (local only) | core | plugin socket address on gRPC client spans; stays on the machine |
+| `server.port` | int | - | local | no (local only) | core |  |
 | `service.instance.id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `session_id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `sessions` | int | - | technical | yes, at the consented level | core |  |
