@@ -1,0 +1,1013 @@
+# Starter registry for telemetrylint runs against omniview, plugin-sdk and k8s-ui-next (2026-12-17).
+# Generated from the attribute keys in use today (telemetrylint inventory), then classified by hand:
+#   - class: local      raw identifiers of the user's infrastructure; allowed locally, stripped by the hub before upload
+#   - class: pseudonymous  per-install/session ids (contract section 3)
+#   - class: public/technical  build info, enums, counts, durations, error classes
+# Keys marked "legacy" duplicate a contract key under another dialect (research/03 section 3) and should
+# be migrated, then removed from this file so the linter reports any new use.
+version: 1
+attributes:
+  action:
+    type: string
+    class: technical
+    owner: core
+  action_phase:
+    type: string
+    class: technical
+    owner: core
+  api_version:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, API group/version incl. CRD groups"
+    expires: 2027-06-30
+  artifact:
+    type: bool
+    class: technical
+    owner: core
+  attempt:
+    type: int
+    class: technical
+    owner: core
+  audience:
+    type: string
+    class: technical
+    owner: core
+  auth.strategy:
+    type: string
+    class: technical
+    owner: core
+  backoff_ms:
+    type: int
+    class: technical
+    owner: core
+  budget_exhausted:
+    type: string
+    class: technical
+    owner: core
+  budget_reason:
+    type: string
+    class: technical
+    owner: core
+  budget_remaining:
+    type: int
+    class: technical
+    owner: core
+  bytes:
+    type: int
+    class: technical
+    owner: core
+  cache.hit:
+    type: string
+    class: technical
+    owner: core
+  cached:
+    type: string
+    class: technical
+    owner: core
+  candidate_published:
+    type: bool
+    class: technical
+    owner: core
+  candidates:
+    type: string
+    class: technical
+    owner: core
+  capabilities:
+    type: string
+    class: technical
+    owner: core
+  category:
+    type: string
+    class: technical
+    owner: core
+  cause:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, free-text cause"
+    expires: 2027-06-30
+  changed:
+    type: string
+    class: technical
+    owner: core
+  changes:
+    type: string
+    class: technical
+    owner: core
+  command:
+    type: int
+    class: technical
+    owner: core
+  conflicts:
+    type: string
+    class: technical
+    owner: core
+  connection:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, connection id (embeds kube context name); migrate to omniview.connection.ref"
+    expires: 2027-06-30
+  connection_count:
+    type: int
+    class: technical
+    owner: core
+  connection_id:
+    ident: ConnectionIDSnake
+    type: string
+    class: local
+    owner: core
+    note: "legacy, connection id (embeds kube context name); migrate to omniview.connection.ref"
+    expires: 2027-06-30
+  connection_type:
+    type: string
+    class: technical
+    owner: core
+  continued:
+    type: string
+    class: technical
+    owner: core
+  cordon.known:
+    type: string
+    class: technical
+    owner: core
+  cordon.succeeded:
+    type: string
+    class: technical
+    owner: core
+  count:
+    type: int
+    class: technical
+    owner: core
+  create_ms:
+    type: string
+    class: technical
+    owner: core
+  cut:
+    type: bool
+    class: technical
+    owner: core
+  days:
+    type: int
+    class: technical
+    owner: core
+  described:
+    type: string
+    class: technical
+    owner: core
+  dev_mode:
+    type: bool
+    class: public
+    owner: core
+  discovered_lists:
+    type: string
+    class: technical
+    owner: core
+  domain:
+    type: string
+    class: technical
+    owner: core
+  duration_ms:
+    type: int
+    class: technical
+    owner: core
+  enabled:
+    type: bool
+    class: technical
+    owner: core
+  error.class:
+    ident: ErrorClassLegacy
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  error.reason:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, free-text reason from the API server"
+    expires: 2027-06-30
+  error.type:
+    type: enum
+    values: ["not_found", unauthorized, forbidden, conflict, invalid, unavailable, timeout, canceled, internal, unknown]
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  error_class:
+    ident: ErrorClassSnake
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  error_code:
+    ident: ErrorCodeSnake
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  event:
+    type: string
+    class: technical
+    owner: core
+  exception.stacktrace:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, stack trace with file paths"
+    expires: 2027-06-30
+  exception.type:
+    type: string
+    class: technical
+    owner: core
+  exit_class:
+    type: string
+    class: technical
+    owner: core
+  failed:
+    type: int
+    class: technical
+    owner: core
+  failed_count:
+    type: int
+    class: technical
+    owner: core
+  failed_groups:
+    type: string
+    class: technical
+    owner: core
+  failed_step:
+    type: string
+    class: technical
+    owner: core
+  follow:
+    type: string
+    class: technical
+    owner: core
+  forward.kind:
+    type: string
+    class: technical
+    owner: core
+  generation:
+    type: string
+    class: technical
+    owner: core
+  graph_bound:
+    type: bool
+    class: technical
+    owner: core
+  grpc_code:
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  has_category:
+    type: bool
+    class: technical
+    owner: core
+  has_query:
+    type: bool
+    class: technical
+    owner: core
+  has_sort:
+    type: bool
+    class: technical
+    owner: core
+  host.arch:
+    type: string
+    class: public
+    owner: core
+  http.request.method:
+    type: string
+    class: technical
+    owner: core
+  http.response.status_code:
+    type: int
+    class: technical
+    owner: core
+  in_crash_cycle:
+    type: bool
+    class: technical
+    owner: core
+  include_previous:
+    type: string
+    class: technical
+    owner: core
+  items:
+    type: int
+    class: technical
+    owner: core
+  k8s.reason:
+    type: string
+    class: technical
+    owner: core
+  k8s.resource:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw resource incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  k8s.status_code:
+    type: string
+    class: technical
+    owner: core
+  kind:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  latest:
+    type: string
+    class: technical
+    owner: core
+  leases:
+    type: string
+    class: technical
+    owner: core
+  level:
+    type: string
+    class: technical
+    owner: core
+  local_port:
+    type: int
+    class: technical
+    owner: core
+  log.source:
+    type: string
+    class: technical
+    owner: core
+  metric_ids:
+    type: string
+    class: technical
+    owner: core
+  metrics:
+    type: string
+    class: technical
+    owner: core
+  mode:
+    type: string
+    class: technical
+    owner: core
+  named:
+    type: string
+    class: technical
+    owner: core
+  names:
+    type: string
+    class: technical
+    owner: core
+  namespace:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw namespace name"
+    expires: 2027-06-30
+  namespaces:
+    type: string
+    class: technical
+    owner: core
+  node:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, node name"
+    expires: 2027-06-30
+  old_unloaded:
+    type: bool
+    class: technical
+    owner: core
+  omniview.action.id:
+    type: string
+    class: pseudonymous
+    owner: core
+  omniview.action.outcome:
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  omniview.action.stage:
+    type: string
+    class: technical
+    owner: core
+  omniview.build_date:
+    type: string
+    class: public
+    owner: core
+  omniview.client.id:
+    type: string
+    class: pseudonymous
+    owner: core
+  omniview.connection.id:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, connection id; migrate to omniview.connection.ref"
+    expires: 2027-06-30
+  omniview.connection.present:
+    type: bool
+    class: technical
+    owner: core
+    note: true when the operation was scoped to a connection; never says which
+  omniview.connection.ref:
+    type: string
+    class: local
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.count_bucket:
+    type: enum
+    values: ["0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"]
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.credential.failure_code:
+    type: string
+    class: technical
+    owner: core
+  omniview.development:
+    type: bool
+    class: public
+    owner: core
+  omniview.error.code:
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  omniview.git_commit:
+    type: string
+    class: public
+    owner: core
+  omniview.op.domain:
+    type: enum
+    values: [resource, exec, logs, metric, networker, action, credential, plugin, graph, settings, ui]
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.op.name:
+    type: string
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.outcome:
+    type: enum
+    values: [success, error, canceled, timeout]
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.plugin.id:
+    type: string
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.resource.id:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, object name"
+    expires: 2027-06-30
+  omniview.resource.kind_class:
+    type: enum
+    values: [core, apps, batch, k8s, crd, other]
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.resource.type:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  omniview_client_id:
+    type: string
+    class: pseudonymous
+    owner: core
+  operation:
+    type: string
+    class: technical
+    owner: core
+  os.type:
+    type: string
+    class: public
+    owner: core
+  outcome:
+    ident: OutcomeLegacy
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  page:
+    type: int
+    class: technical
+    owner: core
+  page_size:
+    type: string
+    class: technical
+    owner: core
+  pages:
+    type: string
+    class: technical
+    owner: core
+  panic_type:
+    type: string
+    class: technical
+    owner: core
+  phase:
+    type: string
+    class: technical
+    owner: core
+  plugin:
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  plugin.id:
+    ident: PluginIDLegacy
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  plugin_count:
+    type: int
+    class: technical
+    owner: core
+  plugin_id:
+    ident: PluginIDSnake
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  pod.name:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, pod name"
+    expires: 2027-06-30
+  pod.namespace:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw namespace name"
+    expires: 2027-06-30
+  pods.removed:
+    type: string
+    class: technical
+    owner: core
+  pods.selected:
+    type: string
+    class: technical
+    owner: core
+  pods.skipped:
+    type: string
+    class: technical
+    owner: core
+  pods_listed:
+    type: string
+    class: technical
+    owner: core
+  previous_running:
+    type: bool
+    class: technical
+    owner: core
+  prometheus.found:
+    type: string
+    class: technical
+    owner: core
+  protocol:
+    type: string
+    class: technical
+    owner: core
+  protocol_version:
+    type: int
+    class: public
+    owner: core
+  provider_count:
+    type: int
+    class: technical
+    owner: core
+  reason:
+    type: string
+    class: technical
+    owner: core
+  remote_port:
+    type: int
+    class: technical
+    owner: core
+  replay.bytes:
+    type: string
+    class: technical
+    owner: core
+  replay.lines:
+    type: string
+    class: technical
+    owner: core
+  replay.unknown:
+    type: string
+    class: technical
+    owner: core
+  repo:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, Helm repo name/URL"
+    expires: 2027-06-30
+  resource.id:
+    ident: ResourceIDLegacy
+    type: string
+    class: local
+    owner: core
+    note: "legacy, object name"
+    expires: 2027-06-30
+  resource.kind:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  resource.namespace:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw namespace name"
+    expires: 2027-06-30
+  resource.type:
+    ident: ResourceTypeLegacy
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  resource_id:
+    ident: ResourceIDSnake
+    type: string
+    class: local
+    owner: core
+    note: "legacy, object name"
+    expires: 2027-06-30
+  resource_key:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, namespace/name key"
+    expires: 2027-06-30
+  resource_type:
+    ident: ResourceTypeSnake
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  restored:
+    type: int
+    class: technical
+    owner: core
+  result_bytes:
+    type: int
+    class: technical
+    owner: core
+  results:
+    type: string
+    class: technical
+    owner: core
+  rpc.grpc.status_code:
+    type: string
+    class: technical
+    owner: core
+  selected_ready:
+    type: string
+    class: technical
+    owner: core
+  selection.known:
+    type: string
+    class: technical
+    owner: core
+  selector:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, label selector"
+    expires: 2027-06-30
+  served_types:
+    type: string
+    class: technical
+    owner: core
+  service.instance.id:
+    type: string
+    class: pseudonymous
+    owner: core
+  session_id:
+    type: string
+    class: pseudonymous
+    owner: core
+  sessions:
+    type: int
+    class: technical
+    owner: core
+  shape:
+    type: string
+    class: technical
+    owner: core
+  signals.connection:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, connection id; migrate to omniview.connection.ref"
+    expires: 2027-06-30
+  signals.plugin:
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  signals.signals:
+    type: int
+    class: technical
+    owner: core
+  signals.subjects:
+    type: int
+    class: technical
+    owner: core
+  snapshot_items:
+    type: string
+    class: technical
+    owner: core
+  source:
+    type: string
+    class: technical
+    owner: core
+  source_id:
+    type: string
+    class: pseudonymous
+    owner: core
+  stage:
+    type: string
+    class: technical
+    owner: core
+  stat:
+    type: string
+    class: technical
+    owner: core
+  state:
+    type: string
+    class: technical
+    owner: core
+  state_published:
+    type: bool
+    class: technical
+    owner: core
+  state_written:
+    type: bool
+    class: technical
+    owner: core
+  status:
+    type: string
+    class: technical
+    owner: core
+  stream:
+    type: string
+    class: technical
+    owner: core
+  subscription_id:
+    type: string
+    class: pseudonymous
+    owner: core
+  sync_ms:
+    type: string
+    class: technical
+    owner: core
+  tail_lines:
+    type: string
+    class: technical
+    owner: core
+  targets:
+    type: string
+    class: technical
+    owner: core
+  timeout_ms:
+    type: string
+    class: technical
+    owner: core
+  tool:
+    type: string
+    class: technical
+    owner: core
+  transport:
+    type: string
+    class: technical
+    owner: core
+  trigger:
+    type: string
+    class: technical
+    owner: core
+  url.path:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, registry URL path"
+    expires: 2027-06-30
+  version:
+    type: string
+    class: public
+    owner: core
+  version_pinned:
+    type: string
+    class: technical
+    owner: core
+  wait_ms:
+    type: int
+    class: technical
+    owner: core
+  was_managed:
+    type: bool
+    class: technical
+    owner: core
+  watch.code:
+    type: string
+    class: technical
+    owner: core
+  window_count:
+    type: int
+    class: technical
+    owner: core
+  work:
+    type: string
+    class: technical
+    owner: core
+metrics:
+  omniview.metric.pipeline.events:
+    instrument: counter
+    unit: "{event}"
+    owner: core
+    expires: never
+  omniview.metric.pipeline.provider_duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.metric.pipeline.queue_duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.metric.pipeline.response_bytes:
+    instrument: histogram
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.metric.pipeline.state:
+    instrument: gauge
+    unit: "{item}"
+    owner: core
+    expires: never
+  omniview.metric.pipeline.state_bytes:
+    instrument: gauge
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.metric.pipeline.work:
+    instrument: counter
+    unit: "{item}"
+    owner: core
+    expires: never
+  omniview.operation.active:
+    instrument: updown_counter
+    unit: "{operation}"
+    owner: core
+    expires: never
+  omniview.operation.calls:
+    instrument: counter
+    unit: "{call}"
+    owner: core
+    expires: never
+  omniview.plugin.active:
+    instrument: updown_counter
+    unit: "{plugin}"
+    owner: core
+    expires: never
+  omniview.plugin.crashes:
+    instrument: counter
+    unit: "{crash}"
+    owner: core
+    expires: never
+  omniview.plugin.health.probe.duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+    # code records seconds today; the contract (section 7) fixes durations to ms
+  omniview.plugin.health.probes:
+    instrument: counter
+    unit: "{probe}"
+    owner: core
+    expires: never
+  omniview.plugin.install.duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+    # code records seconds today; the contract (section 7) fixes durations to ms
+  omniview.plugin.installs:
+    instrument: counter
+    unit: "{install}"
+    owner: core
+    expires: never
+  omniview.plugin.load_duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.plugin.process.cpu_time:
+    instrument: counter
+    unit: "s"
+    owner: core
+    expires: never
+  omniview.plugin.process.memory_rss:
+    instrument: gauge
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.plugin.quarantines:
+    instrument: counter
+    unit: "{quarantine}"
+    owner: core
+    expires: never
+  omniview.plugin.stream.events:
+    instrument: counter
+    unit: "{event}"
+    owner: core
+    expires: never
+  omniview.process.cpu_time:
+    instrument: counter
+    unit: "s"
+    owner: core
+    expires: never
+  omniview.process.go_heap_bytes:
+    instrument: gauge
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.process.goroutines:
+    instrument: gauge
+    unit: "{goroutine}"
+    owner: core
+    expires: never
+  omniview.process.memory_peak_rss:
+    instrument: gauge
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.resource.op_duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.resource.op_errors:
+    instrument: counter
+    unit: "{error}"
+    owner: core
+    expires: never
+  omniview.resource.records:
+    instrument: counter
+    unit: "{record}"
+    owner: core
+    expires: never
+  omniview.source.deliveries:
+    instrument: counter
+    unit: "{event}"
+    owner: core
+    expires: never
+  omniview.source.readers:
+    instrument: gauge
+    unit: "{item}"
+    owner: core
+    expires: never
+  omniview.source.share_ratio:
+    instrument: gauge
+    unit: "{ratio}"
+    owner: core
+    expires: never
+  omniview.source.upstreams:
+    instrument: gauge
+    unit: "{item}"
+    owner: core
+    expires: never
+  omniview.source.window.bytes:
+    instrument: gauge
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.source.windows:
+    instrument: gauge
+    unit: "{item}"
+    owner: core
+    expires: never
+  omniview.wails.call_duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
