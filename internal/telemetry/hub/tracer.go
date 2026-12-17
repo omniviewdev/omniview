@@ -10,7 +10,8 @@ import (
 
 // tracerProvider is the hub's stable tracer provider. Its tracers check one atomic flag per
 // span: at level off they return a noop span (plan 02 §2.4: an explicit noop tracer at off);
-// otherwise they delegate to the SDK provider, which is never swapped.
+// otherwise they delegate to the SDK provider, which is never swapped. Span names are mapped
+// to the registry's form (SpanName) on the way in.
 type tracerProvider struct {
 	embedded.TracerProvider
 
@@ -35,5 +36,5 @@ func (t *tracer) Start(ctx context.Context, name string, opts ...trace.SpanStart
 		var off noop.Tracer
 		return off.Start(ctx, name)
 	}
-	return t.sdk.Start(ctx, name, opts...)
+	return t.sdk.Start(ctx, SpanName(name), opts...)
 }

@@ -306,6 +306,12 @@ const (
 	AttrResults = attribute.Key("results")
 	// AttrRPCGrpcStatusCode is string, class technical.
 	AttrRPCGrpcStatusCode = attribute.Key("rpc.grpc.status_code")
+	// AttrRPCMethod is string, class technical. Note: gRPC full method on plugin client spans (otelgrpc).
+	AttrRPCMethod = attribute.Key("rpc.method")
+	// AttrRPCResponseStatusCode is string, class technical. Note: gRPC status code name on plugin client spans (otelgrpc).
+	AttrRPCResponseStatusCode = attribute.Key("rpc.response.status_code")
+	// AttrRPCSystemName is string, class technical.
+	AttrRPCSystemName = attribute.Key("rpc.system.name")
 	// AttrSelectedReady is string, class technical.
 	AttrSelectedReady = attribute.Key("selected_ready")
 	// AttrSelectionKnown is string, class technical.
@@ -314,6 +320,10 @@ const (
 	AttrSelector = attribute.Key("selector")
 	// AttrServedTypes is string, class technical.
 	AttrServedTypes = attribute.Key("served_types")
+	// AttrServerAddress is string, class local. Note: plugin socket address on gRPC client spans; stays on the machine.
+	AttrServerAddress = attribute.Key("server.address")
+	// AttrServerPort is int, class local.
+	AttrServerPort = attribute.Key("server.port")
 	// AttrServiceInstanceID is string, class pseudonymous.
 	AttrServiceInstanceID = attribute.Key("service.instance.id")
 	// AttrSessionID is string, class pseudonymous.
@@ -457,6 +467,708 @@ const (
 // ResourceKindClassValues lists the values of omniview.resource.kind_class.
 var ResourceKindClassValues = []string{"core", "apps", "batch", "k8s", "crd", "other"}
 
+// Span names.
+const (
+	SpanExecAttachSession                                            = "exec.attach_session"
+	SpanExecAttachTerminal                                           = "exec.attach_terminal"
+	SpanExecChannelTerminalBusy                                      = "exec.channel_terminal_busy"
+	SpanExecChannelTerminalCommands                                  = "exec.channel_terminal_commands"
+	SpanExecChannelTerminalCwd                                       = "exec.channel_terminal_cwd"
+	SpanExecChannelTerminalResolveLink                               = "exec.channel_terminal_resolve_link"
+	SpanExecChannelTerminalRevealFile                                = "exec.channel_terminal_reveal_file"
+	SpanExecCloseChannelTerminal                                     = "exec.close_channel_terminal"
+	SpanExecCloseSession                                             = "exec.close_session"
+	SpanExecCreateSession                                            = "exec.create_session"
+	SpanExecCreateTerminal                                           = "exec.create_terminal"
+	SpanExecDetachSession                                            = "exec.detach_session"
+	SpanExecDetachTerminal                                           = "exec.detach_terminal"
+	SpanExecDismissChannelTerminal                                   = "exec.dismiss_channel_terminal"
+	SpanExecGetCwd                                                   = "exec.get_cwd"
+	SpanExecGetHandler                                               = "exec.get_handler"
+	SpanExecGetHandlers                                              = "exec.get_handlers"
+	SpanExecGetNativeTerminalApplications                            = "exec.get_native_terminal_applications"
+	SpanExecGetNativeTerminalSupport                                 = "exec.get_native_terminal_support"
+	SpanExecGetPluginHandlers                                        = "exec.get_plugin_handlers"
+	SpanExecGetSession                                               = "exec.get_session"
+	SpanExecHasPlugin                                                = "exec.has_plugin"
+	SpanExecIsBusy                                                   = "exec.is_busy"
+	SpanExecListPlugins                                              = "exec.list_plugins"
+	SpanExecListSessions                                             = "exec.list_sessions"
+	SpanExecOnPluginDestroy                                          = "exec.on_plugin_destroy"
+	SpanExecOnPluginInit                                             = "exec.on_plugin_init"
+	SpanExecOnPluginStart                                            = "exec.on_plugin_start"
+	SpanExecOnPluginStop                                             = "exec.on_plugin_stop"
+	SpanExecOpenNativeSession                                        = "exec.open_native_session"
+	SpanExecResizeSession                                            = "exec.resize_session"
+	SpanExecResizeTerminal                                           = "exec.resize_terminal"
+	SpanExecWriteSession                                             = "exec.write_session"
+	SpanExecWriteTerminal                                            = "exec.write_terminal"
+	SpanExtensionConfirmCommand                                      = "extension.confirm_command"
+	SpanGraphhistoryClearHistory                                     = "graphhistory.clear_history"
+	SpanGraphhistoryCompact                                          = "graphhistory.compact"
+	SpanGraphhistoryCompactionCost                                   = "graphhistory.compaction_cost"
+	SpanGraphhistoryKeepOlderDetails                                 = "graphhistory.keep_older_details"
+	SpanGraphhistoryListClearable                                    = "graphhistory.list_clearable"
+	SpanGraphhistoryListOlderDetails                                 = "graphhistory.list_older_details"
+	SpanGraphhistoryRecordLoss                                       = "graphhistory.record_loss"
+	SpanGraphhistoryRemoveOlderDetails                               = "graphhistory.remove_older_details"
+	SpanGraphhistoryRetryClearing                                    = "graphhistory.retry_clearing"
+	SpanGraphhistoryStopClearing                                     = "graphhistory.stop_clearing"
+	SpanGraphqueryActionRuns                                         = "graphquery.action_runs"
+	SpanGraphqueryCatalog                                            = "graphquery.catalog"
+	SpanGraphqueryChanges                                            = "graphquery.changes"
+	SpanGraphqueryCoverage                                           = "graphquery.coverage"
+	SpanGraphqueryDependents                                         = "graphquery.dependents"
+	SpanGraphqueryDiff                                               = "graphquery.diff"
+	SpanGraphqueryExplain                                            = "graphquery.explain"
+	SpanGraphqueryFind                                               = "graphquery.find"
+	SpanGraphqueryHistory                                            = "graphquery.history"
+	SpanGraphqueryInfo                                               = "graphquery.info"
+	SpanGraphqueryLinked                                             = "graphquery.linked"
+	SpanGraphqueryNeighbourhood                                      = "graphquery.neighbourhood"
+	SpanGraphqueryPath                                               = "graphquery.path"
+	SpanGraphqueryRefreshLinks                                       = "graphquery.refresh_links"
+	SpanGraphqueryStatement                                          = "graphquery.statement"
+	SpanGraphqueryUnwatch                                            = "graphquery.unwatch"
+	SpanGraphqueryWatch                                              = "graphquery.watch"
+	SpanGraphqueryWatchNext                                          = "graphquery.watch_next"
+	SpanLogsCloseSession                                             = "logs.close_session"
+	SpanLogsCreateSession                                            = "logs.create_session"
+	SpanLogsGetSession                                               = "logs.get_session"
+	SpanLogsGetSupportedResources                                    = "logs.get_supported_resources"
+	SpanLogsHasPlugin                                                = "logs.has_plugin"
+	SpanLogsListPlugins                                              = "logs.list_plugins"
+	SpanLogsListSessions                                             = "logs.list_sessions"
+	SpanLogsOnPluginDestroy                                          = "logs.on_plugin_destroy"
+	SpanLogsOnPluginInit                                             = "logs.on_plugin_init"
+	SpanLogsOnPluginStart                                            = "logs.on_plugin_start"
+	SpanLogsOnPluginStop                                             = "logs.on_plugin_stop"
+	SpanLogsReadResourceLogs                                         = "logs.read_resource_logs"
+	SpanLogsSendCommand                                              = "logs.send_command"
+	SpanLogsStreamOpen                                               = "logs.stream_open"
+	SpanLogsUpdateSessionOptions                                     = "logs.update_session_options"
+	SpanLogsV2CloseSession                                           = "logs.v2.close_session"
+	SpanLogsV2CreateSession                                          = "logs.v2.create_session"
+	SpanLogsV2GetSession                                             = "logs.v2.get_session"
+	SpanLogsV2ListFacetValues                                        = "logs.v2.list_facet_values"
+	SpanLogsV2ListSessions                                           = "logs.v2.list_sessions"
+	SpanLogsV2ListSources                                            = "logs.v2.list_sources"
+	SpanLogsV2OnPluginDestroy                                        = "logs.v2.on_plugin_destroy"
+	SpanLogsV2OnPluginInit                                           = "logs.v2.on_plugin_init"
+	SpanLogsV2OnPluginStart                                          = "logs.v2.on_plugin_start"
+	SpanLogsV2OnPluginStop                                           = "logs.v2.on_plugin_stop"
+	SpanLogsV2ReadResourceLogs                                       = "logs.v2.read_resource_logs"
+	SpanLogsV2RetireWindow                                           = "logs.v2.retire_window"
+	SpanLogsV2UpdateSelection                                        = "logs.v2.update_selection"
+	SpanMcpRelayCompletionComplete                                   = "mcp.relay.completion.complete"
+	SpanMcpRelayInitialize                                           = "mcp.relay.initialize"
+	SpanMcpRelayLoggingSetLevel                                      = "mcp.relay.logging.set_level"
+	SpanMcpRelayOther                                                = "mcp.relay.other"
+	SpanMcpRelayPing                                                 = "mcp.relay.ping"
+	SpanMcpRelayPromptsGet                                           = "mcp.relay.prompts.get"
+	SpanMcpRelayPromptsList                                          = "mcp.relay.prompts.list"
+	SpanMcpRelayResourcesList                                        = "mcp.relay.resources.list"
+	SpanMcpRelayResourcesRead                                        = "mcp.relay.resources.read"
+	SpanMcpRelayResourcesSubscribe                                   = "mcp.relay.resources.subscribe"
+	SpanMcpRelayResourcesTemplatesList                               = "mcp.relay.resources.templates.list"
+	SpanMcpRelayResourcesUnsubscribe                                 = "mcp.relay.resources.unsubscribe"
+	SpanMcpRelayToolsCall                                            = "mcp.relay.tools.call"
+	SpanMcpRelayToolsList                                            = "mcp.relay.tools.list"
+	SpanMetricAttachMetricsObservation                               = "metric.attach_metrics_observation"
+	SpanMetricCloseMetricsObservation                                = "metric.close_metrics_observation"
+	SpanMetricDeleteMetricBinding                                    = "metric.delete_metric_binding"
+	SpanMetricDeleteMetricDefinition                                 = "metric.delete_metric_definition"
+	SpanMetricDeleteProviderConnection                               = "metric.delete_provider_connection"
+	SpanMetricDiscoverMetricLabels                                   = "metric.discover_metric_labels"
+	SpanMetricGetDataSources                                         = "metric.get_data_sources"
+	SpanMetricGetMetricBindings                                      = "metric.get_metric_bindings"
+	SpanMetricGetMetricDefinitions                                   = "metric.get_metric_definitions"
+	SpanMetricGetMetricOwnerCatalog                                  = "metric.get_metric_owner_catalog"
+	SpanMetricGetMetricSourceDefaults                                = "metric.get_metric_source_defaults"
+	SpanMetricGetMetricViewPreferences                               = "metric.get_metric_view_preferences"
+	SpanMetricGetMetricViewSourceSelection                           = "metric.get_metric_view_source_selection"
+	SpanMetricGetProviderConnections                                 = "metric.get_provider_connections"
+	SpanMetricGetProviders                                           = "metric.get_providers"
+	SpanMetricGetProvidersForResource                                = "metric.get_providers_for_resource"
+	SpanMetricGetResourceMetricsCatalog                              = "metric.get_resource_metrics_catalog"
+	SpanMetricHasPlugin                                              = "metric.has_plugin"
+	SpanMetricListPlugins                                            = "metric.list_plugins"
+	SpanMetricOnPluginDestroy                                        = "metric.on_plugin_destroy"
+	SpanMetricOnPluginInit                                           = "metric.on_plugin_init"
+	SpanMetricOnPluginShutdown                                       = "metric.on_plugin_shutdown"
+	SpanMetricOnPluginStart                                          = "metric.on_plugin_start"
+	SpanMetricOnPluginStop                                           = "metric.on_plugin_stop"
+	SpanMetricOpenMetricsObservation                                 = "metric.open_metrics_observation"
+	SpanMetricPreviewMetricDefinition                                = "metric.preview_metric_definition"
+	SpanMetricQuery                                                  = "metric.query"
+	SpanMetricQueryAll                                               = "metric.query_all"
+	SpanMetricReadResourceMetrics                                    = "metric.read_resource_metrics"
+	SpanMetricRefreshMetricsObservation                              = "metric.refresh_metrics_observation"
+	SpanMetricSaveMetricBinding                                      = "metric.save_metric_binding"
+	SpanMetricSaveMetricDefinition                                   = "metric.save_metric_definition"
+	SpanMetricSaveMetricSourceDefaults                               = "metric.save_metric_source_defaults"
+	SpanMetricSaveMetricViewPreferences                              = "metric.save_metric_view_preferences"
+	SpanMetricSaveMetricViewSourceSelection                          = "metric.save_metric_view_source_selection"
+	SpanMetricSaveProviderConnection                                 = "metric.save_provider_connection"
+	SpanMetricStreamOpen                                             = "metric.stream_open"
+	SpanMetricSubscribe                                              = "metric.subscribe"
+	SpanMetricTestProviderConnection                                 = "metric.test_provider_connection"
+	SpanMetricUnsubscribe                                            = "metric.unsubscribe"
+	SpanMetricValidateMetricDefinition                               = "metric.validate_metric_definition"
+	SpanNetworkerClosePortForwardSession                             = "networker.close_port_forward_session"
+	SpanNetworkerFindPortForwardSessions                             = "networker.find_port_forward_sessions"
+	SpanNetworkerGetPortForwardSession                               = "networker.get_port_forward_session"
+	SpanNetworkerGetSupportedPortForwardTargets                      = "networker.get_supported_port_forward_targets"
+	SpanNetworkerHasPlugin                                           = "networker.has_plugin"
+	SpanNetworkerListAllPortForwardSessions                          = "networker.list_all_port_forward_sessions"
+	SpanNetworkerListPlugins                                         = "networker.list_plugins"
+	SpanNetworkerListPortForwardSessions                             = "networker.list_port_forward_sessions"
+	SpanNetworkerOnPluginDestroy                                     = "networker.on_plugin_destroy"
+	SpanNetworkerOnPluginInit                                        = "networker.on_plugin_init"
+	SpanNetworkerOnPluginStart                                       = "networker.on_plugin_start"
+	SpanNetworkerOnPluginStop                                        = "networker.on_plugin_stop"
+	SpanNetworkerStartResourcePortForwardingSession                  = "networker.start_resource_port_forwarding_session"
+	SpanActivityV1ActivityBindingBind                                = "omniview.activity.v1.activity_binding.bind"
+	SpanActivityV1ActivityBindingCancelTask                          = "omniview.activity.v1.activity_binding.cancel_task"
+	SpanGraphActionRunsV1                                            = "omniview.graph.action_runs.v1"
+	SpanGraphCatalogV1                                               = "omniview.graph.catalog.v1"
+	SpanGraphChangesV1                                               = "omniview.graph.changes.v1"
+	SpanGraphCoverageV1                                              = "omniview.graph.coverage.v1"
+	SpanGraphDiffV1                                                  = "omniview.graph.diff.v1"
+	SpanGraphExplainV1                                               = "omniview.graph.explain.v1"
+	SpanGraphFindV1                                                  = "omniview.graph.find.v1"
+	SpanGraphHistoryV1                                               = "omniview.graph.history.v1"
+	SpanGraphNeighbourhoodV1                                         = "omniview.graph.neighbourhood.v1"
+	SpanGraphPathV1                                                  = "omniview.graph.path.v1"
+	SpanResourceV2ResourceAncillaryCall                              = "omniview.resource.v2.resource_ancillary.call"
+	SpanResourceV2ResourceAncillaryCancelAction                      = "omniview.resource.v2.resource_ancillary.cancel_action"
+	SpanResourceV2ResourceProviderCall                               = "omniview.resource.v2.resource_provider.call"
+	SpanSdkExecV1ExecPluginAttachSession                             = "omniview.sdk.exec.v1.exec_plugin.attach_session"
+	SpanSdkExecV1ExecPluginCloseSession                              = "omniview.sdk.exec.v1.exec_plugin.close_session"
+	SpanSdkExecV1ExecPluginCreateResourceSession                     = "omniview.sdk.exec.v1.exec_plugin.create_resource_session"
+	SpanSdkExecV1ExecPluginCreateSession                             = "omniview.sdk.exec.v1.exec_plugin.create_session"
+	SpanSdkExecV1ExecPluginDetachSession                             = "omniview.sdk.exec.v1.exec_plugin.detach_session"
+	SpanSdkExecV1ExecPluginGetSession                                = "omniview.sdk.exec.v1.exec_plugin.get_session"
+	SpanSdkExecV1ExecPluginGetSupportedResources                     = "omniview.sdk.exec.v1.exec_plugin.get_supported_resources"
+	SpanSdkExecV1ExecPluginListSessions                              = "omniview.sdk.exec.v1.exec_plugin.list_sessions"
+	SpanSdkExecV1ExecPluginPlanNativeCommand                         = "omniview.sdk.exec.v1.exec_plugin.plan_native_command"
+	SpanSdkExecV1ExecPluginResizeSession                             = "omniview.sdk.exec.v1.exec_plugin.resize_session"
+	SpanSdkHostconnectionsV1HostConnectionsCall                      = "omniview.sdk.hostconnections.v1.host_connections.call"
+	SpanSdkLifecycleV1PluginLifecycleBindHostServices                = "omniview.sdk.lifecycle.v1.plugin_lifecycle.bind_host_services"
+	SpanSdkLifecycleV1PluginLifecycleGetCapabilities                 = "omniview.sdk.lifecycle.v1.plugin_lifecycle.get_capabilities"
+	SpanSdkLifecycleV1PluginLifecycleGetDiagnostics                  = "omniview.sdk.lifecycle.v1.plugin_lifecycle.get_diagnostics"
+	SpanSdkLifecycleV1PluginLifecycleGetInfo                         = "omniview.sdk.lifecycle.v1.plugin_lifecycle.get_info"
+	SpanSdkLifecycleV1PluginLifecycleGetProfilingStatus              = "omniview.sdk.lifecycle.v1.plugin_lifecycle.get_profiling_status"
+	SpanSdkLifecycleV1PluginLifecycleHealthCheck                     = "omniview.sdk.lifecycle.v1.plugin_lifecycle.health_check"
+	SpanSdkLogsV1LogPluginCloseSession                               = "omniview.sdk.logs.v1.log_plugin.close_session"
+	SpanSdkLogsV1LogPluginCreateResourceSession                      = "omniview.sdk.logs.v1.log_plugin.create_resource_session"
+	SpanSdkLogsV1LogPluginCreateSession                              = "omniview.sdk.logs.v1.log_plugin.create_session"
+	SpanSdkLogsV1LogPluginGetSession                                 = "omniview.sdk.logs.v1.log_plugin.get_session"
+	SpanSdkLogsV1LogPluginGetSupportedResources                      = "omniview.sdk.logs.v1.log_plugin.get_supported_resources"
+	SpanSdkLogsV1LogPluginListSessions                               = "omniview.sdk.logs.v1.log_plugin.list_sessions"
+	SpanSdkLogsV1LogPluginUpdateSessionOptions                       = "omniview.sdk.logs.v1.log_plugin.update_session_options"
+	SpanSdkLogsV2LogPluginCloseSession                               = "omniview.sdk.logs.v2.log_plugin.close_session"
+	SpanSdkLogsV2LogPluginCreateSession                              = "omniview.sdk.logs.v2.log_plugin.create_session"
+	SpanSdkLogsV2LogPluginGetSession                                 = "omniview.sdk.logs.v2.log_plugin.get_session"
+	SpanSdkLogsV2LogPluginGetSupportedResources                      = "omniview.sdk.logs.v2.log_plugin.get_supported_resources"
+	SpanSdkLogsV2LogPluginListFacetValues                            = "omniview.sdk.logs.v2.log_plugin.list_facet_values"
+	SpanSdkLogsV2LogPluginListSessions                               = "omniview.sdk.logs.v2.log_plugin.list_sessions"
+	SpanSdkLogsV2LogPluginListSources                                = "omniview.sdk.logs.v2.log_plugin.list_sources"
+	SpanSdkLogsV2LogPluginUpdateSelection                            = "omniview.sdk.logs.v2.log_plugin.update_selection"
+	SpanSdkMetricV1MetricPluginGetFiniteCapabilities                 = "omniview.sdk.metric.v1.metric_plugin.get_finite_capabilities"
+	SpanSdkMetricV1MetricPluginGetMetricOwnerCatalog                 = "omniview.sdk.metric.v1.metric_plugin.get_metric_owner_catalog"
+	SpanSdkMetricV1MetricPluginGetResourceMetricsCatalog             = "omniview.sdk.metric.v1.metric_plugin.get_resource_metrics_catalog"
+	SpanSdkMetricV1MetricPluginGetSupportedResources                 = "omniview.sdk.metric.v1.metric_plugin.get_supported_resources"
+	SpanSdkMetricV1MetricPluginQuery                                 = "omniview.sdk.metric.v1.metric_plugin.query"
+	SpanSdkMetricV1MetricPluginQueryResource                         = "omniview.sdk.metric.v1.metric_plugin.query_resource"
+	SpanSdkMetricV1MetricPluginQueryResources                        = "omniview.sdk.metric.v1.metric_plugin.query_resources"
+	SpanSdkNetworkerV1NetworkerPluginClosePortForwardSession         = "omniview.sdk.networker.v1.networker_plugin.close_port_forward_session"
+	SpanSdkNetworkerV1NetworkerPluginFindPortForwardSessions         = "omniview.sdk.networker.v1.networker_plugin.find_port_forward_sessions"
+	SpanSdkNetworkerV1NetworkerPluginGetPortForwardSession           = "omniview.sdk.networker.v1.networker_plugin.get_port_forward_session"
+	SpanSdkNetworkerV1NetworkerPluginGetSupportedPortForwardTargets  = "omniview.sdk.networker.v1.networker_plugin.get_supported_port_forward_targets"
+	SpanSdkNetworkerV1NetworkerPluginListPortForwardSessions         = "omniview.sdk.networker.v1.networker_plugin.list_port_forward_sessions"
+	SpanSdkNetworkerV1NetworkerPluginStartPortForwardSession         = "omniview.sdk.networker.v1.networker_plugin.start_port_forward_session"
+	SpanSdkNetworkerV1NetworkerPluginStartResourcePortForwardSession = "omniview.sdk.networker.v1.networker_plugin.start_resource_port_forward_session"
+	SpanSdkSettingsV1SettingsPluginGetSetting                        = "omniview.sdk.settings.v1.settings_plugin.get_setting"
+	SpanSdkSettingsV1SettingsPluginGetSettingValue                   = "omniview.sdk.settings.v1.settings_plugin.get_setting_value"
+	SpanSdkSettingsV1SettingsPluginListSettings                      = "omniview.sdk.settings.v1.settings_plugin.list_settings"
+	SpanSdkSettingsV1SettingsPluginValidateSetting                   = "omniview.sdk.settings.v1.settings_plugin.validate_setting"
+	SpanSdkToolsV3ToolsPluginCallTool                                = "omniview.sdk.tools.v3.tools_plugin.call_tool"
+	SpanSdkToolsV3ToolsPluginListTools                               = "omniview.sdk.tools.v3.tools_plugin.list_tools"
+	SpanPluginArchiveCommit                                          = "plugin.archive.commit"
+	SpanPluginArchiveRecover                                         = "plugin.archive.recover"
+	SpanPluginArchiveRollback                                        = "plugin.archive.rollback"
+	SpanPluginCommit                                                 = "plugin.commit"
+	SpanPluginCrash                                                  = "plugin.crash"
+	SpanPluginDownload                                               = "plugin.download"
+	SpanPluginExtract                                                = "plugin.extract"
+	SpanPluginHandshake                                              = "plugin.handshake"
+	SpanPluginHealthCheck                                            = "plugin.health_check"
+	SpanPluginInit                                                   = "plugin.init"
+	SpanPluginInstall                                                = "plugin.install"
+	SpanPluginLoad                                                   = "plugin.load"
+	SpanPluginRecoveryAttempt                                        = "plugin.recovery_attempt"
+	SpanPluginReload                                                 = "plugin.reload"
+	SpanPluginRetry                                                  = "plugin.retry"
+	SpanPluginSetEnabled                                             = "plugin.set_enabled"
+	SpanPluginShutdown                                               = "plugin.shutdown"
+	SpanPluginShutdownAll                                            = "plugin.shutdown_all"
+	SpanPluginStart                                                  = "plugin.start"
+	SpanPluginStartPlugin                                            = "plugin.start_plugin"
+	SpanPluginUninstall                                              = "plugin.uninstall"
+	SpanPluginUnlinkDev                                              = "plugin.unlink_dev"
+	SpanPluginUnload                                                 = "plugin.unload"
+	SpanRegistryDownloadPlugin                                       = "registry.download_plugin"
+	SpanRegistryGetPluginDownloadStats                               = "registry.get_plugin_download_stats"
+	SpanRegistryGetPluginReadme                                      = "registry.get_plugin_readme"
+	SpanRegistryGetPluginReviews                                     = "registry.get_plugin_reviews"
+	SpanRegistryGetPluginVersions                                    = "registry.get_plugin_versions"
+	SpanRegistryHTTP                                                 = "registry.http"
+	SpanRegistryListPlugins                                          = "registry.list_plugins"
+	SpanRegistrySearchPlugins                                        = "registry.search_plugins"
+	SpanResourceAction                                               = "resource.action"
+	SpanResourceActionBulk                                           = "resource.action.bulk"
+	SpanResourceActionBulkChild                                      = "resource.action.bulk_child"
+	SpanResourceActionConfirmWait                                    = "resource.action.confirm_wait"
+	SpanResourceActionDispatch                                       = "resource.action.dispatch"
+	SpanResourceActionFirstEvent                                     = "resource.action.first_event"
+	SpanResourceActionPolicy                                         = "resource.action.policy"
+	SpanResourceActionPrepare                                        = "resource.action.prepare"
+	SpanResourceActionPreview                                        = "resource.action.preview"
+	SpanResourceActionRecord                                         = "resource.action.record"
+	SpanResourceActionResolve                                        = "resource.action.resolve"
+	SpanResourceActionRetry                                          = "resource.action.retry"
+	SpanResourceAttachStreamAction                                   = "resource.attach_stream_action"
+	SpanResourceCancelStreamAction                                   = "resource.cancel_stream_action"
+	SpanResourceCatalog                                              = "resource.catalog"
+	SpanResourceCheckConnection                                      = "resource.check_connection"
+	SpanResourceCloseScopeValuesWatch                                = "resource.close_scope_values_watch"
+	SpanResourceCompletePredicate                                    = "resource.complete_predicate"
+	SpanResourceConnectionSync                                       = "resource.connection_sync"
+	SpanResourceDeleteBatch                                          = "resource.delete_batch"
+	SpanResourceDeleteBatchCurrent                                   = "resource.delete_batch.current"
+	SpanResourceDeleteBatchWithdraw                                  = "resource.delete_batch.withdraw"
+	SpanResourceEnumerate                                            = "resource.enumerate"
+	SpanResourceFeatures                                             = "resource.features"
+	SpanResourceGet                                                  = "resource.get"
+	SpanResourceGetActions                                           = "resource.get_actions"
+	SpanResourceGetAllConnectionStates                               = "resource.get_all_connection_states"
+	SpanResourceGetConnection                                        = "resource.get_connection"
+	SpanResourceGetConnectionMetadata                                = "resource.get_connection_metadata"
+	SpanResourceGetHealth                                            = "resource.get_health"
+	SpanResourceGetRelationships                                     = "resource.get_relationships"
+	SpanResourceGetResourceDefinition                                = "resource.get_resource_definition"
+	SpanResourceGetResourceEvents                                    = "resource.get_resource_events"
+	SpanResourceGetResourceGroups                                    = "resource.get_resource_groups"
+	SpanResourceGetSchemaDocument                                    = "resource.get_schema_document"
+	SpanResourceGetSchemaFields                                      = "resource.get_schema_fields"
+	SpanResourceGetSourceStates                                      = "resource.get_source_states"
+	SpanResourceHasPlugin                                            = "resource.has_plugin"
+	SpanResourceImportConnectionProfile                              = "resource.import_connection_profile"
+	SpanResourceListAllConnections                                   = "resource.list_all_connections"
+	SpanResourceListConnectionProfiles                               = "resource.list_connection_profiles"
+	SpanResourceListConnections                                      = "resource.list_connections"
+	SpanResourceListPlugins                                          = "resource.list_plugins"
+	SpanResourceLoadConnections                                      = "resource.load_connections"
+	SpanResourceMutate                                               = "resource.mutate"
+	SpanResourceNativeQuery                                          = "resource.native_query"
+	SpanResourceQueryOnce                                            = "resource.query_once"
+	SpanResourceRefreshConnectionMetadata                            = "resource.refresh_connection_metadata"
+	SpanResourceRemoveConnection                                     = "resource.remove_connection"
+	SpanResourceRenameConnection                                     = "resource.rename_connection"
+	SpanResourceResetConnectionProfile                               = "resource.reset_connection_profile"
+	SpanResourceResolveEditorSchema                                  = "resource.resolve_editor_schema"
+	SpanResourceResolveReference                                     = "resource.resolve_reference"
+	SpanResourceResolveSchema                                        = "resource.resolve_schema"
+	SpanResourceResolveTarget                                        = "resource.resolve_target"
+	SpanResourceRetryConnectionSources                               = "resource.retry_connection_sources"
+	SpanResourceSaveConnectionProfile                                = "resource.save_connection_profile"
+	SpanResourceScopeValues                                          = "resource.scope_values"
+	SpanResourceSourceOpen                                           = "resource.source_open"
+	SpanResourceStartConnection                                      = "resource.start_connection"
+	SpanResourceStopConnection                                       = "resource.stop_connection"
+	SpanResourceStreamAction                                         = "resource.stream_action"
+	SpanResourceStreamActionAdmission                                = "resource.stream_action.admission"
+	SpanResourceStreamActionOpen                                     = "resource.stream_action.open"
+	SpanResourceWatchScopeValues                                     = "resource.watch_scope_values"
+	SpanSettingsErase                                                = "settings.erase"
+	SpanSettingsOverrides                                            = "settings.overrides"
+	SpanSettingsPluginSchema                                         = "settings.plugin_schema"
+	SpanSettingsSave                                                 = "settings.save"
+	SpanSettingsScrub                                                = "settings.scrub"
+	SpanSignalsCatalog                                               = "signals.catalog"
+	SpanSignalsQuery                                                 = "signals.query"
+	SpanSignalsReach                                                 = "signals.reach"
+	SpanSignalsRead                                                  = "signals.read"
+	SpanToolsCallTool                                                = "tools.call_tool"
+	SpanToolsHasPlugin                                               = "tools.has_plugin"
+	SpanToolsListAll                                                 = "tools.list_all"
+	SpanToolsListPlugins                                             = "tools.list_plugins"
+	SpanToolsOnPluginDestroy                                         = "tools.on_plugin_destroy"
+	SpanToolsOnPluginInit                                            = "tools.on_plugin_init"
+	SpanToolsOnPluginShutdown                                        = "tools.on_plugin_shutdown"
+	SpanToolsOnPluginStart                                           = "tools.on_plugin_start"
+	SpanToolsOnPluginStop                                            = "tools.on_plugin_stop"
+	SpanViewdataClose                                                = "viewdata.close"
+	SpanViewdataOpen                                                 = "viewdata.open"
+	SpanViewdataRefresh                                              = "viewdata.refresh"
+	SpanViewdataSync                                                 = "viewdata.sync"
+	SpanViewdataVisible                                              = "viewdata.visible"
+	SpanWindowRestoreSession                                         = "window.restore_session"
+	SpanWindowSaveState                                              = "window.save_state"
+)
+
+// SpanAttributes lists the attribute keys each span may carry.
+var SpanAttributes = map[string][]attribute.Key{
+	SpanExecAttachSession:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanExecAttachTerminal:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanExecChannelTerminalBusy:                                      {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecChannelTerminalCommands:                                  {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecChannelTerminalCwd:                                       {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecChannelTerminalResolveLink:                               {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecChannelTerminalRevealFile:                                {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecCloseChannelTerminal:                                     {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecCloseSession:                                             {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanExecCreateSession:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanExecCreateTerminal:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanExecDetachSession:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanExecDetachTerminal:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanExecDismissChannelTerminal:                                   {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecGetCwd:                                                   {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanExecGetHandler:                                               {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanExecGetHandlers:                                              {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecGetNativeTerminalApplications:                            {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecGetNativeTerminalSupport:                                 {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecGetPluginHandlers:                                        {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanExecGetSession:                                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanExecHasPlugin:                                                {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanExecIsBusy:                                                   {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanExecListPlugins:                                              {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecListSessions:                                             {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanExecOnPluginDestroy:                                          {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanExecOnPluginInit:                                             {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanExecOnPluginStart:                                            {AttrErrorClassSnake, AttrPluginIDSnake},
+	SpanExecOnPluginStop:                                             {AttrPluginIDSnake},
+	SpanExecOpenNativeSession:                                        {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanExecResizeSession:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanExecResizeTerminal:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanExecWriteSession:                                             {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanExecWriteTerminal:                                            {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanExtensionConfirmCommand:                                      {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphhistoryClearHistory:                                     {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphhistoryCompact:                                          {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphhistoryCompactionCost:                                   {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphhistoryKeepOlderDetails:                                 {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphhistoryListClearable:                                    {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphhistoryListOlderDetails:                                 {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphhistoryRecordLoss:                                       {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphhistoryRemoveOlderDetails:                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphhistoryRetryClearing:                                    {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphhistoryStopClearing:                                     {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryActionRuns:                                         {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryCatalog:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryChanges:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryCoverage:                                           {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryDependents:                                         {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryDiff:                                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryExplain:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryFind:                                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryHistory:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryInfo:                                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryLinked:                                             {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryNeighbourhood:                                      {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryPath:                                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryRefreshLinks:                                       {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryStatement:                                          {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryUnwatch:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryWatch:                                              {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanGraphqueryWatchNext:                                          {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsCloseSession:                                             {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanLogsCreateSession:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanLogsGetSession:                                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanLogsGetSupportedResources:                                    {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsHasPlugin:                                                {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsListPlugins:                                              {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanLogsListSessions:                                             {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessions},
+	SpanLogsOnPluginDestroy:                                          {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsOnPluginInit:                                             {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsOnPluginStart:                                            {AttrErrorClassSnake, AttrPluginIDSnake},
+	SpanLogsOnPluginStop:                                             {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsReadResourceLogs:                                         {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsSendCommand:                                              {AttrCommand, AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanLogsStreamOpen:                                               {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsUpdateSessionOptions:                                     {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanLogsV2CloseSession:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanLogsV2CreateSession:                                          {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanLogsV2GetSession:                                             {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanLogsV2ListFacetValues:                                        {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanLogsV2ListSessions:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsV2ListSources:                                            {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanLogsV2OnPluginDestroy:                                        {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsV2OnPluginInit:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsV2OnPluginStart:                                          {AttrErrorClassSnake, AttrPluginIDSnake},
+	SpanLogsV2OnPluginStop:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanLogsV2ReadResourceLogs:                                       {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanLogsV2RetireWindow:                                           {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanLogsV2UpdateSelection:                                        {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanMcpRelayCompletionComplete:                                   {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayInitialize:                                           {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayLoggingSetLevel:                                      {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayOther:                                                {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayPing:                                                 {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayPromptsGet:                                           {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayPromptsList:                                          {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayResourcesList:                                        {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayResourcesRead:                                        {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayResourcesSubscribe:                                   {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayResourcesTemplatesList:                               {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayResourcesUnsubscribe:                                 {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayToolsCall:                                            {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMcpRelayToolsList:                                            {AttrDurationMs, AttrErrorClassSnake, AttrOutcomeLegacy, AttrTool},
+	SpanMetricAttachMetricsObservation:                               {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricCloseMetricsObservation:                                {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricDeleteMetricBinding:                                    {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricDeleteMetricDefinition:                                 {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricDeleteProviderConnection:                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricDiscoverMetricLabels:                                   {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricGetDataSources:                                         {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricGetMetricBindings:                                      {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricGetMetricDefinitions:                                   {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricGetMetricOwnerCatalog:                                  {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricGetMetricSourceDefaults:                                {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricGetMetricViewPreferences:                               {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanMetricGetMetricViewSourceSelection:                           {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanMetricGetProviderConnections:                                 {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricGetProviders:                                           {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricGetProvidersForResource:                                {AttrErrorClassSnake, AttrOutcomeLegacy, AttrResourceTypeSnake},
+	SpanMetricGetResourceMetricsCatalog:                              {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricHasPlugin:                                              {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricListPlugins:                                            {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricOnPluginDestroy:                                        {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricOnPluginInit:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricOnPluginShutdown:                                       {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricOnPluginStart:                                          {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricOnPluginStop:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricOpenMetricsObservation:                                 {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricPreviewMetricDefinition:                                {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricQuery:                                                  {AttrErrorClassSnake, AttrConnectionPresent, AttrResourceKindClass, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricQueryAll:                                               {AttrErrorClassSnake, AttrConnectionPresent, AttrResourceKindClass, AttrOutcomeLegacy},
+	SpanMetricReadResourceMetrics:                                    {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanMetricRefreshMetricsObservation:                              {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricSaveMetricBinding:                                      {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricSaveMetricDefinition:                                   {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricSaveMetricSourceDefaults:                               {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricSaveMetricViewPreferences:                              {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanMetricSaveMetricViewSourceSelection:                          {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanMetricSaveProviderConnection:                                 {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricStreamOpen:                                             {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricSubscribe:                                              {AttrErrorClassSnake, AttrConnectionPresent, AttrResourceKindClass, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSubscriptionID},
+	SpanMetricTestProviderConnection:                                 {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanMetricUnsubscribe:                                            {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSessionID},
+	SpanMetricValidateMetricDefinition:                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanNetworkerClosePortForwardSession:                             {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanNetworkerFindPortForwardSessions:                             {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanNetworkerGetPortForwardSession:                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
+	SpanNetworkerGetSupportedPortForwardTargets:                      {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanNetworkerHasPlugin:                                           {AttrPluginIDSnake},
+	SpanNetworkerListAllPortForwardSessions:                          {AttrErrorClassSnake, AttrOutcomeLegacy, AttrProviderCount},
+	SpanNetworkerListPlugins:                                         {},
+	SpanNetworkerListPortForwardSessions:                             {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanNetworkerOnPluginDestroy:                                     {AttrPluginIDSnake},
+	SpanNetworkerOnPluginInit:                                        {AttrPluginIDSnake},
+	SpanNetworkerOnPluginStart:                                       {AttrErrorClassSnake, AttrPluginIDSnake},
+	SpanNetworkerOnPluginStop:                                        {AttrPluginIDSnake},
+	SpanNetworkerStartResourcePortForwardingSession:                  {AttrConnectionType, AttrErrorClassSnake, AttrLocalPort, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrProtocol, AttrRemotePort, AttrSessionID},
+	SpanActivityV1ActivityBindingBind:                                {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanActivityV1ActivityBindingCancelTask:                          {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanGraphActionRunsV1:                                            {AttrCut, AttrErrorClassSnake, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphCatalogV1:                                               {AttrCut, AttrErrorClassSnake, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphChangesV1:                                               {AttrCut, AttrErrorClassSnake, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphCoverageV1:                                              {AttrCut, AttrErrorClassSnake, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphDiffV1:                                                  {AttrCut, AttrErrorClassSnake, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphExplainV1:                                               {AttrCut, AttrErrorClassSnake, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphFindV1:                                                  {AttrCut, AttrErrorClassSnake, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphHistoryV1:                                               {AttrCut, AttrErrorClassSnake, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphNeighbourhoodV1:                                         {AttrCut, AttrErrorClassSnake, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphPathV1:                                                  {AttrCut, AttrErrorClassSnake, AttrOutcomeLegacy, AttrResultBytes},
+	SpanResourceV2ResourceAncillaryCall:                              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanResourceV2ResourceAncillaryCancelAction:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanResourceV2ResourceProviderCall:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkExecV1ExecPluginAttachSession:                             {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkExecV1ExecPluginCloseSession:                              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkExecV1ExecPluginCreateResourceSession:                     {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkExecV1ExecPluginCreateSession:                             {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkExecV1ExecPluginDetachSession:                             {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkExecV1ExecPluginGetSession:                                {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkExecV1ExecPluginGetSupportedResources:                     {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkExecV1ExecPluginListSessions:                              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkExecV1ExecPluginPlanNativeCommand:                         {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkExecV1ExecPluginResizeSession:                             {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkHostconnectionsV1HostConnectionsCall:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLifecycleV1PluginLifecycleBindHostServices:                {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLifecycleV1PluginLifecycleGetCapabilities:                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLifecycleV1PluginLifecycleGetDiagnostics:                  {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLifecycleV1PluginLifecycleGetInfo:                         {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLifecycleV1PluginLifecycleGetProfilingStatus:              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLifecycleV1PluginLifecycleHealthCheck:                     {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV1LogPluginCloseSession:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV1LogPluginCreateResourceSession:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV1LogPluginCreateSession:                              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV1LogPluginGetSession:                                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV1LogPluginGetSupportedResources:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV1LogPluginListSessions:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV1LogPluginUpdateSessionOptions:                       {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV2LogPluginCloseSession:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV2LogPluginCreateSession:                              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV2LogPluginGetSession:                                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV2LogPluginGetSupportedResources:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV2LogPluginListFacetValues:                            {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV2LogPluginListSessions:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV2LogPluginListSources:                                {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkLogsV2LogPluginUpdateSelection:                            {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkMetricV1MetricPluginGetFiniteCapabilities:                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkMetricV1MetricPluginGetMetricOwnerCatalog:                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkMetricV1MetricPluginGetResourceMetricsCatalog:             {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkMetricV1MetricPluginGetSupportedResources:                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkMetricV1MetricPluginQuery:                                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkMetricV1MetricPluginQueryResource:                         {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkMetricV1MetricPluginQueryResources:                        {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkNetworkerV1NetworkerPluginClosePortForwardSession:         {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkNetworkerV1NetworkerPluginFindPortForwardSessions:         {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkNetworkerV1NetworkerPluginGetPortForwardSession:           {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkNetworkerV1NetworkerPluginGetSupportedPortForwardTargets:  {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkNetworkerV1NetworkerPluginListPortForwardSessions:         {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkNetworkerV1NetworkerPluginStartPortForwardSession:         {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkNetworkerV1NetworkerPluginStartResourcePortForwardSession: {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkSettingsV1SettingsPluginGetSetting:                        {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkSettingsV1SettingsPluginGetSettingValue:                   {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkSettingsV1SettingsPluginListSettings:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkSettingsV1SettingsPluginValidateSetting:                   {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkToolsV3ToolsPluginCallTool:                                {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanSdkToolsV3ToolsPluginListTools:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanPluginArchiveCommit:                                          {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrStateWritten},
+	SpanPluginArchiveRecover:                                         {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPreviousRunning, AttrWasManaged},
+	SpanPluginArchiveRollback:                                        {AttrCandidatePublished, AttrErrorClassSnake, AttrFailedStep, AttrOldUnloaded, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginCommit:                                                 {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrStatePublished},
+	SpanPluginCrash:                                                  {AttrErrorClassSnake, AttrExitClass, AttrInCrashCycle, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginDownload:                                               {AttrBytes, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrVersion},
+	SpanPluginExtract:                                                {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginHandshake:                                              {AttrDevMode, AttrErrorClassSnake, AttrGeneration, AttrOutcomeLegacy, AttrPluginIDSnake, AttrProtocolVersion},
+	SpanPluginHealthCheck:                                            {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrReason},
+	SpanPluginInit:                                                   {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginInstall:                                                {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSource, AttrVersion},
+	SpanPluginLoad:                                                   {AttrDevMode, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginRecoveryAttempt:                                        {AttrAttempt, AttrBackoffMs, AttrBudgetRemaining, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginReload:                                                 {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginRetry:                                                  {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginSetEnabled:                                             {AttrEnabled, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginShutdown:                                               {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginShutdownAll:                                            {AttrFailedCount, AttrOutcomeLegacy, AttrPluginCount},
+	SpanPluginStart:                                                  {AttrDevMode, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginStartPlugin:                                            {AttrCapabilities, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginUninstall:                                              {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginUnlinkDev:                                              {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginUnload:                                                 {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanRegistryDownloadPlugin:                                       {AttrBytes, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrVersion},
+	SpanRegistryGetPluginDownloadStats:                               {AttrDays, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanRegistryGetPluginReadme:                                      {AttrBytes, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanRegistryGetPluginReviews:                                     {AttrCount, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPage, AttrPluginIDSnake},
+	SpanRegistryGetPluginVersions:                                    {AttrCount, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanRegistryHTTP:                                                 {AttrArtifact, AttrErrorClassSnake, AttrHTTPRequestMethod, AttrHTTPResponseStatusCode, AttrOutcomeLegacy},
+	SpanRegistryListPlugins:                                          {AttrCount, AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanRegistrySearchPlugins:                                        {AttrCount, AttrErrorClassSnake, AttrHasCategory, AttrHasQuery, AttrHasSort, AttrOutcomeLegacy},
+	SpanResourceAction:                                               {AttrAction, AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceActionBulk:                                           {AttrAction, AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceActionBulkChild:                                      {AttrAction, AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceActionConfirmWait:                                    {AttrOutcomeLegacy},
+	SpanResourceActionDispatch:                                       {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceActionFirstEvent:                                     {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceActionPolicy:                                         {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceActionPrepare:                                        {AttrAction, AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceActionPreview:                                        {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceActionRecord:                                         {AttrErrorClassSnake, AttrGraphBound, AttrOutcomeLegacy, AttrPhase},
+	SpanResourceActionResolve:                                        {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceActionRetry:                                          {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceAttachStreamAction:                                   {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceCancelStreamAction:                                   {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceCatalog:                                              {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceCheckConnection:                                      {AttrErrorClassSnake, AttrConnectionPresent, AttrPluginIDSnake},
+	SpanResourceCloseScopeValuesWatch:                                {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceCompletePredicate:                                    {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceConnectionSync:                                       {AttrConnectionCount, AttrErrorClassSnake, AttrPluginIDSnake},
+	SpanResourceDeleteBatch:                                          {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceDeleteBatchCurrent:                                   {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceDeleteBatchWithdraw:                                  {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceEnumerate:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceFeatures:                                             {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceGet:                                                  {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceGetActions:                                           {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceGetAllConnectionStates:                               {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceGetConnection:                                        {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceGetConnectionMetadata:                                {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceGetHealth:                                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceGetRelationships:                                     {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceGetResourceDefinition:                                {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceGetResourceEvents:                                    {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceGetResourceGroups:                                    {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceGetSchemaDocument:                                    {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceGetSchemaFields:                                      {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceGetSourceStates:                                      {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceHasPlugin:                                            {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceImportConnectionProfile:                              {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceListAllConnections:                                   {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceListConnectionProfiles:                               {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceListConnections:                                      {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceListPlugins:                                          {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceLoadConnections:                                      {AttrErrorClassSnake, AttrPluginIDSnake},
+	SpanResourceMutate:                                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceNativeQuery:                                          {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceQueryOnce:                                            {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanResourceRefreshConnectionMetadata:                            {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceRemoveConnection:                                     {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceRenameConnection:                                     {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceResetConnectionProfile:                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceResolveEditorSchema:                                  {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceResolveReference:                                     {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceResolveSchema:                                        {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceResolveTarget:                                        {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceRetryConnectionSources:                               {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceSaveConnectionProfile:                                {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceScopeValues:                                          {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceSourceOpen:                                           {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceStartConnection:                                      {AttrErrorClassSnake, AttrConnectionPresent, AttrPluginIDSnake},
+	SpanResourceStopConnection:                                       {AttrErrorClassSnake, AttrConnectionPresent, AttrPluginIDSnake},
+	SpanResourceStreamAction:                                         {AttrAction, AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceStreamActionAdmission:                                {AttrAction, AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceStreamActionOpen:                                     {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceWatchScopeValues:                                     {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanSettingsErase:                                                {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanSettingsOverrides:                                            {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanSettingsPluginSchema:                                         {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanSettingsSave:                                                 {AttrCategory, AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanSettingsScrub:                                                {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanSignalsCatalog:                                               {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanSignalsQuery:                                                 {AttrErrorClassSnake, AttrOutcomeLegacy, AttrSignalsSignals, AttrSignalsSubjects},
+	SpanSignalsReach:                                                 {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrSignalsPlugin},
+	SpanSignalsRead:                                                  {AttrErrorClassSnake, AttrOutcomeLegacy},
+	SpanToolsCallTool:                                                {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrTool},
+	SpanToolsHasPlugin:                                               {AttrPluginIDSnake},
+	SpanToolsListAll:                                                 {},
+	SpanToolsListPlugins:                                             {},
+	SpanToolsOnPluginDestroy:                                         {AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanToolsOnPluginInit:                                            {AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanToolsOnPluginShutdown:                                        {AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanToolsOnPluginStart:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanToolsOnPluginStop:                                            {AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanViewdataClose:                                                {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanViewdataOpen:                                                 {AttrErrorClassSnake, AttrConnectionPresent, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanViewdataRefresh:                                              {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanViewdataSync:                                                 {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanViewdataVisible:                                              {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanWindowRestoreSession:                                         {AttrErrorClassSnake, AttrFailed, AttrOutcomeLegacy, AttrRestored, AttrWindowCount},
+	SpanWindowSaveState:                                              {AttrErrorClassSnake, AttrOutcomeLegacy, AttrWindowCount},
+}
+
 // Metric names and units.
 const (
 	MetricMetricPipelineEvents               = "omniview.metric.pipeline.events"
@@ -591,6 +1303,24 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricWailsCallDuration:              {},
 }
 
+// Event names.
+const (
+	EventNativeLaunchFailed               = "native.launch.failed"
+	EventPage                             = "page"
+	EventPhase                            = "phase"
+	EventPluginOpsLockAcquired            = "plugin.ops_lock.acquired"
+	EventRecoverySuperseded               = "recovery.superseded"
+	EventResourceActionAdmission          = "resource.action.admission"
+	EventResourceActionCancel             = "resource.action.cancel"
+	EventResourceActionCompletion         = "resource.action.completion"
+	EventResourceActionObservation        = "resource.action.observation"
+	EventResourceActionPayload            = "resource.action.payload"
+	EventResourceActionProducerCompletion = "resource.action.producer_completion"
+	EventResourceActionResult             = "resource.action.result"
+	EventResourceActionStopRegistration   = "resource.action.stop_registration"
+	EventResourceActionTerminal           = "resource.action.terminal"
+)
+
 // UploadableKeys are the keys that may leave the machine (class != local).
 var UploadableKeys = map[attribute.Key]bool{
 	AttrAction:                 true,
@@ -716,6 +1446,9 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrResultBytes:            true,
 	AttrResults:                true,
 	AttrRPCGrpcStatusCode:      true,
+	AttrRPCMethod:              true,
+	AttrRPCResponseStatusCode:  true,
+	AttrRPCSystemName:          true,
 	AttrSelectedReady:          true,
 	AttrSelectionKnown:         true,
 	AttrServedTypes:            true,
