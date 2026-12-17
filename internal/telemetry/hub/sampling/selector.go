@@ -90,6 +90,7 @@ type pendingTrace struct {
 
 type decision struct {
 	keep  bool
+	err   bool // the trace had an error or slow span, so UploadErrors still allows it
 	until time.Time
 }
 
@@ -168,8 +169,10 @@ func (s *Selector) OnEnd(span sdktrace.ReadOnlySpan) {
 	s.mu.Lock()
 	s.expire(now)
 	if d, ok := s.decided[tid]; ok && now.Before(d.until) {
-		// A span that ends after its trace's root: follow the decision.
-		if d.keep {
+		// A span that ends after its trace's root: follow the decision, as long as the current
+		// mode still allows the trace. A decision made under UploadAll does not carry an
+		// ordinary trace's late spans into UploadErrors.
+		if d.keep && (mode == UploadAll || d.err) {
 			forward = s.charge(now, []sdktrace.ReadOnlySpan{span})
 		} else {
 			s.stats.Mode++ // counted with the trace's drop reason family
@@ -246,7 +249,7 @@ func (s *Selector) decide(tid trace.TraceID, p *pendingTrace, rootName string, m
 			}
 		}
 	}
-	s.decided[tid] = decision{keep: keep, until: now.Add(s.o.Window)}
+	s.decided[tid] = decision{keep: keep, err: isErr, until: now.Add(s.o.Window)}
 	return forward
 }
 

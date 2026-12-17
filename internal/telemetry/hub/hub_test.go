@@ -311,6 +311,23 @@ func TestUploadFollowsMode(t *testing.T) {
 	require.Empty(t, uploaded())
 }
 
+func TestUploadDropsSpansQueuedBeforeADowngrade(t *testing.T) {
+	f := newFixture(t, privacy.LevelAll, nil)
+	_, end := f.span(context.Background(), "test.queued", time.Millisecond, false)
+	end() // picked under all, still in the upload batch
+
+	f.h.SetLevel(privacy.LevelError, SourceSettings)
+	require.NoError(t, f.h.Flush(context.Background()))
+	require.Empty(t, f.upload.GetSpans(), "a span picked under all is not uploaded under error")
+	require.Equal(t, uint64(1), f.h.Status().Dropped[DropUploadLevel])
+
+	f.h.SetLevel(privacy.LevelAll, SourceSettings)
+	_, end = f.span(context.Background(), "test.after", time.Millisecond, false)
+	end()
+	require.NoError(t, f.h.Flush(context.Background()))
+	require.Len(t, f.upload.GetSpans(), 1, "raising the level again uploads new spans")
+}
+
 func TestLowDiskStopsStoreWrites(t *testing.T) {
 	f := newFixture(t, privacy.LevelLocal, nil)
 	f.free.Store(uint64(100 * janitor.MiB))

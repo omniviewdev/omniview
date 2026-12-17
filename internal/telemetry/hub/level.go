@@ -159,7 +159,11 @@ func (h *Hub) applyLocked() {
 	default:
 		h.storeBlock.Store(blockNone)
 	}
-	h.sel.SetMode(uploadMode(lvl))
+	m := uploadMode(lvl)
+	if old := sampling.UploadMode(h.uploadMode.Swap(int32(m))); m < old {
+		h.uploadEpoch.Add(1)
+	}
+	h.sel.SetMode(m)
 }
 
 // setDiskMode records the janitor's disk mode and stops or resumes store writes.

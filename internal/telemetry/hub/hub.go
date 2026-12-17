@@ -60,6 +60,9 @@ const (
 	// DropLowDisk counts spans and aggregate series dropped while the janitor reports critically
 	// low disk space.
 	DropLowDisk = "low_disk"
+	// DropUploadLevel counts spans the upload gate held back because the consent level was
+	// lowered after they were picked, or uploads nothing now.
+	DropUploadLevel = "upload_level"
 )
 
 // Options configures [New]. Zero fields take the defaults.
@@ -121,6 +124,13 @@ type Hub struct {
 	tracing atomic.Bool
 	// storeBlock says whether, and why, store writes are stopped (block* constants).
 	storeBlock atomic.Int32
+	// uploadMode is the selector's upload mode, read by the upload gate at export time.
+	uploadMode atomic.Int32
+	// uploadEpoch counts the times the upload mode was lowered. Spans are stamped with it on
+	// their way into the upload batch processor, and the upload gate drops spans stamped in an
+	// earlier epoch, so a batch queued under a wider consent level is not delivered under a
+	// narrower one.
+	uploadEpoch atomic.Uint64
 
 	mu     sync.Mutex
 	level  levelState
@@ -246,9 +256,9 @@ func (h *Hub) buildProviders(o Options) {
 
 	var upload sdktrace.SpanProcessor = discard{}
 	if o.Upload != nil {
-		upload = sdktrace.NewBatchSpanProcessor(o.Upload,
+		upload = uploadStamp{h: h, next: sdktrace.NewBatchSpanProcessor(uploadGate{h: h, next: o.Upload},
 			sdktrace.WithBatchTimeout(UploadBatchTimeout),
-			sdktrace.WithMaxExportBatchSize(UploadMaxBatch))
+			sdktrace.WithMaxExportBatchSize(UploadMaxBatch))}
 	}
 	h.sel = sampling.NewSelector(upload, o.Selector)
 	storeBSP := sdktrace.NewBatchSpanProcessor(storeGate{h: h, next: h.store.SpanExporter()})
