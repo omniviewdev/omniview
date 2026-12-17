@@ -1,4 +1,5 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { FollowLive } from '../TimeAxis/FollowLive';
 import { Pipeline, type PipelineProps } from './Pipeline';
@@ -37,6 +38,22 @@ describe('usePipelineSelection', () => {
     rerender(<Run key="second" currentId="" />);
     expect(screen.getByRole('button', { name: /^Prepare/, pressed: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Follow live', pressed: true })).toBeTruthy();
+  });
+
+  it('pins the displayed step when a new observation arrives in the same batch', () => {
+    const { result } = renderHook(() => {
+      const [cursor, advance] = useState('compile');
+      return { ...usePipelineSelection(cursor), advance };
+    });
+    act(() => {
+      result.current.onFollowingChange(false);
+      result.current.advance('test');
+    });
+    expect(result.current.selectedId).toBe('compile');
+    act(() => {
+      result.current.onFollowingChange(true);
+    });
+    expect(result.current.selectedId).toBe('test');
   });
 
   it('freezes the latest cursor, preserves a deliberate selection in the same batch and resumes on clear', () => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { PipelineTree, type PipelineTreeRow } from './PipelineTree';
@@ -90,6 +90,25 @@ describe('PipelineTree', () => {
     rerender(show('publish'));
     expect(document.activeElement).toBe(first);
     expect(stops()).toEqual([first]);
+  });
+
+  it('keeps a temporarily revealed branch open for keyboard focus until the user leaves', () => {
+    const show = (selectedId: string) => (
+      <>
+        <button type="button">Outside</button>
+        <PipelineTree label="Steps" rows={rows} selectedId={selectedId} collapsedIds={['build']}
+          onSelect={() => undefined} onCollapsedIdsChange={() => undefined} />
+      </>
+    );
+    const { rerender } = render(show('test'));
+    const child = screen.getByRole('treeitem', { selected: true });
+    act(() => child.focus());
+    rerender(show('publish'));
+    expect(document.activeElement).toBe(child);
+    expect(screen.getAllByRole('treeitem').filter(item => item.tabIndex === 0)).toEqual([child]);
+    act(() => screen.getByRole('button').focus());
+    expect(screen.getByRole('treeitem', { name: /Build/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('treeitem', { name: /Publish/ }).tabIndex).toBe(0);
   });
 
   it('counts changed issues below nested folds and reveals only ancestors, not a selected parent', () => {

@@ -567,6 +567,24 @@ describe('GraphCanvas: fitting the graph to its box', () => {
     expect(scaleOf(container)).toBeCloseTo(first, 5);
   });
 
+  it('keeps the last stage in frame when a flow grows wider without adding nodes, until the user zooms', () => {
+    const ids = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const edges = ids.slice(1).map((id, i): CanvasEdge => ({ id, from: ids.at(i)!, to: id, state: 'present' }));
+    const show = (sublabel: string) => {
+      const nodes = ids.map((id, rank): CanvasNode => ({ id, label: id, rank, step: rank, kind: 'application', state: 'present', sublabel }));
+      return <GraphCanvas {...ready()} layout="flow" centreId={undefined} nodes={nodes} edges={edges} selectedId="F" />;
+    };
+    const { container, rerender } = render(show('Queued'));
+    const initial = scaleOf(container);
+    rerender(show('Passed · 0:01'));
+    expect(screenOf(container, 'F').clientX).toBeLessThan(BOX.width);
+    expect(scaleOf(container)).toBeLessThan(initial);
+    fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
+    const zoomed = scaleOf(container);
+    rerender(show('Queued'));
+    expect(scaleOf(container)).toBe(zoomed);
+  });
+
   it('counts a fit made with the tool as not moved: the graph then follows its nodes again', () => {
     const { container, rerender } = render(<GraphCanvas {...withGraph(basicGraph())} steps={1} />);
     fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
