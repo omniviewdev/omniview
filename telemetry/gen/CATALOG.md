@@ -83,43 +83,43 @@ The log message body of an event stays local; only its name and attributes may b
 | `action` | string | - | technical | yes, at the consented level | core |  |
 | `action_phase` | string | - | technical | yes, at the consented level | core |  |
 | `api_version` | string | - | local | no (local only) | core | legacy, API group/version incl. CRD groups |
-| `artifact` | string | - | technical | yes, at the consented level | core |  |
-| `attempt` | string | - | technical | yes, at the consented level | core |  |
+| `artifact` | bool | - | technical | yes, at the consented level | core |  |
+| `attempt` | int | - | technical | yes, at the consented level | core |  |
 | `audience` | string | - | technical | yes, at the consented level | core |  |
 | `auth.strategy` | string | - | technical | yes, at the consented level | core |  |
-| `backoff_ms` | string | - | technical | yes, at the consented level | core |  |
+| `backoff_ms` | int | - | technical | yes, at the consented level | core |  |
 | `budget_exhausted` | string | - | technical | yes, at the consented level | core |  |
 | `budget_reason` | string | - | technical | yes, at the consented level | core |  |
-| `budget_remaining` | string | - | technical | yes, at the consented level | core |  |
-| `bytes` | string | - | technical | yes, at the consented level | core |  |
+| `budget_remaining` | int | - | technical | yes, at the consented level | core |  |
+| `bytes` | int | - | technical | yes, at the consented level | core |  |
 | `cache.hit` | string | - | technical | yes, at the consented level | core |  |
 | `cached` | string | - | technical | yes, at the consented level | core |  |
-| `candidate_published` | string | - | technical | yes, at the consented level | core |  |
+| `candidate_published` | bool | - | technical | yes, at the consented level | core |  |
 | `candidates` | string | - | technical | yes, at the consented level | core |  |
 | `capabilities` | string | - | technical | yes, at the consented level | core |  |
 | `category` | string | - | technical | yes, at the consented level | core |  |
 | `cause` | string | - | local | no (local only) | core | legacy, free-text cause |
 | `changed` | string | - | technical | yes, at the consented level | core |  |
 | `changes` | string | - | technical | yes, at the consented level | core |  |
-| `command` | string | - | technical | yes, at the consented level | core |  |
+| `command` | int | - | technical | yes, at the consented level | core |  |
 | `conflicts` | string | - | technical | yes, at the consented level | core |  |
 | `connection` | string | - | local | no (local only) | core | legacy, connection id (embeds kube context name); migrate to omniview.connection.ref |
-| `connection_count` | string | - | technical | yes, at the consented level | core |  |
+| `connection_count` | int | - | technical | yes, at the consented level | core |  |
 | `connection_id` | string | - | local | no (local only) | core | legacy, connection id (embeds kube context name); migrate to omniview.connection.ref |
 | `connection_type` | string | - | technical | yes, at the consented level | core |  |
 | `continued` | string | - | technical | yes, at the consented level | core |  |
 | `cordon.known` | string | - | technical | yes, at the consented level | core |  |
 | `cordon.succeeded` | string | - | technical | yes, at the consented level | core |  |
-| `count` | string | - | technical | yes, at the consented level | core |  |
+| `count` | int | - | technical | yes, at the consented level | core |  |
 | `create_ms` | string | - | technical | yes, at the consented level | core |  |
-| `cut` | string | - | technical | yes, at the consented level | core |  |
-| `days` | string | - | technical | yes, at the consented level | core |  |
+| `cut` | bool | - | technical | yes, at the consented level | core |  |
+| `days` | int | - | technical | yes, at the consented level | core |  |
 | `described` | string | - | technical | yes, at the consented level | core |  |
-| `dev_mode` | string | - | public | yes, at the consented level | core |  |
+| `dev_mode` | bool | - | public | yes, at the consented level | core |  |
 | `discovered_lists` | string | - | technical | yes, at the consented level | core |  |
 | `domain` | string | - | technical | yes, at the consented level | core |  |
-| `duration_ms` | string | - | technical | yes, at the consented level | core |  |
-| `enabled` | string | - | technical | yes, at the consented level | core |  |
+| `duration_ms` | int | - | technical | yes, at the consented level | core |  |
+| `enabled` | bool | - | technical | yes, at the consented level | core |  |
 | `error.class` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `error.reason` | string | - | local | no (local only) | core | legacy, free-text reason from the API server |
 | `error.type` | enum | not_found, unauthorized, forbidden, conflict, invalid, unavailable, timeout, canceled, internal, unknown | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
@@ -129,24 +129,24 @@ The log message body of an event stays local; only its name and attributes may b
 | `exception.stacktrace` | string | - | local | no (local only) | core | legacy, stack trace with file paths |
 | `exception.type` | string | - | technical | yes, at the consented level | core |  |
 | `exit_class` | string | - | technical | yes, at the consented level | core |  |
-| `failed` | string | - | technical | yes, at the consented level | core |  |
-| `failed_count` | string | - | technical | yes, at the consented level | core |  |
+| `failed` | int | - | technical | yes, at the consented level | core |  |
+| `failed_count` | int | - | technical | yes, at the consented level | core |  |
 | `failed_groups` | string | - | technical | yes, at the consented level | core |  |
 | `failed_step` | string | - | technical | yes, at the consented level | core |  |
 | `follow` | string | - | technical | yes, at the consented level | core |  |
 | `forward.kind` | string | - | technical | yes, at the consented level | core |  |
 | `generation` | string | - | technical | yes, at the consented level | core |  |
-| `graph_bound` | string | - | technical | yes, at the consented level | core |  |
+| `graph_bound` | bool | - | technical | yes, at the consented level | core |  |
 | `grpc_code` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
-| `has_category` | string | - | technical | yes, at the consented level | core |  |
-| `has_query` | string | - | technical | yes, at the consented level | core |  |
-| `has_sort` | string | - | technical | yes, at the consented level | core |  |
+| `has_category` | bool | - | technical | yes, at the consented level | core |  |
+| `has_query` | bool | - | technical | yes, at the consented level | core |  |
+| `has_sort` | bool | - | technical | yes, at the consented level | core |  |
 | `host.arch` | string | - | public | yes, at the consented level | core |  |
 | `http.request.method` | string | - | technical | yes, at the consented level | core |  |
-| `http.response.status_code` | string | - | technical | yes, at the consented level | core |  |
-| `in_crash_cycle` | string | - | technical | yes, at the consented level | core |  |
+| `http.response.status_code` | int | - | technical | yes, at the consented level | core |  |
+| `in_crash_cycle` | bool | - | technical | yes, at the consented level | core |  |
 | `include_previous` | string | - | technical | yes, at the consented level | core |  |
-| `items` | string | - | technical | yes, at the consented level | core |  |
+| `items` | int | - | technical | yes, at the consented level | core |  |
 | `k8s.reason` | string | - | technical | yes, at the consented level | core |  |
 | `k8s.resource` | string | - | local | no (local only) | core | legacy, raw resource incl. CRDs; migrate to omniview.resource.kind_class |
 | `k8s.status_code` | string | - | technical | yes, at the consented level | core |  |
@@ -154,7 +154,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `latest` | string | - | technical | yes, at the consented level | core |  |
 | `leases` | string | - | technical | yes, at the consented level | core |  |
 | `level` | string | - | technical | yes, at the consented level | core |  |
-| `local_port` | string | - | technical | yes, at the consented level | core |  |
+| `local_port` | int | - | technical | yes, at the consented level | core |  |
 | `log.source` | string | - | technical | yes, at the consented level | core |  |
 | `metric_ids` | string | - | technical | yes, at the consented level | core |  |
 | `metrics` | string | - | technical | yes, at the consented level | core |  |
@@ -164,7 +164,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `namespace` | string | - | local | no (local only) | core | legacy, raw namespace name |
 | `namespaces` | string | - | technical | yes, at the consented level | core |  |
 | `node` | string | - | local | no (local only) | core | legacy, node name |
-| `old_unloaded` | string | - | technical | yes, at the consented level | core |  |
+| `old_unloaded` | bool | - | technical | yes, at the consented level | core |  |
 | `omniview.action.id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `omniview.action.outcome` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `omniview.action.stage` | string | - | technical | yes, at the consented level | core |  |
@@ -175,7 +175,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.connection.ref` | string | - | local | no (local only) | core | contract key (plans/00 section 5) |
 | `omniview.count_bucket` | enum | 0, 1, 2-10, 11-50, 51-200, 201-1000, 1001+ | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.credential.failure_code` | string | - | technical | yes, at the consented level | core |  |
-| `omniview.development` | string | - | public | yes, at the consented level | core |  |
+| `omniview.development` | bool | - | public | yes, at the consented level | core |  |
 | `omniview.error.code` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `omniview.git_commit` | string | - | public | yes, at the consented level | core |  |
 | `omniview.op.domain` | enum | resource, exec, logs, metric, networker, action, credential, plugin, graph, settings, ui | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
@@ -189,14 +189,14 @@ The log message body of an event stays local; only its name and attributes may b
 | `operation` | string | - | technical | yes, at the consented level | core |  |
 | `os.type` | string | - | public | yes, at the consented level | core |  |
 | `outcome` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
-| `page` | string | - | technical | yes, at the consented level | core |  |
+| `page` | int | - | technical | yes, at the consented level | core |  |
 | `page_size` | string | - | technical | yes, at the consented level | core |  |
 | `pages` | string | - | technical | yes, at the consented level | core |  |
 | `panic_type` | string | - | technical | yes, at the consented level | core |  |
 | `phase` | string | - | technical | yes, at the consented level | core |  |
 | `plugin` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `plugin.id` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
-| `plugin_count` | string | - | technical | yes, at the consented level | core |  |
+| `plugin_count` | int | - | technical | yes, at the consented level | core |  |
 | `plugin_id` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `pod.name` | string | - | local | no (local only) | core | legacy, pod name |
 | `pod.namespace` | string | - | local | no (local only) | core | legacy, raw namespace name |
@@ -204,13 +204,13 @@ The log message body of an event stays local; only its name and attributes may b
 | `pods.selected` | string | - | technical | yes, at the consented level | core |  |
 | `pods.skipped` | string | - | technical | yes, at the consented level | core |  |
 | `pods_listed` | string | - | technical | yes, at the consented level | core |  |
-| `previous_running` | string | - | technical | yes, at the consented level | core |  |
+| `previous_running` | bool | - | technical | yes, at the consented level | core |  |
 | `prometheus.found` | string | - | technical | yes, at the consented level | core |  |
 | `protocol` | string | - | technical | yes, at the consented level | core |  |
-| `protocol_version` | string | - | public | yes, at the consented level | core |  |
-| `provider_count` | string | - | technical | yes, at the consented level | core |  |
+| `protocol_version` | int | - | public | yes, at the consented level | core |  |
+| `provider_count` | int | - | technical | yes, at the consented level | core |  |
 | `reason` | string | - | technical | yes, at the consented level | core |  |
-| `remote_port` | string | - | technical | yes, at the consented level | core |  |
+| `remote_port` | int | - | technical | yes, at the consented level | core |  |
 | `replay.bytes` | string | - | technical | yes, at the consented level | core |  |
 | `replay.lines` | string | - | technical | yes, at the consented level | core |  |
 | `replay.unknown` | string | - | technical | yes, at the consented level | core |  |
@@ -222,8 +222,8 @@ The log message body of an event stays local; only its name and attributes may b
 | `resource_id` | string | - | local | no (local only) | core | legacy, object name |
 | `resource_key` | string | - | local | no (local only) | core | legacy, namespace/name key |
 | `resource_type` | string | - | local | no (local only) | core | legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class |
-| `restored` | string | - | technical | yes, at the consented level | core |  |
-| `result_bytes` | string | - | technical | yes, at the consented level | core |  |
+| `restored` | int | - | technical | yes, at the consented level | core |  |
+| `result_bytes` | int | - | technical | yes, at the consented level | core |  |
 | `results` | string | - | technical | yes, at the consented level | core |  |
 | `rpc.grpc.status_code` | string | - | technical | yes, at the consented level | core |  |
 | `selected_ready` | string | - | technical | yes, at the consented level | core |  |
@@ -232,20 +232,20 @@ The log message body of an event stays local; only its name and attributes may b
 | `served_types` | string | - | technical | yes, at the consented level | core |  |
 | `service.instance.id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `session_id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
-| `sessions` | string | - | technical | yes, at the consented level | core |  |
+| `sessions` | int | - | technical | yes, at the consented level | core |  |
 | `shape` | string | - | technical | yes, at the consented level | core |  |
 | `signals.connection` | string | - | local | no (local only) | core | legacy, connection id; migrate to omniview.connection.ref |
 | `signals.plugin` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
-| `signals.signals` | string | - | technical | yes, at the consented level | core |  |
-| `signals.subjects` | string | - | technical | yes, at the consented level | core |  |
+| `signals.signals` | int | - | technical | yes, at the consented level | core |  |
+| `signals.subjects` | int | - | technical | yes, at the consented level | core |  |
 | `snapshot_items` | string | - | technical | yes, at the consented level | core |  |
 | `source` | string | - | technical | yes, at the consented level | core |  |
 | `source_id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `stage` | string | - | technical | yes, at the consented level | core |  |
 | `stat` | string | - | technical | yes, at the consented level | core |  |
 | `state` | string | - | technical | yes, at the consented level | core |  |
-| `state_published` | string | - | technical | yes, at the consented level | core |  |
-| `state_written` | string | - | technical | yes, at the consented level | core |  |
+| `state_published` | bool | - | technical | yes, at the consented level | core |  |
+| `state_written` | bool | - | technical | yes, at the consented level | core |  |
 | `status` | string | - | technical | yes, at the consented level | core |  |
 | `stream` | string | - | technical | yes, at the consented level | core |  |
 | `subscription_id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
@@ -259,8 +259,8 @@ The log message body of an event stays local; only its name and attributes may b
 | `url.path` | string | - | local | no (local only) | core | legacy, registry URL path |
 | `version` | string | - | public | yes, at the consented level | core |  |
 | `version_pinned` | string | - | technical | yes, at the consented level | core |  |
-| `wait_ms` | string | - | technical | yes, at the consented level | core |  |
-| `was_managed` | string | - | technical | yes, at the consented level | core |  |
+| `wait_ms` | int | - | technical | yes, at the consented level | core |  |
+| `was_managed` | bool | - | technical | yes, at the consented level | core |  |
 | `watch.code` | string | - | technical | yes, at the consented level | core |  |
-| `window_count` | string | - | technical | yes, at the consented level | core |  |
+| `window_count` | int | - | technical | yes, at the consented level | core |  |
 | `work` | string | - | technical | yes, at the consented level | core |  |

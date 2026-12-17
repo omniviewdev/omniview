@@ -18,29 +18,29 @@ const (
 	AttrActionPhase = attribute.Key("action_phase")
 	// AttrAPIVersion is string, class local. Note: legacy, API group/version incl. CRD groups.
 	AttrAPIVersion = attribute.Key("api_version")
-	// AttrArtifact is string, class technical.
+	// AttrArtifact is bool, class technical.
 	AttrArtifact = attribute.Key("artifact")
-	// AttrAttempt is string, class technical.
+	// AttrAttempt is int, class technical.
 	AttrAttempt = attribute.Key("attempt")
 	// AttrAudience is string, class technical.
 	AttrAudience = attribute.Key("audience")
 	// AttrAuthStrategy is string, class technical.
 	AttrAuthStrategy = attribute.Key("auth.strategy")
-	// AttrBackoffMs is string, class technical.
+	// AttrBackoffMs is int, class technical.
 	AttrBackoffMs = attribute.Key("backoff_ms")
 	// AttrBudgetExhausted is string, class technical.
 	AttrBudgetExhausted = attribute.Key("budget_exhausted")
 	// AttrBudgetReason is string, class technical.
 	AttrBudgetReason = attribute.Key("budget_reason")
-	// AttrBudgetRemaining is string, class technical.
+	// AttrBudgetRemaining is int, class technical.
 	AttrBudgetRemaining = attribute.Key("budget_remaining")
-	// AttrBytes is string, class technical.
+	// AttrBytes is int, class technical.
 	AttrBytes = attribute.Key("bytes")
 	// AttrCacheHit is string, class technical.
 	AttrCacheHit = attribute.Key("cache.hit")
 	// AttrCached is string, class technical.
 	AttrCached = attribute.Key("cached")
-	// AttrCandidatePublished is string, class technical.
+	// AttrCandidatePublished is bool, class technical.
 	AttrCandidatePublished = attribute.Key("candidate_published")
 	// AttrCandidates is string, class technical.
 	AttrCandidates = attribute.Key("candidates")
@@ -54,13 +54,13 @@ const (
 	AttrChanged = attribute.Key("changed")
 	// AttrChanges is string, class technical.
 	AttrChanges = attribute.Key("changes")
-	// AttrCommand is string, class technical.
+	// AttrCommand is int, class technical.
 	AttrCommand = attribute.Key("command")
 	// AttrConflicts is string, class technical.
 	AttrConflicts = attribute.Key("conflicts")
 	// AttrConnection is string, class local. Note: legacy, connection id (embeds kube context name); migrate to omniview.connection.ref.
 	AttrConnection = attribute.Key("connection")
-	// AttrConnectionCount is string, class technical.
+	// AttrConnectionCount is int, class technical.
 	AttrConnectionCount = attribute.Key("connection_count")
 	// AttrConnectionIDSnake is string, class local. Note: legacy, connection id (embeds kube context name); migrate to omniview.connection.ref.
 	AttrConnectionIDSnake = attribute.Key("connection_id")
@@ -72,25 +72,25 @@ const (
 	AttrCordonKnown = attribute.Key("cordon.known")
 	// AttrCordonSucceeded is string, class technical.
 	AttrCordonSucceeded = attribute.Key("cordon.succeeded")
-	// AttrCount is string, class technical.
+	// AttrCount is int, class technical.
 	AttrCount = attribute.Key("count")
 	// AttrCreateMs is string, class technical.
 	AttrCreateMs = attribute.Key("create_ms")
-	// AttrCut is string, class technical.
+	// AttrCut is bool, class technical.
 	AttrCut = attribute.Key("cut")
-	// AttrDays is string, class technical.
+	// AttrDays is int, class technical.
 	AttrDays = attribute.Key("days")
 	// AttrDescribed is string, class technical.
 	AttrDescribed = attribute.Key("described")
-	// AttrDevMode is string, class public.
+	// AttrDevMode is bool, class public.
 	AttrDevMode = attribute.Key("dev_mode")
 	// AttrDiscoveredLists is string, class technical.
 	AttrDiscoveredLists = attribute.Key("discovered_lists")
 	// AttrDomain is string, class technical.
 	AttrDomain = attribute.Key("domain")
-	// AttrDurationMs is string, class technical.
+	// AttrDurationMs is int, class technical.
 	AttrDurationMs = attribute.Key("duration_ms")
-	// AttrEnabled is string, class technical.
+	// AttrEnabled is bool, class technical.
 	AttrEnabled = attribute.Key("enabled")
 	// AttrErrorClassLegacy is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrErrorClassLegacy = attribute.Key("error.class")
@@ -110,9 +110,9 @@ const (
 	AttrExceptionType = attribute.Key("exception.type")
 	// AttrExitClass is string, class technical.
 	AttrExitClass = attribute.Key("exit_class")
-	// AttrFailed is string, class technical.
+	// AttrFailed is int, class technical.
 	AttrFailed = attribute.Key("failed")
-	// AttrFailedCount is string, class technical.
+	// AttrFailedCount is int, class technical.
 	AttrFailedCount = attribute.Key("failed_count")
 	// AttrFailedGroups is string, class technical.
 	AttrFailedGroups = attribute.Key("failed_groups")
@@ -124,27 +124,27 @@ const (
 	AttrForwardKind = attribute.Key("forward.kind")
 	// AttrGeneration is string, class technical.
 	AttrGeneration = attribute.Key("generation")
-	// AttrGraphBound is string, class technical.
+	// AttrGraphBound is bool, class technical.
 	AttrGraphBound = attribute.Key("graph_bound")
 	// AttrGrpcCode is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrGrpcCode = attribute.Key("grpc_code")
-	// AttrHasCategory is string, class technical.
+	// AttrHasCategory is bool, class technical.
 	AttrHasCategory = attribute.Key("has_category")
-	// AttrHasQuery is string, class technical.
+	// AttrHasQuery is bool, class technical.
 	AttrHasQuery = attribute.Key("has_query")
-	// AttrHasSort is string, class technical.
+	// AttrHasSort is bool, class technical.
 	AttrHasSort = attribute.Key("has_sort")
 	// AttrHostArch is string, class public.
 	AttrHostArch = attribute.Key("host.arch")
 	// AttrHTTPRequestMethod is string, class technical.
 	AttrHTTPRequestMethod = attribute.Key("http.request.method")
-	// AttrHTTPResponseStatusCode is string, class technical.
+	// AttrHTTPResponseStatusCode is int, class technical.
 	AttrHTTPResponseStatusCode = attribute.Key("http.response.status_code")
-	// AttrInCrashCycle is string, class technical.
+	// AttrInCrashCycle is bool, class technical.
 	AttrInCrashCycle = attribute.Key("in_crash_cycle")
 	// AttrIncludePrevious is string, class technical.
 	AttrIncludePrevious = attribute.Key("include_previous")
-	// AttrItems is string, class technical.
+	// AttrItems is int, class technical.
 	AttrItems = attribute.Key("items")
 	// AttrK8sReason is string, class technical.
 	AttrK8sReason = attribute.Key("k8s.reason")
@@ -160,7 +160,7 @@ const (
 	AttrLeases = attribute.Key("leases")
 	// AttrLevel is string, class technical.
 	AttrLevel = attribute.Key("level")
-	// AttrLocalPort is string, class technical.
+	// AttrLocalPort is int, class technical.
 	AttrLocalPort = attribute.Key("local_port")
 	// AttrLogSource is string, class technical.
 	AttrLogSource = attribute.Key("log.source")
@@ -180,7 +180,7 @@ const (
 	AttrNamespaces = attribute.Key("namespaces")
 	// AttrNode is string, class local. Note: legacy, node name.
 	AttrNode = attribute.Key("node")
-	// AttrOldUnloaded is string, class technical.
+	// AttrOldUnloaded is bool, class technical.
 	AttrOldUnloaded = attribute.Key("old_unloaded")
 	// AttrActionID is string, class pseudonymous.
 	AttrActionID = attribute.Key("omniview.action.id")
@@ -202,7 +202,7 @@ const (
 	AttrCountBucket = attribute.Key("omniview.count_bucket")
 	// AttrCredentialFailureCode is string, class technical.
 	AttrCredentialFailureCode = attribute.Key("omniview.credential.failure_code")
-	// AttrDevelopment is string, class public.
+	// AttrDevelopment is bool, class public.
 	AttrDevelopment = attribute.Key("omniview.development")
 	// AttrErrorCode is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrErrorCode = attribute.Key("omniview.error.code")
@@ -230,7 +230,7 @@ const (
 	AttrOSType = attribute.Key("os.type")
 	// AttrOutcomeLegacy is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrOutcomeLegacy = attribute.Key("outcome")
-	// AttrPage is string, class technical.
+	// AttrPage is int, class technical.
 	AttrPage = attribute.Key("page")
 	// AttrPageSize is string, class technical.
 	AttrPageSize = attribute.Key("page_size")
@@ -244,7 +244,7 @@ const (
 	AttrPlugin = attribute.Key("plugin")
 	// AttrPluginIDLegacy is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrPluginIDLegacy = attribute.Key("plugin.id")
-	// AttrPluginCount is string, class technical.
+	// AttrPluginCount is int, class technical.
 	AttrPluginCount = attribute.Key("plugin_count")
 	// AttrPluginIDSnake is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrPluginIDSnake = attribute.Key("plugin_id")
@@ -260,19 +260,19 @@ const (
 	AttrPodsSkipped = attribute.Key("pods.skipped")
 	// AttrPodsListed is string, class technical.
 	AttrPodsListed = attribute.Key("pods_listed")
-	// AttrPreviousRunning is string, class technical.
+	// AttrPreviousRunning is bool, class technical.
 	AttrPreviousRunning = attribute.Key("previous_running")
 	// AttrPrometheusFound is string, class technical.
 	AttrPrometheusFound = attribute.Key("prometheus.found")
 	// AttrProtocol is string, class technical.
 	AttrProtocol = attribute.Key("protocol")
-	// AttrProtocolVersion is string, class public.
+	// AttrProtocolVersion is int, class public.
 	AttrProtocolVersion = attribute.Key("protocol_version")
-	// AttrProviderCount is string, class technical.
+	// AttrProviderCount is int, class technical.
 	AttrProviderCount = attribute.Key("provider_count")
 	// AttrReason is string, class technical.
 	AttrReason = attribute.Key("reason")
-	// AttrRemotePort is string, class technical.
+	// AttrRemotePort is int, class technical.
 	AttrRemotePort = attribute.Key("remote_port")
 	// AttrReplayBytes is string, class technical.
 	AttrReplayBytes = attribute.Key("replay.bytes")
@@ -296,9 +296,9 @@ const (
 	AttrResourceKey = attribute.Key("resource_key")
 	// AttrResourceTypeSnake is string, class local. Note: legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class.
 	AttrResourceTypeSnake = attribute.Key("resource_type")
-	// AttrRestored is string, class technical.
+	// AttrRestored is int, class technical.
 	AttrRestored = attribute.Key("restored")
-	// AttrResultBytes is string, class technical.
+	// AttrResultBytes is int, class technical.
 	AttrResultBytes = attribute.Key("result_bytes")
 	// AttrResults is string, class technical.
 	AttrResults = attribute.Key("results")
@@ -316,7 +316,7 @@ const (
 	AttrServiceInstanceID = attribute.Key("service.instance.id")
 	// AttrSessionID is string, class pseudonymous.
 	AttrSessionID = attribute.Key("session_id")
-	// AttrSessions is string, class technical.
+	// AttrSessions is int, class technical.
 	AttrSessions = attribute.Key("sessions")
 	// AttrShape is string, class technical.
 	AttrShape = attribute.Key("shape")
@@ -324,9 +324,9 @@ const (
 	AttrSignalsConnection = attribute.Key("signals.connection")
 	// AttrSignalsPlugin is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrSignalsPlugin = attribute.Key("signals.plugin")
-	// AttrSignalsSignals is string, class technical.
+	// AttrSignalsSignals is int, class technical.
 	AttrSignalsSignals = attribute.Key("signals.signals")
-	// AttrSignalsSubjects is string, class technical.
+	// AttrSignalsSubjects is int, class technical.
 	AttrSignalsSubjects = attribute.Key("signals.subjects")
 	// AttrSnapshotItems is string, class technical.
 	AttrSnapshotItems = attribute.Key("snapshot_items")
@@ -340,9 +340,9 @@ const (
 	AttrStat = attribute.Key("stat")
 	// AttrState is string, class technical.
 	AttrState = attribute.Key("state")
-	// AttrStatePublished is string, class technical.
+	// AttrStatePublished is bool, class technical.
 	AttrStatePublished = attribute.Key("state_published")
-	// AttrStateWritten is string, class technical.
+	// AttrStateWritten is bool, class technical.
 	AttrStateWritten = attribute.Key("state_written")
 	// AttrStatus is string, class technical.
 	AttrStatus = attribute.Key("status")
@@ -370,13 +370,13 @@ const (
 	AttrVersion = attribute.Key("version")
 	// AttrVersionPinned is string, class technical.
 	AttrVersionPinned = attribute.Key("version_pinned")
-	// AttrWaitMs is string, class technical.
+	// AttrWaitMs is int, class technical.
 	AttrWaitMs = attribute.Key("wait_ms")
-	// AttrWasManaged is string, class technical.
+	// AttrWasManaged is bool, class technical.
 	AttrWasManaged = attribute.Key("was_managed")
 	// AttrWatchCode is string, class technical.
 	AttrWatchCode = attribute.Key("watch.code")
-	// AttrWindowCount is string, class technical.
+	// AttrWindowCount is int, class technical.
 	AttrWindowCount = attribute.Key("window_count")
 	// AttrWork is string, class technical.
 	AttrWork = attribute.Key("work")

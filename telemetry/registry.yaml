@@ -22,11 +22,11 @@ attributes:
     note: "legacy, API group/version incl. CRD groups"
     expires: 2027-06-30
   artifact:
-    type: string
+    type: bool
     class: technical
     owner: core
   attempt:
-    type: string
+    type: int
     class: technical
     owner: core
   audience:
@@ -38,7 +38,7 @@ attributes:
     class: technical
     owner: core
   backoff_ms:
-    type: string
+    type: int
     class: technical
     owner: core
   budget_exhausted:
@@ -50,11 +50,11 @@ attributes:
     class: technical
     owner: core
   budget_remaining:
-    type: string
+    type: int
     class: technical
     owner: core
   bytes:
-    type: string
+    type: int
     class: technical
     owner: core
   cache.hit:
@@ -66,7 +66,7 @@ attributes:
     class: technical
     owner: core
   candidate_published:
-    type: string
+    type: bool
     class: technical
     owner: core
   candidates:
@@ -96,7 +96,7 @@ attributes:
     class: technical
     owner: core
   command:
-    type: string
+    type: int
     class: technical
     owner: core
   conflicts:
@@ -110,7 +110,7 @@ attributes:
     note: "legacy, connection id (embeds kube context name); migrate to omniview.connection.ref"
     expires: 2027-06-30
   connection_count:
-    type: string
+    type: int
     class: technical
     owner: core
   connection_id:
@@ -137,7 +137,7 @@ attributes:
     class: technical
     owner: core
   count:
-    type: string
+    type: int
     class: technical
     owner: core
   create_ms:
@@ -145,11 +145,11 @@ attributes:
     class: technical
     owner: core
   cut:
-    type: string
+    type: bool
     class: technical
     owner: core
   days:
-    type: string
+    type: int
     class: technical
     owner: core
   described:
@@ -157,7 +157,7 @@ attributes:
     class: technical
     owner: core
   dev_mode:
-    type: string
+    type: bool
     class: public
     owner: core
   discovered_lists:
@@ -169,11 +169,11 @@ attributes:
     class: technical
     owner: core
   duration_ms:
-    type: string
+    type: int
     class: technical
     owner: core
   enabled:
-    type: string
+    type: bool
     class: technical
     owner: core
   error.class:
@@ -225,11 +225,11 @@ attributes:
     class: technical
     owner: core
   failed:
-    type: string
+    type: int
     class: technical
     owner: core
   failed_count:
-    type: string
+    type: int
     class: technical
     owner: core
   failed_groups:
@@ -253,7 +253,7 @@ attributes:
     class: technical
     owner: core
   graph_bound:
-    type: string
+    type: bool
     class: technical
     owner: core
   grpc_code:
@@ -262,15 +262,15 @@ attributes:
     owner: core
     note: legacy dialect of a contract key; migrate
   has_category:
-    type: string
+    type: bool
     class: technical
     owner: core
   has_query:
-    type: string
+    type: bool
     class: technical
     owner: core
   has_sort:
-    type: string
+    type: bool
     class: technical
     owner: core
   host.arch:
@@ -282,11 +282,11 @@ attributes:
     class: technical
     owner: core
   http.response.status_code:
-    type: string
+    type: int
     class: technical
     owner: core
   in_crash_cycle:
-    type: string
+    type: bool
     class: technical
     owner: core
   include_previous:
@@ -294,7 +294,7 @@ attributes:
     class: technical
     owner: core
   items:
-    type: string
+    type: int
     class: technical
     owner: core
   k8s.reason:
@@ -330,7 +330,7 @@ attributes:
     class: technical
     owner: core
   local_port:
-    type: string
+    type: int
     class: technical
     owner: core
   log.source:
@@ -374,7 +374,7 @@ attributes:
     note: "legacy, node name"
     expires: 2027-06-30
   old_unloaded:
-    type: string
+    type: bool
     class: technical
     owner: core
   omniview.action.id:
@@ -425,7 +425,7 @@ attributes:
     class: technical
     owner: core
   omniview.development:
-    type: string
+    type: bool
     class: public
     owner: core
   omniview.error.code:
@@ -496,7 +496,7 @@ attributes:
     owner: core
     note: legacy dialect of a contract key; migrate
   page:
-    type: string
+    type: int
     class: technical
     owner: core
   page_size:
@@ -527,7 +527,7 @@ attributes:
     owner: core
     note: legacy dialect of a contract key; migrate
   plugin_count:
-    type: string
+    type: int
     class: technical
     owner: core
   plugin_id:
@@ -565,7 +565,7 @@ attributes:
     class: technical
     owner: core
   previous_running:
-    type: string
+    type: bool
     class: technical
     owner: core
   prometheus.found:
@@ -577,11 +577,11 @@ attributes:
     class: technical
     owner: core
   protocol_version:
-    type: string
+    type: int
     class: public
     owner: core
   provider_count:
-    type: string
+    type: int
     class: technical
     owner: core
   reason:
@@ -589,7 +589,7 @@ attributes:
     class: technical
     owner: core
   remote_port:
-    type: string
+    type: int
     class: technical
     owner: core
   replay.bytes:
@@ -657,11 +657,11 @@ attributes:
     note: "legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class"
     expires: 2027-06-30
   restored:
-    type: string
+    type: int
     class: technical
     owner: core
   result_bytes:
-    type: string
+    type: int
     class: technical
     owner: core
   results:
@@ -699,7 +699,7 @@ attributes:
     class: pseudonymous
     owner: core
   sessions:
-    type: string
+    type: int
     class: technical
     owner: core
   shape:
@@ -718,11 +718,11 @@ attributes:
     owner: core
     note: legacy dialect of a contract key; migrate
   signals.signals:
-    type: string
+    type: int
     class: technical
     owner: core
   signals.subjects:
-    type: string
+    type: int
     class: technical
     owner: core
   snapshot_items:
@@ -750,11 +750,11 @@ attributes:
     class: technical
     owner: core
   state_published:
-    type: string
+    type: bool
     class: technical
     owner: core
   state_written:
-    type: string
+    type: bool
     class: technical
     owner: core
   status:
@@ -812,11 +812,11 @@ attributes:
     class: technical
     owner: core
   wait_ms:
-    type: string
+    type: int
     class: technical
     owner: core
   was_managed:
-    type: string
+    type: bool
     class: technical
     owner: core
   watch.code:
@@ -824,7 +824,7 @@ attributes:
     class: technical
     owner: core
   window_count:
-    type: string
+    type: int
     class: technical
     owner: core
   work:
