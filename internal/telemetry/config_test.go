@@ -8,7 +8,7 @@ import (
 
 func TestDefaultDevConfig(t *testing.T) {
 	cfg := DefaultConfig(true)
-	assert.False(t, cfg.Enabled)
+	assert.False(t, cfg.Exporting())
 	assert.True(t, cfg.Traces)
 	assert.True(t, cfg.Metrics)
 	assert.True(t, cfg.LogsShip)
@@ -21,7 +21,7 @@ func TestDefaultDevConfig(t *testing.T) {
 
 func TestDefaultProdConfig(t *testing.T) {
 	cfg := DefaultConfig(false)
-	assert.False(t, cfg.Enabled)
+	assert.False(t, cfg.Exporting())
 	assert.True(t, cfg.Traces)
 	assert.True(t, cfg.Metrics)
 	assert.True(t, cfg.LogsShip)

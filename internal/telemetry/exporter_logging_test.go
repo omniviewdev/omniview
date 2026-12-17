@@ -9,6 +9,8 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
 func observedService() (*Service, *observer.ObservedLogs) {
@@ -26,7 +28,7 @@ func TestEndpointHostDropsCredentialsAndPaths(t *testing.T) {
 func TestExporterConfigChangeLogsHostOnly(t *testing.T) {
 	svc, logs := observedService()
 	svc.logConfigChange(Config{
-		Enabled: true, Traces: true, OTLPEndpoint: "https://user:pw-secret@otel.example:4318/path",
+		UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: "https://user:pw-secret@otel.example:4318/path",
 		AuthHeader: "Authorization", AuthValue: "auth-secret",
 		LogsShip: true, LogFormat: "loki", LokiEndpoint: "https://loki.example/loki/api/v1/push",
 		LokiAuthValue: "loki-secret",

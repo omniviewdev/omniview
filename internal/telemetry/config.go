@@ -1,6 +1,10 @@
 package telemetry
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
+)
 
 // Accepted log level names.
 const (
@@ -28,7 +32,12 @@ func IsValidLogLevel(s string) bool {
 // Config holds all telemetry-related configuration.
 // AuthHeader/AuthValue are set at runtime via the settings UI, never at build time.
 type Config struct {
-	Enabled           bool
+	// UserLevel is the consent level from the user's settings; empty means
+	// [privacy.DefaultLevel]. Level gives the effective level.
+	UserLevel privacy.Level
+	// LevelInputs are the environment and machine policy the effective level is
+	// resolved with; the zero value has neither.
+	LevelInputs       LevelInputs
 	ClientID          string
 	Traces            bool
 	Metrics           bool
@@ -59,7 +68,7 @@ type Config struct {
 func DefaultConfig(isDev bool) Config {
 	if isDev {
 		return Config{
-			Enabled:           false,
+			UserLevel:         privacy.DefaultLevel,
 			Traces:            true,
 			Metrics:           true,
 			LogsShip:          true,
@@ -73,7 +82,7 @@ func DefaultConfig(isDev bool) Config {
 		}
 	}
 	return Config{
-		Enabled:           false,
+		UserLevel:         privacy.DefaultLevel,
 		Traces:            true,
 		Metrics:           true,
 		LogsShip:          true,
@@ -94,7 +103,7 @@ func (c Config) WithSettings(vals map[string]any) Config {
 		c.ClientID = v
 	}
 	if v, ok := vals["enabled"].(bool); ok {
-		c.Enabled = v
+		c.UserLevel = levelFromEnabled(v)
 	}
 	if v, ok := vals["traces"].(bool); ok {
 		c.Traces = v
@@ -151,4 +160,27 @@ func (c Config) WithSettings(vals map[string]any) Config {
 		c.AuthValue = v
 	}
 	return c
+}
+
+// levelFromEnabled maps the old master switch to a consent level until the
+// settings carry a level (plan 01 §2.3): on keeps the user's exporters at all,
+// off records locally and uploads nothing.
+func levelFromEnabled(enabled bool) privacy.Level {
+	if enabled {
+		return privacy.LevelAll
+	}
+	return privacy.LevelLocal
+}
+
+// Level resolves the effective consent level.
+func (c Config) Level() LevelState {
+	return ResolveLevel(c.UserLevel, c.LevelInputs)
+}
+
+// Exporting reports whether the exporters configured in settings may send. They
+// send to endpoints the user set, so they need the user's own choice of all as
+// well as an effective level of all: a policy that locks the level never turns
+// them on.
+func (c Config) Exporting() bool {
+	return c.UserLevel.AtLeast(privacy.LevelAll) && privacy.Level(c.Level().Level).AtLeast(privacy.LevelAll)
 }

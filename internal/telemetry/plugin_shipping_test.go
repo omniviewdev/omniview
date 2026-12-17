@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
 func TestPluginLogsReachOTLPCollector(t *testing.T) {
@@ -36,7 +37,7 @@ func TestPluginLogsReachOTLPCollector(t *testing.T) {
 	}))
 	defer server.Close()
 	ctx := context.Background()
-	cfg := Config{Enabled: true, LogsShip: true, LogsShipLevel: "warn", OTLPEndpoint: server.URL + "/otlp"}.
+	cfg := Config{UserLevel: privacy.LevelAll, LogsShip: true, LogsShipLevel: "warn", OTLPEndpoint: server.URL + "/otlp"}.
 		WithSettings(map[string]any{"client_id": "work-laptop"})
 	svc := New(cfg, "test", "commit", "date", false, t.TempDir())
 	require.NoError(t, svc.Init(ctx))
@@ -46,7 +47,7 @@ func TestPluginLogsReachOTLPCollector(t *testing.T) {
 	defer func() { _ = manager.Close() }()
 	manager.OnRemote(pluginlog.RemoteSink(svc.LoggerProvider().Logger("plugin"), func() (bool, string) {
 		cfg := svc.Config()
-		return cfg.Enabled && cfg.LogsShip, cfg.LogsShipLevel
+		return cfg.Exporting() && cfg.LogsShip, cfg.LogsShipLevel
 	}))
 	_, err = io.WriteString(manager.Stream("example"), "2026-01-01T00:00:00Z [ERROR] plugin failure\n")
 	require.NoError(t, err)

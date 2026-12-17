@@ -1145,7 +1145,8 @@ func (pm *pluginManager) controllerFor(c sdktypes.Capability) plugintypes.Lifecy
 }
 
 // pluginTelemetryEnv returns the OMNIVIEW_TELEMETRY_* environment entries for a
-// plugin process. OMNIVIEW_PLUGIN_LOG_LEVEL is added only when a level is set.
+// plugin process. OMNIVIEW_TELEMETRY_LEVEL and OMNIVIEW_PLUGIN_LOG_LEVEL are
+// added only when set.
 func pluginTelemetryEnv(cfg TelemetryEnvConfig) []string {
 	env := []string{
 		"OMNIVIEW_TELEMETRY_ENABLED=" + strconv.FormatBool(cfg.Enabled),
@@ -1155,6 +1156,9 @@ func pluginTelemetryEnv(cfg TelemetryEnvConfig) []string {
 		"OMNIVIEW_TELEMETRY_CLIENT_ID=" + cfg.ClientID,
 		"OMNIVIEW_TELEMETRY_PROFILING=" + strconv.FormatBool(cfg.Profiling),
 		"OMNIVIEW_TELEMETRY_PYROSCOPE_ENDPOINT=" + cfg.PyroscopeEndpoint,
+	}
+	if cfg.Level != "" {
+		env = append(env, "OMNIVIEW_TELEMETRY_LEVEL="+cfg.Level)
 	}
 	if cfg.LogLevel != "" {
 		env = append(env, "OMNIVIEW_PLUGIN_LOG_LEVEL="+cfg.LogLevel)

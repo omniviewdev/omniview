@@ -4,7 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
+
+//nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
+func init() {
+	application.RegisterEvent[LevelState](LevelEvent)
+}
 
 const maxConcurrentFrontendExports = 16
 
@@ -48,4 +55,10 @@ func (b *TelemetryBinding) IngestFrontendSignals(payload string) error {
 		return errFrontendSpansRequired
 	}
 	return b.ingestFrontendSpans(envelope.Spans)
+}
+
+// Level returns the effective consent level, which LevelEvent carries again on
+// each change, for a page that loads after the level was first published.
+func (b *TelemetryBinding) Level() LevelState {
+	return b.svc.Config().Level()
 }

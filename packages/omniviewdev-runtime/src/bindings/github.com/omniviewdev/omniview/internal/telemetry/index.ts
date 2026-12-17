@@ -5,3 +5,7 @@ import * as TelemetryBinding from "./telemetrybinding.js";
 export {
     TelemetryBinding
 };
+
+export {
+    LevelState
+} from "./models.js";

@@ -26,7 +26,7 @@ func TestDefinitionsUseModeSpecificTelemetryDefaults(t *testing.T) {
 		require.Subset(t, ids, []string{"general", "appearance", "terminal", "editor", "developer", "telemetry"})
 		defaults := telemetry.DefaultConfig(isDev)
 		for id, expected := range map[string]any{
-			"enabled": defaults.Enabled, "traces": defaults.Traces,
+			"enabled": defaults.Exporting(), "traces": defaults.Traces,
 			"metrics": defaults.Metrics, "logs_ship": defaults.LogsShip,
 			"logs_ship_level": defaults.LogsShipLevel, "profiling": defaults.Profiling,
 			"endpoint_otlp": defaults.OTLPEndpoint, "endpoint_pyroscope": defaults.PyroscopeEndpoint,

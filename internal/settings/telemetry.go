@@ -56,7 +56,7 @@ func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 			Label:       "Enable Telemetry",
 			Description: "Master switch for all telemetry export. When off, no data is shipped externally.",
 			Type:        settings.Toggle,
-			Default:     defaults.Enabled,
+			Default:     defaults.Exporting(),
 		},
 		"client_id": {
 			ID:    "client_id",

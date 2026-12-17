@@ -35,7 +35,7 @@ const (
 func (s *Service) StartPluginTraceReceiver(pluginID string) (string, string, func(), error) {
 	s.mu.RLock()
 	generation := s.pluginTraceGeneration
-	armed := s.cfg.Enabled && s.cfg.Traces && s.cfg.OTLPEndpoint != ""
+	armed := s.cfg.Exporting() && s.cfg.Traces && s.cfg.OTLPEndpoint != ""
 	s.mu.RUnlock()
 	var secret [pluginTraceSecretBytes]byte
 	if _, err := rand.Read(secret[:]); err != nil {
@@ -99,7 +99,7 @@ func (s *Service) pluginTraceHandler(
 		s.mu.RLock()
 		defer s.mu.RUnlock()
 		cfg := s.cfg
-		if !armed || generation != s.pluginTraceGeneration || !cfg.Enabled || !cfg.Traces || cfg.OTLPEndpoint == "" {
+		if !armed || generation != s.pluginTraceGeneration || !cfg.Exporting() || !cfg.Traces || cfg.OTLPEndpoint == "" {
 			w.Header().Set("Content-Type", "application/x-protobuf")
 			w.WriteHeader(http.StatusOK)
 			return

@@ -135,7 +135,7 @@ func (b *TelemetryBinding) ingestFrontendSpans(raw json.RawMessage) error {
 	b.svc.mu.RLock()
 	defer b.svc.mu.RUnlock()
 	cfg := b.svc.cfg
-	if !cfg.Enabled || !cfg.Traces || cfg.OTLPEndpoint == "" {
+	if !cfg.Exporting() || !cfg.Traces || cfg.OTLPEndpoint == "" {
 		return nil
 	}
 	out := make([]*tracepb.Span, 0, len(spans))

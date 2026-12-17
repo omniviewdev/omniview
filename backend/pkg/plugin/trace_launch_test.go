@@ -24,7 +24,7 @@ func TestCreateBackendOwnsTraceReceiver(t *testing.T) {
 			File: "${TRACE_TEST_ENV_FILE}",
 			Text: "${OMNIVIEW_TELEMETRY_ENABLED}\n${OMNIVIEW_TELEMETRY_OTLP_ENDPOINT}\n" +
 				"${OMNIVIEW_TELEMETRY_AUTH_HEADER}\n${OMNIVIEW_TELEMETRY_AUTH_VALUE}\n" +
-				"${OTEL_EXPORTER_OTLP_HEADERS-unset}\n",
+				"${OTEL_EXPORTER_OTLP_HEADERS-unset}\n${OMNIVIEW_TELEMETRY_LEVEL-unset}\n",
 		}},
 		Run: []string{"${TRACE_TEST_BINARY}", "-test.run=^TestActivityBrokerChildProcess$"},
 	})
@@ -34,6 +34,7 @@ func TestCreateBackendOwnsTraceReceiver(t *testing.T) {
 	t.Setenv(activityBrokerChildEnv, "normal")
 	t.Setenv("OMNIVIEW_TELEMETRY_AUTH_VALUE", "host-secret")
 	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=host-secret")
+	t.Setenv("OMNIVIEW_TELEMETRY_LEVEL", "host-level")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -42,7 +43,7 @@ func TestCreateBackendOwnsTraceReceiver(t *testing.T) {
 	pm.telemetryConfigFn = func(id string) (TelemetryEnvConfig, error) {
 		require.Equal(t, "activity-broker-test", id)
 		return TelemetryEnvConfig{
-			Enabled: true, OTLPEndpoint: server.URL, AuthToken: "local-capability",
+			Level: "all", Enabled: true, OTLPEndpoint: server.URL, AuthToken: "local-capability",
 			Cleanup: func() { cleaned.Store(true); server.Close() },
 		}, nil
 	}
@@ -51,7 +52,7 @@ func TestCreateBackendOwnsTraceReceiver(t *testing.T) {
 	defer backend.Kill()
 	data, err := os.ReadFile(file)
 	require.NoError(t, err)
-	require.Equal(t, []string{"true", server.URL, "Authorization", "local-capability", "unset"},
+	require.Equal(t, []string{"true", server.URL, "Authorization", "local-capability", "unset", "all"},
 		strings.Split(strings.TrimSpace(string(data)), "\n"))
 	require.False(t, cleaned.Load(), "receiver must survive successful startup")
 	resp, err := http.Get(server.URL)

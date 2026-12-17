@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
 func TestFrontendSpansPreserveIdentityAndSettings(t *testing.T) {
@@ -33,7 +35,7 @@ func TestFrontendSpansPreserveIdentityAndSettings(t *testing.T) {
 	}))
 	defer server.Close()
 	svc := &Service{
-		cfg: Config{Enabled: true, Traces: true, OTLPEndpoint: server.URL,
+		cfg: Config{UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: server.URL,
 			AuthHeader: "Authorization", AuthValue: "Bearer test"}, version: "test",
 	}
 	binding := NewTelemetryBinding(svc)
@@ -61,16 +63,16 @@ func TestFrontendSpansPreserveIdentityAndSettings(t *testing.T) {
 	svc.cfg.Traces = false
 	require.NoError(t, binding.IngestFrontendSignals(payload))
 	svc.cfg.Traces = true
-	svc.cfg.Enabled = false
+	svc.cfg.UserLevel = privacy.LevelLocal
 	require.NoError(t, binding.IngestFrontendSignals(payload))
 	require.Len(t, bodies, 1)
-	svc.cfg.Enabled = true
+	svc.cfg.UserLevel = privacy.LevelAll
 	require.NoError(t, binding.IngestFrontendSignals(payload))
 	require.Len(t, bodies, 2)
 }
 
 func TestFrontendSpansRejectUntrustedInput(t *testing.T) {
-	binding := NewTelemetryBinding(&Service{cfg: Config{Enabled: true, Traces: true, OTLPEndpoint: "collector"}})
+	binding := NewTelemetryBinding(&Service{cfg: Config{UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: "collector"}})
 	require.Error(t, binding.IngestFrontendSignals(strings.Repeat("x", maxFrontendPayload+1)))
 	require.Error(t, binding.IngestFrontendSignals(`{"spans":[]}`))
 	require.Error(t, binding.IngestFrontendSignals(`{"spans":[{"name":"secret"}]}`))
@@ -101,7 +103,7 @@ func TestFrontendSpansUseStartupClientID(t *testing.T) {
 			}))
 			defer server.Close()
 			svc := &Service{
-				cfg:      Config{Enabled: true, Traces: true, OTLPEndpoint: server.URL},
+				cfg:      Config{UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: server.URL},
 				resource: resource.NewSchemaless(attribute.String("omniview.client.id", clientID)),
 			}
 			now := time.Now().Unix()
@@ -127,7 +129,7 @@ func TestFrontendSpansUseStartupClientID(t *testing.T) {
 }
 
 func TestFrontendSignalsRejectLegacyEnvelope(t *testing.T) {
-	binding := NewTelemetryBinding(&Service{cfg: Config{Enabled: true, Traces: true, OTLPEndpoint: "collector"}})
+	binding := NewTelemetryBinding(&Service{cfg: Config{UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: "collector"}})
 	for _, payload := range []string{
 		`{}`,
 		`{"logs":[{"message":"page text","level":"error","context":{"k":"v"}}]}`,

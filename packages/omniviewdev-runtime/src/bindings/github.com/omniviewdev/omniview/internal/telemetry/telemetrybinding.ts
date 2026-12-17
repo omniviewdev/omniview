@@ -10,6 +10,10 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 /**
  * IngestFrontendSignals accepts a JSON payload from the frontend containing a
  * batch of spans, validated against the frontend span schema.
@@ -17,3 +21,16 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 export function IngestFrontendSignals(payload: string): $CancellablePromise<void> {
     return $Call.ByID(623015471, payload);
 }
+
+/**
+ * Level returns the effective consent level, which LevelEvent carries again on
+ * each change, for a page that loads after the level was first published.
+ */
+export function Level(): $CancellablePromise<$models.LevelState> {
+    return $Call.ByID(4225220600).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
+// Private type creation functions
+const $$createType0 = $models.LevelState.createFrom;

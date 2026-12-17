@@ -30,6 +30,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/diagnostics"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
 // Rotation limits for the omniview.log file.
@@ -70,6 +71,7 @@ type Service struct {
 	pluginTraceGeneration uint64 // invalidates receivers when trace shipping is disabled
 	diagnostics           *diagnostics.Service
 	mu                    sync.RWMutex
+	level                 levelPublisher
 }
 
 // New creates a telemetry Service. Call Init to start it.
@@ -94,6 +96,7 @@ func New(cfg Config, version, commit, date string, isDev bool, logDir string) *S
 		switchableMetricExp: nil,
 		switchableLogExp:    nil,
 		mu:                  sync.RWMutex{},
+		level:               levelPublisher{}, //nolint:exhaustruct // The other fields start at their zero values.
 	}
 }
 
@@ -120,7 +123,7 @@ func (s *Service) Init(ctx context.Context) error {
 	s.switchableLogExp = &SwitchableLogExporter{inner: atomic.Value{}}
 
 	// Initialize enabled signals, including validation of the selected log format.
-	if s.cfg.Enabled {
+	if s.cfg.Exporting() {
 		if err = s.swapInInitialExporters(ctx); err != nil {
 			return err
 		}
@@ -129,7 +132,7 @@ func (s *Service) Init(ctx context.Context) error {
 	// Always create providers — they delegate to switchable exporters which
 	// start as noop and get swapped to real exporters via ApplyConfig.
 	s.tracerProvider = NewTracerProvider(s.resource, s.switchableTraceExp)
-	if s.cfg.Enabled && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
+	if s.cfg.Exporting() && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
 		otel.SetTracerProvider(otelpyroscope.NewTracerProvider(s.tracerProvider))
 	} else {
 		otel.SetTracerProvider(s.tracerProvider)
@@ -171,7 +174,7 @@ func (s *Service) Init(ctx context.Context) error {
 	}
 
 	// Start profiling if enabled at boot.
-	if s.cfg.Enabled && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
+	if s.cfg.Exporting() && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
 		profiler, profErr := startProfiling(
 			s.version, s.cfg.PyroscopeEndpoint, clientIDFromResource(s.resource),
 		)
@@ -221,7 +224,8 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pluginTraceGeneration++
-	s.cfg.Enabled = false
+	// Off with no policy: nothing can raise it again.
+	s.cfg.UserLevel, s.cfg.LevelInputs = privacy.LevelOff, LevelInputs{Getenv: nil, Policy: nil}
 
 	// Swap globals to noop before shutting down the concrete providers.
 	if s.tracerProvider != nil {
@@ -308,7 +312,7 @@ func (s *Service) SetDiagnostics(service *diagnostics.Service) { s.diagnostics =
 
 func (s *Service) updateDiagnosticsIdentity(cfg Config) {
 	if s.diagnostics != nil {
-		s.diagnostics.SetRemoteEnabled(cfg.Enabled && cfg.Metrics && cfg.OTLPEndpoint != "")
+		s.diagnostics.SetRemoteEnabled(cfg.Exporting() && cfg.Metrics && cfg.OTLPEndpoint != "")
 		s.diagnostics.SetConfigID(DiagnosticsConfigID(cfg))
 	}
 }
@@ -316,7 +320,8 @@ func (s *Service) updateDiagnosticsIdentity(cfg Config) {
 // DiagnosticsConfigID names the telemetry settings a diagnostics capture was
 // taken under, so captures under different settings are never compared.
 func DiagnosticsConfigID(cfg Config) string {
-	return fmt.Sprintf("application-v1:enabled=%t:metrics=%t:traces=%t:profiling=%t", cfg.Enabled, cfg.Metrics, cfg.Traces, cfg.Profiling)
+	return fmt.Sprintf("application-v2:level=%s:exporting=%t:metrics=%t:traces=%t:profiling=%t",
+		cfg.Level().Level, cfg.Exporting(), cfg.Metrics, cfg.Traces, cfg.Profiling)
 }
 
 // ZapLogger returns the triple-core Zap logger.
@@ -347,15 +352,18 @@ func (s *Service) SetLogShipLevel(level string) {
 // ApplyConfig applies new telemetry settings at runtime by swapping exporters.
 // This is the primary hot-toggle mechanism — called when the user changes
 // telemetry settings via the UI. The context is used for exporter creation.
+// A change of the effective level is then published (see PublishLevel).
 func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
+	// Deferred first, so it runs after the unlock.
+	defer s.publishLevelChange()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !IsValidClientID(cfg.ClientID) {
 		return errors.New("invalid telemetry client ID")
 	}
 
-	// Master switch OFF — swap all to noop.
-	if !cfg.Enabled {
+	// Below the level the exporters need — swap all to noop.
+	if !cfg.Exporting() {
 		s.pluginTraceGeneration++
 		s.disableAll()
 		s.cfg = cfg
@@ -366,7 +374,7 @@ func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
 		return nil
 	}
 
-	wasEnabled := s.cfg.Enabled
+	wasEnabled := s.cfg.Exporting()
 	hasEndpoint := cfg.OTLPEndpoint != ""
 	configChanged := cfg.OTLPEndpoint != s.cfg.OTLPEndpoint ||
 		cfg.AuthHeader != s.cfg.AuthHeader ||

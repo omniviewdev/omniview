@@ -40,6 +40,9 @@ import type * as window$0 from "../../../../omniviewdev/omniview/backend/window/
 import type * as mcprelay$0 from "../../../../omniviewdev/omniview/internal/mcprelay/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as telemetry$0 from "../../../../omniviewdev/omniview/internal/telemetry/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as config$0 from "../../../../omniviewdev/plugin-sdk/pkg/config/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -102,6 +105,7 @@ declare module "@wailsio/runtime" {
             "settings/changed": settings$0.Change;
             "settings/state": window$0.SettingsState;
             "source/STATE": resource$0.HostSourceStateEvent;
+            "telemetry/level": telemetry$0.LevelState;
             "themes/changed": string;
             "viewdata/batch": viewdata$0.Batch;
             "windows/changed": window$0.WindowsChangedEvent;

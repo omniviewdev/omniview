@@ -41,6 +41,9 @@ import * as window$0 from "../../../../omniviewdev/omniview/backend/window/model
 import * as mcprelay$0 from "../../../../omniviewdev/omniview/internal/mcprelay/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as telemetry$0 from "../../../../omniviewdev/omniview/internal/telemetry/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as config$0 from "../../../../omniviewdev/plugin-sdk/pkg/config/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -89,14 +92,15 @@ function configure() {
         "settings/changed": $$createType30,
         "settings/state": $$createType31,
         "source/STATE": $$createType32,
-        "viewdata/batch": $$createType33,
-        "windows/changed": $$createType34,
-        "windows/closed": $$createType35,
-        "windows/drag/begin": $$createType36,
-        "windows/drag/drop": $$createType37,
-        "windows/drag/end": $$createType38,
-        "windows/drag/hover": $$createType37,
-        "windows/drag/leave": $$createType39,
+        "telemetry/level": $$createType33,
+        "viewdata/batch": $$createType34,
+        "windows/changed": $$createType35,
+        "windows/closed": $$createType36,
+        "windows/drag/begin": $$createType37,
+        "windows/drag/drop": $$createType38,
+        "windows/drag/end": $$createType39,
+        "windows/drag/hover": $$createType38,
+        "windows/drag/leave": $$createType40,
     }));
 }
 
@@ -134,12 +138,13 @@ const $$createType29 = resource$0.ScopeValuesChangedPayload.createFrom;
 const $$createType30 = settings$0.Change.createFrom;
 const $$createType31 = window$0.SettingsState.createFrom;
 const $$createType32 = resource$0.HostSourceStateEvent.createFrom;
-const $$createType33 = viewdata$0.Batch.createFrom;
-const $$createType34 = window$0.WindowsChangedEvent.createFrom;
-const $$createType35 = window$0.WindowClosedEvent.createFrom;
-const $$createType36 = window$0.DragBeginEvent.createFrom;
-const $$createType37 = window$0.DragPointerEvent.createFrom;
-const $$createType38 = window$0.DragEndEvent.createFrom;
-const $$createType39 = window$0.DragLeaveEvent.createFrom;
+const $$createType33 = telemetry$0.LevelState.createFrom;
+const $$createType34 = viewdata$0.Batch.createFrom;
+const $$createType35 = window$0.WindowsChangedEvent.createFrom;
+const $$createType36 = window$0.WindowClosedEvent.createFrom;
+const $$createType37 = window$0.DragBeginEvent.createFrom;
+const $$createType38 = window$0.DragPointerEvent.createFrom;
+const $$createType39 = window$0.DragEndEvent.createFrom;
+const $$createType40 = window$0.DragLeaveEvent.createFrom;
 
 configure();
