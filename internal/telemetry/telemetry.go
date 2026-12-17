@@ -309,8 +309,14 @@ func (s *Service) SetDiagnostics(service *diagnostics.Service) { s.diagnostics =
 func (s *Service) updateDiagnosticsIdentity(cfg Config) {
 	if s.diagnostics != nil {
 		s.diagnostics.SetRemoteEnabled(cfg.Enabled && cfg.Metrics && cfg.OTLPEndpoint != "")
-		s.diagnostics.SetConfigID(fmt.Sprintf("application-v1:enabled=%t:metrics=%t:traces=%t:profiling=%t", cfg.Enabled, cfg.Metrics, cfg.Traces, cfg.Profiling))
+		s.diagnostics.SetConfigID(DiagnosticsConfigID(cfg))
 	}
+}
+
+// DiagnosticsConfigID names the telemetry settings a diagnostics capture was
+// taken under, so captures under different settings are never compared.
+func DiagnosticsConfigID(cfg Config) string {
+	return fmt.Sprintf("application-v1:enabled=%t:metrics=%t:traces=%t:profiling=%t", cfg.Enabled, cfg.Metrics, cfg.Traces, cfg.Profiling)
 }
 
 // ZapLogger returns the triple-core Zap logger.

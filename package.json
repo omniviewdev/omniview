@@ -26,8 +26,6 @@
     "@dnd-kit/modifiers": "9.0.0",
     "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "3.2.2",
-    "@grafana/faro-core": "2.13.0",
-    "@grafana/faro-web-sdk": "2.13.0",
     "@monaco-editor/react": "4.7.0",
     "@omniviewdev/ai-ui": "~6.1.14",
     "@omniviewdev/base-ui": "~0.17.3",

@@ -125,3 +125,15 @@ func TestFrontendSpansUseStartupClientID(t *testing.T) {
 		})
 	}
 }
+
+func TestFrontendSignalsRejectLegacyEnvelope(t *testing.T) {
+	binding := NewTelemetryBinding(&Service{cfg: Config{Enabled: true, Traces: true, OTLPEndpoint: "collector"}})
+	for _, payload := range []string{
+		`{}`,
+		`{"logs":[{"message":"page text","level":"error","context":{"k":"v"}}]}`,
+		`{"errors":[{"type":"TypeError","message":"raw error","stacktrace":"at x.js:1"}]}`,
+		`{"measurements":[{"type":"web-vital","values":{"lcp":1}}]}`,
+	} {
+		require.ErrorIs(t, binding.IngestFrontendSignals(payload), errFrontendSpansRequired, payload)
+	}
+}

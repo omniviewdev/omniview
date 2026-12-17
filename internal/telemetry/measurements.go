@@ -61,9 +61,6 @@ func safeOperation(domain, operation string) (string, string) {
 		case "load", "unload":
 			return domain, operation
 		}
-	case "wails":
-		// Only real binding middleware may use this domain. Binding names are omitted.
-		return domain, "call"
 	}
 	return "other", "other"
 }
@@ -111,9 +108,6 @@ func (o Operation) End(err error) {
 		if o.operation == "load" {
 			o.metrics.PluginLoadDuration.Record(o.ctx, elapsed, result)
 		}
-	case "wails":
-		o.metrics.WailsCalls.Add(o.ctx, 1, result)
-		o.metrics.WailsCallDuration.Record(o.ctx, elapsed, result)
 	}
 }
 

@@ -19,11 +19,9 @@ type Metrics struct {
 	PluginInstallDuration     metric.Float64Histogram
 	PluginStreamEvents        metric.Int64Counter
 
-	ResourceOpDuration  metric.Float64Histogram
-	ResourceOpErrors    metric.Int64Counter
-	ResourceWatchActive metric.Int64UpDownCounter
+	ResourceOpDuration metric.Float64Histogram
+	ResourceOpErrors   metric.Int64Counter
 
-	WailsCallDuration        metric.Float64Histogram
 	OperationCalls           metric.Int64Counter
 	OperationActive          metric.Int64UpDownCounter
 	ResourceRecords          metric.Int64Counter
@@ -32,7 +30,6 @@ type Metrics struct {
 	PipelineProviderDuration metric.Float64Histogram
 	PipelineWork             metric.Int64Counter
 	PipelineResponseBytes    metric.Int64Histogram
-	WailsCalls               metric.Int64Counter
 
 	// sourceViews holds the sources of the state that the source view measurements sample when they are collected.
 	sourceViews *sourceViewRegistry
@@ -73,22 +70,6 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 	}
 	if m.ResourceOpErrors, err = meter.Int64Counter("omniview.resource.op_errors",
 		metric.WithDescription("Failed resource operations"),
-	); err != nil {
-		return nil, err
-	}
-	if m.ResourceWatchActive, err = meter.Int64UpDownCounter("omniview.resource.watches_active",
-		metric.WithDescription("Active watch streams"),
-	); err != nil {
-		return nil, err
-	}
-	if m.WailsCallDuration, err = meter.Float64Histogram("omniview.wails.call_duration",
-		metric.WithUnit("ms"),
-		metric.WithDescription("Wails binding call latency"),
-	); err != nil {
-		return nil, err
-	}
-	if m.WailsCalls, err = meter.Int64Counter("omniview.wails.calls",
-		metric.WithDescription("Wails binding call count"),
 	); err != nil {
 		return nil, err
 	}

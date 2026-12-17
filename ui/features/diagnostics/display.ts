@@ -16,7 +16,6 @@ const titles: Readonly<Record<string, string>> = {
   'omniview.plugin.self.watch.streams': 'Plugin open watches',
   'omniview.plugin.self.connection.checks': 'Plugin connection checks',
   'omniview.plugin.self.portforward.sessions': 'Plugin port-forwards',
-  'omniview.resource.watches_active': 'Active watches',
   'omniview.resource.op_duration': 'Resource latency',
   'omniview.resource.op_errors': 'Resource errors',
   'omniview.resource.records': 'Records returned',

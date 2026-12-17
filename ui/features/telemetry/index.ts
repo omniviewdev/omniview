@@ -7,7 +7,6 @@ export type { TelemetryContext, Fields } from './context';
 export type { Logger, LogSink } from './logger';
 export { createLogger } from './logger';
 export { createTelemetryContext, emptyContext } from './context';
-export { WailsTransport } from './transport';
 export { instrumentBinding } from './instrumentation';
 export { useLogger, useTelemetryContext } from './hooks';
 export { getDefaultSink } from './sink';
