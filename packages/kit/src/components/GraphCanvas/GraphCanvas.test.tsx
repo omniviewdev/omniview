@@ -1006,12 +1006,13 @@ describe('GraphCanvas with a drawing engine', () => {
   });
 
   it.each([
-    { when: 'before the preview', preview: false, fit: 'before' },
-    { when: 'after the preview', preview: true, fit: 'before' },
-    { when: 'with a new fit', preview: true, fit: 'after' },
-  ])('reports only a retained wheel pose when an engine takes input $when', ({ preview, fit }) => {
+    { when: 'before the preview', preview: false, glide: false, fit: 'before' },
+    { when: 'after the preview', preview: true, glide: false, fit: 'before' },
+    { when: 'before the first frame of a toolbar zoom from the preview', preview: true, glide: true, fit: 'before' },
+    { when: 'with a new fit', preview: true, glide: false, fit: 'after' },
+  ])('reports only a retained wheel pose when an engine takes input $when', ({ preview, glide, fit }) => {
     fakeViewportTime();
-    const props = { ...ready(), ...small(), onViewportChange: vi.fn() };
+    const props = { ...ready(), ...small(), animate: glide, onViewportChange: vi.fn() };
     const { container, rerender } = render(<GraphCanvas {...props} fit="before" />);
     const fitted = cameraOf(container);
     const anchor = { clientX: 200, clientY: 125 };
@@ -1020,6 +1021,10 @@ describe('GraphCanvas with a drawing engine', () => {
     if (preview) {
       advanceFrame();
       expect(cameraOf(container)).toEqual(nearPose(zoomed));
+    }
+
+    if (glide) {
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
     }
 
     expect(props.onViewportChange).not.toHaveBeenCalled();
@@ -1126,6 +1131,41 @@ describe('GraphCanvas: fitting the graph to its box', () => {
     expect(scaleOf(container)).toBeCloseTo(zoomed, 5);
     rerender(show('Queued'));
     expect(scaleOf(container)).toBe(zoomed);
+  });
+
+  it('reports a Fit interrupted by List once and still auto-fits when the flow grows wider', () => {
+    fakeViewportTime();
+    const props = { ...ready(), ...small(), layout: 'flow' as const, animate: true, onViewportChange: vi.fn() };
+    const wider = props.nodes.map((node) => ({ ...node, sublabel: 'Checking the incoming delivery' }));
+    const { container, rerender } = render(<GraphCanvas {...props} nodes={wider} />);
+    const wideFit = cameraOf(container);
+    rerender(<GraphCanvas {...props} />);
+    const fitted = cameraOf(container);
+    expect(fitted).not.toEqual(wideFit);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    advanceTime(250);
+    const zoomed = cameraOf(container);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(zoomed);
+    props.onViewportChange.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
+    advanceFrame();
+    advanceFrame();
+    const midway = cameraOf(container);
+    expect(midway.k).toBeGreaterThan(fitted.k);
+    expect(midway.k).toBeLessThan(zoomed.k);
+    expect(props.onViewportChange).not.toHaveBeenCalled();
+
+    rerender(<GraphCanvas {...props} view="list" />);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(midway);
+    advanceTime(250);
+    rerender(<GraphCanvas {...props} />);
+    expect(cameraOf(container)).toEqual(midway);
+    rerender(<GraphCanvas {...props} nodes={wider} />);
+    advanceTime(250);
+    expect(cameraOf(container)).toEqual(wideFit);
+    expect(props.onViewportChange).toHaveBeenCalledTimes(1);
   });
 
   it('counts a fit made with the tool as not moved: the graph then follows its nodes again', () => {
