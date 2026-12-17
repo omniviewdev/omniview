@@ -1,5 +1,6 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { STATUS_GLYPHS } from '../Status/roles';
 import type { GraphMark } from './types';
 import type { GraphSceneNode } from './engine';
 import { CENTRE_RING_RADIUS, badgeOffset, focusRadius, haloRadius, labelAnchor, markRadius, pillOffset, pillWidth } from './geometry';
@@ -25,6 +26,8 @@ export type GraphNodeShapeProps = {
   readonly showGlyph?: boolean | undefined;
   /** The canvas shows a time inside a gap, and its frame says that nodes last seen are last seen: they are hatched and carry no clock. A badge of another state (removed, not observed) and the sign of a mark stay. Default no. */
   readonly inGap?: boolean | undefined;
+  /** Activity on a present node moves by default. Use `still` for a past view. Key samples and nodes in a gap are always still. */
+  readonly motion?: 'auto' | 'still' | undefined;
   /** The id of the hatch pattern that `GraphDefs` defines in the same svg: a node last seen before a gap is hatched with it. */
   readonly hatchId: string;
   /** The id of the mask that `GraphDefs` defines for this node's picture, when it is a monochrome one (`icon.mode` is `mask`). Without it the picture is drawn as it is. */
@@ -110,11 +113,57 @@ function Picture({ node, maskId, onImageError }: Pick<GraphNodeShapeProps, 'node
   );
 }
 
-function Shape({ node, selected = false, focused = false, hovered = false, showLabel = true, showSublabel = true, showGlyph = true, bare = false, inGap = false, hatchId, maskId, onImageError, ...rest }: GraphNodeShapeProps) {
-  const { centre } = node;
+/** Compare only consecutive live observations of this node. A new node, a restored live view and a layout refresh all start without a flash. */
+function ActivityChange({ activity, radius }: { readonly activity: NonNullable<GraphSceneNode['activity']>; readonly radius: number }) {
+  const [seen, setSeen] = useState({ activity, changed: false });
+  if (activity !== seen.activity) {
+    setSeen({ activity, changed: true });
+  }
+
+  return seen.changed ? (
+    <circle
+      key={activity}
+      className={styles.activityChange}
+      data-ov-part="activity-change"
+      r={radius - 1}
+      onAnimationEnd={() => {
+        setSeen({ activity, changed: false });
+      }}
+    />
+  ) : null;
+}
+
+/** Shared by the drawing primitive and the canvas's foreground labels. */
+function GraphNodeLabel({ node, showSublabel }: { readonly node: GraphSceneNode; readonly showSublabel: boolean }) {
+  const anchor = labelAnchor(node.centre, node.labelSide, node.sublabel !== undefined && showSublabel, node.hiddenConnections);
+  return (
+    <>
+      <text className={styles.label} data-ov-anchor={anchor.anchor} data-ov-strong={node.centre ? 'true' : undefined} x={anchor.x} y={anchor.y}>
+        {node.label}
+      </text>
+      {node.sublabel === undefined || !showSublabel ? null : (
+        <text className={`${styles.label} ${styles.sub}`} data-ov-anchor={anchor.anchor} x={anchor.x} y={anchor.subY}>
+          {node.sublabel}
+        </text>
+      )}
+    </>
+  );
+}
+
+/** A label without a reserved place may overlap another node. Paint it last without moving the animated body. */
+export function ForegroundLabel({ node }: { readonly node: GraphSceneNode }) {
+  return (
+    <g className={styles.node} transform={`translate(${String(node.x)} ${String(node.y)})`} data-ov-state={node.state} data-ov-dimmed={node.dimmed ? 'true' : undefined}>
+      <GraphNodeLabel node={node} showSublabel />
+    </g>
+  );
+}
+
+function Shape({ node, selected = false, focused = false, hovered = false, showLabel = true, showSublabel = true, showGlyph = true, bare = false, inGap = false, motion = 'auto', hatchId, maskId, onImageError, ...rest }: GraphNodeShapeProps) {
+  const { centre, activity } = node;
+  const moving = motion === 'auto' && node.state === 'present' && !inGap && !bare;
   const badge = badgeOf(node, inGap);
   const corner = badgeOffset(centre);
-  const anchor = labelAnchor(centre, node.labelSide, node.sublabel !== undefined && showSublabel, node.hiddenConnections);
   const pill = pillOffset(centre);
   const pillSize = pillWidth(node.hiddenConnections);
   return (
@@ -125,6 +174,7 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
       data-ov-id={node.id}
       data-ov-hue={node.hue}
       data-ov-state={node.state}
+      data-ov-activity={activity}
       data-ov-mark={node.mark}
       data-ov-centre={centre ? 'true' : undefined}
       data-ov-selected={selected ? 'true' : undefined}
@@ -136,8 +186,17 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
       {selected ? <circle className={styles.halo} r={haloRadius(centre)} /> : null}
       {focused ? <circle className={styles.focusRing} r={focusRadius(centre)} /> : null}
       <circle className={styles.body} r={node.radius} />
+      {moving && activity !== undefined ? <ActivityChange key={node.id} activity={activity} radius={node.radius} /> : null}
       {node.state === 'last-seen' ? <circle className={styles.hatch} r={node.radius} fill={`url(#${hatchId})`} /> : null}
       {bare || !showGlyph ? null : <Picture node={node} maskId={maskId} onImageError={onImageError} />}
+      {activity === 'progress' ? (
+        <circle className={styles.activityArc} data-ov-part="activity-arc" data-ov-spin={moving ? 'true' : undefined} r={node.radius - 2.5} pathLength={100} strokeDasharray="30 70" strokeDashoffset={-45} />
+      ) : activity !== undefined ? (
+        <g className={styles.glyph} data-ov-part="activity-badge" transform={`translate(${String(-corner.x)} ${String(-corner.y)})`}>
+          <circle className={styles.badgeBg} r={7} />
+          <GlyphPaths name={STATUS_GLYPHS[activity]} size={14} />
+        </g>
+      ) : null}
       {badge === undefined ? null : (
         <g transform={`translate(${String(corner.x)} ${String(corner.y)})`}>
           <circle className={styles.badgeBg} r={9} />
@@ -151,18 +210,7 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
           )}
         </g>
       )}
-      {showLabel && !bare ? (
-        <>
-          <text className={styles.label} data-ov-anchor={anchor.anchor} data-ov-strong={centre ? 'true' : undefined} x={anchor.x} y={anchor.y}>
-            {node.label}
-          </text>
-          {node.sublabel === undefined || !showSublabel ? null : (
-            <text className={`${styles.label} ${styles.sub}`} data-ov-anchor={anchor.anchor} x={anchor.x} y={anchor.subY}>
-              {node.sublabel}
-            </text>
-          )}
-        </>
-      ) : null}
+      {showLabel && !bare ? <GraphNodeLabel node={node} showSublabel={showSublabel} /> : null}
       {node.hiddenConnections > 0 && !bare ? (
         <g className={styles.pill} data-ov-hovered={hovered ? 'true' : undefined} transform={`translate(${String(pill.x)} ${String(pill.y)})`}>
           <rect className={styles.pillBg} x={-pillSize / 2} y={-8} width={pillSize} height={16} rx={8} />

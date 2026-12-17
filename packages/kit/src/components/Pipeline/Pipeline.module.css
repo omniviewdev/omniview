@@ -1,0 +1,220 @@
+@layer ov.components {
+  .root {
+    --_settle-duration: 200ms;
+    --_signal-duration: 480ms;
+    --_stage-ink: color, background-color, stroke;
+
+    display: flex;
+    align-items: stretch;
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding: var(--ov-spacing-8) var(--ov-spacing-4);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    scroll-padding-inline: var(--ov-spacing-16);
+    background-color: var(--ov-bg-editor);
+    background-image: radial-gradient(var(--ov-border-popup) 0.8px, transparent 0.9px);
+    background-size: 14px 14px;
+    background-attachment: local;
+    border-block-end: 1px solid var(--ov-border-popup);
+  }
+
+  /* One equal track per stage, including its top and bottom clearances. The lines span two column margins. */
+  .column {
+    position: relative;
+    display: grid;
+    flex: 1 0 160px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: 1fr;
+    align-items: center;
+    min-inline-size: 0;
+    margin-inline: var(--ov-spacing-16);
+  }
+
+  .connections {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 100%;
+    inline-size: calc(2 * var(--ov-spacing-16));
+    block-size: 100%;
+    pointer-events: none;
+    fill: none;
+    stroke: var(--ov-graph-edge);
+    stroke-width: 1.5px;
+  }
+
+  .connections path[data-ov-role='healthy'] {
+    stroke: var(--ov-status-healthy);
+  }
+
+  .stage {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    margin-block: var(--ov-spacing-4);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    appearance: none;
+    border: 1px solid var(--ov-border-raised);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-bg-inline);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-18);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .stage[data-ov-active='true'] {
+    border-color: var(--ov-info-border);
+  }
+
+  .stage:hover {
+    background-color: var(--ov-bg-feedback);
+    border-color: var(--ov-border-control);
+  }
+
+  .stage[aria-pressed='true'] {
+    background-color: var(--ov-tab-bg);
+    border-color: var(--ov-graph-selected);
+    box-shadow: inset 0 0 0 1px var(--ov-graph-selected);
+  }
+
+  .stage:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .marker {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: 50%;
+  }
+
+  /* Work under way is blue, distinct from the neutral tint of a queued clock. */
+  .stage[data-ov-active='true'] .marker {
+    background-color: var(--ov-tint-blue);
+  }
+
+  .stage[data-ov-active='true'] .marker > svg {
+    color: var(--ov-link);
+  }
+
+  /* Only the halo is keyed to the change. The button keeps focus and a loader keeps its position. */
+  .change {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 50%;
+    background-color: inherit;
+    opacity: 0;
+    pointer-events: none;
+    animation: signal var(--_signal-duration) var(--ov-easing-standard);
+  }
+
+  /* The initial transition-property is all. A zero duration alone leaves an in-flight transition
+     running after a pause, so explicitly retire the properties when the signal goes away. */
+  .marker,
+  .marker > svg,
+  .connections path {
+    transition-property: none;
+  }
+
+  /* Only live changes carry these attributes. Never ease a button's selection, focus or hover. */
+  .marker[data-ov-settle],
+  .marker[data-ov-settle] > svg,
+  .root[data-ov-changing] .connections:not([data-ov-dense]) path {
+    transition-property: var(--_stage-ink);
+    transition-duration: var(--_settle-duration);
+    transition-timing-function: var(--ov-easing-standard);
+  }
+
+  /* The SVG settles while its artwork spins independently. Alternate names so consecutive
+     verdicts start a new animation on the same mounted element, even before the last finishes. */
+  .marker[data-ov-settle] > svg,
+  .status[data-ov-settle] {
+    animation: settle var(--_settle-duration) var(--ov-easing-standard);
+  }
+
+  .marker[data-ov-settle='1'] > svg,
+  .status[data-ov-settle='1'] {
+    animation-name: settleAgain;
+  }
+
+  @keyframes settle {
+    from { opacity: 0.6; transform: translateY(2px); }
+  }
+
+  @keyframes settleAgain {
+    from { opacity: 0.6; transform: translateY(2px); }
+  }
+
+  /* Removing the transition properties also cancels ink already in flight. */
+  :where(:root[data-ov-motion='reduced']) .root {
+    --_settle-duration: 0s;
+    --_signal-duration: 0s;
+    --_stage-ink: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .root {
+      --_settle-duration: 0s;
+      --_signal-duration: 0s;
+      --_stage-ink: none;
+    }
+  }
+
+  @keyframes signal {
+    from { transform: scale(1); opacity: 1; }
+    to { transform: scale(1.72); opacity: 0; }
+  }
+
+  .words {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) fit-content(48%);
+    align-items: baseline;
+    row-gap: var(--ov-spacing-2);
+    min-inline-size: 0;
+  }
+
+  .name,
+  .status,
+  .elapsed {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .name {
+    grid-column: 1 / -1;
+    font-weight: 600;
+  }
+
+  .status,
+  .elapsed {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+  }
+
+  .elapsed {
+    margin-inline-start: var(--ov-spacing-6);
+  }
+}

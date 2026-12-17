@@ -1,0 +1,12 @@
+@layer ov.components {
+  .frame {
+    inline-size: 100%;
+    max-inline-size: 420px;
+    min-inline-size: 0;
+  }
+
+  /* Show the disclosure, the branch name and both result columns at inspector width. */
+  [data-example^='PipelineTree/'] {
+    grid-column: span 2;
+  }
+}

@@ -1,6 +1,6 @@
 import { Button, LogView, PagedPicker, SourceChips, Text, type LogFeedDimension, type LogFeedSource, type MenuItem, type PagedPickerRow, type PagedPickerState, type SourceChipsChange } from '@omniviewdev/kit';
 import { useState } from 'react';
-import { ExampleStage } from './ExampleStage';
+import { ExampleStage } from '../../shared/ExampleStage';
 import { fixedFeed } from './fixedFeed';
 import { sourceCatalog } from './sourceCatalog';
 import styles from './SourceChips.examples.module.css';

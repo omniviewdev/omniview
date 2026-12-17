@@ -13,6 +13,9 @@ export const LABEL_GAP = 23;
 export const CHAR_WIDTH = 6.6;
 export const LABEL_MAX_CHARS = 26;
 export const SUBLABEL_MAX_CHARS = 32;
+/** Label budgets at successive levels of shortening. Only the first two keep a second line. */
+export const LABEL_LEVELS = [LABEL_MAX_CHARS, 18, 12, 8] as const;
+export const SUBLABEL_LEVELS = 2;
 export const EDGE_LABEL_MAX_CHARS = 18;
 /** A graph of more nodes than this draws no label but those of the centre, the selection, the focus and the hover, and its layout leaves no room for them. */
 export const LABELLED_NODE_LIMIT = 150;
@@ -76,6 +79,11 @@ export function lengthOf(text: string): number {
  * "checkout-api-7f5b9c6d4-b…"). The whole text is always what is read aloud; this is the drawn text only.
  */
 export function truncateMiddle(text: string, max: number): string {
+  // UTF-16 length is an upper bound. Most names already fit, even at the shorter levels.
+  if (text.length <= max) {
+    return text;
+  }
+
   const characters = Array.from(text);
   if (characters.length <= max) {
     return text;

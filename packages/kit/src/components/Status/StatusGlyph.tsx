@@ -11,9 +11,12 @@ type StatusGlyphProps = {
   readonly role: StatusRole;
   readonly size?: IconSize | undefined;
   readonly queued?: boolean | undefined;
+  readonly motion?: 'auto' | 'still' | 'spin' | undefined;
 };
 
 /** The only glyph for this meaning. A refinement can change its ink, not its shape or the contrasting mark. */
-export function StatusGlyph({ role, size, queued }: StatusGlyphProps) {
-  return <Icon name={queued === true && role === 'progress' ? QUEUED_GLYPH : STATUS_GLYPHS[role]} size={size} data-ov-status-glyph="" />;
+export function StatusGlyph({ role, size, queued, motion = 'still' }: StatusGlyphProps) {
+  const waiting = queued === true && role === 'progress';
+  const spin = !waiting && (motion === 'spin' || (motion === 'auto' && role === 'progress'));
+  return <Icon name={waiting ? QUEUED_GLYPH : STATUS_GLYPHS[role]} size={size} motion={spin ? 'spin' : undefined} data-ov-status-glyph="" />;
 }

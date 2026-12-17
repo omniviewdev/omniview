@@ -68,8 +68,13 @@ export type CanvasNode = {
    */
   readonly step: number;
   readonly state: GraphNodeState;
-  /** The state in the caller's words, with the time ("Removed Dec 4, 14:24:33", "Last seen Dec 2, 18:12"): what the list's State column and a screen reader say. Absent, the part says its default word for the state. */
+  /** The state and activity in the caller's words, with the time ("Checking", "Last seen Dec 2, 18:12"): what the list's State column and a screen reader say. Absent, the part uses its own words. */
   readonly stateLabel?: string | undefined;
+  /**
+   * Work under way (`progress`, not waiting) or its verdict. The arc turns and changes are briefly highlighted only on a `present` node in a `live` graph, unless motion is reduced.
+   * The state and comparison mark still draw, and `live` alone controls whether the node can be opened.
+   */
+  readonly activity?: 'progress' | 'healthy' | 'attention' | 'error' | undefined;
   /** A mark of a comparison. It is drawn as a ring, a sign and a colour, and said in words. */
   readonly mark?: GraphMark | undefined;
   /** Drawn faded, for what is not the point right now (a filter did not match it). It stays selectable. */
@@ -132,7 +137,7 @@ export type GraphNouns = { readonly node: GraphNoun; readonly edge: GraphNoun };
  * except in a gap.
  */
 export type GraphLegendEntry =
-  | { readonly kind: 'node'; readonly state: GraphNodeState; readonly mark?: GraphMark | undefined; readonly label: string }
+  | { readonly kind: 'node'; readonly state: GraphNodeState; readonly activity?: CanvasNode['activity']; readonly mark?: GraphMark | undefined; readonly label: string }
   | { readonly kind: 'edge'; readonly state: GraphEdgeState; readonly mark?: GraphMark | undefined; readonly directed?: boolean | undefined; readonly label: string }
   | { readonly kind: 'frame'; readonly label: string }
   | { readonly kind: 'more'; readonly label: string; readonly count?: number | undefined };

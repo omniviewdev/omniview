@@ -1,7 +1,7 @@
 import type { DataColor } from '../../theme/dataColor';
 import type { IconName } from '../Icon';
 import type { KindTileTone } from '../KindTile';
-import type { GraphEdgeState, GraphMark, GraphNodeState, GraphTime, GraphViewport } from './types';
+import type { CanvasNode, GraphEdgeState, GraphMark, GraphNodeState, GraphTime, GraphViewport } from './types';
 
 // The engine seam of `GraphCanvas`. The part draws a graph with a baseline renderer of its own (SVG, comfortable to a few hundred nodes). A host that has a faster drawing engine (a WebGL one for thousands of nodes) hands
 // it in through `engine`. The part lays the graph out, owns the pan, zoom, selection and keyboard focus, and gives the engine the same scene it would draw itself; the engine draws it and says when it can't. Whenever there
@@ -43,6 +43,8 @@ export type GraphSceneNode = {
   readonly labelled: boolean;
   readonly hue: DataColor;
   readonly state: GraphNodeState;
+  /** Work or its verdict, separate from the node's state and mark. Motion belongs only to `present` nodes in a `live` frame. */
+  readonly activity?: CanvasNode['activity'];
   readonly mark: GraphMark | undefined;
   readonly dimmed: boolean;
   /** 0 draws no pill; more draws "+N" at the lower right. */
@@ -66,7 +68,7 @@ export type GraphSceneEdge = {
   readonly label: string | undefined;
   /** Where the word is centred: the middle of the line, or the nearest place along it that is clear of every name, slot and other word. */
   readonly labelAt: GraphPoint;
-  /** Whether the word is drawn at rest. A connection with no clear place along its line has none, and is named only while it is hovered, selected or focused, as a node with no room for its name is. */
+  /** Whether the word has room at rest. Otherwise it appears on hover, selection or selection of either endpoint, when edge labels are enabled. */
   readonly labelled: boolean;
   readonly state: GraphEdgeState;
   readonly mark: GraphMark | undefined;

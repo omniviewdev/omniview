@@ -1,4 +1,4 @@
-import type { GraphMark, GraphNodeState, GraphNoun, GraphNouns } from './types';
+import type { CanvasNode, GraphMark, GraphNodeState, GraphNoun, GraphNouns } from './types';
 
 // The words of the graph canvas that are the part's own: its tools, the headings of its list, and the plain sentences a screen reader hears, in the product's voice (plain sentences, sentence case, no storage terms), kept
 // in the kit as the time parts keep theirs. A string a caller should own is a prop and never a word here: what the things are called is `nouns`, the name of the graph is `label`, the name of a kind is its `label`, and
@@ -38,6 +38,7 @@ export type Words = {
   readonly listSummary: (nodes: number, edges: number) => string;
   /** What a node's state is called when the caller gave no `stateLabel`. */
   readonly state: Readonly<Record<GraphNodeState, string>>;
+  readonly activity: Readonly<Record<NonNullable<CanvasNode['activity']>, string>>;
   /** What a mark is called in words. */
   readonly mark: Readonly<Record<GraphMark, string>>;
   readonly retry: string;
@@ -95,6 +96,7 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
     unavailable: 'Not shown yet',
     group: 'Left out',
   },
+  activity: { progress: 'In progress', healthy: 'Healthy', attention: 'Needs attention', error: 'Error' },
   mark: { added: 'Added', removed: 'Removed', changed: 'Changed' },
   retry: 'Try again',
   loading: 'Reading the graph',

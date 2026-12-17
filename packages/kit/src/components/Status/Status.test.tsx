@@ -151,6 +151,20 @@ describe('Status', () => {
   });
 
   describe('progress', () => {
+    it('stops motion on snapshots, queueing and steady running, without losing the state word', () => {
+      const { container, rerender } = render(<Status role="progress">Copying</Status>);
+      const motion = () => container.querySelector('svg')?.getAttribute('data-ov-icon-motion');
+      expect(motion()).toBe('spin');
+      rerender(<Status role="progress" motion="still">Copying</Status>);
+      expect(motion()).toBeNull();
+      expect(glyphOf(container)).toBe('loader-circle');
+      expect(container.textContent).toBe('Copying');
+      rerender(<Status role="progress" queued>Waiting</Status>);
+      expect(motion()).toBeNull();
+      rerender(<Status role="running">Serving</Status>);
+      expect(motion()).toBeNull();
+    });
+
     it('draws the loader for work under way and the clock for work that waits to start', () => {
       const { container, rerender } = render(<Status role="progress">Shutting down</Status>);
       expect(glyphOf(container)).toBe('loader-circle');
@@ -313,6 +327,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   Healthy: { words: ['Passed'], glyphs: ['status-success'] },
   Running: { words: ['Running'], glyphs: ['play'] },
   InProgress: { words: ['Shutting down'], glyphs: ['loader-circle'] },
+  Snapshot: { words: ['Copying at disconnect'], glyphs: ['loader-circle'] },
   Queued: { words: ['Pending'], glyphs: ['clock'] },
   Attention: { words: ['Attention'], glyphs: ['status-warning'] },
   Failed: { words: ['Failed'], glyphs: ['status-error'] },

@@ -1,7 +1,8 @@
+import type { GraphEngineFrame, GraphSceneEdge } from './engine';
 import { CHAR_WIDTH, distanceToSegmentSquared, lineRadius, pillOffset, pillWidth } from './geometry';
 import type { GraphLayout } from './layout';
 
-// What is under a point of the drawing: a "+N" pill, a node, the word on a connection, a connection's line, or nothing. The part tests by geometry, from the same layout the drawing is made from, so the baseline and an engine
+// What is under a point of the drawing: a "+N" pill, a node, the word on a connection, a connection's line, or nothing. The part tests by geometry, from the placed nodes and the scene's connections, so the baseline and an engine
 // answer alike, and the cost is a handful of candidates from a grid for the nodes (and a pass over the lines only where no node is under the point). The size of what counts as under the pointer is set in screen pixels, not in
 // the graph's units, so that a node that is three pixels wide far out is still found, and a line is easy to hit.
 
@@ -20,29 +21,29 @@ const CURVE_STEPS = 12;
 type Entry = { readonly id: string; readonly x: number; readonly y: number; readonly radius: number; readonly pill: { readonly x: number; readonly y: number; readonly halfWidth: number } | undefined };
 
 type LineEntry = {
-  readonly id: string;
+  readonly edge: GraphSceneEdge;
   readonly box: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
   /** The line as a run of points, `x0, y0, x1, y1, …`. */
   readonly points: readonly number[];
-  readonly word: { readonly x: number; readonly y: number; readonly halfWidth: number } | undefined;
+  readonly wordHalfWidth: number;
 };
 
-export type HitOptions = {
-  /** Connections can be picked: a press on a line, or on its word when the words are drawn. Default no. */
-  readonly edges?: boolean | undefined;
-  /** The words on the connections are drawn: they can be picked too. */
-  readonly words?: boolean | undefined;
-};
+/** Only supplied when the viewport draws words. Hover and selection never change their places. */
+type WordState = Pick<GraphEngineFrame, 'selectedId' | 'selectedEdgeId' | 'hoveredEdgeId'>;
+
+export function edgeWordVisible(edge: GraphSceneEdge, selected: boolean, picked: boolean, hovered: boolean): boolean {
+  return edge.label !== undefined && (edge.labelled || selected || picked || hovered);
+}
 
 export type HitIndex = {
   /** What is at `(x, y)` in the graph's units when the drawing is at scale `k`: a pill before a node (of two nodes the nearer), a node before the word on a connection, a word before a line, and of two lines the nearer. */
-  at(x: number, y: number, k: number, options?: HitOptions): GraphTarget | undefined;
+  at(x: number, y: number, k: number, words?: WordState): GraphTarget | undefined;
 };
 
 const cellOf = (value: number): number => Math.floor(value / CELL);
 
 /** A connection's line as points: the two ends, or a run along the curve through its control point. */
-function pointsOf(route: GraphLayout['edges'][number]['route']): number[] {
+function pointsOf(route: GraphSceneEdge): number[] {
   if (route.cx === undefined || route.cy === undefined) {
     return [route.x1, route.y1, route.x2, route.y2];
   }
@@ -57,11 +58,12 @@ function pointsOf(route: GraphLayout['edges'][number]['route']): number[] {
   return points;
 }
 
-export function buildHitIndex(layout: GraphLayout): HitIndex {
+/** Only index pickable connections. The scene may have moved or hidden their words after layout. */
+export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly GraphSceneEdge[]): HitIndex {
   const entries: Entry[] = [];
   const grid = new Map<string, number[]>();
   let reach = 0;
-  for (const node of layout.nodes) {
+  for (const node of nodes) {
     const offset = pillOffset(node.centre);
     const pill = node.hidden > 0 ? { x: node.x + offset.x, y: node.y + offset.y, halfWidth: pillWidth(node.hidden) / 2 } : undefined;
     const index = entries.length;
@@ -75,18 +77,6 @@ export function buildHitIndex(layout: GraphLayout): HitIndex {
       bucket.push(index);
     }
   }
-
-  const lines: LineEntry[] = layout.edges.map((edge) => {
-    const points = pointsOf(edge.route);
-    const xs = points.filter((_, at) => at % 2 === 0);
-    const ys = points.filter((_, at) => at % 2 === 1);
-    return {
-      id: edge.id,
-      box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
-      points,
-      word: edge.label === undefined ? undefined : { x: edge.route.labelAt.x, y: edge.route.labelAt.y, halfWidth: (edge.label.length * CHAR_WIDTH) / 2 + 4 },
-    };
-  });
 
   function nodeAt(x: number, y: number, k: number): GraphTarget | undefined {
     const slop = NODE_SLOP / k;
@@ -125,14 +115,30 @@ export function buildHitIndex(layout: GraphLayout): HitIndex {
     return hitNode === undefined ? undefined : { kind: 'node', id: hitNode.id };
   }
 
-  function lineAt(x: number, y: number, k: number, words: boolean): GraphTarget | undefined {
+  if (edges === undefined) {
+    return { at: nodeAt };
+  }
+
+  const lines: LineEntry[] = edges.map((edge) => {
+    // A quadratic stays inside the box of its ends and control point.
+    const { x1, y1, x2, y2, cx = x1, cy = y1 } = edge;
+    return {
+      edge,
+      box: { x0: Math.min(x1, x2, cx), y0: Math.min(y1, y2, cy), x1: Math.max(x1, x2, cx), y1: Math.max(y1, y2, cy) },
+      points: pointsOf(edge),
+      wordHalfWidth: edge.label === undefined ? 0 : (edge.label.length * CHAR_WIDTH) / 2 + 4,
+    };
+  });
+
+  function lineAt(x: number, y: number, k: number, words?: WordState): GraphTarget | undefined {
     const reachOfLine = Math.max(EDGE_SLOP / k, 1);
     let nearest: string | undefined;
     let nearestDistance = reachOfLine * reachOfLine;
     for (const line of lines) {
-      const { box, word } = line;
-      if (words && word !== undefined && Math.abs(x - word.x) <= word.halfWidth && Math.abs(y - word.y) <= 9) {
-        return { kind: 'edge', id: line.id };
+      const { box, edge, wordHalfWidth } = line;
+      if (words !== undefined && Math.abs(x - edge.labelAt.x) <= wordHalfWidth && Math.abs(y - edge.labelAt.y) <= 9 &&
+          edgeWordVisible(edge, edge.from === words.selectedId || edge.to === words.selectedId, edge.id === words.selectedEdgeId, edge.id === words.hoveredEdgeId)) {
+        return { kind: 'edge', id: edge.id };
       }
 
       if (x < box.x0 - reachOfLine || x > box.x1 + reachOfLine || y < box.y0 - reachOfLine || y > box.y1 + reachOfLine) {
@@ -143,7 +149,7 @@ export function buildHitIndex(layout: GraphLayout): HitIndex {
         const distance = distanceToSegmentSquared(x, y, line.points[at] ?? 0, line.points[at + 1] ?? 0, line.points[at + 2] ?? 0, line.points[at + 3] ?? 0);
         if (distance <= nearestDistance) {
           nearestDistance = distance;
-          nearest = line.id;
+          nearest = edge.id;
         }
       }
     }
@@ -152,8 +158,8 @@ export function buildHitIndex(layout: GraphLayout): HitIndex {
   }
 
   return {
-    at(x, y, k, options) {
-      return nodeAt(x, y, k) ?? (options?.edges === true ? lineAt(x, y, k, options.words === true) : undefined);
+    at(x, y, k, words) {
+      return nodeAt(x, y, k) ?? lineAt(x, y, k, words);
     },
   };
 }

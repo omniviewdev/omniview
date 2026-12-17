@@ -129,6 +129,7 @@ describe('PluginIcon', () => {
       expect(badge.parentElement).toBe(root);
       const glyph = badge.querySelector('svg')!;
       expect(glyph.getAttribute('data-ov-glyph')).toBe(GLYPH_OF_ROLE[role]);
+      expect(glyph.getAttribute('data-ov-icon-motion')).toBe(role === 'progress' ? 'spin' : null);
       expect(glyph.getAttribute('data-ov-size')).toBe('12');
       expect(glyph.getAttribute('aria-hidden')).toBe('true');
       expect(badge.textContent).toBe('');
@@ -339,12 +340,8 @@ describe('the PluginIcon stylesheet', () => {
     expect(rule('.root')['--_gap']).toBe('2px');
   });
 
-  it('draws the loader thick and turns it under the two gates of the kit\'s motion', () => {
+  it('draws the loader thick at badge size', () => {
     expect(rule('.badge[data-ov-role=\'progress\'] path')).toEqual({ 'stroke-width': '3' });
-    const spin = ':where(:root:not([data-ov-motion=\'reduced\'])) .badge[data-ov-role=\'progress\'] > svg';
-    expect(rule(spin).animation).toBe('spin 1.2s linear infinite');
-    expect(rule(':where(:root:not([data-ov-motion=\'normal\'])) .badge[data-ov-role=\'progress\'] > svg', 'prefers-reduced-motion: reduce').animation).toBe('none');
-    expect(css).toMatch(/@keyframes spin \{\s*to \{\s*transform: rotate\(360deg\);/u);
   });
 });
 

@@ -92,7 +92,16 @@ function statusOf(given: unknown): PageHeaderState {
     return refuse('the role of the status is not one of the kit\'s');
   }
 
-  return role === 'progress' ? { label, role, queued: status.queued === true } : { label, role: role as Exclude<StatusRole, 'progress'> };
+  if (role !== 'progress') {
+    return { label, role: role as Exclude<StatusRole, 'progress'> };
+  }
+
+  const { motion } = status;
+  if (motion !== undefined && motion !== 'auto' && motion !== 'still') {
+    return refuse('the motion of the status is not one of the kit\'s');
+  }
+
+  return { label, role, queued: status.queued === true, motion };
 }
 
 function noticeOf(given: unknown): InspectorPanelNotice {

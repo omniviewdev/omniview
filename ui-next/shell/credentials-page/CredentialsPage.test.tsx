@@ -178,6 +178,28 @@ describe('a store with entered and issued credentials', () => {
     expect(screen.getByText('16 Credentials')).toBeInTheDocument();
   });
 
+  it('keeps retained lease words still after reconnect until the rows have been refreshed', async () => {
+    const { twin, clock } = await drawn();
+    press('Show details of build token');
+    const motion = (region: HTMLElement) => region.querySelectorAll('[data-ov-icon-motion="spin"]');
+    expect(motion(rowOf('build token'))).toHaveLength(1);
+    expect(motion(detailOf())).toHaveLength(2);
+    await act(async () => {
+      twin.emitReconnect();
+      clock.fire(COALESCE_MS);
+    });
+    await flush();
+    expect(rowOf('build token')).toHaveTextContent('Renewing');
+    expect(rowOf('preview token')).toHaveTextContent('Requesting');
+    expect(detailOf()).toHaveTextContent('Renewing');
+    expect(motion(tableOf())).toHaveLength(0);
+    expect(motion(detailOf())).toHaveLength(0);
+    press('Refresh Credentials');
+    await flush();
+    expect(motion(rowOf('preview token'))).toHaveLength(1);
+    expect(motion(detailOf())).toHaveLength(2);
+  });
+
   it('opens in the order of the names, the first row in the detail', async () => {
     await drawn();
     expect(labels().slice(0, 4)).toEqual(['archive token', 'audit token', 'build token', 'ci-token']);
@@ -3235,6 +3257,7 @@ describe('the leases of the issuers that revoke', () => {
       show('deploy token');
       const owed = blocksOf(cardOf()!)[1];
       const text = squash(owed);
+      expect(owed.querySelector('[data-ov-icon-motion]')).toBeNull();
       expect(text).toContain('Revocation pending');
       expect(within(owed).getByText('Ended').nextElementSibling).toHaveTextContent(`6m ago ${stampOf(at(-6))}A newer one took over.`);
       expect(within(owed).getByText('Next try').nextElementSibling).toHaveTextContent(`in 2m ${stampOf(at(2))}`);

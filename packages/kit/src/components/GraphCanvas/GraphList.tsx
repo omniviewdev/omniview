@@ -4,10 +4,11 @@ import { isIconName } from '../Icon';
 import type { KindTileTone } from '../KindTile';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { RovingGroup } from '../RovingGroup';
+import { Status } from '../Status';
 import type { GraphRow } from './describe';
 import styles from './GraphList.module.css';
-import { kindOf } from './scene';
-import type { GraphKind, GraphNouns } from './types';
+import { kindOf, progressLimit } from './scene';
+import type { GraphKind, GraphNouns, GraphTime } from './types';
 import { wordsFor } from './words';
 
 /** The tone of a glyph in a list that matches the hue of its node: the data palette's names for the brand tones the tile has. */
@@ -16,6 +17,8 @@ const TONES = { blue: 'blue', green: 'green', amber: 'orange', red: 'red', purpl
 export type GraphListProps = {
   /** The name of the table: what the graph is ("Graph, 8 resources and 7 connections, centred on checkout-api"). */
   readonly label: string;
+  /** The time of the graph. Only a present node in a live graph shows motion. Default `live`. */
+  readonly time?: GraphTime | undefined;
   /** One row for each node of the graph, in reading order (`graphRows`). */
   readonly rows: readonly GraphRow[];
   readonly kinds: Readonly<Record<string, GraphKind>>;
@@ -40,10 +43,11 @@ export type GraphListProps = {
  * connections left out has a command that asks for them: what the picture does by pointer is here by button. The buttons are one Tab stop (the arrows move between them). Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  */
-export function GraphList({ label, rows, kinds, nouns, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
+export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
   const words = wordsFor(nouns);
   const connections = rows.reduce((sum, row) => sum + row.connections.filter((connection) => connection.direction === 'out').length, 0);
   const grouped = rows.some((row) => row.group !== undefined);
+  const limit = progressLimit(rows, (row) => row.node);
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="list">
       <p className={styles.summary}>{words.listSummary(rows.length, connections)}</p>
@@ -59,7 +63,7 @@ export function GraphList({ label, rows, kinds, nouns, selectedId, selectedEdgeI
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {rows.map((row, index) => {
               const { node } = row;
               const kind = kindOf(kinds, node.kind);
               const fallback = node.visual?.fallback !== undefined && isIconName(node.visual.fallback) ? node.visual.fallback : kind.glyph;
@@ -81,7 +85,14 @@ export function GraphList({ label, rows, kinds, nouns, selectedId, selectedEdgeI
                   </th>
                   <td>{row.kind}</td>
                   {grouped ? <td>{row.group ?? ''}</td> : null}
-                  <td>{row.mark === undefined ? row.state : `${row.state} · ${row.mark}`}</td>
+                  <td>
+                    {node.activity === undefined ? row.state : (
+                      <Status role={node.activity} motion={time === 'live' && node.state === 'present' && index <= limit ? 'auto' : 'still'}>
+                        {row.state}
+                      </Status>
+                    )}
+                    {row.mark === undefined ? null : ` · ${row.mark}`}
+                  </td>
                   <td>
                     {row.connections.length === 0 && row.slots.length === 0 ? (
                       <span className={styles.note}>{words.noConnections}</span>

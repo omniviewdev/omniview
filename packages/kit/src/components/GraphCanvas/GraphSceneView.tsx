@@ -2,9 +2,10 @@ import { memo, useId, useMemo, type ReactElement } from 'react';
 import type { GraphEngineFrame, GraphScene, GraphSceneGroup } from './engine';
 import { GraphDefs } from './GraphDefs';
 import { GraphEdgeLabel, GraphEdgeShape, GraphRingShape } from './GraphEdgeShape';
-import { GraphNodeShape } from './GraphNodeShape';
+import { ForegroundLabel, GraphNodeShape } from './GraphNodeShape';
 import { GraphSlotShape } from './GraphSlotShape';
 import styles from './GraphSceneView.module.css';
+import { progressLimit } from './scene';
 
 /** What the baseline draws from the frame an engine would be given, less what only an engine needs. */
 export type GraphSceneViewProps = {
@@ -28,8 +29,7 @@ export type GraphSceneViewProps = {
   readonly onImageError: (src: string) => void;
 };
 
-type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'time'> & {
-  readonly inGap: boolean;
+type ContentProps = Omit<GraphSceneViewProps, 'viewport'> & {
   readonly hatchId: string;
   readonly masks: ReadonlyMap<string, string>;
 };
@@ -48,31 +48,58 @@ function GraphGroupShape({ group }: { readonly group: GraphSceneGroup }) {
   );
 }
 
-/** The shapes of the scene: rings, lines, the words on them, and the nodes. It does not depend on the viewport, so a pan or a zoom does not render it again. */
-function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, inGap, onImageError, hatchId, masks }: ContentProps) {
+type EdgeLayersProps = Pick<ContentProps, 'selectedId' | 'selectedEdgeId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeLabels' | 'detail'> & { readonly edges: GraphScene['edges'] };
+
+/** The lines and their words need no reconciliation when only a node's paint changes. */
+const EdgeLayers = memo(function EdgeLayers({ edges, selectedId, selectedEdgeId, focusedEdgeId, hoveredEdgeId, edgeLabels, detail }: EdgeLayersProps) {
   const touches = (from: string, to: string): boolean => selectedId !== undefined && (from === selectedId || to === selectedId);
-  const resting: ReactElement[] = [];
+  return (
+    <>
+      <g>
+        {edges.map((edge) => (
+          <GraphEdgeShape key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} focused={edge.id === focusedEdgeId} showArrow={detail} />
+        ))}
+      </g>
+      {edgeLabels ? (
+        <g>
+          {edges.map((edge) => edge.label === undefined ? null : (
+            <GraphEdgeLabel key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} />
+          ))}
+        </g>
+      ) : null}
+    </>
+  );
+});
+
+/** The shapes of the scene: rings, lines, the words on them, and the nodes. It does not depend on the viewport, so a pan or a zoom does not render it again. */
+function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError, hatchId, masks }: ContentProps) {
   const raised: ReactElement[] = [];
-  for (const node of scene.nodes) {
+  const limit = useMemo(() => progressLimit(scene.nodes, (node) => node), [scene.nodes]);
+  // Moving a body between SVG groups remounts it, restarting the arc and dropping a concurrent verdict change.
+  const bodies = scene.nodes.map((node, index) => {
     const up = node.centre || node.id === selectedId || node.id === focusedId || node.id === hoveredId;
-    const shape = (
+    if (up) {
+      raised.push(<ForegroundLabel key={node.id} node={node} />);
+    }
+
+    return (
       <GraphNodeShape
         key={node.id}
         node={node}
         selected={node.id === selectedId}
         focused={node.id === focusedId}
         hovered={node.id === hoveredId}
-        showLabel={up || (labels === 'all' && node.labelled)}
-        showSublabel={up || sublabels}
+        showLabel={!up && labels === 'all' && node.labelled}
+        showSublabel={sublabels}
         showGlyph={detail}
-        inGap={inGap}
+        inGap={time === 'gap'}
+        motion={time === 'live' && (node.activity !== 'progress' || index <= limit) ? 'auto' : 'still'}
         hatchId={hatchId}
         maskId={node.icon.src === undefined ? undefined : masks.get(node.icon.src)}
         onImageError={onImageError}
       />
     );
-    (up ? raised : resting).push(shape);
-  }
+  });
 
   return (
     <>
@@ -83,30 +110,11 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
           ))}
         </g>
       )}
-      <g>
-        {scene.rings.map((ring) => (
-          <GraphRingShape key={ring.step} ring={ring} />
-        ))}
-      </g>
-      <g>
-        {scene.edges.map((edge) => (
-          <GraphEdgeShape key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} focused={edge.id === focusedEdgeId} showArrow={detail} />
-        ))}
-      </g>
-      {edgeLabels ? (
-        <g>
-          {scene.edges.map((edge) => (
-            <GraphEdgeLabel key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} />
-          ))}
-        </g>
-      ) : null}
-      <g>
-        {scene.slots.map((slot) => (
-          <GraphSlotShape key={slot.id} slot={slot} />
-        ))}
-      </g>
-      <g>{resting}</g>
-      <g>{raised}</g>
+      {scene.rings.length > 0 && <g>{scene.rings.map((ring) => <GraphRingShape key={ring.step} ring={ring} />)}</g>}
+      <EdgeLayers edges={scene.edges} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeLabels={edgeLabels} detail={detail} />
+      {scene.slots.length > 0 && <g>{scene.slots.map((slot) => <GraphSlotShape key={slot.id} slot={slot} />)}</g>}
+      <g>{bodies}</g>
+      {raised.length > 0 && <g>{raised}</g>}
     </>
   );
 }
@@ -147,7 +155,7 @@ function View({ scene, viewport, selectedId, selectedEdgeId, focusedId, focusedE
           detail={detail}
           onImageError={onImageError}
           hatchId={hatchId}
-          inGap={time === 'gap'}
+          time={time}
           masks={masks}
         />
       </g>

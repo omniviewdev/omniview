@@ -153,7 +153,7 @@ export function deriveDetailModel(definition: DetailPageDefinition, params: Rout
     name,
     heading: headingOf(definition, params),
     visual: view?.visual,
-    state: view?.state,
+    state: source.state.kind === 'failed' && view?.state?.role === 'progress' ? { ...view.state, motion: 'still' } : view?.state,
     loading,
     facts,
     commands: view?.commands,

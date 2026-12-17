@@ -187,6 +187,54 @@
     stroke-width: 1.5;
   }
 
+  /* Activity sits inside the ring or at the free lower-left corner. Only the arc turns; the body, glyph and labels never move. */
+  .activityArc {
+    fill: none;
+    stroke: var(--ov-status-progress);
+    stroke-width: 2;
+    stroke-linecap: round;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .activityChange {
+    fill: var(--_hue);
+    opacity: 0;
+
+    /* A silent change must still finish and remove its circle. With animation: none it would play much later, when motion is restored. */
+    animation: activityChange 0s var(--ov-easing-standard);
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .activityArc[data-ov-spin] {
+    animation: activityTurn 1.6s linear infinite;
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .activityChange {
+    animation-duration: 480ms;
+  }
+
+  @keyframes activityTurn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes activityChange {
+    35% {
+      opacity: 0.28;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .activityArc[data-ov-spin] {
+      animation: none;
+    }
+
+    :where(:root:not([data-ov-motion='normal'])) .activityChange {
+      animation-duration: 0s;
+    }
+  }
+
   /* Seen before a gap and not known since: the hatching is a second circle over the body (a pattern is an attribute, not a colour). */
   .hatch {
     stroke: none;

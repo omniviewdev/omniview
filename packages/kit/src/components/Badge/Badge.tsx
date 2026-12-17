@@ -110,8 +110,8 @@ function renderBadge({ label, detail, description, icon, status, range = false, 
           <span className={styles.range} aria-hidden="true" data-ov-part="range">
             ~
           </span>
-        ) : role !== undefined ? <StatusGlyph role={role} size={12} />
-          : icon !== undefined ? <Icon name={icon} size={12} /> : null}
+        ) : role !== undefined ? <StatusGlyph role={role} size={12} motion={spin ? 'spin' : 'still'} />
+          : icon !== undefined ? <Icon name={icon} size={12} motion={spin ? 'spin' : undefined} /> : null}
         {count === undefined ? null : (
           <b>
             {count}

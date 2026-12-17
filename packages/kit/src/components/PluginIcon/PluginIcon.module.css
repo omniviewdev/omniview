@@ -149,21 +149,4 @@
       currentcolor calc(var(--_badge) / 2 + var(--_gap) + 0.5px)
     );
   }
-
-  /* Work under way: the loader turns, under the same two gates as every motion of the kit: the window's own motion setting and the system's. */
-  :where(:root:not([data-ov-motion='reduced'])) .badge[data-ov-role='progress'] > svg {
-    animation: spin 1.2s linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .badge[data-ov-role='progress'] > svg {
-      animation: none;
-    }
-  }
 }

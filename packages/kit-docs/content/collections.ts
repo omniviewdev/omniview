@@ -132,6 +132,15 @@ export const entries = {
       'A header may be a link (to) and may have a glyph (visual). A column name longer than twelve characters turns every column name upright; an upright name that does not fit is cut in its middle, so that its end, which tells names that begin alike apart, stays whole, and the whole name is its tip. The matrix is as wide as its content and scrolls in its region, which is a Tab stop, with the row names kept in view. It is for tens of rows and columns; use DataTable for a collection.',
     ],
   },
+  PipelineTree: {
+    summary: 'Inspect nested stages and their results, with a count of issues inside collapsed branches.',
+    guidance: [
+      'Use one stable id per row, unique across the run. Provide the native status word, its role and an optional visual and elapsed time. Mark the actual issue, not each of its ancestors.',
+      'Own collapsedIds and accept updates from onCollapsedIdsChange. The outline reveals the selected path without changing your saved folds. While the keyboard is in the tree, a selection from another view waits to scroll until focus leaves.',
+      'Share selectedId and onSelect with Pipeline and Timeline. Try Live playground under Pipeline. The optional usePipelineSelection hook follows a moving ID until someone selects a row. If children have no stage of their own, map their IDs to the parent for Pipeline.',
+      'Set live for current observations, independently of which row is pinned. Only the selected working row can turn. Leave waiting work queued and reuse unchanged branches.',
+    ],
+  },
   PathTree: {
     summary: 'Absolute paths as a filesystem tree: a line for each segment, the name first and the type after it, facts in columns that line up, lines that open.',
     guidance: [
@@ -233,7 +242,9 @@ export const entries = {
     summary: 'Draw the nodes and connections around one centre, with pan and zoom, a keyboard model, a text alternative, a key, and room for the host’s banners.',
     guidance: [
       'Pass nodes, edges, a kinds record (label, hue and glyph for each kind key), nouns (what a node and a connection are called, in lower case, once and for several: “resource”, “resources”), centreId and an accessible label that says what is drawn, how much, around what and when. Keep the arrays stable; the layout is made again only when they change.',
-      'Own the selection, the view and the viewport in the caller: onSelect, onSelectEdge, onViewChange and onViewportChange report what the person did. A node or a connection is selected, not both, and without onSelectEdge connections cannot be picked. steps (default 2) says how many rings to draw; layout is rings or layers, and layers draws no rings.',
+      'Own selection and view. Use onViewportChange if you also want to persist the viewport. A node or a connection is selected, not both. Omit onSelectEdge for a node-only graph. Choose rings for distance from a centre, layers for a hierarchy or flow for a directed process.',
+      'For a run, share selectedId and onSelect with Pipeline. Its Live playground maps the same stages to multiple views. With usePipelineSelection, clearing a node resumes following. Keep separate selection state if you also let people pick edges.',
+      'Set activity and stateLabel from the same observation. Keep edges and kinds stable when only a verdict changes. Use time="past" for history and time="gap" when observations stop. Neither a badge nor motion grants permission to open a node.',
       'A ring’s word (“2 steps”, or the text of ringLabels) is drawn on its ellipse where it covers no name, no slot and no other word, and a ring with no such place is drawn without its word. The rings are decoration: say nothing in a ring’s word that the person has to read.',
       'A connection’s word (“owns”) is drawn at the middle of its line where it covers no name, no slot and no other word; else it moves along the line to the nearest place that is clear, and a connection with no such place has no word at rest: it is drawn while the connection is hovered, selected or touches the selected node. The word stays the connection’s label in the list and in the text alternative.',
       'A connection runs from `from` to `to` and is drawn with a head at `to`. Pass directed: false for a connection whose sense is not known (only that the two are joined): it is drawn as a line with no head, the list and the text alternative read it from either end (“Connected to Release, owns”), and the key may show a sample of it with the same flag on an edge entry. Leave directed out for every connection whose sense is known.',

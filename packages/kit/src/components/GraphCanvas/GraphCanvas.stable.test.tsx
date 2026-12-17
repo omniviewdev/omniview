@@ -103,7 +103,7 @@ describe('GraphCanvas: a graph that changes', () => {
   it('keeps what is selected and what is hovered, and the node the keyboard is on, through a change', () => {
     const start = hubGraph(4, 3);
     const { container, rerender } = render(<GraphCanvas {...props(start, { selectedId: 's1' })} />);
-    const raised = (): string[] => [...(container.querySelector('svg g[data-ov-hue]')?.parentElement?.parentElement?.lastElementChild?.querySelectorAll('g[data-ov-hue]') ?? [])].map((shape) => shape.getAttribute('data-ov-id') ?? '');
+    const foreground = () => container.querySelector('svg g[data-ov-hue]')?.parentElement?.nextElementSibling?.textContent;
     const at = (id: string): { readonly clientX: number; readonly clientY: number } => {
       const own = /translate\(([^ ]+) ([^)]+)\)/.exec(pictureOf(container).places[id] ?? '')!;
       const outer = /translate\(([^ ]+) ([^)]+)\) scale\(([^)]+)\)/.exec(pictureOf(container).view)!;
@@ -111,10 +111,10 @@ describe('GraphCanvas: a graph that changes', () => {
     };
 
     fireEvent.pointerMove(canvasOf(container), { ...at('s2l1'), pointerId: 1, pointerType: 'mouse' });
-    expect(raised()).toContain('s2l1');
+    expect(foreground()).toContain('instance-2-1');
 
     rerender(<GraphCanvas {...props(hubGraph(5, 3, [[3, 6, 3]]), { selectedId: 's1' })} />);
-    expect(raised()).toContain('s2l1');
+    expect(foreground()).toContain('instance-2-1');
     expect(container.querySelector('svg g[data-ov-id="s1"]')?.getAttribute('data-ov-selected')).toBe('true');
   });
 

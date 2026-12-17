@@ -76,7 +76,7 @@ describe('layout', () => {
 
 describe('hit-testing', () => {
   const { layout } = laid(statesGraph(), 'rings');
-  const index = buildHitIndex(layout);
+  const index = buildHitIndex(layout.nodes);
   const centre = first(layout.nodes);
 
   it.each([0.05, 0.25, 1, 4])('finds a node at its centre at scale %s', (k) => {

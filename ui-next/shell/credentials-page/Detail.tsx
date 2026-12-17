@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BrandMark, Button, EmptyState, IconButton, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Status, compactAge, tip, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
+import { BrandMark, Button, EmptyState, IconButton, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, compactAge, tip, useAge, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
 import type { BindMode } from './BindSheet';
 import { capWords } from './core/leases';
 import { stampOf } from './core/text';
 import type { Face, Row, UsedBy as Use } from './core/types';
 import { BIND, DELETE, ENTRY, ISSUED, MISSING, PAGE } from './core/words';
+import { CredentialState, useCredentialHeader } from './CredentialState';
 import styles from './CredentialsPage.module.css';
 import { DeleteDialog } from './DeleteDialog';
 import type { EntryMode } from './EntrySheet';
@@ -17,9 +18,6 @@ import type { CredentialsStore, Revocations } from './store';
 // the type with their marks, the kind, the id and the times), where its lease stands, which credentials it reads (the inputs of an issued credential), and what uses it (the connections bound to it, and the issued credentials that read it). Metadata only,
 // whatever the credential is: the host's service answers none of what a credential holds, and nothing here asks for it. Nothing here changes a credential but its actions: Replace values and Rename (the form of `EntrySheet`) and Delete (which asks first:
 // `DeleteDialog`); and nothing changes a binding but Bind, and Change and Clear on the line of a connection that uses the credential (the form of `BindSheet`).
-
-/** A state's face as the header of a panel says it. */
-export const statusOf = (face: Face): PageHeaderState => (face.role === 'progress' ? { role: 'progress', label: face.word } : { role: face.role, label: face.word });
 
 /** When a lease ends, as the page's one age clock reads it, with the exact instant. The state's word is the host's and is not computed from this. */
 function Expiry({ at }: { readonly at: number }) {
@@ -97,7 +95,7 @@ function Lease({ row }: { readonly row: Row }) {
 
   const { lease } = issued;
   const rows: KeyValueRow[] = [
-    { label: 'State', value: <Status role={row.face.role}>{row.face.word}</Status> },
+    { label: 'State', value: <CredentialState face={row.face} /> },
     { label: 'Expires', value: lease.expires === undefined ? undefined : <Expiry at={lease.expires} /> },
     { label: 'Last failure', value: row.failure?.label },
     { label: 'Issuer', value: row.issuerTitle === '' ? row.issuerName : `${row.issuerName} \u00b7 ${row.issuerTitle}` },
@@ -118,7 +116,7 @@ function Lease({ row }: { readonly row: Row }) {
 function lineOf(id: string, title: string, face: Face | undefined, text: string, key: string, select: (key: string) => void, aside?: ReactNode): ListRow {
   const detail = (
     <>
-      {face === undefined ? null : <Status role={face.role}>{face.word}</Status>}
+      {face === undefined ? null : <CredentialState face={face} />}
       {face !== undefined && text !== '' ? ' \u00b7 ' : null}
       {text}
     </>
@@ -268,6 +266,7 @@ export function Detail({ row, store, revocations, onEntry, onBind, onIssued }: D
   }, [shown]);
 
   const mark = useMark(row?.plugin ?? '');
+  const status = useCredentialHeader(row?.face);
 
   const confirm = (target: Row): void => {
     setPending(true);
@@ -290,7 +289,7 @@ export function Detail({ row, store, revocations, onEntry, onBind, onIssued }: D
         <InspectorPanel
           title={row.label}
           lead={<PluginMarkIcon mark={mark} size={20} data-cu-part="plugin-mark" />}
-          status={statusOf(row.face)}
+          status={status}
           primary={
             row.form === 'problem'
               ? {

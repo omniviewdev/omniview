@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CodeEditor, type CodeEditorMarker, type EditorCompletion, type EditorCompletionItem, type EditorLanguageDefinition, type EditorToken } from '@omniviewdev/kit';
+import { ExampleStage } from '../../shared/ExampleStage';
 import styles from './Editor.examples.module.css';
 
 const source = 'name: order-processor\nreplicas: two\n';
@@ -16,18 +17,18 @@ const schema = {
 export const EditableYaml = () => {
   const [value, setValue] = useState(source);
   return (
-    <div className={styles.example}>
+    <ExampleStage boxClass={styles.example}>
       <CodeEditor uri="service.yaml" accessibleLabel="Edit service configuration" language="yaml" value={value} onChange={setValue} schema={schema} />
-    </div>
+    </ExampleStage>
   );
 };
 
 /** Read-only JSON still supports Find and Symbols, but not Replace. */
 export const ReadOnlyJson = () => (
-  <div className={styles.example}>
+  <ExampleStage boxClass={styles.example}>
     <CodeEditor uri="service.json" accessibleLabel="Read service configuration" language="json"
       value={'{\n  "name": "order-processor",\n  "replicas": 2\n}'} readOnly />
-  </div>
+  </ExampleStage>
 );
 
 /**
@@ -38,7 +39,7 @@ export const RunnableText = () => {
   const [value, setValue] = useState('MATCH (n) RETURN ¤');
   const [markers, setMarkers] = useState<readonly CodeEditorMarker[]>([]);
   return (
-    <div className={styles.example}>
+    <ExampleStage boxClass={styles.example}>
       <CodeEditor
         uri="statement.txt"
         accessibleLabel="Write a statement"
@@ -54,7 +55,7 @@ export const RunnableText = () => {
           setMarkers(at < 0 ? [] : [{ startLineNumber: 1, startColumn: at + 1, severity: 'error', message: 'This character is not part of the language.' }]);
         }}
       />
-    </div>
+    </ExampleStage>
   );
 };
 
@@ -64,9 +65,9 @@ const longStatement = 'MATCH (a:`widgets`)-[r:`owns`]-(b:`sprockets`) WHERE a.na
 export const WrappedText = () => {
   const [value, setValue] = useState(longStatement);
   return (
-    <div className={styles.example}>
+    <ExampleStage boxClass={styles.example}>
       <CodeEditor uri="long-statement.txt" accessibleLabel="Write a statement" language="text" value={value} onChange={setValue} wrap />
-    </div>
+    </ExampleStage>
   );
 };
 
@@ -106,8 +107,8 @@ const completeFind: EditorCompletion = ({ text, offset }) => {
 export const OwnLanguage = () => {
   const [value, setValue] = useState('find widgets where name = \'w1\' limit 10');
   return (
-    <div className={styles.example}>
+    <ExampleStage boxClass={styles.example}>
       <CodeEditor uri="find.txt" accessibleLabel="Write a find" language={FIND} completion={completeFind} value={value} onChange={setValue} />
-    </div>
+    </ExampleStage>
   );
 };

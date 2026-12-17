@@ -36,6 +36,8 @@ describe('InspectorPanel', () => {
     expect(meta.textContent).toBe('Degradedcheckout · north-1');
 
     // Work that waits to start is the clock, not the loader.
+    rerender(<InspectorPanel title="orders-api" onClose={noop} status={{ role: 'progress', label: 'Last seen', motion: 'still' }} />);
+    expect(screen.getByText('Last seen').querySelector('[data-ov-icon-motion]')).toBeNull();
     rerender(<InspectorPanel title="orders-api" onClose={noop} status={{ role: 'progress', label: 'Pending', queued: true }} />);
     expect(container.querySelector('[data-ov-part="meta"] svg')?.getAttribute('data-ov-glyph')).toBe('clock');
   });

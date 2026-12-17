@@ -7,6 +7,9 @@ it('keeps the option name when switching from a queued state to an identity glyp
   const view = render(<button><FacetLabel visual={{ role: 'progress', queued: true }}>{word}</FacetLabel></button>);
   const button = screen.getByRole('button', { name: word });
   expect(button.querySelector('svg[data-ov-glyph="clock"][aria-hidden="true"]')).not.toBeNull();
+  view.rerender(<button><FacetLabel visual={{ role: 'progress' }}>{word}</FacetLabel></button>);
+  expect(button.querySelector('[data-ov-glyph="loader-circle"]')).not.toBeNull();
+  expect(button.querySelector('[data-ov-icon-motion]')).toBeNull();
   view.rerender(<button><FacetLabel visual={{ icon: 'layers', tone: 'blue' }}>{word}</FacetLabel></button>);
   expect(screen.getByRole('button', { name: word })).toBe(button);
   expect(button.querySelector('[data-ov-tone="blue"] [data-ov-glyph="layers"]')).not.toBeNull();

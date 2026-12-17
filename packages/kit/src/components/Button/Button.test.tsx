@@ -221,6 +221,7 @@ describe('Button', () => {
       });
       expect(glyph()).toBe('loader');
       expect(button.querySelector('svg')?.getAttribute('data-ov-busy')).toBe('true');
+      expect(button.querySelector('svg')?.getAttribute('data-ov-icon-motion')).toBe('spin');
       expect(button.textContent).toBe('Refresh');
       expect(screen.getByRole('button', { name: 'Refresh' })).toBe(button);
     });

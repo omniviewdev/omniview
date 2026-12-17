@@ -28,7 +28,7 @@ function Lease({ entry, lead }: { readonly entry: RevocationFacts; readonly lead
   const line = revocationLine(entry);
   const rows: readonly KeyValueRow[] = [
     ...(lead === undefined ? [] : [lead]),
-    { label: 'State', value: <Status role={line.face.role}>{line.face.word}</Status> },
+    { label: 'State', value: <Status role={line.face.role} motion="still">{line.face.word}</Status> },
     ...line.times.map((time): KeyValueRow => ({ id: time.label, label: time.label, value: <Moment time={time} /> })),
     ...(line.tries === '' ? [] : [{ label: 'Tries', value: line.tries }]),
     ...(line.why === '' ? [] : [{ label: 'Why', value: line.why }]),

@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { GraphSceneEdge, GraphSceneRing } from './engine';
 import styles from './GraphShapes.module.css';
+import { edgeWordVisible } from './hit';
 
 export type GraphEdgeShapeProps = {
   readonly edge: GraphSceneEdge;
@@ -60,7 +61,7 @@ export type GraphEdgeLabelProps = {
 } & DataAttributes;
 
 function EdgeLabel({ edge, selected = false, picked = false, hovered = false, ...rest }: GraphEdgeLabelProps) {
-  if (edge.label === undefined || (!edge.labelled && !selected && !picked && !hovered)) {
+  if (!edgeWordVisible(edge, selected, picked, hovered)) {
     return null;
   }
 

@@ -7,7 +7,7 @@
 // `Keys` its keys and copy scenarios (100 lines), `Sources` the list scenario of a session that follows three sources (L2): the same 90 lines, each written by one of the three in turn, so the Source column shows.
 import { LogView, type LogFeedSource } from '@omniviewdev/kit';
 import { useState } from 'react';
-import { ExampleStage } from './ExampleStage';
+import { ExampleStage } from '../../shared/ExampleStage';
 import styles from './LogView.parity.module.css';
 import { SyntheticFeed } from './syntheticFeed';
 

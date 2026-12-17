@@ -2,7 +2,8 @@ import type { GraphLabelSide, GraphPoint, GraphRect, GraphSceneGroup } from './e
 import {
   EDGE_LABEL_MAX_CHARS,
   LABELLED_NODE_LIMIT,
-  LABEL_MAX_CHARS,
+  LABEL_LEVELS,
+  SUBLABEL_LEVELS,
   SUBLABEL_MAX_CHARS,
   bodyBox,
   bodyRadius,
@@ -113,10 +114,6 @@ const BEND = 30;
 const TRACK_RX = 48;
 const TRACK_RY = 48;
 const MAX_TRACKS = 8;
-/** The longest a label may be at each level of shortening: a ring that cannot grow any more shortens its labels, then leaves the second line out, before it leaves any label out. */
-const LABEL_LEVELS = [LABEL_MAX_CHARS, 18, 12, 8] as const;
-/** From this level on a node's second line is left out too. */
-const SUBLABEL_LEVELS = 2;
 /** The scales a ring has to reach before it may use the next level of shortening: it grows first. */
 const SHORTEN_FROM = [1.5, 1.8, 2.1] as const;
 

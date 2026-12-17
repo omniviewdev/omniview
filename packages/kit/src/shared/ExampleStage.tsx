@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /**
- * The box a log example sits in; `boxClass` is the CSS Module class that gives it its size. It mounts what it holds when it comes near the screen and not with the page, because
- * the parts page mounts every example in one commit and a log view measures in a layout effect. Without an IntersectionObserver (a test) it mounts at once. Internal to the examples.
+ * Reserve the example's box but wait until it approaches the viewport to start a stream or load an editor.
+ * Keep it mounted after the first visit so scrolling does not discard edits or restart a session. Without
+ * IntersectionObserver, mount immediately. This helper belongs only to the examples entry.
  */
 export function ExampleStage({ boxClass, children }: { readonly boxClass: string | undefined; readonly children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);

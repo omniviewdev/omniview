@@ -1,4 +1,4 @@
-import { BrandMark, Button, Chip, IconButton, IdentityCell, MissingValue, Status, compactAge, tip, useAge, type DataTableColumn, type PageHeaderCommands } from '@omniviewdev/kit';
+import { BrandMark, Button, Chip, IconButton, IdentityCell, MissingValue, compactAge, tip, useAge, type DataTableColumn, type PageHeaderCommands } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { ListFilterDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage, type PageMemory } from '../../page';
@@ -7,6 +7,7 @@ import { filtersOf, pluginChoicesOf, searchTextOf } from './catalog';
 import { stampOf } from './core/text';
 import type { Row } from './core/types';
 import { PAGE } from './core/words';
+import { CredentialState } from './CredentialState';
 import styles from './CredentialsPage.module.css';
 import { tileOf } from './look';
 import { PluginMarkIcon, useMark, useMarks } from './marks';
@@ -77,7 +78,7 @@ function StateCell({ row }: { readonly row: Row }) {
   const expires = row.form === 'credential' ? row.issued?.lease.expires : undefined;
   return (
     <span className={styles.state}>
-      <Status role={row.face.role}>{row.face.word}</Status>
+      <CredentialState face={row.face} />
       {expires === undefined ? null : <Countdown at={expires} />}
     </span>
   );

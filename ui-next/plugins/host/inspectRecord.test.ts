@@ -94,6 +94,11 @@ describe('the admission of a quick view record', () => {
     expect(refusedFor(list(17))).toBe('the list of row 1 has more than 16 items');
   });
 
+  it('keeps a snapshot still when the quick view admits progress', () => {
+    const status = { role: 'progress', label: 'Starting', motion: 'still' };
+    expect(admitted({ title: 'T', status }).panel.status).toMatchObject(status);
+  });
+
   it.each([
     ['a record that is not an object', null, 'the record is not an object'],
     ['a list for a record', [], 'the record is not an object'],
@@ -109,6 +114,7 @@ describe('the admission of a quick view record', () => {
     ['a copy that is not a flag', { title: 'T', rows: [{ label: 'L', value: 'v', copy: 'yes' }] }, 'copy of row 1 is not true or false'],
     ['an icon that is not text', { title: 'T', icon: 3 }, 'the icon is not text'],
     ['a role the kit has not', { title: 'T', status: { role: 'fine', label: 'Fine' } }, 'the role of the status is not one of the kit\'s'],
+    ['an unknown motion', { title: 'T', status: { role: 'progress', label: 'Starting', motion: 'flash' } }, 'the motion of the status is not one of the kit\'s'],
     ['a tone the kit has not', { title: 'T', notice: { tone: 'loud', message: 'M' } }, 'the tone of the notice is not one of the kit\'s'],
     ['a notice with no message', { title: 'T', notice: { title: 'T' } }, 'the message of the notice is not text'],
     ['a primary command with no function', { title: 'T', primary: { label: 'P' } }, 'the primary command has no onSelect'],

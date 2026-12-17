@@ -233,6 +233,12 @@ describe('deriveDetailModel: the states', () => {
     expect(model(source({ kind: 'denied' }, shown)).body.kind).toBe('denied');
   });
 
+  it('stops a stale progress indicator without changing the supplied view on recovery', () => {
+    const shown = view({ state: { role: 'progress', label: 'Starting' } });
+    expect(model(source({ kind: 'failed' }, shown)).state).toEqual({ role: 'progress', label: 'Starting', motion: 'still' });
+    expect(model(source({ kind: 'ready' }, shown)).state).toEqual({ role: 'progress', label: 'Starting' });
+  });
+
   it('is loading while a source says ready and has no view yet, and a progress word for the same reason', () => {
     const early = model(source({ kind: 'ready' }));
 

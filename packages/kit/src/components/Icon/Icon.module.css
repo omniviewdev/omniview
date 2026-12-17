@@ -11,6 +11,43 @@
     pointer-events: none;
   }
 
+  /* Spin one piece of artwork around its artboard. The SVG keeps its exact bounds for layout, overlays and hit testing. */
+  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-icon-motion='spin'] > * {
+    transform-box: view-box;
+    transform-origin: center;
+    animation: spin 1.2s linear infinite;
+  }
+
+  .pulse {
+    animation: pulse 0s var(--ov-easing-standard);
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .pulse {
+    animation-duration: 480ms;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes pulse {
+    35% {
+      opacity: 0.55;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion='spin'] > * {
+      animation: none;
+    }
+
+    :where(:root:not([data-ov-motion='normal'])) .pulse {
+      animation-duration: 0s;
+    }
+  }
+
   .root[data-ov-size='12'] {
     width: 12px;
     height: 12px;

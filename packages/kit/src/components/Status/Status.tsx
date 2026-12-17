@@ -9,6 +9,8 @@ export type { StatusRole } from './roles';
 type StatusWord = {
   /** The platform's own word for the state, in its own spelling ("Running", "Shutting down"). It names the state: the glyph never does. */
   readonly children: string;
+  /** Active progress turns by default. Use still for a snapshot, paused replay or disconnected source. */
+  readonly motion?: 'auto' | 'still' | undefined;
 } & DataAttributes;
 
 export type StatusProps = StatusWord & StatusIndicator;
@@ -21,7 +23,7 @@ export type StatusProps = StatusWord & StatusIndicator;
  * @category Status & feedback
  * @icon circle-check
  */
-export function Status({ role, children, queued, refinement, ...rest }: StatusProps) {
+export function Status({ role, children, queued, refinement, motion = 'auto', ...rest }: StatusProps) {
   if (!hasStatusGlyph(children)) {
     return children;
   }
@@ -33,7 +35,7 @@ export function Status({ role, children, queued, refinement, ...rest }: StatusPr
       data-ov-role={role}
       style={{ '--_status-refinement': refinementInk(role, refinement) }}
     >
-      <StatusGlyph role={role} queued={queued} />
+      <StatusGlyph role={role} queued={queued} motion={motion} />
       {children}
     </span>
   );

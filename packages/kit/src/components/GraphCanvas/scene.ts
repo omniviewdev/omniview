@@ -1,8 +1,8 @@
 import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneIcon, GraphSceneNode, GraphSceneRing, GraphSceneSlot } from './engine';
-import { CHAR_WIDTH, onEllipse, overlaps, unite } from './geometry';
+import { CHAR_WIDTH, SUBLABEL_MAX_CHARS, onEllipse, overlaps, truncateMiddle, unite } from './geometry';
 import type { GraphLayout, PlacedRing } from './layout';
 import type { GraphModel } from './model';
-import type { GraphKind, GraphSlot } from './types';
+import type { CanvasNode, GraphKind, GraphSlot } from './types';
 
 // The scene: the laid-out graph with every decision about how a node and a connection look already made, as plain data. The baseline draws it and an engine is given it, so both draw the same thing. It does not hold what
 // changes often (the selection, the focus, the hover, the viewport): those come beside it, so that moving the pointer never builds a scene.
@@ -94,7 +94,7 @@ function pointAlong(line: Line, share: number): GraphPoint {
 
 /**
  * The place on a connection for its word: the middle (`middle`) when nothing is there, else the nearest stop along the line where nothing is, clear of the room of every node (body, name and pill), every slot and every word already placed; or none. A connection with no
- * place has no word at rest, and is named while it is hovered, selected or focused, as a node with no room for its name is: the word is still its label, in the list and in what a screen reader hears.
+ * place is named on hover, selection or selection of either endpoint. Its name stays in the list and in what a screen reader hears.
  */
 export function placeEdgeWord(line: Line, middle: GraphPoint, label: string, taken: readonly GraphRect[]): GraphPoint | undefined {
   const clear = (at: GraphPoint): boolean => {
@@ -122,6 +122,42 @@ export function kindOf(kinds: Readonly<Record<string, GraphKind>>, key: string):
   return kinds[key] ?? UNKNOWN_KIND;
 }
 
+/** Give the first three present, working nodes in reading order a turning arc. Selection and hover change paint order, not reading order. */
+export function progressLimit<T>(items: readonly T[], nodeOf: (item: T) => Pick<CanvasNode, 'state' | 'activity'>): number {
+  let remaining = 3;
+  for (let i = 0; i < items.length; i += 1) {
+    const node = nodeOf(items.at(i)!);
+    if (node.state === 'present' && node.activity === 'progress') {
+      remaining -= 1;
+      if (remaining === 0) {
+        return i;
+      }
+    }
+  }
+
+  return items.length;
+}
+
+// The layout decides whether the line fits, not its current words. Its text can predate the observation.
+const secondLine = (drawn: string | undefined, node: CanvasNode) => drawn === undefined || node.sublabel === undefined ? undefined : drawn === node.sublabel ? drawn : truncateMiddle(node.sublabel, SUBLABEL_MAX_CHARS);
+
+/** The same layout, kinds, icons, rings and slots. Only copy the nodes whose paint changed, never mutating a frame an engine can still hold. */
+export function repaintNodes(scene: GraphScene, model: GraphModel): GraphScene {
+  let nodes: GraphSceneNode[] | undefined;
+  for (let i = 0; i < scene.nodes.length; i += 1) {
+    const drawn = scene.nodes.at(i)!;
+    const node = model.byId.get(drawn.id)!;
+    const dimmed = node.dimmed === true;
+    const sublabel = secondLine(drawn.sublabel, node);
+    if (drawn.state !== node.state || drawn.activity !== node.activity || drawn.mark !== node.mark || drawn.dimmed !== dimmed || drawn.sublabel !== sublabel) {
+      nodes ??= scene.nodes.slice();
+      nodes[i] = { ...drawn, sublabel, state: node.state, activity: node.activity, mark: node.mark, dimmed };
+    }
+  }
+
+  return nodes === undefined ? scene : { ...scene, nodes };
+}
+
 /**
  * The scene of a graph: the nodes in reading order with their kind's hue and the icon they draw (the kind's glyph unless `icons` has one resolved for the node), the connections with their lines, the rings with their words
  * (`ringLabel` gives each its label) and the slots, placed on their side of their node. The bounds include the slots, so that a fit shows them.
@@ -142,11 +178,12 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
       radius: placed.radius,
       centre: placed.centre,
       label: placed.label,
-      sublabel: placed.sublabel,
+      sublabel: secondLine(placed.sublabel, node),
       labelSide: placed.side,
       labelled: placed.labelled,
       hue: kind.hue,
       state: node.state,
+      activity: node.activity,
       mark: node.mark,
       dimmed: node.dimmed === true,
       hiddenConnections: placed.hidden,

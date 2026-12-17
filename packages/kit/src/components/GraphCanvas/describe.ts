@@ -21,7 +21,7 @@ export type GraphRow = {
   readonly centre: boolean;
   /** The kind's name, or the kind's key when the caller named no such kind. */
   readonly kind: string;
-  /** The state in words: the caller's `stateLabel`, else the part's word for the state. */
+  /** The caller's `stateLabel`, else the part's words for the state and activity. */
   readonly state: string;
   /** The words of a mark of a comparison, if the node has one. */
   readonly mark: string | undefined;
@@ -38,10 +38,25 @@ export function kindLabel(kinds: Readonly<Record<string, GraphKind>>, node: Canv
   return kinds[node.kind]?.label ?? node.kind;
 }
 
+/** A caller's label already says what is happening. Without it, a verdict must not hide that the node was last seen or removed. */
+function stateLabel(node: CanvasNode, words: Pick<Words, 'state' | 'activity'>): string | undefined {
+  if (node.stateLabel !== undefined && node.stateLabel !== '') {
+    return node.stateLabel;
+  }
+
+  if (node.activity === undefined) {
+    return undefined;
+  }
+
+  const activity = words.activity[node.activity];
+  return node.state === 'present' ? activity : `${words.state[node.state]} · ${activity}`;
+}
+
 /** What follows a node's name in a sentence about its state, or nothing for a node that exists with no word of its own: ", removed Dec 4". */
 function stateSuffix(node: CanvasNode, words: Words): string | undefined {
-  if (node.stateLabel !== undefined && node.stateLabel !== '') {
-    return lowerFirst(node.stateLabel);
+  const label = stateLabel(node, words);
+  if (label !== undefined) {
+    return lowerFirst(label);
   }
 
   return node.state === 'present' || node.state === 'group' ? undefined : lowerFirst(words.state[node.state]);
@@ -72,7 +87,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
       node,
       centre: placed.centre,
       kind: kindLabel(kinds, node),
-      state: node.stateLabel !== undefined && node.stateLabel !== '' ? node.stateLabel : WORDS.state[node.state],
+      state: stateLabel(node, WORDS) ?? WORDS.state[node.state],
       mark: node.mark === undefined ? undefined : WORDS.mark[node.mark],
       hidden: hiddenOf(node),
       slots: slots.filter((slot) => slot.nodeId === node.id).map((slot) => slot.label),

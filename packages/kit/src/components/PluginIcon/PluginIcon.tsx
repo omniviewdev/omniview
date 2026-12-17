@@ -91,7 +91,7 @@ function Mark({ src, fallback, brand, plate, tone = 'neutral', size = 20, glyph,
           data-ov-role={role}
           style={{ '--_status-refinement': refinementInk(role, typeof status === 'string' ? undefined : status) }}
         >
-          <StatusGlyph role={role} size={12} />
+          <StatusGlyph role={role} size={12} motion="auto" />
         </span>
       )}
     </span>
