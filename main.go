@@ -632,6 +632,8 @@ func main() {
 	if initErr := telemetrySvc.Init(context.Background()); initErr != nil {
 		fmt.Fprintf(os.Stderr, "telemetry init failed, continuing without telemetry: %v\n", initErr)
 	}
+	// The diagnostics endpoint serves the hub's status and local store (plan 02 §2.9).
+	diagnosticsHTTP.SetTelemetry(appdiagnostics.HubSource(telemetrySvc.Hub))
 	zapLogger := telemetrySvc.ZapLogger()
 	if zapLogger == nil {
 		// Telemetry did not start, or could not open its log file: log to stderr, with

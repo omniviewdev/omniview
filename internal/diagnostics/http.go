@@ -12,9 +12,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
@@ -27,6 +29,10 @@ type HTTPServer struct {
 	once      sync.Once
 	closeErr  error
 	done      chan struct{}
+	// telemetry is the hub source of the telemetry routes, set once the telemetry service runs.
+	telemetry atomic.Pointer[TelemetrySource]
+	// telemetryCap overrides the NDJSON response cap when positive; tests lower it.
+	telemetryCap atomic.Int64
 }
 
 // StartHTTP starts diagnostics in desktop and development builds alike.
@@ -79,7 +85,7 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 	if err != nil {
 		return nil, err
 	}
-	identity := EndpointIdentity{SchemaVersion: 1, WorkspaceID: options.WorkspaceID, InstanceID: service.GetCatalog().Identity.InstanceID, Generation: generation, StateRoot: options.StateRoot, Endpoint: "http://" + listener.Addr().String(), Process: process, Capabilities: []string{"catalog", "snapshot", "history", "captures", "compare", "prometheus"}}
+	identity := EndpointIdentity{SchemaVersion: 1, WorkspaceID: options.WorkspaceID, InstanceID: service.GetCatalog().Identity.InstanceID, Generation: generation, StateRoot: options.StateRoot, Endpoint: "http://" + listener.Addr().String(), Process: process, Capabilities: []string{"catalog", "snapshot", "history", "captures", "compare", "prometheus", "telemetry"}}
 	s := &HTTPServer{service: service, identity: identity, token: token, directory: directory, done: make(chan struct{})}
 	s.server = &http.Server{Handler: s, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192}
 	tokenFile := filepath.Join(directory, "token-"+generation+".secret")
@@ -211,6 +217,9 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, s.service.Prometheus())
 			return
 		default:
+			if s.serveTelemetry(w, r) {
+				return
+			}
 			if id, ok := capturePath(path); ok {
 				result, callErr = s.service.GetCapture(id)
 			} else {
