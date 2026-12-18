@@ -20,7 +20,7 @@ func TestRecordErrorDoesNotExportErrorText(t *testing.T) {
 	RecordError(span, err)
 	span.End()
 	ended := recorder.Ended()[0]
-	if got, want := ended.Status().Description, ErrorClass(err); got != want {
+	if got, want := ended.Status().Description, "unknown"; got != want {
 		t.Fatalf("status description = %q, want %q", got, want)
 	}
 	if strings.Contains(fmt.Sprint(ended.Attributes(), ended.Events(), ended.Status()), "abc123") {

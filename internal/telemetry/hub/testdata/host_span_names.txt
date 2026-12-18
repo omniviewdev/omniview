@@ -1,4 +1,4 @@
-# Span names the host starts today (inventory 2026-12-17), one per line. Each must map to a declared span.
+# Span names the host and the plugin-sdk library start (inventories 2026-12-17), one per line. Each must map to a declared span.
 exec.AttachSession
 exec.AttachTerminal
 exec.ChannelTerminalBusy
@@ -346,3 +346,30 @@ viewdata.Sync
 viewdata.Visible
 window.RestoreSession
 window.SaveState
+resource.action.stream.client
+resource.action.stream.server
+sdk.connection.destroy
+sdk.connection.metadata.refresh
+sdk.connection.start
+sdk.connection.stop
+sdk.exec.open
+sdk.logs.open
+sdk.metric.open
+sdk.settings.open
+sdk.source.open
+omniview.sdk.credential.v1.CredentialHost/Get
+omniview.sdk.credential.v1.CredentialHost/Invalidate
+omniview.sdk.credential.v1.CredentialHost/Prompt
+omniview.sdk.credential.v1.CredentialHost/Watch
+omniview.sdk.credential.v1.CredentialPlugin/Negotiate
+omniview.sdk.credential.v1.CredentialPlugin/Declarations
+omniview.sdk.credential.v1.CredentialPlugin/AttachSources
+omniview.sdk.credential.v1.CredentialPlugin/Validate
+omniview.sdk.credential.v1.CredentialPlugin/Describe
+omniview.sdk.credential.v1.CredentialPlugin/Import
+omniview.sdk.credential.v1.CredentialPlugin/Discover
+omniview.sdk.credential.v1.CredentialPlugin/Issue
+omniview.sdk.credential.v1.CredentialPlugin/Renew
+omniview.sdk.credential.v1.CredentialPlugin/Revoke
+omniview.sdk.credential.v1.CredentialPlugin/Observe
+omniview.sdk.credential.v1.CredentialBinding/Bind

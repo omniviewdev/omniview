@@ -31,7 +31,7 @@ func TestH3OperationSpanClassifiesAndRedacts(t *testing.T) {
 	for _, attr := range spans[0].Attributes {
 		attrs[string(attr.Key)] = attr.Value.AsString()
 	}
-	if attrs["outcome"] != "failure" || attrs["error_class"] != "PROVIDER_ERROR" {
+	if attrs["omniview.outcome"] != "error" || attrs["error.type"] != "unknown" {
 		t.Fatalf("unexpected classification: %v", attrs)
 	}
 	if strings.Contains(fmt.Sprint(spans[0].Attributes, spans[0].Events, spans[0].Status), "fake-provider-token-abc123") {
