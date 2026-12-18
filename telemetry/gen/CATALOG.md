@@ -425,6 +425,8 @@ messages; never uploaded).
 | `viewdata.refresh` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `viewdata.sync` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `viewdata.visible` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `webview.process_terminated` | head | host | `omniview.webview.engine`, `omniview.webview.termination_reason`, `omniview.webview.process_kind` | - | core | never |
+| `webview.unresponsive` | head | host | `omniview.webview.engine` | - | core | never |
 | `window.restore_session` | head | host | `error.type`, `error_class`, `failed`, `omniview.outcome`, `outcome`, `restored`, `window_count` | `omniview.error.go_type` | core | never |
 | `window.save_state` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `window_count` | `omniview.error.go_type` | core | never |
 
@@ -682,6 +684,8 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.ui.measure.source` | enum | raf, loaf, event_timing | technical | yes, at the consented level | core | how a page frame or interaction was measured (rAF gap, Long Animation Frames, Event Timing); dashboards never mix them |
 | `omniview.ui.surface` | enum | home, resource_list, resource_detail, logs, terminal, graph, metrics, settings, plugins, palette, problems, extension, other | technical | yes, at the consented level | core | the page's route surface (the getSurface that ui-next/telemetry/boot.ts is given; other until the shell names one); a closed class, never the route itself |
 | `omniview.webview.engine` | enum | wkwebview, webview2, webkitgtk | public | yes, at the consented level | core | the page's webview engine, from the OS (plans/06 section 2.2) |
+| `omniview.webview.process_kind` | enum | browser_process_exited, render_process_exited, render_process_unresponsive, frame_render_process_exited, utility_process_exited, sandbox_helper_process_exited, gpu_process_exited, ppapi_plugin_process_exited, ppapi_broker_process_exited, unknown_process_exited, unknown | technical | yes, at the consented level | core | WebView2 ProcessFailedKind of a process failure, by the enum's name; unknown for a value this build does not know (plans/05 section 2.4) |
+| `omniview.webview.termination_reason` | enum | unknown, crashed, exceeded_memory_limit, terminated_by_api | technical | yes, at the consented level | core | why the webview's content process ended; WKWebView and WebView2 do not say, so they report unknown (plans/05 section 2.4) |
 | `omniview_client_id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `operation` | string | - | technical | yes, at the consented level | core |  |
 | `os.type` | string | - | public | yes, at the consented level | core |  |

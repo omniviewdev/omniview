@@ -23,6 +23,7 @@ import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChan
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
 import { windowFollower, type HistorySource } from './historyHost';
+import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
 import { createRailLayout, hostRailClient, type RailControls } from './railLayout';
@@ -108,6 +109,11 @@ const networker: PortForwardNetwork = {
       }
     }),
 };
+
+/** The host's webview notices (`internal/telemetry/webview_health.go`) as the window hears them: the runtime's event. */
+const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview/notice', ({ data }) => {
+  handler(data);
+});
 
 /** The name of the window this page is in, as the host's window service knows it (`resolveWindowName`): the key of its slots. */
 const windowName = async (): Promise<string> => resolveWindowName({ name: async () => Window.Name(), list: async () => WindowClient.List() });
@@ -307,6 +313,7 @@ export function PluginHostScreen() {
                   activity={activity.feed}
                   networker={networker}
                   history={historySource}
+                  webviewNotices={webviewNoticeSource}
                   rail={rail}
                   devtools={devPlugins}
                 />

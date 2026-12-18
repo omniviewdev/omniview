@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -150,5 +151,79 @@ func requireOnlyLevelChanged(t *testing.T, got, sent slog.Record, want slog.Leve
 	}
 	if before, after := attrsOf(sent), attrsOf(got); !slices.EqualFunc(before, after, slog.Attr.Equal) {
 		t.Fatalf("the attributes changed: %v became %v", before, after)
+	}
+}
+
+// The texts below are the ones that Wails 3.1.0 logs in processFailed (pkg/application/webview_window_windows.go): the formats are copied
+// from its source, and the two errors are expanded as its App.error does before it logs them.
+const (
+	wailsRecoveryAttempt = "webview2: process failed (kind=%d); recovery attempt %d of %d"
+	wailsGivingUp        = "webview2: process failed (kind=%d) and %d consecutive recovery attempts have not restored the webview; giving up, the window will stay blank until the application restarts"
+	wailsLeftToBrowser   = "webview2: process failed (kind=%d); leaving recovery to the browser process"
+)
+
+// wailsInfo logs as App.info does: the format is not expanded and the arguments follow as they are.
+func wailsInfof(l *slog.Logger, format string, args ...any) { l.Info(format, args...) }
+
+func failures(t *testing.T, minimum slog.Level, log func(*slog.Logger)) ([]int, string) {
+	t.Helper()
+	var kinds []int
+	var buf bytes.Buffer
+	sink := &ProcessFailedSink{}
+	sink.Set(func(kind int) { kinds = append(kinds, kind) })
+	log(slog.New(New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: minimum}), WithProcessFailed(sink))))
+	return kinds, buf.String()
+}
+
+func TestProcessFailuresAreFoundInWailsLogRecords(t *testing.T) {
+	// App.error expands the format, then logs the text at Error; App.info passes the format as it is and the kind as the one argument.
+	kinds, out := failures(t, slog.LevelError, func(l *slog.Logger) {
+		l.Error(fmt.Errorf(wailsRecoveryAttempt, 1, 2, 3).Error())
+		l.Error(fmt.Errorf(wailsGivingUp, 9, 3).Error())
+		wailsInfof(l, wailsLeftToBrowser, uint32(6)) // Wails passes its own uint32 kind type
+	})
+	if !slices.Equal(kinds, []int{1, 9, 6}) {
+		t.Fatalf("kinds = %v", kinds)
+	}
+	if strings.Contains(out, "leaving recovery") || strings.Count(out, "level=ERROR") != 2 {
+		t.Fatalf("the wrapped handler got a record below its level, or lost one: %q", out)
+	}
+}
+
+func TestInfoFailureReachesTheWrappedHandlerAtItsLevel(t *testing.T) {
+	kinds, out := failures(t, slog.LevelInfo, func(l *slog.Logger) { wailsInfof(l, wailsLeftToBrowser, 4) })
+	if !slices.Equal(kinds, []int{4}) || !strings.Contains(out, "level=INFO") {
+		t.Fatalf("kinds = %v, out = %q", kinds, out)
+	}
+}
+
+func TestOtherRecordsAreNotProcessFailures(t *testing.T) {
+	kinds, _ := failures(t, slog.LevelDebug, func(l *slog.Logger) {
+		l.Error("webview2: process failed and failure kind unavailable: boom")
+		l.Error("webview2: no navigation available for renderer recovery")
+		l.Error("webview2: process failed (kind=x); recovery attempt 1 of 3")
+		l.Error("webview2: process failed (kind=-1); recovery attempt 1 of 3")
+		wailsInfof(l, wailsLeftToBrowser, "not a number")
+		l.Error("unrelated webview2: process failed (kind=1)")
+	})
+	if len(kinds) != 0 {
+		t.Fatalf("kinds = %v", kinds)
+	}
+}
+
+func TestProcessFailedIsDroppedUntilTheSinkIsSet(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(New(slog.NewTextHandler(&buf, nil), WithProcessFailed(&ProcessFailedSink{})))
+	logger.Error(fmt.Errorf(wailsRecoveryAttempt, 1, 1, 3).Error())
+	if !strings.Contains(buf.String(), "recovery attempt") {
+		t.Fatalf("the record was lost: %q", buf.String())
+	}
+}
+
+func TestWithoutASinkInfoStaysBelowTheWrappedLevel(t *testing.T) {
+	var buf bytes.Buffer
+	handler := New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelError}))
+	if handler.Enabled(context.Background(), slog.LevelInfo) {
+		t.Fatal("Info became enabled without a sink")
 	}
 }

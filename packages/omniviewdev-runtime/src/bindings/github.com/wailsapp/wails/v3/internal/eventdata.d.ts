@@ -109,6 +109,7 @@ declare module "@wailsio/runtime" {
             "telemetry/ping": telemetry$0.Ping;
             "themes/changed": string;
             "viewdata/batch": viewdata$0.Batch;
+            "webview/notice": telemetry$0.WebviewNotice;
             "windows/changed": window$0.WindowsChangedEvent;
             "windows/closed": window$0.WindowClosedEvent;
             "windows/drag/begin": window$0.DragBeginEvent;

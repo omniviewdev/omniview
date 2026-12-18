@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -385,7 +386,8 @@ func main() {
 	}
 	// Wails logs every error a bound method returns at Error level. A declined confirmation and a cancelled call are the person's
 	// answers, so they are logged below it; everything else goes to Wails' own logger as before.
-	options.Logger = slog.New(wailslog.New(application.DefaultLogger(options.LogLevel).Handler()))
+	webviewProcessFailures := &wailslog.ProcessFailedSink{}
+	options.Logger = slog.New(wailslog.New(application.DefaultLogger(options.LogLevel).Handler(), wailslog.WithProcessFailed(webviewProcessFailures)))
 	// The outer wrapper sees embedded assets and the internal Vite proxy alike.
 	options.Assets.Middleware = func(next http.Handler) http.Handler {
 		defaultAssets = next
@@ -1341,7 +1343,17 @@ func main() {
 	if !serverMode {
 		visibility.watch(mainWindow)
 		app.Window.OnCreate(visibility.watch)
-		ipcHeartbeat = telemetrySvc.StartHeartbeat(telemetry.NewWailsHeartbeatWindow(mainWindow), stalls.Slept)
+		// WKWebView and WebView2 report the end of their webview process (window event, Wails log); WebKitGTK does not in Wails 3.1,
+		// so on Linux a page that misses three heartbeats in a row is the signal (plans/05 section 2.4).
+		webviewHealth := telemetrySvc.StartWebviewHealth(telemetry.NewWailsWebviewNotifier(mainWindow))
+		webviewHealth.WatchWindow(mainWindow)
+		app.Window.OnCreate(webviewHealth.WatchWindow)
+		webviewProcessFailures.Set(webviewHealth.ProcessFailed)
+		var onUnresponsive func()
+		if runtime.GOOS == "linux" {
+			onUnresponsive = webviewHealth.Unresponsive
+		}
+		ipcHeartbeat = telemetrySvc.StartHeartbeat(telemetry.NewWailsHeartbeatWindow(mainWindow), stalls.Slept, onUnresponsive)
 		visibility.followMain(mainWindow, ipcHeartbeat.SetVisible)
 	}
 	app.OnShutdown(ipcHeartbeat.Close)

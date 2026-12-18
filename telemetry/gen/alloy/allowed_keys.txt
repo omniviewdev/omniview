@@ -123,6 +123,8 @@ omniview.ui.interaction.type
 omniview.ui.measure.source
 omniview.ui.surface
 omniview.webview.engine
+omniview.webview.process_kind
+omniview.webview.termination_reason
 omniview_client_id
 operation
 os.type

@@ -95,13 +95,14 @@ function configure() {
         "telemetry/level": $$createType33,
         "telemetry/ping": $$createType34,
         "viewdata/batch": $$createType35,
-        "windows/changed": $$createType36,
-        "windows/closed": $$createType37,
-        "windows/drag/begin": $$createType38,
-        "windows/drag/drop": $$createType39,
-        "windows/drag/end": $$createType40,
-        "windows/drag/hover": $$createType39,
-        "windows/drag/leave": $$createType41,
+        "webview/notice": $$createType36,
+        "windows/changed": $$createType37,
+        "windows/closed": $$createType38,
+        "windows/drag/begin": $$createType39,
+        "windows/drag/drop": $$createType40,
+        "windows/drag/end": $$createType41,
+        "windows/drag/hover": $$createType40,
+        "windows/drag/leave": $$createType42,
     }));
 }
 
@@ -142,11 +143,12 @@ const $$createType32 = resource$0.HostSourceStateEvent.createFrom;
 const $$createType33 = telemetry$0.LevelState.createFrom;
 const $$createType34 = telemetry$0.Ping.createFrom;
 const $$createType35 = viewdata$0.Batch.createFrom;
-const $$createType36 = window$0.WindowsChangedEvent.createFrom;
-const $$createType37 = window$0.WindowClosedEvent.createFrom;
-const $$createType38 = window$0.DragBeginEvent.createFrom;
-const $$createType39 = window$0.DragPointerEvent.createFrom;
-const $$createType40 = window$0.DragEndEvent.createFrom;
-const $$createType41 = window$0.DragLeaveEvent.createFrom;
+const $$createType36 = telemetry$0.WebviewNotice.createFrom;
+const $$createType37 = window$0.WindowsChangedEvent.createFrom;
+const $$createType38 = window$0.WindowClosedEvent.createFrom;
+const $$createType39 = window$0.DragBeginEvent.createFrom;
+const $$createType40 = window$0.DragPointerEvent.createFrom;
+const $$createType41 = window$0.DragEndEvent.createFrom;
+const $$createType42 = window$0.DragLeaveEvent.createFrom;
 
 configure();

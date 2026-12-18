@@ -87,7 +87,9 @@ type heartbeatHarness struct {
 	asleep atomic.Bool
 	// checked counts the sleep checks.
 	checked atomic.Int64
-	hb      *Heartbeat
+	// unresponsive counts the calls of OnUnresponsive.
+	unresponsive atomic.Int64
+	hb           *Heartbeat
 }
 
 func newHeartbeatHarness(t *testing.T) *heartbeatHarness {
@@ -95,7 +97,7 @@ func newHeartbeatHarness(t *testing.T) *heartbeatHarness {
 	h := &heartbeatHarness{
 		window: newFakeHeartbeatWindow(), tickers: &fakeTickers{mu: sync.Mutex{}, active: 0, started: 0, current: nil},
 		origin: time.Date(2026, time.December, 18, 9, 0, 0, 0, time.UTC), now: atomic.Int64{}, reader: sdkmetric.NewManualReader(), spans: tracetest.NewInMemoryExporter(),
-		asleep: atomic.Bool{}, checked: atomic.Int64{}, hb: nil,
+		asleep: atomic.Bool{}, checked: atomic.Int64{}, unresponsive: atomic.Int64{}, hb: nil,
 	}
 	hb, err := NewHeartbeat(HeartbeatOptions{
 		Window: h.window,
@@ -109,6 +111,7 @@ func newHeartbeatHarness(t *testing.T) *heartbeatHarness {
 			h.checked.Add(1)
 			return h.asleep.Load() && to.After(from)
 		},
+		OnUnresponsive: func() { h.unresponsive.Add(1) },
 	})
 	require.NoError(t, err)
 	t.Cleanup(hb.Close)
@@ -457,7 +460,7 @@ func TestHeartbeatClose(t *testing.T) {
 
 func TestNewHeartbeatNeedsAWindow(t *testing.T) {
 	_, err := NewHeartbeat(HeartbeatOptions{
-		Window: nil, Meter: nil, Tracer: nil, Interval: 0, Now: nil, NewTicker: nil, Slept: nil,
+		Window: nil, Meter: nil, Tracer: nil, Interval: 0, Now: nil, NewTicker: nil, Slept: nil, OnUnresponsive: nil,
 	})
 	require.Error(t, err)
 }
@@ -465,7 +468,7 @@ func TestNewHeartbeatNeedsAWindow(t *testing.T) {
 func TestHeartbeatWithTheRealTicker(t *testing.T) {
 	window := newFakeHeartbeatWindow()
 	hb, err := NewHeartbeat(HeartbeatOptions{
-		Window: window, Meter: nil, Tracer: nil, Interval: 5 * time.Millisecond, Now: nil, NewTicker: nil, Slept: nil,
+		Window: window, Meter: nil, Tracer: nil, Interval: 5 * time.Millisecond, Now: nil, NewTicker: nil, Slept: nil, OnUnresponsive: nil,
 	})
 	require.NoError(t, err)
 	hb.SetLevel(privacy.LevelLocal)

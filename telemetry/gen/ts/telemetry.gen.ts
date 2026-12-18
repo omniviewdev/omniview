@@ -149,6 +149,8 @@ export const Attr = {
   UIMeasureSource: "omniview.ui.measure.source",
   UISurface: "omniview.ui.surface",
   WebviewEngine: "omniview.webview.engine",
+  WebviewProcessKind: "omniview.webview.process_kind",
+  WebviewTerminationReason: "omniview.webview.termination_reason",
   OmniviewClientID: "omniview_client_id",
   Operation: "operation",
   OSType: "os.type",
@@ -391,6 +393,8 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.ui.measure.source": "technical",
   "omniview.ui.surface": "technical",
   "omniview.webview.engine": "public",
+  "omniview.webview.process_kind": "technical",
+  "omniview.webview.termination_reason": "technical",
   "omniview_client_id": "pseudonymous",
   "operation": "technical",
   "os.type": "public",
@@ -569,6 +573,12 @@ export type UISurface = (typeof UISurfaceValues)[number];
 
 export const WebviewEngineValues = ["wkwebview", "webview2", "webkitgtk"] as const;
 export type WebviewEngine = (typeof WebviewEngineValues)[number];
+
+export const WebviewProcessKindValues = ["browser_process_exited", "render_process_exited", "render_process_unresponsive", "frame_render_process_exited", "utility_process_exited", "sandbox_helper_process_exited", "gpu_process_exited", "ppapi_plugin_process_exited", "ppapi_broker_process_exited", "unknown_process_exited", "unknown"] as const;
+export type WebviewProcessKind = (typeof WebviewProcessKindValues)[number];
+
+export const WebviewTerminationReasonValues = ["unknown", "crashed", "exceeded_memory_limit", "terminated_by_api"] as const;
+export type WebviewTerminationReason = (typeof WebviewTerminationReasonValues)[number];
 
 export const RouteCategoryValues = ["home", "plugin", "resource", "settings", "extensions", "other"] as const;
 export type RouteCategory = (typeof RouteCategoryValues)[number];
@@ -978,6 +988,8 @@ export const Span = {
   ViewdataRefresh: "viewdata.refresh",
   ViewdataSync: "viewdata.sync",
   ViewdataVisible: "viewdata.visible",
+  WebviewProcessTerminated: "webview.process_terminated",
+  WebviewUnresponsive: "webview.unresponsive",
   WindowRestoreSession: "window.restore_session",
   WindowSaveState: "window.save_state",
 } as const;
@@ -1382,6 +1394,8 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "viewdata.refresh": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "viewdata.sync": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "viewdata.visible": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
+  "webview.process_terminated": ["omniview.webview.engine", "omniview.webview.termination_reason", "omniview.webview.process_kind"],
+  "webview.unresponsive": ["omniview.webview.engine"],
   "window.restore_session": ["error.type", "error_class", "failed", "omniview.error.go_type", "omniview.outcome", "outcome", "restored", "window_count"],
   "window.save_state": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "window_count"],
 };

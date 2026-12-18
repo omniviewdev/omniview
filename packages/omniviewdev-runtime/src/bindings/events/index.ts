@@ -299,6 +299,11 @@ export const ThemesChanged = "themes/changed";
 export const ViewdataBatch = "viewdata/batch";
 
 /**
+ * Name of the custom event "webview/notice".
+ */
+export const WebviewNotice = "webview/notice";
+
+/**
  * Name of the custom event "windows/changed".
  */
 export const WindowsChanged = "windows/changed";
