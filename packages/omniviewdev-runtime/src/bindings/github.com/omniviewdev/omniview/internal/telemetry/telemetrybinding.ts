@@ -15,6 +15,15 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * Catalog returns the telemetry catalogue, in Markdown: the generated list of everything Omniview may record about itself and
+ * what each level uploads (telemetry/gen/CATALOG.md, embedded in the binary). It is the text `omniview --telemetry-catalog`
+ * prints.
+ */
+export function Catalog(): $CancellablePromise<string> {
+    return $Call.ByID(2842684697);
+}
+
+/**
  * IngestFrontendSignals accepts a JSON payload from the frontend containing a
  * batch of spans, validated against the frontend span schema.
  */
@@ -30,6 +39,15 @@ export function Level(): $CancellablePromise<$models.LevelState> {
     return $Call.ByID(4225220600).then(($result: any) => {
         return $$createType0($result);
     });
+}
+
+/**
+ * OpenDiagnosticsFolder shows the diagnostics folder (<state>/telemetry, where the hub keeps its local store) in the file
+ * manager, making it first when it is not there yet. It takes no path: the folder is the host's own, so no page can use it to
+ * show another.
+ */
+export function OpenDiagnosticsFolder(): $CancellablePromise<void> {
+    return $Call.ByID(2403499154);
 }
 
 // Private type creation functions

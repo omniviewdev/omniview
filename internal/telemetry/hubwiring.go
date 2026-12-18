@@ -34,6 +34,13 @@ func (s *Service) SetHubDir(dir string) {
 	s.hubs.dir = dir
 }
 
+// HubDir is the directory SetHubDir gave (<state>/telemetry), or "" when the service has none.
+func (s *Service) HubDir() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.hubs.dir
+}
+
 // Hub returns the running hub, or nil when the service started without one.
 func (s *Service) Hub() *hub.Hub {
 	s.mu.RLock()

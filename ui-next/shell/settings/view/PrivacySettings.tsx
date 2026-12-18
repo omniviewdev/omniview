@@ -1,15 +1,17 @@
-import { Disclosure, Notice, Stack } from '@omniviewdev/kit';
-import { useContext, useEffect, useState } from 'react';
+import { Button, Disclosure, ErrorBody, Line, LoadingBody, Markdown, Notice, Sheet, Stack } from '@omniviewdev/kit';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { FormStore } from '../../core/fields';
 import { SettingsJumpContext } from '../context';
 import type { ScopeSession } from '../model/session';
 import styles from './Page.module.css';
+import { PrivacyActionsContext } from './privacyActions';
 import { SettingRow } from './SettingRow';
 import { LevelReaderContext, type EffectiveLevel } from './telemetryLevel';
 
 // The Privacy & diagnostics page (plan 01 §2.3): what Omniview shares, as one choice, a note when the machine policy or the environment decides the level in
-// effect, and the advanced fields for a self-hosted endpoint folded away under it. The buttons of the plan (what is collected, what was sent, delete shared
-// data, open the diagnostics folder) come with the diagnostics API they call.
+// effect, the buttons of the plan that the host can answer today (what is collected, open the diagnostics folder), and the advanced fields for a self-hosted
+// endpoint folded away under it. The plan's other two buttons, what was sent and delete shared data, come with the sent ledger and the gateway's delete
+// endpoint they call.
 
 /** The setting the page leads with. */
 export const LEVEL_FIELD = 'telemetry.level';
@@ -71,6 +73,83 @@ function useEffectiveLevel(): EffectiveLevel | undefined {
   return state;
 }
 
+/** The catalogue, read when the sheet opens: what Omniview may record and what each level uploads, as the host's binary carries it. */
+function CatalogSheet({ onClose }: { readonly onClose: () => void }) {
+  const actions = useContext(PrivacyActionsContext);
+  // Each read is an attempt; an answer that belongs to an earlier attempt, or comes after the sheet closed, is dropped.
+  const [attempt, setAttempt] = useState(0);
+  const [answer, setAnswer] = useState<{ readonly attempt: number; readonly text: string | undefined }>();
+  useEffect(() => {
+    let live = true;
+    actions.catalog().then((text) => {
+      if (live) {
+        setAnswer({ attempt, text });
+      }
+    }, () => {
+      if (live) {
+        setAnswer({ attempt, text: undefined });
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [actions, attempt]);
+
+  const current = answer?.attempt === attempt ? answer : undefined;
+  return (
+    <Sheet title="What’s collected" meta="Everything Omniview may record, and what each level shares." size="wide" icon="file-text" onClose={onClose} data-settings-part="catalog">
+      {current === undefined ? <LoadingBody label="the telemetry catalogue" columns={1} /> : current.text === undefined ? (
+        <ErrorBody title="Couldn’t load the telemetry catalogue" onRetry={() => {
+          setAttempt((count) => count + 1);
+        }} />
+      ) : <Markdown source={current.text} label="Telemetry catalogue" />}
+    </Sheet>
+  );
+}
+
+const FOLDER_FAILED = 'Couldn’t open the diagnostics folder.';
+const OPENING = 'Wait for the diagnostics folder to open.';
+
+/** The buttons of the page: what is collected, and the diagnostics folder in the file manager. */
+function PrivacyButtons() {
+  const actions = useContext(PrivacyActionsContext);
+  const [catalog, setCatalog] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const active = useRef(false);
+
+  const openFolder = () => {
+    if (active.current) {
+      return;
+    }
+
+    active.current = true;
+    setOpening(true);
+    setFailed(false);
+    void actions.openDiagnosticsFolder().catch(() => {
+      setFailed(true);
+    }).finally(() => {
+      active.current = false;
+      setOpening(false);
+    });
+  };
+
+  return (
+    <Stack gap={8} data-settings-part="privacy-actions">
+      <Line gap={8}>
+        <Button onClick={() => {
+          setCatalog(true);
+        }}>What’s collected</Button>
+        <Button busy={opening} disabledReason={opening ? OPENING : undefined} onClick={openFolder}>Open diagnostics folder</Button>
+      </Line>
+      {failed ? <Notice tone="error" live="alert">{FOLDER_FAILED}</Notice> : null}
+      {catalog ? <CatalogSheet onClose={() => {
+        setCatalog(false);
+      }} /> : null}
+    </Stack>
+  );
+}
+
 type PrivacyProps = {
   readonly fields: readonly string[];
   readonly form: FormStore;
@@ -130,6 +209,7 @@ export function PrivacySettings({ fields, form, session, level }: PrivacyProps) 
           <SettingRow key={id} form={form} session={session} id={id} disabledReason={state?.locked === true ? POLICY_LOCK : undefined} />
         ))}
       </div>
+      <PrivacyButtons />
       {advanced.length === 0 ? null : (
         <Disclosure title="Advanced" level={level === 'h3' ? 3 : 4} open={open} onOpenChange={setOpen} data-settings-part="advanced">
           <div className={styles.rows} data-settings-part="rows">
