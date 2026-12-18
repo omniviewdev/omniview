@@ -218,6 +218,10 @@ const (
 	AttrConnectionRef = attribute.Key("omniview.connection.ref")
 	// AttrCountBucket is enum, class technical. Note: contract key (plans/00 section 5).
 	AttrCountBucket = attribute.Key("omniview.count_bucket")
+	// AttrCrashFingerprint is string, class technical. Note: first 16 hex characters of the crash kit's fingerprint; no file, line or message (plans/05 section 2.6).
+	AttrCrashFingerprint = attribute.Key("omniview.crash.fingerprint")
+	// AttrCrashKind is enum, class technical. Note: what a crash report found at the next start (plans/05 section 2.5).
+	AttrCrashKind = attribute.Key("omniview.crash.kind")
 	// AttrCredentialFailureCode is string, class technical.
 	AttrCredentialFailureCode = attribute.Key("omniview.credential.failure_code")
 	// AttrDevelopment is bool, class public.
@@ -549,6 +553,18 @@ const (
 
 // CountBucketValues lists the values of omniview.count_bucket.
 var CountBucketValues = []string{"0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"}
+
+// Values of omniview.crash.kind.
+const (
+	CrashKindPanic       = "panic"
+	CrashKindFatal       = "fatal"
+	CrashKindSignal      = "signal"
+	CrashKindUncleanExit = "unclean_exit"
+	CrashKindUnknown     = "unknown"
+)
+
+// CrashKindValues lists the values of omniview.crash.kind.
+var CrashKindValues = []string{"panic", "fatal", "signal", "unclean_exit", "unknown"}
 
 // Values of omniview.error.source.
 const (
@@ -887,8 +903,10 @@ const (
 	SpanAppStall                                                     = "app.stall"
 	SpanAppStartup                                                   = "app.startup"
 	SpanAppStartupPhase                                              = "app.startup.phase"
+	SpanAppUncleanExit                                               = "app.unclean_exit"
 	SpanBindingCall                                                  = "binding.call"
 	SpanBindingHandle                                                = "binding.handle"
+	SpanCrashCollected                                               = "crash.collected"
 	SpanExecAttachSession                                            = "exec.attach_session"
 	SpanExecAttachTerminal                                           = "exec.attach_terminal"
 	SpanExecChannelTerminalBusy                                      = "exec.channel_terminal_busy"
@@ -1289,8 +1307,10 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanAppStall:                                                     {AttrStallSource, AttrStallDurationClass, AttrFlightSnapshotRef},
 	SpanAppStartup:                                                   {AttrStartupKind},
 	SpanAppStartupPhase:                                              {AttrStartupKind, AttrStartupPhase},
+	SpanAppUncleanExit:                                               {AttrCrashKind, AttrExitClass, AttrCrashFingerprint},
 	SpanBindingCall:                                                  {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType, AttrSamplingReason, AttrTracePropagation},
 	SpanBindingHandle:                                                {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType},
+	SpanCrashCollected:                                               {AttrCrashKind, AttrExitClass, AttrCrashFingerprint},
 	SpanExecAttachSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
 	SpanExecAttachTerminal:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrSessionID},
 	SpanExecChannelTerminalBusy:                                      {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
@@ -2027,6 +2047,8 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrClientID:               true,
 	AttrConnectionPresent:      true,
 	AttrCountBucket:            true,
+	AttrCrashFingerprint:       true,
+	AttrCrashKind:              true,
 	AttrCredentialFailureCode:  true,
 	AttrDevelopment:            true,
 	AttrErrorCode:              true,

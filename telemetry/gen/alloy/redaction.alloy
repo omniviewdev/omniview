@@ -97,6 +97,8 @@ otelcol.processor.redaction "registry" {
     "omniview.client.id",
     "omniview.connection.present",
     "omniview.count_bucket",
+    "omniview.crash.fingerprint",
+    "omniview.crash.kind",
     "omniview.credential.failure_code",
     "omniview.development",
     "omniview.error.code",

@@ -30,8 +30,10 @@ messages; never uploaded).
 | `app.stall` | head | host | `omniview.stall.source`, `omniview.stall.duration_class` | `omniview.flight.snapshot_ref` | core | never |
 | `app.startup` | head | host | `omniview.startup.kind` | - | core | never |
 | `app.startup.phase` | head | host | `omniview.startup.kind`, `omniview.startup.phase` | - | core | never |
+| `app.unclean_exit` | head | host | `omniview.crash.kind`, `exit_class`, `omniview.crash.fingerprint` | - | core | never |
 | `binding.call` | always_keep_errors | frontend | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type`, `omniview.sampling.reason`, `omniview.trace.propagation` | - | core | never |
 | `binding.handle` | always_keep_errors | host | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type` | - | core | never |
+| `crash.collected` | head | host | `omniview.crash.kind`, `exit_class`, `omniview.crash.fingerprint` | - | core | never |
 | `exec.attach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.attach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.channel_terminal_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
@@ -639,6 +641,8 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.connection.present` | bool | - | technical | yes, at the consented level | core | true when the operation was scoped to a connection; never says which |
 | `omniview.connection.ref` | string | - | local | no (local only) | core | contract key (plans/00 section 5) |
 | `omniview.count_bucket` | enum | 0, 1, 2-10, 11-50, 51-200, 201-1000, 1001+ | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
+| `omniview.crash.fingerprint` | string (<= 16) | - | technical | yes, at the consented level | core | first 16 hex characters of the crash kit's fingerprint; no file, line or message (plans/05 section 2.6) |
+| `omniview.crash.kind` | enum | panic, fatal, signal, unclean_exit, unknown | technical | yes, at the consented level | core | what a crash report found at the next start (plans/05 section 2.5) |
 | `omniview.credential.failure_code` | string | - | technical | yes, at the consented level | core |  |
 | `omniview.development` | bool | - | public | yes, at the consented level | core |  |
 | `omniview.error.code` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
