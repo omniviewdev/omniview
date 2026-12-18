@@ -1,5 +1,5 @@
 import { Disclosure, EmptyState, ErrorBody, LoadingBody, Sheet, Stack } from '@omniviewdev/kit';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { PrivacyActionsContext } from './privacyActions';
 import styles from './SentLedger.module.css';
 
@@ -7,7 +7,7 @@ import styles from './SentLedger.module.css';
 type SentPayload = { readonly signal: string; readonly time: string; readonly body: unknown };
 
 /** The payloads of one day, by signal. */
-type SentDay = { readonly day: string; readonly signals: readonly { readonly signal: string; readonly payloads: readonly SentPayload[] }[] };
+type SentDay = { readonly day: string; readonly signals: ReadonlyArray<{ readonly signal: string; readonly payloads: readonly SentPayload[] }> };
 
 /** Reads the ledger's JSON lines. A line that is not a payload is skipped: the ledger is a file on disk. */
 export function parseSent(text: string): SentPayload[] {
@@ -77,7 +77,7 @@ export function SentSheet({ onClose }: { readonly onClose: () => void }) {
   }, [actions, attempt]);
 
   const current = answer?.attempt === attempt ? answer : undefined;
-  const days = useMemo(() => (current?.text === undefined ? [] : groupSent(parseSent(current.text))), [current?.text]);
+  const days = current?.text === undefined ? [] : groupSent(parseSent(current.text));
   return (
     <Sheet title="What’s been sent" meta="Everything the last week’s uploads carried, as the server accepted it." size="wide" icon="file-text" onClose={onClose} data-settings-part="sent">
       {current === undefined ? <LoadingBody label="what has been sent" columns={1} /> : current.text === undefined ? (
