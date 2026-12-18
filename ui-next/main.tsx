@@ -20,6 +20,7 @@ import { TooltipStress } from './parts/TooltipStress';
 import { ProfiledWindow } from './perf/perfMark';
 import { attachWkPerf, WkPerfCommit, wkperfBarItem } from './perf/wkperf';
 import { PluginHostScreen } from './plugins';
+import { providePageTelemetry } from './plugins/loader/pageTelemetry';
 import { ChromeItemsProvider } from './plugins/host/placements/hostItems';
 import { createQueryClient } from './queryClient';
 import { RegistryThemePreviewItem } from './registryThemePreviewItem';
@@ -68,6 +69,10 @@ import.meta.hot?.dispose(stopRegistryCache);
 const startupSettled = (): void => {
   pageStartup?.settled();
 };
+
+// A plugin's page records under its own name, and only what its manifest declares (plugins/loader/pageTelemetry.ts).
+const stopPageTelemetry = providePageTelemetry((pluginId, manifest) => windowTelemetry.telemetry.forPlugin(pluginId, manifest));
+import.meta.hot?.dispose(stopPageTelemetry);
 
 function InstalledParts() {
   const catalog = useThemeCatalog();

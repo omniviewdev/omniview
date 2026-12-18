@@ -13,7 +13,7 @@ import { InteractionLatency } from './interactionLatency';
 import { boundaryReporter, createErrorReporter, installGlobalErrorHandlers, type BoundaryScope, type ErrorReport } from './errorCapture';
 import { recordQueryFailure } from './queryFailure';
 import { Batcher, type IngestFn } from './batcher';
-import { adaptRuntimeSpans, createPluginTelemetryFactory, type PluginTelemetry, type PluginTelemetryManifest, type RuntimeSpanRecorder } from './pluginAttribution';
+import { adaptRuntimeSpans, createPluginTelemetryFactory, type PluginRate, type PluginTelemetry, type PluginTelemetryManifest, type RuntimeSpanRecorder } from './pluginAttribution';
 import { browserEnv, type PageEnv } from './env';
 
 export type InstallOptions<B extends Record<string, unknown>> = {
@@ -68,8 +68,11 @@ export type UiTelemetry<B extends Record<string, unknown>> = {
    * `names` is the generated methodID → "Service.Method" table (tools/genBindingNames.ts). INTEGRATION.md §1.
    */
   traceCallByID(byID: (methodID: number, ...args: unknown[]) => unknown, names: Readonly<Record<number, string>>): (methodID: number, ...args: unknown[]) => unknown;
-  /** For the module loader only. */
-  forPlugin(pluginId: string, manifest?: PluginTelemetryManifest): PluginTelemetry;
+  /**
+   * For the module loader only: the telemetry of one load of a plugin's page, from the `telemetry.ui` block of its manifest. A later call for the same plugin
+   * (its page loaded again) supersedes the handle, which records nothing more.
+   */
+  forPlugin(pluginId: string, manifest?: PluginTelemetryManifest | null, rate?: PluginRate): PluginTelemetry;
   /** The window's startup marks (startup.ts), once per document: queued and flushed at once, so the host's startup join has them, and sent once more if that send fails (`Batcher.pushRetained`). Nothing at `off`. */
   startup(record: StartupRecord): void;
   setLevel(level: ConsentLevel): void;
@@ -251,7 +254,7 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
       recordQueryFailure(recorder, error, queryKey, opts.classify);
     },
     traceCallByID: (byID, names) => wrapCallByID(byID, names, recorder, tracerOptions),
-    forPlugin: (pluginId, manifest) => plugins.forPlugin(pluginId, manifest),
+    forPlugin: (pluginId, manifest, rate) => plugins.forPlugin(pluginId, manifest, rate),
     startup(record) {
       if (!on()) {
         return;
