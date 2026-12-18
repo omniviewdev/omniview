@@ -12,6 +12,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 var activeMetrics atomic.Pointer[Metrics]
@@ -144,7 +146,7 @@ func RecordPluginHealthProbe(ctx context.Context, pluginID, outcome string, d ti
 	if m := activeMetrics.Load(); m != nil {
 		attrs := append([]attribute.KeyValue{attribute.String("outcome", outcome)}, pluginAttributes(ctx)...)
 		m.PluginHealthProbes.Add(ctx, 1, metric.WithAttributes(attrs...))
-		m.PluginHealthProbeDuration.Record(ctx, d.Seconds(), metric.WithAttributes(attrs...))
+		m.PluginHealthProbeDuration.Record(ctx, float64(d)/float64(time.Millisecond), metric.WithAttributes(attrs...))
 	}
 }
 
@@ -161,7 +163,7 @@ func RecordPluginInstall(ctx context.Context, pluginID, source, outcome string, 
 			attribute.String("source", source), attribute.String("outcome", outcome),
 		}, pluginAttributes(ctx)...)
 		m.PluginInstalls.Add(ctx, 1, metric.WithAttributes(attrs...))
-		m.PluginInstallDuration.Record(ctx, d.Seconds(), metric.WithAttributes(attrs...))
+		m.PluginInstallDuration.Record(ctx, float64(d)/float64(time.Millisecond), metric.WithAttributes(attrs...))
 	}
 }
 
@@ -255,14 +257,16 @@ func registerMeasurements(meter metric.Meter, m *Metrics) error {
 		return err
 	}
 	if m.PluginHealthProbeDuration, err = meter.Float64Histogram(
-		"omniview.plugin.health.probe.duration", metric.WithUnit("s")); err != nil {
+		"omniview.plugin.health.probe.duration", metric.WithUnit("ms"),
+		metric.WithExplicitBucketBoundaries(telemetrykeys.MetricPluginHealthProbeDurationBuckets...)); err != nil {
 		return err
 	}
 	if m.PluginInstalls, err = meter.Int64Counter("omniview.plugin.installs"); err != nil {
 		return err
 	}
 	if m.PluginInstallDuration, err = meter.Float64Histogram(
-		"omniview.plugin.install.duration", metric.WithUnit("s")); err != nil {
+		"omniview.plugin.install.duration", metric.WithUnit("ms"),
+		metric.WithExplicitBucketBoundaries(telemetrykeys.MetricPluginInstallDurationBuckets...)); err != nil {
 		return err
 	}
 	if m.PluginStreamEvents, err = meter.Int64Counter("omniview.plugin.stream.events"); err != nil {

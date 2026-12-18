@@ -136,7 +136,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	_, span := tracer.Start(context.Background(), "tools.OnPluginInit")
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("outcome", "success"))
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(context.Background(), "OnPluginInit")
+	c.logger.Debug(context.Background(), "OnPluginInit", logging.Any("pluginID", pluginID))
 }
 
 func dispenseProvider(pluginID string, backend internaltypes.PluginBackend) (Provider, error) {
@@ -307,7 +307,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	_, span := tracer.Start(context.Background(), "tools.OnPluginStop")
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("outcome", "success"))
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(context.Background(), "OnPluginStop")
+	c.logger.Debug(context.Background(), "OnPluginStop", logging.Any("pluginID", pluginID))
 	c.forget(pluginID)
 	return nil
 }
@@ -316,7 +316,7 @@ func (c *controller) OnPluginShutdown(pluginID string, _ config.PluginMeta) erro
 	_, span := tracer.Start(context.Background(), "tools.OnPluginShutdown")
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("outcome", "success"))
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(context.Background(), "OnPluginShutdown")
+	c.logger.Debug(context.Background(), "OnPluginShutdown", logging.Any("pluginID", pluginID))
 	c.forget(pluginID)
 	return nil
 }
@@ -325,7 +325,7 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 	_, span := tracer.Start(context.Background(), "tools.OnPluginDestroy")
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("outcome", "success"))
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(context.Background(), "OnPluginDestroy")
+	c.logger.Debug(context.Background(), "OnPluginDestroy", logging.Any("pluginID", pluginID))
 	c.forget(pluginID)
 	return nil
 }

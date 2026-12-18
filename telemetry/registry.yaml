@@ -57,6 +57,11 @@ attributes:
     type: int
     class: technical
     owner: core
+  cache:
+    type: string
+    class: technical
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyCache), a lower-case token the SDK validates
   cache.hit:
     type: string
     class: technical
@@ -160,6 +165,11 @@ attributes:
     type: bool
     class: public
     owner: core
+  direction:
+    type: string
+    class: technical
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyDirection), a lower-case token the SDK validates
   discovered_lists:
     type: string
     class: technical
@@ -623,6 +633,11 @@ attributes:
     type: int
     class: technical
     owner: core
+  queue:
+    type: string
+    class: technical
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyQueue), a lower-case token the SDK validates
   reason:
     type: string
     class: technical
@@ -964,7 +979,6 @@ metrics:
     buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
     owner: core
     expires: never
-    # code records seconds today; the contract (section 7) fixes durations to ms
   omniview.plugin.health.probes:
     instrument: counter
     unit: "{probe}"
@@ -976,7 +990,6 @@ metrics:
     buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
     owner: core
     expires: never
-    # code records seconds today; the contract (section 7) fixes durations to ms
   omniview.plugin.installs:
     instrument: counter
     unit: "{install}"
@@ -1632,7 +1645,6 @@ spans:
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.completion/complete; the hub maps the name
   mcp.relay.initialize:
     owner: core
     expires: never
@@ -1643,7 +1655,6 @@ spans:
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.logging/setLevel; the hub maps the name
   mcp.relay.other:
     owner: core
     expires: never
@@ -1659,55 +1670,46 @@ spans:
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.prompts/get; the hub maps the name
   mcp.relay.prompts.list:
     owner: core
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.prompts/list; the hub maps the name
   mcp.relay.resources.list:
     owner: core
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.resources/list; the hub maps the name
   mcp.relay.resources.read:
     owner: core
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.resources/read; the hub maps the name
   mcp.relay.resources.subscribe:
     owner: core
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.resources/subscribe; the hub maps the name
   mcp.relay.resources.templates.list:
     owner: core
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.resources/templates/list; the hub maps the name
   mcp.relay.resources.unsubscribe:
     owner: core
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.resources/unsubscribe; the hub maps the name
   mcp.relay.tools.call:
     owner: core
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.tools/call; the hub maps the name
   mcp.relay.tools.list:
     owner: core
     expires: never
     sources: [host]
     attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
-    note: started as mcp.relay.tools/list; the hub maps the name
   metric.attach_metrics_observation:
     owner: core
     expires: never

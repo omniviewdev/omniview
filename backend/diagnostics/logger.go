@@ -156,38 +156,23 @@ func zapFields(fields map[string]any) []any {
 	return kv
 }
 
-// Convenience methods
+// Convenience methods. The fields are the entry's own (Debugw and the like), not
+// bound with With first, which would clone the core before the level check.
 
 func (b *BackendLogger) Debug(_ context.Context, msg string, fields map[string]any) {
-	if len(fields) > 0 {
-		b.Sugared.With(zapFields(fields)...).Debug(msg)
-	} else {
-		b.Sugared.Debug(msg)
-	}
+	b.Sugared.Debugw(msg, zapFields(fields)...)
 }
 
 func (b *BackendLogger) Info(_ context.Context, msg string, fields map[string]any) {
-	if len(fields) > 0 {
-		b.Sugared.With(zapFields(fields)...).Info(msg)
-	} else {
-		b.Sugared.Info(msg)
-	}
+	b.Sugared.Infow(msg, zapFields(fields)...)
 }
 
 func (b *BackendLogger) Warn(_ context.Context, msg string, fields map[string]any) {
-	if len(fields) > 0 {
-		b.Sugared.With(zapFields(fields)...).Warn(msg)
-	} else {
-		b.Sugared.Warn(msg)
-	}
+	b.Sugared.Warnw(msg, zapFields(fields)...)
 }
 
 func (b *BackendLogger) Error(_ context.Context, msg string, fields map[string]any) {
-	if len(fields) > 0 {
-		b.Sugared.With(zapFields(fields)...).Error(msg)
-	} else {
-		b.Sugared.Error(msg)
-	}
+	b.Sugared.Errorw(msg, zapFields(fields)...)
 }
 
 func (b *BackendLogger) Log(ctx context.Context, level, msg string, fields map[string]any) {

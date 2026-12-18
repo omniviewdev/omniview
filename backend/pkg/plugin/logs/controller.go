@@ -443,7 +443,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	ctx, end := startOp(context.Background(), "logs.OnPluginStop", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginStop")
+	c.logger.Debug(ctx, "OnPluginStop", logging.Any("pluginID", pluginID))
 	// Batch publication and retirement share this outer lock. Never acquire
 	// batchMux while holding mu.
 	c.batchMux.Lock()
@@ -508,7 +508,7 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 	ctx, end := startOp(context.Background(), "logs.OnPluginDestroy", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginDestroy")
+	c.logger.Debug(ctx, "OnPluginDestroy", logging.Any("pluginID", pluginID))
 	return nil
 }
 

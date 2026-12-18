@@ -1338,8 +1338,9 @@ func (c *controller) readScopeValues(ctx context.Context, pluginID string, route
 // listenForConnectionEvents watches for external connection changes.
 //
 // NOTE: No span wraps the entire stream — it runs for the plugin lifetime.
-// Instead, each batch of received connections gets a short-lived span so
-// that connection discovery is observable without bloating Tempo.
+// Instead, each refresh a notification triggers gets a short-lived span
+// (syncWatchedConnections) so that connection discovery is observable
+// without bloating Tempo.
 func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID string, provider resource.ConnectionBrowser, generation *pluginState) {
 	c.logger.Infow(ctx, "connection event listener started", "pluginID", pluginID)
 	connStream := make(chan []types.Connection, streamChannelBuffer)
@@ -1369,31 +1370,37 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 				}
 				return
 			}
-			_, span := tracer.Start(ctx, "resource.ConnectionSync",
-				trace.WithAttributes(
-					attribute.String("plugin_id", pluginID),
-				))
-			// Queued frames are notifications, not current configuration proof.
-			// Fetch current source facts under the same profile transaction fence.
-			conns, err := c.refreshWatchedConnections(ctx, pluginID, provider, generation)
-			if err != nil {
-				c.logger.Errorw(
-					ctx,
-					"connection snapshot refresh failed",
-					"pluginID",
-					pluginID,
-					"errorClass",
-					telemetryutil.ErrorClass(err),
-				)
-				telemetryutil.RecordError(span, err)
-				span.End()
-				continue
-			}
-			span.SetAttributes(attribute.Int("connection_count", len(conns)))
-
-			span.End()
+			c.syncWatchedConnections(ctx, pluginID, provider, generation)
 		}
 	}
+}
+
+// syncWatchedConnections refreshes a plugin's connections after a watch
+// notification, under one short-lived resource.ConnectionSync span for the
+// refresh: the span is a ListConnections round trip and its publication, not
+// a watch frame.
+func (c *controller) syncWatchedConnections(ctx context.Context, pluginID string, provider resource.ConnectionBrowser, generation *pluginState) {
+	_, span := tracer.Start(ctx, "resource.ConnectionSync",
+		trace.WithAttributes(
+			attribute.String("plugin_id", pluginID),
+		))
+	defer span.End()
+	// Queued frames are notifications, not current configuration proof.
+	// Fetch current source facts under the same profile transaction fence.
+	conns, err := c.refreshWatchedConnections(ctx, pluginID, provider, generation)
+	if err != nil {
+		c.logger.Errorw(
+			ctx,
+			"connection snapshot refresh failed",
+			"pluginID",
+			pluginID,
+			"errorClass",
+			telemetryutil.ErrorClass(err),
+		)
+		telemetryutil.RecordError(span, err)
+		return
+	}
+	span.SetAttributes(attribute.Int("connection_count", len(conns)))
 }
 
 // PromoteDependencyStart restores the user's normal auto-connect policy once

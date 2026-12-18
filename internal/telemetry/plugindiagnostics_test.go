@@ -306,3 +306,23 @@ func TestCollectorAcceptsPluginMetricsAndCapturesThem(t *testing.T) {
 	}
 	require.Equal(t, 1, found)
 }
+
+func TestDiagAttrUsesOneDeclaredKeyPerDiagKey(t *testing.T) {
+	want := map[lifecyclepb.DiagKey]string{
+		lifecyclepb.DiagKey_DIAG_KEY_OPERATION: "operation",
+		lifecyclepb.DiagKey_DIAG_KEY_OUTCOME:   "outcome",
+		lifecyclepb.DiagKey_DIAG_KEY_PHASE:     "phase",
+		lifecyclepb.DiagKey_DIAG_KEY_STATE:     "state",
+		lifecyclepb.DiagKey_DIAG_KEY_REASON:    "reason",
+		lifecyclepb.DiagKey_DIAG_KEY_CACHE:     "cache",
+		lifecyclepb.DiagKey_DIAG_KEY_QUEUE:     "queue",
+		lifecyclepb.DiagKey_DIAG_KEY_DIRECTION: "direction",
+		lifecyclepb.DiagKey_DIAG_KEY_EVENT:     "event",
+		lifecyclepb.DiagKey(999):               "event",
+	}
+	for key, name := range want {
+		kv := diagAttr(key, "v")
+		require.Equal(t, name, string(kv.Key), key.String())
+		require.Equal(t, "v", kv.Value.AsString())
+	}
+}
