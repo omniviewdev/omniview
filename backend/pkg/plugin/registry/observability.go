@@ -93,6 +93,7 @@ func kvAttributes(level string, kv []any) []attribute.KeyValue {
 // errorClass as a string, the counts and durations as integers. Any other key, or
 // a value of another type, is dropped.
 func spanEventAttribute(key string, value any) (attribute.KeyValue, bool) {
+	var dropped attribute.KeyValue
 	if key == "errorClass" {
 		if v, ok := value.(string); ok {
 			return attribute.String("error_class", v), true
@@ -105,7 +106,7 @@ func spanEventAttribute(key string, value any) (attribute.KeyValue, bool) {
 	case int64:
 		n = v
 	default:
-		return attribute.KeyValue{}, false
+		return dropped, false
 	}
 	switch key {
 	case "errorClass":
@@ -119,5 +120,5 @@ func spanEventAttribute(key string, value any) (attribute.KeyValue, bool) {
 	case "items":
 		return attribute.Int64("items", n), true
 	}
-	return attribute.KeyValue{}, false
+	return dropped, false
 }

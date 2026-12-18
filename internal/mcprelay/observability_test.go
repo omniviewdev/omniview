@@ -70,7 +70,7 @@ func TestRelaySpanNamesMatchHubMapping(t *testing.T) {
 		require.Equal(t, hub.SpanName("mcp.relay."+method), span, method)
 		require.Equal(t, span, hub.SpanName(span), method)
 	}
-	require.Equal(t, hub.SpanName("mcp.relay.other"), relayOtherSpan)
+	require.Equal(t, relayOtherSpan, hub.SpanName("mcp.relay.other"))
 }
 
 func TestListConnectionsFailureLogsClassOnly(t *testing.T) {
