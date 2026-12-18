@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -29,6 +30,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/janitor"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/sampling"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/machineclass"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
@@ -473,5 +475,27 @@ func TestTelemetryAtOffAndWithoutAHub(t *testing.T) {
 	}
 	if res := none.get(t, "/diagnostics/v1/telemetry/other", true); res.status != http.StatusNotFound || res.errorCode(t) != "unknown_path" {
 		t.Fatalf("unknown telemetry path: %d %s", res.status, res.body)
+	}
+}
+
+func TestMachineRoute(t *testing.T) {
+	got, err := json.Marshal(machineStatus(machineclass.Info{LogicalCPUs: 4, TotalMemBytes: 8 << 30, OS: "darwin", Arch: "arm64", OSVersion: "14.5", OnBattery: false, LowPower: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "machine.json", got)
+
+	// The route answers with no hub and at any level: it reads the machine, not the store.
+	e := startTelemetryEndpoint(t, nil)
+	res := e.get(t, "/diagnostics/v1/machine", true)
+	var m MachineStatus
+	if decodeErr := json.Unmarshal(res.body, &m); decodeErr != nil || res.status != http.StatusOK {
+		t.Fatalf("machine: %d %s", res.status, res.body)
+	}
+	if m.OS != runtime.GOOS || m.LogicalCPUs != runtime.NumCPU() || m.PerfTier == "" || m.CPUClass == "" {
+		t.Fatalf("machine answer %+v", m)
+	}
+	if anon := e.get(t, "/diagnostics/v1/machine", false); anon.status != http.StatusUnauthorized {
+		t.Fatalf("machine without a token: %d", anon.status)
 	}
 }
