@@ -51,11 +51,18 @@ func TestDecodeManifestDropsTelemetryAnywhereInTheMapping(t *testing.T) {
 	assert.Equal(t, []string{"ui"}, manifest.Meta.Capabilities)
 }
 
+func TestDecodeManifestDropsAMisspelledTelemetryField(t *testing.T) {
+	// A misspelled key inside the block is an invalid telemetry declaration: the block goes, the plugin loads.
+	manifest, err := DecodeManifest([]byte(uiManifest + "telemetry:\n  ui:\n    spanz: [{name: logs.search}]\n"))
+	require.NoError(t, err)
+	require.ErrorIs(t, manifest.DroppedTelemetry, config.ErrInvalidTelemetry)
+	assert.Nil(t, manifest.Meta.Telemetry)
+	assert.Equal(t, "logs-viewer", manifest.Meta.ID)
+}
+
 func TestDecodeManifestStillFailsOnOtherErrors(t *testing.T) {
 	for name, raw := range map[string]string{
-		// A misspelled key is a decode error, not ErrInvalidTelemetry: the manifest stays invalid.
-		"unknown telemetry field": uiManifest + "telemetry:\n  ui:\n    spanz: [{name: logs.search}]\n",
-		"second document":         uiManifest + "---\nid: shifted\n",
+		"second document": uiManifest + "---\nid: shifted\n",
 		// After the telemetry block is dropped, the themes declaration still fails.
 		"error behind telemetry": "id: arctic\ncapabilities: [themes]\n" + invalidTelemetry,
 	} {
