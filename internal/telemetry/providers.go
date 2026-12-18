@@ -10,6 +10,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 // NewTracerProvider creates a TracerProvider with a batching span exporter.
@@ -26,7 +28,33 @@ func NewMeterProvider(res *resource.Resource, exp sdkmetric.Exporter) *sdkmetric
 		sdkmetric.WithResource(res),
 		sdkmetric.WithCardinalityLimit(metricCardinalityLimit),
 		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(exp)),
+		sdkmetric.WithView(ExponentialViews()...),
 	)
+}
+
+// exponentialMaxSize is the bucket count of an exponential histogram, the most the registry's
+// upload filter keeps when it merges points (privacy.maxExpBuckets).
+const exponentialMaxSize = 160
+
+// exponentialMaxScale is the finest scale an exponential histogram starts at; the SDK lowers
+// it as the range of recorded values grows.
+const exponentialMaxScale = 20
+
+// ExponentialViews gives every histogram the registry declares exponential a base-2
+// exponential aggregation. Other histograms keep their explicit buckets.
+func ExponentialViews() []sdkmetric.View {
+	views := make([]sdkmetric.View, 0, len(telemetrykeys.ExponentialMetrics))
+	for _, name := range telemetrykeys.ExponentialMetrics {
+		views = append(views, sdkmetric.NewView(
+			sdkmetric.Instrument{Name: name}, //nolint:exhaustruct // match by name alone
+			sdkmetric.Stream{ //nolint:exhaustruct // keep the instrument's name, unit and attributes
+				Aggregation: sdkmetric.AggregationBase2ExponentialHistogram{
+					MaxSize: exponentialMaxSize, MaxScale: exponentialMaxScale, NoMinMax: false,
+				},
+			},
+		))
+	}
+	return views
 }
 
 // NewLoggerProvider creates a LoggerProvider with a batching log processor.

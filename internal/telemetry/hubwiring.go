@@ -18,9 +18,11 @@ import (
 // hubState is the host's telemetry hub (plan 02) once the service has started it: the host's
 // global tracer provider, its local store, and the upload side behind the registry's policy.
 type hubState struct {
-	dir    string
-	hub    *hub.Hub
-	upload *privacy.PolicyExporter
+	dir string
+	// earlier is whether dir held anything when Init started, before the hub created its store.
+	earlier bool
+	hub     *hub.Hub
+	upload  *privacy.PolicyExporter
 	// log receives the hub's store and janitor errors once the service's logger exists.
 	log atomic.Pointer[zap.Logger]
 }

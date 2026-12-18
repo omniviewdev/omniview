@@ -30,6 +30,15 @@ func copyHistograms[N int64 | float64](points []metricdata.HistogramDataPoint[N]
 	}
 	return out
 }
+func copyExponentialHistograms[N int64 | float64](points []metricdata.ExponentialHistogramDataPoint[N]) []metricdata.ExponentialHistogramDataPoint[N] {
+	out := append([]metricdata.ExponentialHistogramDataPoint[N]{}, points...)
+	for i := range out {
+		out[i].PositiveBucket.Counts = append([]uint64{}, out[i].PositiveBucket.Counts...)
+		out[i].NegativeBucket.Counts = append([]uint64{}, out[i].NegativeBucket.Counts...)
+		out[i].Exemplars = copyExemplars(out[i].Exemplars)
+	}
+	return out
+}
 func copyResource(data *metricdata.ResourceMetrics) metricdata.ResourceMetrics {
 	out := metricdata.ResourceMetrics{Resource: data.Resource, ScopeMetrics: make([]metricdata.ScopeMetrics, len(data.ScopeMetrics))}
 	for i, scope := range data.ScopeMetrics {
@@ -53,6 +62,12 @@ func copyResource(data *metricdata.ResourceMetrics) metricdata.ResourceMetrics {
 				metric.Data = d
 			case metricdata.Histogram[float64]:
 				d.DataPoints = copyHistograms(d.DataPoints)
+				metric.Data = d
+			case metricdata.ExponentialHistogram[int64]:
+				d.DataPoints = copyExponentialHistograms(d.DataPoints)
+				metric.Data = d
+			case metricdata.ExponentialHistogram[float64]:
+				d.DataPoints = copyExponentialHistograms(d.DataPoints)
 				metric.Data = d
 			default:
 				continue

@@ -30,6 +30,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/diagnostics"
+	"github.com/omniviewdev/omniview/internal/telemetry/startup"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
@@ -135,6 +136,9 @@ func (s *Service) Init(ctx context.Context) error {
 	// start as noop and get swapped to real exporters via ApplyConfig.
 	s.tracerProvider = NewTracerProvider(s.resource, s.switchableTraceExp)
 	if s.hubs.dir != "" {
+		// Whether an earlier launch left anything here, read before the hub creates its store: the startup timing tells a
+		// first run from the first launch of a release that records launches (startupwiring.go).
+		s.hubs.earlier = startup.HasEarlierContent(s.hubs.dir)
 		// Without the hub the host still traces through its own provider, as before.
 		if hubErr := s.startHub(ctx); hubErr != nil {
 			fmt.Fprintf(os.Stderr, "telemetry hub did not start, continuing without the local store: %v\n", hubErr)
@@ -155,6 +159,7 @@ func (s *Service) Init(ctx context.Context) error {
 			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(
 				s.diagnostics, sdkmetric.WithInterval(runtimeMetricsInterval), pluginDiagnosticsReaderOption(),
 			)),
+			sdkmetric.WithView(ExponentialViews()...),
 		)
 	} else {
 		s.meterProvider = NewMeterProvider(

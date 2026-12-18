@@ -1519,6 +1519,18 @@ spans:
     sources: [frontend]
     attributes: [family, kind]
     note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  app.startup:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.startup.kind]
+    note: one per launch, from OS process creation to the last startup phase; its children are the phases (plans/06 section 2.3)
+  app.startup.phase:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.startup.kind, omniview.startup.phase]
+    note: one startup phase, from the phase before it to its mark (plans/06 section 2.3)
   exec.attach_session:
     owner: core
     expires: never
