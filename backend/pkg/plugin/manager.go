@@ -39,6 +39,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -305,6 +306,7 @@ type pluginManager struct {
 	pidTracker           *PIDTracker
 	healthChecker        *HealthChecker
 	pluginLogMgr         *pluginlog.Manager
+	stderrRings          sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
 	pluginStateRelease   func(pluginID string) // set by SetPluginStateReleaser
 	startupEraseBudget   time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
 	uninstallObservers   []UninstallObserver
@@ -458,6 +460,17 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 		}
 	}
 	pm.recordsMu.RUnlock()
+	// The process is dead (a probe failure on a live one leaves its report to the next start): its crash report, if its SDK
+	// wrote one, says what the exit was. The span gets the class, the kind and the fingerprint, and no text.
+	if outcome := pm.collectPluginCrash(pluginID); outcome != nil {
+		if outcome.ExitClass != "unknown" {
+			exitClass = outcome.ExitClass
+		}
+		crashSpan.SetAttributes(
+			telemetrykeys.AttrCrashKind.String(outcome.Kind),
+			telemetrykeys.AttrCrashFingerprint.String(outcome.Fingerprint),
+		)
+	}
 	pm.observeManagedLifecycle(pluginID, source, pm.managedRuntimeGeneration(pluginID, source), false, false, fmt.Errorf("%s", crashError))
 
 	// The plugin's own lines (its last error and the lines before the crash) are its log

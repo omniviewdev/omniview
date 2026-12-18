@@ -298,7 +298,7 @@ messages; never uploaded).
 | `plugin.archive.recover` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `previous_running`, `was_managed` | `omniview.error.go_type` | core | never |
 | `plugin.archive.rollback` | head | host | `candidate_published`, `error.type`, `error_class`, `failed_step`, `old_unloaded`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `plugin.commit` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `state_published` | `omniview.error.go_type` | core | never |
-| `plugin.crash` | head | host | `error.type`, `error_class`, `exit_class`, `in_crash_cycle`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `plugin.crash` | head | host | `error.type`, `error_class`, `exit_class`, `in_crash_cycle`, `omniview.crash.fingerprint`, `omniview.crash.kind`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `plugin.download` | head | host | `bytes`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `version` | `omniview.error.go_type` | core | never |
 | `plugin.extract` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `plugin.handshake` | head | host | `dev_mode`, `error.type`, `error_class`, `generation`, `omniview.outcome`, `outcome`, `plugin_id`, `protocol_version` | `omniview.error.go_type` | core | never |
