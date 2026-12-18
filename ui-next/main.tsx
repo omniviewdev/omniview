@@ -52,6 +52,8 @@ function CommitStandalonePaint() {
 
 // The content of the app's Settings window: a chunk of its own, fetched only by a window that is one.
 const SettingsWindow = lazy(async () => import('./shell/settings/window'));
+// The content of the Report a problem window: a chunk of its own that imports no plugin code (shell/report/window.imports.test.ts).
+const ReportWindow = lazy(async () => import('./shell/report/window'));
 // The parts page (`?screen=parts`) is a chunk of its own: it holds every kit example, and only a developer opens it.
 const App = lazy(async () => import('./App').then(({ App: Frame }) => ({ default: Frame })));
 const windowKind = async () => resolveWindowKind({ name: async () => Window.Name(), list: async () => WindowClient.List() });
@@ -111,7 +113,7 @@ function Screen() {
 
   return (
     <WindowAppearance boot={firstPaint}>
-      <WindowKindScreen native={isNativeWindow()} resolve={windowKind} settings={<SettingsWindow />}>
+      <WindowKindScreen native={isNativeWindow()} resolve={windowKind} settings={<SettingsWindow />} report={<ReportWindow />}>
         <ChromeItemsProvider>
           {profilingItem}
           <RegistryThemePreviewItem />

@@ -42,6 +42,9 @@ type AppMenuOptions struct {
 	// CheckForUpdates adds "Check for Updates…" when it is set. The item runs it
 	// on a new goroutine so the menu thread never waits on the network.
 	CheckForUpdates func()
+	// ReportProblem adds the Help menu, with "Report a Problem…" and "Report Slowness…", when it is set. It
+	// is called with the report category, "bug" or "slow", on a new goroutine.
+	ReportProblem func(category string)
 }
 
 // The GOOS of the systems whose menus differ from the others'.
@@ -408,7 +411,21 @@ func buildAppMenu(
 	}
 
 	addViewMenu(menu, app, focusedWindow, options.Reload, follow)
+	if options.ReportProblem != nil {
+		addHelpMenu(menu, options.ReportProblem)
+	}
 	return menu
+}
+
+// addHelpMenu adds the Help submenu: the two ways into the Report a problem window.
+func addHelpMenu(menu *application.Menu, report func(category string)) {
+	helpMenu := menu.AddSubmenu("Help")
+	helpMenu.Add("Report a Problem…").OnClick(func(_ *application.Context) {
+		go report("bug")
+	})
+	helpMenu.Add("Report Slowness…").OnClick(func(_ *application.Context) {
+		go report("slow")
+	})
 }
 
 // addFileMenu adds the macOS File submenu: the tab commands, then Close Window.

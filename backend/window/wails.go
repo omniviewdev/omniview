@@ -35,6 +35,9 @@ type ServiceOptions struct {
 	// show, or its runtime becoming ready where the platform sends no show for
 	// the first window. Nil is not called.
 	MainWindowShown func(at time.Time)
+	// ReportClosed is called when the Report a problem window has closed, so
+	// that the draft it held is dropped. Nil is not called.
+	ReportClosed func()
 }
 
 // NewService creates the window service around the existing main window:
@@ -57,6 +60,7 @@ func NewService(
 		saveDelay:     sessionSaveDelay,
 		dropTimeout:   dropResponseTimeout,
 		settingsGrace: 0,
+		reportClosed:  options.ReportClosed,
 	}
 	if host.paint != nil {
 		// Only the new UI has a first paint gate, and only its Settings page says
@@ -110,6 +114,10 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 	options.MinWidth = secondaryWindowMinWidth
 	options.MinHeight = secondaryWindowMinHeight
 	options.UseApplicationMenu = true
+	if spec.Kind == KindReport {
+		options.Title = "Report a problem"
+		options.EnableFileDrop = false
+	}
 	if spec.Kind == KindSettings {
 		options.Title = "Settings"
 		options.Frameless = true

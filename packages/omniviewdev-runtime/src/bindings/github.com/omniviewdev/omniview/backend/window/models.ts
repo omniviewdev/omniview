@@ -269,6 +269,12 @@ export enum Kind {
      * KindSettings renders the compact settings shell.
      */
     KindSettings = "settings",
+
+    /**
+     * KindReport renders the Report a problem window: its own page, with no
+     * shell and no plugin code.
+     */
+    KindReport = "report",
 };
 
 /**
@@ -338,6 +344,56 @@ export class OpenRequest {
             $$parsedSource["initialState"] = $$createField1_0($$parsedSource["initialState"]);
         }
         return new OpenRequest($$parsedSource as Partial<OpenRequest>);
+    }
+}
+
+/**
+ * ReportLaunch is what the Report a problem window was opened for. A new
+ * RequestID is a new request: the page collects its draft again.
+ */
+export class ReportLaunch {
+    "requestId": number;
+
+    /**
+     * Category is bug, slow, crash or plugin; empty is bug.
+     */
+    "category": string;
+
+    /**
+     * Plugin is the plugin the report is about, when the request came from a
+     * plugin surface.
+     */
+    "plugin": string;
+
+    /**
+     * CrashID is the session id of a crash report to name in the issue.
+     */
+    "crashId": string;
+
+    /** Creates a new ReportLaunch instance. */
+    constructor($$source: Partial<ReportLaunch> = {}) {
+        if (!("requestId" in $$source)) {
+            this["requestId"] = 0;
+        }
+        if (!("category" in $$source)) {
+            this["category"] = "";
+        }
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("crashId" in $$source)) {
+            this["crashId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ReportLaunch instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ReportLaunch {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ReportLaunch($$parsedSource as Partial<ReportLaunch>);
     }
 }
 

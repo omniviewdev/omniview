@@ -63,6 +63,9 @@ import { DEFAULT_RAIL_ICON, failedOf, inRailOrder, railOf } from './rail';
 import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
 import type { TabNavigation } from './useViewNavigation';
 
+/** What a person reports from the palette and the Help menu: a problem, or slowness (`shell/report`). */
+export type ReportCategory = 'bug' | 'slow';
+
 type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
 
 function lostConnection(previous: readonly HostConnection[], next: readonly HostConnection[]): boolean {
@@ -118,6 +121,8 @@ export type HostPaletteDeps = {
   readonly onCloseWindow: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
   readonly openSettings?: ((target?: string) => void) | undefined;
+  /** Opens the Report a problem window for a category (`shell/report`). Absent: the window has none, and the two commands are not offered. */
+  readonly openReport?: ((category: ReportCategory) => void) | undefined;
   /** The window's temporary theme paint and its committed theme selection. */
   readonly themePreview?: ThemePreview | undefined;
   /** The Add filter control of the active, readable and visible list. */
@@ -475,7 +480,7 @@ type HostCommand = {
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
@@ -629,6 +634,22 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
         icon: 'settings',
         run: () => {
           setTimeout(openSettings, 0, KEYMAP_SETTINGS_TARGET);
+          return true;
+        },
+      });
+    }
+  }
+
+  if (openReport !== undefined) {
+    // As Settings does: the palette gives the focus back when it closes, so the window is asked for one task later.
+    for (const [id, title, category] of [['host.report.problem', 'Report a Problem…', 'bug'], ['host.report.slowness', 'Report Slowness…', 'slow']] as const) {
+      commands.push({
+        id,
+        title,
+        context: 'Window',
+        icon: 'bug',
+        run: () => {
+          setTimeout(openReport, 0, category);
           return true;
         },
       });

@@ -97,6 +97,7 @@ declare module "@wailsio/runtime" {
             "plugin/update_complete": plugin$0.UpdatePayload;
             "plugin/update_error": plugin$0.UpdateErrorPayload;
             "plugin/update_started": plugin$0.UpdatePayload;
+            "report/launch": window$0.ReportLaunch;
             "resource-visuals": derived$0.VisualsEvent;
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
             "resource/estate-inventory/changed": void;

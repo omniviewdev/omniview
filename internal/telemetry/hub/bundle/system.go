@@ -32,19 +32,23 @@ type reportDoc struct {
 }
 
 // reportForm redacts the form and encodes report.json.
+func (c *collector) reportForm(cat Category, id string) (Report, File) {
+	return encodeReport(c.redact, cat, id, c.now, c.opts.Report)
+}
+
+// encodeReport redacts the form and encodes report.json.
 //
 //nolint:exhaustruct // OTLP and SDK structs are built field by field; unset fields keep their zero value
-func (c *collector) reportForm(cat Category, id string) (Report, File) {
-	r := c.opts.Report
+func encodeReport(redact *redactor, cat Category, id string, created time.Time, r Report) (Report, File) {
 	r = Report{
-		Title:       c.redact.String(r.Title),
-		Description: c.redact.String(r.Description),
-		Steps:       c.redact.String(r.Steps),
-		Plugin:      c.redact.String(r.Plugin),
+		Title:       redact.String(r.Title),
+		Description: redact.String(r.Description),
+		Steps:       redact.String(r.Steps),
+		Plugin:      redact.String(r.Plugin),
 	}
-	data, err := c.redact.JSON(reportDoc{
+	data, err := redact.JSON(reportDoc{
 		SchemaVersion: SchemaVersion, ReportID: id, Category: cat, Title: r.Title,
-		Description: r.Description, Steps: r.Steps, Plugin: r.Plugin, CreatedAt: c.now,
+		Description: r.Description, Steps: r.Steps, Plugin: r.Plugin, CreatedAt: created,
 	})
 	if err != nil { // A struct of strings and a time always encodes.
 		data = []byte("{}\n")

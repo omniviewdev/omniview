@@ -235,3 +235,19 @@ func TestAServerOnEveryInterfaceIsReachedByEveryAddressOfThisMachine(t *testing.
 	refusal(t, broken, brec, "http://localhost:9000/", ReasonOwnServer)
 	opens(t, broken, brec, "http://192.168.1.5:9000/")
 }
+
+func TestOpenExternalURLMaxAllowsALongerAddressAndKeepsTheOtherChecks(t *testing.T) {
+	o, rec := newTest()
+	long := "https://github.com/omniviewdev/omniview/issues/new?body=" + strings.Repeat("a", 6000)
+	refusal(t, o, rec, long, ReasonTooLong)
+	got, err := o.OpenExternalURLMax(long, 8000)
+	require.NoError(t, err)
+	assert.Equal(t, Result{Opened: true}, got)
+	got, err = o.OpenExternalURLMax(long+strings.Repeat("a", 3000), 8000)
+	require.NoError(t, err)
+	assert.Equal(t, Result{Opened: false, Reason: ReasonTooLong}, got)
+	got, err = o.OpenExternalURLMax("javascript:"+strings.Repeat("a", 3000), 8000)
+	require.NoError(t, err)
+	assert.Equal(t, Result{Opened: false, Reason: ReasonScheme}, got)
+	assert.Len(t, rec.opened, 1)
+}

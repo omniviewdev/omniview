@@ -239,6 +239,11 @@ export const PluginUpdateError = "plugin/update_error";
 export const PluginUpdateStarted = "plugin/update_started";
 
 /**
+ * Name of the custom event "report/launch".
+ */
+export const ReportLaunch = "report/launch";
+
+/**
  * Name of the custom event "resource-visuals".
  */
 export const ResourceVisuals = "resource-visuals";

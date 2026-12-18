@@ -1,0 +1,212 @@
+/* The Report a problem window: a form on the left of a column and the include list under it, the destinations at the foot. The window is a native one with its own frame, so nothing here draws a caption. */
+@layer ov.shell {
+  .window {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    box-sizing: border-box;
+    block-size: 100dvh;
+    min-block-size: 0;
+    min-inline-size: 0;
+    overflow: hidden;
+    background-color: var(--ov-surface-sheet);
+    color: var(--ov-fg);
+  }
+
+  .scroll {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    min-block-size: 0;
+    padding: var(--ov-spacing-16);
+    overflow: auto;
+  }
+
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .heading {
+    margin: 0;
+    font-size: var(--ov-fs-13);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .muted {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-6) var(--ov-spacing-8);
+  }
+
+  .row + .row {
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .rowTitle {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+    overflow-wrap: anywhere;
+  }
+
+  .size {
+    color: var(--ov-fg-secondary);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .total {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+  }
+
+  .hideRow {
+    display: flex;
+    align-items: end;
+    gap: var(--ov-spacing-8);
+  }
+
+  .hideField {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .hidden {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .hiddenItem {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+  }
+
+  .footer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-12) var(--ov-spacing-16);
+    border-block-start: 1px solid var(--ov-border-subtle);
+    background-color: var(--ov-surface-chrome);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  /* The replacement markers of a preview: what the scrubber put where the text was. */
+  .marker {
+    padding: 0 var(--ov-spacing-4);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-warning-bg);
+    color: var(--ov-fg);
+  }
+
+  .previewFile {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-6);
+    min-inline-size: 0;
+  }
+
+  .previewFile + .previewFile {
+    margin-block-start: var(--ov-spacing-16);
+  }
+
+  .tableWrap {
+    max-block-size: 60dvh;
+    overflow: auto;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .table th {
+    position: sticky;
+    inset-block-start: 0;
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    background-color: var(--ov-surface-chrome);
+    text-align: start;
+    font-weight: 600;
+  }
+
+  .table td {
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    border-block-start: 1px solid var(--ov-border-subtle);
+    font-family: var(--ov-font-code);
+    overflow-wrap: anywhere;
+    vertical-align: top;
+  }
+
+  .tree,
+  .tree ul {
+    margin: 0;
+    padding-inline-start: var(--ov-spacing-16);
+    list-style: none;
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .treeDetail {
+    margin-inline-start: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+  }
+
+  .text {
+    max-block-size: 60dvh;
+    margin: 0;
+    padding: var(--ov-spacing-8);
+    overflow: auto;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

@@ -68,11 +68,21 @@ export function Focus(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * GetReportLaunch returns the last request for the Report a problem window, for
+ * a page that loaded after the event.
+ */
+export function GetReportLaunch(): $CancellablePromise<$models.ReportLaunch> {
+    return $Call.ByID(3281215916).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
  * GetSettingsState returns the current routing request and native visibility.
  */
 export function GetSettingsState(): $CancellablePromise<$models.SettingsState> {
     return $Call.ByID(2119827301).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -82,7 +92,7 @@ export function GetSettingsState(): $CancellablePromise<$models.SettingsState> {
  */
 export function GetState(name: string): $CancellablePromise<{ [_ in string]?: string }> {
     return $Call.ByID(2822783534, name).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -98,7 +108,7 @@ export function HideSettings(): $CancellablePromise<void> {
  */
 export function List(): $CancellablePromise<$models.Info[]> {
     return $Call.ByID(914742443).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -107,7 +117,7 @@ export function List(): $CancellablePromise<$models.Info[]> {
  */
 export function ListStates(): $CancellablePromise<{ [_ in string]?: { [_ in string]?: string } }> {
     return $Call.ByID(3392737293).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -136,6 +146,16 @@ export function MoveToPointer(name: string, clientX: number, clientY: number): $
  */
 export function Open(req: $models.OpenRequest): $CancellablePromise<string> {
     return $Call.ByID(4008581935, req);
+}
+
+/**
+ * OpenReport shows the single Report a problem window for a launch. A second
+ * call focuses the open window and gives it the new launch (event
+ * report/launch); it never opens a second window. The window is an ordinary
+ * one: closing it destroys it, and it is not part of the saved session.
+ */
+export function OpenReport(launch: $models.ReportLaunch): $CancellablePromise<string> {
+    return $Call.ByID(2724529425, launch);
 }
 
 /**
@@ -192,8 +212,9 @@ export function SettingsRendered(requestID: number): $CancellablePromise<void> {
 
 // Private type creation functions
 const $$createType0 = $models.DropResult.createFrom;
-const $$createType1 = $models.SettingsState.createFrom;
-const $$createType2 = $Create.Map($Create.Any, $Create.Any);
-const $$createType3 = $models.Info.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = $Create.Map($Create.Any, $$createType2);
+const $$createType1 = $models.ReportLaunch.createFrom;
+const $$createType2 = $models.SettingsState.createFrom;
+const $$createType3 = $Create.Map($Create.Any, $Create.Any);
+const $$createType4 = $models.Info.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $Create.Map($Create.Any, $$createType3);
