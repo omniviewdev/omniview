@@ -522,6 +522,18 @@ attributes:
     class: technical
     owner: core
     note: first run and first launch after an update are kept apart from normal launches (plans/06 section 2.3)
+  omniview.crash.kind:
+    type: enum
+    values: [panic, fatal, signal, unclean_exit, unknown]
+    class: technical
+    owner: core
+    note: what a crash report found at the next start (plans/05 section 2.5)
+  omniview.crash.fingerprint:
+    type: string
+    max_len: 16
+    class: technical
+    owner: core
+    note: first 16 hex characters of the crash kit's fingerprint; no file, line or message (plans/05 section 2.6)
   omniview.stall.source:
     type: enum
     values: [main_thread, go_scheduler, webview]
@@ -1549,6 +1561,18 @@ spans:
     sources: [host]
     attributes: [omniview.stall.source, omniview.stall.duration_class, omniview.flight.snapshot_ref]
     note: one stall over 250 ms, from when it began to the next heartbeat (plans/06 section 2.4)
+  app.unclean_exit:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint]
+    note: the last launch ended without a clean quit and left no crash text; recorded locally at the next start (plans/05 section 2.5)
+  crash.collected:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint]
+    note: one crash report the host found on disk at start; recorded locally, nothing is uploaded (plans/05 section 2.5)
   exec.attach_session:
     owner: core
     expires: never

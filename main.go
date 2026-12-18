@@ -80,6 +80,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/shellenv"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/internal/telemetry/bindingtrace"
+	"github.com/omniviewdev/omniview/internal/telemetry/crashcapture"
 	telemetryhub "github.com/omniviewdev/omniview/internal/telemetry/hub"
 	telemetryidentity "github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/omniview/internal/telemetry/stall"
@@ -92,6 +93,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -514,6 +516,20 @@ func main() {
 	}
 	defer stateDir.Close()
 
+	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
+	// <state>/telemetry/crashes for the next start to collect. It is closed on a clean quit only, so a crash or a log.Fatal leaves
+	// its marker. The error is logged once the logger exists.
+	hostCrashDir := filepath.Join(stateDir.RootDir().ResolvePath("telemetry"), "crashes")
+	hostCrash, hostCrashErr := crashcapture.Start(hostCrashDir, crash.Meta{ //nolint:exhaustruct // the kit fills the rest
+		SessionID:  telemetryidentity.SessionID(),
+		Service:    crashcapture.Service,
+		AppVersion: version.Version,
+		Channel:    profile.Descriptor.Channel,
+		Commit:     version.GitCommit,
+	})
+	// A development build crashes here on purpose when OMNIVIEW_TEST_CRASH says so (crash_trigger_dev.go).
+	fireTestCrash(os.Getenv)
+
 	// Wails decides the production-channel singleton before writable settings
 	// open, even for two explicit roots in one channel. The canonical root
 	// flock above remains authoritative for every profile; duplicate-root
@@ -698,6 +714,21 @@ func main() {
 		Fields:  nil,
 		Now:     nil,
 	})
+	// The raw error of a failed capture is not logged above Debug (privacy rules): it holds a path under the home directory.
+	if hostCrashErr != nil {
+		log.Debugw(context.Background(), "crash capture unavailable", "errorClass", telemetryutil.ErrorClass(hostCrashErr))
+	} else {
+		log.Debugw(context.Background(), "crash capture on")
+	}
+	// What earlier launches left behind becomes local events, once the hub runs. The reports stay on disk (upload is a later step).
+	if hub := telemetrySvc.Hub(); hub != nil {
+		go func() {
+			ledger := filepath.Join(stateDir.RootDir().ResolvePath("telemetry"), "crashes.emitted")
+			if collectErr := crashcapture.Process(hostCrashDir, ledger, telemetryidentity.SessionID(), hub.TracerProvider()); collectErr != nil {
+				log.Debugw(context.Background(), "crash collection failed", "errorClass", telemetryutil.ErrorClass(collectErr))
+			}
+		}()
+	}
 	settingsStore.SetLogger(log.Named("settings"))
 
 	audit := auditStartupCheck{
@@ -1409,6 +1440,10 @@ func main() {
 		log.Fatalw(context.Background(), "wails app exited with error", "error", runErr)
 	}
 	perf.Mark("host.wails.run.return")
+	// A clean quit: the session's marker goes, so the next start finds no unclean exit.
+	if closeErr := hostCrash.Close(); closeErr != nil {
+		log.Debugw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(closeErr))
+	}
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {

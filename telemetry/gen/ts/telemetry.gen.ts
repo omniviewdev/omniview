@@ -108,6 +108,8 @@ export const Attr = {
   ConnectionPresent: "omniview.connection.present",
   ConnectionRef: "omniview.connection.ref",
   CountBucket: "omniview.count_bucket",
+  CrashFingerprint: "omniview.crash.fingerprint",
+  CrashKind: "omniview.crash.kind",
   CredentialFailureCode: "omniview.credential.failure_code",
   Development: "omniview.development",
   ErrorCode: "omniview.error.code",
@@ -348,6 +350,8 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.connection.present": "technical",
   "omniview.connection.ref": "local",
   "omniview.count_bucket": "technical",
+  "omniview.crash.fingerprint": "technical",
+  "omniview.crash.kind": "technical",
   "omniview.credential.failure_code": "technical",
   "omniview.development": "public",
   "omniview.error.code": "technical",
@@ -497,6 +501,9 @@ export type AppState = (typeof AppStateValues)[number];
 export const CountBucketValues = ["0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"] as const;
 export type CountBucket = (typeof CountBucketValues)[number];
 
+export const CrashKindValues = ["panic", "fatal", "signal", "unclean_exit", "unknown"] as const;
+export type CrashKind = (typeof CrashKindValues)[number];
+
 export const ErrorSourceValues = ["window", "rejection", "resource", "boundary", "root_boundary", "placement"] as const;
 export type ErrorSource = (typeof ErrorSourceValues)[number];
 
@@ -576,8 +583,10 @@ export const Span = {
   AppStall: "app.stall",
   AppStartup: "app.startup",
   AppStartupPhase: "app.startup.phase",
+  AppUncleanExit: "app.unclean_exit",
   BindingCall: "binding.call",
   BindingHandle: "binding.handle",
+  CrashCollected: "crash.collected",
   ExecAttachSession: "exec.attach_session",
   ExecAttachTerminal: "exec.attach_terminal",
   ExecChannelTerminalBusy: "exec.channel_terminal_busy",
@@ -978,8 +987,10 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "app.stall": ["omniview.stall.source", "omniview.stall.duration_class", "omniview.flight.snapshot_ref"],
   "app.startup": ["omniview.startup.kind"],
   "app.startup.phase": ["omniview.startup.kind", "omniview.startup.phase"],
+  "app.unclean_exit": ["omniview.crash.kind", "exit_class", "omniview.crash.fingerprint"],
   "binding.call": ["omniview.op.domain", "omniview.op.name", "omniview.outcome", "error.type", "omniview.sampling.reason", "omniview.trace.propagation"],
   "binding.handle": ["omniview.op.domain", "omniview.op.name", "omniview.outcome", "error.type"],
+  "crash.collected": ["omniview.crash.kind", "exit_class", "omniview.crash.fingerprint"],
   "exec.attach_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
   "exec.attach_terminal": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "session_id"],
   "exec.channel_terminal_busy": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome"],
