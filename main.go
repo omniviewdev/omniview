@@ -325,6 +325,10 @@ func main() {
 	if handled, exit := telemetrySent(os.Args[1:], os.Stdout, os.Stderr, profileStateRoot); handled {
 		os.Exit(exit)
 	}
+	// `omniview diagnostics bundle` writes a diagnostics zip from the state directory and ends before anything starts (diagnostics_bundle_cli.go).
+	if handled, exit := diagnosticsBundle(os.Args[1:], os.Stdout, os.Stderr); handled {
+		os.Exit(exit)
+	}
 	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (history_selfcheck.go).
 	if historySelfCheck(os.Getenv, os.Stdout) {
 		return

@@ -336,3 +336,22 @@ func checkLevel(l privacy.Level, src LevelSource) error {
 func uploads(l privacy.Level) bool {
 	return l.AtLeast(privacy.LevelCrash)
 }
+
+// Peek reads the recorded level and consent answer of the telemetry root dir without changing
+// anything on disk: it creates no directory and moves no file aside, unlike [Open]. A missing
+// state file is a fresh state. It is for tools that run beside the app, such as the
+// diagnostics bundle CLI, and must not disturb the running host.
+func Peek(dir string) (Consent, error) {
+	st, _, err := load(statePath(dir))
+	if err != nil {
+		return Consent{}, fmt.Errorf("identity: read state: %w", err)
+	}
+	return Consent{
+		Level:         st.Level,
+		Source:        st.LevelSource,
+		Version:       st.ConsentVersion,
+		At:            st.ConsentAt,
+		PromptedAt:    st.PromptedAt,
+		CrashAutoSend: st.CrashAutoSend,
+	}, nil
+}
