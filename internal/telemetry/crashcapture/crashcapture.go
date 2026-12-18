@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
@@ -25,6 +27,9 @@ const (
 
 	// modulePrefix marks a function of the host's own module as in-app for fingerprints and reports.
 	modulePrefix = "github.com/omniviewdev/omniview/"
+
+	// pluginsDir holds the sessions of the plugins, one directory per plugin, inside the host's crash directory.
+	pluginsDir = "plugins"
 
 	tracerName = "github.com/omniviewdev/omniview/internal/telemetry/crashcapture"
 )
@@ -115,16 +120,151 @@ func kindValue(kind string) string {
 	}
 }
 
-// Process collects the reports in dir and records each one once, however many starts find it: a report stays on disk until
-// something removes it, and Collect returns it every time. The ids already recorded are kept in the ledger file, which must
-// lie outside dir (Collect may treat an unknown file there as a leftover). After a run the ledger holds only the ids of
-// reports still on disk, so it stays within the SDK's caps. A missing or unreadable ledger means nothing was recorded yet.
-// Nil tp records nothing and leaves the ledger alone.
+// Outcome is what one plugin crash report says, and nothing else of it.
+type Outcome struct {
+	Kind        string // registry enum omniview.crash.kind
+	ExitClass   string
+	Fingerprint string
+}
+
+// Attributes are the span attributes of the outcome.
+func (o Outcome) Attributes() []attribute.KeyValue {
+	return []attribute.KeyValue{
+		telemetrykeys.AttrCrashKind.String(o.Kind),
+		telemetrykeys.AttrExitClass.String(o.ExitClass),
+		telemetrykeys.AttrCrashFingerprint.String(o.Fingerprint),
+	}
+}
+
+func outcomeOf(r *crash.Report) Outcome {
+	return Outcome{Kind: kindValue(r.Kind), ExitClass: r.ExitClass, Fingerprint: r.Fingerprint}
+}
+
+// Root is the directory of the host's crash sessions inside the state directory.
+func Root(stateDir string) string { return filepath.Join(stateDir, "telemetry", "crashes") }
+
+// LedgerPath is the ledger file, shared by the host and its plugins: session ids are random, so one list serves all.
+func LedgerPath(stateDir string) string {
+	return filepath.Join(stateDir, "telemetry", "crashes.emitted")
+}
+
+// PluginDir is where the plugin's sessions go, <Root>/plugins/<id>. It creates the directory (0700). An id that is not one
+// path element is refused.
+func PluginDir(stateDir, pluginID string) (string, error) {
+	if pluginID == "" || pluginID == "." || pluginID == ".." || strings.ContainsAny(pluginID, `/\`+"\x00") {
+		return "", errors.New("crashcapture: invalid plugin id")
+	}
+	dir := filepath.Join(Root(stateDir), pluginsDir, pluginID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// ledgerMu orders every read-modify-write of the ledger, in this process: the start-up pass and the crash of a plugin may meet.
+var ledgerMu sync.Mutex //nolint:gochecknoglobals // the ledger is one file per process; its lock is process-wide
+
+// ClaimPlugin collects the reports in the dir of a plugin whose process has ended, and claims each one not recorded yet: it is
+// put in the ledger, so that no other path records it. The tail of the plugin's stderr fills in a missing fatal message
+// (it is not kept). The claimed reports come back oldest first; the caller records them. A plugin without a report (an
+// older SDK, a kill) gives none.
+func ClaimPlugin(stateDir, pluginID, stderrTail string) ([]Outcome, error) {
+	dir, err := PluginDir(stateDir, pluginID)
+	if err != nil {
+		return nil, err
+	}
+	reports, collectErr := Collect(dir, "")
+	ledgerMu.Lock()
+	defer ledgerMu.Unlock()
+	ledger := LedgerPath(stateDir)
+	done := readLedger(ledger)
+	var out []Outcome
+	ids := slices.Clone(done)
+	for _, r := range reports {
+		if r == nil || slices.Contains(done, r.SessionID) {
+			continue
+		}
+		r.AttachStderrTail(stderrTail, nil)
+		out = append(out, outcomeOf(r))
+		ids = append(ids, r.SessionID)
+	}
+	if len(out) == 0 {
+		return nil, collectErr
+	}
+	slices.Sort(ids)
+	return out, errors.Join(collectErr, writeLedger(ledger, ids))
+}
+
+// DiscardPlugin removes the unclean-exit sessions of a plugin the host has stopped itself (shutdown, restart, uninstall), once its
+// process has ended. The plugin's SDK closes its session only when its server returns normally, so a plugin the host had to
+// kill leaves a marker with no crash text: that is not a crash. A session with crash text stays for the next start.
+func DiscardPlugin(stateDir, pluginID string) error {
+	dir, err := PluginDir(stateDir, pluginID)
+	if err != nil {
+		return err
+	}
+	reports, err := Collect(dir, "")
+	return errors.Join(err, removeUnclean(dir, reports))
+}
+
+// removeUnclean removes the sessions of the reports that are an unclean exit with no crash text, and returns the others.
+func removeUnclean(dir string, reports []*crash.Report) error {
+	var errs []error
+	for _, r := range reports {
+		if r != nil && r.Kind == crash.KindUncleanExit {
+			errs = append(errs, crash.Remove(dir, r.SessionID))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// emitPlugin records each report of a plugin as a plugin.crash error span on tp, with the kind, the exit class and the fingerprint.
+func emitPlugin(tp trace.TracerProvider, pluginID string, outcomes []Outcome) {
+	tracer := tp.Tracer(tracerName)
+	for _, o := range outcomes {
+		_, span := tracer.Start(context.Background(), telemetrykeys.SpanPluginCrash,
+			trace.WithAttributes(append(o.Attributes(), telemetrykeys.AttrPluginIDSnake.String(pluginID))...))
+		span.SetStatus(codes.Error, "")
+		span.End()
+	}
+}
+
+// Process collects the reports of the host (in dir, the Root) and of the plugins (in dir/plugins/<id>; their unclean exits are removed, not recorded) and records each one
+// once, however many starts find it: a report stays on disk until something removes it, and Collect returns it every time.
+// The ids already recorded are kept in the ledger file, which must lie outside dir (Collect may treat an unknown file there
+// as a leftover). After a run the ledger holds only the ids of reports still on disk, so it stays within the SDK's caps. A
+// missing or unreadable ledger means nothing was recorded yet. A host report is a crash.collected span, a plugin report a
+// plugin.crash span. Nil tp records nothing and leaves the ledger alone.
 func Process(dir, ledger, currentSession string, tp trace.TracerProvider) error {
 	reports, err := Collect(dir, currentSession)
+	type pluginReports struct {
+		id      string
+		reports []*crash.Report
+	}
+	var plugins []pluginReports
+	entries, readErr := os.ReadDir(filepath.Join(dir, pluginsDir))
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		err = errors.Join(err, readErr)
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		pdir := filepath.Join(dir, pluginsDir, e.Name())
+		rs, pluginErr := Collect(pdir, "")
+		err = errors.Join(err, pluginErr)
+		// A plugin session with no crash text is a plugin the host killed or lost with itself, not a crash of the plugin.
+		if tp != nil {
+			err = errors.Join(err, removeUnclean(pdir, rs))
+		}
+		rs = slices.DeleteFunc(rs, func(r *crash.Report) bool { return r == nil || r.Kind == crash.KindUncleanExit })
+		plugins = append(plugins, pluginReports{id: e.Name(), reports: rs})
+	}
 	if tp == nil {
 		return err
 	}
+	ledgerMu.Lock()
+	defer ledgerMu.Unlock()
 	done := readLedger(ledger)
 	var fresh []*crash.Report
 	ids := make([]string, 0, len(reports))
@@ -138,6 +278,19 @@ func Process(dir, ledger, currentSession string, tp trace.TracerProvider) error 
 		}
 	}
 	Emit(tp, fresh)
+	for _, p := range plugins {
+		var outcomes []Outcome
+		for _, r := range p.reports {
+			if r == nil {
+				continue
+			}
+			ids = append(ids, r.SessionID)
+			if !slices.Contains(done, r.SessionID) {
+				outcomes = append(outcomes, outcomeOf(r))
+			}
+		}
+		emitPlugin(tp, p.id, outcomes)
+	}
 	slices.Sort(ids)
 	if err != nil || slices.Equal(ids, done) {
 		return err

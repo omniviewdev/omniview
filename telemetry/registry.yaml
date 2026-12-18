@@ -2964,7 +2964,7 @@ spans:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, exit_class, in_crash_cycle, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, exit_class, in_crash_cycle, omniview.crash.fingerprint, omniview.crash.kind, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
     note: started as plugin.Crash; the hub maps the name
   plugin.download:
     owner: core

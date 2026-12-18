@@ -621,6 +621,7 @@ func (pm *pluginManager) createBackend(
 		}
 		filtered = append(filtered, entry)
 	}
+	filtered = append(filtered, pm.pluginCrashEnv(id)...)
 	cmd.Env = filtered
 	if pm.telemetryConfigFn != nil {
 		cfg, configErr := pm.telemetryConfigFn(id)
@@ -669,6 +670,7 @@ func (pm *pluginManager) createBackend(
 		AutoMTLS:         true,
 		GRPCDialOptions:  dialOptions,
 		Cmd:              cmd,
+		Stderr:           pm.newStderrRing(id),
 		SkipHostEnv:      true,
 		StartTimeout:     pm.loaderStartTimeout(),
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
@@ -1131,6 +1133,7 @@ func (pm *pluginManager) shutdownBackend(ctx context.Context, pluginID string, r
 				"errorClass", telemetryutil.ErrorClass(stopErr))
 		}
 		backend.Kill()
+		pm.discardPluginCrashSessions(pluginID)
 	}
 	if pm.pidTracker != nil {
 		pm.pidTracker.Remove(pluginID)

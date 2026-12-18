@@ -1610,7 +1610,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanPluginArchiveRecover:                                         {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPreviousRunning, AttrWasManaged},
 	SpanPluginArchiveRollback:                                        {AttrCandidatePublished, AttrErrorType, AttrErrorClassSnake, AttrFailedStep, AttrOldUnloaded, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanPluginCommit:                                                 {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrStatePublished},
-	SpanPluginCrash:                                                  {AttrErrorType, AttrErrorClassSnake, AttrExitClass, AttrInCrashCycle, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginCrash:                                                  {AttrErrorType, AttrErrorClassSnake, AttrExitClass, AttrInCrashCycle, AttrCrashFingerprint, AttrCrashKind, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanPluginDownload:                                               {AttrBytes, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrVersion},
 	SpanPluginExtract:                                                {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanPluginHandshake:                                              {AttrDevMode, AttrErrorType, AttrErrorClassSnake, AttrGeneration, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrProtocolVersion},

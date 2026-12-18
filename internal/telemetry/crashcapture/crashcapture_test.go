@@ -179,3 +179,111 @@ func TestProcessWithoutTracerKeepsLedger(t *testing.T) {
 	_, err := os.Stat(ledger)
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
+
+func pluginSession(t *testing.T, stateDir, pluginID, id, text string) {
+	t.Helper()
+	dir, err := PluginDir(stateDir, pluginID)
+	require.NoError(t, err)
+	writeSession(t, dir, id, false, text)
+}
+
+func TestPluginDirIsPrivateAndRefusesPathIDs(t *testing.T) {
+	state := t.TempDir()
+	dir, err := PluginDir(state, "alpha")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(Root(state), "plugins", "alpha"), dir)
+	info, err := os.Stat(dir)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "../x"} {
+		_, err = PluginDir(state, bad)
+		require.Error(t, err, "id %q", bad)
+	}
+}
+
+func TestClaimPluginReturnsEachReportOnce(t *testing.T) {
+	state := t.TempDir()
+	pluginSession(t, state, "alpha", "p1", panicTrace)
+
+	got, err := ClaimPlugin(state, "alpha", "")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, "panic", got[0].Kind)
+	require.Equal(t, "panic", got[0].ExitClass)
+	require.Len(t, got[0].Fingerprint, 16)
+
+	again, err := ClaimPlugin(state, "alpha", "")
+	require.NoError(t, err)
+	require.Empty(t, again, "a claimed report is not claimed twice")
+
+	// The next start finds the same report on disk and records nothing.
+	rec := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
+	require.NoError(t, Process(Root(state), LedgerPath(state), "now", tp))
+	require.Empty(t, recordedNames(rec))
+	require.Equal(t, []string{"p1"}, readLedger(LedgerPath(state)))
+}
+
+func TestClaimPluginWithoutReportGivesNone(t *testing.T) {
+	state := t.TempDir()
+	got, err := ClaimPlugin(state, "old", "panic: from an old SDK")
+	require.NoError(t, err)
+	require.Empty(t, got)
+}
+
+func TestProcessRecordsPluginReportOnceWithoutText(t *testing.T) {
+	state := t.TempDir()
+	pluginSession(t, state, "alpha", "p1", panicTrace)
+	pluginSession(t, state, "beta", "p2", panicTrace)
+	writeSession(t, Root(state), "h1", false, panicTrace)
+
+	rec := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
+	require.NoError(t, Process(Root(state), LedgerPath(state), "now", tp))
+	require.Equal(t, map[string]int{telemetrykeys.SpanPluginCrash: 2, telemetrykeys.SpanCrashCollected: 1}, recordedNames(rec))
+
+	plugins := map[string]bool{}
+	for _, s := range rec.Ended() {
+		if s.Name() != telemetrykeys.SpanPluginCrash {
+			continue
+		}
+		require.Equal(t, codes.Error, s.Status().Code)
+		attrs := map[string]string{}
+		for _, kv := range s.Attributes() {
+			attrs[string(kv.Key)] = kv.Value.String()
+		}
+		require.Len(t, attrs, 4, "kind, exit class, fingerprint, plugin id and nothing else: %v", attrs)
+		require.Equal(t, "panic", attrs["omniview.crash.kind"])
+		require.Equal(t, "panic", attrs["exit_class"])
+		require.Len(t, attrs["omniview.crash.fingerprint"], 16)
+		plugins[attrs["plugin_id"]] = true
+	}
+	require.Equal(t, map[string]bool{"alpha": true, "beta": true}, plugins)
+
+	require.NoError(t, Process(Root(state), LedgerPath(state), "later", tp))
+	require.Equal(t, 2, recordedNames(rec)[telemetrykeys.SpanPluginCrash], "a later start records nothing")
+	require.Equal(t, []string{"h1", "p1", "p2"}, readLedger(LedgerPath(state)))
+
+	// A claim after Process finds the report recorded already.
+	got, err := ClaimPlugin(state, "alpha", "")
+	require.NoError(t, err)
+	require.Empty(t, got)
+}
+
+func TestProcessRemovesUncleanPluginSessionsWithoutRecording(t *testing.T) {
+	state := t.TempDir()
+	dir, err := PluginDir(state, "alpha")
+	require.NoError(t, err)
+	writeSession(t, dir, "unclean1", true, "")
+	pluginSession(t, state, "alpha", "p1", panicTrace)
+	writeSession(t, Root(state), "hostunclean", true, "")
+
+	rec := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
+	require.NoError(t, Process(Root(state), LedgerPath(state), "now", tp))
+
+	require.Equal(t, map[string]int{telemetrykeys.SpanPluginCrash: 1, telemetrykeys.SpanCrashCollected: 1, telemetrykeys.SpanAppUncleanExit: 1}, recordedNames(rec))
+	require.NoFileExists(t, filepath.Join(dir, "unclean1.running"))
+	require.NoFileExists(t, filepath.Join(dir, "unclean1.json"))
+	require.Equal(t, []string{"hostunclean", "p1"}, readLedger(LedgerPath(state)), "the host's own unclean exit is still recorded")
+}

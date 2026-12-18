@@ -520,7 +520,7 @@ func main() {
 	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
 	// <state>/telemetry/crashes for the next start to collect. It is closed on a clean quit only, so a crash or a log.Fatal leaves
 	// its marker. The error is logged once the logger exists.
-	hostCrashDir := filepath.Join(stateDir.RootDir().ResolvePath("telemetry"), "crashes")
+	hostCrashDir := crashcapture.Root(stateDir.RootDir().ResolvePath(""))
 	hostCrash, hostCrashErr := crashcapture.Start(hostCrashDir, crash.Meta{ //nolint:exhaustruct // the kit fills the rest
 		SessionID:  telemetryidentity.SessionID(),
 		Service:    crashcapture.Service,
@@ -724,7 +724,7 @@ func main() {
 	// What earlier launches left behind becomes local events, once the hub runs. The reports stay on disk (upload is a later step).
 	if hub := telemetrySvc.Hub(); hub != nil {
 		go func() {
-			ledger := filepath.Join(stateDir.RootDir().ResolvePath("telemetry"), "crashes.emitted")
+			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
 			if collectErr := crashcapture.Process(hostCrashDir, ledger, telemetryidentity.SessionID(), hub.TracerProvider()); collectErr != nil {
 				log.Debugw(context.Background(), "crash collection failed", "errorClass", telemetryutil.ErrorClass(collectErr))
 			}

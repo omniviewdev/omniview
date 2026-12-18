@@ -1267,7 +1267,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "plugin.archive.recover": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "previous_running", "was_managed"],
   "plugin.archive.rollback": ["candidate_published", "error.type", "error_class", "failed_step", "old_unloaded", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "plugin.commit": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "state_published"],
-  "plugin.crash": ["error.type", "error_class", "exit_class", "in_crash_cycle", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
+  "plugin.crash": ["error.type", "error_class", "exit_class", "in_crash_cycle", "omniview.crash.fingerprint", "omniview.crash.kind", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "plugin.download": ["bytes", "error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "version"],
   "plugin.extract": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "plugin.handshake": ["dev_mode", "error.type", "error_class", "generation", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "protocol_version"],
