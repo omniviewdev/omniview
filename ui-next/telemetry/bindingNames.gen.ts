@@ -345,6 +345,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3705442919: 'DiagnosticsClient.Log',
   3711093059: '_plugin_registryservice.RemoveRegistry',
   3712538364: '_plugin_credentialservice.ListCredentialRevocations',
+  3733021576: 'TelemetryClient.Sent',
   3738888803: '_metric_servicewrapper.Subscribe',
   3740379753: '_exec_servicewrapper.AckTerminal',
   3744047879: '_logsv2_servicewrapper.ListFacetValues',

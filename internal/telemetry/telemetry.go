@@ -281,6 +281,8 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	if s.zapLogger != nil {
 		_ = s.zapLogger.Sync()
 	}
+	// The exporters have flushed: nothing more is sent, so nothing more is recorded.
+	sentTarget.Set(nil, nil)
 	if len(errs) > 0 {
 		return errs[0]
 	}

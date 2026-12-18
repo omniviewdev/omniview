@@ -31,6 +31,8 @@ type HTTPServer struct {
 	done      chan struct{}
 	// telemetry is the hub source of the telemetry routes, set once the telemetry service runs.
 	telemetry atomic.Pointer[TelemetrySource]
+	// sentDir is the sent ledger, <state>/telemetry/sent.
+	sentDir string
 	// telemetryCap overrides the NDJSON response cap when positive; tests lower it.
 	telemetryCap atomic.Int64
 }
@@ -86,7 +88,8 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 		return nil, err
 	}
 	identity := EndpointIdentity{SchemaVersion: 1, WorkspaceID: options.WorkspaceID, InstanceID: service.GetCatalog().Identity.InstanceID, Generation: generation, StateRoot: options.StateRoot, Endpoint: "http://" + listener.Addr().String(), Process: process, Capabilities: []string{"catalog", "snapshot", "history", "captures", "compare", "prometheus", "telemetry"}}
-	s := &HTTPServer{service: service, identity: identity, token: token, directory: directory, done: make(chan struct{})}
+	s := &HTTPServer{ //nolint:exhaustruct // the server, the sync fields and the telemetry hooks are set later or zero
+		service: service, identity: identity, token: token, directory: directory, sentDir: filepath.Join(options.StateRoot, "telemetry", "sent"), done: make(chan struct{})}
 	s.server = &http.Server{Handler: s, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192}
 	tokenFile := filepath.Join(directory, "token-"+generation+".secret")
 	if err = devsession.WritePrivateFile(tokenFile, token); err == nil {

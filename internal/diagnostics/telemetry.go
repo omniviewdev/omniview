@@ -19,6 +19,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/sampling"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
+	"github.com/omniviewdev/omniview/internal/telemetry/sent"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/machineclass"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
@@ -216,7 +217,7 @@ func telemetryRoute(path string) (string, string, bool) {
 		return "", "", false
 	}
 	switch rest {
-	case "telemetry/status", "machine", "spans", "aggregates", "logs", "events":
+	case "telemetry/status", "machine", "sent", "spans", "aggregates", "logs", "events":
 		return rest, "", true
 	}
 	if id, isTrace := strings.CutPrefix(rest, "traces/"); isTrace {
@@ -253,6 +254,10 @@ func (s *HTTPServer) serveTelemetry(w http.ResponseWriter, r *http.Request) bool
 	if route == "machine" {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(machineStatus(machineclass.Detect()))
+		return true
+	}
+	if route == "sent" {
+		s.serveSent(w, r)
 		return true
 	}
 	h := s.telemetryHub()
@@ -305,6 +310,72 @@ func (s *HTTPServer) serveTelemetry(w http.ResponseWriter, r *http.Request) bool
 	}
 	writeNDJSON(w, lines, limit, responseCap)
 	return true
+}
+
+// serveSent answers /diagnostics/v1/sent?since&signal&limit: the newest limit payloads the upload endpoint accepted, oldest first,
+// one {signal, time, body} object per line with the body as OTLP/JSON. It reads the ledger on disk, so it needs no hub and answers
+// at every level, off included: the ledger is what was sent, whatever the level is now.
+func (s *HTTPServer) serveSent(w http.ResponseWriter, r *http.Request) {
+	lines, limit, err := querySent(s.sentDir, r.URL.Query())
+	if err != nil {
+		var bad queryError
+		if errors.As(err, &bad) {
+			telemetryError(w, http.StatusBadRequest, "invalid_request", string(bad))
+		} else {
+			telemetryError(w, http.StatusInternalServerError, "operation_failed", "reading the sent ledger failed")
+		}
+		return
+	}
+	responseCap := int(s.telemetryCap.Load())
+	if responseCap <= 0 {
+		responseCap = telemetryResponseCap
+	}
+	writeNDJSON(w, lines, limit, responseCap)
+}
+
+func querySent(dir string, q url.Values) ([][]byte, int, error) {
+	since, err := sentSince(q.Get("since"))
+	if err != nil {
+		return nil, 0, err
+	}
+	n, err := limitParam(q)
+	if err != nil {
+		return nil, 0, err
+	}
+	signal := q.Get("signal")
+	if signal != "" && !sent.ValidSignal(signal) {
+		return nil, 0, queryError("signal must be traces, metrics or logs")
+	}
+	limit := effectiveLimit(n)
+	lines, err := readSent(dir, sent.Query{Since: since, Signal: signal}, limit)
+	return lines, limit, err
+}
+
+func sentSince(v string) (time.Time, error) {
+	if v == "" {
+		return time.Time{}, nil
+	}
+	t, err := sent.ParseSince(v, time.Now())
+	if err != nil {
+		return time.Time{}, queryError(err.Error())
+	}
+	return t, nil
+}
+
+func readSent(dir string, q sent.Query, limit int) ([][]byte, error) {
+	entries, err := sent.Read(dir, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	lines := make([][]byte, 0, len(entries))
+	for _, e := range entries {
+		line, merr := json.Marshal(e)
+		if merr != nil {
+			return nil, merr
+		}
+		lines = append(lines, line)
+	}
+	return lines, nil
 }
 
 // queryError is a query parameter the route cannot use; its text names the parameter.
