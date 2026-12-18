@@ -908,6 +908,64 @@ attributes:
     type: int
     class: local
     owner: core
+  boundary:
+    type: enum
+    values: [root, app, panel, plugin_surface, global_error, unhandled_rejection]
+    class: technical
+    owner: core
+    note: the React error boundary that caught a render error (frontend.error.boundary)
+  canceled:
+    type: bool
+    class: technical
+    owner: core
+  failure_count:
+    type: int
+    class: technical
+    owner: core
+  fallback:
+    type: bool
+    class: technical
+    owner: core
+  family:
+    type: enum
+    values: [source, logs, metric, exec, plugin]
+    class: technical
+    owner: core
+  late_settle:
+    type: bool
+    class: technical
+    owner: core
+  parse_failures:
+    type: int
+    class: technical
+    owner: core
+  records:
+    type: int
+    class: technical
+    owner: core
+  retry:
+    type: int
+    class: technical
+    owner: core
+  route_category:
+    type: enum
+    values: [home, plugin, resource, settings, extensions, other]
+    class: technical
+    owner: core
+  timed_out:
+    type: bool
+    class: technical
+    owner: core
+  transition:
+    type: enum
+    values: [check, start, retry, invalidate]
+    class: technical
+    owner: core
+  window_kind:
+    type: enum
+    values: [main, detached, other]
+    class: technical
+    owner: core
 metrics:
   omniview.span.duration:
     instrument: histogram
@@ -1094,6 +1152,114 @@ metrics:
     owner: core
     expires: never
 spans:
+  frontend.startup:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: []
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.interaction:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: []
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.resource.call:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, operation, outcome, plugin_id, resource_type]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.source_view.sync:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [attempt, error_class, mode, outcome, plugin_id, reason, records, resource_type]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.plugin.load:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, outcome, phase, plugin_id, retry, source, timed_out]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.plugin.import:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, late_settle, outcome, plugin_id, source, timed_out]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.plugin.activate:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, outcome, plugin_id]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.query.failure:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [canceled, category, error_class, failure_count, kind, outcome]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.exec.open:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, mode, outcome, plugin_id]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.logs.session:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, operation, outcome, plugin_id]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.port_forward.operation:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, operation, outcome, plugin_id, protocol]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.connection.readiness:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, outcome, plugin_id, transition]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.navigation:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, outcome, route_category, window_kind]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.window.resolve:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, fallback, outcome, window_count, window_kind]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.window.restore:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, fallback, outcome, window_count, window_kind]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.error.boundary:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [boundary, plugin_id]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.metric_stream:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, operation, outcome, parse_failures, plugin_id]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.event.anomaly:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [family, kind]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
   exec.attach_session:
     owner: core
     expires: never

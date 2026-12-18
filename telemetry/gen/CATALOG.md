@@ -62,6 +62,24 @@ messages; never uploaded).
 | `exec.write_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.write_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
 | `extension.confirm_command` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `frontend.connection.readiness` | head | frontend | `error_class`, `outcome`, `plugin_id`, `transition` | - | core | never |
+| `frontend.error.boundary` | head | frontend | `boundary`, `plugin_id` | - | core | never |
+| `frontend.event.anomaly` | head | frontend | `family` | `kind` | core | never |
+| `frontend.exec.open` | head | frontend | `error_class`, `mode`, `outcome`, `plugin_id` | - | core | never |
+| `frontend.interaction` | head | frontend | - | - | core | never |
+| `frontend.logs.session` | head | frontend | `error_class`, `operation`, `outcome`, `plugin_id` | - | core | never |
+| `frontend.metric_stream` | head | frontend | `error_class`, `operation`, `outcome`, `parse_failures`, `plugin_id` | - | core | never |
+| `frontend.navigation` | head | frontend | `error_class`, `outcome`, `route_category`, `window_kind` | - | core | never |
+| `frontend.plugin.activate` | head | frontend | `error_class`, `outcome`, `plugin_id` | - | core | never |
+| `frontend.plugin.import` | head | frontend | `error_class`, `late_settle`, `outcome`, `plugin_id`, `source`, `timed_out` | - | core | never |
+| `frontend.plugin.load` | head | frontend | `error_class`, `outcome`, `phase`, `plugin_id`, `retry`, `source`, `timed_out` | - | core | never |
+| `frontend.port_forward.operation` | head | frontend | `error_class`, `operation`, `outcome`, `plugin_id`, `protocol` | - | core | never |
+| `frontend.query.failure` | head | frontend | `canceled`, `category`, `error_class`, `failure_count`, `outcome` | `kind` | core | never |
+| `frontend.resource.call` | head | frontend | `error_class`, `operation`, `outcome`, `plugin_id` | `resource_type` | core | never |
+| `frontend.source_view.sync` | head | frontend | `attempt`, `error_class`, `mode`, `outcome`, `plugin_id`, `reason`, `records` | `resource_type` | core | never |
+| `frontend.startup` | head | frontend | - | - | core | never |
+| `frontend.window.resolve` | head | frontend | `error_class`, `fallback`, `outcome`, `window_count`, `window_kind` | - | core | never |
+| `frontend.window.restore` | head | frontend | `error_class`, `fallback`, `outcome`, `window_count`, `window_kind` | - | core | never |
 | `graphhistory.clear_history` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `graphhistory.compact` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `graphhistory.compaction_cost` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
@@ -501,6 +519,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `audience` | string | - | technical | yes, at the consented level | core |  |
 | `auth.strategy` | string | - | technical | yes, at the consented level | core |  |
 | `backoff_ms` | int | - | technical | yes, at the consented level | core |  |
+| `boundary` | enum | root, app, panel, plugin_surface, global_error, unhandled_rejection | technical | yes, at the consented level | core | the React error boundary that caught a render error (frontend.error.boundary) |
 | `budget_exhausted` | string | - | technical | yes, at the consented level | core |  |
 | `budget_reason` | string | - | technical | yes, at the consented level | core |  |
 | `budget_remaining` | int | - | technical | yes, at the consented level | core |  |
@@ -508,6 +527,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `cache` | string | - | local | no (local only) | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyCache), a token the plugin chooses; local, so the relay never admits it |
 | `cache.hit` | string | - | technical | yes, at the consented level | core |  |
 | `cached` | string | - | technical | yes, at the consented level | core |  |
+| `canceled` | bool | - | technical | yes, at the consented level | core |  |
 | `candidate_published` | bool | - | technical | yes, at the consented level | core |  |
 | `candidates` | string | - | technical | yes, at the consented level | core |  |
 | `capabilities` | string | - | technical | yes, at the consented level | core |  |
@@ -548,6 +568,9 @@ The log message body of an event stays local; only its name and attributes may b
 | `failed_count` | int | - | technical | yes, at the consented level | core |  |
 | `failed_groups` | string | - | technical | yes, at the consented level | core |  |
 | `failed_step` | string | - | technical | yes, at the consented level | core |  |
+| `failure_count` | int | - | technical | yes, at the consented level | core |  |
+| `fallback` | bool | - | technical | yes, at the consented level | core |  |
+| `family` | enum | source, logs, metric, exec, plugin | technical | yes, at the consented level | core |  |
 | `follow` | string | - | technical | yes, at the consented level | core |  |
 | `forward.kind` | string | - | technical | yes, at the consented level | core |  |
 | `generation` | string | - | technical | yes, at the consented level | core |  |
@@ -566,6 +589,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `k8s.resource` | string | - | local | no (local only) | core | legacy, raw resource incl. CRDs; migrate to omniview.resource.kind_class |
 | `k8s.status_code` | string | - | technical | yes, at the consented level | core |  |
 | `kind` | string | - | local | no (local only) | core | legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class |
+| `late_settle` | bool | - | technical | yes, at the consented level | core |  |
 | `latest` | string | - | technical | yes, at the consented level | core |  |
 | `leases` | string | - | technical | yes, at the consented level | core |  |
 | `level` | string | - | technical | yes, at the consented level | core |  |
@@ -615,6 +639,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `page_size` | string | - | technical | yes, at the consented level | core |  |
 | `pages` | string | - | technical | yes, at the consented level | core |  |
 | `panic_type` | string | - | technical | yes, at the consented level | core |  |
+| `parse_failures` | int | - | technical | yes, at the consented level | core |  |
 | `phase` | string | - | technical | yes, at the consented level | core |  |
 | `plugin` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `plugin.id` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
@@ -633,6 +658,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `provider_count` | int | - | technical | yes, at the consented level | core |  |
 | `queue` | string | - | local | no (local only) | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyQueue), a token the plugin chooses; local, so the relay never admits it |
 | `reason` | string | - | technical | yes, at the consented level | core |  |
+| `records` | int | - | technical | yes, at the consented level | core |  |
 | `remote_port` | int | - | technical | yes, at the consented level | core |  |
 | `replay.bytes` | string | - | technical | yes, at the consented level | core |  |
 | `replay.lines` | string | - | technical | yes, at the consented level | core |  |
@@ -648,6 +674,8 @@ The log message body of an event stays local; only its name and attributes may b
 | `restored` | int | - | technical | yes, at the consented level | core |  |
 | `result_bytes` | int | - | technical | yes, at the consented level | core |  |
 | `results` | string | - | technical | yes, at the consented level | core |  |
+| `retry` | int | - | technical | yes, at the consented level | core |  |
+| `route_category` | enum | home, plugin, resource, settings, extensions, other | technical | yes, at the consented level | core |  |
 | `rpc.grpc.status_code` | string | - | technical | yes, at the consented level | core |  |
 | `rpc.method` | string | - | technical | yes, at the consented level | core | gRPC full method on plugin client spans (otelgrpc) |
 | `rpc.response.status_code` | string | - | technical | yes, at the consented level | core | gRPC status code name on plugin client spans (otelgrpc) |
@@ -680,8 +708,10 @@ The log message body of an event stays local; only its name and attributes may b
 | `sync_ms` | string | - | technical | yes, at the consented level | core |  |
 | `tail_lines` | string | - | technical | yes, at the consented level | core |  |
 | `targets` | string | - | technical | yes, at the consented level | core |  |
+| `timed_out` | bool | - | technical | yes, at the consented level | core |  |
 | `timeout_ms` | string | - | technical | yes, at the consented level | core |  |
 | `tool` | string | - | technical | yes, at the consented level | core |  |
+| `transition` | enum | check, start, retry, invalidate | technical | yes, at the consented level | core |  |
 | `transport` | string | - | technical | yes, at the consented level | core |  |
 | `trigger` | string | - | technical | yes, at the consented level | core |  |
 | `url.path` | string | - | local | no (local only) | core | legacy, registry URL path |
@@ -691,4 +721,5 @@ The log message body of an event stays local; only its name and attributes may b
 | `was_managed` | bool | - | technical | yes, at the consented level | core |  |
 | `watch.code` | string | - | technical | yes, at the consented level | core |  |
 | `window_count` | int | - | technical | yes, at the consented level | core |  |
+| `window_kind` | enum | main, detached, other | technical | yes, at the consented level | core |  |
 | `work` | string | - | technical | yes, at the consented level | core |  |

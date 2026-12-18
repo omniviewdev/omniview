@@ -7,12 +7,14 @@ attempt
 audience
 auth.strategy
 backoff_ms
+boundary
 budget_exhausted
 budget_reason
 budget_remaining
 bytes
 cache.hit
 cached
+canceled
 candidate_published
 candidates
 capabilities
@@ -47,6 +49,9 @@ failed
 failed_count
 failed_groups
 failed_step
+failure_count
+fallback
+family
 follow
 forward.kind
 generation
@@ -63,6 +68,7 @@ include_previous
 items
 k8s.reason
 k8s.status_code
+late_settle
 latest
 leases
 level
@@ -105,6 +111,7 @@ page
 page_size
 pages
 panic_type
+parse_failures
 phase
 plugin
 plugin.id
@@ -120,6 +127,7 @@ protocol
 protocol_version
 provider_count
 reason
+records
 remote_port
 replay.bytes
 replay.lines
@@ -127,6 +135,8 @@ replay.unknown
 restored
 result_bytes
 results
+retry
+route_category
 rpc.grpc.status_code
 rpc.method
 rpc.response.status_code
@@ -155,8 +165,10 @@ subscription_id
 sync_ms
 tail_lines
 targets
+timed_out
 timeout_ms
 tool
+transition
 transport
 trigger
 version
@@ -165,4 +177,5 @@ wait_ms
 was_managed
 watch.code
 window_count
+window_kind
 work

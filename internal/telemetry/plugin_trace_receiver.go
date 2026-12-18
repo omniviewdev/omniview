@@ -13,6 +13,7 @@ import (
 
 	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	"golang.org/x/net/netutil"
 	"google.golang.org/protobuf/proto"
 
@@ -183,4 +184,21 @@ func validPluginTraceAttributes(attributes []*commonpb.KeyValue, pluginID string
 		}
 	}
 	return name == 1 && id == 1
+}
+
+// setTraceClientID replaces untrusted client identity with the host identity.
+func setTraceClientID(res *resourcepb.Resource, clientID string) {
+	attributes := res.GetAttributes()[:0]
+	for _, attr := range res.GetAttributes() {
+		if attr.GetKey() != "omniview.client.id" {
+			attributes = append(attributes, attr)
+		}
+	}
+	if clientID != "" {
+		attr := new(commonpb.KeyValue)
+		attr.Key = "omniview.client.id"
+		attr.Value = &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: clientID}}
+		attributes = append(attributes, attr)
+	}
+	res.Attributes = attributes
 }

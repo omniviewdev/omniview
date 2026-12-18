@@ -15,8 +15,10 @@
 // A loop drains the aggregates into the store once a minute and runs the [janitor]; when the
 // janitor reports critically low disk space, the hub stops writing the store until it recovers.
 //
-// Ingest from the page and plugins, the policy exporter, the spool and the uploader come with
-// later work; until then the upload side is the pluggable [Options.Upload] exporter.
+// Spans from the page enter the same pipeline through [Hub.IngestSpans]; its events and metric
+// points go to the store through [Hub.RecordLogs] and [Hub.RecordMetrics]. Ingest from plugins,
+// the spool and the uploader come with later work; until then the upload side is the pluggable
+// [Options.Upload] exporter, which receives spans only.
 package hub
 
 import (
@@ -116,6 +118,7 @@ type Hub struct {
 	agg    *sampling.Aggregator
 	keep   *sampling.Keep
 	sel    *sampling.Selector
+	rate   *sampling.RateLimit
 	sdk    *sdktrace.TracerProvider
 	mp     *sdkmetric.MeterProvider
 	tracer *tracerProvider
@@ -137,8 +140,9 @@ type Hub struct {
 	disk   janitor.Mode
 	closed bool
 
-	dropMu sync.Mutex
-	drops  map[string]uint64
+	dropMu   sync.Mutex
+	drops    map[string]uint64
+	rejected map[string]uint64
 
 	stopLoop     context.CancelFunc
 	loopDone     chan struct{}
@@ -175,6 +179,7 @@ func New(ctx context.Context, o Options) (*Hub, error) {
 		store:    st,
 		jan:      jan,
 		drops:    map[string]uint64{},
+		rejected: map[string]uint64{},
 		loopDone: make(chan struct{}),
 	}
 	h.buildProviders(o)
@@ -263,10 +268,11 @@ func (h *Hub) buildProviders(o Options) {
 	h.sel = sampling.NewSelector(upload, o.Selector)
 	storeBSP := sdktrace.NewBatchSpanProcessor(storeGate{h: h, next: h.store.SpanExporter()})
 	h.keep = sampling.NewKeep(sampling.Fanout(storeBSP, h.sel), o.Keep)
+	h.rate = sampling.NewRateLimit(o.StoreRate, o.Now)
 
 	h.sdk = sdktrace.NewTracerProvider(
 		sdktrace.WithResource(o.Resource),
-		sdktrace.WithSampler(sampling.NewSampler(sampling.NewRateLimit(o.StoreRate, o.Now))),
+		sdktrace.WithSampler(sampling.NewSampler(h.rate)),
 		sdktrace.WithSpanProcessor(h.agg),
 		sdktrace.WithSpanProcessor(h.keep),
 	)
@@ -302,6 +308,8 @@ type Status struct {
 	// Dropped counts spans and aggregate series the hub kept from the store, by reason
 	// (Drop* constants).
 	Dropped map[string]uint64
+	// Rejected counts records and attributes that ingest from the page refused, by reason.
+	Rejected map[string]uint64
 }
 
 // Status returns the hub's current state and counters.
@@ -314,6 +322,10 @@ func (h *Hub) Status() Status {
 	for k, v := range h.drops {
 		drops[k] = v
 	}
+	rejected := make(map[string]uint64, len(h.rejected))
+	for k, v := range h.rejected {
+		rejected[k] = v
+	}
 	h.dropMu.Unlock()
 	return Status{
 		Level:             lvl,
@@ -325,6 +337,7 @@ func (h *Hub) Status() Status {
 		AggregatorDropped: h.agg.Dropped(),
 		Disk:              disk,
 		Dropped:           drops,
+		Rejected:          rejected,
 	}
 }
 
