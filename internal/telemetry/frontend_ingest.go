@@ -684,6 +684,9 @@ func frontendPageName(sig registry.Signal, name string) bool {
 		return frontendMetricNames[name] || hasAnyPrefix(name, frontendMetricPrefixes)
 	case registry.SignalEvent:
 		return hasAnyPrefix(name, frontendEventPrefixes)
+	case registry.SignalSpan, registry.SignalResource:
+		// Spans carry their own sources in the registry; resources are the host's.
+		return false
 	default:
 		return false
 	}
