@@ -287,7 +287,7 @@ async function listLightPart(env) {
 // ---------------------------------------------------------------------------------------------------------------------------
 async function scrollPart(env) {
   const where = `${env.engine}@${env.viewportName}`;
-  const { page, context } = await openOn(env, 'telemetry');
+  const { page, context } = await openOn(env, 'editor');
   try {
     const read = () =>
       page.evaluate(() => {
@@ -318,7 +318,7 @@ async function scrollPart(env) {
     const at = await read();
     check(at.overflowY === 'auto' && at.overflowX === 'hidden', where, 'page.scroll.pane', `the page's pane has overflow ${at.overflowX} / ${at.overflowY}, wanted hidden / auto`);
     check(at.overscroll === 'contain', where, 'page.scroll.pane', `the page's pane has overscroll-behavior ${at.overscroll}, wanted contain (a scroll that reaches its end does not scroll the page behind)`);
-    check(at.scrollHeight > at.clientHeight + 100, where, 'page.scroll.pane', `Telemetry's ${at.rows} rows do not overflow the pane (${at.scrollHeight} in ${at.clientHeight}): the check needs a long page`);
+    check(at.scrollHeight > at.clientHeight + 100, where, 'page.scroll.pane', `Editor's ${at.rows} rows do not overflow the pane (${at.scrollHeight} in ${at.clientHeight}): the check needs a long page`);
     // A wheel over the page scrolls the page's pane, and the heading goes with the rows; the header and the navigation stay.
     const centre = [at.content[0] + at.content[2] / 2, at.content[1] + at.content[3] / 2];
     await page.mouse.move(centre[0], centre[1]);

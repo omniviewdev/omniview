@@ -214,7 +214,9 @@ async function keyPart(env) {
     // A secret, which has the same cost and a secret's own rules: nothing but the typed row renders.
     await goToPage(page, 'telemetry');
     await sleep(200);
-    const secret = page.locator('[data-settings-row="telemetry.loki_auth_value"] input');
+    // The endpoint header, the host's one secret, is under Advanced on the Privacy & diagnostics page.
+    await page.getByRole('button', { name: 'Advanced' }).click();
+    const secret = page.locator('[data-settings-row="telemetry.endpoint_header"] input');
     await secret.click();
     const secretKeys = [];
     for (const key of ['a', 'b', 'Backspace']) {
@@ -226,7 +228,7 @@ async function keyPart(env) {
       secretKeys.push({ key, commits: made.length, rows: touched });
       // A secret is not held by the page: its first key says the field has one (the row draws), and the keys after it change nothing the row shows, so the row need not draw at all. At most one commit, and no row but its own.
       check(made.length <= 1, where, 'perf.key.commits', `a secret field: the key ${key} cost ${made.length} commits, wanted one at most`);
-      check(touched.every((id) => id === 'telemetry.loki_auth_value') && (key !== 'a' || touched.length === 1), where, 'perf.key.rows', `a secret field: the key ${key} rendered ${touched.length} rows (${touched.slice(0, 4).join(', ')}), wanted its own row and no other (the first key draws it)`);
+      check(touched.every((id) => id === 'telemetry.endpoint_header') && (key !== 'a' || touched.length === 1), where, 'perf.key.rows', `a secret field: the key ${key} rendered ${touched.length} rows (${touched.slice(0, 4).join(', ')}), wanted its own row and no other (the first key draws it)`);
     }
     seen.secret = secretKeys;
     note('perf', `key ${where}`, seen);

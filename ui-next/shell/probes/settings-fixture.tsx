@@ -7,7 +7,7 @@
 //                 count the hides); the page draws nothing visible until it was told to open: `window.__windows.emit({ requestId, target, visible: true })`, as the host's `OpenSettings` does
 //   &host=ok      (default) the host answers at once            &host=held   the first answer waits for `window.__release()`            &host=failed   the first answer fails, the next ones do not
 //   &host=down    every answer fails                            &host=empty  the host has no settings
-//   &values=<json>  settings that differ from their default, by id (`{"terminal.cursorBlink":false}`)        &stored=<json>  the secrets the host holds, by id (`{"telemetry.auth_value":true}`)
+//   &values=<json>  settings that differ from their default, by id (`{"terminal.cursorBlink":false}`)        &stored=<json>  the secrets the host holds, by id (`{"telemetry.endpoint_header":true}`)
 //   &theme=<id>   the theme the document starts in        &request=<json>   the request the window case starts from (a host that was asked to show Settings, on a page)
 //   &plugins=installed  the inventory includes Acme Resources, with a writable plugin-scoped setting; otherwise no plugin is installed
 //
