@@ -13,8 +13,6 @@ import (
 //
 //   - app.log and its rotated backups, written by the deleted
 //     backend/clients/logger.go (1 GiB x 30 x 90 d). Nothing writes them now.
-//   - rotated backups of ui.log (backend/diagnostics/logger.go, still 1 GiB x
-//     30 x 90 d until plan 09 item 3.2 caps it at 20 MiB x 3).
 //
 // Rotated names are lumberjack's: <name>-<2006-01-02T15-04-05.000>.log[.gz].
 var (

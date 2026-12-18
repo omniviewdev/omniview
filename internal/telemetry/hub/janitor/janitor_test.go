@@ -336,3 +336,21 @@ func TestCeilingNeverRemovesOpenStoreSegments(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"logs/omniview.log", "store/traces/2026-12-17.001.jsonl"}, names(t, root))
 }
+
+func TestCleanupLegacyLogsLeavesSymlinksAlone(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "precious.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("x"), 0o600))
+	if err := os.Symlink(outside, filepath.Join(dir, "app.log")); err != nil {
+		t.Skipf("no symlinks: %v", err)
+	}
+	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "ui-2026-01-01T00-00-00.000.log")))
+	put(t, dir, "app.log.1", 1, time.Hour) // not a lumberjack name
+
+	rep, err := janitor.CleanupLegacyLogs(dir, janitor.DefaultLegacyOptions())
+	require.NoError(t, err)
+	assert.Empty(t, rep.Removed)
+	assert.FileExists(t, outside)
+	assert.Equal(t, []string{"app.log", "app.log.1", "ui-2026-01-01T00-00-00.000.log"}, names(t, dir))
+}

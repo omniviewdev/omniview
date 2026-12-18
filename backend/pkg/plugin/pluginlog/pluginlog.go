@@ -52,9 +52,10 @@ type RotationOptions struct {
 }
 
 const (
-	defaultMaxSizeMB  = 256
-	defaultMaxBackups = 5
-	defaultMaxAgeDays = 30
+	// 20 MiB x 3 per plugin, inside the 500 MiB / 14 d cap the janitor holds on logs/.
+	defaultMaxSizeMB  = 20
+	defaultMaxBackups = 3
+	defaultMaxAgeDays = 14
 )
 
 // DefaultRotation returns rotation settings suitable for plugin logs.
