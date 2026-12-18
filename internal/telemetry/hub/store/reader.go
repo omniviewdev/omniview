@@ -169,6 +169,7 @@ type LogQuery struct {
 	MinSeverity  logspb.SeverityNumber // 0 keeps every record
 	TraceID      string                // hex
 	Event        string                // event_name, or the event.name attribute
+	EventsOnly   bool                  // only records that carry an event name
 	Service      string
 	Limit        int
 }
@@ -227,7 +228,8 @@ func (q LogQuery) matches(t time.Time, lr *logspb.LogRecord) bool {
 	return inWindow(t, q.Since, q.Until) &&
 		lr.GetSeverityNumber() >= q.MinSeverity &&
 		(q.TraceID == "" || hex.EncodeToString(lr.GetTraceId()) == q.TraceID) &&
-		(q.Event == "" || eventName(lr) == q.Event)
+		(q.Event == "" || eventName(lr) == q.Event) &&
+		(!q.EventsOnly || eventName(lr) != "")
 }
 
 func logTime(lr *logspb.LogRecord) time.Time {
