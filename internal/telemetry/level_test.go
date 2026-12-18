@@ -88,7 +88,7 @@ func TestLoadLevelPolicy(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestEnabledSettingMapsToLevel(t *testing.T) {
+func TestLevelSettingSetsTheUserLevel(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		values    map[string]any
@@ -96,9 +96,11 @@ func TestEnabledSettingMapsToLevel(t *testing.T) {
 		exporting bool
 	}{
 		{"absent keeps the default", map[string]any{}, privacy.LevelLocal, false},
-		{"on is all", map[string]any{"enabled": true}, privacy.LevelAll, true},
-		{"off is local", map[string]any{"enabled": false}, privacy.LevelLocal, false},
-		{"wrong type is ignored", map[string]any{"enabled": "true"}, privacy.LevelLocal, false},
+		{"all", map[string]any{"level": "all"}, privacy.LevelAll, true},
+		{"error", map[string]any{"level": "error"}, privacy.LevelError, false},
+		{"off", map[string]any{"level": "off"}, privacy.LevelOff, false},
+		{"unknown level is ignored", map[string]any{"level": "everything"}, privacy.LevelLocal, false},
+		{"wrong type is ignored", map[string]any{"level": true}, privacy.LevelLocal, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, isDev := range []bool{false, true} {
@@ -125,7 +127,7 @@ func TestExportingNeedsTheUsersChoiceAndTheEffectiveLevel(t *testing.T) {
 	assert.True(t, Config{UserLevel: privacy.LevelAll, LevelInputs: lockedAll}.Exporting())
 
 	// Settings changes keep the inputs the config was resolved with.
-	withSettings := Config{UserLevel: privacy.LevelLocal, LevelInputs: doNotTrack}.WithSettings(map[string]any{"enabled": true})
+	withSettings := Config{UserLevel: privacy.LevelLocal, LevelInputs: doNotTrack}.WithSettings(map[string]any{"level": "all"})
 	assert.Equal(t, "off", withSettings.Level().Level)
 }
 
@@ -163,23 +165,23 @@ func TestLevelEventOnStartAndOnChange(t *testing.T) {
 	require.Equal(t, []LevelState{{Level: "local", Locked: false, Source: LevelSourceSettings}}, states)
 
 	// A change that keeps the level sends nothing.
-	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"traces": false})))
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"profiling": true})))
 	_, states = events.received()
 	require.Len(t, states, 1)
 
-	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"enabled": true})))
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"level": "all"})))
 	_, states = events.received()
 	require.Equal(t, LevelState{Level: "all", Locked: false, Source: LevelSourceSettings}, states[len(states)-1])
 	require.Len(t, states, 2)
 
 	// A config that fails to apply leaves the level, so nothing is sent.
-	bad := svc.Config().WithSettings(map[string]any{"enabled": false})
+	bad := svc.Config().WithSettings(map[string]any{"level": "local"})
 	bad.ClientID = "not a valid id!"
 	require.Error(t, svc.ApplyConfig(ctx, bad))
 	_, states = events.received()
 	require.Len(t, states, 2)
 
-	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"enabled": false})))
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"level": "local"})))
 	names, states = events.received()
 	require.Equal(t, []string{"telemetry/level", "telemetry/level", "telemetry/level"}, names)
 	require.Equal(t, LevelState{Level: "local", Locked: false, Source: LevelSourceSettings}, states[2])
@@ -209,15 +211,15 @@ func TestOnLevelHearsTheLevelNowAndOnEachChange(t *testing.T) {
 
 	// Without a page publisher, a change still reaches the listener, and a change that
 	// keeps the level does not.
-	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"traces": false})))
-	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"enabled": true})))
-	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"enabled": false})))
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"profiling": true})))
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"level": "all"})))
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"level": "local"})))
 	require.Equal(t, []string{"local", "all", "local"}, levels)
 
 	// The page publisher, added later, and the listener hear the same changes.
 	events := &levelEvents{}
 	svc.PublishLevel(events.publish)
-	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"enabled": true})))
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"level": "all"})))
 	_, states := events.received()
 	require.Equal(t, []string{"local", "all"}, []string{states[0].Level, states[1].Level})
 	require.Equal(t, []string{"local", "all", "local", "all"}, levels)
