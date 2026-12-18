@@ -481,6 +481,30 @@ func TestSelectorLateChildAfterDowngrade(t *testing.T) {
 	}
 }
 
+// Two host segments of one page trace, each a local root under the page's remote span: the first
+// ends ordinary and is dropped, and the second, which fails, is still uploaded with its child.
+func TestSelectorLaterErrorSegmentOfADroppedTrace(t *testing.T) {
+	sel, rec, tr, c := selectorRig(t, SelectorOptions{})
+	sel.SetMode(UploadErrors)
+	page := trace.ContextWithRemoteSpanContext(context.Background(), trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID{1}, SpanID: trace.SpanID{1}, TraceFlags: trace.FlagsSampled, Remote: true,
+	}))
+	_, fast := span(page, tr, c, "fast", time.Millisecond, false)
+	fast.End()
+	ctx, failed := span(page, tr, c, "failed", time.Millisecond, false)
+	_, child := span(ctx, tr, c, "child", time.Millisecond, true)
+	child.End()
+	failed.End()
+	_, after := span(page, tr, c, "after", time.Millisecond, false)
+	after.End()
+	if got := names(rec.Ended()); got["fast"] != 0 || got["failed"] != 1 || got["child"] != 1 || got["after"] != 1 {
+		t.Fatalf("the failed segment and what follows it are uploaded, the earlier ordinary one is not: %v", got)
+	}
+	if st := sel.Stats(); st.ErrorTraces != 1 || st.Mode != 1 {
+		t.Fatalf("stats %+v", st)
+	}
+}
+
 // TestPipelineConcurrent runs the whole tree under the race detector.
 func TestPipelineConcurrent(t *testing.T) {
 	up := tracetest.NewSpanRecorder()

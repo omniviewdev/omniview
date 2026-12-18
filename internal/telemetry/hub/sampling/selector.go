@@ -168,7 +168,7 @@ func (s *Selector) OnEnd(span sdktrace.ReadOnlySpan) {
 
 	s.mu.Lock()
 	s.expire(now)
-	if d, ok := s.decided[tid]; ok && now.Before(d.until) {
+	if d, ok := s.decided[tid]; ok && now.Before(d.until) && !s.reopens(tid, d, span) {
 		// A span that ends after its trace's root: follow the decision, as long as the current
 		// mode still allows the trace. A decision made under UploadAll does not carry an
 		// ordinary trace's late spans into UploadErrors.
@@ -185,6 +185,17 @@ func (s *Selector) OnEnd(span sdktrace.ReadOnlySpan) {
 	for _, f := range forward {
 		s.next.OnEnd(f)
 	}
+}
+
+// reopens reports whether span starts a new decision for a trace already dropped as ordinary.
+// One trace can have several local roots: each host binding.handle whose parent is the page's
+// span is one, and the first to end decides the trace. A later segment that errs or runs slow
+// still gets the error budget, so an ordinary segment's drop does not hide it. Callers hold s.mu.
+func (s *Selector) reopens(tid trace.TraceID, d decision, span sdktrace.ReadOnlySpan) bool {
+	if d.keep || d.err {
+		return false
+	}
+	return s.pending[tid] != nil || IsErrorOrSlow(span, s.o.Slow)
 }
 
 // hold buffers a span of an undecided trace and decides the trace when its local root ends.

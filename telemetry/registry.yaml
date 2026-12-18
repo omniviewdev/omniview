@@ -3753,6 +3753,13 @@ spans:
     sources: [frontend]
     attributes: [omniview.op.domain, omniview.op.name, omniview.outcome, error.type, omniview.sampling.reason, omniview.trace.propagation]
     note: a Wails binding call from the page (ui-next/telemetry/bindingTracer.ts), kept when head-sampled, failed or slow (250 ms)
+  binding.handle:
+    owner: core
+    expires: never
+    sampling: always_keep_errors
+    sources: [host]
+    attributes: [omniview.op.domain, omniview.op.name, omniview.outcome, error.type]
+    note: the host's dispatch of one traced binding call (POST /wails/runtime), child of the page's binding.call through its traceparent header (internal/telemetry/bindingtrace)
   ui.interaction:
     owner: core
     expires: never

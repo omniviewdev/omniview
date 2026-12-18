@@ -885,6 +885,7 @@ const (
 	SpanAppStartup                                                   = "app.startup"
 	SpanAppStartupPhase                                              = "app.startup.phase"
 	SpanBindingCall                                                  = "binding.call"
+	SpanBindingHandle                                                = "binding.handle"
 	SpanExecAttachSession                                            = "exec.attach_session"
 	SpanExecAttachTerminal                                           = "exec.attach_terminal"
 	SpanExecChannelTerminalBusy                                      = "exec.channel_terminal_busy"
@@ -1285,6 +1286,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanAppStartup:                                                   {AttrStartupKind},
 	SpanAppStartupPhase:                                              {AttrStartupKind, AttrStartupPhase},
 	SpanBindingCall:                                                  {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType, AttrSamplingReason, AttrTracePropagation},
+	SpanBindingHandle:                                                {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType},
 	SpanExecAttachSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
 	SpanExecAttachTerminal:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrSessionID},
 	SpanExecChannelTerminalBusy:                                      {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
