@@ -49,7 +49,18 @@ export type EventRecord = {
   readonly local?: LocalFields;
 };
 
+/** The page's startup marks, once per document (startup.ts). Marks are milliseconds after `timeOriginMs` (epoch ms). */
+export type StartupRecord = {
+  readonly kind: 'startup';
+  readonly name: 'app.startup';
+  readonly timeOriginMs: number;
+  readonly marks: Readonly<Partial<Record<'js.main.start' | 'js.first.commit' | 'ui_interactive', number>>>;
+};
+
 export type TelemetryRecord = SpanRecord | MetricPoint | EventRecord;
+
+/** What the batcher sends: the collectors' records, and the one startup record. */
+export type QueuedRecord = TelemetryRecord | StartupRecord;
 
 /** What collectors write into. The host owns the one implementation (index.ts); plugins only ever get a scoped facade (pluginAttribution.ts). */
 export type Recorder = {

@@ -2,9 +2,12 @@
 # Measure cold-start time of the native macOS app.
 #
 # Builds the production bundle (task package), then launches it N times with a
-# throwaway state directory and waits for the frontend to report that the shell
-# is interactive (DiagnosticsClient.ReportStartupReady). The app quits itself
-# after reporting. Prints per-run timings and min/median/max.
+# throwaway state directory and waits for the shell to be interactive. The app
+# quits itself once it is (OMNIVIEW_STARTUP_EXIT=1). The shell in ui/ reports
+# through DiagnosticsClient.ReportStartupReady; ui-next reports ui_interactive
+# to the telemetry hub, and each run is then read from the hub's local store
+# (the app.startup trace under <state>/telemetry/store, plans/06 section 2.3).
+# Prints per-run timings and min/median/max.
 #
 #   scripts/perf/coldstart.sh [-n RUNS] [--no-build] [--app PATH] [--fresh]
 #                             [--timeout SECS] [--json FILE]
@@ -14,7 +17,8 @@
 #   exec         launch -> Go process start (LaunchServices + exec)
 #   webview      launch -> webview navigation start (Go init, services, window)
 #   frontend     webview navigation start -> shell interactive
-#   react_commit webview navigation start -> router's first commit
+#   react_commit webview navigation start -> router's first commit (ui-next: React's first commit)
+#   ("source" in --json says where a run was read: "report" or "hub")
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -25,7 +29,7 @@ FRESH=0
 TIMEOUT=60
 JSON_OUT=""
 
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -96,10 +100,9 @@ run_once() {
 
   deadline=$(( $(date +%s) + TIMEOUT ))
   while [[ ! -s "$report" ]]; do
+    # ui-next writes no report: it quits once the hub's startup join has finished, and the run is read from the hub below.
     if ! kill -0 "$pid" 2>/dev/null; then
-      echo "run $label: app exited before reporting; log:" >&2
-      tail -20 "$log" >&2
-      return 1
+      break
     fi
     if (( $(date +%s) >= deadline )); then
       echo "run $label: no startup report after ${TIMEOUT}s; log:" >&2
@@ -122,6 +125,16 @@ run_once() {
   wait "$pid" 2>/dev/null || true
   sleep 1  # let the window server settle before the next launch
 
+  if [[ ! -s "$report" ]]; then
+    # The hub's store: this run's app.startup trace.
+    if ! read_hub "$state" "$launch" "$label" >"$WORK/hub.json"; then
+      echo "run $label: app exited without a startup report, and the hub has no ui_interactive for it; log:" >&2
+      tail -20 "$log" >&2
+      return 1
+    fi
+    [[ "$label" == "warmup" ]] || cat "$WORK/hub.json" >>"$RESULTS"
+    return 0
+  fi
   [[ "$label" == "warmup" ]] && return 0
   python3 -I - "$report" "$launch" "$label" >>"$RESULTS" <<'PY'
 import json, sys
@@ -129,12 +142,67 @@ r = json.load(open(sys.argv[1]))
 launch = int(sys.argv[2])
 print(json.dumps({
     "run": int(sys.argv[3]),
+    "source": "report",
     "total": round(r["ui_ready_unix_ms"] - launch),
     "exec": round(r["process_start_unix_ms"] - launch),
     "webview": round(r["nav_start_unix_ms"] - launch),
     "frontend": round(r["ui_ready_unix_ms"] - r["nav_start_unix_ms"]),
     "react_commit": round(r["ui_committed_ms"]),
     "hidden": bool(r.get("ui_hidden_at_commit")),
+}))
+PY
+}
+
+# read_hub <state dir> <launch ms> <label>: prints the run's JSON line from the newest app.startup trace in the hub's local
+# store that started after the launch; fails when there is none or it has no ui_interactive phase. The store's segments are
+# OTLP/JSON lines, gzip'd once closed (internal/telemetry/hub/store/doc.go). The process start is the trace's start; the page's
+# navigation start and first commit are events of its root span (internal/telemetry/frontend_startup.go).
+read_hub() {
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import glob, gzip, json, os, sys
+state, launch, label = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+roots, phases = {}, {}
+paths = glob.glob(os.path.join(state, "**", "telemetry", "store", "traces", "*.jsonl*"), recursive=True)
+for path in paths:
+    try:
+        with (gzip.open if path.endswith(".gz") else open)(path, "rt") as f:
+            lines = f.read().splitlines()
+    except (OSError, EOFError):
+        continue
+    for line in lines:
+        try:
+            req = json.loads(line)
+        except ValueError:
+            continue  # a torn last line
+        for rs in req.get("resourceSpans", []):
+            for ss in rs.get("scopeSpans", []):
+                for s in ss.get("spans", []):
+                    tid = s.get("traceId")
+                    if s.get("name") == "app.startup":
+                        roots[tid] = s
+                    elif s.get("name") == "app.startup.phase":
+                        attrs = {a.get("key"): a.get("value", {}).get("stringValue") for a in s.get("attributes", [])}
+                        phases.setdefault(tid, {})[attrs.get("omniview.startup.phase")] = int(s["endTimeUnixNano"]) / 1e6
+ms = lambda ns: int(ns) / 1e6
+runs = [(ms(r["startTimeUnixNano"]), tid) for tid, r in roots.items() if ms(r["startTimeUnixNano"]) >= launch - 1000]
+if not runs:
+    sys.exit(1)
+start, tid = max(runs)
+ui = phases.get(tid, {}).get("ui_interactive")
+if ui is None:
+    sys.exit(1)
+events = {e.get("name"): ms(e["timeUnixNano"]) for e in roots[tid].get("events", [])}
+nav, commit = events.get("js.navigation.start"), events.get("js.first.commit")
+print(json.dumps({
+    "run": 0 if label == "warmup" else int(label),
+    "source": "hub",
+    "total": round(ui - launch),
+    "exec": round(start - launch),
+    "webview": None if nav is None else round(nav - launch),
+    "frontend": None if nav is None else round(ui - nav),
+    "react_commit": None if nav is None or commit is None else round(commit - nav),
+    # The page reports ui_interactive only from a painted frame, so a hidden window delays it rather than skewing it.
+    "hidden": False,
 }))
 PY
 }
@@ -161,14 +229,19 @@ if hidden:
     print(f"warning: window was hidden in runs {hidden}; excluded from the summary")
 all_rows, rows = rows, [r for r in rows if not r["hidden"]] or rows
 metrics = ["total", "exec", "webview", "frontend", "react_commit"]
+# A run read from the hub may lack a page mark; each metric is summarised over the runs that have it.
+values = {m: [r[m] for r in rows if r.get(m) is not None] for m in metrics}
 summary = {m: {
-    "min": min(r[m] for r in rows),
-    "median": statistics.median(r[m] for r in rows),
-    "max": max(r[m] for r in rows),
-} for m in metrics}
+    "min": min(v),
+    "median": statistics.median(v),
+    "max": max(v),
+} for m, v in values.items() if v}
 print(f"cold start, {len(rows)} runs, commit {sys.argv[3]} (ms)")
 print(f"{'metric':<12}{'min':>8}{'median':>8}{'max':>8}")
 for m in metrics:
+    if m not in summary:
+        print(f"{m:<12}{'-':>8}{'-':>8}{'-':>8}")
+        continue
     s = summary[m]
     print(f"{m:<12}{s['min']:>8}{s['median']:>8g}{s['max']:>8}")
 if sys.argv[2]:

@@ -11,7 +11,7 @@
 // Records are serialized once, at push; a flush only joins strings. Sizes are UTF-8 bytes: the host caps the envelope's bytes.
 
 import type { PageEnv } from './env';
-import type { Clock, ConsentLevel, TelemetryRecord, Timers } from './types';
+import type { Clock, ConsentLevel, QueuedRecord, Timers } from './types';
 
 export type IngestFn = (payload: string) => PromiseLike<unknown>;
 
@@ -102,7 +102,7 @@ export class Batcher {
     return this.#items.length - this.#head;
   }
 
-  push(record: TelemetryRecord): void {
+  push(record: QueuedRecord): void {
     if (this.#o.level() === 'off') {
       return;
     }

@@ -38,6 +38,8 @@ export type BootOptions = {
   readonly heartbeat?: Omit<HeartbeatOptions, 'visible'> & { readonly visible?: HeartbeatOptions['visible'] };
   /** The surface the window shows now; `other` until the shell says more. */
   readonly getSurface?: () => string;
+  /** Told each level the host gives, after the telemetry has it: the first answer or event, and each change after it. Not told the `off` the page starts at. */
+  readonly onLevel?: (level: ConsentLevel) => void;
   /** Tests only: what installUiTelemetry gets besides the above. */
   readonly install?: Partial<Omit<InstallOptions<Record<string, unknown>>, 'ingest' | 'level' | 'getSurface'>>;
 };
@@ -74,10 +76,16 @@ export function bootUiTelemetry(opts: BootOptions): BootedTelemetry {
 
   let heard = false;
   let disposed = false;
+  const apply = (state: unknown) => {
+    const level = consentLevelOf(state);
+    setLevel(level);
+    opts.onLevel?.(level);
+  };
+
   const unsubscribe = opts.levels.subscribe((state) => {
     heard = true;
     if (!disposed) {
-      setLevel(consentLevelOf(state));
+      apply(state);
     }
   });
   void opts.levels
@@ -85,7 +93,7 @@ export function bootUiTelemetry(opts: BootOptions): BootedTelemetry {
     .then(
       (state) => {
         if (!heard && !disposed) {
-          setLevel(consentLevelOf(state));
+          apply(state);
         }
       },
       () => undefined,

@@ -1,7 +1,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PENDING_DELAY_MS } from '@omniviewdev/kit';
-import { PAGE_HOLD_MS, SettleContext, useReportSettled } from './settle';
+import { PAGE_HOLD_MS, SettleContext, useReportSettled, WindowSettledContext } from './settle';
 
 // A page tells the host that it has something to show. The host gives the page a function to call; a page nobody waits for is given none.
 
@@ -30,6 +30,21 @@ describe('useReportSettled', () => {
     render(<SettleContext value={report}><Page settled /></SettleContext>);
 
     expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the window too, with a tab waiting or none, and only once the page has settled', () => {
+    const report = vi.fn();
+    const windowSettled = vi.fn();
+    const view = render(<WindowSettledContext value={windowSettled}><SettleContext value={report}><Page settled={false} /></SettleContext></WindowSettledContext>);
+    expect(windowSettled).not.toHaveBeenCalled();
+
+    view.rerender(<WindowSettledContext value={windowSettled}><SettleContext value={report}><Page settled /></SettleContext></WindowSettledContext>);
+    expect(windowSettled).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    render(<WindowSettledContext value={windowSettled}><Page settled /></WindowSettledContext>);
+    expect(windowSettled).toHaveBeenCalledTimes(2);
   });
 
   it('does nothing where nobody waits', () => {

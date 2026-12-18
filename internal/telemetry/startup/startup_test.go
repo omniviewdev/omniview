@@ -372,3 +372,134 @@ func TestDiscardRecordsNothingMore(t *testing.T) {
 	var none *Join
 	none.Discard()
 }
+
+func TestJoinNotesBecomeEventsOfTheStartupSpan(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	h := newHarness(t, Options{Origin: origin, Expect: []Phase{RuntimeReady, UIInteractive}})
+	h.join.Note("js.main.start", origin.Add(300*time.Millisecond))
+	// Only the first of a name counts, and a note with no name is none.
+	h.join.Note("js.main.start", origin.Add(400*time.Millisecond))
+	h.join.Note("", origin)
+	h.join.Note("js.first.commit", origin.Add(500*time.Millisecond))
+	h.join.Observe(RuntimeReady, origin.Add(50*time.Millisecond))
+	h.join.Observe(UIInteractive, origin.Add(700*time.Millisecond))
+	h.join.Note("late", origin.Add(time.Second)) // the join has finished
+
+	var root tracetest.SpanStub
+	for _, s := range h.spans.GetSpans() {
+		if s.Name == telemetrykeys.SpanAppStartup {
+			root = s
+		}
+	}
+	got := map[string]time.Time{}
+	for _, e := range root.Events {
+		got[e.Name] = e.Time
+	}
+	want := map[string]time.Time{
+		"js.main.start":   origin.Add(300 * time.Millisecond),
+		"js.first.commit": origin.Add(500 * time.Millisecond),
+	}
+	if len(got) != len(want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	for name, at := range want {
+		if !got[name].Equal(at) {
+			t.Fatalf("event %s at %v, want %v", name, got[name], at)
+		}
+	}
+}
+
+func TestJoinNotesAreBounded(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	h := newHarness(t, Options{Origin: origin, Expect: []Phase{RuntimeReady}})
+	for i := range maxNotes + 4 {
+		h.join.Note(string(rune('a'+i)), origin.Add(time.Duration(i)*time.Millisecond))
+	}
+	h.join.Observe(RuntimeReady, origin.Add(time.Second))
+	for _, s := range h.spans.GetSpans() {
+		if s.Name == telemetrykeys.SpanAppStartup && len(s.Events) != maxNotes {
+			t.Fatalf("%d events, want %d", len(s.Events), maxNotes)
+		}
+	}
+}
+
+func TestReachingClosesWhenThePhaseArrives(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	h := newHarness(t, Options{Origin: origin})
+	ui := h.join.Reaching(UIInteractive)
+	plugins := h.join.Reaching(PluginsReady)
+	h.join.Observe(WindowShown, origin.Add(time.Second))
+	select {
+	case <-ui:
+		t.Fatal("closed before ui_interactive")
+	default:
+	}
+	h.join.Observe(UIInteractive, origin.Add(2*time.Second))
+	select {
+	case <-ui:
+	default:
+		t.Fatal("not closed at ui_interactive")
+	}
+	select {
+	case <-plugins:
+		t.Fatal("another phase's channel closed")
+	default:
+	}
+	// A phase already reached reads closed at once.
+	select {
+	case <-h.join.Reaching(UIInteractive):
+	default:
+		t.Fatal("a reached phase's channel is open")
+	}
+}
+
+func TestReachingClosesWhenTheJoinFinishesWithoutThePhase(t *testing.T) {
+	h := newHarness(t, Options{Origin: time.Unix(1000, 0), Deadline: time.Millisecond, Expect: []Phase{RuntimeReady, UIInteractive}})
+	select {
+	case <-h.join.Reaching(UIInteractive):
+	case <-time.After(5 * time.Second):
+		t.Fatal("not closed at the deadline")
+	}
+	select {
+	case <-h.join.Reaching(PluginsReady):
+	default:
+		t.Fatal("a finished join's channel is open")
+	}
+
+	var nilJoin *Join
+	select {
+	case <-nilJoin.Reaching(UIInteractive):
+	default:
+		t.Fatal("a nil join's channel is open")
+	}
+	nilJoin.Note("js.main.start", time.Now())
+}
+
+// Reaching follows Done for a phase that never arrives: a discarded join closes it, a join
+// closed at shutdown does not.
+func TestReachingFollowsDoneWithoutThePhase(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	discarded := newHarness(t, Options{Origin: origin, Deadline: time.Hour})
+	before := discarded.join.Reaching(UIInteractive)
+	discarded.join.Discard()
+	for _, ch := range []<-chan struct{}{before, discarded.join.Reaching(UIInteractive), discarded.join.Reaching(PluginsReady)} {
+		select {
+		case <-ch:
+		default:
+			t.Fatal("a discarded join's channel is open")
+		}
+	}
+
+	closed := newHarness(t, Options{Origin: origin, Deadline: 10 * time.Millisecond})
+	early := closed.join.Reaching(UIInteractive)
+	closed.join.Close()
+	late := closed.join.Reaching(PluginsReady)
+	time.Sleep(40 * time.Millisecond)
+	for _, ch := range []<-chan struct{}{early, late} {
+		select {
+		case <-ch:
+			t.Fatal("Close closed a Reaching channel")
+		default:
+		}
+	}
+}

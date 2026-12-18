@@ -1529,7 +1529,7 @@ spans:
     expires: never
     sources: [host]
     attributes: [omniview.startup.kind]
-    note: one per launch, from OS process creation to the last startup phase; its children are the phases (plans/06 section 2.3)
+    note: one per launch, from OS process creation to the last startup phase; its children are the phases, and its events the page's marks js.navigation.start, js.main.start and js.first.commit (plans/06 section 2.3, plan 04 section 2.8)
   app.startup.phase:
     owner: core
     expires: never

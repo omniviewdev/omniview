@@ -1,3 +1,5 @@
+// The startup marks first: evaluating this module takes `js.main.start` (ui-next/telemetry/startup.ts). It holds no stylesheet, so the kit's stylesheet below still comes first among them.
+import { pageStartup } from './telemetry/startup';
 // The kit's stylesheet first: it declares the cascade layer order that every later stylesheet sits in.
 import '@omniviewdev/kit/styles.css';
 import './global.css';
@@ -21,8 +23,9 @@ import { PluginHostScreen } from './plugins';
 import { ChromeItemsProvider } from './plugins/host/placements/hostItems';
 import { createQueryClient } from './queryClient';
 import { RegistryThemePreviewItem } from './registryThemePreviewItem';
-import { isNativeWindow, resolveWindowKind, WindowKindScreen } from './shell';
+import { isNativeWindow, resolveWindowKind, WindowKindScreen, WindowSettledContext } from './shell';
 import { RootBoundary } from './telemetry/RootBoundary';
+import { StartupCommit } from './telemetry/StartupCommit';
 import { watchRegistryCache } from './shell/plugins-page/registry';
 
 // Only a profiler-launched host has a probe in the page (docs/development-wkperf.md): `undefined` otherwise.
@@ -60,6 +63,11 @@ const queryClient = createQueryClient({
 });
 const stopRegistryCache = watchRegistryCache(queryClient, Events);
 import.meta.hot?.dispose(stopRegistryCache);
+
+// The main window's first page, or its state with no tab, has drawn something meaningful: the startup marks take the frame that paints it as `ui_interactive`.
+const startupSettled = (): void => {
+  pageStartup?.settled();
+};
 
 function InstalledParts() {
   const catalog = useThemeCatalog();
@@ -102,7 +110,9 @@ function Screen() {
         <ChromeItemsProvider>
           {profilingItem}
           <RegistryThemePreviewItem />
-          <PluginHostScreen />
+          <WindowSettledContext value={startupSettled}>
+            <PluginHostScreen />
+          </WindowSettledContext>
         </ChromeItemsProvider>
       </WindowKindScreen>
     </WindowAppearance>
@@ -133,6 +143,7 @@ const rootFallback = (
 wkperf?.mark('js.react.render.request');
 createRoot(container).render(
   <ProfiledWindow>
+    <StartupCommit startup={pageStartup} />
     <RootBoundary report={rootReport} fallback={rootFallback}>
       <PlacementReportContext value={placementReport}>
         <QueryClientProvider client={queryClient}>
