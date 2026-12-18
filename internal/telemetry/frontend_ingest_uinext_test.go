@@ -77,8 +77,8 @@ func TestIngestFrontendAcceptsTheUINextPageRecords(t *testing.T) {
 		"a local field reaches the local store")
 
 	for _, name := range []string{telemetrykeys.MetricBindingDuration, telemetrykeys.MetricUIQueryFailure} {
-		points, err := h.Store().Metrics(context.Background(), store.MetricQuery{Name: name})
-		require.NoError(t, err)
+		points, metricsErr := h.Store().Metrics(context.Background(), store.MetricQuery{Name: name})
+		require.NoError(t, metricsErr)
 		assert.Len(t, points, 1, name)
 	}
 }
