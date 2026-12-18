@@ -65,7 +65,7 @@ describe('Report a problem window', () => {
   it('collects the draft for the launch and lists each item with its size, a Preview and a switch', async () => {
     const { client } = await mount({ category: 'plugin', plugin: 'demo' });
     expect(client.begin).toHaveBeenCalledWith({ category: 'plugin', plugin: 'demo', crashId: '' });
-    const row = document.querySelector('[data-item="logs"]')!;
+    const row = document.querySelector<HTMLElement>('[data-item="logs"]')!;
     expect(within(row).getByText('10.0 KiB')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: /Preview/ })).toBeInTheDocument();
     expect(within(row).getByRole('switch', { name: 'Include Logs' })).toBeChecked();
@@ -82,7 +82,7 @@ describe('Report a problem window', () => {
 
   it('previews a table with the replacement markers highlighted and says how much is shown', async () => {
     await mount();
-    await userEvent.click(within(document.querySelector('[data-item="logs"]')!).getByRole('button', { name: 'Preview' }));
+    await userEvent.click(within(document.querySelector<HTMLElement>('[data-item="logs"]')!).getByRole('button', { name: 'Preview' }));
     const dialog = await screen.findByRole('dialog');
     const marks = [...dialog.querySelectorAll('mark')].map((mark) => mark.textContent);
     expect(marks).toEqual(['<home>', '<user>']);
