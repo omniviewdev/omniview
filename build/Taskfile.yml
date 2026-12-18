@@ -46,6 +46,7 @@ tasks:
             ref: .BUILD_FLAGS
     cmds:
       - GOWORK=off GOFLAGS= pnpm run {{.BUILD_COMMAND}}
+      - '{{if ne .DEV "true"}}node scripts/strip-sourcemaps.mjs{{end}}'
     env:
       PRODUCTION: '{{if eq .DEV "true"}}false{{else}}true{{end}}'
     vars:
