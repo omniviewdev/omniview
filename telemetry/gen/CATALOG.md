@@ -505,6 +505,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `budget_reason` | string | - | technical | yes, at the consented level | core |  |
 | `budget_remaining` | int | - | technical | yes, at the consented level | core |  |
 | `bytes` | int | - | technical | yes, at the consented level | core |  |
+| `cache` | string | - | technical | yes, at the consented level | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyCache), a lower-case token the SDK validates |
 | `cache.hit` | string | - | technical | yes, at the consented level | core |  |
 | `cached` | string | - | technical | yes, at the consented level | core |  |
 | `candidate_published` | bool | - | technical | yes, at the consented level | core |  |
@@ -529,6 +530,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `days` | int | - | technical | yes, at the consented level | core |  |
 | `described` | string | - | technical | yes, at the consented level | core |  |
 | `dev_mode` | bool | - | public | yes, at the consented level | core |  |
+| `direction` | string | - | technical | yes, at the consented level | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyDirection), a lower-case token the SDK validates |
 | `discovered_lists` | string | - | technical | yes, at the consented level | core |  |
 | `domain` | string | - | technical | yes, at the consented level | core |  |
 | `duration_ms` | int | - | technical | yes, at the consented level | core |  |
@@ -629,6 +631,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `protocol` | string | - | technical | yes, at the consented level | core |  |
 | `protocol_version` | int | - | public | yes, at the consented level | core |  |
 | `provider_count` | int | - | technical | yes, at the consented level | core |  |
+| `queue` | string | - | technical | yes, at the consented level | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyQueue), a lower-case token the SDK validates |
 | `reason` | string | - | technical | yes, at the consented level | core |  |
 | `remote_port` | int | - | technical | yes, at the consented level | core |  |
 | `replay.bytes` | string | - | technical | yes, at the consented level | core |  |

@@ -465,10 +465,10 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	pm.logger.Errorw(pm.ctx, "plugin process crashed — attempting recovery",
 		"pluginID", pluginID,
 		"exitClass", exitClass,
-		"contextLines", len(crashContext),
 	)
 	pm.logger.Debugw(pm.ctx, "plugin crash context (last log entries)",
 		"pluginID", pluginID,
+		"contextLines", len(crashContext),
 		telemetryutil.LogKeyCrashReason, crashError,
 		telemetryutil.LogKeyCrashContext, crashContext,
 	)

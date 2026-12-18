@@ -11,6 +11,7 @@ budget_exhausted
 budget_reason
 budget_remaining
 bytes
+cache
 cache.hit
 cached
 candidate_published
@@ -32,6 +33,7 @@ cut
 days
 described
 dev_mode
+direction
 discovered_lists
 domain
 duration_ms
@@ -119,6 +121,7 @@ prometheus.found
 protocol
 protocol_version
 provider_count
+queue
 reason
 remote_port
 replay.bytes

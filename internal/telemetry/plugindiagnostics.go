@@ -382,7 +382,7 @@ func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 					kvs := make([]attribute.KeyValue, 0, len(point.GetAttrs())+1)
 					kvs = append(kvs, attribute.String("plugin", c.id))
 					for _, attr := range point.GetAttrs() {
-						kvs = append(kvs, attribute.String(diagAttrName(attr.GetKey()), attr.GetValue()))
+						kvs = append(kvs, diagAttr(attr.GetKey(), attr.GetValue()))
 					}
 					set := attribute.NewSet(kvs...)
 					switch {
@@ -431,25 +431,27 @@ func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 	return []metricdata.ScopeMetrics{{Scope: instrumentation.Scope{Name: pluginDiagnosticsScope}, Metrics: metrics}}
 }
 
-func diagAttrName(key lifecyclepb.DiagKey) string {
+// diagAttr returns the series attribute of a plugin diagnostics key: each closed SDK key has
+// its own declared attribute key, and a key this host does not know is an event.
+func diagAttr(key lifecyclepb.DiagKey, value string) attribute.KeyValue {
 	switch key {
 	case diagnostics.KeyOperation:
-		return "operation"
+		return attribute.String("operation", value)
 	case diagnostics.KeyOutcome:
-		return "outcome"
+		return attribute.String("outcome", value)
 	case diagnostics.KeyPhase:
-		return "phase"
+		return attribute.String("phase", value)
 	case diagnostics.KeyState:
-		return "state"
+		return attribute.String("state", value)
 	case diagnostics.KeyReason:
-		return "reason"
+		return attribute.String("reason", value)
 	case diagnostics.KeyCache:
-		return "cache"
+		return attribute.String("cache", value)
 	case diagnostics.KeyQueue:
-		return "queue"
+		return attribute.String("queue", value)
 	case diagnostics.KeyDirection:
-		return "direction"
+		return attribute.String("direction", value)
 	default:
-		return "event"
+		return attribute.String("event", value)
 	}
 }

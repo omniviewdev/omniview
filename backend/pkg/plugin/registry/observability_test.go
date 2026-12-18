@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -164,5 +165,30 @@ func TestRegistryArtifactPathIsNotExported(t *testing.T) {
 		if strings.Contains(fmt.Sprint(span.Attributes), "signed-path-secret") {
 			t.Fatal("artifact path leaked into span attributes")
 		}
+	}
+}
+
+func TestKVAttributesKeepsOnlyAllowListedScalars(t *testing.T) {
+	got := kvAttributes("warn", []any{
+		"errorClass", "NOT_FOUND",
+		"status", 404,
+		"durationMs", int64(12),
+		"page", 3,
+		"items", 7,
+		"pluginID", "private-plugin",
+		"path", "/home/someone",
+		"status", "404",
+		"odd",
+	})
+	want := []attribute.KeyValue{
+		attribute.String("level", "warn"),
+		attribute.String("error_class", "NOT_FOUND"),
+		attribute.Int("http.response.status_code", 404),
+		attribute.Int64("duration_ms", 12),
+		attribute.Int("page", 3),
+		attribute.Int("items", 7),
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("kvAttributes = %v, want %v", got, want)
 	}
 }

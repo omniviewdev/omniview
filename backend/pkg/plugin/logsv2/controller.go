@@ -170,7 +170,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	ctx, end := startOp(context.Background(), "logs.v2.OnPluginInit", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginInit")
+	c.logger.Debug(ctx, "OnPluginInit", logging.Any("pluginID", pluginID))
 }
 
 // dispenseProvider takes the provider of contract v2 out of the backend.
@@ -261,7 +261,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	ctx, end := startOp(context.Background(), "logs.v2.OnPluginStop", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginStop")
+	c.logger.Debug(ctx, "OnPluginStop", logging.Any("pluginID", pluginID))
 	c.retirePlugin(pluginID)
 	return nil
 }
@@ -274,7 +274,7 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 	ctx, end := startOp(context.Background(), "logs.v2.OnPluginDestroy", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginDestroy")
+	c.logger.Debug(ctx, "OnPluginDestroy", logging.Any("pluginID", pluginID))
 	return nil
 }
 
