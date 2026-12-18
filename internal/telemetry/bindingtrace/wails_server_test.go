@@ -42,10 +42,10 @@ func TestWailsCarriesBindingHandleIntoTheBoundMethod(t *testing.T) {
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 
 	port := loopbackPort(t)
-	app := application.New(application.Options{ //nolint:exhaustruct // a minimal server-mode application
+	app := application.New(application.Options{
 		Name:   "omniview-bindingtrace",
-		Server: application.ServerOptions{Host: "127.0.0.1", Port: port}, //nolint:exhaustruct // defaults
-		Assets: application.AssetOptions{ //nolint:exhaustruct // defaults
+		Server: application.ServerOptions{Host: "127.0.0.1", Port: port},
+		Assets: application.AssetOptions{
 			Handler: http.NotFoundHandler(),
 			Middleware: bindingtrace.Middleware(bindingtrace.Options{
 				Level:  func() privacy.Level { return privacy.LevelLocal },
@@ -118,7 +118,7 @@ func waitServing(t *testing.T, port int) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		response, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port)) //nolint:noctx // a probe
+		response, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
 		if err == nil {
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {

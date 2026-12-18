@@ -42,7 +42,7 @@ type harness struct {
 
 func newHarness(t *testing.T, level privacy.Level) *harness {
 	t.Helper()
-	h := &harness{rec: tracetest.NewSpanRecorder()} //nolint:exhaustruct // the rest is filled per request
+	h := &harness{rec: tracetest.NewSpanRecorder()}
 	h.level.Store(level)
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(h.rec), sdktrace.WithSampler(sdktrace.AlwaysSample()))
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
@@ -88,7 +88,7 @@ func (h *harness) serve(r *http.Request) *httptest.ResponseRecorder {
 func attrs(s sdktrace.ReadOnlySpan) map[attribute.Key]string {
 	out := map[attribute.Key]string{}
 	for _, kv := range s.Attributes() {
-		out[kv.Key] = kv.Value.Emit()
+		out[kv.Key] = kv.Value.String()
 	}
 	return out
 }
@@ -176,25 +176,31 @@ func TestMalformedHeadersNeverFailTheCall(t *testing.T) {
 			req := runtimeRequest(hdr)
 			before := req.Header.Clone()
 			w := h.serve(req)
-			if h.handled.Load() != 1 {
-				t.Fatalf("handler ran %d times", h.handled.Load())
-			}
-			if w.Code != http.StatusOK || w.Body.String() != `{"ok":true}` {
-				t.Fatalf("response changed: %d %q", w.Code, w.Body.String())
-			}
-			if h.seenBody != runtimeBody {
-				t.Fatalf("body changed: %q", h.seenBody)
-			}
-			for k, v := range before {
-				if got := h.seenHdr.Values(k); strings.Join(got, ",") != strings.Join(v, ",") {
-					t.Fatalf("header %s changed: %q -> %q", k, v, got)
-				}
-			}
-			s := onlySpan(t, h)
-			if s.Parent().IsValid() {
+			assertUnchanged(t, h, w, before)
+			if s := onlySpan(t, h); s.Parent().IsValid() {
 				t.Fatalf("malformed traceparent gave a parent %v", s.Parent())
 			}
 		})
+	}
+}
+
+// assertUnchanged checks that the handler ran once, on the request as it was sent, and that its
+// own response reached the client.
+func assertUnchanged(t *testing.T, h *harness, w *httptest.ResponseRecorder, before http.Header) {
+	t.Helper()
+	if h.handled.Load() != 1 {
+		t.Fatalf("handler ran %d times", h.handled.Load())
+	}
+	if w.Code != http.StatusOK || w.Body.String() != `{"ok":true}` {
+		t.Fatalf("response changed: %d %q", w.Code, w.Body.String())
+	}
+	if h.seenBody != runtimeBody {
+		t.Fatalf("body changed: %q", h.seenBody)
+	}
+	for k, v := range before {
+		if got := h.seenHdr.Values(k); strings.Join(got, ",") != strings.Join(v, ",") {
+			t.Fatalf("header %s changed: %q -> %q", k, v, got)
+		}
 	}
 }
 

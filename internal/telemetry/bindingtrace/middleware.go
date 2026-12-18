@@ -114,7 +114,7 @@ func serve(tracer trace.Tracer, next http.Handler, w http.ResponseWriter, r *htt
 			telemetrykeys.AttrOpName.String(name),
 		),
 	)
-	rw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+	rw := &statusWriter{ResponseWriter: w, status: http.StatusOK, wrote: false}
 	finished := false
 	defer func() {
 		if !finished {
@@ -146,15 +146,13 @@ func sameOrigin(r *http.Request) bool {
 	return site == "" || site == "same-origin"
 }
 
-var traceContext = propagation.TraceContext{}
-
 // parentContext returns ctx with the remote span context the traceparent names, or ctx as it is
 // when the value is absent, oversized or malformed.
 func parentContext(ctx context.Context, traceparent string) context.Context {
 	if traceparent == "" || len(traceparent) > maxTraceparentLen {
 		return ctx
 	}
-	return traceContext.Extract(ctx, traceparentOnly(traceparent))
+	return propagation.TraceContext{}.Extract(ctx, traceparentOnly(traceparent))
 }
 
 // traceparentOnly is a carrier that exposes the traceparent and nothing else, so a page cannot
@@ -172,10 +170,11 @@ func (traceparentOnly) Set(string, string) {}
 
 func (traceparentOnly) Keys() []string { return []string{TraceparentHeader} }
 
-// ParseOp splits an x-omniview-op value into its declared omniview.op.domain and its op name.
+// ParseOp splits an x-omniview-op value into its declared omniview.op.domain and its op name,
+// in that order.
 // Anything that is not a declared domain followed by a "<Service>.<Method>" name of identifier
 // characters gives other.other, so the page cannot put free text into the span.
-func ParseOp(op string) (domain, name string) {
+func ParseOp(op string) (string, string) {
 	const other = telemetrykeys.OpDomainOther
 	d, n, ok := strings.Cut(op, ".")
 	if !ok || !declaredDomain(d) || !validOpName(n) {
@@ -223,13 +222,13 @@ func identifier(s string) bool {
 	return true
 }
 
-// classify maps the runtime response to the contract's outcome. The middleware sees only the
+// classify maps the runtime response to the contract's outcome and error.type, in that order. The middleware sees only the
 // transport: Wails answers every failed call, a bound method's error included, with 422 and
 // the error's message, so the class of a bound method's own error is left to the spans the
 // method starts from its ctx. A response written as a success is one whatever happened to the
 // request's context after; a failed or missing one is canceled or timed out when the context
 // was.
-func classify(status int, wrote bool, ctxErr error) (outcome, errType string) {
+func classify(status int, wrote bool, ctxErr error) (string, string) {
 	if wrote && status < http.StatusBadRequest {
 		return telemetrykeys.OutcomeSuccess, ""
 	}
