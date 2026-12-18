@@ -597,39 +597,40 @@ describe('a change made elsewhere while the sheet is open', () => {
 
 describe('secrets', () => {
   it('start from the host\'s fact that one is saved, and a snapshot never carries what it is', async () => {
-    const { session } = await rig({}, { 'telemetry.auth_value': true });
-    expect(fieldOf(session, 'telemetry.auth_value').secret).toEqual({ presence: 'set', changed: false });
-    expect(fieldOf(session, 'telemetry.loki_auth_value').secret).toEqual({ presence: 'unset', changed: false });
+    const { session } = await rig({}, { 'telemetry.endpoint_header': true });
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'set', changed: false });
+    const none = await rig();
+    expect(fieldOf(none.session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'unset', changed: false });
   });
 
   it('are sent once, as typed, and the host\'s fact then says one is saved; the form holds no copy of it', async () => {
     const { session, host, clock } = await rig();
     const { form } = ready(session);
-    form.setValue('telemetry.auth_value', SENTINEL);
-    await form.commit('telemetry.auth_value');
+    form.setValue('telemetry.endpoint_header', SENTINEL);
+    await form.commit('telemetry.endpoint_header');
     await clock.flush();
-    expect(host.calls.commit).toEqual([{ 'telemetry.auth_value': SENTINEL }]);
-    expect(fieldOf(session, 'telemetry.auth_value').secret).toEqual({ presence: 'set', changed: false });
+    expect(host.calls.commit).toEqual([{ 'telemetry.endpoint_header': SENTINEL }]);
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'set', changed: false });
     expect(JSON.stringify(form.getSnapshot())).not.toContain(SENTINEL);
     expect(JSON.stringify(form.serialise())).not.toContain(SENTINEL);
     expect(form.stats().secrets).toBe(0);
   });
 
   it('are cleared by saving nothing, and then the host says none is saved', async () => {
-    const { session, host, clock } = await rig({}, { 'telemetry.auth_value': true });
+    const { session, host, clock } = await rig({}, { 'telemetry.endpoint_header': true });
     const { form } = ready(session);
-    form.setValue('telemetry.auth_value', '');
-    await form.commit('telemetry.auth_value');
+    form.setValue('telemetry.endpoint_header', '');
+    await form.commit('telemetry.endpoint_header');
     await clock.flush();
-    expect(host.calls.commit).toEqual([{ 'telemetry.auth_value': '' }]);
-    expect(fieldOf(session, 'telemetry.auth_value').secret).toEqual({ presence: 'unset', changed: false });
+    expect(host.calls.commit).toEqual([{ 'telemetry.endpoint_header': '' }]);
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'unset', changed: false });
   });
 
   it('follow the host when another window sets or clears one', async () => {
     const { session, host, clock } = await rig();
-    await host.client.commit(HOST_SCOPE, { 'telemetry.loki_auth_value': 'x' });
+    await host.client.commit(HOST_SCOPE, { 'telemetry.endpoint_header': 'x' });
     await clock.flush();
-    expect(fieldOf(session, 'telemetry.loki_auth_value').secret?.presence).toBe('set');
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret?.presence).toBe('set');
   });
 });
 
@@ -667,25 +668,25 @@ describe('a secret typed while the other window changes it', () => {
   };
 
   it('keeps what was typed and says so, with no text in the note, until the draft goes', async () => {
-    const { session, host, clock } = await rig({}, { 'telemetry.auth_value': true });
+    const { session, host, clock } = await rig({}, { 'telemetry.endpoint_header': true });
     const { form } = ready(session);
-    form.setValue('telemetry.auth_value', SENTINEL);
-    expect(fieldOf(session, 'telemetry.auth_value').secret).toEqual({ presence: 'set', changed: true });
-    await otherWindowClears(host, 'telemetry.auth_value');
+    form.setValue('telemetry.endpoint_header', SENTINEL);
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'set', changed: true });
+    await otherWindowClears(host, 'telemetry.endpoint_header');
     await clock.flush();
     const notes = session.elsewhere.getSnapshot();
-    expect(Object.hasOwn(notes, 'telemetry.auth_value')).toBe(true);
+    expect(Object.hasOwn(notes, 'telemetry.endpoint_header')).toBe(true);
     expect(JSON.stringify(notes)).not.toContain(SENTINEL);
-    expect(fieldOf(session, 'telemetry.auth_value').secret).toEqual({ presence: 'unset', changed: true });
-    form.revert('telemetry.auth_value');
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'unset', changed: true });
+    form.revert('telemetry.endpoint_header');
     await clock.flush();
     expect(session.elsewhere.getSnapshot()).toEqual({});
     expect(form.stats().secrets).toBe(0);
   });
 
   it('says nothing when the host\'s fact about the secret did not change', async () => {
-    const { session, host, clock } = await rig({}, { 'telemetry.auth_value': true });
-    ready(session).form.setValue('telemetry.auth_value', SENTINEL);
+    const { session, host, clock } = await rig({}, { 'telemetry.endpoint_header': true });
+    ready(session).form.setValue('telemetry.endpoint_header', SENTINEL);
     host.change('editor.fontSize', 18);
     await clock.flush();
     expect(session.elsewhere.getSnapshot()).toEqual({});

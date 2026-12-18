@@ -237,13 +237,15 @@ async function secretPart(env) {
   try {
     await plant(env, page);
     await goToPage(page, 'telemetry');
-    const secret = page.locator('[data-settings-row="telemetry.loki_auth_value"] input');
+    // The endpoint header, the host's one secret, is under Advanced on the Privacy & diagnostics page.
+    await page.getByRole('button', { name: 'Advanced' }).click();
+    const secret = page.locator('[data-settings-row="telemetry.endpoint_header"] input');
     check((await secret.getAttribute('placeholder')) === 'Not set', where, 'keys.operate', `a secret the host does not hold says ${JSON.stringify(await secret.getAttribute('placeholder'))}, wanted Not set`);
     await secret.focus();
     await page.keyboard.type(SENTINEL);
     await page.keyboard.press('Enter');
     await waitCommits(page, 1);
-    check(JSON.stringify((await commits(page)).at(-1)) === JSON.stringify({ 'telemetry.loki_auth_value': SENTINEL }), where, 'keys.operate', `Enter in the secret field sent ${JSON.stringify((await commits(page)).at(-1))?.replace(SENTINEL, '<the value>')}`);
+    check(JSON.stringify((await commits(page)).at(-1)) === JSON.stringify({ 'telemetry.endpoint_header': SENTINEL }), where, 'keys.operate', `Enter in the secret field sent ${JSON.stringify((await commits(page)).at(-1))?.replace(SENTINEL, '<the value>')}`);
     check((await secret.getAttribute('placeholder')) === 'Saved · hidden' && (await secret.inputValue()) === '', where, 'keys.operate', `after Enter the secret says ${JSON.stringify(await secret.getAttribute('placeholder'))} and holds ${(await secret.inputValue()) === '' ? 'nothing' : 'a value'}, wanted Saved · hidden and nothing`);
     const page_ = await page.evaluate((value) => ({ html: document.documentElement.outerHTML.includes(value), text: document.body.innerText.includes(value) }), SENTINEL);
     check(!page_.html && !page_.text, where, 'keys.operate', 'the typed secret is in the page after it was saved');

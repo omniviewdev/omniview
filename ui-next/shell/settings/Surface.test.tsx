@@ -26,6 +26,15 @@ async function goTo(m: Mounted, title: string): Promise<void> {
   await m.user.click(treeItem(title));
 }
 
+/** The Privacy page, with its Advanced section open: the endpoint header, the host's one secret, is in it. A saved header opens it by itself. */
+async function goToAdvancedPrivacy(m: Mounted): Promise<void> {
+  await goTo(m, 'Privacy & diagnostics');
+  const advanced = screen.getByRole('button', { name: 'Advanced' });
+  if (advanced.getAttribute('aria-expanded') !== 'true') {
+    await m.user.click(advanced);
+  }
+}
+
 describe('the sheet', () => {
   it('is a dialog named Settings, loading first with nothing to change and a Close that works', async () => {
     const gate = deferred<HostSnapshot>();
@@ -81,7 +90,7 @@ describe('the pages, by the keyboard', () => {
 describe('the pages', () => {
   it('lists the host’s categories in the design order, with the first page on screen', async () => {
     await mount();
-    expect(pageItems().map(item => item.textContent)).toEqual(['Appearance', 'General', 'Editor', 'Terminal', 'Telemetry', 'Developer Settings']);
+    expect(pageItems().map(item => item.textContent)).toEqual(['Appearance', 'General', 'Editor', 'Terminal', 'Privacy & diagnostics', 'Developer Settings']);
     expect(treeItem('Appearance')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('region', { name: 'Appearance' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Appearance' })).toBeInTheDocument();
@@ -400,11 +409,14 @@ describe('each setting has the control its kind asks for', () => {
   });
 
   it('a secret says whether the host holds one, never what it is', async () => {
-    const m = await mount({ stored: { 'telemetry.auth_value': true } });
-    await goTo(m, 'Telemetry');
-    expect(screen.getByLabelText('OTLP Traces and Metrics Auth Value')).toHaveAttribute('placeholder', 'Saved · hidden');
-    expect(screen.getByLabelText('Loki Auth Value')).toHaveAttribute('placeholder', 'Not set');
-    expect(screen.getByLabelText('OTLP Traces and Metrics Auth Value')).toHaveValue('');
+    const saved = await mount({ stored: { 'telemetry.endpoint_header': true } });
+    await goToAdvancedPrivacy(saved);
+    expect(screen.getByLabelText('Endpoint header')).toHaveAttribute('placeholder', 'Saved · hidden');
+    expect(screen.getByLabelText('Endpoint header')).toHaveValue('');
+    saved.unmount();
+    const none = await mount();
+    await goToAdvancedPrivacy(none);
+    expect(screen.getByLabelText('Endpoint header')).toHaveAttribute('placeholder', 'Not set');
   });
 });
 
@@ -569,14 +581,14 @@ describe('a change made elsewhere', () => {
 describe('a secret', () => {
   it('is sent as typed, once, and then the row says one is saved; the typed value is in no node, attribute or message of the page', async () => {
     const m = await mount();
-    await goTo(m, 'Telemetry');
-    const field = screen.getByLabelText('Loki Auth Value');
+    await goToAdvancedPrivacy(m);
+    const field = screen.getByLabelText('Endpoint header');
     await m.user.type(field, SENTINEL);
     await m.user.keyboard('{Enter}');
     await settle(m.clock);
-    expect(m.host.calls.commit).toEqual([{ 'telemetry.loki_auth_value': SENTINEL }]);
-    expect(screen.getByLabelText('Loki Auth Value')).toHaveAttribute('placeholder', 'Saved · hidden');
-    expect(screen.getByLabelText('Loki Auth Value')).toHaveValue('');
+    expect(m.host.calls.commit).toEqual([{ 'telemetry.endpoint_header': SENTINEL }]);
+    expect(screen.getByLabelText('Endpoint header')).toHaveAttribute('placeholder', 'Saved · hidden');
+    expect(screen.getByLabelText('Endpoint header')).toHaveValue('');
     expect(document.documentElement.outerHTML).not.toContain(SENTINEL);
     expect(m.session.announcements.getSnapshot().text).not.toContain(SENTINEL);
   });
@@ -636,8 +648,8 @@ describe('a page that was not looking', () => {
 
 describe('a secret the host refused', () => {
   it('is gone from the form when the page is left and come back to: the typed text never outlives its field', async () => {
-    const m = await mount({ stored: { 'telemetry.auth_value': true, 'telemetry.loki_auth_value': false } });
-    await goTo(m, 'Telemetry');
+    const m = await mount({ stored: { 'telemetry.endpoint_header': false } });
+    await goToAdvancedPrivacy(m);
     const state = m.session.getState();
     if (state.phase !== 'ready') {
       throw new Error('not ready');
@@ -646,17 +658,17 @@ describe('a secret the host refused', () => {
     const { form } = state;
     m.host.next.commit = async () => Promise.reject(new Error('refused'));
     act(() => {
-      form.setValue('telemetry.loki_auth_value', SENTINEL);
+      form.setValue('telemetry.endpoint_header', SENTINEL);
     });
     await act(async () => {
-      await form.commit('telemetry.loki_auth_value');
+      await form.commit('telemetry.endpoint_header');
     });
     await settle(m.clock);
-    expect(form.field('telemetry.loki_auth_value')?.secret).toEqual({ presence: 'unset', changed: true });
+    expect(form.field('telemetry.endpoint_header')?.secret).toEqual({ presence: 'unset', changed: true });
     expect(form.stats().secrets).toBe(1);
     await goTo(m, 'Editor');
-    await goTo(m, 'Telemetry');
-    expect(form.field('telemetry.loki_auth_value')?.secret).toEqual({ presence: 'unset', changed: false });
+    await goToAdvancedPrivacy(m);
+    expect(form.field('telemetry.endpoint_header')?.secret).toEqual({ presence: 'unset', changed: false });
     expect(form.stats().secrets).toBe(0);
     expect(document.body.innerHTML).not.toContain(SENTINEL);
   });
@@ -664,18 +676,18 @@ describe('a secret the host refused', () => {
 
 describe('a secret typed while the other window changes it', () => {
   it('says so on the field in words that carry no text', async () => {
-    const m = await mount({ stored: { 'telemetry.auth_value': true } });
-    await goTo(m, 'Telemetry');
+    const m = await mount({ stored: { 'telemetry.endpoint_header': true } });
+    await goToAdvancedPrivacy(m);
     const state = m.session.getState();
     if (state.phase !== 'ready') {
       throw new Error('not ready');
     }
 
     act(() => {
-      state.form.setValue('telemetry.auth_value', SENTINEL);
+      state.form.setValue('telemetry.endpoint_header', SENTINEL);
     });
-    await m.host.client.commit({ kind: 'host' }, { 'telemetry.auth_value': '' });
-    m.host.change('telemetry.auth_value', '');
+    await m.host.client.commit({ kind: 'host' }, { 'telemetry.endpoint_header': '' });
+    m.host.change('telemetry.endpoint_header', '');
     await settle(m.clock);
     expect(screen.getByText(/Changed elsewhere\. Escape takes it\./)).toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain(SENTINEL);
@@ -685,8 +697,8 @@ describe('a secret typed while the other window changes it', () => {
 describe('a body that is mounted anew', () => {
   // The Settings window's body is keyed by the host's request: each request for a page mounts a new one over the same session and form. Whatever the way it comes, a secret that is being typed never outlives the body it was typed in.
   it('holds no secret text in the form: a refused secret is gone from the vault after any remount', async () => {
-    const m = await mount({ stored: { 'telemetry.auth_value': true, 'telemetry.loki_auth_value': false } });
-    await goTo(m, 'Telemetry');
+    const m = await mount({ stored: { 'telemetry.endpoint_header': false } });
+    await goToAdvancedPrivacy(m);
     const state = m.session.getState();
     if (state.phase !== 'ready') {
       throw new Error('not ready');
@@ -695,10 +707,10 @@ describe('a body that is mounted anew', () => {
     const { form } = state;
     m.host.next.commit = async () => Promise.reject(new Error('refused'));
     act(() => {
-      form.setValue('telemetry.loki_auth_value', SENTINEL);
+      form.setValue('telemetry.endpoint_header', SENTINEL);
     });
     await act(async () => {
-      await form.commit('telemetry.loki_auth_value');
+      await form.commit('telemetry.endpoint_header');
     });
     await settle(m.clock);
     expect(form.stats().secrets).toBe(1);
@@ -706,12 +718,12 @@ describe('a body that is mounted anew', () => {
     render(<Body session={m.session} page={m.page} headingLevel="h2" />);
     await settle(m.clock);
     expect(form.stats().secrets).toBe(0);
-    expect(form.field('telemetry.loki_auth_value')?.secret).toEqual({ presence: 'unset', changed: false });
+    expect(form.field('telemetry.endpoint_header')?.secret).toEqual({ presence: 'unset', changed: false });
     expect(document.body.innerHTML).not.toContain(SENTINEL);
     // Enter in the field that reads empty sends nothing.
     const sent = m.host.calls.commit.length;
     await act(async () => {
-      await form.commit('telemetry.loki_auth_value');
+      await form.commit('telemetry.endpoint_header');
     });
     expect(m.host.calls.commit.length).toBe(sent);
   });
