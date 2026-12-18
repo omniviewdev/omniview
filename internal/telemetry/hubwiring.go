@@ -1,0 +1,134 @@
+package telemetry
+
+import (
+	"context"
+	"fmt"
+	"sync/atomic"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/zap"
+
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub"
+	hostregistry "github.com/omniviewdev/omniview/telemetry"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
+)
+
+// hubState is the host's telemetry hub (plan 02) once the service has started it: the host's
+// global tracer provider, its local store, and the upload side behind the registry's policy.
+type hubState struct {
+	dir    string
+	hub    *hub.Hub
+	upload *privacy.PolicyExporter
+	// log receives the hub's store and janitor errors once the service's logger exists.
+	log atomic.Pointer[zap.Logger]
+}
+
+// SetHubDir makes Init start the telemetry hub with its store and janitor under dir
+// (<state>/telemetry). Call it before Init. Without it the service keeps its own tracer
+// provider and nothing is stored locally.
+func (s *Service) SetHubDir(dir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hubs.dir = dir
+}
+
+// Hub returns the running hub, or nil when the service started without one.
+func (s *Service) Hub() *hub.Hub {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.hubs.hub
+}
+
+// startHub builds the hub at the effective level. Its upload side filters every span through
+// the registry's upload policy and hands the survivors to the trace exporter the settings
+// chose, which sends nothing unless the user set the level to all and gave an endpoint.
+// Callers hold s.mu.
+func (s *Service) startHub(ctx context.Context) error {
+	policy, err := hostregistry.Policy()
+	if err != nil {
+		return fmt.Errorf("telemetry registry: %w", err)
+	}
+	state := s.cfg.Level()
+	level := privacy.Level(state.Level)
+	upload := privacy.NewPolicyExporter(keepOpen{SpanExporter: s.switchableTraceExp}, privacy.ExporterOptions{
+		Policy:        policy,
+		Level:         level,
+		Destination:   privacy.DestUpload,
+		Scrubber:      nil,
+		SlowThreshold: 0,
+		MaxValueLen:   0,
+		OnDrop:        nil,
+	})
+	h, err := hub.New(ctx, hub.Options{ //nolint:exhaustruct // the other options take the hub's defaults
+		Dir:         s.hubs.dir,
+		Resource:    s.resource,
+		Level:       level,
+		LevelSource: hubLevelSource(state.Source),
+		Upload:      upload,
+		OnError:     s.hubError,
+	})
+	if err != nil {
+		return err
+	}
+	s.hubs.hub, s.hubs.upload = h, upload
+	return nil
+}
+
+func (s *Service) hubError(err error) {
+	if log := s.hubs.log.Load(); log != nil {
+		log.Warn("telemetry hub error", zap.String(telemetryutil.LogKeyErrorType, telemetryutil.ErrorType(err)))
+		log.Debug("telemetry hub error detail", zap.String(telemetryutil.LogKeyErrorText, err.Error()))
+	}
+}
+
+// globalTracerProvider is the tracer provider the host's code gets from otel: the hub's when
+// it runs, the service's own otherwise. Callers hold s.mu.
+func (s *Service) globalTracerProvider() trace.TracerProvider {
+	if s.hubs.hub != nil {
+		return s.hubs.hub.TracerProvider()
+	}
+	return s.tracerProvider
+}
+
+// syncHubLevel moves the hub and its upload policy to the effective level.
+func (s *Service) syncHubLevel() {
+	s.mu.RLock()
+	h, upload, state := s.hubs.hub, s.hubs.upload, s.cfg.Level()
+	s.mu.RUnlock()
+	if h == nil {
+		return
+	}
+	level := privacy.Level(state.Level)
+	upload.SetLevel(level)
+	h.SetLevel(level, hubLevelSource(state.Source))
+}
+
+// shutdownHub flushes the hub's store and hands its last upload batch to the trace exporter,
+// which the service shuts down after it. Callers hold s.mu.
+func (s *Service) shutdownHub(ctx context.Context) error {
+	if s.hubs.hub == nil {
+		return nil
+	}
+	return s.hubs.hub.Shutdown(ctx)
+}
+
+func hubLevelSource(source string) hub.LevelSource {
+	switch source {
+	case LevelSourcePolicy:
+		return hub.SourcePolicy
+	case LevelSourceEnv:
+		return hub.SourceEnv
+	default:
+		return hub.SourceSettings
+	}
+}
+
+// keepOpen hands spans to the service's trace exporter without shutting it down: the
+// service's tracer provider owns it.
+type keepOpen struct {
+	sdktrace.SpanExporter
+}
+
+func (keepOpen) Shutdown(context.Context) error { return nil }
