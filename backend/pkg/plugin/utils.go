@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"archive/tar"
-	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -113,11 +112,13 @@ func decodePluginManifest(manifest []byte) (*config.PluginMeta, error) {
 	if len(manifest) > maxPluginMetadataSize {
 		return nil, errors.New("plugin.yaml is too large")
 	}
-	var metadata config.PluginMeta
-	if err := metadata.Load(bytes.NewReader(manifest)); err != nil {
+	// An invalid telemetry block is dropped here and counted when the plugin
+	// loads (installedMetadataForLoad), not once per read of the manifest.
+	decoded, err := themepack.DecodeManifest(manifest)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidPluginManifest, err)
 	}
-	return &metadata, nil
+	return &decoded.Meta, nil
 }
 
 // sanitize archive file pathing from G305.

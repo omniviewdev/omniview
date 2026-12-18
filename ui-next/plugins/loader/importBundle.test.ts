@@ -3,6 +3,11 @@ import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError, classify } from './failure';
 import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } from './importBundle';
 import { SHARED_V1, UI_RUNTIME_V2 } from './shared';
+import { providePageTelemetry } from './pageTelemetry';
+import { createPluginTelemetryFactory, type PluginTelemetry, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
+import { ATTR } from '../../telemetry/registry';
+import { FakeTime, RecordingRecorder, seqRandom } from '../../telemetry/test/fakes';
+import { ContextManager, IdGenerator } from '../../telemetry/traceContext';
 
 // The loader against the real SystemJS and a faked `fetch`: SystemJS fetches the plugin's file through the hook the loader installs, the host reads what
 // the bundle imports, and only then does SystemJS evaluate it. What the Go host serves (the allow-list, `no-store`, status 400 for a file it cannot read)
@@ -356,6 +361,79 @@ describe('importDevBundle', () => {
       await pending.promise;
       expect(read).not.toHaveBeenCalled();
       clearBundle('generation');
+    }
+  });
+});
+
+describe('page telemetry', () => {
+  const TELEMETRY = 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){e("telemetry",m.telemetry)}],execute:function(){}}});';
+  const UI: PluginTelemetryManifest = { events: [{ name: 'watch.reset' }], spans: [{ name: 'logs.search' }] };
+  type TelemetryPage = { telemetry: PluginTelemetry };
+
+  let rec: RecordingRecorder;
+  let asked: string[];
+  let stop: () => void;
+
+  beforeEach(() => {
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ callAction: vi.fn<typeof Runtime.callAction>() });
+    const time = new FakeTime();
+    rec = new RecordingRecorder();
+    asked = [];
+    const factory = createPluginTelemetryFactory({
+      recorder: rec, clock: time, contexts: new ContextManager(() => time.now()), ids: new IdGenerator(seqRandom(5)), enabled: () => true, defineMetric: () => undefined,
+    });
+    stop = providePageTelemetry((id, manifest) => {
+      asked.push(id);
+      return factory.forPlugin(id, manifest);
+    });
+  });
+
+  afterEach(() => {
+    stop();
+  });
+
+  it('gives a page telemetry for the plugin the loader loaded, from the block its manifest declares', async () => {
+    files[entryUrl('logs-viewer')] = { body: TELEMETRY };
+    try {
+      const page = await importBundle('logs-viewer', undefined, undefined, Promise.resolve(UI)) as TelemetryPage;
+      page.telemetry.event('watch.reset');
+      page.telemetry.event('not.declared');
+      expect(asked).toEqual(['logs-viewer']);
+      expect(page.telemetry.pluginId).toBe('logs-viewer');
+      expect(rec.events.map((e) => [e.name, e.attrs[ATTR.PLUGIN_ID]])).toEqual([['plugin.logs-viewer.watch.reset', 'logs-viewer']]);
+    } finally {
+      clearBundle('logs-viewer');
+    }
+  });
+
+  it('stops the handle of a page whose plugin was cleared', async () => {
+    files[entryUrl('logs-viewer')] = { body: TELEMETRY };
+    const page = await importBundle('logs-viewer', undefined, undefined, Promise.resolve(UI)) as TelemetryPage;
+    const span = page.telemetry.startSpan('logs.search');
+    clearBundle('logs-viewer');
+    span.end();
+    page.telemetry.event('watch.reset');
+    expect(rec.spans).toHaveLength(0);
+    expect(rec.events).toHaveLength(0);
+  });
+
+  it('loads the page when the manifest could not be read or declares nothing, with telemetry that records only rejections', async () => {
+    files[entryUrl('logs-viewer')] = { body: TELEMETRY };
+    files[devEntryUrl('http://127.0.0.1:5173')] = { body: TELEMETRY };
+    try {
+      const unread = await importBundle('logs-viewer', undefined, undefined, Promise.reject(new Error('no meta'))) as TelemetryPage;
+      unread.telemetry.event('watch.reset');
+      clearBundle('logs-viewer');
+      const bare = await importDevBundle('logs-viewer', 'http://127.0.0.1:5173', undefined, undefined, Promise.resolve(undefined)) as TelemetryPage;
+      bare.telemetry.event('watch.reset');
+      clearBundle('logs-viewer');
+      const unasked = await importBundle('logs-viewer') as TelemetryPage;
+      unasked.telemetry.event('watch.reset');
+      expect(rec.events).toHaveLength(0);
+      expect(rec.counts.length).toBeGreaterThan(0);
+      expect(asked).toEqual(['logs-viewer', 'logs-viewer', 'logs-viewer']);
+    } finally {
+      clearBundle('logs-viewer');
     }
   });
 });

@@ -170,7 +170,7 @@ test('a boundary catch at off leaves no trace: the same error is reported once c
 
 test('plugin telemetry and runtime-hook spans flow through the same envelope', async () => {
   const s = setup();
-  const acme = s.t.forPlugin('acme', { histograms: { 'decode.ms': { bounds: [1, 10, 100] } }, spans: { 'widgets.load': {} } });
+  const acme = s.t.forPlugin('acme', { metrics: [{ name: 'decode.ms', instrument: 'histogram', unit: 'ms', bounds: [1, 10, 100] }], spans: [{ name: 'widgets.load' }] });
   acme.observe('decode.ms', 12);
   acme.recordSpan('widgets.load', {}, s.time.now() - 5, s.time.now(), false);
   s.t.runtimeRecorder('frontend.exec.open', { outcome: 'success', plugin_id: 'acme' }, 1, 2, false);

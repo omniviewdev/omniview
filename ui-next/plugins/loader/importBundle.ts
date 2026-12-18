@@ -1,5 +1,7 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
+import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
+import { pageTelemetry } from './pageTelemetry';
 import { readDependencies } from './preflight';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { SHARED_SPECIFIERS_V1 } from './specifiers';
@@ -79,12 +81,35 @@ function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { rea
 
 const forbidden = (what: string): Error => Object.assign(new Error(`A page can ${what} only for its own plugin.`), { code: 'FORBIDDEN', title: 'Access denied' });
 
+/** The `telemetry.ui` block of the plugin's manifest as the host holds it, read while the bundle loads: undefined when the plugin declares none or it could not be read. */
+export type PageManifestTelemetry = Promise<PluginTelemetryManifest | undefined>;
+
+/** How long a page's runtime waits for its manifest's telemetry block: telemetry never holds a page up for longer, and a block that comes later is not used. */
+export const MANIFEST_TELEMETRY_WAIT_MS = 2_000;
+
+async function declaredTelemetry(manifestTelemetry: PageManifestTelemetry | undefined): Promise<PluginTelemetryManifest | undefined> {
+  if (manifestTelemetry === undefined) {
+    return undefined;
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(resolve, MANIFEST_TELEMETRY_WAIT_MS, undefined);
+  });
+  try {
+    return await Promise.race([manifestTelemetry.catch(() => undefined), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * The curated entry as one page load is given it: the call that acts for a plugin (an action) runs only for the plugin the page belongs to, and under the load's own signal, so that a page that was
- * withdrawn asks nothing more and a call in flight when it is withdrawn is stopped.
+ * withdrawn asks nothing more and a call in flight when it is withdrawn is stopped. `telemetry` is the page's own (`pageTelemetry.ts`), issued for the plugin the loader loaded, from its manifest's
+ * `telemetry.ui` block, and silent once the load is withdrawn.
  */
-async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<typeof Runtime> {
-  const runtime = await SHARED_V1[UI_RUNTIME_V2]() as typeof Runtime;
+async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelemetry: PageManifestTelemetry | undefined): Promise<typeof Runtime> {
+  const [runtime, declared] = await Promise.all([SHARED_V1[UI_RUNTIME_V2]() as Promise<typeof Runtime>, declaredTelemetry(manifestTelemetry)]);
   signal.throwIfAborted();
   const callAction: typeof Runtime.callAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
     signal.throwIfAborted();
@@ -100,7 +125,8 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<type
     }
   };
 
-  return Object.freeze({ ...runtime, callAction });
+  const telemetry = pageTelemetry(pluginID, declared, signal);
+  return Object.freeze({ ...runtime, callAction, telemetry });
 }
 
 /**
@@ -128,10 +154,10 @@ async function devServerRefusal(response: Response): Promise<DevServerError> {
 }
 
 /** One registry per load. Neither cached modules nor a pending fetch can be handed to a different owner or generation. */
-function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal): PageRegistry {
+function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal, telemetry: PageManifestTelemetry | undefined): PageRegistry {
   const Constructor = systemJs.constructor as new () => PageRegistry;
   const registry = new Constructor();
-  registerShared(registry, ownerRuntime.bind(undefined, pluginID, signal));
+  registerShared(registry, ownerRuntime.bind(undefined, pluginID, signal, telemetry));
   const instantiate = registry.instantiate.bind(registry);
   const development = !prefix.startsWith(root(pluginID));
   registry.instantiate = async (url, parent, metadata) => {
@@ -207,7 +233,9 @@ async function within<Value>(work: Promise<Value>, milliseconds: number, signal:
   }
 }
 
-async function loadPage(pluginID: string, prefix: string, url: string, timeoutMs: number, pluginSignal?: AbortSignal): Promise<unknown> {
+async function loadPage(
+  pluginID: string, prefix: string, url: string, timeoutMs: number, pluginSignal: AbortSignal | undefined, telemetry: PageManifestTelemetry | undefined,
+): Promise<unknown> {
   pluginSignal?.throwIfAborted();
   let page = pageLoads.get(pluginID);
   if (page?.prefix !== prefix || page.stop.signal.aborted) {
@@ -216,7 +244,7 @@ async function loadPage(pluginID: string, prefix: string, url: string, timeoutMs
     }
 
     const stop = new AbortController();
-    const registry = pageRegistry(pluginID, prefix, stop.signal);
+    const registry = pageRegistry(pluginID, prefix, stop.signal, telemetry);
     page = { prefix, stop, registry, unlink: pluginSignal && forwardAbort(pluginSignal, stop) };
     pageLoads.set(pluginID, page);
   }
@@ -235,21 +263,26 @@ async function loadPage(pluginID: string, prefix: string, url: string, timeoutMs
   }
 }
 
-/** Fetches, links and evaluates a plugin's bundle and answers its exports. Rejects with the loader's own errors or whatever the bundle threw. */
-export async function importBundle(id: string, timeoutMs: number = IMPORT_TIMEOUT_MS, signal?: AbortSignal): Promise<unknown> {
-  return loadPage(id, root(id), entryUrl(id), timeoutMs, signal);
+/**
+ * Fetches, links and evaluates a plugin's bundle and answers its exports. Rejects with the loader's own errors or whatever the bundle threw. `telemetry` is the `telemetry.ui` block of the plugin's
+ * manifest (`PageManifestTelemetry`); without it the page's telemetry declares nothing.
+ */
+export async function importBundle(id: string, timeoutMs: number = IMPORT_TIMEOUT_MS, signal?: AbortSignal, telemetry?: PageManifestTelemetry): Promise<unknown> {
+  return loadPage(id, root(id), entryUrl(id), timeoutMs, signal, telemetry);
 }
 
 /**
  * `importBundle` for a plugin linked to its source tree: the bundle its dev server builds, fetched from `devOrigin`, where the host leased that dev server
  * (`DevServerState.viteURL`). Anything but a loopback address and a port is refused, so a dev server is the one place outside `/_/plugins/` a bundle is read from.
  */
-export async function importDevBundle(id: string, devOrigin: string, timeoutMs: number = IMPORT_TIMEOUT_MS, signal?: AbortSignal): Promise<unknown> {
+export async function importDevBundle(
+  id: string, devOrigin: string, timeoutMs: number = IMPORT_TIMEOUT_MS, signal?: AbortSignal, telemetry?: PageManifestTelemetry,
+): Promise<unknown> {
   if (!DEV_ORIGIN.test(devOrigin)) {
     throw new DevServerError('The plugin\'s dev server is not a server of this machine.');
   }
 
-  return loadPage(id, devRoot(devOrigin), devEntryUrl(devOrigin), timeoutMs, signal);
+  return loadPage(id, devRoot(devOrigin), devEntryUrl(devOrigin), timeoutMs, signal, telemetry);
 }
 
 /** Withdraws this generation, its owner runtime, and its entire module registry. */

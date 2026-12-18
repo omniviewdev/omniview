@@ -450,6 +450,7 @@ Metrics never carry install or session IDs.
 | `omniview.plugin.install.duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 | `omniview.plugin.installs` | counter | `{install}` | - | - | core | never |
 | `omniview.plugin.load_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
+| `omniview.plugin.manifest.telemetry_rejected` | counter | `{load}` | - | `omniview.plugin.id` | core | never |
 | `omniview.plugin.process.cpu_time` | counter | `s` | - | - | core | never |
 | `omniview.plugin.process.memory_rss` | gauge | `By` | - | - | core | never |
 | `omniview.plugin.quarantines` | counter | `{quarantine}` | - | - | core | never |

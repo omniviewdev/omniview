@@ -187,6 +187,19 @@ func RecordPluginStreamEvent(ctx context.Context, pluginID, stream, event string
 	}
 }
 
+// RecordPluginManifestTelemetryRejected counts a plugin load whose manifest
+// telemetry block failed validation, so the host dropped the block and loaded
+// the plugin without it.
+func RecordPluginManifestTelemetryRejected(ctx context.Context, pluginID string) {
+	if !pluginIDPattern.MatchString(pluginID) {
+		pluginID = "other"
+	}
+	if m := activeMetrics.Load(); m != nil {
+		m.PluginManifestTelemetryRejected.Add(ctx, 1,
+			metric.WithAttributes(telemetrykeys.AttrPluginID.String(pluginID)))
+	}
+}
+
 // PipelineState is sampled under the coordinator's own lock. Inflight includes
 // retired providers until they return, not merely until cancellation is requested.
 type PipelineState struct {
@@ -270,6 +283,12 @@ func registerMeasurements(meter metric.Meter, m *Metrics) error {
 		return err
 	}
 	if m.PluginStreamEvents, err = meter.Int64Counter("omniview.plugin.stream.events"); err != nil {
+		return err
+	}
+	if m.PluginManifestTelemetryRejected, err = meter.Int64Counter(
+		telemetrykeys.MetricPluginManifestTelemetryRejected,
+		metric.WithUnit(telemetrykeys.MetricPluginManifestTelemetryRejectedUnit),
+		metric.WithDescription("Plugin loads that dropped an invalid manifest telemetry block")); err != nil {
 		return err
 	}
 	if m.OperationCalls, err = meter.Int64Counter("omniview.operation.calls", metric.WithDescription("Completed host operations, including failed admission")); err != nil {

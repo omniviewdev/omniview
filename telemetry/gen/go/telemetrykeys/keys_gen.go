@@ -1688,110 +1688,112 @@ var SpanAttributes = map[string][]attribute.Key{
 
 // Metric names and units.
 const (
-	MetricBindingDuration                    = "omniview.binding.duration"
-	MetricBindingDurationUnit                = "ms"
-	MetricIpcHeartbeatRtt                    = "omniview.ipc.heartbeat.rtt"
-	MetricIpcHeartbeatRttUnit                = "ms"
-	MetricMetricPipelineEvents               = "omniview.metric.pipeline.events"
-	MetricMetricPipelineEventsUnit           = "{event}"
-	MetricMetricPipelineProviderDuration     = "omniview.metric.pipeline.provider_duration"
-	MetricMetricPipelineProviderDurationUnit = "ms"
-	MetricMetricPipelineQueueDuration        = "omniview.metric.pipeline.queue_duration"
-	MetricMetricPipelineQueueDurationUnit    = "ms"
-	MetricMetricPipelineResponseBytes        = "omniview.metric.pipeline.response_bytes"
-	MetricMetricPipelineResponseBytesUnit    = "By"
-	MetricMetricPipelineState                = "omniview.metric.pipeline.state"
-	MetricMetricPipelineStateUnit            = "{item}"
-	MetricMetricPipelineStateBytes           = "omniview.metric.pipeline.state_bytes"
-	MetricMetricPipelineStateBytesUnit       = "By"
-	MetricMetricPipelineWork                 = "omniview.metric.pipeline.work"
-	MetricMetricPipelineWorkUnit             = "{item}"
-	MetricOperationActive                    = "omniview.operation.active"
-	MetricOperationActiveUnit                = "{operation}"
-	MetricOperationCalls                     = "omniview.operation.calls"
-	MetricOperationCallsUnit                 = "{call}"
-	MetricPluginActive                       = "omniview.plugin.active"
-	MetricPluginActiveUnit                   = "{plugin}"
-	MetricPluginCrashes                      = "omniview.plugin.crashes"
-	MetricPluginCrashesUnit                  = "{crash}"
-	MetricPluginHealthProbeDuration          = "omniview.plugin.health.probe.duration"
-	MetricPluginHealthProbeDurationUnit      = "ms"
-	MetricPluginHealthProbes                 = "omniview.plugin.health.probes"
-	MetricPluginHealthProbesUnit             = "{probe}"
-	MetricPluginInstallDuration              = "omniview.plugin.install.duration"
-	MetricPluginInstallDurationUnit          = "ms"
-	MetricPluginInstalls                     = "omniview.plugin.installs"
-	MetricPluginInstallsUnit                 = "{install}"
-	MetricPluginLoadDuration                 = "omniview.plugin.load_duration"
-	MetricPluginLoadDurationUnit             = "ms"
-	MetricPluginProcessCPUTime               = "omniview.plugin.process.cpu_time"
-	MetricPluginProcessCPUTimeUnit           = "s"
-	MetricPluginProcessMemoryRss             = "omniview.plugin.process.memory_rss"
-	MetricPluginProcessMemoryRssUnit         = "By"
-	MetricPluginQuarantines                  = "omniview.plugin.quarantines"
-	MetricPluginQuarantinesUnit              = "{quarantine}"
-	MetricPluginStreamEvents                 = "omniview.plugin.stream.events"
-	MetricPluginStreamEventsUnit             = "{event}"
-	MetricProcessCPUUtilization              = "omniview.process.cpu.utilization"
-	MetricProcessCPUUtilizationUnit          = "%"
-	MetricProcessCPUTime                     = "omniview.process.cpu_time"
-	MetricProcessCPUTimeUnit                 = "s"
-	MetricProcessGoHeapBytes                 = "omniview.process.go_heap_bytes"
-	MetricProcessGoHeapBytesUnit             = "By"
-	MetricProcessGoroutines                  = "omniview.process.goroutines"
-	MetricProcessGoroutinesUnit              = "{goroutine}"
-	MetricProcessMemoryRss                   = "omniview.process.memory.rss"
-	MetricProcessMemoryRssUnit               = "By"
-	MetricProcessMemoryPeakRss               = "omniview.process.memory_peak_rss"
-	MetricProcessMemoryPeakRssUnit           = "By"
-	MetricResourceOpDuration                 = "omniview.resource.op_duration"
-	MetricResourceOpDurationUnit             = "ms"
-	MetricResourceOpErrors                   = "omniview.resource.op_errors"
-	MetricResourceOpErrorsUnit               = "{error}"
-	MetricResourceRecords                    = "omniview.resource.records"
-	MetricResourceRecordsUnit                = "{record}"
-	MetricSessionCount                       = "omniview.session.count"
-	MetricSessionCountUnit                   = "{session}"
-	MetricSourceDeliveries                   = "omniview.source.deliveries"
-	MetricSourceDeliveriesUnit               = "{event}"
-	MetricSourceReaders                      = "omniview.source.readers"
-	MetricSourceReadersUnit                  = "{item}"
-	MetricSourceShareRatio                   = "omniview.source.share_ratio"
-	MetricSourceShareRatioUnit               = "{ratio}"
-	MetricSourceUpstreams                    = "omniview.source.upstreams"
-	MetricSourceUpstreamsUnit                = "{item}"
-	MetricSourceWindowBytes                  = "omniview.source.window.bytes"
-	MetricSourceWindowBytesUnit              = "By"
-	MetricSourceWindows                      = "omniview.source.windows"
-	MetricSourceWindowsUnit                  = "{item}"
-	MetricSpanDuration                       = "omniview.span.duration"
-	MetricSpanDurationUnit                   = "ms"
-	MetricStallCount                         = "omniview.stall.count"
-	MetricStallCountUnit                     = "{stall}"
-	MetricStartupIncomplete                  = "omniview.startup.incomplete"
-	MetricStartupIncompleteUnit              = "{launch}"
-	MetricStartupPhaseDuration               = "omniview.startup.phase.duration"
-	MetricStartupPhaseDurationUnit           = "ms"
-	MetricTelemetryDropped                   = "omniview.telemetry.dropped"
-	MetricTelemetryDroppedUnit               = "{record}"
-	MetricTelemetryPluginRejected            = "omniview.telemetry.plugin.rejected"
-	MetricTelemetryPluginRejectedUnit        = "{record}"
-	MetricTelemetryPropagationMiss           = "omniview.telemetry.propagation.miss"
-	MetricTelemetryPropagationMissUnit       = "{call}"
-	MetricTelemetrySelfDuration              = "omniview.telemetry.self.duration"
-	MetricTelemetrySelfDurationUnit          = "ms"
-	MetricUIErrorCount                       = "omniview.ui.error.count"
-	MetricUIErrorCountUnit                   = "{error}"
-	MetricUIFrameDuration                    = "omniview.ui.frame.duration"
-	MetricUIFrameDurationUnit                = "ms"
-	MetricUIInteractionLatency               = "omniview.ui.interaction.latency"
-	MetricUIInteractionLatencyUnit           = "ms"
-	MetricUILongFrameCount                   = "omniview.ui.long_frame.count"
-	MetricUILongFrameCountUnit               = "{frame}"
-	MetricUIQueryFailure                     = "omniview.ui.query.failure"
-	MetricUIQueryFailureUnit                 = "{query}"
-	MetricWailsCallDuration                  = "omniview.wails.call_duration"
-	MetricWailsCallDurationUnit              = "ms"
+	MetricBindingDuration                     = "omniview.binding.duration"
+	MetricBindingDurationUnit                 = "ms"
+	MetricIpcHeartbeatRtt                     = "omniview.ipc.heartbeat.rtt"
+	MetricIpcHeartbeatRttUnit                 = "ms"
+	MetricMetricPipelineEvents                = "omniview.metric.pipeline.events"
+	MetricMetricPipelineEventsUnit            = "{event}"
+	MetricMetricPipelineProviderDuration      = "omniview.metric.pipeline.provider_duration"
+	MetricMetricPipelineProviderDurationUnit  = "ms"
+	MetricMetricPipelineQueueDuration         = "omniview.metric.pipeline.queue_duration"
+	MetricMetricPipelineQueueDurationUnit     = "ms"
+	MetricMetricPipelineResponseBytes         = "omniview.metric.pipeline.response_bytes"
+	MetricMetricPipelineResponseBytesUnit     = "By"
+	MetricMetricPipelineState                 = "omniview.metric.pipeline.state"
+	MetricMetricPipelineStateUnit             = "{item}"
+	MetricMetricPipelineStateBytes            = "omniview.metric.pipeline.state_bytes"
+	MetricMetricPipelineStateBytesUnit        = "By"
+	MetricMetricPipelineWork                  = "omniview.metric.pipeline.work"
+	MetricMetricPipelineWorkUnit              = "{item}"
+	MetricOperationActive                     = "omniview.operation.active"
+	MetricOperationActiveUnit                 = "{operation}"
+	MetricOperationCalls                      = "omniview.operation.calls"
+	MetricOperationCallsUnit                  = "{call}"
+	MetricPluginActive                        = "omniview.plugin.active"
+	MetricPluginActiveUnit                    = "{plugin}"
+	MetricPluginCrashes                       = "omniview.plugin.crashes"
+	MetricPluginCrashesUnit                   = "{crash}"
+	MetricPluginHealthProbeDuration           = "omniview.plugin.health.probe.duration"
+	MetricPluginHealthProbeDurationUnit       = "ms"
+	MetricPluginHealthProbes                  = "omniview.plugin.health.probes"
+	MetricPluginHealthProbesUnit              = "{probe}"
+	MetricPluginInstallDuration               = "omniview.plugin.install.duration"
+	MetricPluginInstallDurationUnit           = "ms"
+	MetricPluginInstalls                      = "omniview.plugin.installs"
+	MetricPluginInstallsUnit                  = "{install}"
+	MetricPluginLoadDuration                  = "omniview.plugin.load_duration"
+	MetricPluginLoadDurationUnit              = "ms"
+	MetricPluginManifestTelemetryRejected     = "omniview.plugin.manifest.telemetry_rejected"
+	MetricPluginManifestTelemetryRejectedUnit = "{load}"
+	MetricPluginProcessCPUTime                = "omniview.plugin.process.cpu_time"
+	MetricPluginProcessCPUTimeUnit            = "s"
+	MetricPluginProcessMemoryRss              = "omniview.plugin.process.memory_rss"
+	MetricPluginProcessMemoryRssUnit          = "By"
+	MetricPluginQuarantines                   = "omniview.plugin.quarantines"
+	MetricPluginQuarantinesUnit               = "{quarantine}"
+	MetricPluginStreamEvents                  = "omniview.plugin.stream.events"
+	MetricPluginStreamEventsUnit              = "{event}"
+	MetricProcessCPUUtilization               = "omniview.process.cpu.utilization"
+	MetricProcessCPUUtilizationUnit           = "%"
+	MetricProcessCPUTime                      = "omniview.process.cpu_time"
+	MetricProcessCPUTimeUnit                  = "s"
+	MetricProcessGoHeapBytes                  = "omniview.process.go_heap_bytes"
+	MetricProcessGoHeapBytesUnit              = "By"
+	MetricProcessGoroutines                   = "omniview.process.goroutines"
+	MetricProcessGoroutinesUnit               = "{goroutine}"
+	MetricProcessMemoryRss                    = "omniview.process.memory.rss"
+	MetricProcessMemoryRssUnit                = "By"
+	MetricProcessMemoryPeakRss                = "omniview.process.memory_peak_rss"
+	MetricProcessMemoryPeakRssUnit            = "By"
+	MetricResourceOpDuration                  = "omniview.resource.op_duration"
+	MetricResourceOpDurationUnit              = "ms"
+	MetricResourceOpErrors                    = "omniview.resource.op_errors"
+	MetricResourceOpErrorsUnit                = "{error}"
+	MetricResourceRecords                     = "omniview.resource.records"
+	MetricResourceRecordsUnit                 = "{record}"
+	MetricSessionCount                        = "omniview.session.count"
+	MetricSessionCountUnit                    = "{session}"
+	MetricSourceDeliveries                    = "omniview.source.deliveries"
+	MetricSourceDeliveriesUnit                = "{event}"
+	MetricSourceReaders                       = "omniview.source.readers"
+	MetricSourceReadersUnit                   = "{item}"
+	MetricSourceShareRatio                    = "omniview.source.share_ratio"
+	MetricSourceShareRatioUnit                = "{ratio}"
+	MetricSourceUpstreams                     = "omniview.source.upstreams"
+	MetricSourceUpstreamsUnit                 = "{item}"
+	MetricSourceWindowBytes                   = "omniview.source.window.bytes"
+	MetricSourceWindowBytesUnit               = "By"
+	MetricSourceWindows                       = "omniview.source.windows"
+	MetricSourceWindowsUnit                   = "{item}"
+	MetricSpanDuration                        = "omniview.span.duration"
+	MetricSpanDurationUnit                    = "ms"
+	MetricStallCount                          = "omniview.stall.count"
+	MetricStallCountUnit                      = "{stall}"
+	MetricStartupIncomplete                   = "omniview.startup.incomplete"
+	MetricStartupIncompleteUnit               = "{launch}"
+	MetricStartupPhaseDuration                = "omniview.startup.phase.duration"
+	MetricStartupPhaseDurationUnit            = "ms"
+	MetricTelemetryDropped                    = "omniview.telemetry.dropped"
+	MetricTelemetryDroppedUnit                = "{record}"
+	MetricTelemetryPluginRejected             = "omniview.telemetry.plugin.rejected"
+	MetricTelemetryPluginRejectedUnit         = "{record}"
+	MetricTelemetryPropagationMiss            = "omniview.telemetry.propagation.miss"
+	MetricTelemetryPropagationMissUnit        = "{call}"
+	MetricTelemetrySelfDuration               = "omniview.telemetry.self.duration"
+	MetricTelemetrySelfDurationUnit           = "ms"
+	MetricUIErrorCount                        = "omniview.ui.error.count"
+	MetricUIErrorCountUnit                    = "{error}"
+	MetricUIFrameDuration                     = "omniview.ui.frame.duration"
+	MetricUIFrameDurationUnit                 = "ms"
+	MetricUIInteractionLatency                = "omniview.ui.interaction.latency"
+	MetricUIInteractionLatencyUnit            = "ms"
+	MetricUILongFrameCount                    = "omniview.ui.long_frame.count"
+	MetricUILongFrameCountUnit                = "{frame}"
+	MetricUIQueryFailure                      = "omniview.ui.query.failure"
+	MetricUIQueryFailureUnit                  = "{query}"
+	MetricWailsCallDuration                   = "omniview.wails.call_duration"
+	MetricWailsCallDurationUnit               = "ms"
 )
 
 // MetricBindingDurationBuckets are the explicit histogram bucket boundaries of omniview.binding.duration.
@@ -1836,58 +1838,59 @@ var ExponentialMetrics = []string{MetricIpcHeartbeatRtt, MetricProcessCPUUtiliza
 
 // MetricAttributes lists the attribute keys each metric may carry.
 var MetricAttributes = map[string][]attribute.Key{
-	MetricBindingDuration:                {AttrOpDomain, AttrOutcome, AttrErrorType, AttrTelemetryOverflow},
-	MetricIpcHeartbeatRtt:                {},
-	MetricMetricPipelineEvents:           {},
-	MetricMetricPipelineProviderDuration: {},
-	MetricMetricPipelineQueueDuration:    {},
-	MetricMetricPipelineResponseBytes:    {},
-	MetricMetricPipelineState:            {},
-	MetricMetricPipelineStateBytes:       {},
-	MetricMetricPipelineWork:             {},
-	MetricOperationActive:                {},
-	MetricOperationCalls:                 {},
-	MetricPluginActive:                   {},
-	MetricPluginCrashes:                  {},
-	MetricPluginHealthProbeDuration:      {},
-	MetricPluginHealthProbes:             {},
-	MetricPluginInstallDuration:          {},
-	MetricPluginInstalls:                 {},
-	MetricPluginLoadDuration:             {},
-	MetricPluginProcessCPUTime:           {},
-	MetricPluginProcessMemoryRss:         {},
-	MetricPluginQuarantines:              {},
-	MetricPluginStreamEvents:             {},
-	MetricProcessCPUUtilization:          {AttrProcessType, AttrAppState},
-	MetricProcessCPUTime:                 {},
-	MetricProcessGoHeapBytes:             {},
-	MetricProcessGoroutines:              {},
-	MetricProcessMemoryRss:               {AttrProcessType},
-	MetricProcessMemoryPeakRss:           {},
-	MetricResourceOpDuration:             {},
-	MetricResourceOpErrors:               {},
-	MetricResourceRecords:                {},
-	MetricSessionCount:                   {},
-	MetricSourceDeliveries:               {},
-	MetricSourceReaders:                  {},
-	MetricSourceShareRatio:               {},
-	MetricSourceUpstreams:                {},
-	MetricSourceWindowBytes:              {},
-	MetricSourceWindows:                  {},
-	MetricSpanDuration:                   {AttrSpanOperation, AttrOutcome, AttrErrorType},
-	MetricStallCount:                     {AttrStallSource, AttrStallDurationClass},
-	MetricStartupIncomplete:              {AttrStartupPhase},
-	MetricStartupPhaseDuration:           {AttrStartupPhase, AttrStartupKind},
-	MetricTelemetryDropped:               {AttrTelemetryReason, AttrTelemetryOverflow},
-	MetricTelemetryPluginRejected:        {AttrPluginIDSnake, AttrTelemetryReason, AttrTelemetryOverflow},
-	MetricTelemetryPropagationMiss:       {AttrTelemetryComponent, AttrTelemetryOverflow},
-	MetricTelemetrySelfDuration:          {AttrTelemetryComponent, AttrTelemetryOverflow},
-	MetricUIErrorCount:                   {AttrUIErrorType, AttrErrorSource, AttrUISurface, AttrPluginIDSnake, AttrTelemetryOverflow},
-	MetricUIFrameDuration:                {AttrUISurface, AttrUIMeasureSource, AttrTelemetryOverflow},
-	MetricUIInteractionLatency:           {AttrUIInteractionType, AttrUISurface, AttrUIMeasureSource, AttrTelemetryOverflow},
-	MetricUILongFrameCount:               {AttrUISurface, AttrUIMeasureSource, AttrPluginIDSnake, AttrTelemetryOverflow},
-	MetricUIQueryFailure:                 {AttrErrorType, AttrQueryCategory, AttrTelemetryOverflow},
-	MetricWailsCallDuration:              {},
+	MetricBindingDuration:                 {AttrOpDomain, AttrOutcome, AttrErrorType, AttrTelemetryOverflow},
+	MetricIpcHeartbeatRtt:                 {},
+	MetricMetricPipelineEvents:            {},
+	MetricMetricPipelineProviderDuration:  {},
+	MetricMetricPipelineQueueDuration:     {},
+	MetricMetricPipelineResponseBytes:     {},
+	MetricMetricPipelineState:             {},
+	MetricMetricPipelineStateBytes:        {},
+	MetricMetricPipelineWork:              {},
+	MetricOperationActive:                 {},
+	MetricOperationCalls:                  {},
+	MetricPluginActive:                    {},
+	MetricPluginCrashes:                   {},
+	MetricPluginHealthProbeDuration:       {},
+	MetricPluginHealthProbes:              {},
+	MetricPluginInstallDuration:           {},
+	MetricPluginInstalls:                  {},
+	MetricPluginLoadDuration:              {},
+	MetricPluginManifestTelemetryRejected: {AttrPluginID},
+	MetricPluginProcessCPUTime:            {},
+	MetricPluginProcessMemoryRss:          {},
+	MetricPluginQuarantines:               {},
+	MetricPluginStreamEvents:              {},
+	MetricProcessCPUUtilization:           {AttrProcessType, AttrAppState},
+	MetricProcessCPUTime:                  {},
+	MetricProcessGoHeapBytes:              {},
+	MetricProcessGoroutines:               {},
+	MetricProcessMemoryRss:                {AttrProcessType},
+	MetricProcessMemoryPeakRss:            {},
+	MetricResourceOpDuration:              {},
+	MetricResourceOpErrors:                {},
+	MetricResourceRecords:                 {},
+	MetricSessionCount:                    {},
+	MetricSourceDeliveries:                {},
+	MetricSourceReaders:                   {},
+	MetricSourceShareRatio:                {},
+	MetricSourceUpstreams:                 {},
+	MetricSourceWindowBytes:               {},
+	MetricSourceWindows:                   {},
+	MetricSpanDuration:                    {AttrSpanOperation, AttrOutcome, AttrErrorType},
+	MetricStallCount:                      {AttrStallSource, AttrStallDurationClass},
+	MetricStartupIncomplete:               {AttrStartupPhase},
+	MetricStartupPhaseDuration:            {AttrStartupPhase, AttrStartupKind},
+	MetricTelemetryDropped:                {AttrTelemetryReason, AttrTelemetryOverflow},
+	MetricTelemetryPluginRejected:         {AttrPluginIDSnake, AttrTelemetryReason, AttrTelemetryOverflow},
+	MetricTelemetryPropagationMiss:        {AttrTelemetryComponent, AttrTelemetryOverflow},
+	MetricTelemetrySelfDuration:           {AttrTelemetryComponent, AttrTelemetryOverflow},
+	MetricUIErrorCount:                    {AttrUIErrorType, AttrErrorSource, AttrUISurface, AttrPluginIDSnake, AttrTelemetryOverflow},
+	MetricUIFrameDuration:                 {AttrUISurface, AttrUIMeasureSource, AttrTelemetryOverflow},
+	MetricUIInteractionLatency:            {AttrUIInteractionType, AttrUISurface, AttrUIMeasureSource, AttrTelemetryOverflow},
+	MetricUILongFrameCount:                {AttrUISurface, AttrUIMeasureSource, AttrPluginIDSnake, AttrTelemetryOverflow},
+	MetricUIQueryFailure:                  {AttrErrorType, AttrQueryCategory, AttrTelemetryOverflow},
+	MetricWailsCallDuration:               {},
 }
 
 // Event names.

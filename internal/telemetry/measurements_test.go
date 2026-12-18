@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 func measurementReader(t *testing.T) *sdkmetric.ManualReader {
@@ -128,4 +130,24 @@ func TestProcessMeasurementsAreRealOrAbsent(t *testing.T) {
 		_, exists := measurements["omniview.process.cpu_time"]
 		require.False(t, exists)
 	}
+}
+
+func TestPluginManifestTelemetryRejectedCountsLoadsByBoundedPluginID(t *testing.T) {
+	reader := measurementReader(t)
+	ctx := context.Background()
+	RecordPluginManifestTelemetryRejected(ctx, "logs-viewer")
+	RecordPluginManifestTelemetryRejected(ctx, "logs-viewer")
+	RecordPluginManifestTelemetryRejected(ctx, "not a plugin id/../")
+	rejected := measurementCollect(t, reader)[telemetrykeys.MetricPluginManifestTelemetryRejected]
+	require.Equal(t, telemetrykeys.MetricPluginManifestTelemetryRejectedUnit, rejected.Unit)
+	sum, ok := rejected.Data.(metricdata.Sum[int64])
+	require.True(t, ok)
+	counts := map[string]int64{}
+	for _, p := range sum.DataPoints {
+		id, found := p.Attributes.Value(telemetrykeys.AttrPluginID)
+		require.True(t, found)
+		require.Equal(t, 1, p.Attributes.Len())
+		counts[id.AsString()] = p.Value
+	}
+	require.Equal(t, map[string]int64{"logs-viewer": 2, "other": 1}, counts)
 }

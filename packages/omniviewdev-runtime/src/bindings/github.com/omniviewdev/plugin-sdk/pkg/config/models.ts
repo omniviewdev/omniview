@@ -299,6 +299,12 @@ export class PluginMeta {
      */
     "state_isolation"?: StateIsolationProvenance | null;
 
+    /**
+     * Telemetry declares the backend's registry fragment and what the plugin's
+     * pages may record. The host drops page telemetry it does not declare.
+     */
+    "telemetry"?: TelemetrySpec | null;
+
     /** Creates a new PluginMeta instance. */
     constructor($$source: Partial<PluginMeta> = {}) {
         if (!("id" in $$source)) {
@@ -377,6 +383,7 @@ export class PluginMeta {
         const $$createField23_0 = $$createType20;
         const $$createField24_0 = $$createType22;
         const $$createField25_0 = $$createType24;
+        const $$createField26_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("author" in $$parsedSource) {
             $$parsedSource["author"] = $$createField10_0($$parsedSource["author"]);
@@ -419,6 +426,9 @@ export class PluginMeta {
         }
         if ("state_isolation" in $$parsedSource) {
             $$parsedSource["state_isolation"] = $$createField25_0($$parsedSource["state_isolation"]);
+        }
+        if ("telemetry" in $$parsedSource) {
+            $$parsedSource["telemetry"] = $$createField26_0($$parsedSource["telemetry"]);
         }
         return new PluginMeta($$parsedSource as Partial<PluginMeta>);
     }
@@ -497,7 +507,7 @@ export class PluginTheme {
      * Creates a new PluginTheme instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginTheme {
-        const $$createField0_0 = $$createType25;
+        const $$createField0_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("colors" in $$parsedSource) {
             $$parsedSource["colors"] = $$createField0_0($$parsedSource["colors"]);
@@ -557,7 +567,7 @@ export class RequiresSpec {
      * Creates a new RequiresSpec instance from a string or object.
      */
     static createFrom($$source: any = {}): RequiresSpec {
-        const $$createField0_0 = $$createType27;
+        const $$createField0_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -622,6 +632,41 @@ export class StateIsolationProvenance {
 }
 
 /**
+ * TelemetrySpec declares a plugin's telemetry: the registry fragment its
+ * backend records under, and the spans, metrics and events its pages may record.
+ */
+export class TelemetrySpec {
+    /**
+     * Registry is the path of the backend's registry fragment, relative to the plugin root.
+     */
+    "registry"?: string;
+
+    /**
+     * UI declares what the plugin's pages may record. The host names each
+     * plugin.<id>.<name> and drops anything undeclared.
+     */
+    "ui"?: UITelemetrySpec | null;
+
+    /** Creates a new TelemetrySpec instance. */
+    constructor($$source: Partial<TelemetrySpec> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TelemetrySpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TelemetrySpec {
+        const $$createField1_0 = $$createType31;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("ui" in $$parsedSource) {
+            $$parsedSource["ui"] = $$createField1_0($$parsedSource["ui"]);
+        }
+        return new TelemetrySpec($$parsedSource as Partial<TelemetrySpec>);
+    }
+}
+
+/**
  * ThemesSpec lists theme family file paths relative to the plugin bundle root.
  */
 export const ThemesSpec = theme$0.ThemesSpec;
@@ -630,6 +675,222 @@ export const ThemesSpec = theme$0.ThemesSpec;
  * ThemesSpec lists theme family file paths relative to the plugin bundle root.
  */
 export type ThemesSpec = theme$0.ThemesSpec;
+
+/**
+ * UIAttributeSpec declares one attribute. Key is the recorded key and starts
+ * with "plugin.". An enum lists its Values; an int gives Min and Max.
+ */
+export class UIAttributeSpec {
+    "key": string;
+    "type": UIAttributeType;
+    "values"?: string[];
+    "min"?: number | null;
+    "max"?: number | null;
+
+    /** Creates a new UIAttributeSpec instance. */
+    constructor($$source: Partial<UIAttributeSpec> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = UIAttributeType.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UIAttributeSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UIAttributeSpec {
+        const $$createField2_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("values" in $$parsedSource) {
+            $$parsedSource["values"] = $$createField2_0($$parsedSource["values"]);
+        }
+        return new UIAttributeSpec($$parsedSource as Partial<UIAttributeSpec>);
+    }
+}
+
+/**
+ * UIAttributeType is the type of a declared attribute. There is no free string
+ * type: text a plugin passes never becomes telemetry.
+ */
+export enum UIAttributeType {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * UIAttributeEnum accepts one of the declared values.
+     */
+    UIAttributeEnum = "enum",
+
+    /**
+     * UIAttributeInt accepts an integer from min to max, inclusive.
+     */
+    UIAttributeInt = "int",
+
+    /**
+     * UIAttributeBool accepts true or false.
+     */
+    UIAttributeBool = "bool",
+};
+
+/**
+ * UIEventSpec declares one event name and the attributes it may carry.
+ */
+export class UIEventSpec {
+    "name": string;
+    "attributes"?: UIAttributeSpec[];
+
+    /** Creates a new UIEventSpec instance. */
+    constructor($$source: Partial<UIEventSpec> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UIEventSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UIEventSpec {
+        const $$createField1_0 = $$createType33;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("attributes" in $$parsedSource) {
+            $$parsedSource["attributes"] = $$createField1_0($$parsedSource["attributes"]);
+        }
+        return new UIEventSpec($$parsedSource as Partial<UIEventSpec>);
+    }
+}
+
+/**
+ * UIInstrument is the kind of a metric a plugin page records.
+ */
+export enum UIInstrument {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * UIInstrumentCounter is a monotonic sum.
+     */
+    UIInstrumentCounter = "counter",
+
+    /**
+     * UIInstrumentHistogram is a distribution aggregated in the page.
+     */
+    UIInstrumentHistogram = "histogram",
+};
+
+/**
+ * UIMetricSpec declares one metric. Unit is a short UCUM unit; empty means "1".
+ * Bounds are a histogram's explicit bucket bounds; empty leaves them to the host.
+ */
+export class UIMetricSpec {
+    "name": string;
+    "instrument": UIInstrument;
+    "unit"?: string;
+    "bounds"?: number[];
+    "attributes"?: UIAttributeSpec[];
+
+    /** Creates a new UIMetricSpec instance. */
+    constructor($$source: Partial<UIMetricSpec> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("instrument" in $$source)) {
+            this["instrument"] = UIInstrument.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UIMetricSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UIMetricSpec {
+        const $$createField3_0 = $$createType34;
+        const $$createField4_0 = $$createType33;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("bounds" in $$parsedSource) {
+            $$parsedSource["bounds"] = $$createField3_0($$parsedSource["bounds"]);
+        }
+        if ("attributes" in $$parsedSource) {
+            $$parsedSource["attributes"] = $$createField4_0($$parsedSource["attributes"]);
+        }
+        return new UIMetricSpec($$parsedSource as Partial<UIMetricSpec>);
+    }
+}
+
+/**
+ * UISpanSpec declares one span name and the attributes it may carry.
+ */
+export class UISpanSpec {
+    "name": string;
+    "attributes"?: UIAttributeSpec[];
+
+    /** Creates a new UISpanSpec instance. */
+    constructor($$source: Partial<UISpanSpec> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UISpanSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UISpanSpec {
+        const $$createField1_0 = $$createType33;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("attributes" in $$parsedSource) {
+            $$parsedSource["attributes"] = $$createField1_0($$parsedSource["attributes"]);
+        }
+        return new UISpanSpec($$parsedSource as Partial<UISpanSpec>);
+    }
+}
+
+/**
+ * UITelemetrySpec lists the spans, metrics and events a plugin page may record.
+ * Names are relative: the host prepends "plugin.<id>.".
+ */
+export class UITelemetrySpec {
+    "spans"?: UISpanSpec[];
+    "metrics"?: UIMetricSpec[];
+    "events"?: UIEventSpec[];
+
+    /** Creates a new UITelemetrySpec instance. */
+    constructor($$source: Partial<UITelemetrySpec> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UITelemetrySpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UITelemetrySpec {
+        const $$createField0_0 = $$createType36;
+        const $$createField1_0 = $$createType38;
+        const $$createField2_0 = $$createType40;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("spans" in $$parsedSource) {
+            $$parsedSource["spans"] = $$createField0_0($$parsedSource["spans"]);
+        }
+        if ("metrics" in $$parsedSource) {
+            $$parsedSource["metrics"] = $$createField1_0($$parsedSource["metrics"]);
+        }
+        if ("events" in $$parsedSource) {
+            $$parsedSource["events"] = $$createField2_0($$parsedSource["events"]);
+        }
+        return new UITelemetrySpec($$parsedSource as Partial<UITelemetrySpec>);
+    }
+}
 
 /**
  * VisualsSpec lists the declarative visual packs a plugin ships. Each entry is
@@ -683,6 +944,19 @@ const $$createType21 = theme$0.PluginRole.createFrom;
 const $$createType22 = $Create.Array($$createType21);
 const $$createType23 = StateIsolationProvenance.createFrom;
 const $$createType24 = $Create.Nullable($$createType23);
-const $$createType25 = PluginThemeColors.createFrom;
-const $$createType26 = ConnectionRequirement.createFrom;
-const $$createType27 = $Create.Array($$createType26);
+const $$createType25 = TelemetrySpec.createFrom;
+const $$createType26 = $Create.Nullable($$createType25);
+const $$createType27 = PluginThemeColors.createFrom;
+const $$createType28 = ConnectionRequirement.createFrom;
+const $$createType29 = $Create.Array($$createType28);
+const $$createType30 = UITelemetrySpec.createFrom;
+const $$createType31 = $Create.Nullable($$createType30);
+const $$createType32 = UIAttributeSpec.createFrom;
+const $$createType33 = $Create.Array($$createType32);
+const $$createType34 = $Create.Array($Create.Any);
+const $$createType35 = UISpanSpec.createFrom;
+const $$createType36 = $Create.Array($$createType35);
+const $$createType37 = UIMetricSpec.createFrom;
+const $$createType38 = $Create.Array($$createType37);
+const $$createType39 = UIEventSpec.createFrom;
+const $$createType40 = $Create.Array($$createType39);

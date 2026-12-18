@@ -17,6 +17,14 @@ export {
     PluginThemeColors,
     RequiresSpec,
     StateIsolationProvenance,
+    TelemetrySpec,
     ThemesSpec,
+    UIAttributeSpec,
+    UIAttributeType,
+    UIEventSpec,
+    UIInstrument,
+    UIMetricSpec,
+    UISpanSpec,
+    UITelemetrySpec,
     VisualsSpec
 } from "./models.js";
