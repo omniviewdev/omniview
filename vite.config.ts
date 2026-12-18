@@ -210,7 +210,8 @@ export default defineConfig({
     outDir: uiNextRoot ? path.resolve(__dirname, buildOutputDirectory) : buildOutputDirectory,
     ...(uiNextRoot ? { modulePreload: { resolveDependencies: editorPreloadDependencies } } : {}),
     minify: 'esbuild',
-    sourcemap: false,
+    // The new UI's production build writes hidden maps (the bundles do not point at them); scripts/strip-sourcemaps.mjs moves them out of the embedded output before packaging.
+    sourcemap: uiNextRoot && process.env.PRODUCTION === 'true' ? 'hidden' : false,
   },
   server: {
     // Wails' development asset proxy deliberately dials localhost over IPv4.
