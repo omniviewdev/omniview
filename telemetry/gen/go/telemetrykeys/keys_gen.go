@@ -248,6 +248,8 @@ const (
 	AttrGitCommit = attribute.Key("omniview.git_commit")
 	// AttrMachineCPUClass is enum, class public. Note: logical CPU class on the host resource (plans/06 section 2.2).
 	AttrMachineCPUClass = attribute.Key("omniview.machine.cpu_class")
+	// AttrMachineEmulated is bool, class local. Note: true when a development build runs under task run:lowend and reports an emulated machine class (plans/06 section 2.8); never leaves the machine.
+	AttrMachineEmulated = attribute.Key("omniview.machine.emulated")
 	// AttrMachineMemClass is enum, class public. Note: memory class on the host resource (plans/06 section 2.2).
 	AttrMachineMemClass = attribute.Key("omniview.machine.mem_class")
 	// AttrMachinePerfTier is enum, class public. Note: machine class score as a tier; every field number is read per tier (plans/06 section 2.2).

@@ -89,6 +89,48 @@ tasks:
     cmds:
       - task: "{{OS}}:run"
 
+  run:lowend:
+    summary: "Run a development build on an emulated low-end (PROFILE=low) or mid-range (PROFILE=mid) machine"
+    desc: |
+      task run:lowend PROFILE=low|mid
+      low  Linux: 2 CPUs, 150% CPU quota, 6 GiB memory, 1 GiB swap, GOMAXPROCS=2. Reports perf tier low.
+      mid  Linux: 8 CPUs, 600% CPU quota, 14 GiB memory, 2 GiB swap, GOMAXPROCS=6 (CPUs clamped to this machine). Reports perf tier mid.
+      Limits come from a systemd user scope (cgroup v2). The cpu and memory controllers must be delegated to your user manager;
+      the task stops with a message when they are not. Without cpuset delegation the CPUs are pinned with taskset instead.
+      macOS: the host runs under `taskpolicy -c background`; WebKit's WebContent process is not throttled.
+      Windows: not supported yet.
+      The app gets OMNIVIEW_PERF_EMULATE=<PROFILE>. A development build reports the emulated tier and omniview.machine.emulated=true;
+      a release build ignores the variable. The app is built first with DEV=true.
+    preconditions:
+      - sh: '[ "{{.PROFILE}}" = "low" ] || [ "{{.PROFILE}}" = "mid" ]'
+        msg: "PROFILE must be low or mid: task run:lowend PROFILE=low"
+    cmds:
+      - task: "run:lowend:{{OS}}"
+        vars:
+          PROFILE: '{{.PROFILE}}'
+
+  run:lowend:linux:
+    internal: true
+    cmds:
+      - task: linux:build
+        vars:
+          DEV: "true"
+      - 'scripts/perf/lowend-run.sh {{.PROFILE}} -- "{{.BIN_DIR}}/{{.APP_NAME}}"'
+
+  run:lowend:darwin:
+    internal: true
+    cmds:
+      - task: darwin:build
+        vars:
+          DEV: "true"
+      - task: darwin:create:dev:app:bundle
+      - 'scripts/perf/lowend-run.sh {{.PROFILE}} -- "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/MacOS/{{.APP_NAME}}"'
+
+  run:lowend:windows:
+    internal: true
+    cmds:
+      - echo "task run:lowend is not supported on Windows yet" >&2; exit 1
+
   dev:
     summary: "Start the selected managed workspace and return its ready descriptor (detached)"
     cmds:
