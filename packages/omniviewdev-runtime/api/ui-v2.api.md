@@ -1745,6 +1745,27 @@ export type PluginDataSwap = {
 };
 
 // @public
+export type PluginTelemetry = {
+    readonly pluginId: string;
+    startSpan(name: string, attrs?: PluginTelemetryAttrs): PluginTelemetrySpan;
+    recordSpan(name: string, attrs: PluginTelemetryAttrs, startMs: number, endMs: number, failed: boolean): void;
+    count(name: string, inc?: number, attrs?: PluginTelemetryAttrs): void;
+    observe(name: string, value: number, attrs?: PluginTelemetryAttrs): void;
+    event(name: string, attrs?: PluginTelemetryAttrs): void;
+};
+
+// @public
+export type PluginTelemetryAttrs = Readonly<Record<string, PluginTelemetryValue>>;
+
+// @public
+export type PluginTelemetrySpan = {
+    end(failed?: boolean, attrs?: PluginTelemetryAttrs): void;
+};
+
+// @public
+export type PluginTelemetryValue = string | number | boolean;
+
+// @public
 export const populationOf: (address: ResourceAddress) => string;
 
 // @public
@@ -2421,6 +2442,9 @@ export interface TableMetricObservation {
     register: (body: object) => () => void;
     tokenFor: (body: object) => string | undefined;
 }
+
+// @public (undocumented)
+export function telemetry(): PluginTelemetry;
 
 // @public
 export interface TypeActionTarget {

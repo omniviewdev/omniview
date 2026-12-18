@@ -46,6 +46,13 @@ export async function discoverExports(packageName: string): Promise<SharedExport
   }
 }
 
+// A name a plugin's shim does not pass to the host's module: the plugin's copy only reports the attempt, so a plugin can neither clear the host's recorder nor install its own.
+const RECORDER_STUB = '(value) => { mod["reportFrontendRecorderAttempt"]?.(value === null ? "clear" : "replace"); }';
+export const PLUGIN_STUBS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  '@omniviewdev/runtime': { setFrontendSpanRecorder: RECORDER_STUB },
+  '@omniviewdev/runtime/api': { setFrontendSpanRecorder: RECORDER_STUB },
+};
+
 export function generateShim(packageName: string, names: readonly string[]): string {
   const key = JSON.stringify(packageName);
   const lines = [
@@ -56,7 +63,7 @@ export function generateShim(packageName: string, names: readonly string[]): str
   ];
   // Aliases also support reserved words and string-named ESM exports.
   names.forEach((name, index) => {
-    lines.push(`const binding${index} = mod[${JSON.stringify(name)}];`);
+    lines.push(`const binding${index} = ${PLUGIN_STUBS[packageName]?.[name] ?? `mod[${JSON.stringify(name)}]`};`);
     lines.push(`export { binding${index} as ${JSON.stringify(name)} };`);
   });
   return lines.join('\n') + '\n';

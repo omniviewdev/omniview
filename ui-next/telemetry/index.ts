@@ -57,8 +57,10 @@ export type UiTelemetry<B extends Record<string, unknown>> = {
   readonly bindings: B;
   readonly recorder: Recorder;
   readonly contexts: ContextManager;
-  /** Pass to `setFrontendSpanRecorder` once, then seal (INTEGRATION.md). */
+  /** Pass to `setFrontendSpanRecorder` once, then seal (INTEGRATION.md): ui-next/telemetry/start.ts does both. */
   readonly runtimeRecorder: RuntimeSpanRecorder;
+  /** Told by the runtime's seal each time something tries to clear or replace the sealed recorder; counted in `stats().recorderAttempts`. */
+  recorderAttempt(attempt: 'replace' | 'clear'): void;
   /** React boundary hook: `onError={telemetry.boundary({ source: 'placement', pluginId })}`. */
   boundary(scope?: BoundaryScope): (error: unknown, info?: { componentStack?: string | null }) => void;
   /** The QueryClient's `QueryCache({ onError })`: counts `omniview.ui.query.failure` by error class and key category; never the key or the message. */
@@ -206,6 +208,8 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
 
   const runtimeRecorder = adaptRuntimeSpans({ recorder, contexts, ids, enabled: on, currentPlugin: opts.currentPlugin });
 
+  const recorderAttempts = { replace: 0, clear: 0 };
+
   let detachers: Array<() => void> = [];
   const startCollectors = () => {
     if (detachers.length || disposed) {
@@ -240,6 +244,9 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
     recorder,
     contexts,
     runtimeRecorder,
+    recorderAttempt: (attempt) => {
+      recorderAttempts[attempt]++;
+    },
     boundary: (scope) => {
       const report = boundaryReporter(errors, scope);
       // Checked on every catch, not when the hook is made: at `off` an error must not reach the reporter's dedupe and
@@ -299,6 +306,7 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
       frames: frames.stats(),
       interactions: interactions.stats(),
       errors: errors.stats(),
+      recorderAttempts: { ...recorderAttempts },
       transport: transport.name === 'request-scope' ? (transport as RequestScopeTransport).stats() : transport.name,
     }),
   };

@@ -41,6 +41,7 @@ const VALUES = [
   'scopeKeyOf',
   'settledMillis',
   'sortedScope',
+  'telemetry',
   'typeVisualKey',
   'unobservedSet',
   'useBinding',
@@ -70,7 +71,7 @@ const ONLY_HERE: readonly string[] = [
   'addressKey', 'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf',
   'versionsCompare', 'visualOf', 'withGhost',
   'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'pluginData', 'populationOf',
-  'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
+  'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'telemetry', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 
 describe('@omniviewdev/runtime/ui/v2', () => {
@@ -85,6 +86,27 @@ describe('@omniviewdev/runtime/ui/v2', () => {
     for (const name of VALUES.filter((each) => !ONLY_HERE.includes(each))) {
       expect(curated[name], name).toBe(main[name as keyof typeof main]);
     }
+  });
+
+  it('serves a plugin neither the host\'s telemetry client nor its diagnostics client, nor a way to reach the host recorder', () => {
+    const names = new Set(Object.keys(curated));
+    for (const name of ['TelemetryClient', 'DiagnosticsClient', 'setFrontendSpanRecorder', 'sealFrontendSpanRecorder', 'recordFrontendSpan', 'reportFrontendRecorderAttempt']) {
+      expect(names.has(name), name).toBe(false);
+    }
+  });
+
+  it('answers a frozen handle that records nothing when no page owns the entry', () => {
+    const handle = curated.telemetry();
+    expect(Object.isFrozen(handle)).toBe(true);
+    expect(curated.telemetry()).toBe(handle);
+    const span = handle.startSpan('anything', { 'plugin.x': 1 });
+    expect(() => {
+      span.end(true);
+      handle.recordSpan('anything', {}, 0, 1, false);
+      handle.count('anything');
+      handle.observe('anything', 3);
+      handle.event('anything');
+    }).not.toThrow();
   });
 
   it('keeps the previous UI library, the router and the activity surfaces out of it', () => {

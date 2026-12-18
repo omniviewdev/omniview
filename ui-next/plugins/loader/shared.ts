@@ -1,4 +1,5 @@
 import type { ElementType, Key } from 'react';
+import { noPluginTelemetry } from '../../telemetry/pluginAttribution';
 import type { SharedSpecifierV1 } from './specifiers';
 
 // How the host serves each shared module (`specifiers.ts`): a function that imports the host's OWN instance on first use. A bundler keeps one
@@ -43,10 +44,11 @@ export type SharedRegistry = Pick<typeof System, 'register' | 'addImportMap'>;
 
 const registered = new WeakSet<Record<string, unknown>>();
 
-/** What a page is given when no plugin owns it: the call that acts for a plugin is left out (`importBundle.ts` gives a page load its own, bound to its plugin). */
+/** What a page is given when no plugin owns it: the call that acts for a plugin is left out, and `telemetry()` answers a frozen handle that records nothing (`importBundle.ts` gives a page load its own of both, bound to its plugin). */
 async function unscopedRuntime(): Promise<Record<string, unknown>> {
   const { callAction: _ownerAction, ...unscoped } = await SHARED_V1[UI_RUNTIME_V2]();
-  return unscoped;
+  const handle = noPluginTelemetry('');
+  return { ...unscoped, telemetry: () => handle };
 }
 
 /** Registers every shared name in `registry` and maps the bare specifiers to them. Once per registry. */
