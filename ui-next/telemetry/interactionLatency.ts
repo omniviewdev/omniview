@@ -2,8 +2,10 @@
 // the input join (ambient context, traceContext.ts).
 //
 // Event Timing (WebView2): `event` entries give input→next-paint per event (rounded to 8 ms, only above
-// `durationThreshold`). An interaction we saw but that produced no entry within `matchWindowMs` was faster than the
-// threshold and is recorded as `threshold / 2`, so the histogram is not biased toward slow interactions.
+// `durationThreshold`). An interaction records the maximum over its events (a pointer interaction's pointerdown, pointerup
+// and click; a key's keydown and keyup). A pointerup or click whose pointerdown produced no entry joins the latest pointer
+// interaction that started before it. An interaction we saw but that produced no entry within `matchWindowMs` was faster
+// than the threshold and is recorded as `threshold / 2`, so the histogram is not biased toward slow interactions.
 // rAF fallback (WKWebView, WebKitGTK): from `event.timeStamp` to a `setTimeout(0)` queued inside the next rAF, which runs
 // after that frame's paint was submitted. It slightly over-reads (task queue delay) and cannot see compositor time.
 
@@ -55,6 +57,8 @@ export class InteractionLatency {
   #observer: PerfObserverLike | undefined;
   #pending: Pending[] = [];
   #rafArmed = false;
+  #rafId: number | undefined;
+  readonly #frameTimers = new Set<unknown>();
   #sweepTimer: unknown;
   #started = false;
   readonly #stats: InteractionStats = { measured: 0, dropped: 0, source: 'raf', pending: 0 };
@@ -105,6 +109,12 @@ export class InteractionLatency {
     }
 
     this.#sweepTimer = undefined;
+    this.#cancelFrame();
+    for (const t of this.#frameTimers) {
+      this.#o.env.clearTimeout(t);
+    }
+
+    this.#frameTimers.clear();
     this.#pending = [];
   }
 
@@ -149,18 +159,34 @@ export class InteractionLatency {
     }
 
     this.#rafArmed = true;
-    env.raf(() => {
-      env.setTimeout(() => {
-        this.#rafArmed = false;
+    this.#rafId = env.raf(() => {
+      this.#rafId = undefined;
+      this.#rafArmed = false; // an input from here on waits for the next frame
+      const batch = this.#pending; // this frame's inputs; later ones are not measured against this paint
+      this.#pending = [];
+      if (batch.length === 0) {
+        return;
+      }
+
+      const t = env.setTimeout(() => {
+        this.#frameTimers.delete(t);
         const now = env.now();
-        const done = this.#pending;
-        this.#pending = [];
-        for (const p of done) {
+        for (const p of batch) {
           this.#record(p, now - p.t0, 'raf');
         }
       }, 0);
+      this.#frameTimers.add(t);
     });
     this.#armSweep(); // the giveUp guard: a window hidden before the next frame never runs rAF
+  }
+
+  #cancelFrame(): void {
+    if (this.#rafId !== undefined) {
+      this.#o.env.cancelRaf(this.#rafId);
+    }
+
+    this.#rafId = undefined;
+    this.#rafArmed = false;
   }
 
   // ---------------------------------------------------------------- Event Timing
@@ -176,6 +202,18 @@ export class InteractionLatency {
       let p = this.#pending.find((x) => x.latency === undefined && x.kind === kind && Math.abs(x.t0 - e.startTime) < 1);
       if (!p && e.interactionId) {
         p = this.#pending.find((x) => x.interactionId === e.interactionId);
+      }
+
+      if (!p && (e.name === 'pointerup' || e.name === 'click')) {
+        // Its pointerdown was below the threshold (no entry, so no interactionId on the pending record): the latest pointer
+        // interaction that started before it and is not linked to another interaction.
+        for (let i = this.#pending.length - 1; i >= 0; i--) {
+          const x = this.#pending[i];
+          if (x.kind === 'pointer' && x.interactionId === undefined && x.t0 < e.startTime + 1) {
+            p = x;
+            break;
+          }
+        }
       }
 
       if (!p) {
@@ -223,7 +261,7 @@ export class InteractionLatency {
 
     this.#pending = keep;
     if (!this.#observer && keep.length === 0) {
-      this.#rafArmed = false;
+      this.#cancelFrame(); // every input of the armed frame gave up: that frame's callback has nothing to measure
     }
 
     if (keep.length) {

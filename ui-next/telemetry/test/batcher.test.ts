@@ -1,10 +1,11 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { Batcher, type BatcherOptions } from '../batcher';
+import { Batcher, utf8Length, type BatcherOptions } from '../batcher';
 import type { ConsentLevel, TelemetryRecord } from '../types';
 import { FakeEnv, FakeTime, tick } from './fakes';
 
 const ev = (i: number, pad = ''): TelemetryRecord => ({ kind: 'event', name: 'ui.error', atMs: i, attrs: { i, pad } });
+const bytesOf = (s: string) => new TextEncoder().encode(s).length;
 
 type Envelope = { v: number; seq: number; sentAtMs: number; dropped: number; records: Array<{ attrs: { i: number } }> };
 
@@ -117,7 +118,7 @@ test('large queues split into envelopes under maxBatchBytes', async () => {
   }
 
   assert.ok(payloads.length > 1);
-  assert.ok(payloads.every((p) => p.length <= 4096), 'every envelope within the cap');
+  assert.ok(payloads.every((p) => bytesOf(p) <= 4096), 'every envelope within the cap');
   const ids = payloads.flatMap((p) => (JSON.parse(p) as Envelope).records.map((r) => r.attrs.i));
   assert.deepEqual(ids, Array.from({ length: 200 }, (_, i) => i), 'in order, nothing lost');
 });
@@ -163,13 +164,106 @@ test('a failed batch is dropped (no retry storm) and the next interval backs off
   assert.equal(n, 2);
 });
 
-test('synchronous ingest throw is contained', async () => {
-  const { b } = setup({}, () => {
+test('synchronous ingest throw is contained: one failure, not also a success, and the next interval backs off', async () => {
+  let n = 0;
+  const { b, time } = setup({}, () => {
+    n++;
     throw new Error('binding missing');
   });
   b.push(ev(1));
   await b.flush('manual');
   assert.equal(b.stats().failedBatches, 1);
+  assert.equal(b.stats().failedRecords, 1);
+  assert.equal(b.stats().sentBatches, 0);
+  assert.equal(b.stats().sentRecords, 0);
+  b.push(ev(2));
+  time.advance(5000);
+  await tick();
+  assert.equal(n, 1, 'interval doubled after the failure');
+  time.advance(5000);
+  await tick();
+  assert.equal(n, 2);
+});
+
+test('sizes are UTF-8 bytes: multibyte records count for what the host measures', async () => {
+  const { b, payloads, time } = setup({ maxBatchBytes: 4096, flushAtCount: 1e9, flushAtBytes: 1e9 });
+  const rec = ev(0, 'é€😀'.repeat(100));
+  const json = JSON.stringify(rec);
+  assert.equal(utf8Length(json), bytesOf(json));
+  assert.ok(utf8Length(json) > json.length);
+  b.push(rec);
+  assert.equal(b.stats().bytes, bytesOf(json));
+  for (let i = 1; i < 40; i++) {
+    b.push(ev(i, 'é€😀'.repeat(100)));
+  }
+
+  await b.flush('manual');
+  for (let k = 0; k < 40 && b.length; k++) {
+    time.advance(0);
+    await tick();
+  }
+
+  assert.ok(payloads.length > 1);
+  assert.ok(payloads.every((p) => bytesOf(p) <= 4096), 'every envelope within the cap in bytes');
+  assert.equal(payloads.flatMap((p) => (JSON.parse(p) as Envelope).records).length, 40, 'nothing lost');
+});
+
+test('a record that cannot fit an empty envelope is refused; one that just fits is sent within the cap', async () => {
+  const { b, payloads } = setup({ maxBatchBytes: 4096, flushAtCount: 1e9, flushAtBytes: 1e9 });
+  const base = JSON.stringify(ev(1, '')).length;
+  b.push(ev(1, 'x'.repeat(4096 - base))); // serializes to exactly maxBatchBytes: no room for the envelope
+  assert.equal(b.length, 0);
+  assert.equal(b.stats().dropped, 1);
+  b.push(ev(2, 'x'.repeat(4096 - 128 - base)));
+  assert.equal(b.length, 1);
+  await b.flush('manual');
+  assert.equal(payloads.length, 1);
+  assert.ok(bytesOf(payloads[0]) <= 4096, `envelope ${bytesOf(payloads[0])} bytes`);
+});
+
+test('switched off while a batch is in flight: no follow-up flush is scheduled', async () => {
+  let release!: () => void;
+  const { b, time, setLevel } = setup({}, async () => new Promise<void>((r) => (release = r)));
+  b.push(ev(1));
+  const first = b.flush('manual');
+  b.push(ev(2));
+  void b.flush('manual'); // asks for a follow-up
+  setLevel('off');
+  b.levelChanged();
+  release();
+  await first;
+  await tick();
+  assert.equal(time.pendingTimers(), 0);
+});
+
+test('drain sends every envelope, waiting for the batch in flight and its follow-ups', async () => {
+  const releases: Array<() => void> = [];
+  const payloads: string[] = [];
+  const { b, time } = setup({ maxBatchBytes: 4096, flushAtCount: 1e9, flushAtBytes: 1e9 }, async (p) => {
+    payloads.push(p);
+    return new Promise<void>((r) => releases.push(r));
+  });
+  for (let i = 0; i < 200; i++) {
+    b.push(ev(i, 'z'.repeat(50)));
+  }
+
+  void b.flush('manual'); // one batch already in flight when the drain starts
+  let settled = false;
+  const drained = b.drain().then(() => {
+    settled = true;
+  });
+  for (let k = 0; k < 50 && !settled; k++) {
+    await tick();
+    releases.shift()?.();
+  }
+
+  await drained;
+  assert.equal(b.length, 0);
+  assert.ok(payloads.length > 1);
+  const ids = payloads.flatMap((p) => (JSON.parse(p) as Envelope).records.map((r) => r.attrs.i));
+  assert.deepEqual(ids, Array.from({ length: 200 }, (_, i) => i), 'in order, nothing left queued');
+  b.dispose();
+  assert.equal(time.pendingTimers(), 0);
 });
 
 test('flushes when the page is hidden or unloads', async () => {

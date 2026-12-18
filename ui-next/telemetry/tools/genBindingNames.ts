@@ -19,7 +19,9 @@ import { fileURLToPath } from 'node:url';
 
 export type NameTable = Record<number, string>;
 
-const FN_RE = /export function (\w+)\([^)]*\)[^{]*\{\s*return \$Call\.ByID\((\d+)/g;
+// The body is the `{` that opens `return $Call.ByID(` on the signature's line: a return type may hold braces of its own
+// (`$CancellablePromise<{ [_ in string]?: string }>`), so the first `{` is not necessarily the body's.
+const FN_RE = /export function (\w+)\([^)]*\)[^\n]*?\{\s*return \$Call\.ByID\((\d+)/g;
 const REEXPORT_RE = /export \* as (\w+) from '\.\/(bindings\/[^']+)'/g;
 
 export function serviceNamesFromApi(apiSource: string): Map<string, string> {

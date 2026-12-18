@@ -15,7 +15,7 @@
 import type { Attrs, AttrValue, Clock, Recorder } from './types';
 import { ATTR, isPluginId, METRIC } from './registry';
 import type { MetricDef } from './registry';
-import type { ContextManager, IdGenerator } from './traceContext';
+import type { ContextManager, IdGenerator, TraceContext } from './traceContext';
 
 export type AttrSpec =
   | { readonly type: 'enum'; readonly values: readonly string[] }
@@ -60,7 +60,9 @@ export type PluginHost = {
 };
 
 const NAME_RE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+){0,5}$/;
-const ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+// The host's plugin id shape (`frontendIDPattern`) without `.`: names are `plugin.<id>.<name>` and a name may hold dots, so a
+// dotted id would make two plugins' names collide (`a` + `b.work` and `a.b` + `work`). No plugin id in use has a dot.
+const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 class TokenBucket {
   #tokens: number;
@@ -195,7 +197,8 @@ export function createPluginTelemetryFactory(host: PluginHost) {
       return Object.assign(a, stamp);
     };
 
-    const recordSpan = (name: string, attrs: Attrs, startMs: number, endMs: number, failed: boolean, parent = host.contexts.active()?.ctx): void => {
+    // `parent` is passed by every caller: `undefined` means the span has no parent, never "whatever is active now".
+    const recordSpan = (name: string, attrs: Attrs, startMs: number, endMs: number, failed: boolean, parent: TraceContext | undefined): void => {
       const a = admit(m.spans, name, attrs);
       if (!a) {
         return;
@@ -231,7 +234,7 @@ export function createPluginTelemetryFactory(host: PluginHost) {
         };
       },
       recordSpan: (name, attrs, startMs, endMs, failed) => {
-        recordSpan(name, attrs, startMs, endMs, failed);
+        recordSpan(name, attrs, startMs, endMs, failed, host.contexts.active()?.ctx);
       },
       count(name, inc, attrs) {
         const a = admit(m.counters, name, attrs);

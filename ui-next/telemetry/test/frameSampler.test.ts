@@ -122,6 +122,30 @@ test('cost budget: a sampler over budget duty-cycles, then recovers', () => {
   assert.equal(self.attrs[ATTR.TELEMETRY_COMPONENT], 'frame_sampler');
 });
 
+test('a stop during the duty-off phase does not keep a restarted sampler off', () => {
+  const time = new FakeTime();
+  const slow = new RecordingRecorder();
+  const orig = slow.histogram.bind(slow);
+  slow.histogram = (n, v, a) => {
+    time.perf += 0.2;
+    orig(n, v, a);
+  };
+
+  const env = new FakeEnv(time);
+  const s = new FrameSampler({ env, recorder: slow, getSurface: () => 'logs', idleMs: 1e9, dutyOnMs: 500, dutyOffMs: 2000 });
+  s.start();
+  for (let i = 0; i < 200 && env.pendingRaf(); i++) {
+    env.frame(16);
+  }
+
+  assert.equal(env.pendingRaf(), 0, 'in the duty-off phase');
+  s.stop();
+  s.start();
+  assert.equal(env.pendingRaf(), 1, 'sampling again right after the restart');
+  time.advance(2000);
+  assert.equal(env.pendingRaf(), 1, 'the cancelled off-phase timer did not fire');
+});
+
 test('cheap path stays under budget and never degrades', () => {
   const { env, s } = setup({ idleMs: 1e9 });
   s.start();

@@ -8,7 +8,7 @@
 // - lazy timer: nothing scheduled while nothing is queued, so an idle window costs no wake-ups;
 // - level `off`: `push` returns before doing any work and the queue is emptied.
 //
-// Records are serialized once, at push; a flush only joins strings.
+// Records are serialized once, at push; a flush only joins strings. Sizes are UTF-8 bytes: the host caps the envelope's bytes.
 
 import type { PageEnv } from './env';
 import type { Clock, ConsentLevel, TelemetryRecord, Timers } from './types';
@@ -44,6 +44,31 @@ export type BatcherStats = {
 };
 
 export const ENVELOPE_VERSION = 1;
+
+/** Room kept in every envelope for its wrapper (`{"v":…,"seq":…,"sentAtMs":…,"dropped":…,"records":[…]}`, < 110 bytes at any counter value). */
+const ENVELOPE_RESERVE = 128;
+
+/** UTF-8 byte length of a string, without allocating (`JSON.stringify` output: lone surrogates are already escaped). */
+export function utf8Length(s: string): number {
+  let n = s.length;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) {
+      continue;
+    }
+
+    if (c < 0x800) {
+      n += 1;
+    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      n += 2; // a surrogate pair: two code units, four bytes
+      i++;
+    } else {
+      n += 2;
+    }
+  }
+
+  return n;
+}
 
 export class Batcher {
   readonly #o: Required<Omit<BatcherOptions, 'beforeFlush'>> & Pick<BatcherOptions, 'beforeFlush'>;
@@ -89,8 +114,9 @@ export class Batcher {
       return;
     }
 
-    const size = s.length;
-    if (size > this.#o.maxBatchBytes) {
+    const size = utf8Length(s);
+    if (size > this.#o.maxBatchBytes - ENVELOPE_RESERVE) {
+      // Cannot fit even an otherwise empty envelope.
       this.#drop(1);
       return;
     }
@@ -137,6 +163,7 @@ export class Batcher {
     this.#sizes = [];
     this.#head = 0;
     this.#bytes = 0;
+    this.#again = false;
     this.#cancelTimers();
   }
 
@@ -166,10 +193,11 @@ export class Batcher {
     }
 
     const parts: string[] = [];
-    let bytes = 0;
+    let bytes = 0; // records plus one separator each: at least the joined length
     while (this.length > 0) {
       const size = this.#sizes[this.#head];
-      if (parts.length > 0 && bytes + size + 1 > this.#o.maxBatchBytes - 128) {
+      // `push` admits only records that fit an empty envelope, so the first one always goes.
+      if (parts.length > 0 && bytes + size + 1 > this.#o.maxBatchBytes - ENVELOPE_RESERVE) {
         break;
       }
 
@@ -201,8 +229,8 @@ export class Batcher {
     try {
       p = this.#o.ingest(payload);
     } catch {
-      done(false);
-      p = Promise.resolve();
+      // One failure, through the same path as a rejection (backoff applies); what was thrown is not read.
+      p = Promise.reject(new Error('ingest threw'));
     }
 
     this.#inFlight = Promise.resolve(p).then(
@@ -216,6 +244,10 @@ export class Batcher {
       this.#inFlight = undefined;
       const again = this.#again;
       this.#again = false;
+      if (this.#o.level() === 'off') {
+        return; // switched off while in flight: no follow-up work
+      }
+
       // After a failure, wait for the backed-off interval instead of firing the rest of the queue at a struggling host.
       if (this.#failures === 0 && (again || truncated || this.length >= this.#o.flushAtCount)) {
         this.#flushSoon();
@@ -246,7 +278,30 @@ export class Batcher {
     return { ...this.#st, queued: this.length, bytes: this.#bytes };
   }
 
+  /**
+   * Sends everything queued, one batch at a time, and settles once the batch in flight and every follow-up batch have
+   * finished (a failed batch is dropped, as always; the rest still goes). For a final flush before `dispose`.
+   */
+  async drain(reason: FlushReason = 'manual'): Promise<void> {
+    // Bounded: every flush takes at least one record off the bounded queue, and every other pass awaits one.
+    let flushed = false; // at least one flush of our own, so `beforeFlush` drains the aggregates
+    for (let i = 0; i < 2 * (this.#o.maxQueueCount + 2); i++) {
+      if (this.#inFlight) {
+        await this.#inFlight;
+        continue;
+      }
+
+      if (this.#o.level() === 'off' || (flushed && this.length === 0 && this.#droppedPending === 0)) {
+        return;
+      }
+
+      flushed = true;
+      await this.flush(reason);
+    }
+  }
+
   dispose(): void {
+    this.#again = false;
     this.#cancelTimers();
   }
 

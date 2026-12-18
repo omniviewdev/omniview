@@ -107,6 +107,21 @@ test('telemetry is issued once per plugin, only for valid ids', () => {
   factory.forPlugin('acme', MANIFEST);
   assert.throws(() => factory.forPlugin('acme', MANIFEST), /already issued/);
   assert.throws(() => factory.forPlugin('Bad Id/..', MANIFEST), /invalid plugin id/);
+  // `a` + `b.work` and `a.b` + `work` would both be `plugin.a.b.work`: a dotted id is refused.
+  assert.throws(() => factory.forPlugin('acme.b', MANIFEST), /invalid plugin id/);
+});
+
+test('a span started with nothing active stays a root, even when it ends inside an interaction', () => {
+  const { time, rec, contexts, factory } = setup();
+  const t = factory.forPlugin('acme', MANIFEST);
+  const h = t.startSpan('widgets.load');
+  time.advance(10);
+  const later = { traceId: '3'.repeat(32), spanId: '4'.repeat(16), sampled: true };
+  contexts.setAmbient(later, 100);
+  h.end();
+  assert.equal(rec.spans.length, 1);
+  assert.notEqual(rec.spans[0].traceId, later.traceId);
+  assert.equal(rec.spans[0].parentSpanId, undefined);
 });
 
 test('startSpan parents on the context active when it began', () => {

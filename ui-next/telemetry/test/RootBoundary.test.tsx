@@ -13,12 +13,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const THROWN = 'cannot read the widget spec of /home/someone/secret.yaml';
+
 function Thrower(): never {
-  throw new TypeError('cannot read the widget spec of /home/someone/secret.yaml');
+  throw new TypeError(THROWN);
+}
+
+/** The boundary's own console line, and nothing else: React's own report of the caught error goes to `onCaughtError`. */
+function assertLogged(logged: { mock: { calls: unknown[][] } }): void {
+  assert.equal(logged.mock.calls.length, 1);
+  const [message, error, componentStack] = logged.mock.calls[0];
+  assert.equal(message, '[window] the window failed to render');
+  assert.ok(error instanceof TypeError);
+  assert.equal(error.message, THROWN);
+  assert.match(String(componentStack), /^\n\s+at Thrower /);
 }
 
 test('a throw in a root child draws the fallback and records ui.error with source root_boundary', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const caught = vi.fn();
   const time = new FakeTime();
   const envelopes: Array<{ records: TelemetryRecord[] }> = [];
   const telemetry = installUiTelemetry({
@@ -37,9 +50,12 @@ test('a throw in a root child draws the fallback and records ui.error with sourc
     <RootBoundary report={telemetry.boundary({ source: 'root_boundary' })} fallback={<p>The window failed.</p>}>
       <Thrower />
     </RootBoundary>,
+    { onCaughtError: caught },
   );
 
   assert.ok(screen.getByText('The window failed.'));
+  assertLogged(logged);
+  assert.equal(caught.mock.calls.length, 1);
   await telemetry.flush();
   const records = envelopes.flatMap((e) => e.records);
   const event = records.find((r) => r.kind === 'event' && r.name === EVENT.UI_ERROR);
@@ -57,15 +73,17 @@ test('a throw in a root child draws the fallback and records ui.error with sourc
 });
 
 test('a report that throws still leaves the fallback drawn', () => {
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   render(
     <RootBoundary report={() => {
       throw new Error('report');
     }} fallback={<p>Fallback</p>}>
       <Thrower />
     </RootBoundary>,
+    { onCaughtError: vi.fn() },
   );
   assert.ok(screen.getByText('Fallback'));
+  assertLogged(logged);
 });
 
 test('children that render are drawn as they are', () => {

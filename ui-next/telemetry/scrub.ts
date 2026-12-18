@@ -25,9 +25,10 @@ const RULES: readonly Rule[] = [
   [/\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|cloud|internal|local|lan|corp|svc|cluster|amazonaws|azure|gcp)\b(?::\d+)?/gi, '<host>'],
   // Long opaque strings: keys, hashes, base64 blobs.
   [/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, '<token>'],
-  // Quoted strings: a backend's errors quote resource names (`widgets "web-7d9" not found`); contract principle 4.
-  [/"[^"\n]{1,200}"/g, '"<str>"'],
-  [/'[^'\n]{1,200}'/g, '\'<str>\''],
+  // Quoted strings, of any length within the bounded input: a backend's errors quote resource names (`widgets "web-7d9" not
+  // found`); contract principle 4.
+  [/"[^"\n]+"/g, '"<str>"'],
+  [/'[^'\n]+'/g, '\'<str>\''],
   [/\b\d{6,}\b/g, '<n>'],
 ];
 
@@ -39,10 +40,20 @@ export function scrubMessage(text: unknown, max = MAX_MESSAGE): string {
     return '';
   }
 
-  let s = text.length > 4 * max ? text.slice(0, 4 * max) : text;
+  const cut = text.length > 4 * max;
+  let s = cut ? text.slice(0, 4 * max) : text;
   s = s.replace(CONTROL, ' ');
   for (const [re, to] of RULES) {
     s = s.replace(re, to);
+  }
+
+  if (cut) {
+    // The cut may have removed a quoted value's closing quote: an unpaired quote left now opens one. Redact it to the end.
+    for (const q of ['"', '\'']) {
+      if (s.split(q).length % 2 === 0) {
+        s = s.slice(0, s.lastIndexOf(q)) + q + '<str>';
+      }
+    }
   }
 
   s = s.replace(/\s+/g, ' ').trim();

@@ -33,6 +33,17 @@ test('scrubber replaces identifiers with placeholders and leaves error shapes al
   }
 });
 
+test('scrubber redacts long quoted values, and one whose closing quote the input bound cut off', () => {
+  const long = 'private customer '.repeat(16);
+  assert.equal(scrubMessage(`widgets "${long}" not found`), 'widgets "<str>" not found');
+  assert.equal(scrubMessage(`widgets '${long}' not found`), 'widgets \'<str>\' not found');
+  const cut = scrubMessage(`widgets "${'private customer '.repeat(100)}" not found`);
+  assert.ok(!cut.includes('private'), cut);
+  assert.equal(cut, 'widgets "<str>');
+  const cutSingle = scrubMessage(`get 'a' then 'b' then '${'private customer '.repeat(100)}' failed`);
+  assert.equal(cutSingle, 'get \'<str>\' then \'<str>\' then \'<str>');
+});
+
 test('scrubber bounds length, strips control and bidi characters, tolerates non-strings', () => {
   const long = 'x '.repeat(500);
   const out = scrubMessage(long);
@@ -146,6 +157,17 @@ test('rejections, non-errors, resource loads, chunk loads and unhandled app erro
   ]);
   class MyPluginError extends Error {}
   assert.equal(errorTypeOf(new MyPluginError('x')), 'custom', 'custom class names do not become attribute values');
+  class MyAbortError extends Error {
+    override name = 'AbortError';
+  }
+  assert.equal(errorTypeOf(new MyAbortError('x')), 'custom', 'a subclass that borrows a listed name stays custom');
+});
+
+test('native DOMExceptions are typed by their name', () => {
+  assert.equal(errorTypeOf(new DOMException('aborted', 'AbortError')), 'abort_error');
+  assert.equal(errorTypeOf(new DOMException('full', 'QuotaExceededError')), 'quota_exceeded_error');
+  assert.equal(errorTypeOf(new DOMException('no', 'SecurityError')), 'security_error');
+  assert.equal(errorTypeOf({ name: 'AbortError', message: 'plain object' }), 'abort_error');
 });
 
 test('dedupe within 1 s counts but does not re-emit; a per-minute cap drops the rest', () => {
@@ -177,11 +199,11 @@ test('boundary reporter: host-supplied plugin id, component names as fingerprint
   const { reporter, rec, contexts } = setup();
   const ctx = { traceId: 'f'.repeat(32), spanId: 'e'.repeat(16), sampled: true };
   contexts.setAmbient(ctx, 1000);
-  const onError = boundaryReporter(reporter, { pluginId: 'argocd' });
+  const onError = boundaryReporter(reporter, { pluginId: 'acme' });
   const thrown = { name: 'Error', message: 'render failed' }; // no stack (some engines, thrown objects)
   onError(thrown, { componentStack: '\n    at AppList (x)\n    at Placement (y)' });
   const ev = rec.events[0];
-  assert.equal(ev.attrs[ATTR.ATTRIBUTED_PLUGIN], 'argocd');
+  assert.equal(ev.attrs[ATTR.ATTRIBUTED_PLUGIN], 'acme');
   assert.equal(ev.attrs[ATTR.ERROR_SOURCE], 'boundary');
   assert.equal(ev.attrs[ATTR.ERROR_FINGERPRINT], stackFingerprint('error', ['AppList', 'Placement']));
   assert.deepEqual(ev.ctx, { traceId: ctx.traceId, spanId: ctx.spanId });

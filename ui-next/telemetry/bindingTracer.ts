@@ -84,6 +84,11 @@ export type BindingTracerOptions = {
   readonly clock: Clock;
   /** False when the effective level is `off`: the wrapper then calls straight through. */
   readonly enabled: () => boolean;
+  /**
+   * Bumped each time collection switches off. A call records only if it is unchanged when the call settles, so a call
+   * started before an off → on switch does not record its old trace and timing under the new enabled period.
+   */
+  readonly epoch?: () => number;
   /** Head sampling decision for new roots. */
   readonly sample?: () => boolean;
   readonly classify?: (error: unknown) => Classified;
@@ -120,8 +125,13 @@ export function wrapBinding(service: string, method: string, fn: AnyFn, recorder
     };
     const traceparent = formatTraceparent(ctx);
     const start = opts.clock.now();
+    const epoch = opts.epoch?.();
 
     const finish = (failed: boolean, error?: unknown): void => {
+      if (!opts.enabled() || opts.epoch?.() !== epoch) {
+        return; // switched off since the call began (and maybe on again): not this period's call
+      }
+
       try {
         const end = opts.clock.now();
         const ms = end - start;

@@ -133,6 +133,7 @@ export class FrameSampler {
     }
 
     this.#offTimer = undefined;
+    this.#offPhase = false; // the cancelled timer would have cleared it: a restart must be able to sample
     this.#halt();
   }
 

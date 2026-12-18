@@ -1273,7 +1273,7 @@ metrics:
     owner: core
     expires: never
     attributes: [omniview.ui.interaction.type, omniview.ui.surface, omniview.ui.measure.source, omniview.telemetry.overflow]
-    note: pointerdown and keydown to next paint (ui-next/telemetry/interactionLatency.ts)
+    note: input to next paint, the maximum over the whole interaction (pointerdown, pointerup and click; keydown and keyup) (ui-next/telemetry/interactionLatency.ts)
   omniview.ui.error.count:
     instrument: counter
     unit: "{error}"

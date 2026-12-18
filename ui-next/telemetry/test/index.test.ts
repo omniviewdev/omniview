@@ -9,7 +9,7 @@ import { FakeEnv, FakeTime, seqRandom, tick } from './fakes';
 
 type Envelope = { v: number; dropped: number; records: TelemetryRecord[] };
 
-function setup(level: ConsentLevel = 'local') {
+function setup(level: ConsentLevel = 'local', batcher?: { maxBatchBytes?: number }) {
   const time = new FakeTime();
   const env = new FakeEnv(time);
   const fetchHost: FetchHost = { fetch: () => undefined };
@@ -48,6 +48,7 @@ function setup(level: ConsentLevel = 'local') {
     random: seqRandom(42),
     sampleRatio: 1,
     resolvePlugin: (u) => (u.includes('omniview-plugin://acme/') ? 'acme' : undefined),
+    batcher,
   });
   return { time, env, t, requests, settle, envelopes, ingestCalls, fetchHost, origFetch, setSurface: (s: string) => (surface = s) };
 }
@@ -134,6 +135,39 @@ test('level off: no listeners, no timers, no headers, no ingest; switching on an
   assert.equal(s.ingestCalls.length, 0, 'what was queued before going off is discarded, not sent');
 });
 
+test('a binding begun before an off → on switch records nothing when it settles after it', async () => {
+  const s = setup();
+  const p = s.t.bindings.ResourceClient.Get();
+  s.t.setLevel('off');
+  s.t.setLevel('local');
+  s.settle[0]();
+  await p;
+  await tick();
+  await s.t.flush();
+  const all = records(s.envelopes);
+  assert.ok(!all.some((r) => r.kind === 'span' && r.name === SPAN.BINDING), 'no span from the earlier period');
+  assert.ok(!all.some((r) => r.kind === 'metric' && r.name === METRIC.BINDING_DURATION), 'no duration from the earlier period');
+  const q = s.t.bindings.ResourceClient.Get();
+  s.settle[1]();
+  await q;
+  await tick();
+  await s.t.flush();
+  assert.ok(records(s.envelopes).some((r) => r.kind === 'span' && r.name === SPAN.BINDING), 'a call of this period records');
+});
+
+test('a boundary catch at off leaves no trace: the same error is reported once collection is back on', async () => {
+  const s = setup();
+  const report = s.t.boundary({ source: 'root_boundary' });
+  const err = new Error('render failed');
+  s.t.setLevel('off');
+  report(err, { componentStack: '\n    at Widgets (x)' });
+  s.t.setLevel('local');
+  report(err, { componentStack: '\n    at Widgets (x)' });
+  await s.t.flush();
+  assert.equal(records(s.envelopes).filter((r) => r.kind === 'event').length, 1, 'not deduped against the off-period catch');
+  assert.deepEqual((s.t.stats() as { errors: { reported: number; deduped: number } }).errors, { reported: 1, deduped: 0, rateLimited: 0 });
+});
+
 test('plugin telemetry and runtime-hook spans flow through the same envelope', async () => {
   const s = setup();
   const acme = s.t.forPlugin('acme', { histograms: { 'decode.ms': { bounds: [1, 10, 100] } }, spans: { 'widgets.load': {} } });
@@ -159,6 +193,31 @@ test('stats and dispose: final flush, fetch restored', async () => {
   const st = s.t.stats() as { transport: { hits: number } };
   assert.equal(typeof st.transport.hits, 'number');
   assert.equal(s.fetchHost.fetch, s.origFetch, 'interceptor removed');
+});
+
+test('dispose drains every envelope, then ignores late writes and never restarts', async () => {
+  const s = setup('local', { maxBatchBytes: 2048 });
+  for (let i = 0; i < 40; i++) {
+    s.t.recorder.event('ui.error', { i, pad: 'x'.repeat(100) });
+  }
+
+  const p = s.t.bindings.ResourceClient.Get(); // still pending when dispose begins
+  const done = s.t.dispose();
+  s.t.recorder.event('ui.error', { late: true }); // after dispose began, before its first await settles
+  await done;
+  assert.ok(s.ingestCalls.length > 1, 'more than one envelope');
+  assert.equal(records(s.envelopes).filter((r) => r.kind === 'event').length, 40, 'everything queued went out, the late write did not');
+  const sent = s.ingestCalls.length;
+  s.settle[0]();
+  await p;
+  await tick();
+  s.t.setLevel('off');
+  s.t.setLevel('local');
+  assert.equal(s.env.listenerCount(), 0, 'no collector restarted');
+  assert.equal(s.time.pendingTimers(), 0, 'no timer from the late binding');
+  s.time.advance(60_000);
+  await tick();
+  assert.equal(s.ingestCalls.length, sent);
 });
 
 test('traceCallByID: the Call.ByID choke point uses the same allow-list, transport and exclusions', async () => {

@@ -94,7 +94,9 @@ export function errorTypeOf(thrown: unknown): UiErrorType {
       /* proxy trap */
     }
 
-    const builtin = typeof ctor !== 'function' || ctor === Object || Object.hasOwn(BUILTIN_ERROR_TYPES, (ctor as { name?: string }).name ?? '');
+    // A native DOMException's constructor is `DOMException` whatever its `name` (AbortError, QuotaExceededError, …).
+    const ctorName = typeof ctor === 'function' ? (ctor as { name?: string }).name ?? '' : '';
+    const builtin = typeof ctor !== 'function' || ctor === Object || ctorName === 'DOMException' || Object.hasOwn(BUILTIN_ERROR_TYPES, ctorName);
     return builtin ? BUILTIN_ERROR_TYPES[name] : 'custom';
   }
 

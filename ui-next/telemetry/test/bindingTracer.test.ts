@@ -283,6 +283,29 @@ test('request-scope: ignores non-runtime fetches, merges Headers/array forms, un
   assert.equal(seen.length, 4);
 });
 
+test('request-scope: a chunked runtime request is a miss, and its chunks carry no context', () => {
+  const misses: string[] = [];
+  const t = createRequestScopeTransport((c) => misses.push(c.method));
+  const seen: unknown[] = [];
+  const host: FetchHost = { fetch: (_u, init) => seen.push(init?.headers) };
+  t.installFetchInterceptor(host);
+  const call = { service: 'S', method: 'Big', op: { domain: 'resource' as const, name: 'get' }, traceparent: '00-' + 'a'.repeat(32) + '-' + 'b'.repeat(16) + '-01' };
+  // Wails 3.1 sends the first chunk synchronously; the rest, and the dispatching last chunk, after awaits.
+  const chunk = (i: number) => ({ 'x-wails-client-id': 'c', 'x-wails-chunk-id': 'n1', 'x-wails-chunk-index': String(i), 'x-wails-chunk-total': '2' });
+  t.invoke(call, () => {
+    host.fetch('/wails/runtime', { headers: chunk(0) });
+  }, []);
+  host.fetch('/wails/runtime', { headers: chunk(1) });
+  assert.deepEqual(seen, [chunk(0), chunk(1)], 'no chunk carries the context');
+  assert.deepEqual(t.stats(), { hits: 0, misses: 1 });
+  assert.deepEqual(misses, ['Big']);
+  t.invoke({ ...call, method: 'Small' }, () => {
+    host.fetch('/wails/runtime', { headers: { 'x-wails-client-id': 'c' } });
+  }, []);
+  assert.equal((seen[2] as Record<string, string>)[TRACEPARENT_HEADER], call.traceparent, 'an unchunked call is unchanged');
+  assert.deepEqual(t.stats(), { hits: 1, misses: 1 });
+});
+
 test('(a) trailing-arg: only carrier-capable methods get the extra argument', async () => {
   const time = new FakeTime();
   const rec = new RecordingRecorder();

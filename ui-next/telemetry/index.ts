@@ -83,7 +83,11 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
   const clock = opts.clock ?? realClock;
   const timers = opts.timers ?? realTimers;
   let level: ConsentLevel = opts.level;
-  const on = (): boolean => level !== 'off';
+  // Set when `dispose` begins: producers stop at once; the queue stays up for the final drain.
+  let disposed = false;
+  const on = (): boolean => level !== 'off' && !disposed;
+  // Bumped on every switch to off (and on dispose): work begun before it records nothing after it (bindingTracer).
+  let epoch = 0;
 
   const contexts = new ContextManager(() => clock.now());
   const ids = new IdGenerator(opts.random);
@@ -175,6 +179,7 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
     ids,
     clock,
     enabled: on,
+    epoch: () => epoch,
     sample,
     classify: opts.classify,
     exclude: opts.exclude ?? DEFAULT_EXCLUDE,
@@ -197,7 +202,7 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
 
   let detachers: Array<() => void> = [];
   const startCollectors = () => {
-    if (detachers.length) {
+    if (detachers.length || disposed) {
       return;
     }
 
@@ -229,7 +234,16 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
     recorder,
     contexts,
     runtimeRecorder,
-    boundary: (scope) => boundaryReporter(errors, scope),
+    boundary: (scope) => {
+      const report = boundaryReporter(errors, scope);
+      // Checked on every catch, not when the hook is made: at `off` an error must not reach the reporter's dedupe and
+      // rate-limit state, or it would suppress the same error's report once collection is back on.
+      return (error, info) => {
+        if (on()) {
+          report(error, info);
+        }
+      };
+    },
     queryFailure: (error, queryKey) => {
       recordQueryFailure(recorder, error, queryKey, opts.classify);
     },
@@ -242,6 +256,7 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
 
       level = next;
       if (next === 'off') {
+        epoch++;
         stopCollectors();
         agg.drain(); // discard
         batcher.levelChanged();
@@ -251,8 +266,17 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
     },
     flush: async () => batcher.flush('manual'),
     async dispose() {
-      await batcher.flush('manual');
+      if (disposed) {
+        return;
+      }
+
+      // Before the first await: no new recording, no restart, and the collectors' listeners go now. What is already
+      // queued or aggregated still goes out in the drain (its `beforeFlush` pushes straight to the batcher).
+      frames.drainSelf(); // the sampler's last self-cost figure, while recording is still open
+      disposed = true;
+      epoch++;
       stopCollectors();
+      await batcher.drain('manual');
       batcher.dispose();
     },
     stats: () => ({

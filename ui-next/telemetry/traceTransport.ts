@@ -12,10 +12,13 @@
 //                     (test: "set-next races under concurrency").
 //  (c) request-scope  the per-call id is the binding's own HTTP request. The wrapper parks the traceparent in a slot,
 //                     calls the generated function, which synchronously reaches `fetch`; a fetch interceptor moves the slot
-//                     into `traceparent` / `x-omniview-op` headers of that one runtime request. A Go asset middleware
-//                     reads them into the request context, which Wails carries into the bound method's `ctx`. No binding
-//                     signature changes, one IPC per call. A call whose fetch did not happen synchronously (runtime
-//                     change, chunked >512 KiB path, a wrapper that awaits first) is counted as a *miss*, never mis-parented.
+//                     into `traceparent` / `x-omniview-op` headers of that one runtime request, for a Go asset middleware to
+//                     read into the request context, which Wails carries into the bound method's `ctx`. No binding
+//                     signature changes, one IPC per call. A *hit* means the headers were attached to the request that
+//                     dispatches the call, not that Go read them. A call whose dispatching request did not get them is
+//                     counted as a *miss*, never mis-parented: its fetch did not happen synchronously (a runtime change, a
+//                     wrapper that awaits first), or the body took Wails' chunked path (>512 KiB), whose dispatching request
+//                     is the last chunk, sent after an await.
 //
 // Recommended: (c), with the miss counter as its tripwire, and an upstream Wails request for a per-call header option on
 // `Call.ByID` so the interceptor can go away.
@@ -86,6 +89,8 @@ export type FetchHost = { fetch: FetchLike };
 
 export const TRACEPARENT_HEADER = 'traceparent';
 export const OP_HEADER = 'x-omniview-op';
+/** Set on every request of Wails' chunked path (patches/@wailsio__runtime@3.1.0.patch, `sendChunked`). */
+export const WAILS_CHUNK_HEADER = 'x-wails-chunk-id';
 
 export type RequestScopeTransport = TraceTransport & {
   /** Wraps `host.fetch`; returns an uninstall function. Install before the first binding call. */
@@ -129,7 +134,18 @@ function mergeHeaders(headers: unknown, extra: Record<string, string>): Record<s
   return Object.assign(out, extra);
 }
 
-type Slot = { traceparent: string; op: string; consumed: boolean };
+function isChunked(headers: unknown): boolean {
+  for (const k of Object.keys(mergeHeaders(headers, {}))) {
+    if (k.toLowerCase() === WAILS_CHUNK_HEADER) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** `consumed`: headers attached to the dispatching request (a hit). `spent`: the call's runtime request was seen, without them. */
+type Slot = { traceparent: string; op: string; consumed: boolean; spent: boolean };
 
 export function createRequestScopeTransport(onMiss?: (call: BindingCall) => void): RequestScopeTransport {
   let pending: Slot | undefined;
@@ -139,7 +155,7 @@ export function createRequestScopeTransport(onMiss?: (call: BindingCall) => void
   return {
     name: 'request-scope',
     invoke(call, fn, args) {
-      const slot: Slot = { traceparent: call.traceparent, op: `${call.op.domain}.${call.op.name}`, consumed: false };
+      const slot: Slot = { traceparent: call.traceparent, op: `${call.op.domain}.${call.op.name}`, consumed: false, spent: false };
       const previous = pending;
       pending = slot;
       try {
@@ -158,9 +174,14 @@ export function createRequestScopeTransport(onMiss?: (call: BindingCall) => void
       const original = host.fetch;
       const intercepted: FetchLike = function (this: unknown, input, init) {
         const slot = pending;
-        if (slot && !slot.consumed && isRuntimeUrl(urlOf(input))) {
-          slot.consumed = true;
-          init = { ...(init ?? {}), headers: mergeHeaders(init?.headers, { [TRACEPARENT_HEADER]: slot.traceparent, [OP_HEADER]: slot.op }) };
+        if (slot && !slot.consumed && !slot.spent && isRuntimeUrl(urlOf(input))) {
+          if (isChunked(init?.headers)) {
+            // The first chunk: the call is dispatched by the last one, after an await, which this slot cannot reach.
+            slot.spent = true;
+          } else {
+            slot.consumed = true;
+            init = { ...(init ?? {}), headers: mergeHeaders(init?.headers, { [TRACEPARENT_HEADER]: slot.traceparent, [OP_HEADER]: slot.op }) };
+          }
         }
 
         return original.call(this, input, init);

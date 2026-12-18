@@ -62,6 +62,46 @@ test('hidden window: no rAF ever fires, so measurements are dropped instead of h
   assert.equal(il.stats().pending, 0);
   assert.equal(il.stats().dropped, 2);
   assert.equal(lat(rec).length, 0);
+  assert.equal(env.pendingRaf(), 0, 'the abandoned frame is cancelled');
+  env.isVisible = true;
+  env.emit('window', 'pointerdown');
+  assert.equal(env.pendingRaf(), 1, 'the next input arms a frame of its own');
+  env.frame(12);
+  time.advance(0);
+  assert.deepEqual(lat(rec).map((h) => h.value), [12]);
+});
+
+test('an input after the frame but before its post-frame task waits for its own frame', () => {
+  const { time, env, rec } = setup();
+  env.emit('window', 'pointerdown');
+  env.frame(16); // rAF runs, the post-frame task is queued
+  env.emit('window', 'keydown');
+  assert.equal(env.pendingRaf(), 1, 'the keydown armed the next frame');
+  time.advance(0);
+  assert.deepEqual(lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]), [['pointer', 16]], 'the post-frame task records only its frame\'s input');
+  env.frame(10);
+  time.advance(0);
+  assert.deepEqual(lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]), [['pointer', 16], ['key', 10]]);
+});
+
+test('stop cancels the fallback frame and its post-frame task; a restart measures afresh', () => {
+  const { time, env, rec, il } = setup();
+  env.emit('window', 'pointerdown');
+  il.stop();
+  assert.equal(env.pendingRaf(), 0);
+  assert.equal(time.pendingTimers(), 0);
+  il.start();
+  env.emit('window', 'pointerdown');
+  env.frame(16); // post-frame task queued
+  il.stop();
+  assert.equal(time.pendingTimers(), 0);
+  il.start();
+  time.advance(5);
+  env.emit('window', 'pointerdown');
+  assert.equal(env.pendingRaf(), 1, 'the restart arms its own frame');
+  env.frame(20);
+  time.advance(0);
+  assert.deepEqual(lat(rec).map((h) => h.value), [20]);
 });
 
 test('a future-epoch timeStamp is not trusted', () => {
@@ -91,6 +131,25 @@ test('Event Timing (WebView2): uses entry durations, max over the interaction; u
     ['pointer', 152, 'event_timing'],
     ['key', 8, 'event_timing'],
   ]);
+});
+
+test('Event Timing: a slow pointerup or click whose pointerdown had no entry counts for that interaction', () => {
+  const { time, env, rec } = setup({ types: ['event'] });
+  const t0 = time.perf;
+  env.emit('window', 'pointerdown'); // fast: no pointerdown entry
+  time.advance(40);
+  const t1 = time.perf;
+  env.emit('window', 'pointerdown'); // a second pointer interaction, also no pointerdown entry
+  FakePerformanceObserver.deliver('event', [
+    { entryType: 'event', name: 'click', startTime: t1 + 30, duration: 200, interactionId: 9 },
+    { entryType: 'event', name: 'pointerup', startTime: t1 + 20, duration: 96, interactionId: 9 },
+  ]);
+  time.advance(1000);
+  time.advance(1000);
+  assert.deepEqual(lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]), [
+    ['pointer', 8],
+    ['pointer', 200],
+  ], `the earlier interaction (${t0}) stays fast; the later one records the max of its click and pointerup`);
 });
 
 test('unsampled interactions keep their span only when slow', () => {

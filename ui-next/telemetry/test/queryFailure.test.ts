@@ -21,6 +21,15 @@ test('categories come from the first two segments; anything else is other', () =
   assert.equal(queryCategory([]), 'other');
 });
 
+test('a plugin id that spells a namespace does not override the namespace of a plugin-scoped key', () => {
+  assert.equal(queryCategory(['acme', 'connection', 'profiles']), 'connection');
+  assert.equal(queryCategory(['logs', 'connection', 'profiles']), 'connection');
+  assert.equal(queryCategory(['exec', 'resource-v2', 'enumerate']), 'resource');
+  assert.equal(queryCategory(['settings', 'plugin', 'acme']), 'settings', 'a host key keeps its namespace');
+  assert.equal(queryCategory(['settings', 'host', '']), 'settings');
+  assert.equal(queryCategory(['metric', 'providers']), 'metric');
+});
+
 test('a classifier that throws never turns the failure into a second one', () => {
   const r = new RecordingRecorder();
   assert.doesNotThrow(() => {

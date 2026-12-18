@@ -496,11 +496,16 @@ tasks:
       - cmd: |
           set -e
           BINDINGS_DIR={{.BINDINGS_OUTPUT_DIRECTORY | shellQuote}}
+          NAMES_TABLE=ui-next/telemetry/bindingNames.gen.ts
           TMPDIR=$(mktemp -d)
           cleanup() {
             if [ -d "$TMPDIR/bindings-before" ]; then
               rm -rf "$BINDINGS_DIR"
               cp -R "$TMPDIR/bindings-before" "$BINDINGS_DIR"
+            fi
+            # `task bindings` below also rewrites the method-name table: restore it with the bindings it was built from.
+            if [ -f "$TMPDIR/names-before" ]; then
+              cp "$TMPDIR/names-before" "$NAMES_TABLE"
             fi
             rm -rf "$TMPDIR"
           }
@@ -508,9 +513,12 @@ tasks:
           if [ -d "$BINDINGS_DIR" ]; then
             cp -R "$BINDINGS_DIR" "$TMPDIR/bindings-before"
           fi
+          if [ -f "$NAMES_TABLE" ]; then
+            cp "$NAMES_TABLE" "$TMPDIR/names-before"
+          fi
           # The method-name table must match the committed bindings; when those are stale, the diff below says so.
           if [ "$BINDINGS_DIR" = packages/omniviewdev-runtime/src/bindings ]; then
-            node ui-next/telemetry/tools/genBindingNames.ts packages/omniviewdev-runtime/src --out ui-next/telemetry/bindingNames.gen.ts --check
+            node ui-next/telemetry/tools/genBindingNames.ts packages/omniviewdev-runtime/src --out "$NAMES_TABLE" --check
           fi
           task bindings BINDINGS_OUTPUT_DIRECTORY={{.BINDINGS_OUTPUT_DIRECTORY | shellQuote}} {{if .HOST_INPUT_MODFILE}}GO_MODFILE={{.HOST_INPUT_MODFILE | shellQuote}}{{end}} {{if .HOST_MOD_OUTPUT_DIRECTORY}}HOST_MOD_OUTPUT_DIRECTORY={{.HOST_MOD_OUTPUT_DIRECTORY | shellQuote}}{{end}} {{if .GO_BUILD_CACHE_DIRECTORY}}GO_BUILD_CACHE_DIRECTORY={{.GO_BUILD_CACHE_DIRECTORY | shellQuote}}{{end}} {{if .BUILD_FLAGS}}BUILD_FLAGS={{.BUILD_FLAGS | shellQuote}}{{end}}
           if [ -d "$TMPDIR/bindings-before" ]; then

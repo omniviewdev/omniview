@@ -12,10 +12,23 @@ export function IngestFrontendSignals(payload: string): $CancellablePromise<void
 }
 export function List(): $CancellablePromise<$models.Window[]> {
     return $Call.ByID(11, );
+}
+export function GetState(name: string): $CancellablePromise<{ [_ in string]?: string }> {
+    return $Call.ByID(2822783534, name).then(($result: any) => {
+        return $$createType2($result);
+    });
+}
+export function ListStates(): $CancellablePromise<{ [_ in string]?: { [_ in string]?: string } }> {
+    return $Call.ByID(3392737293).then(($result: any) => {
+        return $$createType5($result);
+    });
+}
+export function Log(level: string, msg: string, fields: { [_ in string]?: any }): $CancellablePromise<void> {
+    return $Call.ByID(7, level, msg, fields);
 }`;
 
 test('parses generated modules and api.ts re-exports', () => {
-  assert.deepEqual(methodsFromModule(GENERATED), [['IngestFrontendSignals', 623015471], ['List', 11]]);
+  assert.deepEqual(methodsFromModule(GENERATED), [['IngestFrontendSignals', 623015471], ['List', 11], ['GetState', 2822783534], ['ListStates', 3392737293], ['Log', 7]]);
   const api = 'export * as TelemetryClient from \'./bindings/github.com/x/internal/telemetry/telemetrybinding\';\nexport * as ResourceClient from \'./resource/v2/client\';';
   assert.deepEqual([...serviceNamesFromApi(api)], [['bindings/github.com/x/internal/telemetry/telemetrybinding', 'TelemetryClient']]);
 });
@@ -31,7 +44,14 @@ test('builds the id table with api names and package-qualified fallbacks', () =>
     writeFileSync(join(dir, 'bindings/github.com/x/backend/pkg/plugin/resource/models.ts'), 'export function NotABinding() { return $Call.ByID(1); }');
     const { table, collisions } = buildTable(dir);
     assert.deepEqual(collisions, []);
-    assert.deepEqual(table, { 11: 'TelemetryClient.List', 42: '_resource_servicewrapper.Get', 623015471: 'TelemetryClient.IngestFrontendSignals' });
+    assert.deepEqual(table, {
+      7: 'TelemetryClient.Log',
+      11: 'TelemetryClient.List',
+      42: '_resource_servicewrapper.Get',
+      623015471: 'TelemetryClient.IngestFrontendSignals',
+      2822783534: 'TelemetryClient.GetState',
+      3392737293: 'TelemetryClient.ListStates',
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

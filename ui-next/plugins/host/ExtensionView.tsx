@@ -14,6 +14,7 @@ import { TabsProvider } from '../../shell/tabs/context';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
+import { pluginOf } from './extensionDeclarations';
 import { recordKey } from './extensionDiagnostics';
 import { useExtensionRelated } from './extensionRelated';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
@@ -210,7 +211,7 @@ export class ExtensionView extends Component<Props, State> {
     return (
       <section aria-label={live ? live.demand.binding.declaration.label : 'Extension view'} ref={this.region} tabIndex={-1}>
         {live && Body ? (
-          <PlacementBoundary placement={surface ?? 'detail-tab'} onError={this.failed} fallback={() => {
+          <PlacementBoundary placement={surface ?? 'detail-tab'} plugin={pluginOf(live.demand.binding.offer)} onError={this.failed} fallback={() => {
             // Drawn while the DOM is still the Body's: if focus is inside it, the region takes the focus back once the Body is gone (`componentDidUpdate`).
             this.recoverFocus ||= this.region.current?.contains(document.activeElement) === true;
             return unavailable;
