@@ -293,7 +293,7 @@ func registerMeasurements(meter metric.Meter, m *Metrics) error {
 	if m.PipelineWork, err = meter.Int64Counter("omniview.metric.pipeline.work", metric.WithDescription("Dispatched target and target-metric pair counts; validated response result counts")); err != nil {
 		return err
 	}
-	if m.PipelineResponseBytes, err = meter.Int64Histogram("omniview.metric.pipeline.response_bytes", metric.WithUnit("By"), metric.WithDescription("JSON bytes of validated bounded provider responses before caller projection")); err != nil {
+	if m.PipelineResponseBytes, err = meter.Int64Histogram("omniview.metric.pipeline.response_bytes", metric.WithUnit("By"), metric.WithExplicitBucketBoundaries(telemetrykeys.MetricMetricPipelineResponseBytesBuckets...), metric.WithDescription("JSON bytes of validated bounded provider responses before caller projection")); err != nil {
 		return err
 	}
 	state, err := meter.Int64ObservableGauge("omniview.metric.pipeline.state", metric.WithUnit("{item}"), metric.WithDescription("Sampled coordinator counts; queued means interests with uncovered work; inflight includes retired jobs until provider return"))

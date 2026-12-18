@@ -429,10 +429,11 @@ Metrics never carry install or session IDs.
 | Metric | Instrument | Unit | Buckets | Attributes | Owner | Expires |
 |---|---|---|---|---|---|---|
 | `omniview.binding.duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000 | `omniview.op.domain`, `omniview.outcome`, `error.type`, `omniview.telemetry.overflow` | core | never |
+| `omniview.ipc.heartbeat.rtt` | histogram | `ms` | exponential | - | core | never |
 | `omniview.metric.pipeline.events` | counter | `{event}` | - | - | core | never |
 | `omniview.metric.pipeline.provider_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 | `omniview.metric.pipeline.queue_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
-| `omniview.metric.pipeline.response_bytes` | histogram | `By` | - | - | core | never |
+| `omniview.metric.pipeline.response_bytes` | histogram | `By` | 0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000 | - | core | never |
 | `omniview.metric.pipeline.state` | gauge | `{item}` | - | - | core | never |
 | `omniview.metric.pipeline.state_bytes` | gauge | `By` | - | - | core | never |
 | `omniview.metric.pipeline.work` | counter | `{item}` | - | - | core | never |
@@ -449,20 +450,26 @@ Metrics never carry install or session IDs.
 | `omniview.plugin.process.memory_rss` | gauge | `By` | - | - | core | never |
 | `omniview.plugin.quarantines` | counter | `{quarantine}` | - | - | core | never |
 | `omniview.plugin.stream.events` | counter | `{event}` | - | - | core | never |
+| `omniview.process.cpu.utilization` | histogram | `%` | exponential | `omniview.process.type`, `omniview.app.state` | core | never |
 | `omniview.process.cpu_time` | counter | `s` | - | - | core | never |
 | `omniview.process.go_heap_bytes` | gauge | `By` | - | - | core | never |
 | `omniview.process.goroutines` | gauge | `{goroutine}` | - | - | core | never |
+| `omniview.process.memory.rss` | histogram | `By` | exponential | `omniview.process.type` | core | never |
 | `omniview.process.memory_peak_rss` | gauge | `By` | - | - | core | never |
 | `omniview.resource.op_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 | `omniview.resource.op_errors` | counter | `{error}` | - | - | core | never |
 | `omniview.resource.records` | counter | `{record}` | - | - | core | never |
+| `omniview.session.count` | counter | `{session}` | - | - | core | never |
 | `omniview.source.deliveries` | counter | `{event}` | - | - | core | never |
 | `omniview.source.readers` | gauge | `{item}` | - | - | core | never |
 | `omniview.source.share_ratio` | gauge | `{ratio}` | - | - | core | never |
 | `omniview.source.upstreams` | gauge | `{item}` | - | - | core | never |
 | `omniview.source.window.bytes` | gauge | `By` | - | - | core | never |
 | `omniview.source.windows` | gauge | `{item}` | - | - | core | never |
-| `omniview.span.duration` | histogram | `ms` | - | `omniview.span.operation`, `omniview.outcome`, `error.type` | core | never |
+| `omniview.span.duration` | histogram | `ms` | exponential | `omniview.span.operation`, `omniview.outcome`, `error.type` | core | never |
+| `omniview.stall.count` | counter | `{stall}` | - | `omniview.stall.source`, `omniview.stall.duration_class` | core | never |
+| `omniview.startup.incomplete` | counter | `{launch}` | - | `omniview.startup.phase` | core | never |
+| `omniview.startup.phase.duration` | histogram | `ms` | exponential | `omniview.startup.phase`, `omniview.startup.kind` | core | never |
 | `omniview.telemetry.dropped` | counter | `{record}` | - | `omniview.telemetry.reason`, `omniview.telemetry.overflow` | core | never |
 | `omniview.telemetry.plugin.rejected` | counter | `{record}` | - | `plugin_id`, `omniview.telemetry.reason`, `omniview.telemetry.overflow` | core | never |
 | `omniview.telemetry.propagation.miss` | counter | `{call}` | - | `omniview.telemetry.component`, `omniview.telemetry.overflow` | core | never |
@@ -620,6 +627,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.action.id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `omniview.action.outcome` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `omniview.action.stage` | string | - | technical | yes, at the consented level | core |  |
+| `omniview.app.state` | enum | active, idle, background | technical | yes, at the consented level | core | app state during a CPU sample (plans/06 section 2.1) |
 | `omniview.build_date` | string | - | public | yes, at the consented level | core |  |
 | `omniview.client.id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `omniview.connection.id` | string | - | local | no (local only) | core | legacy, connection id; migrate to omniview.connection.ref |
@@ -644,12 +652,17 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.op.name` | string | - | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.outcome` | enum | success, error, canceled, timeout | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.plugin.id` | string | - | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
+| `omniview.process.type` | enum | host, plugin, webview, gpu | technical | yes, at the consented level | core | process a resource sample belongs to (plans/06 section 2.1) |
 | `omniview.query.category` | enum | resource, plugin, settings, connection, metric, logs, exec, networker, other | technical | yes, at the consented level | core | a closed class of a failed query's key (its first two elements); the key itself is never recorded |
 | `omniview.resource.id` | string | - | local | no (local only) | core | legacy, object name |
 | `omniview.resource.kind_class` | enum | core, apps, batch, k8s, crd, other | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.resource.type` | string | - | local | no (local only) | core | legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class |
 | `omniview.sampling.reason` | enum | head, error, slow | technical | yes, at the consented level | core | why a page span was kept (head-sampled, failed, or slower than its threshold) |
 | `omniview.span.operation` | string | - | technical | yes, at the consented level | core | a declared span name, on the hub's per-minute span aggregates |
+| `omniview.stall.duration_class` | enum | 250-500, 500-1000, 1-2s, 2-5s, 5s+ | technical | yes, at the consented level | core | stall length bucket (plans/06 section 2.1) |
+| `omniview.stall.source` | enum | main_thread, go_scheduler, webview | technical | yes, at the consented level | core | stall detector that fired (plans/06 section 2.4) |
+| `omniview.startup.kind` | enum | first_run, after_update, normal | technical | yes, at the consented level | core | first run and first launch after an update are kept apart from normal launches (plans/06 section 2.3) |
+| `omniview.startup.phase` | enum | runtime_ready, window_shown, ui_interactive, plugins_ready | technical | yes, at the consented level | core | startup phase reached, timed from OS process creation (plans/06 section 2.3) |
 | `omniview.telemetry.component` | enum | binding_tracer, frame_sampler, interaction_latency, error_capture, batcher | technical | yes, at the consented level | core | the page telemetry component a self-telemetry point is about |
 | `omniview.telemetry.overflow` | bool | - | technical | yes, at the consented level | core | the series that folds a page metric's attribute sets past its series cap |
 | `omniview.telemetry.reason` | enum | queue_full, error_rate_limited, undeclared, bad_attribute, rate_limited, disabled_manifest, plugin_id_mismatch | technical | yes, at the consented level | core | why the page dropped or refused a record |

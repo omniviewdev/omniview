@@ -101,6 +101,7 @@ export const Attr = {
   ActionID: "omniview.action.id",
   ActionOutcome: "omniview.action.outcome",
   ActionStage: "omniview.action.stage",
+  AppState: "omniview.app.state",
   BuildDate: "omniview.build_date",
   ClientID: "omniview.client.id",
   ConnectionID: "omniview.connection.id",
@@ -125,12 +126,17 @@ export const Attr = {
   OpName: "omniview.op.name",
   Outcome: "omniview.outcome",
   PluginID: "omniview.plugin.id",
+  ProcessType: "omniview.process.type",
   QueryCategory: "omniview.query.category",
   ResourceID: "omniview.resource.id",
   ResourceKindClass: "omniview.resource.kind_class",
   ResourceType: "omniview.resource.type",
   SamplingReason: "omniview.sampling.reason",
   SpanOperation: "omniview.span.operation",
+  StallDurationClass: "omniview.stall.duration_class",
+  StallSource: "omniview.stall.source",
+  StartupKind: "omniview.startup.kind",
+  StartupPhase: "omniview.startup.phase",
   TelemetryComponent: "omniview.telemetry.component",
   TelemetryOverflow: "omniview.telemetry.overflow",
   TelemetryReason: "omniview.telemetry.reason",
@@ -334,6 +340,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.action.id": "pseudonymous",
   "omniview.action.outcome": "technical",
   "omniview.action.stage": "technical",
+  "omniview.app.state": "technical",
   "omniview.build_date": "public",
   "omniview.client.id": "pseudonymous",
   "omniview.connection.id": "local",
@@ -358,12 +365,17 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.op.name": "technical",
   "omniview.outcome": "technical",
   "omniview.plugin.id": "technical",
+  "omniview.process.type": "technical",
   "omniview.query.category": "technical",
   "omniview.resource.id": "local",
   "omniview.resource.kind_class": "technical",
   "omniview.resource.type": "local",
   "omniview.sampling.reason": "technical",
   "omniview.span.operation": "technical",
+  "omniview.stall.duration_class": "technical",
+  "omniview.stall.source": "technical",
+  "omniview.startup.kind": "technical",
+  "omniview.startup.phase": "technical",
   "omniview.telemetry.component": "technical",
   "omniview.telemetry.overflow": "technical",
   "omniview.telemetry.reason": "technical",
@@ -477,6 +489,9 @@ export type ErrorType = (typeof ErrorTypeValues)[number];
 export const FamilyValues = ["source", "logs", "metric", "exec", "plugin"] as const;
 export type Family = (typeof FamilyValues)[number];
 
+export const AppStateValues = ["active", "idle", "background"] as const;
+export type AppState = (typeof AppStateValues)[number];
+
 export const CountBucketValues = ["0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"] as const;
 export type CountBucket = (typeof CountBucketValues)[number];
 
@@ -498,6 +513,9 @@ export type OpDomain = (typeof OpDomainValues)[number];
 export const OutcomeValues = ["success", "error", "canceled", "timeout"] as const;
 export type Outcome = (typeof OutcomeValues)[number];
 
+export const ProcessTypeValues = ["host", "plugin", "webview", "gpu"] as const;
+export type ProcessType = (typeof ProcessTypeValues)[number];
+
 export const QueryCategoryValues = ["resource", "plugin", "settings", "connection", "metric", "logs", "exec", "networker", "other"] as const;
 export type QueryCategory = (typeof QueryCategoryValues)[number];
 
@@ -506,6 +524,18 @@ export type ResourceKindClass = (typeof ResourceKindClassValues)[number];
 
 export const SamplingReasonValues = ["head", "error", "slow"] as const;
 export type SamplingReason = (typeof SamplingReasonValues)[number];
+
+export const StallDurationClassValues = ["250-500", "500-1000", "1-2s", "2-5s", "5s+"] as const;
+export type StallDurationClass = (typeof StallDurationClassValues)[number];
+
+export const StallSourceValues = ["main_thread", "go_scheduler", "webview"] as const;
+export type StallSource = (typeof StallSourceValues)[number];
+
+export const StartupKindValues = ["first_run", "after_update", "normal"] as const;
+export type StartupKind = (typeof StartupKindValues)[number];
+
+export const StartupPhaseValues = ["runtime_ready", "window_shown", "ui_interactive", "plugins_ready"] as const;
+export type StartupPhase = (typeof StartupPhaseValues)[number];
 
 export const TelemetryComponentValues = ["binding_tracer", "frame_sampler", "interaction_latency", "error_capture", "batcher"] as const;
 export type TelemetryComponent = (typeof TelemetryComponentValues)[number];
@@ -1337,6 +1367,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
 
 export const Metric = {
   BindingDuration: "omniview.binding.duration",
+  IpcHeartbeatRtt: "omniview.ipc.heartbeat.rtt",
   MetricPipelineEvents: "omniview.metric.pipeline.events",
   MetricPipelineProviderDuration: "omniview.metric.pipeline.provider_duration",
   MetricPipelineQueueDuration: "omniview.metric.pipeline.queue_duration",
@@ -1357,13 +1388,16 @@ export const Metric = {
   PluginProcessMemoryRss: "omniview.plugin.process.memory_rss",
   PluginQuarantines: "omniview.plugin.quarantines",
   PluginStreamEvents: "omniview.plugin.stream.events",
+  ProcessCPUUtilization: "omniview.process.cpu.utilization",
   ProcessCPUTime: "omniview.process.cpu_time",
   ProcessGoHeapBytes: "omniview.process.go_heap_bytes",
   ProcessGoroutines: "omniview.process.goroutines",
+  ProcessMemoryRss: "omniview.process.memory.rss",
   ProcessMemoryPeakRss: "omniview.process.memory_peak_rss",
   ResourceOpDuration: "omniview.resource.op_duration",
   ResourceOpErrors: "omniview.resource.op_errors",
   ResourceRecords: "omniview.resource.records",
+  SessionCount: "omniview.session.count",
   SourceDeliveries: "omniview.source.deliveries",
   SourceReaders: "omniview.source.readers",
   SourceShareRatio: "omniview.source.share_ratio",
@@ -1371,6 +1405,9 @@ export const Metric = {
   SourceWindowBytes: "omniview.source.window.bytes",
   SourceWindows: "omniview.source.windows",
   SpanDuration: "omniview.span.duration",
+  StallCount: "omniview.stall.count",
+  StartupIncomplete: "omniview.startup.incomplete",
+  StartupPhaseDuration: "omniview.startup.phase.duration",
   TelemetryDropped: "omniview.telemetry.dropped",
   TelemetryPluginRejected: "omniview.telemetry.plugin.rejected",
   TelemetryPropagationMiss: "omniview.telemetry.propagation.miss",
@@ -1388,14 +1425,16 @@ export interface MetricInfo {
   instrument: "counter" | "updown_counter" | "histogram" | "gauge";
   unit: string;
   buckets?: readonly number[];
+  aggregation?: "exponential";
   attributes: readonly AttrKey[];
 }
 export const Metrics: Record<MetricName, MetricInfo> = {
   "omniview.binding.duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000], attributes: ["omniview.op.domain", "omniview.outcome", "error.type", "omniview.telemetry.overflow"] },
+  "omniview.ipc.heartbeat.rtt": { instrument: "histogram", unit: "ms", aggregation: "exponential", attributes: [] },
   "omniview.metric.pipeline.events": { instrument: "counter", unit: "{event}", attributes: [] },
   "omniview.metric.pipeline.provider_duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000], attributes: [] },
   "omniview.metric.pipeline.queue_duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000], attributes: [] },
-  "omniview.metric.pipeline.response_bytes": { instrument: "histogram", unit: "By", attributes: [] },
+  "omniview.metric.pipeline.response_bytes": { instrument: "histogram", unit: "By", buckets: [0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000], attributes: [] },
   "omniview.metric.pipeline.state": { instrument: "gauge", unit: "{item}", attributes: [] },
   "omniview.metric.pipeline.state_bytes": { instrument: "gauge", unit: "By", attributes: [] },
   "omniview.metric.pipeline.work": { instrument: "counter", unit: "{item}", attributes: [] },
@@ -1412,20 +1451,26 @@ export const Metrics: Record<MetricName, MetricInfo> = {
   "omniview.plugin.process.memory_rss": { instrument: "gauge", unit: "By", attributes: [] },
   "omniview.plugin.quarantines": { instrument: "counter", unit: "{quarantine}", attributes: [] },
   "omniview.plugin.stream.events": { instrument: "counter", unit: "{event}", attributes: [] },
+  "omniview.process.cpu.utilization": { instrument: "histogram", unit: "%", aggregation: "exponential", attributes: ["omniview.process.type", "omniview.app.state"] },
   "omniview.process.cpu_time": { instrument: "counter", unit: "s", attributes: [] },
   "omniview.process.go_heap_bytes": { instrument: "gauge", unit: "By", attributes: [] },
   "omniview.process.goroutines": { instrument: "gauge", unit: "{goroutine}", attributes: [] },
+  "omniview.process.memory.rss": { instrument: "histogram", unit: "By", aggregation: "exponential", attributes: ["omniview.process.type"] },
   "omniview.process.memory_peak_rss": { instrument: "gauge", unit: "By", attributes: [] },
   "omniview.resource.op_duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000], attributes: [] },
   "omniview.resource.op_errors": { instrument: "counter", unit: "{error}", attributes: [] },
   "omniview.resource.records": { instrument: "counter", unit: "{record}", attributes: [] },
+  "omniview.session.count": { instrument: "counter", unit: "{session}", attributes: [] },
   "omniview.source.deliveries": { instrument: "counter", unit: "{event}", attributes: [] },
   "omniview.source.readers": { instrument: "gauge", unit: "{item}", attributes: [] },
   "omniview.source.share_ratio": { instrument: "gauge", unit: "{ratio}", attributes: [] },
   "omniview.source.upstreams": { instrument: "gauge", unit: "{item}", attributes: [] },
   "omniview.source.window.bytes": { instrument: "gauge", unit: "By", attributes: [] },
   "omniview.source.windows": { instrument: "gauge", unit: "{item}", attributes: [] },
-  "omniview.span.duration": { instrument: "histogram", unit: "ms", attributes: ["omniview.span.operation", "omniview.outcome", "error.type"] },
+  "omniview.span.duration": { instrument: "histogram", unit: "ms", aggregation: "exponential", attributes: ["omniview.span.operation", "omniview.outcome", "error.type"] },
+  "omniview.stall.count": { instrument: "counter", unit: "{stall}", attributes: ["omniview.stall.source", "omniview.stall.duration_class"] },
+  "omniview.startup.incomplete": { instrument: "counter", unit: "{launch}", attributes: ["omniview.startup.phase"] },
+  "omniview.startup.phase.duration": { instrument: "histogram", unit: "ms", aggregation: "exponential", attributes: ["omniview.startup.phase", "omniview.startup.kind"] },
   "omniview.telemetry.dropped": { instrument: "counter", unit: "{record}", attributes: ["omniview.telemetry.reason", "omniview.telemetry.overflow"] },
   "omniview.telemetry.plugin.rejected": { instrument: "counter", unit: "{record}", attributes: ["plugin_id", "omniview.telemetry.reason", "omniview.telemetry.overflow"] },
   "omniview.telemetry.propagation.miss": { instrument: "counter", unit: "{call}", attributes: ["omniview.telemetry.component", "omniview.telemetry.overflow"] },
