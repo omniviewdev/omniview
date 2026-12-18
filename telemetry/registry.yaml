@@ -492,6 +492,7 @@ attributes:
     class: technical
     owner: core
     note: a declared span name, on the hub's per-minute span aggregates
+    values_from: spans
   omniview.plugin.id:
     type: string
     class: technical
@@ -509,6 +510,42 @@ attributes:
     class: technical
     owner: core
     note: contract key (plans/00 section 5)
+  omniview.startup.phase:
+    type: enum
+    values: [runtime_ready, window_shown, ui_interactive, plugins_ready]
+    class: technical
+    owner: core
+    note: startup phase reached, timed from OS process creation (plans/06 section 2.3)
+  omniview.startup.kind:
+    type: enum
+    values: [first_run, after_update, normal]
+    class: technical
+    owner: core
+    note: first run and first launch after an update are kept apart from normal launches (plans/06 section 2.3)
+  omniview.stall.source:
+    type: enum
+    values: [main_thread, go_scheduler, webview]
+    class: technical
+    owner: core
+    note: stall detector that fired (plans/06 section 2.4)
+  omniview.stall.duration_class:
+    type: enum
+    values: ["250-500", "500-1000", "1-2s", "2-5s", "5s+"]
+    class: technical
+    owner: core
+    note: stall length bucket (plans/06 section 2.1)
+  omniview.process.type:
+    type: enum
+    values: [host, plugin, webview, gpu]
+    class: technical
+    owner: core
+    note: process a resource sample belongs to (plans/06 section 2.1)
+  omniview.app.state:
+    type: enum
+    values: [active, idle, background]
+    class: technical
+    owner: core
+    note: app state during a CPU sample (plans/06 section 2.1)
   omniview.webview.engine:
     type: enum
     values: [wkwebview, webview2, webkitgtk]
@@ -1062,6 +1099,7 @@ metrics:
   omniview.span.duration:
     instrument: histogram
     unit: "ms"
+    aggregation: exponential
     owner: core
     expires: never
     note: per-minute aggregate of every ended span (exponential histogram, built by the hub, not an SDK instrument)
@@ -1086,6 +1124,8 @@ metrics:
   omniview.metric.pipeline.response_bytes:
     instrument: histogram
     unit: "By"
+    # the OpenTelemetry SDK default boundaries this histogram has always had, now explicit
+    buckets: [0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000]
     owner: core
     expires: never
   omniview.metric.pipeline.state:
@@ -1259,6 +1299,59 @@ metrics:
     expires: never
     attributes: [omniview.ui.surface, omniview.ui.measure.source, omniview.telemetry.overflow]
     note: rAF frame gaps while the window is visible, focused and active (ui-next/telemetry/frameSampler.ts)
+  omniview.ipc.heartbeat.rtt:
+    instrument: histogram
+    unit: "ms"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: SLI ipc.rtt; host ping to page Pong every 5 s while visible (plans/06 section 2.1)
+    attributes: []
+  omniview.process.cpu.utilization:
+    instrument: histogram
+    unit: "%"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: SLI cpu.active; 60 s samples of CPU percent per process type (plans/06 section 2.1)
+    attributes: [omniview.process.type, omniview.app.state]
+  omniview.process.memory.rss:
+    instrument: histogram
+    unit: "By"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: SLI memory.rss; 30 s RSS samples per process, a histogram so installs never collide (plans/06 section 2.1)
+    attributes: [omniview.process.type]
+  omniview.session.count:
+    instrument: counter
+    unit: "{session}"
+    owner: core
+    expires: never
+    note: session denominator; +1 per launch that reaches window_shown (plans/06 section 2.1)
+    attributes: []
+  omniview.stall.count:
+    instrument: counter
+    unit: "{stall}"
+    owner: core
+    expires: never
+    note: SLI stall.rate; one per stall over 250 ms, counted when it ends (plans/06 section 2.4)
+    attributes: [omniview.stall.source, omniview.stall.duration_class]
+  omniview.startup.incomplete:
+    instrument: counter
+    unit: "{launch}"
+    owner: core
+    expires: never
+    note: launches that did not reach a phase within 120 s (plans/06 section 2.1)
+    attributes: [omniview.startup.phase]
+  omniview.startup.phase.duration:
+    instrument: histogram
+    unit: "ms"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: SLI startup.phase; OS process creation to the phase mark, once per phase per launch (plans/06 section 2.3)
+    attributes: [omniview.startup.phase, omniview.startup.kind]
   omniview.ui.long_frame.count:
     instrument: counter
     unit: "{frame}"

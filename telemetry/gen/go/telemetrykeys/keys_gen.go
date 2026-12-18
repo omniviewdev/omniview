@@ -204,6 +204,8 @@ const (
 	AttrActionOutcome = attribute.Key("omniview.action.outcome")
 	// AttrActionStage is string, class technical.
 	AttrActionStage = attribute.Key("omniview.action.stage")
+	// AttrAppState is enum, class technical. Note: app state during a CPU sample (plans/06 section 2.1).
+	AttrAppState = attribute.Key("omniview.app.state")
 	// AttrBuildDate is string, class public.
 	AttrBuildDate = attribute.Key("omniview.build_date")
 	// AttrClientID is string, class pseudonymous.
@@ -252,6 +254,8 @@ const (
 	AttrOutcome = attribute.Key("omniview.outcome")
 	// AttrPluginID is string, class technical. Note: contract key (plans/00 section 5).
 	AttrPluginID = attribute.Key("omniview.plugin.id")
+	// AttrProcessType is enum, class technical. Note: process a resource sample belongs to (plans/06 section 2.1).
+	AttrProcessType = attribute.Key("omniview.process.type")
 	// AttrQueryCategory is enum, class technical. Note: a closed class of a failed query's key (its first two elements); the key itself is never recorded.
 	AttrQueryCategory = attribute.Key("omniview.query.category")
 	// AttrResourceID is string, class local. Note: legacy, object name.
@@ -264,6 +268,14 @@ const (
 	AttrSamplingReason = attribute.Key("omniview.sampling.reason")
 	// AttrSpanOperation is string, class technical. Note: a declared span name, on the hub's per-minute span aggregates.
 	AttrSpanOperation = attribute.Key("omniview.span.operation")
+	// AttrStallDurationClass is enum, class technical. Note: stall length bucket (plans/06 section 2.1).
+	AttrStallDurationClass = attribute.Key("omniview.stall.duration_class")
+	// AttrStallSource is enum, class technical. Note: stall detector that fired (plans/06 section 2.4).
+	AttrStallSource = attribute.Key("omniview.stall.source")
+	// AttrStartupKind is enum, class technical. Note: first run and first launch after an update are kept apart from normal launches (plans/06 section 2.3).
+	AttrStartupKind = attribute.Key("omniview.startup.kind")
+	// AttrStartupPhase is enum, class technical. Note: startup phase reached, timed from OS process creation (plans/06 section 2.3).
+	AttrStartupPhase = attribute.Key("omniview.startup.phase")
 	// AttrTelemetryComponent is enum, class technical. Note: the page telemetry component a self-telemetry point is about.
 	AttrTelemetryComponent = attribute.Key("omniview.telemetry.component")
 	// AttrTelemetryOverflow is bool, class technical. Note: the series that folds a page metric's attribute sets past its series cap.
@@ -512,6 +524,16 @@ const (
 // FamilyValues lists the values of family.
 var FamilyValues = []string{"source", "logs", "metric", "exec", "plugin"}
 
+// Values of omniview.app.state.
+const (
+	AppStateActive     = "active"
+	AppStateIdle       = "idle"
+	AppStateBackground = "background"
+)
+
+// AppStateValues lists the values of omniview.app.state.
+var AppStateValues = []string{"active", "idle", "background"}
+
 // Values of omniview.count_bucket.
 const (
 	CountBucket0         = "0"
@@ -603,6 +625,17 @@ const (
 // OutcomeValues lists the values of omniview.outcome.
 var OutcomeValues = []string{"success", "error", "canceled", "timeout"}
 
+// Values of omniview.process.type.
+const (
+	ProcessTypeHost    = "host"
+	ProcessTypePlugin  = "plugin"
+	ProcessTypeWebview = "webview"
+	ProcessTypeGpu     = "gpu"
+)
+
+// ProcessTypeValues lists the values of omniview.process.type.
+var ProcessTypeValues = []string{"host", "plugin", "webview", "gpu"}
+
 // Values of omniview.query.category.
 const (
 	QueryCategoryResource   = "resource"
@@ -641,6 +674,49 @@ const (
 
 // SamplingReasonValues lists the values of omniview.sampling.reason.
 var SamplingReasonValues = []string{"head", "error", "slow"}
+
+// Values of omniview.stall.duration_class.
+const (
+	StallDurationClass250To500  = "250-500"
+	StallDurationClass500To1000 = "500-1000"
+	StallDurationClass1To2s     = "1-2s"
+	StallDurationClass2To5s     = "2-5s"
+	StallDurationClass5sPlus    = "5s+"
+)
+
+// StallDurationClassValues lists the values of omniview.stall.duration_class.
+var StallDurationClassValues = []string{"250-500", "500-1000", "1-2s", "2-5s", "5s+"}
+
+// Values of omniview.stall.source.
+const (
+	StallSourceMainThread  = "main_thread"
+	StallSourceGoScheduler = "go_scheduler"
+	StallSourceWebview     = "webview"
+)
+
+// StallSourceValues lists the values of omniview.stall.source.
+var StallSourceValues = []string{"main_thread", "go_scheduler", "webview"}
+
+// Values of omniview.startup.kind.
+const (
+	StartupKindFirstRun    = "first_run"
+	StartupKindAfterUpdate = "after_update"
+	StartupKindNormal      = "normal"
+)
+
+// StartupKindValues lists the values of omniview.startup.kind.
+var StartupKindValues = []string{"first_run", "after_update", "normal"}
+
+// Values of omniview.startup.phase.
+const (
+	StartupPhaseRuntimeReady  = "runtime_ready"
+	StartupPhaseWindowShown   = "window_shown"
+	StartupPhaseUiInteractive = "ui_interactive"
+	StartupPhasePluginsReady  = "plugins_ready"
+)
+
+// StartupPhaseValues lists the values of omniview.startup.phase.
+var StartupPhaseValues = []string{"runtime_ready", "window_shown", "ui_interactive", "plugins_ready"}
 
 // Values of omniview.telemetry.component.
 const (
@@ -1604,6 +1680,8 @@ var SpanAttributes = map[string][]attribute.Key{
 const (
 	MetricBindingDuration                    = "omniview.binding.duration"
 	MetricBindingDurationUnit                = "ms"
+	MetricIpcHeartbeatRtt                    = "omniview.ipc.heartbeat.rtt"
+	MetricIpcHeartbeatRttUnit                = "ms"
 	MetricMetricPipelineEvents               = "omniview.metric.pipeline.events"
 	MetricMetricPipelineEventsUnit           = "{event}"
 	MetricMetricPipelineProviderDuration     = "omniview.metric.pipeline.provider_duration"
@@ -1644,12 +1722,16 @@ const (
 	MetricPluginQuarantinesUnit              = "{quarantine}"
 	MetricPluginStreamEvents                 = "omniview.plugin.stream.events"
 	MetricPluginStreamEventsUnit             = "{event}"
+	MetricProcessCPUUtilization              = "omniview.process.cpu.utilization"
+	MetricProcessCPUUtilizationUnit          = "%"
 	MetricProcessCPUTime                     = "omniview.process.cpu_time"
 	MetricProcessCPUTimeUnit                 = "s"
 	MetricProcessGoHeapBytes                 = "omniview.process.go_heap_bytes"
 	MetricProcessGoHeapBytesUnit             = "By"
 	MetricProcessGoroutines                  = "omniview.process.goroutines"
 	MetricProcessGoroutinesUnit              = "{goroutine}"
+	MetricProcessMemoryRss                   = "omniview.process.memory.rss"
+	MetricProcessMemoryRssUnit               = "By"
 	MetricProcessMemoryPeakRss               = "omniview.process.memory_peak_rss"
 	MetricProcessMemoryPeakRssUnit           = "By"
 	MetricResourceOpDuration                 = "omniview.resource.op_duration"
@@ -1658,6 +1740,8 @@ const (
 	MetricResourceOpErrorsUnit               = "{error}"
 	MetricResourceRecords                    = "omniview.resource.records"
 	MetricResourceRecordsUnit                = "{record}"
+	MetricSessionCount                       = "omniview.session.count"
+	MetricSessionCountUnit                   = "{session}"
 	MetricSourceDeliveries                   = "omniview.source.deliveries"
 	MetricSourceDeliveriesUnit               = "{event}"
 	MetricSourceReaders                      = "omniview.source.readers"
@@ -1672,6 +1756,12 @@ const (
 	MetricSourceWindowsUnit                  = "{item}"
 	MetricSpanDuration                       = "omniview.span.duration"
 	MetricSpanDurationUnit                   = "ms"
+	MetricStallCount                         = "omniview.stall.count"
+	MetricStallCountUnit                     = "{stall}"
+	MetricStartupIncomplete                  = "omniview.startup.incomplete"
+	MetricStartupIncompleteUnit              = "{launch}"
+	MetricStartupPhaseDuration               = "omniview.startup.phase.duration"
+	MetricStartupPhaseDurationUnit           = "ms"
 	MetricTelemetryDropped                   = "omniview.telemetry.dropped"
 	MetricTelemetryDroppedUnit               = "{record}"
 	MetricTelemetryPluginRejected            = "omniview.telemetry.plugin.rejected"
@@ -1703,6 +1793,9 @@ var MetricMetricPipelineProviderDurationBuckets = []float64{1, 2, 5, 10, 25, 50,
 // MetricMetricPipelineQueueDurationBuckets are the explicit histogram bucket boundaries of omniview.metric.pipeline.queue_duration.
 var MetricMetricPipelineQueueDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000}
 
+// MetricMetricPipelineResponseBytesBuckets are the explicit histogram bucket boundaries of omniview.metric.pipeline.response_bytes.
+var MetricMetricPipelineResponseBytesBuckets = []float64{0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000}
+
 // MetricPluginHealthProbeDurationBuckets are the explicit histogram bucket boundaries of omniview.plugin.health.probe.duration.
 var MetricPluginHealthProbeDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000}
 
@@ -1727,9 +1820,14 @@ var MetricUIInteractionLatencyBuckets = []float64{16, 32, 50, 75, 100, 150, 200,
 // MetricWailsCallDurationBuckets are the explicit histogram bucket boundaries of omniview.wails.call_duration.
 var MetricWailsCallDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000}
 
+// ExponentialMetrics are the histograms declared with aggregation: exponential;
+// a meter provider gives them a base-2 exponential aggregation view.
+var ExponentialMetrics = []string{MetricIpcHeartbeatRtt, MetricProcessCPUUtilization, MetricProcessMemoryRss, MetricSpanDuration, MetricStartupPhaseDuration}
+
 // MetricAttributes lists the attribute keys each metric may carry.
 var MetricAttributes = map[string][]attribute.Key{
 	MetricBindingDuration:                {AttrOpDomain, AttrOutcome, AttrErrorType, AttrTelemetryOverflow},
+	MetricIpcHeartbeatRtt:                {},
 	MetricMetricPipelineEvents:           {},
 	MetricMetricPipelineProviderDuration: {},
 	MetricMetricPipelineQueueDuration:    {},
@@ -1750,13 +1848,16 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricPluginProcessMemoryRss:         {},
 	MetricPluginQuarantines:              {},
 	MetricPluginStreamEvents:             {},
+	MetricProcessCPUUtilization:          {AttrProcessType, AttrAppState},
 	MetricProcessCPUTime:                 {},
 	MetricProcessGoHeapBytes:             {},
 	MetricProcessGoroutines:              {},
+	MetricProcessMemoryRss:               {AttrProcessType},
 	MetricProcessMemoryPeakRss:           {},
 	MetricResourceOpDuration:             {},
 	MetricResourceOpErrors:               {},
 	MetricResourceRecords:                {},
+	MetricSessionCount:                   {},
 	MetricSourceDeliveries:               {},
 	MetricSourceReaders:                  {},
 	MetricSourceShareRatio:               {},
@@ -1764,6 +1865,9 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricSourceWindowBytes:              {},
 	MetricSourceWindows:                  {},
 	MetricSpanDuration:                   {AttrSpanOperation, AttrOutcome, AttrErrorType},
+	MetricStallCount:                     {AttrStallSource, AttrStallDurationClass},
+	MetricStartupIncomplete:              {AttrStartupPhase},
+	MetricStartupPhaseDuration:           {AttrStartupPhase, AttrStartupKind},
 	MetricTelemetryDropped:               {AttrTelemetryReason, AttrTelemetryOverflow},
 	MetricTelemetryPluginRejected:        {AttrPluginIDSnake, AttrTelemetryReason, AttrTelemetryOverflow},
 	MetricTelemetryPropagationMiss:       {AttrTelemetryComponent, AttrTelemetryOverflow},
@@ -1905,6 +2009,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrActionID:               true,
 	AttrActionOutcome:          true,
 	AttrActionStage:            true,
+	AttrAppState:               true,
 	AttrBuildDate:              true,
 	AttrClientID:               true,
 	AttrConnectionPresent:      true,
@@ -1923,10 +2028,15 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrOpName:                 true,
 	AttrOutcome:                true,
 	AttrPluginID:               true,
+	AttrProcessType:            true,
 	AttrQueryCategory:          true,
 	AttrResourceKindClass:      true,
 	AttrSamplingReason:         true,
 	AttrSpanOperation:          true,
+	AttrStallDurationClass:     true,
+	AttrStallSource:            true,
+	AttrStartupKind:            true,
+	AttrStartupPhase:           true,
 	AttrTelemetryComponent:     true,
 	AttrTelemetryOverflow:      true,
 	AttrTelemetryReason:        true,
