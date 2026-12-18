@@ -84,16 +84,39 @@ export function PrivacySettings({ fields, form, session, level }: PrivacyProps) 
   const lead = fields.filter((id) => id === LEVEL_FIELD);
   const advanced = fields.filter((id) => id !== LEVEL_FIELD).toSorted((a, b) => rank(a) - rank(b));
   // Advanced starts open when a field in it is not at its default (someone set up an endpoint), and opens for a search result that names one of its fields,
-  // in the same render, so the row is there for the jump to focus.
-  const [open, setOpen] = useState(() => advanced.some((id) => form.field(id)?.modified === true));
+  // in the same render, so the row is there for the jump to focus: a result on another page mounts this one with its jump, a result on this page brings a
+  // new one. A page entered from the sidebar comes with no jump (the body drops it), so a result followed earlier does not open Advanced again.
   const jump = useContext(SettingsJumpContext);
+  const names = (target: typeof jump) => target?.field !== undefined && advanced.includes(target.field);
+  const [open, setOpen] = useState(() => names(jump) || advanced.some((id) => form.field(id)?.modified === true));
   const [seen, setSeen] = useState(jump);
   if (jump !== seen) {
     setSeen(jump);
-    if (jump?.field !== undefined && advanced.includes(jump.field)) {
+    if (names(jump)) {
       setOpen(true);
     }
   }
+
+  // The secret input goes with the body and comes back empty, so while Advanced is folded no secret typed under it waits in the form (one the host refused,
+  // or one sent again as the focus left the field, once its answer is in): nothing sits behind an input that reads empty for Enter to send again. A secret
+  // already saved stays saved, and the other fields keep their values.
+  useEffect(() => {
+    if (open) {
+      return undefined;
+    }
+
+    const folded = fields.filter((id) => id !== LEVEL_FIELD);
+    const drop = () => {
+      for (const id of folded) {
+        if (form.field(id)?.secret?.changed === true) {
+          form.revert(id);
+        }
+      }
+    };
+
+    drop();
+    return form.subscribe(drop);
+  }, [open, fields, form]);
 
   return (
     <Stack gap={12}>

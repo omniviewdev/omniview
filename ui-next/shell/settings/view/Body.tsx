@@ -146,6 +146,8 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
 
     dropRefused(entered.form, entered.fields);
     setSelected(id);
+    // A page entered from the sidebar is not a search result: the last result's jump does not come back with its page. A result sets its jump after this.
+    setJump(undefined);
   };
 
   const [jump, setJump] = useState<SettingsJump>();

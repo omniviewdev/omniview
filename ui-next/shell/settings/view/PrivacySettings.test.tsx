@@ -33,14 +33,29 @@ function fakeReader(first: EffectiveLevel | undefined) {
   };
 }
 
-async function openPrivacy(first: EffectiveLevel | undefined, options: { readonly values?: Record<string, unknown>; readonly stored?: Record<string, boolean> } = {}) {
+type OpenOptions = { readonly values?: Record<string, unknown>; readonly stored?: Record<string, boolean> };
+
+async function mountWith(first: EffectiveLevel | undefined, options: OpenOptions = {}) {
   const fake = fakeReader(first);
   const wrapper = ({ children }: PropsWithChildren) => <LevelReaderContext value={fake.reader}>{children}</LevelReaderContext>;
   const m = await mount({ ...options, wrapper });
-  await m.user.click(screen.getByRole('treeitem', { name: 'Privacy & diagnostics' }));
-  await settle(m.clock);
   return { m, ...fake };
 }
+
+async function goTo(m: Mounted, title: string): Promise<void> {
+  await m.user.click(screen.getByRole('treeitem', { name: title }));
+  await settle(m.clock);
+}
+
+async function openPrivacy(first: EffectiveLevel | undefined, options: OpenOptions = {}) {
+  const opened = await mountWith(first, options);
+  await goTo(opened.m, 'Privacy & diagnostics');
+  return opened;
+}
+
+const SETTINGS_LEVEL: EffectiveLevel = { level: 'local', locked: false, source: 'settings' };
+const HEADER = 'telemetry.endpoint_header';
+const SENTINEL = 'Authorization: Bearer privacy-sentinel-7c1e';
 
 const advanced = () => screen.getByRole('button', { name: 'Advanced' });
 const levelNote = () => document.querySelector('[data-settings-part="level-note"]');
@@ -122,11 +137,82 @@ describe('the Privacy page', () => {
     expect(screen.getByRole('textbox', { name: 'Deployment tag' })).toHaveFocus();
   });
 
+  it('opens Advanced for a search result in it found from another page, and a later visit from the sidebar finds it folded', async () => {
+    const { m } = await mountWith(SETTINGS_LEVEL);
+    await goTo(m, 'Editor');
+    await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Deployment tag{Enter}');
+    await settle(m.clock);
+    expect(screen.getByRole('region', { name: 'Privacy & diagnostics' })).toBeInTheDocument();
+    expect(advanced()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('textbox', { name: 'Deployment tag' })).toHaveFocus();
+    await goTo(m, 'Editor');
+    await goTo(m, 'Privacy & diagnostics');
+    expect(advanced()).toHaveAttribute('aria-expanded', 'false');
+    expect(document.querySelector('[data-settings-row="telemetry.deployment_tag"]')).toBeNull();
+  });
+
   it('can fold Advanced again after a search opened it', async () => {
     const { m } = await openPrivacy({ level: 'local', locked: false, source: 'settings' });
     await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Deployment tag{Enter}');
     await m.user.click(advanced());
     expect(advanced()).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('a secret the host refused, under Advanced', () => {
+  async function refuseHeader(m: Mounted): Promise<void> {
+    m.host.next.commit = async () => Promise.reject(new Error('refused'));
+    await m.user.type(screen.getByLabelText('Endpoint header'), `${SENTINEL}{Enter}`);
+    await settle(m.clock);
+  }
+
+  function formOf(m: Mounted) {
+    const state = m.session.getState();
+    if (state.phase !== 'ready') {
+      throw new Error('not ready');
+    }
+
+    return state.form;
+  }
+
+  it('is gone from the form when Advanced folds: reopened, the field is empty and Enter sends nothing', async () => {
+    const { m } = await openPrivacy(SETTINGS_LEVEL, { stored: { [HEADER]: false } });
+    await openAdvanced(m);
+    await refuseHeader(m);
+    const form = formOf(m);
+    expect(form.field(HEADER)?.secret).toEqual({ presence: 'unset', changed: true });
+    // Folding moves the focus out of the field, which sends the text again; the host refuses it again.
+    m.host.next.commit = async () => Promise.reject(new Error('refused'));
+    await m.user.click(advanced());
+    await settle(m.clock);
+    expect(advanced()).toHaveAttribute('aria-expanded', 'false');
+    expect(form.stats().secrets).toBe(0);
+    expect(form.field(HEADER)?.secret).toEqual({ presence: 'unset', changed: false });
+    await openAdvanced(m);
+    expect(screen.getByLabelText('Endpoint header')).toHaveValue('');
+    expect(document.documentElement.outerHTML).not.toContain(SENTINEL);
+    const sent = m.host.calls.commit.length;
+    await m.user.click(screen.getByLabelText('Endpoint header'));
+    await m.user.keyboard('{Enter}');
+    await settle(m.clock);
+    expect(m.host.calls.commit.length).toBe(sent);
+  });
+
+  it('leaves a saved header saved and the other fields as they are', async () => {
+    const { m } = await openPrivacy(SETTINGS_LEVEL, { values: { 'telemetry.endpoint': 'localhost:4318' }, stored: { [HEADER]: true } });
+    expect(advanced()).toHaveAttribute('aria-expanded', 'true');
+    await m.user.click(screen.getByRole('button', { name: /Replace/ }));
+    await refuseHeader(m);
+    const form = formOf(m);
+    expect(form.field(HEADER)?.secret).toEqual({ presence: 'set', changed: true });
+    m.host.next.commit = async () => Promise.reject(new Error('refused'));
+    await m.user.click(advanced());
+    await settle(m.clock);
+    expect(form.stats().secrets).toBe(0);
+    expect(form.field(HEADER)?.secret).toEqual({ presence: 'set', changed: false });
+    await openAdvanced(m);
+    expect(screen.getByLabelText('Endpoint header')).toHaveAttribute('placeholder', 'Saved · hidden');
+    expect(screen.getByRole('textbox', { name: 'Endpoint' })).toHaveValue('localhost:4318');
   });
 });
 

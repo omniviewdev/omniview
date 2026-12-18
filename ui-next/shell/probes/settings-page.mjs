@@ -338,11 +338,14 @@ async function scrollPart(env) {
     await sleep(120);
     const end = await read();
     check(near(end.content[1] + end.content[3] - (end.lastRow[1] + end.lastRow[3]), 12, 1.01), where, 'page.scroll.end', `the last row ends ${round(end.content[1] + end.content[3] - (end.lastRow[1] + end.lastRow[3]))} px above the pane's edge, wanted the page's 12 px inset`);
-    // A new page starts at the top, as the mock's does (a page opened from a scrolled one is not left where the last one was).
+    // A new page starts at the top, as the mock's does (a page opened from a scrolled one is not left where the last one was). Editor is the page on
+    // screen, and the body does nothing for the page that is already open, so the check leaves it for General and comes back.
+    await goToPage(page, 'general');
+    await sleep(120);
     await goToPage(page, 'editor');
     await sleep(150);
     const next = await read();
-    check(next.top === 0, where, 'page.scroll.reset', `Editor opened scrolled ${next.top} px down (the page before was scrolled ${end.top}): a page starts at the top`);
+    check(next.top === 0, where, 'page.scroll.reset', `Editor opened scrolled ${next.top} px down (it was left scrolled ${end.top} px down): a page starts at the top`);
     check(near(next.heading[1], next.content[1] + 12, 1.01), where, 'page.scroll.reset', `Editor heading starts at ${next.heading[1]}, wanted ${round(next.content[1] + 12)}`);
     // A page that fits has nothing to scroll.
     await goToPage(page, 'general');
