@@ -3,12 +3,10 @@ import assert from 'node:assert/strict';
 import {
   adaptRuntimeSpans,
   createPluginTelemetryFactory,
-  createSealedRecorderSlot,
   declarationsOf,
   DEFAULT_BOUNDS,
   defaultBounds,
   noPluginTelemetry,
-  pluginFacingRuntime,
   type PluginRate,
   type PluginTelemetryManifest,
 } from '../pluginAttribution';
@@ -264,29 +262,6 @@ test('the no-op handle records nothing', () => {
   t.event('drawer.opened');
   assert.equal(t.pluginId, 'acme');
   assert.ok(Object.isFrozen(t));
-});
-
-test('the runtime recorder slot is sealed: plugins can neither clear nor replace it', () => {
-  const violations: string[] = [];
-  const slot = createSealedRecorderSlot((a) => violations.push(a));
-  const seen: string[] = [];
-  slot.set((name) => seen.push(name));
-  slot.seal();
-  slot.set(null);
-  slot.set(() => seen.push('stolen'));
-  slot.record('frontend.resource.call', {}, 0, 1, false);
-  assert.deepEqual(seen, ['frontend.resource.call']);
-  assert.deepEqual(violations, ['clear', 'replace']);
-
-  const runtime = { setFrontendSpanRecorder: (_: unknown) => {
-    slot.set(null);
-  }, recordFrontendSpan: () => 'kept', version: 3 };
-  const forPlugins = pluginFacingRuntime(runtime, (a) => violations.push('shim:' + a));
-  forPlugins.setFrontendSpanRecorder(null);
-  assert.equal(forPlugins.recordFrontendSpan(), 'kept');
-  assert.equal(forPlugins.version, 3);
-  assert.ok(Object.isFrozen(forPlugins));
-  assert.deepEqual(violations.slice(2), ['shim:clear']);
 });
 
 test('runtime hook spans are mapped onto the contract; the host plugin id wins over the claimed one', () => {

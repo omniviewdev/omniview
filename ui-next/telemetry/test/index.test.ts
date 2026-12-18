@@ -195,6 +195,15 @@ test('stats and dispose: final flush, fetch restored', async () => {
   assert.equal(s.fetchHost.fetch, s.origFetch, 'interceptor removed');
 });
 
+test('counts each attempt on the sealed runtime recorder', async () => {
+  const s = setup();
+  s.t.recorderAttempt('clear');
+  s.t.recorderAttempt('replace');
+  s.t.recorderAttempt('clear');
+  assert.deepEqual((s.t.stats() as { recorderAttempts: unknown }).recorderAttempts, { replace: 1, clear: 2 });
+  await s.t.dispose();
+});
+
 test('dispose drains every envelope, then ignores late writes and never restarts', async () => {
   const s = setup('local', { maxBatchBytes: 2048 });
   for (let i = 0; i < 40; i++) {

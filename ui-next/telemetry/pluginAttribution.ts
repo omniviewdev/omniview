@@ -1,5 +1,5 @@
 // Plugin frontends never see the host recorder. Each plugin gets a scoped `PluginTelemetry` from the host's module
-// loader when its page loads (`telemetry` on its owner runtime, plugins/loader/importBundle.ts), which:
+// loader when its page loads (`telemetry()` on its owner runtime, plugins/loader/importBundle.ts), which:
 //  - stamps `omniview.plugin.id` from the loader's own record of which plugin it loaded (the plugin cannot set or
 //    override it: any `omniview.*` key it passes is dropped);
 //  - accepts only the span, event and metric names the `telemetry.ui` block of the plugin's manifest declares
@@ -12,11 +12,11 @@
 // The host validated the block when it loaded the plugin (and dropped an invalid one, so the page gets none). The page
 // checks it again here, entry by entry: a declaration it cannot use is left out, and recording under it is `undeclared`.
 //
-// It also models the fix for the research finding that any plugin can call the runtime's `setFrontendSpanRecorder(null)`
-// (silencing the host) or install its own (observing every host span): a sealable recorder slot, and a plugin-facing
-// runtime export whose setter is a stub that only counts the attempt. Pending integration: the runtime's setter still
-// assigns its recorder directly and window boot installs neither (plan 04 §2.7), so that protection is not active yet.
+//
+// The runtime recorder (`setFrontendSpanRecorder`) is the runtime's own sealable slot (packages/omniviewdev-runtime/src/telemetry/frontendSpans.ts):
+// the window installs `adaptRuntimeSpans` into it and seals it (telemetry/start.ts), and the plugin-facing shim's setter only counts the attempt.
 
+import type { PluginTelemetry, PluginTelemetrySpan } from '@omniviewdev/runtime/ui/v2';
 import type { Attrs, AttrValue, Clock, Recorder } from './types';
 import { ATTR, isPluginId, METRIC } from './registry';
 import type { MetricDef } from './registry';
@@ -54,17 +54,8 @@ export type PluginTelemetryManifest = {
 /** The host's own limit on a plugin's rate: never the manifest's to set. */
 export type PluginRate = { readonly perSecond: number; readonly burst: number };
 
-export type SpanHandle = { end(failed?: boolean, attrs?: Attrs): void };
-
-/** The whole telemetry surface a plugin frontend gets. */
-export type PluginTelemetry = {
-  readonly pluginId: string;
-  startSpan(name: string, attrs?: Attrs): SpanHandle;
-  recordSpan(name: string, attrs: Attrs, startMs: number, endMs: number, failed: boolean): void;
-  count(name: string, inc?: number, attrs?: Attrs): void;
-  observe(name: string, value: number, attrs?: Attrs): void;
-  event(name: string, attrs?: Attrs): void;
-};
+/** The whole telemetry surface a plugin frontend gets: the type `@omniviewdev/runtime/ui/v2` gives it. */
+export type { PluginTelemetry };
 
 export type RejectReason = 'undeclared' | 'bad_attribute' | 'rate_limited' | 'disabled_manifest';
 
@@ -324,7 +315,7 @@ function checkAttrs(declared: Declared, attrs: Attrs | undefined): Record<string
   return out;
 }
 
-const INERT_SPAN: SpanHandle = Object.freeze({
+const INERT_SPAN: PluginTelemetrySpan = Object.freeze({
   end() {
     /* begun while collection was off */
   },
@@ -491,53 +482,8 @@ export function noPluginTelemetry(pluginId: string): PluginTelemetry {
 
 // ---------------------------------------------------------------- the runtime's global recorder
 
-/** The runtime's existing recorder signature (packages/omniviewdev-runtime/src/telemetry/frontendSpans.ts). */
+/** The runtime's recorder signature (packages/omniviewdev-runtime/src/telemetry/frontendSpans.ts). */
 export type RuntimeSpanRecorder = (name: string, attrs: Record<string, unknown>, startMs: number, endMs: number, failed: boolean) => void;
-
-/**
- * Model of the proposed runtime change: `setFrontendSpanRecorder` writes a slot that the host seals once it has installed
- * its adapter. After `seal()`, every set is refused and reported. Not yet in the runtime: its frontendSpans.ts setter
- * still assigns directly (plan 04 §2.7, `sealFrontendSpanRecorder`).
- */
-export function createSealedRecorderSlot(onViolation: (attempt: 'replace' | 'clear') => void) {
-  let current: RuntimeSpanRecorder | null = null;
-  let sealed = false;
-  return {
-    set(value: RuntimeSpanRecorder | null): void {
-      if (sealed) {
-        onViolation(value === null ? 'clear' : 'replace');
-        return;
-      }
-
-      current = value;
-    },
-    seal(): void {
-      sealed = true;
-    },
-    get sealed(): boolean {
-      return sealed;
-    },
-    record(name: string, attrs: Record<string, unknown>, startMs: number, endMs: number, failed: boolean): void {
-      try {
-        current?.(name, attrs, startMs, endMs, failed);
-      } catch {
-        /* telemetry must not alter the operation */
-      }
-    },
-  };
-}
-
-/** The runtime module as the vite-plugin shim hands it to plugins: the recorder setter is a no-op that reports the attempt. */
-export function pluginFacingRuntime<T extends Record<string, unknown>>(runtime: T, onViolation: (attempt: 'replace' | 'clear') => void): T {
-  const copy: Record<string, unknown> = { ...runtime };
-  if ('setFrontendSpanRecorder' in copy) {
-    copy.setFrontendSpanRecorder = (value: unknown) => {
-      onViolation(value === null ? 'clear' : 'replace');
-    };
-  }
-
-  return Object.freeze(copy) as T;
-}
 
 const OUTCOME_MAP: Readonly<Record<string, string>> = { success: 'success', failure: 'error', canceled: 'canceled' };
 const ERROR_CLASS_MAP: Readonly<Record<string, string>> = {
@@ -547,7 +493,7 @@ const ERROR_CLASS_MAP: Readonly<Record<string, string>> = {
 };
 
 /**
- * Adapter for the runtime's recorder slot (sealable once the runtime has the change above): turns the runtime hooks' 17 `frontend.*` spans into hub records.
+ * Adapter for the runtime's recorder slot (the window seals it once installed): turns the runtime hooks' 17 `frontend.*` spans into hub records.
  * `plugin_id` in those spans is passed by the caller (self-asserted); the host's `currentPlugin()` (the plugin whose
  * surface/placement is executing, from the loader) wins, and a disagreement is counted.
  */

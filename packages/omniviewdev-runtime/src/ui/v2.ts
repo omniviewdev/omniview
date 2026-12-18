@@ -21,6 +21,7 @@
 
 import { collectionRootOf, type ExtensionRootV1 } from '../resource/v2/extensionRoot';
 import type { HostRecord } from '../resource/v2/host';
+import { noTelemetry, type PluginTelemetry } from './pluginTelemetry';
 
 // The connection a page reads through: its readiness, and the list of the plugin's connections. `listConnections` is the list asked once, for code that is not a component (an extension command; the host links a contribution to a copy that lists its own plugin's).
 export { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
@@ -322,6 +323,14 @@ export type { UnobservedPopulations } from './historyScope';
 // that predates it has an entry without the name, so a plugin tests for it. The contributor's copy of this entry never has it (`ui-next/plugins/host/extensionRuntime.ts`).
 export { pluginData } from './pluginData';
 export type { PluginData, PluginDataOptions, PluginDataPhase, PluginDataSnapshot, PluginDataSwap } from './pluginData';
+
+// The telemetry of the plugin's own page (plans/03 section 2.13): `telemetry()` answers the handle the host issued for the page, which records only what the `telemetry.ui` block of the plugin's manifest declares. The host's loader
+// replaces the function in the entry it serves a page, so the handle is the page's own and no plugin names another; anywhere else (this entry used outside a plugin's page, or by the host) it answers a frozen handle that records nothing.
+// A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it. The host's recorder and the clients of its own telemetry service are never part of this entry.
+export function telemetry(): PluginTelemetry {
+  return noTelemetry;
+}
+export type { PluginTelemetry, PluginTelemetryAttrs, PluginTelemetrySpan, PluginTelemetryValue } from './pluginTelemetry';
 
 // The log viewer's data contract for a SET of sources (LOGS-MS S2b, log contract v2): opens a session on a resource and returns a framework-free store of the lines of the sources that stream and the status of each source, with the bounds, the pause and the
 // drop counts a viewer needs and the calls that page the catalog of the sources and change which of them stream (src/logSession.ts says how it works). It is a kit `LogFeed` as it is, and the contract's `LogFeedV1`. A MINOR addition, on the terms of rule 4:

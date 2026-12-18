@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
 import { safeFilename } from '../src/safeFilename';
 import { SHARED_PACKAGES } from '../src/sharedPackages';
-import { discoverExports } from './shared-exports';
+import { discoverExports, PLUGIN_STUBS } from './shared-exports';
 import ts from 'typescript';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +29,12 @@ export function validateShimExports(
   const actual = module.exports;
   assert.deepEqual(Object.keys(actual).sort(), [...names].sort(), `${packageName}: export names differ`);
   for (const name of names) {
+    if (PLUGIN_STUBS[packageName]?.[name]) {
+      assert.equal(typeof actual[name], 'function', `${packageName}: stub ${name} is not a function`);
+      assert.notStrictEqual(actual[name], namespace[name], `${packageName}: ${name} must not pass the host's function to a plugin`);
+      continue;
+    }
+
     assert.strictEqual(actual[name], namespace[name], `${packageName}: incorrect singleton binding ${name}`);
   }
 }
