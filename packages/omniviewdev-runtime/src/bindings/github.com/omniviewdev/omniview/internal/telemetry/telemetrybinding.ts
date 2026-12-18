@@ -64,5 +64,14 @@ export function OpenDiagnosticsFolder(): $CancellablePromise<void> {
     return $Call.ByID(2403499154);
 }
 
+/**
+ * Pong answers the heartbeat's ping numbered seq (PingEvent); pageVisible says whether the
+ * page was visible when it answered. The host records the round trip; a pong of an unknown or
+ * too old ping, or while the level is off, is discarded (heartbeat.go).
+ */
+export function Pong(seq: number, pageVisible: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3467087824, seq, pageVisible);
+}
+
 // Private type creation functions
 const $$createType0 = $models.LevelState.createFrom;

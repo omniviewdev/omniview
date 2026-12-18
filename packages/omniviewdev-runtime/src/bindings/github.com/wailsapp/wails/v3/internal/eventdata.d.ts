@@ -106,6 +106,7 @@ declare module "@wailsio/runtime" {
             "settings/state": window$0.SettingsState;
             "source/STATE": resource$0.HostSourceStateEvent;
             "telemetry/level": telemetry$0.LevelState;
+            "telemetry/ping": telemetry$0.Ping;
             "themes/changed": string;
             "viewdata/batch": viewdata$0.Batch;
             "windows/changed": window$0.WindowsChangedEvent;

@@ -13,6 +13,7 @@ import (
 //nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
 func init() {
 	application.RegisterEvent[LevelState](LevelEvent)
+	application.RegisterEvent[Ping](PingEvent)
 }
 
 // TelemetryBinding exposes telemetry operations to the Wails frontend.
@@ -44,6 +45,13 @@ func NewTelemetryBinding(svc *Service) *TelemetryBinding {
 		revealer:    reveal.New(),
 		pageName:    frontendPageName,
 	}
+}
+
+// Pong answers the heartbeat's ping numbered seq (PingEvent); pageVisible says whether the
+// page was visible when it answered. The host records the round trip; a pong of an unknown or
+// too old ping, or while the level is off, is discarded (heartbeat.go).
+func (b *TelemetryBinding) Pong(seq uint64, pageVisible bool) {
+	b.svc.heartbeat.Load().Pong(seq, pageVisible)
 }
 
 // Level returns the effective consent level, which LevelEvent carries again on

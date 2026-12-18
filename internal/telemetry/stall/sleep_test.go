@@ -317,3 +317,28 @@ func TestSnapshotSpacingIsReservedWhileWriting(t *testing.T) {
 		t.Fatalf("taken %d, last %v after a refused write; want nothing reserved", rec.taken, rec.last)
 	}
 }
+
+// Slept checks a delay measured outside the detectors against the same clocks and notices.
+func TestSleptChecksTheNotices(t *testing.T) {
+	var nilMon *Monitor
+	from := time.Now()
+	if nilMon.Slept(from, from.Add(2*time.Second)) {
+		t.Fatal("two seconds on both clocks is no sleep")
+	}
+	h := newHarness(t, Options{})
+	if h.mon.Slept(from, from.Add(2*time.Second)) {
+		t.Fatal("no notice, no sleep")
+	}
+	h.mon.SystemSleep()
+	if !h.mon.Slept(from, time.Now()) {
+		t.Fatal("a delay that reaches the sleep notice is a sleep")
+	}
+	h.mon.SystemWake()
+	woke := time.Now()
+	if !h.mon.Slept(woke, woke.Add(time.Second)) {
+		t.Fatal("a delay within the grace after the wake is part of the wake")
+	}
+	if h.mon.Slept(woke.Add(resumeGrace+time.Second), woke.Add(resumeGrace+2*time.Second)) {
+		t.Fatal("a delay after the grace is no sleep")
+	}
+}

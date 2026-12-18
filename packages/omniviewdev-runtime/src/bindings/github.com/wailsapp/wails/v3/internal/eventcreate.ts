@@ -93,14 +93,15 @@ function configure() {
         "settings/state": $$createType31,
         "source/STATE": $$createType32,
         "telemetry/level": $$createType33,
-        "viewdata/batch": $$createType34,
-        "windows/changed": $$createType35,
-        "windows/closed": $$createType36,
-        "windows/drag/begin": $$createType37,
-        "windows/drag/drop": $$createType38,
-        "windows/drag/end": $$createType39,
-        "windows/drag/hover": $$createType38,
-        "windows/drag/leave": $$createType40,
+        "telemetry/ping": $$createType34,
+        "viewdata/batch": $$createType35,
+        "windows/changed": $$createType36,
+        "windows/closed": $$createType37,
+        "windows/drag/begin": $$createType38,
+        "windows/drag/drop": $$createType39,
+        "windows/drag/end": $$createType40,
+        "windows/drag/hover": $$createType39,
+        "windows/drag/leave": $$createType41,
     }));
 }
 
@@ -139,12 +140,13 @@ const $$createType30 = settings$0.Change.createFrom;
 const $$createType31 = window$0.SettingsState.createFrom;
 const $$createType32 = resource$0.HostSourceStateEvent.createFrom;
 const $$createType33 = telemetry$0.LevelState.createFrom;
-const $$createType34 = viewdata$0.Batch.createFrom;
-const $$createType35 = window$0.WindowsChangedEvent.createFrom;
-const $$createType36 = window$0.WindowClosedEvent.createFrom;
-const $$createType37 = window$0.DragBeginEvent.createFrom;
-const $$createType38 = window$0.DragPointerEvent.createFrom;
-const $$createType39 = window$0.DragEndEvent.createFrom;
-const $$createType40 = window$0.DragLeaveEvent.createFrom;
+const $$createType34 = telemetry$0.Ping.createFrom;
+const $$createType35 = viewdata$0.Batch.createFrom;
+const $$createType36 = window$0.WindowsChangedEvent.createFrom;
+const $$createType37 = window$0.WindowClosedEvent.createFrom;
+const $$createType38 = window$0.DragBeginEvent.createFrom;
+const $$createType39 = window$0.DragPointerEvent.createFrom;
+const $$createType40 = window$0.DragEndEvent.createFrom;
+const $$createType41 = window$0.DragLeaveEvent.createFrom;
 
 configure();

@@ -73,7 +73,8 @@ type Service struct {
 	diagnostics           *diagnostics.Service
 	mu                    sync.RWMutex
 	level                 levelPublisher
-	hubs                  hubState // the telemetry hub, when SetHubDir gave it a directory (hubwiring.go)
+	hubs                  hubState                  // the telemetry hub, when SetHubDir gave it a directory (hubwiring.go)
+	heartbeat             atomic.Pointer[Heartbeat] // the IPC heartbeat, once StartHeartbeat ran (heartbeat.go)
 }
 
 // New creates a telemetry Service. Call Init to start it.
@@ -100,6 +101,7 @@ func New(cfg Config, version, commit, date string, isDev bool, logDir string) *S
 		mu:                  sync.RWMutex{},
 		level:               levelPublisher{}, //nolint:exhaustruct // The other fields start at their zero values.
 		hubs:                hubState{},       //nolint:exhaustruct // Set by SetHubDir and Init.
+		heartbeat:           atomic.Pointer[Heartbeat]{},
 	}
 }
 

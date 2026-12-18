@@ -5,10 +5,13 @@
 // `telemetry/level` event. Until an answer comes, and whenever an answer is missing or not a level this page knows, the level
 // is `off`: no collectors, no rAF or timers, no fetch interceptor, nothing sent. The traced `Call.ByID` then calls straight
 // through. An event that arrives before the first read answers wins over that answer, which is older.
+//
+// The IPC heartbeat (heartbeat.ts) follows the same level: at `off` the page holds no ping listener.
 
 import { BINDING_NAMES } from './bindingNames.gen';
 import { BINDING_ALLOW_LIST } from './bindingOps';
 import type { IngestFn } from './batcher';
+import { createPageHeartbeat, type HeartbeatOptions } from './heartbeat';
 import { installUiTelemetry, type InstallOptions, type UiTelemetry } from './index';
 import type { ConsentLevel } from './types';
 import { installCallTracer } from './wailsCall';
@@ -30,6 +33,9 @@ export type LevelFeed = {
 export type BootOptions = {
   readonly ingest: IngestFn;
   readonly levels: LevelFeed;
+  /** The host's heartbeat pings and the Pong binding; without them the page answers no pings. `visible` defaults to the
+   * document's visibility. */
+  readonly heartbeat?: Omit<HeartbeatOptions, 'visible'> & { readonly visible?: HeartbeatOptions['visible'] };
   /** The surface the window shows now; `other` until the shell says more. */
   readonly getSurface?: () => string;
   /** Tests only: what installUiTelemetry gets besides the above. */
@@ -43,6 +49,10 @@ export type BootedTelemetry = {
   dispose(): Promise<void>;
 };
 
+function documentVisible(): boolean {
+  return (globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === 'visible';
+}
+
 export function bootUiTelemetry(opts: BootOptions): BootedTelemetry {
   const telemetry = installUiTelemetry<Record<string, unknown>>({
     allow: BINDING_ALLOW_LIST,
@@ -54,12 +64,20 @@ export function bootUiTelemetry(opts: BootOptions): BootedTelemetry {
 
   const tracer = installCallTracer((byID) => telemetry.traceCallByID(byID, BINDING_NAMES));
 
+  const heartbeat = opts.heartbeat
+    ? createPageHeartbeat({ ...opts.heartbeat, visible: opts.heartbeat.visible ?? documentVisible })
+    : undefined;
+  const setLevel = (level: ConsentLevel): void => {
+    telemetry.setLevel(level);
+    heartbeat?.setLevel(level);
+  };
+
   let heard = false;
   let disposed = false;
   const unsubscribe = opts.levels.subscribe((state) => {
     heard = true;
     if (!disposed) {
-      telemetry.setLevel(consentLevelOf(state));
+      setLevel(consentLevelOf(state));
     }
   });
   void opts.levels
@@ -67,7 +85,7 @@ export function bootUiTelemetry(opts: BootOptions): BootedTelemetry {
     .then(
       (state) => {
         if (!heard && !disposed) {
-          telemetry.setLevel(consentLevelOf(state));
+          setLevel(consentLevelOf(state));
         }
       },
       () => undefined,
@@ -79,6 +97,7 @@ export function bootUiTelemetry(opts: BootOptions): BootedTelemetry {
     async dispose() {
       disposed = true;
       unsubscribe();
+      heartbeat?.dispose();
       tracer.uninstall();
       await telemetry.dispose();
     },
