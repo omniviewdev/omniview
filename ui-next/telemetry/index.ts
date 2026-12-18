@@ -193,6 +193,7 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
     contexts,
     ids,
     enabled: on,
+    epoch: () => epoch,
     defineMetric: (name: string, def: MetricDef) => {
       agg.define(name, def);
     },

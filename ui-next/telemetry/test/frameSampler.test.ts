@@ -192,3 +192,42 @@ test('stop removes every listener, observer and pending frame', () => {
   s.noteActivity();
   assert.equal(env.pendingRaf(), 0, 'activity after stop does nothing');
 });
+
+test('stop discards the self cost not yet drained: an off → on switch does not emit the earlier period\'s figure', () => {
+  const { env, rec, s } = setup();
+  s.start();
+  env.frame(16);
+  env.frame(16);
+  s.stop();
+  s.start();
+  s.drainSelf();
+  assert.equal(rec.hist.filter((h) => h.name === METRIC.TELEMETRY_SELF).length, 0);
+  env.frame(16);
+  s.drainSelf();
+  assert.equal(rec.hist.filter((h) => h.name === METRIC.TELEMETRY_SELF).length, 1, 'the new period\'s ticks still report');
+});
+
+test('LoAF entries follow the rAF rule: ignored while blurred or idle, counted again on activity', () => {
+  const { env, rec, s, time } = setup({ types: ['long-animation-frame'], idleMs: 2000 });
+  s.start(); // activity at start
+  const loaf = (startTime: number) => {
+    FakePerformanceObserver.deliver('long-animation-frame', [{ entryType: 'long-animation-frame', name: 'x', startTime, duration: 120 }]);
+  };
+
+  const longs = () => rec.countOf(METRIC.LONG_FRAME_COUNT);
+  loaf(time.perf);
+  assert.equal(longs(), 1, 'focused and active: counted');
+  env.isFocused = false;
+  env.emit('window', 'blur');
+  loaf(time.perf);
+  assert.equal(longs(), 1, 'blurred: ignored');
+  env.isFocused = true;
+  env.emit('window', 'focus');
+  time.advance(2500);
+  loaf(time.perf);
+  assert.equal(longs(), 1, 'no input or DOM change for idleMs: ignored');
+  const frameStart = time.perf;
+  s.noteActivity(); // input handled inside that frame
+  loaf(frameStart);
+  assert.equal(longs(), 2, 'activity during the frame: counted');
+});

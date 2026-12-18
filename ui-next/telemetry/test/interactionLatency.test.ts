@@ -173,3 +173,29 @@ test('stop removes listeners and pending work', () => {
   assert.equal(il.stats().pending, 0);
   assert.equal(env.time.pendingTimers(), 0);
 });
+
+test('Event Timing: a slow keyup whose keydown had no entry counts for that key interaction', () => {
+  const { time, env, rec } = setup({ types: ['event'], sampled: false });
+  env.emit('window', 'keydown'); // fast: no keydown entry
+  const t0 = time.perf;
+  FakePerformanceObserver.deliver('event', [{ entryType: 'event', name: 'keyup', startTime: t0 + 60, duration: 200, interactionId: 4 }]);
+  time.advance(1000);
+  assert.deepEqual(lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]), [['key', 200]]);
+  assert.equal(rec.spans.length, 1, 'the unsampled interaction keeps its slow span');
+  assert.equal(rec.spans[0].attrs[ATTR.SAMPLING_REASON], 'slow');
+});
+
+test('stop clears the ambient context it set, and leaves one set since by someone else', () => {
+  const { env, il, contexts } = setup();
+  env.emit('window', 'pointerdown');
+  assert.equal(contexts.active()?.via, 'ambient');
+  il.stop();
+  assert.equal(contexts.active(), undefined, 'a call after an off → on switch does not join the discarded interaction');
+
+  il.start();
+  env.emit('window', 'pointerdown');
+  const other = { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), sampled: true };
+  contexts.setAmbient(other, 1000);
+  il.stop();
+  assert.equal(contexts.active()?.ctx, other);
+});

@@ -3,8 +3,8 @@
 //
 // Event Timing (WebView2): `event` entries give input→next-paint per event (rounded to 8 ms, only above
 // `durationThreshold`). An interaction records the maximum over its events (a pointer interaction's pointerdown, pointerup
-// and click; a key's keydown and keyup). A pointerup or click whose pointerdown produced no entry joins the latest pointer
-// interaction that started before it. An interaction we saw but that produced no entry within `matchWindowMs` was faster
+// and click; a key's keydown and keyup). A pointerup, click or keyup whose pointerdown or keydown produced no entry joins
+// the latest interaction of its kind that started before it. An interaction we saw but that produced no entry within `matchWindowMs` was faster
 // than the threshold and is recorded as `threshold / 2`, so the histogram is not biased toward slow interactions.
 // rAF fallback (WKWebView, WebKitGTK): from `event.timeStamp` to a `setTimeout(0)` queued inside the next rAF, which runs
 // after that frame's paint was submitted. It slightly over-reads (task queue delay) and cannot see compositor time.
@@ -60,6 +60,8 @@ export class InteractionLatency {
   #rafId: number | undefined;
   readonly #frameTimers = new Set<unknown>();
   #sweepTimer: unknown;
+  /** The ambient context this collector set last: cleared on stop, so no call after an off → on switch joins its root. */
+  #ambient: TraceContext | undefined;
   #started = false;
   readonly #stats: InteractionStats = { measured: 0, dropped: 0, source: 'raf', pending: 0 };
 
@@ -116,6 +118,10 @@ export class InteractionLatency {
 
     this.#frameTimers.clear();
     this.#pending = [];
+    if (this.#ambient) {
+      this.#o.contexts?.clearAmbient(this.#ambient); // only if still ours: a context set since by someone else stays
+      this.#ambient = undefined;
+    }
   }
 
   stats(): Readonly<InteractionStats> {
@@ -135,6 +141,7 @@ export class InteractionLatency {
     if (this.#o.contexts && this.#o.ids) {
       ctx = { traceId: this.#o.ids.traceId(), spanId: this.#o.ids.spanId(), sampled: this.#o.sample ? this.#o.sample() : true };
       this.#o.contexts.setAmbient(ctx, this.#o.ambientMs);
+      this.#ambient = ctx;
     }
 
     this.#pending.push({ kind, t0: ts, surface: this.#o.getSurface(), ctx, seenAt: now });
@@ -204,12 +211,12 @@ export class InteractionLatency {
         p = this.#pending.find((x) => x.interactionId === e.interactionId);
       }
 
-      if (!p && (e.name === 'pointerup' || e.name === 'click')) {
-        // Its pointerdown was below the threshold (no entry, so no interactionId on the pending record): the latest pointer
-        // interaction that started before it and is not linked to another interaction.
+      if (!p && (e.name === 'pointerup' || e.name === 'click' || e.name === 'keyup')) {
+        // Its pointerdown or keydown was below the threshold (no entry, so no interactionId on the pending record): the
+        // latest interaction of its kind that started before it and is not linked to another interaction.
         for (let i = this.#pending.length - 1; i >= 0; i--) {
           const x = this.#pending[i];
-          if (x.kind === 'pointer' && x.interactionId === undefined && x.t0 < e.startTime + 1) {
+          if (x.kind === kind && x.interactionId === undefined && x.t0 < e.startTime + 1) {
             p = x;
             break;
           }

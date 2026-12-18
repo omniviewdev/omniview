@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { MetricAggregator, bucketIndex, seriesKey } from '../metrics';
 import { Metrics } from '../../../telemetry/gen/ts/telemetry.gen';
 import { ATTR, METRIC, METRICS } from '../registry';
+import type { Attrs } from '../types';
 import { FakeTime } from './fakes';
 
 test('bucketIndex uses upper-inclusive bounds and +Inf', () => {
@@ -17,6 +18,25 @@ test('bucketIndex uses upper-inclusive bounds and +Inf', () => {
 test('series key is attribute-order independent', () => {
   assert.equal(seriesKey('m', { a: 1, b: 'x' }), seriesKey('m', { b: 'x', a: 1 }));
   assert.notEqual(seriesKey('m', { a: 1 }), seriesKey('m', { a: '1 ' }));
+  assert.notEqual(seriesKey('m', { a: 1 }), seriesKey('m', { a: '1' }), 'a value keeps its type');
+  assert.notEqual(seriesKey('m', { a: true }), seriesKey('m', { a: 'true' }));
+});
+
+test('series key is unambiguous: a value that spells the delimiters is not another attribute set', () => {
+  const sets: Attrs[] = [
+    { 'plugin.a': 'x\u0000plugin.b=y' },
+    { 'plugin.a': 'x', 'plugin.b': 'y' },
+    { 'plugin.a': 'x","plugin.b":"y' },
+    { 'plugin.a': 'x,"plugin.b":"y"' },
+  ];
+  assert.equal(new Set(sets.map((a) => seriesKey('m', a))).size, sets.length);
+
+  const agg = new MetricAggregator({ clock: new FakeTime() });
+  for (const a of sets) {
+    agg.count(METRIC.LONG_FRAME_COUNT, 1, a);
+  }
+
+  assert.deepEqual(agg.drain().map((p) => p.attrs), sets, 'each set keeps its own series and attributes');
 });
 
 test('aggregates histograms and counters per series and drains deltas', () => {

@@ -28,10 +28,20 @@ function setup(enabled = true) {
   const contexts = new ContextManager(() => time.now());
   const defined: Array<[string, MetricDef]> = [];
   let on = enabled;
+  let epoch = 0;
   const factory = createPluginTelemetryFactory({
-    recorder: rec, clock: time, contexts, ids: new IdGenerator(seqRandom(11)), enabled: () => on, defineMetric: (n, d) => defined.push([n, d]),
+    recorder: rec, clock: time, contexts, ids: new IdGenerator(seqRandom(11)), enabled: () => on, epoch: () => epoch, defineMetric: (n, d) => defined.push([n, d]),
   });
-  return { time, rec, contexts, factory, defined, setOn: (v: boolean) => (on = v) };
+  // Like index.ts: switching off bumps the epoch.
+  const setOn = (v: boolean) => {
+    if (on && !v) {
+      epoch++;
+    }
+
+    on = v;
+  };
+
+  return { time, rec, contexts, factory, defined, setOn };
 }
 
 const rejected = (rec: RecordingRecorder, reason: string) => rec.countOf(METRIC.PLUGIN_REJECTED, (a) => a[ATTR.TELEMETRY_REASON] === reason);
@@ -146,6 +156,31 @@ test('level off: nothing recorded and nothing counted as rejected', () => {
   t.event('drawer.opened');
   t.event('undeclared');
   assert.equal(rec.events.length + rec.counts.length, 0);
+});
+
+test('a span is fenced to the enabled period it began in', () => {
+  const { time, rec, contexts, factory, setOn } = setup(false);
+  const t = factory.forPlugin('acme', MANIFEST);
+  const ctx = { traceId: '5'.repeat(32), spanId: '6'.repeat(16), sampled: true };
+  contexts.setAmbient(ctx, 100);
+  const begunOff = t.startSpan('widgets.load');
+  setOn(true);
+  time.advance(10);
+  begunOff.end();
+  assert.equal(rec.spans.length, 0, 'begun while off: inert, whenever it ends');
+
+  const acrossSwitch = t.startSpan('widgets.load');
+  setOn(false);
+  setOn(true);
+  acrossSwitch.end();
+  assert.equal(rec.spans.length, 0, 'begun before an off → on switch: not recorded in the new period');
+
+  const same = t.startSpan('widgets.load');
+  time.advance(500);
+  same.end();
+  assert.equal(rec.spans.length, 1, 'begun and ended in one enabled period: recorded');
+  assert.equal(rec.spans[0].parentSpanId, ctx.spanId, 'with the parent active when it began');
+  assert.equal(rec.countOf(METRIC.PLUGIN_REJECTED), 0, 'fenced spans are not rejections');
 });
 
 test('the runtime recorder slot is sealed: plugins can neither clear nor replace it', () => {

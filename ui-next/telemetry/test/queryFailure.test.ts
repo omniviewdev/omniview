@@ -30,6 +30,11 @@ test('a plugin id that spells a prefix does not override the prefix of a plugin-
   assert.equal(queryCategory(['metric', 'providers']), 'metric');
 });
 
+test('native exec queries (useNativeExec) are exec', () => {
+  assert.equal(queryCategory(['executions', 'acme', 'widgets', 'actions']), 'exec');
+  assert.equal(queryCategory(['executions', 'logs', 'widgets', 'actions']), 'logs', 'plugin-scoped precedence unchanged');
+});
+
 test('a classifier that throws never turns the failure into a second one', () => {
   const r = new RecordingRecorder();
   assert.doesNotThrow(() => {

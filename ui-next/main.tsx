@@ -114,6 +114,8 @@ const placementReport: PlacementReport = (error, info, plugin) => {
   windowTelemetry.telemetry.boundary({ source: 'placement', pluginId: plugin })(error, info);
 };
 
+// A known limit: the level is `off` until the host answers (telemetry/boot.ts), so a throw in a render before that answer is
+// not reported, and the boundary, failed already, does not report that catch again once the answer comes.
 const rootReport = windowTelemetry.telemetry.boundary({ source: 'root_boundary' });
 const reload = (): void => {
   window.location.reload();

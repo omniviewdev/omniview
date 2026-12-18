@@ -48,10 +48,18 @@ const CODE_MAP: Readonly<Record<string, Classified>> = {
 
 const CODE_RE = /"code"\s*:\s*"([A-Z_]{2,40})"/;
 
+/** Problem types (backend/pkg/apperror/types.go) that carry no `code`: `apperror.Cancelled()` sets only its type. */
+const TYPE_MAP: Readonly<Record<string, Classified>> = {
+  'omniview:cancelled': { outcome: 'canceled', errorType: 'canceled' },
+  'omniview:action/declined': { outcome: 'canceled', errorType: 'canceled' },
+};
+
+const TYPE_RE = /"type"\s*:\s*"(omniview:[a-z/_-]{1,60})"/;
+
 /** Default classifier. Production passes one built on the runtime's `parseAppError` so there is one decoder. */
 export function classifyBindingError(error: unknown): Classified {
   try {
-    const e = error as { name?: unknown; code?: unknown; message?: unknown; cause?: { code?: unknown } } | null;
+    const e = error as { name?: unknown; code?: unknown; type?: unknown; message?: unknown; cause?: { code?: unknown; type?: unknown } } | null;
     const name = typeof e?.name === 'string' ? e.name : '';
     if (name === 'CancelError' || name === 'AbortError' || name === 'CancelledRejectionError') {
       return { outcome: 'canceled', errorType: 'canceled' };
@@ -61,13 +69,23 @@ export function classifyBindingError(error: unknown): Classified {
       return { outcome: 'timeout', errorType: 'timeout' };
     }
 
+    const message = typeof e?.message === 'string' ? e.message.slice(0, 4096) : '';
     let code = typeof e?.code === 'string' ? e.code : typeof e?.cause?.code === 'string' ? e.cause.code : undefined;
-    if (!code && typeof e?.message === 'string') {
-      code = CODE_RE.exec(e.message.slice(0, 4096))?.[1];
+    if (!code && message) {
+      code = CODE_RE.exec(message)?.[1];
     }
 
     if (code && Object.hasOwn(CODE_MAP, code)) {
       return CODE_MAP[code];
+    }
+
+    let type = typeof e?.type === 'string' ? e.type : typeof e?.cause?.type === 'string' ? e.cause.type : undefined;
+    if (!type && message) {
+      type = TYPE_RE.exec(message)?.[1];
+    }
+
+    if (type && Object.hasOwn(TYPE_MAP, type)) {
+      return TYPE_MAP[type];
     }
   } catch {
     /* a hostile getter: fall through */

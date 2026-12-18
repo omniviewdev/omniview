@@ -33,6 +33,17 @@ test('scrubber replaces identifiers with placeholders and leaves error shapes al
   }
 });
 
+test('scrubber redacts a whole quoted value that holds escaped quotes, also when its closing quote was cut off', () => {
+  assert.equal(scrubMessage('widgets "a \\"private label\\" b" not found'), 'widgets "<str>" not found');
+  assert.equal(scrubMessage('get \'a \\\'private label\\\' b\' failed'), 'get \'<str>\' failed');
+  assert.equal(scrubMessage('{"detail":"widget \\"secret\\" missing"}'), '{"<str>":"<str>"}');
+  assert.equal(scrubMessage('widgets "demo label" not found'), 'widgets "<str>" not found', 'an ordinary value as before');
+  assert.equal(scrubMessage('foo \\"bar\\" baz "x"'), 'foo \\"<str>" baz "<str>"', 'escaped quotes outside a value still pair');
+  const cut = scrubMessage(`widgets "a \\"private ${'customer '.repeat(100)}`);
+  assert.ok(!cut.includes('private') && !cut.includes('customer'), cut);
+  assert.equal(cut, 'widgets "<str>');
+});
+
 test('scrubber redacts long quoted values, and one whose closing quote the input bound cut off', () => {
   const long = 'private customer '.repeat(16);
   assert.equal(scrubMessage(`widgets "${long}" not found`), 'widgets "<str>" not found');
@@ -193,6 +204,46 @@ test('dedupe within 1 s counts but does not re-emit; a per-minute cap drops the 
   const y = new Error('later');
   y.stack = 'g@a:1:1';
   assert.ok(reporter.report(y, 'window'), 'the window resets');
+});
+
+test('dedupe is per plugin and source: the same fingerprint from another plugin or source still reports', () => {
+  const { reporter, rec } = setup();
+  const shared = (): Error => {
+    const e = new Error('shared component failed');
+    e.stack = 'Error\n    at SharedTable (http://wails.localhost/assets/index.js:1:1)';
+    return e;
+  };
+
+  reporter.report(shared(), 'placement', { pluginId: 'acme' });
+  reporter.report(shared(), 'placement', { pluginId: 'globex' });
+  reporter.report(shared(), 'boundary', { pluginId: 'acme' });
+  reporter.report(shared(), 'placement', { pluginId: 'acme' }); // a repeat of the first: deduped
+  assert.deepEqual(rec.events.map((e) => [e.attrs[ATTR.ATTRIBUTED_PLUGIN], e.attrs[ATTR.ERROR_SOURCE]]), [
+    ['acme', 'placement'],
+    ['globex', 'placement'],
+    ['acme', 'boundary'],
+  ]);
+  assert.equal(new Set(rec.events.map((e) => e.attrs[ATTR.ERROR_FINGERPRINT])).size, 1, 'one fingerprint still groups the bug');
+  assert.equal(reporter.stats().deduped, 1);
+  assert.equal(rec.countOf(METRIC.UI_ERROR_COUNT), 4);
+});
+
+test('a report the rate limit dropped does not dedupe its repeat once the window resets', () => {
+  const { time, reporter, rec } = setup({ maxPerMinute: 1 });
+  const first = new Error('first');
+  first.stack = 'f@a:1:1';
+  reporter.report(first, 'window');
+  time.advance(59_500);
+  const e = new Error('dropped');
+  e.stack = 'g@a:1:1';
+  assert.equal(reporter.report(e, 'window'), undefined, 'over the cap: dropped');
+  time.advance(300);
+  assert.equal(reporter.report(e, 'window'), undefined, 'still over the cap');
+  time.advance(300); // the window resets, under a second after the first drop
+  assert.ok(reporter.report(e, 'window'), 'reported with the new allowance, not deduped against a dropped report');
+  assert.deepEqual(rec.events.map((x) => x.attrs[ATTR.ERROR_MESSAGE]), ['first', 'dropped']);
+  assert.equal(reporter.stats().deduped, 0);
+  assert.equal(reporter.stats().rateLimited, 2);
 });
 
 test('boundary reporter: host-supplied plugin id, component names as fingerprint input, trace context attached', () => {

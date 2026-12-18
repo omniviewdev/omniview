@@ -219,6 +219,31 @@ test('error classification from app error codes, sync throws are recorded and re
   assert.equal(s.rec.hist.at(-1)!.attrs[ATTR.OUTCOME], 'error');
 });
 
+test('a cancelled or declined problem with no code is canceled, not an error span', async () => {
+  // apperror.Cancelled() sets only the problem type; Error() is its JSON, which Wails rejects with as the message.
+  const cancelled = '{"type":"omniview:cancelled","title":"Cancelled","status":499,"detail":"The operation was cancelled by the user."}';
+  assert.deepEqual(classifyBindingError(new Error(cancelled)), { outcome: 'canceled', errorType: 'canceled' });
+  assert.deepEqual(classifyBindingError({ type: 'omniview:action/declined' }), { outcome: 'canceled', errorType: 'canceled' });
+  assert.deepEqual(classifyBindingError({ cause: { type: 'omniview:cancelled' } }), { outcome: 'canceled', errorType: 'canceled' });
+  assert.deepEqual(classifyBindingError(new Error('{"type":"omniview:internal","title":"x"}')), { outcome: 'error', errorType: 'unknown' });
+  assert.equal(classifyBindingError(new Error('{"type":"omniview:cancelled","code":"FORBIDDEN"}')).errorType, 'forbidden', 'a code still decides first');
+
+  const s = setup({
+    sample: () => false,
+    handlers: {
+      1: () => {
+        throw new Error(cancelled);
+      },
+    },
+  });
+  const p = (s.wrapped.ResourceClient.Get as (x: string) => Promise<unknown> & { settle(): void })('x');
+  p.settle();
+  await assert.rejects(p);
+  await tick();
+  assert.deepEqual(s.rec.hist.map((h) => [h.attrs[ATTR.OUTCOME], h.attrs[ATTR.ERROR_TYPE]]), [['canceled', 'canceled']]);
+  assert.equal(s.rec.spans.length, 0, 'an unsampled cancel keeps no error span');
+});
+
 test('unsampled calls keep a span only when slow', async () => {
   const s = setup({ sample: () => false, slowMs: 100 });
   const fast = s.wrapped.ResourceClient.Get('a') as Promise<unknown> & { settle(): void };
@@ -261,6 +286,18 @@ test('request-scope: a fetch that is not synchronous is a counted miss, never a 
   p.settle();
   q.settle();
   await Promise.all([p, q]);
+});
+
+test('request-scope: a throwing miss observer replaces neither the result nor the exception, and the miss is counted', () => {
+  const t = createRequestScopeTransport(() => {
+    throw new Error('observer');
+  });
+  const call = { service: 'S', method: 'M', op: { domain: 'resource' as const, name: 'get' }, traceparent: '00-' + 'a'.repeat(32) + '-' + 'b'.repeat(16) + '-01' };
+  assert.equal(t.invoke(call, () => 42, []), 42);
+  assert.throws(() => t.invoke(call, () => {
+    throw new RangeError('binding');
+  }, []), RangeError);
+  assert.equal(t.stats().misses, 2);
 });
 
 test('request-scope: ignores non-runtime fetches, merges Headers/array forms, uninstalls cleanly', () => {

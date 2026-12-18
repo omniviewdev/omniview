@@ -248,10 +248,22 @@ export class Batcher {
         return; // switched off while in flight: no follow-up work
       }
 
-      // After a failure, wait for the backed-off interval instead of firing the rest of the queue at a struggling host.
-      if (this.#failures === 0 && (again || truncated || this.length >= this.#o.flushAtCount)) {
-        this.#flushSoon();
-      } else if (this.length > 0) {
+      if (this.#failures === 0) {
+        if (again || truncated || this.length >= this.#o.flushAtCount) {
+          this.#flushSoon();
+        } else if (this.length > 0) {
+          this.markDirty();
+        }
+
+        return;
+      }
+
+      // After a failure, wait for the backed-off interval instead of firing the rest of the queue at a struggling host. A
+      // size flush or an interval armed while the batch was in flight used the old delay: re-arm at the backed-off one.
+      // `again` alone (an aggregate's interval fell due in flight, nothing queued) still needs that interval.
+      const armed = this.#timer !== undefined || this.#soon !== undefined;
+      this.#cancelTimers();
+      if (again || armed || this.length > 0) {
         this.markDirty();
       }
     });
@@ -306,6 +318,11 @@ export class Batcher {
   }
 
   #flushSoon(): void {
+    if (this.#failures > 0) {
+      this.markDirty(); // the last batch failed: a size flush waits for the backed-off interval too
+      return;
+    }
+
     if (this.#soon !== undefined) {
       return;
     }
