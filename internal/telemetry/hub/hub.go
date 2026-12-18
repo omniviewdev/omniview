@@ -188,6 +188,13 @@ func New(ctx context.Context, o Options) (*Hub, error) {
 	h.applyLocked()
 	h.mu.Unlock()
 
+	// Legacy app.log* and oversized ui.log backups go once, before the first sweep
+	// counts them. The cleanup is idempotent.
+	if o.LogDir != "" {
+		_, legacyErr := janitor.CleanupLegacyLogs(o.LogDir, janitor.DefaultLegacyOptions())
+		h.fail(legacyErr)
+	}
+
 	// A sweep that hit errors on single files still found the disk mode.
 	rep, sweepErr := jan.Sweep(ctx)
 	h.fail(sweepErr)

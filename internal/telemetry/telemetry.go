@@ -776,6 +776,24 @@ func (c *levelFilterCore) With(fields []zapcore.Field) zapcore.Core {
 	return &levelFilterCore{Core: c.Core.With(fields), level: c.level}
 }
 
+// fileLogLevel is the level of the omniview.log core. Debug detail is not kept
+// on disk; a time-boxed Debug ring for diagnostic mode is not built because no
+// diagnostic-mode setting exists yet.
+const fileLogLevel = zapcore.InfoLevel
+
+// newFileWriter returns the rotating writer of omniview.log: 50 MiB x 3
+// backups, kept 14 days, rotated files gzip'd.
+func newFileWriter(logDir string) *lumberjack.Logger {
+	return &lumberjack.Logger{
+		Filename:   filepath.Join(logDir, "omniview.log"),
+		MaxSize:    logMaxSizeMB,
+		MaxBackups: logMaxBackups,
+		MaxAge:     logMaxAgeDays,
+		LocalTime:  false,
+		Compress:   true,
+	}
+}
+
 // buildZapLogger constructs a Zap logger with up to three cores:
 //   - fileCore: JSON logs rotated by lumberjack
 //   - consoleCore: human-readable stderr output (dev mode only)
@@ -799,16 +817,9 @@ func buildZapLogger(
 		return nil, nil, err
 	}
 
-	fileWriter := &lumberjack.Logger{
-		Filename:   filepath.Join(logDir, "omniview.log"),
-		MaxSize:    logMaxSizeMB,
-		MaxBackups: logMaxBackups,
-		MaxAge:     logMaxAgeDays,
-		LocalTime:  false,
-		Compress:   false,
-	}
+	fileWriter := newFileWriter(logDir)
 	fileEncoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
-	fileCore := NewRedactingCore(zapcore.NewCore(fileEncoder, zapcore.AddSync(fileWriter), zapcore.DebugLevel))
+	fileCore := NewRedactingCore(zapcore.NewCore(fileEncoder, zapcore.AddSync(fileWriter), fileLogLevel))
 
 	cores := []zapcore.Core{fileCore}
 

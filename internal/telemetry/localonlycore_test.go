@@ -45,8 +45,12 @@ func TestHostLogPipelineKeepsLocalFieldsOnTheMachine(t *testing.T) {
 	local := []string{"bound-prod-context", "prod-eu-cluster", "prod-api.acme.internal", "acme-billing"}
 	raw, err := os.ReadFile(filepath.Join(logDir, "omniview.log"))
 	require.NoError(t, err)
-	for _, s := range local {
+	for _, s := range local[:2] {
 		require.Contains(t, string(raw), s, "the local log file keeps local fields")
+	}
+	// The error text and the crash context are logged at Debug, below the file level.
+	for _, s := range local[2:] {
+		require.NotContains(t, string(raw), s, "the file level is Info")
 	}
 
 	exp.mu.Lock()

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -454,4 +456,17 @@ func TestShutdownFinishesAfterTheCallerGivesUp(t *testing.T) {
 		spans, err := r.Spans(context.Background(), store.SpanQuery{})
 		return err == nil && len(spans) == 1 && aggregateCount(t, r) == 1
 	}, 10*time.Second, 20*time.Millisecond, "an expired shutdown context still flushes spans and aggregates")
+}
+
+func TestStartRemovesLegacyLogs(t *testing.T) {
+	logDir := t.TempDir()
+	for _, n := range []string{"app.log", "app-2026-01-01T00-00-00.000.log.gz", "ui.log", "omniview.log"} {
+		require.NoError(t, os.WriteFile(filepath.Join(logDir, n), []byte("x"), 0o600))
+	}
+	newFixture(t, privacy.LevelLocal, func(o *Options) { o.LogDir = logDir })
+
+	assert.NoFileExists(t, filepath.Join(logDir, "app.log"))
+	assert.NoFileExists(t, filepath.Join(logDir, "app-2026-01-01T00-00-00.000.log.gz"))
+	assert.FileExists(t, filepath.Join(logDir, "ui.log"))
+	assert.FileExists(t, filepath.Join(logDir, "omniview.log"))
 }

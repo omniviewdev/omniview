@@ -33,7 +33,9 @@ type DiagnosticsClient struct {
 func NewDiagnosticsClient(dev bool, logDir string) *DiagnosticsClient {
 	uiLogger, err := NewBackendLogger("ui", dev, logDir)
 	if err != nil {
-		log.Fatalf("failed to init UI logger: %v", err)
+		// A missing UI log must not stop the app.
+		log.Printf("diagnostics: UI log disabled: %v", err)
+		uiLogger = newDiscardBackendLogger(logDir)
 	}
 
 	return &DiagnosticsClient{

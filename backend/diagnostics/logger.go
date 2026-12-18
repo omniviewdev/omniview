@@ -28,9 +28,10 @@ const (
 	// LogUpdateFmt is the event name format used to stream new lines of a tailed log.
 	LogUpdateFmt = "internal/log/update:%s"
 
-	logMaxSizeMB   = 1024
-	logMaxBackups  = 30
-	logMaxAgeDays  = 90
+	// ui.log rotation: 20 MiB x 3 backups, kept 14 days (plan 09 item 3.2).
+	logMaxSizeMB   = 20
+	logMaxBackups  = 3
+	logMaxAgeDays  = 14
 	zapFieldsPerKV = 2
 
 	// maxReadLogBytes caps the bytes ReadLog returns (from the end of the file).
@@ -90,14 +91,7 @@ func NewBackendLogger(name string, dev bool, logDir string) (*BackendLogger, err
 
 	// file rotate
 	logFile := filepath.Join(baseDir, name+".log")
-	lj := &lumberjack.Logger{
-		Filename:   logFile,
-		MaxSize:    logMaxSizeMB,
-		MaxBackups: logMaxBackups,
-		MaxAge:     logMaxAgeDays,
-		Compress:   true,
-		LocalTime:  false,
-	}
+	lj := newRotator(logFile)
 
 	writer := zapcore.AddSync(lj)
 
@@ -145,6 +139,31 @@ func NewBackendLogger(name string, dev bool, logDir string) (*BackendLogger, err
 		watchLock: sync.Mutex{},
 		emitLine:  nil,
 	}, nil
+}
+
+// newRotator returns the rotating writer of a log file under the ui.log caps.
+func newRotator(logFile string) *lumberjack.Logger {
+	return &lumberjack.Logger{
+		Filename:   logFile,
+		MaxSize:    logMaxSizeMB,
+		MaxBackups: logMaxBackups,
+		MaxAge:     logMaxAgeDays,
+		Compress:   true,
+		LocalTime:  false,
+	}
+}
+
+// newDiscardBackendLogger returns a logger that drops every entry. The client
+// uses it when the log file cannot be opened, so the app starts without a UI log.
+func newDiscardBackendLogger(logDir string) *BackendLogger {
+	return &BackendLogger{
+		Sugared:   zap.NewNop().Sugar(),
+		app:       nil,
+		logDir:    logDir,
+		watchers:  make(map[string]*runningTail),
+		watchLock: sync.Mutex{},
+		emitLine:  nil,
+	}
 }
 
 // zapFields converts a map into a slice of alternating key, value.
